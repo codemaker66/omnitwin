@@ -1,4 +1,4 @@
-import type { ZodType, ZodTypeDef } from "zod";
+import type { ZodType } from "zod";
 import { API_URL } from "../config/env.js";
 import { getTokenGetter } from "./auth-bridge.js";
 
@@ -69,17 +69,58 @@ interface RequestOptions {
    *  keyed diary mutations dedupe server-side via the diary_commands
    *  ledger, so a retry can never re-execute a committed write. */
   readonly idempotencyKey?: string;
+  /** Validate the whole body instead of unwrapping `{ data }`, for an
+   *  envelope whose siblings matter (a paginated list's `meta`). */
+  readonly keepEnvelope?: boolean;
+  /** Ask the browser to finish sending this request even if the page goes
+   *  (a save sent as the planner hides or closes). Browsers refuse a
+   *  keepalive body over 64 KiB, so a larger one is sent as an ordinary
+   *  request: it still goes while the page stays, and not after. */
+  readonly keepalive?: boolean;
+  /** The secret this browser was given when it made a guest plan, sent as
+   *  `X-Plan-Claim-Secret`: the API returns such a plan's notes only to its
+   *  maker. A header, never the address, so it stays out of logs and history. */
+  readonly planClaimSecret?: string;
 }
 
-type ResponseSchema<T> = ZodType<T, ZodTypeDef, unknown>;
+/** Under the 64 KiB browsers allow all pending keepalive bodies together. */
+export const KEEPALIVE_BODY_LIMIT_BYTES = 60_000;
+
+type ResponseSchema<T> = ZodType<T>;
+
+function objectField(value: unknown, key: string): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return (value as Record<string, unknown>)[key];
+}
+
+function readableString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
+
+/** Error bodies are untrusted too; never coerce an object into visible copy. */
+function responseError(status: number, body: unknown): ApiError {
+  const error = objectField(body, "error");
+  const message = readableString(error)
+    ?? readableString(objectField(error, "message"))
+    ?? readableString(objectField(body, "message"))
+    ?? `Request failed (HTTP ${String(status)}).`;
+  const code = readableString(objectField(body, "code"))
+    ?? readableString(objectField(error, "code"))
+    ?? "UNKNOWN";
+  const details = objectField(body, "details");
+  return new ApiError(status, message, code,
+    details === undefined ? objectField(error, "details") : details);
+}
 
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+  const headers: Record<string, string> = {};
 
   if (opts.idempotencyKey !== undefined) {
     headers["Idempotency-Key"] = opts.idempotencyKey;
+  }
+
+  if (opts.planClaimSecret !== undefined) {
+    headers["X-Plan-Claim-Secret"] = opts.planClaimSecret;
   }
 
   if (opts.skipAuth !== true) {
@@ -99,7 +140,12 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
   }
 
   if (opts.body !== undefined) {
-    fetchOpts.body = JSON.stringify(opts.body);
+    const body = JSON.stringify(opts.body);
+    fetchOpts.body = body;
+    headers["Content-Type"] = "application/json";
+    if (opts.keepalive === true && new TextEncoder().encode(body).byteLength <= KEEPALIVE_BODY_LIMIT_BYTES) {
+      fetchOpts.keepalive = true;
+    }
   }
 
   let res: Response;
@@ -119,19 +165,17 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
   // single caller and is typed accordingly.
   if (res.status === 204) return undefined as T;
 
-  const json = (await res.json()) as { data?: unknown; error?: string; code?: string; details?: unknown };
-
   if (!res.ok) {
-    throw new ApiError(
-      res.status,
-      json.error ?? "Unknown error",
-      json.code ?? "UNKNOWN",
-      json.details,
-    );
+    // A proxy may return nested errors, HTML, or an empty body. Preserve the
+    // HTTP failure even when JSON parsing fails; do not expose raw body text.
+    const body: unknown = await res.json().catch(() => undefined);
+    throw responseError(res.status, body);
   }
 
+  const json = (await res.json()) as { data?: unknown };
+
   // CRUD endpoints use { data } envelope; some endpoints return raw JSON.
-  const payload = json.data !== undefined ? json.data : json;
+  const payload = opts.keepEnvelope !== true && json.data !== undefined ? json.data : json;
 
   if (schema !== undefined) {
     const result = schema.safeParse(payload);
@@ -164,17 +208,37 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
 // ---------------------------------------------------------------------------
 
 export const api = {
-  get: <T>(path: string, schema?: ResponseSchema<T>, signal?: AbortSignal): Promise<T> =>
-    request<T>({ method: "GET", path, signal }, schema),
+  get: <T>(
+    path: string,
+    schema?: ResponseSchema<T>,
+    signal?: AbortSignal,
+    options?: { planClaimSecret?: string },
+  ): Promise<T> =>
+    request<T>({ method: "GET", path, signal, ...options }, schema),
+
+  /** GET validated as the whole `{ data, meta }` envelope; the schema is required. */
+  getEnvelope: <T>(path: string, schema: ResponseSchema<T>, signal?: AbortSignal): Promise<T> =>
+    request<T>({ method: "GET", path, signal, keepEnvelope: true }, schema),
 
   post: <T>(
     path: string,
     body?: unknown,
     skipAuth?: boolean,
     schema?: ResponseSchema<T>,
-    options?: { idempotencyKey?: string },
+    options?: { idempotencyKey?: string; signal?: AbortSignal; keepEnvelope?: boolean; keepalive?: boolean; planClaimSecret?: string },
   ): Promise<T> =>
     request<T>({ method: "POST", path, body, skipAuth, ...options }, schema),
+
+  /** PUT: the whole of one thing the caller owns, idempotent by nature; a
+   *  keyed PUT (goal 19 S6, the proposed window) also carries the house
+   *  Idempotency-Key so the ledger can answer a retry. */
+  put: <T>(
+    path: string,
+    body: unknown,
+    schema?: ResponseSchema<T>,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+  ): Promise<T> =>
+    request<T>({ method: "PUT", path, body, ...options }, schema),
 
   patch: <T>(
     path: string,
@@ -184,6 +248,6 @@ export const api = {
   ): Promise<T> =>
     request<T>({ method: "PATCH", path, body, ...options }, schema),
 
-  delete: <T = void>(path: string): Promise<T> =>
-    request<T>({ method: "DELETE", path }),
+  delete: <T = void>(path: string, schema?: ResponseSchema<T>): Promise<T> =>
+    request<T>({ method: "DELETE", path }, schema),
 } as const;

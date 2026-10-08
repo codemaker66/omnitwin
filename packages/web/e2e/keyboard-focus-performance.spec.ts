@@ -16,6 +16,7 @@ import type {
   WorkspaceEntitlement,
   WorkspaceMembership,
 } from "@omnitwin/types";
+import { VALID_CONFIGURATION_REVIEW_TRANSITIONS } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
 import type { Loadout, LoadoutDetail, LoadoutPhoto } from "../src/api/loadouts.js";
 import type { PricingRule } from "../src/api/pricing.js";
@@ -59,10 +60,8 @@ const SAMPLE_MS = Number.parseInt(process.env.FRAME_BUDGET_SAMPLE_MS ?? "900", 1
 const TARGET_FRAME_MS = 16.7;
 const PASS_P95_MS = Number.parseFloat(process.env.FRAME_BUDGET_PASS_P95_MS ?? "18.5");
 const MAX_SUSTAINED_OVER_BUDGET = Number.parseInt(process.env.FRAME_BUDGET_MAX_SUSTAINED ?? "1", 10);
-const ARTIFACT_DIR = "C:/Users/blake/omnitwin2/artifacts/t469-keyboard-focus-frame-accessibility-2026-06-19";
-const REPORT_PATH = `${ARTIFACT_DIR}/report.json`;
 
-type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "executive" | "supplier";
+type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "manager" | "supplier";
 type FocusViewportName = "desktop" | "mobile";
 
 interface PageProblems {
@@ -163,7 +162,7 @@ async function seedAuthenticatedUser(page: Page, role: SeedRole): Promise<void> 
       hallkeeper: "93",
       admin: "94",
       "platform-admin": "97",
-      executive: "95",
+      manager: "95",
       supplier: "96",
     };
     const isPlatformAdmin = seedRole === "platform-admin";
@@ -251,10 +250,15 @@ function pendingReviewFixture(): PendingReviewEntry {
     venueId: VENUE_ID,
     spaceId: SPACE_ID,
     userId: null,
-    reviewStatus: "submitted",
+    reviewStatus: "under_review",
     submittedAt: NOW,
     updatedAt: NOW,
     guestCount: 120,
+    spaceName: "Reception Room",
+    plannerName: null,
+    eventStartsAt: null,
+    stageSince: NOW,
+    stageByName: null,
   };
 }
 
@@ -477,6 +481,7 @@ function onboardingSummaryFixture(): OnboardingSummary {
     memberships: [result.ownerMembership],
     projects: [result.project],
     entitlements: [result.entitlement],
+    invitations: [],
     auditEvents: [],
   };
 }
@@ -845,11 +850,15 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       return;
     }
     if (path === "/enquiries") {
-      void route.fulfill({ json: { data: [] } });
+      void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0 } } });
       return;
     }
     if (path === "/notifications") {
       void route.fulfill({ json: { data: [notificationFixture()] } });
+      return;
+    }
+    if (path === "/notifications/unread-count") {
+      void route.fulfill({ json: { data: { unread: 1 } } });
       return;
     }
 
@@ -866,8 +875,8 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
         json: {
           data: {
             configurationId: CONFIG_ID,
-            currentStatus: "submitted",
-            availableTransitions: ["under_review", "approved", "changes_requested", "rejected"],
+            currentStatus: "under_review",
+            availableTransitions: VALID_CONFIGURATION_REVIEW_TRANSITIONS.under_review,
           },
         },
       });
@@ -895,6 +904,10 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
     }
     if (path === `/configurations/${CONFIG_ID}/review/viewers/self`) {
       void route.fulfill({ status: 204 });
+      return;
+    }
+    if (path === `/configurations/${CONFIG_ID}/snapshot/latest`) {
+      void route.fulfill({ status: 404, json: { error: "No snapshot for this focus fixture", code: "NOT_FOUND" } });
       return;
     }
 
@@ -927,6 +940,11 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
 
     if (path === "/proposals" && method === "GET") {
       void route.fulfill({ json: { data: [staffProposalFixture()] } });
+      return;
+    }
+    // The Proposals desk's ledger (GET /proposals/desk).
+    if (path === "/proposals/desk" && method === "GET") {
+      void route.fulfill({ json: { data: [staffProposalFixture()], meta: { total: 1, limit: 50, offset: 0 }, statusCounts: { draft: 1 } } });
       return;
     }
     if (path === `/proposals/${PROPOSAL_ID}`) {
@@ -1024,8 +1042,25 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       void route.fulfill({ json: { data: eventDayBoardFixture(taskStatus) } });
       return;
     }
-    if (path === `/events/${EVENT_ID}/change-feed`) {
+    if (path === `/events/${EVENT_ID}/change-feed` || path === `/events/${EVENT_ID}/changes-awaiting-acknowledgement`) {
       void route.fulfill({ json: { data: [changeFeedFixture()] } });
+      return;
+    }
+    if (path === `/events/${EVENT_ID}/change-acknowledgements` && method === "GET") {
+      // What the room has already acknowledged, as the API would list it.
+      void route.fulfill({
+        json: {
+          data: state.acknowledgements.map((changeId) => ({
+            id: "00000000-0000-4000-8000-000000004017",
+            changeId,
+            eventId: EVENT_ID,
+            acknowledgedBy: "00000000-0000-4000-8000-000000004093",
+            acknowledgedByRole: "hallkeeper",
+            note: null,
+            createdAt: NOW,
+          })),
+        },
+      });
       return;
     }
     if (path === `/events/${EVENT_ID}/change-acknowledgements`) {
@@ -1279,12 +1314,14 @@ async function openDashboardView(page: Page, role: SeedRole, view: string): Prom
   return problems;
 }
 
-test.describe.configure({ mode: "serial" });
+// Single-worker timing runs remain sequential without cascading skips.
+test.describe.configure({ mode: "default" });
 
 test.afterAll(async () => {
-  await mkdir(dirname(REPORT_PATH), { recursive: true });
+  const reportPath = test.info().outputPath("keyboard-focus-performance.json");
+  await mkdir(dirname(reportPath), { recursive: true });
   await writeFile(
-    REPORT_PATH,
+    reportPath,
     `${JSON.stringify({
       generatedAt: new Date().toISOString(),
       sampleMs: SAMPLE_MS,
@@ -1295,6 +1332,10 @@ test.afterAll(async () => {
     }, null, 2)}\n`,
     "utf8",
   );
+  await test.info().attach("keyboard-focus-performance", {
+    path: reportPath,
+    contentType: "application/json",
+  });
 });
 
 test("admin create-venue dialog traps keyboard focus and stays within frame budget", async ({ page }) => {
@@ -1390,34 +1431,40 @@ test("admin nested space, pricing, and destructive dialogs stay accessible and k
   await expect(deleteVenueDialog).toBeHidden();
 });
 
-test("review request-changes dialog traps keyboard focus and closes cleanly", async ({ page }) => {
+test("review change request asks inline, keeps Tab within it, and Escape returns to the step that asked", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const problems = await openDashboardView(page, "staff", "reviews");
-  await page.getByRole("button", { name: "Open review for Reception Room dinner review" }).click();
-  await expect(page.getByRole("button", { name: "Request Changes" })).toBeVisible();
-  await page.getByRole("button", { name: "Request Changes" }).click();
+  await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
+  const askForChanges = page.getByRole("button", { name: "Ask for changes…" });
+  await expect(askForChanges).toBeVisible();
+  await askForChanges.click();
 
-  const dialog = page.getByRole("dialog", { name: "Request changes on this layout?" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, dialog, "review request changes initial focus");
-  await recordAccessibilityState(page, problems, "reviews request-changes dialog", "/dashboard?view=reviews", "desktop", 10);
+  // The question is asked in the panel, beside the review, not in a dialog.
+  const confirm = page.getByRole("group", { name: "Ask for changes on Reception Room dinner review?" });
+  await expect(confirm).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const note = confirm.getByLabel("What needs to change");
+  await expect(note).toBeFocused();
+  await note.fill("Keep the 1.2m route clearance open beside the main doors.");
+  await recordAccessibilityState(page, problems, "reviews change-request confirmation", "/dashboard?view=reviews", "desktop", 10);
+  // The audit tabs through the page; the reader starts again from the note.
+  await note.focus();
 
-  await recordKeyboardBudget(page, problems, "reviews-request-changes-focus-trap", "desktop", async () => {
-    await pressTabsInside(page, dialog, "review request changes", 6);
+  await recordKeyboardBudget(page, problems, "reviews-change-request-inline", "desktop", async () => {
+    await pressTabsInside(page, confirm, "review change request", 2);
   });
 
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  await expect(confirm).toBeHidden();
+  await expect(askForChanges).toBeFocused();
 });
 
 test("loadout create and delete dialogs trap focus without keyboard leaks", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const problems = await openDashboardView(page, "staff", "loadouts");
-  await page.getByRole("button", { name: "New Loadout" }).click();
+  await page.getByRole("button", { name: "New loadout" }).click();
 
-  const createDialog = page.getByRole("dialog", { name: "New Reference Loadout" });
+  const createDialog = page.getByRole("dialog", { name: "New reference loadout" });
   await expect(createDialog).toBeVisible();
   await expect(createDialog).toHaveAttribute("aria-modal", "true");
   await page.waitForTimeout(50);
@@ -1448,9 +1495,9 @@ test("proposal drawer and composer controls remain keyboard reachable within fra
   const problems = await openDashboardView(page, "staff", "proposals");
   await page.getByTestId(`proposal-row-${PROPOSAL_ID}`).click();
 
-  const detail = page.getByLabel("Proposal detail");
+  const detail = page.getByRole("region", { name: "Reception Room wedding proposal" });
   await expect(detail).toBeVisible();
-  await expect(page.getByLabel("Compose version")).toBeVisible();
+  await expect(detail.getByTestId("composer")).toBeVisible();
   await recordAccessibilityState(page, problems, "proposal detail drawer", "/dashboard?view=proposals", "desktop", 16);
   await page.locator("main").click({ position: { x: 24, y: 24 } });
 
@@ -1464,14 +1511,19 @@ test("proposal drawer and composer controls remain keyboard reachable within fra
 test("onboarding admin action forms keep focus visible across seeded operator controls", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const problems = await openDashboardView(page, "platform-admin", "onboarding");
-  await expect(page.getByLabel("Trades Hall deployment deployment actions")).toBeVisible();
-  await page.getByLabel("Invite staff for Trades Hall deployment").fill("planner@venue.example\nhallkeeper@venue.example");
+  await expect(page.getByRole("heading", { name: "Clients & access", exact: true })).toBeVisible();
+  const access = page.getByRole("form", { name: "Grant venue access" });
+  await expect(access).toBeVisible();
+  await access.getByRole("textbox", { name: "Email address", exact: true }).fill("planner@venue.example");
+  await page.getByText("Setup review and billing", { exact: true }).click();
+  await expect(page.getByLabel("Current step for Trades Hall deployment")).toBeVisible();
   await recordAccessibilityState(page, problems, "onboarding operator action forms", "/dashboard?view=onboarding", "desktop", 14);
 
   await recordKeyboardBudget(page, problems, "onboarding-operator-form-keyboard-traversal", "desktop", async () => {
     await pressTabsAcrossPage(page, "onboarding operator", 12);
     await page.getByLabel("Current step for Trades Hall deployment").fill("Coordinate production readiness review.");
-    await page.getByLabel("Save project gate for Trades Hall deployment").click();
+    await page.getByLabel("Save setup review for Trades Hall deployment").click();
+    await expect(page.getByText("Setup review saved.", { exact: true })).toBeVisible();
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { Info, ShieldQuestion, X } from "lucide-react";
 import { TRUTH_MODE_TOKENS } from "@omnitwin/types";
 import type { TruthModeSceneSummary } from "../../lib/truth-mode-summary.js";
@@ -11,9 +11,12 @@ import { evidenceChipStateFromVerificationState } from "../../lib/evidence-chip-
 import { EvidenceChip } from "../evidence/EvidenceChip.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../shared/FloatingWidgetFrame.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
+import { countLabel } from "../../lib/count-label.js";
+import { useEscapeLayer } from "../../lib/planner-keys.js";
 
 export interface TruthModeIndicatorProps {
   readonly summary: TruthModeSceneSummary;
+  readonly embedded?: boolean;
 }
 
 const shellToken = TRUTH_MODE_TOKENS["known-unknown"];
@@ -27,6 +30,10 @@ const DEFAULT_PLACEMENT: FloatingWidgetPlacement = {
 };
 
 const AVOID_SELECTORS = [
+  ".bp-chrome",
+  ".bp-left",
+  ".bp-right",
+  ".bp-status-bar",
   ".planner-status-header",
   ".cockpit-layer-controls",
   "[data-testid='planner-toolbar']",
@@ -72,8 +79,8 @@ const compactStatusLineStyle: CSSProperties = {
   rowGap: 3,
   marginTop: 5,
   color: "rgba(247, 239, 226, 0.72)",
-  fontSize: 10.5,
-  fontWeight: 720,
+  fontSize: 11,
+  fontWeight: 600,
   lineHeight: 1.25,
 };
 
@@ -90,8 +97,8 @@ const compactStatusDotStyle: CSSProperties = {
   flex: "0 0 auto",
   marginRight: 5,
   borderRadius: "50%",
-  background: "#d8ad4a",
-  boxShadow: "0 0 8px rgba(216, 173, 74, 0.55)",
+  background: "#c98a5b",
+  boxShadow: "0 0 8px rgba(201, 138, 91, 0.55)",
 };
 
 const detailsStyle: CSSProperties = {
@@ -106,9 +113,9 @@ const detailsStyle: CSSProperties = {
 
 const labelStyle: CSSProperties = {
   margin: 0,
-  color: "#d8ad4a",
-  fontSize: 10,
-  fontWeight: 820,
+  color: "#c98a5b",
+  fontSize: 11,
+  fontWeight: 700,
   letterSpacing: "0.11em",
   lineHeight: 1.1,
   textTransform: "uppercase",
@@ -153,7 +160,7 @@ function Chip({ children, tone }: { readonly children: ReactNode; readonly tone:
         background: token.background,
         color: token.foreground,
         fontSize: 11,
-        fontWeight: 740,
+        fontWeight: 600,
         lineHeight: 1.2,
         whiteSpace: "normal",
       }}
@@ -181,64 +188,66 @@ function SummaryRow({ label, children }: { readonly label: string; readonly chil
   );
 }
 
-export function TruthModeIndicator({ summary }: TruthModeIndicatorProps): ReactElement {
+function TruthModeFrame({ embedded, issueLabel, cameraInteractionActive, children }: {
+  readonly embedded: boolean;
+  readonly issueLabel: string;
+  readonly cameraInteractionActive: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  if (embedded) return <div className="truth-mode-embedded" data-testid="truth-mode-indicator">{children}</div>;
+  return <FloatingWidgetFrame
+    id="truth-mode-indicator" title="Truth Mode" compactLabel={issueLabel}
+    className="truth-mode-widget" bodyClassName="truth-mode-widget__body"
+    strategy="fixed" testId="truth-mode-indicator" defaultPlacement={DEFAULT_PLACEMENT}
+    avoidSelectors={AVOID_SELECTORS} avoidPaddingPx={12} storageScope="planner-truth-mode-v1"
+    zIndex={38} autoCompact={cameraInteractionActive}
+  >{children}</FloatingWidgetFrame>;
+}
+
+export function TruthModeIndicator({ summary, embedded = false }: TruthModeIndicatorProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   const detailsId = useId();
   const issueCount = summary.knownIssues.length;
-  const collapsedSourceLabel = summary.generatedOrProceduralContent ? "Procedural" : "Measured";
-  const collapsedRuntimeLabel = summary.measuredRuntimeAssetsLoaded ? "Runtime loaded" : "Runtime not loaded";
-  const collapsedIssueLabel = issueCount > 0 ? `${String(issueCount)} issues` : "No issues";
-  const fullSourceLabel = summary.generatedOrProceduralContent ? "Procedural content present" : "Measured source only";
+  const collapsedSourceLabel = summary.displayedCaptureSource === "staged" ? "Staged capture"
+    : summary.displayedCaptureSource === "package" ? "Packaged capture"
+      : summary.generatedOrProceduralContent ? "Procedural" : "Source not established";
+  const collapsedRuntimeLabel = summary.measuredRuntimeAssetsLoaded ? "Runtime loaded"
+    : summary.displayedCaptureSource !== null ? "No signed runtime" : "Runtime not loaded";
+  const collapsedIssueLabel = issueCount > 0 ? countLabel(issueCount, "issue") : "No issues";
+  const fullSourceLabel = summary.displayedCaptureSource === "staged" ? "Staged capture displayed; alignment unverified"
+    : summary.displayedCaptureSource === "package" ? "Packaged capture displayed; verification not established"
+      : summary.generatedOrProceduralContent ? "Procedural content present" : "Source not established";
   const fullRuntimeLabel = summary.measuredRuntimeAssetsLoaded ? "Measured runtime loaded" : "Measured runtime not loaded";
-  const fullIssueLabel = issueCount > 0 ? `${String(issueCount)} known issues` : "No known issues";
+  const fullIssueLabel = issueCount > 0 ? countLabel(issueCount, "known issue") : "No known issues";
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
+  // Escape folds the summary away and hands focus back to its toggle.
+  useEscapeLayer("panel", { open, onEscape: () => { setOpen(false); }, returnFocusTo: toggleRef });
 
   return (
-    <FloatingWidgetFrame
-      id="truth-mode-indicator"
-      title="Truth Mode"
-      compactLabel={collapsedIssueLabel}
-      className="truth-mode-widget"
-      bodyClassName="truth-mode-widget__body"
-      strategy="fixed"
-      testId="truth-mode-indicator"
-      defaultPlacement={DEFAULT_PLACEMENT}
-      avoidSelectors={AVOID_SELECTORS}
-      avoidPaddingPx={12}
-      storageScope="planner-truth-mode-v1"
-      zIndex={38}
-      autoCompact={cameraInteractionActive}
-    >
-      <div style={contentStyle}>
+    <TruthModeFrame embedded={embedded} issueLabel={collapsedIssueLabel} cameraInteractionActive={cameraInteractionActive}>
+      <div style={embedded ? { ...contentStyle, width: "100%" } : contentStyle}>
         <button
+          ref={toggleRef}
           type="button"
           data-testid="truth-mode-toggle"
           aria-label={open ? "Hide Truth Mode summary" : "Open Truth Mode summary"}
           aria-expanded={open}
           aria-controls={detailsId}
           onClick={() => { setOpen((value) => !value); }}
-          style={indicatorButtonStyle}
+          style={embedded ? { ...indicatorButtonStyle, minHeight: 44, padding: "7px 10px" } : indicatorButtonStyle}
         >
           <ShieldQuestion size={18} aria-hidden="true" style={{ color: shellToken.border, flex: "0 0 auto" }} />
           <StatusDot summary={summary} />
-          <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ display: "block", color: "#d8ad4a", fontSize: 10, fontWeight: 820, letterSpacing: "0.1em", textTransform: "uppercase" }}>
+          {embedded ? <span style={{ flex: 1, minWidth: 0 }}>
+            <strong style={{ display: "block", fontSize: 11 }}>Planning provenance</strong>
+            <span style={{ display: "block", marginTop: 2, fontSize: 11 }}>{summary.truthStatusLabel} · {collapsedIssueLabel}</span>
+          </span> : <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", color: "#c98a5b", fontSize: 11, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
               Truth Mode L1
             </span>
-            <span style={{ display: "block", marginTop: 2, fontSize: 13, fontWeight: 800, lineHeight: 1.25 }}>
+            <span style={{ display: "block", marginTop: 2, fontSize: 13, fontWeight: 700, lineHeight: 1.25 }}>
               {summary.modeLabel}: {summary.truthStatusLabel}
             </span>
             <span
@@ -250,7 +259,7 @@ export function TruthModeIndicator({ summary }: TruthModeIndicatorProps): ReactE
               <CompactStatusItem>{collapsedRuntimeLabel}</CompactStatusItem>
               <CompactStatusItem>{collapsedIssueLabel}</CompactStatusItem>
             </span>
-          </span>
+          </span>}
         </button>
 
         {open && (
@@ -258,8 +267,8 @@ export function TruthModeIndicator({ summary }: TruthModeIndicatorProps): ReactE
             <header style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "12px 12px 10px" }}>
               <Info size={17} aria-hidden="true" style={{ color: shellToken.border, flex: "0 0 auto", marginTop: 2 }} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <p style={labelStyle}>Truth Mode L2</p>
-                <p style={{ ...bodyTextStyle, color: "#f7efe2", fontWeight: 760 }}>{summary.truthStatusLabel}</p>
+                <p style={labelStyle}>Truth Mode</p>
+                <p style={{ ...bodyTextStyle, color: "#f7efe2", fontWeight: 600 }}>{summary.truthStatusLabel}</p>
               </div>
               <button
                 type="button"
@@ -326,11 +335,11 @@ export function TruthModeIndicator({ summary }: TruthModeIndicatorProps): ReactE
 
             <section style={{ padding: "10px 12px 12px", borderTop: "1px solid rgba(247, 239, 226, 0.1)" }}>
               <p style={labelStyle}>Next action</p>
-              <p style={bodyTextStyle}>Open the Evidence lens for provenance records, review gates, and sign-off state.</p>
+              <p style={bodyTextStyle}>View sources and approvals in Evidence.</p>
             </section>
           </div>
         )}
       </div>
-    </FloatingWidgetFrame>
+    </TruthModeFrame>
   );
 }

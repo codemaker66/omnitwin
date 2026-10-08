@@ -1,9 +1,9 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { verifyToken } from "@clerk/backend";
 import { z } from "zod";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
-import { PlatformRoleSchema, type PlatformRole } from "@omnitwin/types";
-import { userInvitations, users } from "../db/schema.js";
+import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
+import { PlatformRoleSchema, USER_ROLES, type PlatformRole } from "@omnitwin/types";
+import { generalAuditLog, onboardingAuditEvents, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 
 // ---------------------------------------------------------------------------
@@ -34,7 +34,10 @@ const MockTokenSchema = z.object({
   venueId: z.string().nullable(),
 });
 
-const ALLOWED_ROLES = ["client", "planner", "staff", "hallkeeper", "admin"] as const;
+// The vocabulary is defined once in @omnitwin/types; this set only narrows an
+// untrusted string to it. Keeping a second literal here is how a new role
+// silently became "planner" on the invitation path (sanitizeRole below).
+const ALLOWED_ROLES = USER_ROLES;
 type AuthRole = typeof ALLOWED_ROLES[number];
 const allowedRoleSet = new Set<string>(ALLOWED_ROLES);
 
@@ -123,6 +126,7 @@ export function getApprovedDomainGrant(
 }
 
 type InvitationRow = typeof userInvitations.$inferSelect;
+type AuthTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 function invitationIsActive(invitation: InvitationRow, now: Date): boolean {
   return invitation.status === "pending" &&
@@ -130,16 +134,18 @@ function invitationIsActive(invitation: InvitationRow, now: Date): boolean {
     invitation.acceptedAt === null;
 }
 
-async function findPendingInvitation(db: Database, email: string, now: Date): Promise<InvitationRow | null> {
+async function findPendingInvitation(db: AuthTransaction, email: string, now: Date): Promise<InvitationRow | null> {
   const [emailInvitation] = await db
     .select()
     .from(userInvitations)
     .where(and(
       eq(userInvitations.status, "pending"),
       eq(userInvitations.email, email),
+      isNull(userInvitations.acceptedAt),
       or(isNull(userInvitations.expiresAt), gt(userInvitations.expiresAt, now)),
     ))
-    .limit(1);
+    .orderBy(asc(userInvitations.createdAt), asc(userInvitations.id))
+    .limit(1).for("update");
 
   if (emailInvitation !== undefined && invitationIsActive(emailInvitation, now)) {
     return emailInvitation;
@@ -154,9 +160,11 @@ async function findPendingInvitation(db: Database, email: string, now: Date): Pr
     .where(and(
       eq(userInvitations.status, "pending"),
       eq(userInvitations.domain, domain),
+      isNull(userInvitations.acceptedAt),
       or(isNull(userInvitations.expiresAt), gt(userInvitations.expiresAt, now)),
     ))
-    .limit(1);
+    .orderBy(asc(userInvitations.createdAt), asc(userInvitations.id))
+    .limit(1).for("update");
 
   if (domainInvitation !== undefined && invitationIsActive(domainInvitation, now)) {
     return domainInvitation;
@@ -177,6 +185,68 @@ async function findPendingInvitation(db: Database, email: string, now: Date): Pr
 // policy. A Clerk identity alone is not enough to become a planner.
 // ---------------------------------------------------------------------------
 
+// An account already linked to this Clerk identity, with no invitation waiting
+// for this email or its domain, is what nearly every request resolves to. The
+// transaction below makes no writes in that case and returns the same row, so
+// this single lock-free read answers it without an advisory lock, row locks or
+// a commit. First logins, unlinked rows and invitations still take the lock.
+async function findLinkedUserWithoutPendingInvitation(
+  db: Database,
+  clerkId: string,
+  email: string,
+  now: Date,
+): Promise<JwtUser | null> {
+  const domain = getEmailDomain(email);
+  const pendingInvitation = db.select({ id: userInvitations.id }).from(userInvitations).where(and(
+    eq(userInvitations.status, "pending"),
+    isNull(userInvitations.acceptedAt),
+    or(isNull(userInvitations.expiresAt), gt(userInvitations.expiresAt, now)),
+    domain === null
+      ? eq(userInvitations.email, email)
+      : or(eq(userInvitations.email, email), eq(userInvitations.domain, domain)),
+  ));
+  const [user] = await db.select({
+    id: users.id,
+    email: users.email,
+    name: users.name,
+    role: users.role,
+    platformRole: users.platformRole,
+    venueId: users.venueId,
+  }).from(users)
+    .where(and(eq(users.clerkId, clerkId), notExists(pendingInvitation)))
+    .limit(1);
+  if (user === undefined) return null;
+  return { id: user.id, email: user.email, name: user.name, role: user.role,
+    platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+}
+
+/**
+ * The audit record of a Clerk account's deletion. Clerk never gives a
+ * deleted account's id to another, so the deletion is final: the user.deleted
+ * webhook unlinks the local row and writes this, and a token that account
+ * was issued before it was deleted never links a row again (release audit
+ * events-diary-5: a Diary screen reconnecting with such a token would
+ * otherwise re-link its row by email and stay open for hours).
+ */
+export const CLERK_ACCOUNT_DELETED = { action: "clerk.user_deleted", targetType: "clerk_user" } as const;
+
+/** Serialises linking and unlinking one Clerk account: a sign-in that would
+ *  link it and the user.deleted webhook. A sign-in takes it after its email's
+ *  lock and before any users row; the webhook before its unlink. */
+export async function lockClerkAccount(db: Pick<Database, "execute">, clerkId: string): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`clerk-account:${clerkId}`}, 0))`);
+}
+
+/** Whether the user.deleted webhook has recorded this Clerk account. */
+export async function clerkAccountDeleted(db: Pick<Database, "select">, clerkId: string): Promise<boolean> {
+  const [row] = await db.select({ id: generalAuditLog.id }).from(generalAuditLog).where(and(
+    eq(generalAuditLog.targetType, CLERK_ACCOUNT_DELETED.targetType),
+    eq(generalAuditLog.targetId, clerkId),
+    eq(generalAuditLog.action, CLERK_ACCOUNT_DELETED.action),
+  )).limit(1);
+  return row !== undefined;
+}
+
 export async function getUserByClerkId(
   db: Database,
   clerkId: string,
@@ -185,110 +255,110 @@ export async function getUserByClerkId(
   const normalizedEmail = normalizeAuthEmail(email);
   if (normalizedEmail === null) return null;
 
-  // Look up existing user by clerkId
-  const [existing] = await db.select().from(users).where(eq(users.clerkId, clerkId)).limit(1);
-  if (existing !== undefined) {
-    return {
-      id: existing.id,
-      email: existing.email,
-      name: existing.name,
-      role: existing.role,
-      platformRole: sanitizePlatformRole(existing.platformRole),
-      venueId: existing.venueId,
-    };
-  }
+  const linked = await findLinkedUserWithoutPendingInvitation(db, clerkId, normalizedEmail, new Date());
+  if (linked !== null) return linked;
 
-  // Also check by email (for users created before Clerk migration, or seed users)
-  const [byEmail] = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
-  if (byEmail !== undefined) {
-    if (byEmail.clerkId !== null && byEmail.clerkId !== clerkId) {
-      return null;
+  return db.transaction(async (tx) => {
+    // HTTP, WebSocket, webhook and administrator writes share this lock.
+    // A second first-login request observes the committed account instead of
+    // losing an invitation race or creating a duplicate local identity.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
+    // A deletion of this account under way finishes first, or waits for us.
+    await lockClerkAccount(tx, clerkId);
+    const [byClerk] = await tx.select().from(users).where(eq(users.clerkId, clerkId)).limit(1).for("update");
+    const [byEmail] = byClerk === undefined
+      ? await tx.select().from(users).where(eq(users.email, normalizedEmail)).limit(1).for("update")
+      : [];
+    let user = byClerk ?? byEmail;
+    if (user !== undefined && user.clerkId !== null && user.clerkId !== clerkId) return null;
+    // Read under the account's lock: a deletion has either committed its
+    // record, or waits until this sign-in has committed and then unlinks it.
+    if (await clerkAccountDeleted(tx, clerkId)) return null;
+
+    const now = new Date();
+    let invitation = await findPendingInvitation(tx, normalizedEmail, now);
+    const hadPendingInvitation = invitation !== null;
+    if (invitation !== null) {
+      const memberships = await tx.select().from(workspaceMemberships)
+        .where(eq(workspaceMemberships.invitationId, invitation.id));
+      if (memberships.length > 0) {
+        const membership = memberships[0];
+        const [workspace] = membership === undefined ? [] : await tx.select().from(workspaces)
+          .where(and(eq(workspaces.id, membership.workspaceId), isNull(workspaces.deletedAt))).limit(1);
+        // Managed invitations cannot outlive a removed/suspended membership
+        // or move authority across a workspace/venue mismatch.
+        if (memberships.length !== 1 || membership?.status !== "invited" ||
+            membership.email !== normalizedEmail || workspace === undefined ||
+            (workspace.status !== "active" && workspace.status !== "onboarding") ||
+            workspace.primaryVenueId !== invitation.venueId || membership.venueRole !== invitation.role) invitation = null;
+      }
+      if (invitation?.venueId !== null && invitation !== null) {
+        const [venue] = await tx.select({ id: venues.id }).from(venues)
+          .where(and(eq(venues.id, invitation.venueId), isNull(venues.deletedAt))).limit(1);
+        if (venue === undefined) invitation = null;
+      }
     }
-    // Link Clerk ID to existing user
-    await db.update(users).set({ clerkId, updatedAt: new Date() }).where(eq(users.id, byEmail.id));
-    return {
-      id: byEmail.id,
-      email: byEmail.email,
-      name: byEmail.name,
-      role: byEmail.role,
-      platformRole: sanitizePlatformRole(byEmail.platformRole),
-      venueId: byEmail.venueId,
-    };
-  }
 
-  const now = new Date();
-  const invitation = await findPendingInvitation(db, normalizedEmail, now);
-  const grant: AccessGrant | null = invitation === null
-    ? getApprovedDomainGrant(normalizedEmail)
-    : { role: sanitizeRole(invitation.role), venueId: invitation.venueId };
+    // Existing users never change tenant through an invitation, and an
+    // existing administrator cannot lose rights by accepting a lesser grant.
+    if (invitation !== null && user !== undefined && user.venueId !== null &&
+        (user.venueId !== invitation.venueId ||
+          (user.role !== invitation.role && invitation.role !== "admin" && user.role !== "admin"))) invitation = null;
+    const grant = invitation === null
+      ? (user === undefined && !hadPendingInvitation ? getApprovedDomainGrant(normalizedEmail) : null)
+      : { role: sanitizeRole(invitation.role), venueId: invitation.venueId };
 
-  if (grant === null) return null;
-
-  if (invitation !== null) {
-    const created = await db.transaction(async (tx) => {
-      const [claimedInvitation] = await tx.update(userInvitations).set({
-        status: "accepted",
-        acceptedAt: now,
-        updatedAt: now,
-      }).where(and(
-        eq(userInvitations.id, invitation.id),
-        eq(userInvitations.status, "pending"),
-        isNull(userInvitations.acceptedAt),
-        or(isNull(userInvitations.expiresAt), gt(userInvitations.expiresAt, now)),
-      )).returning({ id: userInvitations.id });
-
-      if (claimedInvitation === undefined) return null;
-
-      const [inserted] = await tx.insert(users).values({
-        clerkId,
-        email: normalizedEmail,
-        name: defaultNameFromEmail(normalizedEmail),
-        role: grant.role,
-        platformRole: "none",
-        venueId: grant.venueId,
+    if (user === undefined) {
+      if (grant === null) return null;
+      [user] = await tx.insert(users).values({
+        clerkId, email: normalizedEmail, name: defaultNameFromEmail(normalizedEmail),
+        role: grant.role, platformRole: "none", venueId: grant.venueId,
       }).returning();
+      if (user === undefined) throw new Error("User insert returned no row");
+    } else if (user.clerkId === null || invitation !== null) {
+      const role = user.role === "admin" ? "admin" : grant?.role ?? user.role;
+      [user] = await tx.update(users).set({
+        clerkId, role, venueId: grant?.venueId ?? user.venueId, updatedAt: now,
+      }).where(and(eq(users.id, user.id), or(isNull(users.clerkId), eq(users.clerkId, clerkId)))).returning();
+      if (user === undefined) throw new Error("Identity changed during account linking");
+    }
 
-      if (inserted === undefined) return null;
+    if (invitation !== null) {
+      // The accepted marker is one write: the database CHECK requires both
+      // acceptedAt and acceptedBy whenever status is accepted.
+      const [accepted] = await tx.update(userInvitations).set({
+        status: "accepted", acceptedAt: now, acceptedBy: user.id, updatedAt: now,
+      }).where(and(eq(userInvitations.id, invitation.id), eq(userInvitations.status, "pending"),
+        isNull(userInvitations.acceptedAt), or(isNull(userInvitations.expiresAt), gt(userInvitations.expiresAt, now))))
+        .returning({ id: userInvitations.id });
+      if (accepted === undefined) throw new Error("Invitation changed during account linking");
+      const activated = await tx.update(workspaceMemberships).set({
+        userId: user.id, status: "active", venueRole: user.role, acceptedAt: now, updatedAt: now,
+      }).where(and(eq(workspaceMemberships.invitationId, invitation.id), eq(workspaceMemberships.status, "invited")))
+        .returning();
+      for (const membership of activated) {
+        await tx.insert(onboardingAuditEvents).values({
+          workspaceId: membership.workspaceId, eventType: "member_access_accepted",
+          summary: `Verified account connected for ${normalizedEmail} with ${user.role} venue access`, actorUserId: user.id,
+        });
+      }
+    }
+    return { id: user.id, email: user.email, name: user.name, role: user.role,
+      platformRole: sanitizePlatformRole(user.platformRole), venueId: user.venueId };
+  });
+}
 
-      await tx.update(userInvitations).set({
-        acceptedBy: inserted.id,
-        updatedAt: now,
-      }).where(eq(userInvitations.id, invitation.id));
-
-      return inserted;
-    });
-
-    if (created === null) return null;
-
-    return {
-      id: created.id,
-      email: created.email,
-      name: created.name,
-      role: created.role,
-      platformRole: sanitizePlatformRole(created.platformRole),
-      venueId: created.venueId,
-    };
-  }
-
-  const [created] = await db.insert(users).values({
-    clerkId,
-    email: normalizedEmail,
-    name: defaultNameFromEmail(normalizedEmail),
-    role: grant.role,
-    platformRole: "none",
-    venueId: grant.venueId,
-  }).returning();
-
-  if (created === undefined) return null;
-
-  return {
-    id: created.id,
-    email: created.email,
-    name: created.name,
-    role: created.role,
-    platformRole: sanitizePlatformRole(created.platformRole),
-    venueId: created.venueId,
-  };
+/**
+ * Clerk token verification options. With CLERK_JWT_KEY (the instance's PEM
+ * public key from the Clerk dashboard) tokens verify locally; otherwise Clerk
+ * fetches its JWKS over the network and re-fetches it every few minutes.
+ */
+export function clerkTokenVerificationOptions(
+  secretKey: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { readonly secretKey: string; readonly jwtKey?: string } {
+  const jwtKey = env["CLERK_JWT_KEY"]?.trim();
+  return jwtKey === undefined || jwtKey === "" ? { secretKey } : { secretKey, jwtKey };
 }
 
 // ---------------------------------------------------------------------------
@@ -337,9 +407,7 @@ export async function authenticate(
 
   let payload: Awaited<ReturnType<typeof verifyToken>>;
   try {
-    payload = await verifyToken(token, {
-      secretKey,
-    });
+    payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
   } catch {
     await reply.status(401).send({ error: "Invalid or expired token", code: "UNAUTHORIZED" });
     return;
@@ -363,17 +431,17 @@ export async function authenticate(
     return;
   }
 
-  try {
-    const user = await getUserByClerkId(_db, clerkId, emailResolution.email);
-    if (user === null) {
-      await reply.status(403).send({ error: "Invitation required", code: "INVITATION_REQUIRED" });
-      return;
-    }
-
-    request.user = user;
-  } catch {
-    await reply.status(500).send({ error: "Failed to resolve user", code: "SERVER_ERROR" });
+  // A failure to read the user (the database is down, or the account changed
+  // under a first sign-in) is thrown on: the error handler logs it with its
+  // cause, reports it and answers 500. Answering it here left a bare 500 that
+  // no log line and no report explained.
+  const user = await getUserByClerkId(_db, clerkId, emailResolution.email);
+  if (user === null) {
+    await reply.status(403).send({ error: "Invitation required", code: "INVITATION_REQUIRED" });
+    return;
   }
+
+  request.user = user;
 }
 
 // ---------------------------------------------------------------------------

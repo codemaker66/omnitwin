@@ -10,8 +10,14 @@ import {
   CalendarQuerySchema,
   CalendarBookingEntrySchema,
   CalendarResponseSchema,
+  CONTESTED_HORIZON_DAYS,
+  CONTESTED_LIMIT,
   ConflictReportSchema,
   CreateBookingSchema,
+  DECISIONS_DUE_HORIZON_DAYS,
+  DECISIONS_DUE_LIMIT,
+  NEXT_ACTIONS_DUE_HORIZON_DAYS,
+  NEXT_ACTIONS_DUE_LIMIT,
   MAX_CALENDAR_RANGE_DAYS,
   TransitionBookingSchema,
   TurnaroundRuleSchema,
@@ -50,8 +56,8 @@ function validHoldInput(): Record<string, unknown> {
 }
 
 describe("booking vocabulary", () => {
-  it("locks the four commitment kinds (Canon §2.1)", () => {
-    expect(BOOKING_KINDS).toEqual(["prospect", "hold", "ink", "internal_block"]);
+  it("locks the four commitment kinds (Canon §2.1) and the viewing (Canon §17 gap 3, migration 0100)", () => {
+    expect(BOOKING_KINDS).toEqual(["prospect", "hold", "ink", "internal_block", "viewing"]);
   });
 
   it("locks liveness: active plus the four exits (Canon §1)", () => {
@@ -117,6 +123,7 @@ describe("structural transition matrix (Canon §1/§3)", () => {
     ["hold", "lost"],
     ["ink", "cancelled"],
     ["internal_block", "released"],
+    ["viewing", "cancelled"],
   ];
 
   it("permits exactly the Canon lifecycle and nothing else (exhaustive)", () => {
@@ -142,10 +149,11 @@ describe("structural transition matrix (Canon §1/§3)", () => {
     expect(isValidBookingTransition("ink", "released")).toBe(false);
   });
 
-  it("nothing transitions into prospect or internal_block", () => {
+  it("nothing transitions into prospect, internal_block or viewing", () => {
     for (const from of BOOKING_STATES) {
       expect(isValidBookingTransition(from, "prospect")).toBe(false);
       expect(isValidBookingTransition(from, "internal_block")).toBe(false);
+      expect(isValidBookingTransition(from, "viewing")).toBe(false);
     }
   });
 });
@@ -287,6 +295,24 @@ describe("TransitionBookingSchema", () => {
 
   it("rejects vocabulary outside the state list", () => {
     expect(TransitionBookingSchema.safeParse({ toState: "confirmed" }).success).toBe(false);
+  });
+
+  it("carries a hold's details only when a booking is made provisional (roadmap N3)", () => {
+    const hold = {
+      decisionAt: "2026-10-12T11:00:00.000Z",
+      ownerUserId: "00000000-0000-4000-8000-0000000000aa",
+      nextAction: "Send the menu.",
+      nextActionDueAt: "2026-10-01T09:00:00.000Z",
+      rank: 2,
+      jointFlag: false,
+    };
+    expect(TransitionBookingSchema.safeParse({ toState: "hold", hold }).success).toBe(true);
+    // Each detail may be left to what the booking already has.
+    expect(TransitionBookingSchema.safeParse({ toState: "hold", hold: {} }).success).toBe(true);
+    expect(TransitionBookingSchema.safeParse({ toState: "ink", hold }).success).toBe(false);
+    for (const wrong of [{ nextAction: "  " }, { rank: 0 }, { ownerUserId: "Fiona" }, { decisionAt: "next Friday" }]) {
+      expect(TransitionBookingSchema.safeParse({ toState: "hold", hold: { ...hold, ...wrong } }).success).toBe(false);
+    }
   });
 });
 
@@ -484,6 +510,23 @@ describe("Calendar entries and conflicts", () => {
     expect(phase.success).toBe(true);
   });
 
+  it("reads a phase of an event stored with no name, so one never fails the venue's whole range (the event-name ruling)", () => {
+    const phase = {
+      entryType: "phase",
+      id: "00000000-0000-4000-8000-000000000004",
+      spaceId: SPACE_ID,
+      eventId: "00000000-0000-4000-8000-000000000005",
+      eventName: "",
+      name: "Setup",
+      startsAt: "2026-09-18T15:00:00.000Z",
+      endsAt: "2026-09-18T18:00:00.000Z",
+      sortOrder: 0,
+    };
+    expect(CalendarEntrySchema.parse(phase)).toMatchObject({ entryType: "phase", eventName: "" });
+    expect(CalendarEntrySchema.parse({ ...phase, eventName: "   " })).toMatchObject({ eventName: "" });
+    expect(CalendarEntrySchema.safeParse({ ...phase, eventName: "x".repeat(201) }).success).toBe(false);
+  });
+
   it("rejects an unknown entry type", () => {
     expect(
       CalendarEntrySchema.safeParse({ entryType: "note", id: "x" }).success,
@@ -594,6 +637,259 @@ describe("Calendar entries and conflicts", () => {
     expect(
       CalendarBookingEntrySchema.safeParse({ ...entry, guestCount: -1 }).success,
     ).toBe(false);
+  });
+
+  it("reads a booking stored with an empty title, so one such row never fails the venue's whole range (API-9)", () => {
+    // Rows written before #350 can carry "" (a public enquiry's blank name).
+    // The read model says what is stored; the writers still refuse it, so
+    // the drawer's title is how the row is put right.
+    const untitled = {
+      entryType: "booking",
+      id: BOOKING_ID,
+      spaceId: SPACE_ID,
+      kind: "prospect",
+      status: "active",
+      state: "prospect",
+      title: "",
+      eventType: null,
+      startsAt: "2026-09-16T12:00:00.000Z",
+      endsAt: "2026-09-16T16:00:00.000Z",
+      rank: null,
+      jointFlag: false,
+      decisionAt: null,
+      ownerUserId: null,
+      nextAction: null,
+      nextActionDueAt: null,
+      eventId: null,
+      seriesId: null,
+    };
+    expect(CalendarBookingEntrySchema.safeParse(untitled).success).toBe(true);
+    expect(CalendarResponseSchema.safeParse({
+      venueId: VENUE_ID,
+      range: { from: "2026-09-14T00:00:00.000Z", to: "2026-09-21T00:00:00.000Z" },
+      rooms: [],
+      entries: [untitled, { ...untitled, id: "00000000-0000-4000-8000-00000000000e", title: "Chamber dinner" }],
+      conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "Checked" } } },
+    }).success).toBe(true);
+    // A write's reply carries the booking as stored too, so moving one that
+    // is still untitled is not refused after it was written.
+    const { entryType: _entryType, ...stored } = untitled;
+    const reply = {
+      ...stored, venueId: VENUE_ID, notes: null, createdBy: null, enquiryId: null,
+      createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-16T08:00:00.000Z",
+    };
+    expect(BookingSchema.safeParse(reply).success).toBe(true);
+    expect(BookingSchema.safeParse({ ...reply, title: "x".repeat(201) }).success).toBe(false);
+    // Still bounded, and still never written.
+    expect(CalendarBookingEntrySchema.safeParse({ ...untitled, title: "x".repeat(201) }).success).toBe(false);
+    expect(UpdateBookingSchema.safeParse({ title: "" }).success).toBe(false);
+    expect(UpdateBookingSchema.safeParse({ title: "   " }).success).toBe(false);
+    expect(CreateBookingSchema.safeParse({
+      venueId: VENUE_ID, spaceId: SPACE_ID, kind: "prospect", title: "",
+      startsAt: "2026-09-16T12:00:00.000Z", endsAt: "2026-09-16T16:00:00.000Z",
+    }).success).toBe(false);
+  });
+
+  it("names the owner when the server knows them, and stays valid when it does not (T-619)", () => {
+    const entry = {
+      entryType: "booking",
+      id: BOOKING_ID,
+      spaceId: SPACE_ID,
+      kind: "hold",
+      status: "active",
+      state: "hold",
+      title: "MacLeod wedding",
+      eventType: "wedding",
+      startsAt: "2026-11-14T15:00:00.000Z",
+      endsAt: "2026-11-14T23:00:00.000Z",
+      rank: 1,
+      jointFlag: false,
+      decisionAt: "2026-10-02T12:00:00.000Z",
+      ownerUserId: "00000000-0000-4000-8000-0000000000aa",
+      nextAction: "Call the couple.",
+      nextActionDueAt: "2026-09-30T09:00:00.000Z",
+      eventId: null,
+      seriesId: null,
+    };
+    expect(CalendarBookingEntrySchema.parse({ ...entry, ownerName: "Fiona Coordinator" }).ownerName)
+      .toBe("Fiona Coordinator");
+    // Absent: an older server. Null: no owner, or the user row is gone.
+    expect(CalendarBookingEntrySchema.safeParse(entry).success).toBe(true);
+    expect(CalendarBookingEntrySchema.safeParse({ ...entry, ownerName: null }).success).toBe(true);
+    expect(CalendarBookingEntrySchema.safeParse({ ...entry, ownerName: "x".repeat(201) }).success).toBe(false);
+  });
+
+  it("carries the venue-wide decisions list only as active holds with a decision date (T-619)", () => {
+    const hold = {
+      entryType: "booking",
+      id: BOOKING_ID,
+      spaceId: SPACE_ID,
+      kind: "hold",
+      status: "active",
+      state: "hold",
+      title: "MacLeod wedding",
+      eventType: "wedding",
+      startsAt: "2027-03-20T15:00:00.000Z",
+      endsAt: "2027-03-20T23:00:00.000Z",
+      rank: 2,
+      jointFlag: false,
+      decisionAt: "2026-09-25T12:00:00.000Z",
+      ownerUserId: null,
+      nextAction: null,
+      nextActionDueAt: null,
+      eventId: null,
+      seriesId: null,
+      ownerName: null,
+    };
+    const base = {
+      venueId: VENUE_ID,
+      range: { from: "2026-09-21T00:00:00.000Z", to: "2026-09-28T00:00:00.000Z" },
+      rooms: [],
+      entries: [],
+      conflicts: {
+        conflicts: [],
+        checks: {
+          inkDoubleBook: { status: "checked" },
+          holdOverlap: { status: "checked" },
+          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+        },
+      },
+    };
+    // Absent: an older server, which says nothing about decisions.
+    expect(CalendarResponseSchema.safeParse(base).success).toBe(true);
+    const parsed = CalendarResponseSchema.parse({ ...base, decisionsDue: { holds: [hold], total: 3 } });
+    expect(parsed.decisionsDue?.holds[0]?.title).toBe("MacLeod wedding");
+    expect(parsed.decisionsDue?.total).toBe(3);
+    // A confirmed booking, a released hold or a hold with no decision date
+    // has no decision due, and the contract refuses to carry one.
+    for (const wrong of [
+      { ...hold, kind: "ink", state: "ink", rank: null },
+      { ...hold, status: "released", state: "released" },
+      { ...hold, decisionAt: null },
+    ]) {
+      expect(CalendarResponseSchema.safeParse({ ...base, decisionsDue: { holds: [wrong], total: 1 } }).success).toBe(false);
+    }
+    expect(CalendarResponseSchema.safeParse({ ...base, decisionsDue: { holds: [hold], total: 0 } }).success).toBe(false);
+    expect(DECISIONS_DUE_HORIZON_DAYS).toBe(7);
+    expect(CalendarResponseSchema.safeParse({
+      ...base,
+      decisionsDue: { holds: Array.from({ length: DECISIONS_DUE_LIMIT + 1 }, () => hold), total: 60 },
+    }).success).toBe(false);
+  });
+
+  it("carries the venue-wide Needs attention list only as active holds with a next action date (roadmap N3)", () => {
+    const hold = {
+      entryType: "booking",
+      id: BOOKING_ID,
+      spaceId: SPACE_ID,
+      kind: "hold",
+      status: "active",
+      state: "hold",
+      title: "Hartley wedding",
+      eventType: "wedding",
+      startsAt: "2027-03-20T15:00:00.000Z",
+      endsAt: "2027-03-20T23:00:00.000Z",
+      rank: 1,
+      jointFlag: false,
+      decisionAt: null,
+      ownerUserId: null,
+      nextAction: "Call the Hartleys about the menu.",
+      nextActionDueAt: "2026-09-25T09:00:00.000Z",
+      eventId: null,
+      seriesId: null,
+      ownerName: null,
+    };
+    const base = {
+      venueId: VENUE_ID,
+      range: { from: "2026-09-21T00:00:00.000Z", to: "2026-09-28T00:00:00.000Z" },
+      rooms: [],
+      entries: [],
+      conflicts: {
+        conflicts: [],
+        checks: {
+          inkDoubleBook: { status: "checked" },
+          holdOverlap: { status: "checked" },
+          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+        },
+      },
+    };
+    // Absent: an older server, which says nothing about next actions.
+    expect(CalendarResponseSchema.safeParse(base).success).toBe(true);
+    const parsed = CalendarResponseSchema.parse({ ...base, nextActionsDue: { holds: [hold], total: 2 } });
+    expect(parsed.nextActionsDue?.holds[0]?.nextAction).toBe("Call the Hartleys about the menu.");
+    expect(parsed.nextActionsDue?.total).toBe(2);
+    // A confirmed booking, a released hold or a hold with no next action date
+    // needs no attention here, and the contract refuses to carry one.
+    for (const wrong of [
+      { ...hold, kind: "ink", state: "ink", rank: null },
+      { ...hold, status: "released", state: "released" },
+      { ...hold, nextActionDueAt: null },
+    ]) {
+      expect(CalendarResponseSchema.safeParse({ ...base, nextActionsDue: { holds: [wrong], total: 1 } }).success).toBe(false);
+    }
+    expect(CalendarResponseSchema.safeParse({ ...base, nextActionsDue: { holds: [hold], total: 0 } }).success).toBe(false);
+    expect(NEXT_ACTIONS_DUE_HORIZON_DAYS).toBe(7);
+    expect(CalendarResponseSchema.safeParse({
+      ...base,
+      nextActionsDue: { holds: Array.from({ length: NEXT_ACTIONS_DUE_LIMIT + 1 }, () => hold), total: 60 },
+    }).success).toBe(false);
+  });
+
+  it("contested is optional (older servers), and each date carries two or more bookings, one a hold (roadmap N3)", () => {
+    const hold = {
+      entryType: "booking" as const,
+      id: "00000000-0000-4000-8000-0000000000c1",
+      spaceId: VENUE_ID,
+      kind: "hold" as const,
+      status: "active" as const,
+      state: "hold" as const,
+      title: "MacLeod wedding",
+      eventType: "wedding",
+      startsAt: "2026-10-03T12:00:00.000Z",
+      endsAt: "2026-10-03T22:00:00.000Z",
+      rank: 1,
+      jointFlag: false,
+      decisionAt: null,
+      ownerUserId: null,
+      nextAction: null,
+      nextActionDueAt: null,
+      eventId: null,
+      seriesId: null,
+    };
+    const second = { ...hold, id: "00000000-0000-4000-8000-0000000000c2", title: "Guild dinner", rank: 2 };
+    const confirmed = { ...hold, id: "00000000-0000-4000-8000-0000000000c3", title: "Chamber dinner", kind: "ink" as const, state: "ink" as const, rank: null };
+    const date = (bookings: readonly unknown[]) => ({ spaceId: VENUE_ID, startsAt: hold.startsAt, endsAt: hold.endsAt, bookings });
+    const base = {
+      venueId: VENUE_ID,
+      range: { from: "2026-09-28T00:00:00.000Z", to: "2026-10-05T00:00:00.000Z" },
+      rooms: [],
+      entries: [],
+      conflicts: {
+        conflicts: [],
+        checks: {
+          inkDoubleBook: { status: "checked" },
+          holdOverlap: { status: "checked" },
+          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+        },
+      },
+    };
+    // Absent: an older server, which says nothing about contested dates.
+    expect(CalendarResponseSchema.safeParse(base).success).toBe(true);
+    const parsed = CalendarResponseSchema.parse({ ...base, contested: { dates: [date([hold, second]), date([confirmed, hold])], total: 5 } });
+    expect(parsed.contested?.dates.map((entry) => entry.bookings.map((booking) => booking.title))).toEqual([
+      ["MacLeod wedding", "Guild dinner"],
+      ["Chamber dinner", "MacLeod wedding"],
+    ]);
+    // A lone booking, or confirmed bookings with no hold, contest nothing.
+    for (const wrong of [[hold], [confirmed, { ...confirmed, id: "00000000-0000-4000-8000-0000000000c4" }]]) {
+      expect(CalendarResponseSchema.safeParse({ ...base, contested: { dates: [date(wrong)], total: 1 } }).success).toBe(false);
+    }
+    expect(CalendarResponseSchema.safeParse({ ...base, contested: { dates: [date([hold, second])], total: 0 } }).success).toBe(false);
+    expect(CONTESTED_HORIZON_DAYS).toBe(365);
+    expect(CalendarResponseSchema.safeParse({
+      ...base,
+      contested: { dates: Array.from({ length: CONTESTED_LIMIT + 1 }, () => date([hold, second])), total: 30 },
+    }).success).toBe(false);
   });
 
   it("turnaroundRules are optional (older servers) and carry the rule wire shape when present", () => {

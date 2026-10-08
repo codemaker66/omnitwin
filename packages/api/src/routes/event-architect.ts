@@ -1,16 +1,32 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
+  AI_BUDGET_REACHED,
+  AI_DRAFTS_UNAVAILABLE,
   CreateEventArchitectRunInputSchema,
   CreateEventArchitectOpsReviewInputSchema,
+  CreateEventBriefDraftInputSchema,
   EventArchitectCandidateSelectionSchema,
   EventArchitectOpsReviewGateSchema,
   PersistedEventArchitectRunSchema,
   SelectEventArchitectCandidateInputSchema,
+  eventArchitectOpsReviewerAuthorityFor,
   type EventArchitectOpsReviewerAuthority,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import type { Env } from "../env.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
+import { AIAccessPolicy } from "../services/ai-access.js";
+import {
+  AIAssistantDisabledError,
+  AIDraftsUnavailableError,
+  DisabledAIGenerationAdapter,
+  createAIStructuredGenerationAdapterFromEnv,
+  type AIStructuredGenerationAdapter,
+} from "../services/ai-assistant.js";
+import { AIBudgetReachedError, venueAllowanceMeter, type AIUsageMeter } from "../services/ai-usage.js";
+import { loadEventBriefRoom, readEventBrief } from "../services/event-brief-draft.js";
+import { canAccessInternalEvent } from "../utils/query.js";
 import {
   EventArchitectCandidateNotFoundError,
   EventArchitectCatalogueNotReadyError,
@@ -32,17 +48,21 @@ import {
   selectEventArchitectCandidate,
 } from "../services/event-architect.js";
 
-const RunParamsSchema = z.object({ runId: z.string().uuid() }).strict();
-const CandidateParamsSchema = z.object({ candidateId: z.string().uuid() }).strict();
+const RunParamsSchema = z.object({ runId: z.uuid() }).strict();
+const CandidateParamsSchema = z.object({ candidateId: z.uuid() }).strict();
 
 function validationError(reply: FastifyReply, details: unknown): FastifyReply {
   return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details });
 }
 
+const BriefStatusQuery = z.object({ venueId: z.uuid().optional() });
+
 function roleCanArchitect(request: FastifyRequest, venueId: string): "ok" | "wrong_venue" | "wrong_role" {
   if (isPlatformAdmin(request.user)) return "ok";
   if (request.user.venueId !== venueId) return "wrong_venue";
-  return ["admin", "staff", "hallkeeper", "planner"].includes(request.user.role)
+  // UserRoleSchema defines planner as the default customer role and client
+  // as its legacy alias. Neither grants internal venue planning authority.
+  return canAccessInternalEvent(request.user, venueId)
     ? "ok"
     : "wrong_role";
 }
@@ -72,9 +92,10 @@ function requireOpsReviewAuthority(
     void reply.status(404).send({ error: "Event Architect resource not found", code: "NOT_FOUND" });
     return null;
   }
-  if (request.user.role === "admin") return "venue_admin";
-  if (request.user.role === "hallkeeper") return "venue_hallkeeper";
-  if (request.user.role === "staff") return "venue_staff";
+  // The venue's staff, hallkeepers, managers and administrators, each stored
+  // under its own authority; the web offers the form from the same list.
+  const authority = eventArchitectOpsReviewerAuthorityFor(request.user.role);
+  if (authority !== null) return authority;
   void reply.status(403).send({
     error: "Event Architect Ops review requires venue operations authority",
     code: "FORBIDDEN",
@@ -162,9 +183,101 @@ async function runArchitectCommand<T>(
 
 export async function eventArchitectRoutes(
   server: FastifyInstance,
-  opts: { db: Database },
+  opts: {
+    db: Database;
+    /** Configures the provider that reads event briefs; absent, it is off. */
+    env?: Env;
+    /** A provider a test supplies in place of the environment's. */
+    briefReader?: AIStructuredGenerationAdapter;
+    /** Holds each brief read to its venue's AI allowance and records it (T-656); the venue allowance meter unless given. */
+    aiUsage?: AIUsageMeter;
+    /** Which venues and drafts are switched on (C1); the environment's unless a test names one. */
+    access?: AIAccessPolicy;
+  },
 ): Promise<void> {
   const { db } = opts;
+  const briefReader = opts.briefReader
+    ?? (opts.env === undefined
+      ? new DisabledAIGenerationAdapter()
+      : createAIStructuredGenerationAdapterFromEnv(opts.env, opts.aiUsage ?? venueAllowanceMeter(db, opts.env, server.log)));
+  const access = opts.access ?? (opts.env === undefined ? AIAccessPolicy.unrestricted() : AIAccessPolicy.fromEnv(opts.env));
+
+  // -------------------------------------------------------------------------
+  // Typed event briefs (T-650). A planner's description is read by the AI
+  // into a draft of the brief, with what it assumed and what the engine
+  // cannot represent. The same authority as creating a run may ask; the
+  // server's own "AI is off" status hides the feature; contact details are
+  // scrubbed before the description is sent; the answer is an unchecked
+  // draft, and nothing runs or is stored until a person generates options.
+  // -------------------------------------------------------------------------
+
+  // The status is for the venue named in ?venueId= where the person may plan
+  // there, else for the venue they work at: a venue the environment has not
+  // switched on for brief reading is told AI is off (C1).
+  server.get("/brief-drafts/status", { preHandler: [authenticate] }, async (request) => {
+    const asked = BriefStatusQuery.safeParse(request.query);
+    const venueId = asked.success && asked.data.venueId !== undefined && roleCanArchitect(request, asked.data.venueId) === "ok"
+      ? asked.data.venueId
+      : request.user.venueId;
+    return { data: access.statusFor(briefReader.status, venueId, "event_brief") };
+  });
+
+  server.post("/brief-drafts", {
+    preHandler: [authenticate],
+    // Each read is a paid model call; a person reading briefs by hand never
+    // comes near this.
+    config: { rateLimit: { max: 12, timeWindow: "1 minute" } },
+  }, async (request, reply) => {
+    const body = CreateEventBriefDraftInputSchema.safeParse(request.body);
+    if (!body.success) return validationError(reply, body.error.issues);
+    if (!requireArchitectAccess(request, reply, body.data.venueId)) return;
+    const status = access.statusFor(briefReader.status, body.data.venueId, "event_brief");
+    if (!status.configured) {
+      return reply.status(503).send({
+        error: status.disabledReason ?? "AI assistant is not configured",
+        code: "AI_ASSISTANT_DISABLED",
+      });
+    }
+    const room = await loadEventBriefRoom(db, body.data.venueId, body.data.spaceId);
+    if (room === null) return reply.status(404).send({ error: "Event Architect resource not found", code: "NOT_FOUND" });
+
+    // The person who asked going away (Stop, or leaving the page) stops the
+    // provider request too.
+    const abandoned = new AbortController();
+    const onClose = (): void => { if (!reply.raw.writableEnded) abandoned.abort(); };
+    reply.raw.once("close", onClose);
+    try {
+      // The read is the room's venue's: held to its monthly AI allowance and
+      // recorded in the AI usage ledger (T-656).
+      const draft = await readEventBrief(briefReader, {
+        description: body.data.description,
+        room,
+        attribution: { venueId: body.data.venueId, userId: request.user.id },
+        signal: abandoned.signal,
+      });
+      return { data: draft };
+    } catch (err) {
+      if (err instanceof AIAssistantDisabledError) {
+        return reply.status(503).send({ error: err.message, code: "AI_ASSISTANT_DISABLED" });
+      }
+      if (err instanceof AIDraftsUnavailableError) {
+        return reply.status(503).send({ error: err.message, code: AI_DRAFTS_UNAVAILABLE });
+      }
+      if (err instanceof AIBudgetReachedError) {
+        return reply.status(429).send({ error: err.message, code: AI_BUDGET_REACHED });
+      }
+      // The errors carry a status, a reason or contract paths, never the
+      // description itself.
+      if (abandoned.signal.aborted) {
+        request.log.info({ err }, "Event brief reading stopped by the requester");
+      } else {
+        request.log.error({ err }, "Event brief reading failed");
+      }
+      return reply.status(502).send({ error: "AI draft generation failed", code: "AI_DRAFT_GENERATION_FAILED" });
+    } finally {
+      reply.raw.off("close", onClose);
+    }
+  });
 
   server.post("/runs", { preHandler: [authenticate] }, async (request, reply) => {
     const body = CreateEventArchitectRunInputSchema.safeParse(request.body);

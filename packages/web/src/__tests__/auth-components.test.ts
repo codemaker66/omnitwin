@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -51,6 +51,9 @@ const clerkProviderMock = vi.hoisted(() =>
 interface CapturedClerkFormProps {
   readonly appearance?: CapturedClerkProviderProps["appearance"];
   readonly routing?: string;
+  readonly signUpUrl?: string;
+  readonly signInUrl?: string;
+  readonly fallbackRedirectUrl?: string;
 }
 
 const signInMock = vi.hoisted(() =>
@@ -63,9 +66,13 @@ const signUpMock = vi.hoisted(() =>
 
 // Mock react-router-dom
 const mockNavigate = vi.fn();
+const mockLocation = { pathname: "/dashboard", search: "", hash: "" };
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
+  useLocation: () => mockLocation,
   Navigate: ({ to }: { to: string }) => `Redirect to ${to}`,
+  // The denial screen's "Back to Venviewer" next action.
+  Link: ({ to, children }: { to: string; children: unknown }) => `Link to ${to}: ${String(children)}`,
   RouterProvider: ({ router }: { router: unknown }) => `Router: ${String(router)}`,
   createBrowserRouter: (routes: unknown) => routes,
 }));
@@ -86,6 +93,7 @@ vi.mock("@clerk/react", () => ({
   SignedOut: () => null,
   useUser: () => ({ isLoaded: true, isSignedIn: false, user: null }),
   useAuth: () => ({ getToken: vi.fn() }),
+  useClerk: () => ({ signOut: vi.fn() }),
 }));
 
 // Mock auth store
@@ -117,6 +125,9 @@ vi.mock("../stores/auth-store.js", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockLocation.pathname = "/dashboard";
+  mockLocation.search = "";
+  mockLocation.hash = "";
   mockAuthState.user = null;
   mockAuthState.isAuthenticated = false;
   mockAuthState.isLoading = false;
@@ -154,12 +165,34 @@ describe("ProtectedRoute", () => {
       children: "Platform surface",
     }));
 
-    expect(screen.getByRole("alert").textContent).toContain("reserved for Venviewer platform admins");
+    expect(screen.getByRole("alert").textContent).toContain("Platform access needed");
     expect(screen.queryByText("Platform surface")).toBeNull();
+  });
+
+  // The Diary's route admits by the rule its header link and Find offer it by
+  // (opensDiary), so a platform admin offered the Diary is never refused it.
+  it.each([
+    ["a platform admin holding a customer's role", { role: "planner", platformRole: "admin" as const }, true],
+    ["the venue's hallkeeper", { role: "hallkeeper", platformRole: "none" as const }, true],
+    ["the venue's sales", { role: "sales", platformRole: "none" as const }, true],
+    ["a planner", { role: "planner", platformRole: "none" as const }, false],
+    ["a platform operator holding a customer's role", { role: "client", platformRole: "operator" as const }, false],
+  ])("opens the Diary for %s only where its link is offered", async (_who, person, opens) => {
+    mockAuthState.isAuthenticated = true;
+    mockAuthState.user = { id: "u3", email: "diary@test.com", venueId: "v1", name: "Diary Reader", ...person };
+    const { ProtectedRoute } = await import("../components/auth/ProtectedRoute.js");
+    const { opensDiary } = await import("../lib/role-capabilities.js");
+    expect(opensDiary(mockAuthState.user)).toBe(opens);
+
+    render(createElement(ProtectedRoute, { admits: opensDiary, children: "The Diary" }));
+
+    expect(screen.queryByText("The Diary") !== null).toBe(opens);
+    expect(screen.queryByRole("alert") !== null).toBe(!opens);
   });
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllEnvs();
   vi.resetModules();
 });
@@ -205,9 +238,13 @@ describe("ClerkRouteProvider", () => {
     expect(socialButton.border).toContain("82, 230, 224");
     expect(socialButton.background).toContain("linear-gradient");
     expect(socialButton.color).toBe("#fff7e8");
-    expect(socialButton.fontWeight).toBe("800");
+    // T-615: 700, not 800. Inter is loaded at 200–600 (router.tsx), so 800 was
+    // never a real face — the browser synthesised it from 600. The register
+    // pass normalised every weight above 700 onto the axis the app actually
+    // ships; the control is still the heaviest thing on the sign-in card.
+    expect(socialButton.fontWeight).toBe("700");
     expect(socialButtonText.color).toBe("#fff7e8");
-    expect(socialButtonText.fontWeight).toBe("800");
+    expect(socialButtonText.fontWeight).toBe("700");
   });
 });
 
@@ -217,7 +254,7 @@ describe("OAuthConsentPage", () => {
 
     render(createElement(OAuthConsentPage));
 
-    expect(screen.getByLabelText("Venviewer OAuth consent").textContent).toContain("Review external access");
+    expect(screen.getByLabelText("Venviewer OAuth consent").textContent).toContain("Review access.");
     expect(screen.getByLabelText("OAuth consent decision").textContent).toContain("OAuthConsent");
     expect(document.title).toBe("OAuth consent - Venviewer");
   });
@@ -249,11 +286,55 @@ describe("OAuthConsentPage", () => {
     const routerSource = await readFile(resolve("src/router.tsx"), "utf-8");
 
     expect(routerSource).toContain('path: "/oauth-consent"');
-    expect(routerSource).toContain("withClerk(<OAuthConsentPage />)");
+    expect(routerSource).toContain("withClerk(<OAuthConsentPage />, OAuthConsentPage)");
   });
 });
 
 describe("Pages", () => {
+  it("uses the role-aware arrival after sign-in and a plain registration link when no destination was requested", async () => {
+    const { LoginPage } = await import("../pages/LoginPage.js");
+    render(createElement(LoginPage));
+    const props = signInMock.mock.calls.at(-1)?.[0];
+    expect(props?.fallbackRedirectUrl).toBe("/app");
+    expect(props?.signUpUrl).toBe("/register");
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("uses the role-aware arrival after account creation and a plain sign-in link when no destination was requested", async () => {
+    const { RegisterPage } = await import("../pages/RegisterPage.js");
+    render(createElement(RegisterPage));
+    const props = signUpMock.mock.calls.at(-1)?.[0];
+    expect(props?.fallbackRedirectUrl).toBe("/app");
+    expect(props?.signInUrl).toBe("/login");
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("returns a confirmed account to its original internal destination", async () => {
+    mockLocation.search = "?returnTo=%2Fdiary%3Fdate%3D2026-09-07";
+    mockAuthState.isAuthenticated = true;
+    mockAuthState.user = { id: "db-user", email: "team@example.test", name: "Team", role: "admin", platformRole: "none", venueId: "venue" };
+    const { LoginPage } = await import("../pages/LoginPage.js");
+    render(createElement(LoginPage));
+    expect(mockNavigate).toHaveBeenCalledWith("/diary?date=2026-09-07", { replace: true });
+  });
+
+  it("preserves a safe destination when moving from sign-in to account creation", async () => {
+    mockLocation.search = "?returnTo=%2Fhallkeeper%2Ftoday";
+    const { LoginPage } = await import("../pages/LoginPage.js");
+    render(createElement(LoginPage));
+    expect(signInMock.mock.calls.at(-1)?.[0].signUpUrl).toBe("/register?returnTo=%2Fhallkeeper%2Ftoday");
+    expect(signInMock.mock.calls.at(-1)?.[0].fallbackRedirectUrl).toBe("/hallkeeper/today");
+  });
+
+  it("ignores an external return destination and uses platform owner routing", async () => {
+    mockLocation.search = "?returnTo=https%3A%2F%2Fexample.test";
+    mockAuthState.isAuthenticated = true;
+    mockAuthState.user = { id: "db-owner", email: "owner@example.test", name: "Owner", role: "client", platformRole: "admin", venueId: null };
+    const { RegisterPage } = await import("../pages/RegisterPage.js");
+    render(createElement(RegisterPage));
+    expect(mockNavigate).toHaveBeenCalledWith("/dashboard?view=onboarding", { replace: true });
+  });
+
   it("LoginPage exports", async () => {
     const { LoginPage } = await import("../pages/LoginPage.js");
     expect(typeof LoginPage).toBe("function");

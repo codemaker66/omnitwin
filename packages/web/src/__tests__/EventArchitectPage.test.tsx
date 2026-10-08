@@ -1,14 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import {
   CreateEventArchitectRunInputSchema,
   SelectEventArchitectCandidateInputSchema,
+  interpretEventBriefExtraction,
   runEventArchitect,
+  type AIAssistantStatus,
   type EventArchitectCandidateSelection,
   type EventArchitectRequest,
+  type EventBriefDraft,
+  type EventBriefExtraction,
   type PersistedEventArchitectRun,
 } from "@omnitwin/types";
+import { ApiError } from "../api/client.js";
+import { resetEventBriefReaderAvailability } from "../hooks/use-event-brief-reader-available.js";
 import { EventArchitectPage } from "../pages/EventArchitectPage.js";
 import { useAuthStore } from "../stores/auth-store.js";
 
@@ -27,6 +33,12 @@ vi.mock("../api/spaces.js", () => ({
 vi.mock("../components/dashboard/NotificationCenter.js", () => ({
   NotificationCenter: () => null,
 }));
+// The shell reads the unread count for the nav chip; this suite does not
+// exercise notifications, so the edge is stubbed like the rest of them.
+vi.mock("../api/notifications.js", () => ({
+  listNotifications: () => Promise.resolve([]),
+  getUnreadNotificationCount: () => Promise.resolve(0),
+}));
 
 
 const {
@@ -35,6 +47,8 @@ const {
   mockSelectEventArchitectCandidate,
   mockGetEventArchitectOpsReview,
   mockCreateEventArchitectOpsReview,
+  mockGetEventBriefReaderStatus,
+  mockReadEventBrief,
   mockGetVenue,
   mockListVenues,
 } = vi.hoisted(() => ({
@@ -43,6 +57,8 @@ const {
   mockSelectEventArchitectCandidate: vi.fn(),
   mockGetEventArchitectOpsReview: vi.fn(),
   mockCreateEventArchitectOpsReview: vi.fn(),
+  mockGetEventBriefReaderStatus: vi.fn(),
+  mockReadEventBrief: vi.fn(),
   mockGetVenue: vi.fn(),
   mockListVenues: vi.fn(),
 }));
@@ -53,7 +69,14 @@ vi.mock("../api/event-architect.js", () => ({
   selectEventArchitectCandidate: mockSelectEventArchitectCandidate,
   getEventArchitectOpsReview: mockGetEventArchitectOpsReview,
   createEventArchitectOpsReview: mockCreateEventArchitectOpsReview,
+  getEventBriefReaderStatus: mockGetEventBriefReaderStatus,
+  readEventBrief: mockReadEventBrief,
 }));
+
+const BRIEFS_OFF: AIAssistantStatus = {
+  configured: false, provider: null, model: null, disabledReason: "AI drafts are disabled until provider environment is configured.",
+};
+const BRIEFS_ON: AIAssistantStatus = { configured: true, provider: "anthropic", model: "claude-opus-5-5", disabledReason: null };
 
 vi.mock("../api/spaces.js", () => ({
   getVenue: mockGetVenue,
@@ -66,6 +89,7 @@ const USER_ID = "44444444-4444-4444-8444-444444444444";
 const TABLE_ID = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 const CHAIR_ID = "4dfcae64-b6e3-54f8-817f-af041edab935";
 const CREATED_AT = "2026-07-10T09:10:00.000Z";
+const OPS_REVIEW_READ_ONLY_LINE = "Only venue managers, staff, hallkeepers or administrators can record a review.";
 const FLOOR_PLAN = [
   { x: 0, y: 0 },
   { x: 21, y: 0 },
@@ -205,6 +229,11 @@ beforeEach(() => {
   mockListVenues.mockReset();
   mockGetVenue.mockResolvedValue(VENUE);
   mockListVenues.mockResolvedValue([VENUE]);
+  // The server reads no briefs unless a test says so: the page as before.
+  resetEventBriefReaderAvailability();
+  mockGetEventBriefReaderStatus.mockReset();
+  mockGetEventBriefReaderStatus.mockResolvedValue(BRIEFS_OFF);
+  mockReadEventBrief.mockReset();
   useAuthStore.getState().setUser({
     id: USER_ID,
     email: "planner@trades-hall.test",
@@ -235,8 +264,8 @@ describe("EventArchitectPage", () => {
     // happened to resolve inside findByRole's first check.
     expect(await screen.findByLabelText("Venue")).toHaveProperty("disabled", true);
     expect(screen.getByLabelText("Room")).toHaveProperty("value", SPACE_ID);
-    expect(screen.getByRole("group", { name: "Accessibility requirements to carry into human review" })).toBeTruthy();
-    expect(screen.getByText(/does not validate an accessibility route/i)).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Accessibility requirements" })).toBeTruthy();
+    expect(screen.getByText(/accessibility routes are not validated/i)).toBeTruthy();
     expect(mockGetVenue).toHaveBeenCalledWith(VENUE_ID);
     expect(mockListVenues).not.toHaveBeenCalled();
   });
@@ -271,7 +300,7 @@ describe("EventArchitectPage", () => {
     });
     expect(createInput.idempotencyKey).toMatch(/^event-architect:create:/u);
 
-    expect(await screen.findByRole("heading", { name: "Three frozen candidate snapshots" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Three layout options" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Comfort first" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Balanced" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Capacity first" })).toBeTruthy();
@@ -332,6 +361,9 @@ describe("EventArchitectPage", () => {
     await completeRequiredBrief();
     fireEvent.click(screen.getByRole("button", { name: "Generate three options" }));
 
+    // Said before the press: the choice is final for this set of options.
+    expect((await screen.findByText(/That choice is final for this set/u)).textContent)
+      .toContain("the layout is saved as a draft, and the other two stay here to compare.");
     fireEvent.click(await screen.findByRole("button", { name: "Select Balanced" }));
     await waitFor(() => { expect(mockSelectEventArchitectCandidate).toHaveBeenCalledTimes(1); });
     expect(mockSelectEventArchitectCandidate.mock.calls[0]?.[0]).toBe(candidate.candidateId);
@@ -343,10 +375,12 @@ describe("EventArchitectPage", () => {
 
     const plannerLink = await screen.findByRole("link", { name: /Open in planner/i });
     expect(plannerLink.getAttribute("href")).toBe(selection.plannerPath);
-    expect(screen.getByText("Exact snapshot saved to a planner configuration.")).toBeTruthy();
+    expect(screen.getByText("Layout saved as a draft.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Balanced selected" })).toHaveProperty("disabled", true);
+    // Once chosen, the note has done its work.
+    expect(screen.queryByText(/That choice is final for this set/u)).toBeNull();
     expect(await screen.findByRole("heading", { name: "Ops review evidence" })).toBeTruthy();
-    expect(screen.getByText("Planner access is read-only.", { exact: false })).toBeTruthy();
+    expect(screen.getByText(OPS_REVIEW_READ_ONLY_LINE)).toBeTruthy();
     expect(mockGetEventArchitectOpsReview).toHaveBeenCalledWith(
       candidate.candidateId,
       expect.any(AbortSignal),
@@ -370,11 +404,41 @@ describe("EventArchitectPage", () => {
     mockGetEventArchitectRun.mockResolvedValue(fixture);
     renderPage(`/event-architect/runs/${fixture.run.runId}`);
 
-    expect(await screen.findByRole("heading", { name: "Three frozen candidate snapshots" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Three layout options" })).toBeTruthy();
     expect(mockGetEventArchitectRun).toHaveBeenCalledWith(
       fixture.run.runId,
       expect.any(AbortSignal),
     );
+  });
+
+  // The form is offered exactly where POST
+  // /event-architect/candidates/:id/ops-review records the review: the
+  // venue's staff, hallkeepers, managers and administrators (release audit
+  // ai-4 took it from managers while the route refused them; Blake, 11
+  // November 2026: "Yes, managers too"). Everyone else reads the gate.
+  it.each([
+    ["manager", true], ["staff", true], ["hallkeeper", true], ["admin", true],
+    ["sales", false], ["caterer", false], ["planner", false], ["client", false],
+  ] as const)("offers the Ops review form to a %s only as the review route admits them", async (role, admitted) => {
+    useAuthStore.getState().setUser({
+      id: USER_ID, email: "reviewer@trades-hall.test", role, platformRole: "none", venueId: VENUE_ID, name: "Venue Reviewer",
+    });
+    const fixture = persistedRun();
+    const candidate = fixture.run.candidates[1];
+    if (candidate === undefined) throw new Error("balanced candidate missing");
+    mockGetEventArchitectRun.mockResolvedValue({
+      ...fixture,
+      selectedCandidateId: candidate.candidateId,
+      selectedConfigurationId: candidate.snapshot.configurationId,
+      selectedSnapshotDigest: candidate.snapshotDigest,
+      selectedProofDigest: candidate.validation.proofDigest,
+    });
+    renderPage(`/event-architect/runs/${fixture.run.runId}`);
+
+    expect(await screen.findByRole("heading", { name: "Ops review evidence" })).toBeTruthy();
+    await waitFor(() => { expect(mockGetEventArchitectOpsReview).toHaveBeenCalled(); });
+    expect(screen.queryByLabelText("Decision") !== null).toBe(admitted);
+    expect(screen.queryByText(OPS_REVIEW_READ_ONLY_LINE) !== null).toBe(!admitted);
   });
 
   it("keeps authority wording and raw planning prompts out of rendered evidence", async () => {
@@ -387,11 +451,213 @@ describe("EventArchitectPage", () => {
     renderPage();
     await completeRequiredBrief();
     fireEvent.click(screen.getByRole("button", { name: "Generate three options" }));
-    await screen.findByRole("heading", { name: "Three frozen candidate snapshots" });
+    await screen.findByRole("heading", { name: "Three layout options" });
 
     const text = document.body.textContent ?? "";
     expect(text).not.toContain(planningPrompt);
     expect(text).not.toMatch(/fire approved|certified safe|legally compliant|approved for occupancy|guaranteed accessible/iu);
     expect(text).toMatch(/not safety, occupancy, accessibility-route, or statutory determinations/iu);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// "Describe the event" (T-650): the planner's words read by the server's AI
+// into a draft of the brief, checked and edited, then put into the request
+// form by an explicit action. Nothing runs until Generate.
+// ---------------------------------------------------------------------------
+
+const ABSENT = { value: null, source: "absent", words: null, basis: null } as const;
+
+function briefDraft(
+  description: string,
+  fields: Partial<EventBriefExtraction["fields"]>,
+  unsupported: EventBriefExtraction["unsupported"] = [],
+): EventBriefDraft {
+  return interpretEventBriefExtraction({
+    extraction: {
+      fields: {
+        eventName: ABSENT, eventType: ABSENT, guestCount: ABSENT, layoutStyle: ABSENT, budgetGbp: ABSENT,
+        preferredDate: ABSENT, startTime: ABSENT, endTime: ABSENT, serviceModel: ABSENT, planningEmphasis: ABSENT,
+        ...fields,
+      },
+      accessibility: [],
+      unsupported,
+    },
+    description,
+    contactDetailsRemoved: false,
+    generatedAt: CREATED_AT,
+  });
+}
+
+const WEDDING_WORDS = "Wedding breakfast for about 140 on Saturday 12 June 2027, round tables, plated, a top table and a dance floor.";
+const WEDDING = briefDraft(WEDDING_WORDS, {
+  eventName: { value: "Crawford wedding", source: "inferred", words: null, basis: "Named from the occasion." },
+  eventType: { value: "wedding", source: "stated", words: "Wedding", basis: null },
+  guestCount: { value: 140, source: "inferred", words: "about 140", basis: "Taken as 140 from an approximate figure." },
+  layoutStyle: { value: "dinner-rounds", source: "stated", words: "round tables", basis: null },
+  preferredDate: { value: "2027-06-12", source: "stated", words: "Saturday 12 June 2027", basis: null },
+  serviceModel: { value: "plated", source: "stated", words: "plated", basis: null },
+}, [
+  { words: "a top table", kind: "not_modelled", explanation: "The Event Architect does not place a top table.", field: null },
+  { words: "a dance floor", kind: "not_modelled", explanation: "The Event Architect does not place a dance floor.", field: null },
+]);
+
+async function describeEvent(words: string): Promise<void> {
+  mockGetEventBriefReaderStatus.mockResolvedValue(BRIEFS_ON);
+  renderPage();
+  fireEvent.change(await screen.findByRole("textbox", { name: "Describe the event" }), { target: { value: words } });
+}
+
+describe("Describe the event", () => {
+  it("is not offered where the server reads no briefs", async () => {
+    renderPage();
+    await screen.findByLabelText("Venue");
+    await waitFor(() => { expect(mockGetEventBriefReaderStatus).toHaveBeenCalled(); });
+    expect(screen.queryByRole("textbox", { name: "Describe the event" })).toBeNull();
+    expect(screen.queryByTestId("brief-reader")).toBeNull();
+  });
+
+  it("reads the planner's words into an editable draft, then fills the form without running anything", async () => {
+    mockReadEventBrief.mockResolvedValue(WEDDING);
+    mockCreateEventArchitectRun.mockResolvedValue(persistedRun());
+    await describeEvent(WEDDING_WORDS);
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+
+    const preview = await screen.findByTestId("brief-preview");
+    expect(mockReadEventBrief).toHaveBeenCalledWith(
+      { venueId: VENUE_ID, spaceId: SPACE_ID, description: WEDDING_WORDS },
+      expect.any(AbortSignal),
+    );
+    const read = within(preview);
+    expect(read.getByRole("heading", { name: "The brief as read" })).toBeTruthy();
+    expect(read.getByText(/Read for the Grand Hall/u)).toBeTruthy();
+    expect(read.getByText("Not checked")).toBeTruthy();
+    expect(read.getByLabelText(/^Guests/u)).toHaveProperty("value", "140");
+    // The values it inferred are marked, and say what was assumed and why.
+    expect(read.getAllByText("Assumed")).toHaveLength(2);
+    const assumed = within(read.getByTestId("brief-assumptions"));
+    expect(assumed.getByText("Guests: 140")).toBeTruthy();
+    expect(assumed.getByText("Taken as 140 from an approximate figure.")).toBeTruthy();
+    // What it cannot plan is kept, in the planner's own words.
+    const held = within(read.getByTestId("brief-unsupported"));
+    expect(held.getByText("a top table")).toBeTruthy();
+    expect(held.getByText("a dance floor")).toBeTruthy();
+
+    // Every value is the planner's to change; a changed value is theirs.
+    fireEvent.change(read.getByLabelText(/^Guests/u), { target: { value: "150" } });
+    expect(read.getAllByText("Assumed")).toHaveLength(1);
+    expect(mockCreateEventArchitectRun).not.toHaveBeenCalled();
+
+    fireEvent.click(read.getByRole("button", { name: "Fill the request form" }));
+    expect(screen.queryByTestId("brief-preview")).toBeNull();
+    expect(screen.getByLabelText("Event name")).toHaveProperty("value", "Crawford wedding");
+    expect(screen.getByLabelText("Guests")).toHaveProperty("value", "150");
+    expect(screen.getByLabelText(/Preferred date/u)).toHaveProperty("value", "2027-06-12");
+    expect(screen.getByLabelText("Layout style")).toHaveProperty("value", "dinner-rounds");
+    expect(screen.getByLabelText("Service model")).toHaveProperty("value", "plated");
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByLabelText("Event name")); });
+    expect(screen.getByText("The request form below holds this brief.")).toBeTruthy();
+    expect(within(screen.getByTestId("brief-filled")).getByText("a dance floor")).toBeTruthy();
+    expect(mockCreateEventArchitectRun).not.toHaveBeenCalled();
+
+    // The existing run flow takes it from here.
+    fireEvent.click(screen.getByRole("button", { name: "Generate three options" }));
+    await waitFor(() => { expect(mockCreateEventArchitectRun).toHaveBeenCalledTimes(1); });
+    expect(CreateEventArchitectRunInputSchema.parse(mockCreateEventArchitectRun.mock.calls[0]?.[0]).brief).toMatchObject({
+      eventName: "Crawford wedding",
+      eventType: "wedding",
+      guestCount: 150,
+      layoutStyle: "dinner-rounds",
+      serviceModel: "plated",
+      preferredDate: "2027-06-12",
+    });
+  });
+
+  it("asks for a layout before filling when the one described is not offered", async () => {
+    const words = "Awards night for 200, cabaret style, plated.";
+    mockReadEventBrief.mockResolvedValue(briefDraft(words, {
+      guestCount: { value: 200, source: "stated", words: "200", basis: null },
+      layoutStyle: { value: "other", source: "stated", words: "cabaret style", basis: null },
+      serviceModel: { value: "plated", source: "stated", words: "plated", basis: null },
+    }));
+    await describeEvent(words);
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+    const read = within(await screen.findByTestId("brief-preview"));
+    expect(read.getByLabelText(/^Layout style/u)).toHaveProperty("value", "");
+    expect(within(read.getByTestId("brief-unsupported")).getByText("cabaret style")).toBeTruthy();
+
+    fireEvent.click(read.getByRole("button", { name: "Fill the request form" }));
+    expect(read.getByRole("alert").textContent).toBe("Choose a layout style before filling the form.");
+    expect(document.activeElement).toBe(read.getByLabelText(/^Layout style/u));
+    expect(screen.getByTestId("brief-preview")).toBeTruthy();
+
+    fireEvent.change(read.getByLabelText(/^Layout style/u), { target: { value: "theatre" } });
+    fireEvent.click(read.getByRole("button", { name: "Fill the request form" }));
+    expect(screen.getByLabelText("Layout style")).toHaveProperty("value", "theatre");
+  });
+
+  it("stops a read on its way, keeping the description, and drops its late answer", async () => {
+    let answer: (draft: EventBriefDraft) => void = () => undefined;
+    let signal: AbortSignal | undefined;
+    mockReadEventBrief.mockImplementation((_input: unknown, abort: AbortSignal) => {
+      signal = abort;
+      return new Promise<EventBriefDraft>((resolve) => { answer = resolve; });
+    });
+    await describeEvent(WEDDING_WORDS);
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+    const working = await screen.findByRole("button", { name: "Reading the brief…" });
+    expect(working.getAttribute("aria-busy")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(signal?.aborted).toBe(true);
+    expect(screen.getByRole("button", { name: "Read the brief" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Describe the event" })).toHaveProperty("value", WEDDING_WORDS);
+    expect(screen.getByTestId("brief-reader-said").textContent).toBe("Stopped. Your description is unchanged.");
+
+    answer(WEDDING);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(screen.queryByTestId("brief-preview")).toBeNull();
+  });
+
+  it("says when the brief could not be read, and reads it again on request", async () => {
+    mockReadEventBrief
+      .mockRejectedValueOnce(new ApiError(502, "AI draft generation failed", "AI_DRAFT_GENERATION_FAILED"))
+      .mockResolvedValueOnce(WEDDING);
+    await describeEvent(WEDDING_WORDS);
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+    const failed = await screen.findByTestId("brief-failed");
+    expect(failed.textContent).toContain("The brief could not be read. Your description is still here.");
+
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("brief-preview")).toBeTruthy();
+    expect(mockReadEventBrief).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes reading away for the visit when the server says AI is off, leaving the form as it was", async () => {
+    mockReadEventBrief.mockRejectedValue(new ApiError(503, "AI drafts are disabled", "AI_ASSISTANT_DISABLED"));
+    await describeEvent(WEDDING_WORDS);
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+    expect((await screen.findByTestId("brief-reader-gone")).textContent)
+      .toBe("Reading briefs is not available now. The request form below works as before.");
+    expect(screen.queryByRole("textbox", { name: "Describe the event" })).toBeNull();
+    expect(screen.getByLabelText("Guests")).toHaveProperty("value", "80");
+  });
+
+  it("takes reading away for the visit, as calmly, when the venue's AI allowance for the month is used", async () => {
+    mockReadEventBrief.mockRejectedValue(new ApiError(429, "This venue's AI allowance for the month is used", "AI_BUDGET_REACHED"));
+    await describeEvent(WEDDING_WORDS);
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+    expect((await screen.findByTestId("brief-reader-gone")).textContent)
+      .toBe("Reading briefs is not available now. The request form below works as before.");
+    expect(screen.queryByTestId("brief-failed")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Describe the event" })).toBeNull();
+    expect(screen.getByLabelText("Guests")).toHaveProperty("value", "80");
+  });
+
+  it("asks for some words before reading", async () => {
+    await describeEvent("   ");
+    fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));
+    expect(screen.getByRole("alert").textContent).toBe("Write a few words about the event first.");
+    expect(mockReadEventBrief).not.toHaveBeenCalled();
   });
 });

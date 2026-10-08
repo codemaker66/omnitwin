@@ -9,16 +9,15 @@ import {
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
 
-// Derived the same way as THRESHOLD_LINE in rite-copy.ts — ages with the
-// calendar instead of rotting in a fixture.
-const LANDING_THRESHOLD_LINE = `There is a hall in Glasgow that has been lit for ${String(new Date().getFullYear() - 1791)} years.`;
+// T-616: the landing is the one front door at `/` (Blake, 26 September 2026).
+// It opens on the Grand Hall, named in its h1.
+const FRONT_DOOR_HEADING = "Grand Hall";
 
 const SAMPLE_MS = Number.parseInt(process.env.FRAME_BUDGET_SAMPLE_MS ?? "1200", 10);
 const TARGET_FRAME_MS = 16.7;
 const PASS_P95_MS = Number.parseFloat(process.env.FRAME_BUDGET_PASS_P95_MS ?? "18.5");
 const MAX_SUSTAINED_OVER_BUDGET = Number.parseInt(process.env.FRAME_BUDGET_MAX_SUSTAINED ?? "1", 10);
-const ARTIFACT_DIR = "C:/Users/blake/omnitwin2/artifacts/t469-public-acquisition-frame-visual-2026-06-21";
-const REPORT_PATH = `${ARTIFACT_DIR}/report.json`;
+const artifactDir = (): string => test.info().outputPath("public-acquisition");
 
 type PublicViewportName = "desktop" | "mobile";
 
@@ -170,7 +169,7 @@ async function recordFrameAndVisualState(
   viewport: PublicViewportName,
   interaction: () => Promise<void>,
 ): Promise<void> {
-  const screenshotPath = `${ARTIFACT_DIR}/${viewport}-${name}.png`;
+  const screenshotPath = `${artifactDir()}/${viewport}-${name}.png`;
   await page.waitForLoadState("networkidle").catch(() => undefined);
   await assertNoRuntimeBreakage(page);
   const screenshotBytes = await takeSmokeScreenshot(page, screenshotPath);
@@ -225,21 +224,20 @@ async function recordFrameAndVisualState(
   expect(interactionSummary.sustainedOverPassBudget, `${name} interaction sustained pass-budget misses`).toBeLessThanOrEqual(MAX_SUSTAINED_OVER_BUDGET);
 }
 
+/** The venue's own photographs, each from its display-sized WebP ladder. */
 async function expectUpdatedPublicPhotoSet(page: Page): Promise<void> {
   const imageSources = await page.evaluate(() => Array.from(document.querySelectorAll("img"))
-    .map((image) => image.getAttribute("src") ?? "")
-    .filter((src) => src.startsWith("/images/venue/")));
+    .map((image) => image.getAttribute("src") ?? ""));
 
-  expect(imageSources).toContain("/images/venue/grand-hall-room.jpg");
-  expect(imageSources).toContain("/images/venue/reception-room.jpg");
-  expect(imageSources).toContain("/images/venue/robert-adam-room.jpg");
-  expect(imageSources).toContain("/images/venue/saloon-room.jpg");
-  expect(imageSources).toContain("/images/venue/trades-hall-exterior.jpg");
+  expect(imageSources).toContain("/images/venue/ladder/grand-hall-room-1535.webp");
+  expect(imageSources).toContain("/images/venue/ladder/reception-room-1536.webp");
+  expect(imageSources).toContain("/images/venue/ladder/saloon-room-1535.webp");
+  expect(imageSources).toContain("/images/rooms/supplied/ladder/robert-adam-room-1120.webp");
 }
 
-async function expectRitePrimaryActionsInsideViewport(page: Page): Promise<void> {
+async function expectFrontDoorActionsInsideViewport(page: Page): Promise<void> {
   const escaped = await page.evaluate(() => Array.from(
-    document.querySelectorAll<HTMLElement>(".rite-threshold-line, .rite-enter, .rite-cta, .rite-return-stage"),
+    document.querySelectorAll<HTMLElement>(".rooms__primaryNav a, .rooms__heroName, .rooms__enter"),
   )
     .map((element) => {
       const rect = element.getBoundingClientRect();
@@ -252,14 +250,33 @@ async function expectRitePrimaryActionsInsideViewport(page: Page): Promise<void>
     })
     .filter((rect) => rect.width > 0 && (rect.left < -1 || rect.right > window.innerWidth + 1)));
 
-  expect(escaped, "rite primary layout elements should stay inside the mobile viewport").toEqual([]);
+  expect(escaped, "the front door's primary actions should stay inside the mobile viewport").toEqual([]);
 }
 
-test.describe.configure({ mode: "serial" });
+async function seedAdmin(page: Page): Promise<void> {
+  // The Venviewer subscription page is admin-only until billing exists
+  // (Blake, 26 September 2026).
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
+    Object.defineProperty(window, "__OMNITWIN_SEED_USER__", {
+      value: {
+        id: "00000000-0000-4000-8000-000000004094",
+        email: "admin@public-acquisition.test",
+        role: "admin",
+        platformRole: "none",
+        venueId: "00000000-0000-4000-8000-000000004001",
+        name: "Admin Audit",
+      },
+      writable: false,
+    });
+  });
+}
+
+test.describe.configure({ mode: "default" });
 
 test.afterAll(async () => {
-  await mkdir(dirname(REPORT_PATH), { recursive: true });
-  await writeFile(REPORT_PATH, `${JSON.stringify({
+  await mkdir(dirname(`${artifactDir()}/report.json`), { recursive: true });
+  await writeFile(`${artifactDir()}/report.json`, `${JSON.stringify({
     generatedAt: new Date().toISOString(),
     targetFrameMs: TARGET_FRAME_MS,
     passP95Ms: PASS_P95_MS,
@@ -276,19 +293,17 @@ test.describe("T-469 public acquisition visual and CDP frame-budget pass", () =>
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
 
-    await page.goto("/landing");
-    await expect(page.getByRole("heading", { name: LANDING_THRESHOLD_LINE })).toBeVisible();
-    // Reduced motion renders The Rite's first-class static variant.
-    await expect(page.locator(".vv-rite")).toHaveClass(/is-static/);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: FRONT_DOOR_HEADING, exact: true })).toBeVisible();
     await expectUpdatedPublicPhotoSet(page);
 
     await recordFrameAndVisualState(page, "landing-updated-photos", "desktop", async () => {
-      await page.getByRole("heading", { name: "The Grand Hall", exact: true }).scrollIntoViewIfNeeded();
-      await expect(page.getByText("The room the city keeps its promises in.")).toBeVisible();
+      await page.getByRole("heading", { name: "What each room holds", exact: true }).scrollIntoViewIfNeeded();
+      await expect(page.getByRole("row", { name: /The Grand Hall/u })).toBeVisible();
       await page.mouse.wheel(0, 540);
       await page.mouse.wheel(0, -220);
     });
-    await recordAccessibilityState(page, problems, "public landing updated photo route", "/landing", "desktop");
+    await recordAccessibilityState(page, problems, "public landing updated photo route", "/", "desktop");
   });
 
   test("landing page remains contained and smooth on mobile", async ({ page }) => {
@@ -296,15 +311,13 @@ test.describe("T-469 public acquisition visual and CDP frame-budget pass", () =>
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
 
-    await page.goto("/landing");
-    await expect(page.getByRole("heading", { name: LANDING_THRESHOLD_LINE })).toBeVisible();
-    // Reduced motion renders The Rite's first-class static variant.
-    await expect(page.locator(".vv-rite")).toHaveClass(/is-static/);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: FRONT_DOOR_HEADING, exact: true })).toBeVisible();
     await expectUpdatedPublicPhotoSet(page);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, "public landing mobile should not horizontally overflow").toBeLessThanOrEqual(1);
-    await expectRitePrimaryActionsInsideViewport(page);
+    await expectFrontDoorActionsInsideViewport(page);
 
     await recordFrameAndVisualState(page, "landing-mobile-updated-photos", "mobile", async () => {
       await page.mouse.wheel(0, 620);
@@ -317,16 +330,20 @@ test.describe("T-469 public acquisition visual and CDP frame-budget pass", () =>
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
+    await seedAdmin(page);
 
     await page.goto("/pricing");
-    await expect(page.getByRole("heading", { name: "Turn every enquiry into a yes." })).toBeVisible();
-    await expect(page.locator("a[href='/register?tier=pro&cycle=annual']")).toHaveCount(2);
+    await expect(page.getByRole("heading", { level: 1, name: "Pricing", exact: true })).toBeVisible();
+    // No trial is offered: nothing exists to bill or onboard one. The page's
+    // next action is the enquiry form that replaced the trial links.
+    await expect(page.locator("a[href='/register?tier=pro&cycle=annual']")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Send enquiry" })).toBeVisible();
 
     await recordFrameAndVisualState(page, "pricing-desktop", "desktop", async () => {
       await page.getByRole("button", { name: "Monthly" }).click();
-      await expect(page.locator("a[href='/register?tier=pro&cycle=monthly']")).toHaveCount(2);
+      await expect(page.locator("a[href='/register?tier=pro&cycle=monthly']")).toHaveCount(0);
       await page.getByRole("button", { name: "Annual" }).click();
-      await expect(page.locator("a[href='/register?tier=pro&cycle=annual']")).toHaveCount(2);
+      await expect(page.locator("a[href='/register?tier=pro&cycle=annual']")).toHaveCount(0);
       await page.mouse.wheel(0, 560);
     });
     await recordAccessibilityState(page, problems, "public pricing route", "/pricing", "desktop");
@@ -336,9 +353,10 @@ test.describe("T-469 public acquisition visual and CDP frame-budget pass", () =>
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
+    await seedAdmin(page);
 
     await page.goto("/pricing");
-    await expect(page.getByRole("heading", { name: "Turn every enquiry into a yes." })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Pricing", exact: true })).toBeVisible();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, "pricing mobile should not horizontally overflow").toBeLessThanOrEqual(1);

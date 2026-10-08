@@ -1,11 +1,23 @@
-import { lazy, Suspense, type ReactElement } from "react";
-import { createBrowserRouter, Navigate, useLocation, type RouteObject } from "react-router-dom";
+import { lazy, Suspense, useEffect, type ReactElement } from "react";
+import { useAuthStore } from "./stores/auth-store.js";
+import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, type RouteObject } from "react-router-dom";
 import { hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
+import {
+  CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
+} from "./lib/role-capabilities.js";
+import { CLIENT_HOME_ROUTE } from "./lib/role-routing.js";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute.js";
+import { InternalEventRoute } from "./components/auth/InternalEventRoute.js";
 import { RoleAwareRedirect } from "./components/auth/RoleAwareRedirect.js";
-// Static like ProtectedRoute: the canonical evidence chip renders inside the
-// route-loading fallback itself, and it's tiny (per-icon lucide + one CSS page).
-import { EvidenceChip } from "./components/evidence/EvidenceChip.js";
+import { RouteArrival } from "./components/shared/RouteArrival.js";
+import { gaussianSplatsAvailable } from "./lib/splat-access.js";
+import { lazyWithPreload, type Preloadable } from "./lib/lazy-with-preload.js";
+import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
+import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
+import { AmissingBookRedirect } from "./pages/AmissingBookRedirect.js";
+import { installStaleChunkReload, underRouteErrorBoundary } from "./route-error-boundary.js";
+import cockpitFontsHref from "./styles/fonts/cockpit.css?url";
+import cockpitFontsFirefoxWindowsHref from "./styles/fonts/cockpit.firefox-windows.css?url";
 
 // ---------------------------------------------------------------------------
 // Application routes — punch list #16: every page is lazy-loaded so the
@@ -17,60 +29,80 @@ import { EvidenceChip } from "./components/evidence/EvidenceChip.js";
 // The `then(m => ({ default: m.X }))` form lets each page keep its existing
 // named export so no other consumer needs to change. ProtectedRoute stays
 // static — it's tiny and runs the auth check before the lazy page mounts.
+// Pages behind that check use lazyWithPreload so their chunk downloads while
+// the check runs (see withClerk); the check alone still decides rendering.
 // ---------------------------------------------------------------------------
 
 // The cockpit and legacy pages set their type in Inter + Playfair Display;
 // the homepage doesn't use either, so that stylesheet must not render-block
 // the front door. cockpitImport() attaches it alongside the first chunk that
-// actually needs it (display=swap keeps the first cockpit paint readable).
-const COCKPIT_FONTS_HREF =
-  "https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&family=Playfair+Display:wght@400;500;600;700&display=swap";
-let cockpitFontsRequested = false;
+// actually needs it (font-display: swap keeps the first cockpit paint readable).
+const COCKPIT_FONTS: FontStylesheets = {
+  href: cockpitFontsHref,
+  overrides: { "firefox-windows": cockpitFontsFirefoxWindowsHref },
+};
+const requestedStylesheets = new Set<string>();
+function requestStylesheet(href: string): void {
+  if (requestedStylesheets.has(href)) return;
+  requestedStylesheets.add(href);
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = href;
+  document.head.append(link);
+}
+/** A family's self-hosted faces, with this browser's build appended last. */
+function requestFonts(stylesheets: FontStylesheets): void {
+  for (const href of fontStylesheetHrefs(stylesheets, fontBuildFor(navigator.userAgent))) requestStylesheet(href);
+}
 function cockpitImport<T>(factory: () => Promise<T>): Promise<T> {
-  if (!cockpitFontsRequested) {
-    cockpitFontsRequested = true;
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = COCKPIT_FONTS_HREF;
-    document.head.append(link);
-  }
+  requestFonts(COCKPIT_FONTS);
   return factory();
 }
 
-const LoginPage = lazy(() =>
+const LoginPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/LoginPage.js").then((m) => ({ default: m.LoginPage }))),
 );
-const RegisterPage = lazy(() =>
+const RegisterPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/RegisterPage.js").then((m) => ({ default: m.RegisterPage }))),
 );
-const OAuthConsentPage = lazy(() =>
+const OAuthConsentPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/OAuthConsentPage.js").then((m) => ({ default: m.OAuthConsentPage }))),
 );
-const ClerkRouteProvider = lazy(() =>
+const ClerkRouteProvider = lazyWithPreload(() =>
   cockpitImport(() => import("./components/auth/ClerkRouteProvider.js").then((m) => ({ default: m.ClerkRouteProvider }))),
 );
-const EditorPage = lazy(() =>
+const EditorPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/EditorPage.js").then((m) => ({ default: m.EditorPage }))),
+);
+const ClientEventPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/ClientEventPage.js").then((m) => ({ default: m.ClientEventPage }))),
+);
+const RememberedNotesPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/RememberedNotesPage.js").then((m) => ({ default: m.RememberedNotesPage }))),
+);
+const ClientHomePage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/ClientHomePage.js").then((m) => ({ default: m.ClientHomePage }))),
 );
 const BlueprintPage = lazy(() =>
   cockpitImport(() => import("./pages/BlueprintPage.js").then((m) => ({ default: m.BlueprintPage }))),
 );
-const SpotlightLandingPage = lazy(() =>
-  cockpitImport(() => import("./pages/spotlight/SpotlightLandingPage.js").then((m) => ({
-    default: m.SpotlightLandingPage,
-  }))),
-);
-const LandingPage = lazy(() =>
-  cockpitImport(() => import("./pages/LandingPage.js").then((m) => ({ default: m.LandingPage }))),
-);
-const DashboardPage = lazy(() =>
+const DemoShowcasePage = lazyWithPreload(() => import("./pages/demo/DemoShowcasePage.js").then(m => ({ default: m.DemoShowcasePage })));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage.js").then((m) => ({ default: m.NotFoundPage })));
+const DashboardPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/DashboardPage.js").then((m) => ({ default: m.DashboardPage }))),
 );
-const HallkeeperPage = lazy(() =>
+const HallkeeperPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/HallkeeperPage.js").then((m) => ({ default: m.HallkeeperPage }))),
 );
-const DayBoardPage = lazy(() =>
-  import("./pages/hallkeeper/DayBoardPage.js").then((m) => ({ default: m.DayBoardPage })),
+const HallkeeperRoomPlansPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/hallkeeper/HallkeeperRoomPlansPage.js").then((m) => ({ default: m.HallkeeperRoomPlansPage }))),
+);
+// The board with the requests provider around it (DayBoardRoute.tsx).
+const DayBoardRoute = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/hallkeeper/DayBoardRoute.js").then((m) => ({ default: m.DayBoardRoute }))),
+);
+const HallkeeperWalkthroughPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/hallkeeper/HallkeeperWalkthroughPage.js").then((m) => ({ default: m.HallkeeperWalkthroughPage }))),
 );
 const PrivacyPage = lazy(() =>
   cockpitImport(() => import("./pages/LegalPage.js").then((m) => ({ default: () => m.LegalPage({ type: "privacy" }) }))),
@@ -81,8 +113,11 @@ const TermsPage = lazy(() =>
 const AccessibilityPage = lazy(() =>
   cockpitImport(() => import("./pages/LegalPage.js").then((m) => ({ default: () => m.LegalPage({ type: "accessibility" }) }))),
 );
-const PricingPage = lazy(() =>
+const PricingPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/PricingPage.js").then((m) => ({ default: m.PricingPage }))),
+);
+const PricingRoute = lazy(() =>
+  import("./pages/SubscriptionsNotPublicPage.js").then((m) => ({ default: m.PricingRoute })),
 );
 const TradesHallVisualPage = lazy(() =>
   cockpitImport(() => import("./pages/TradesHallVisualPage.js").then((m) => ({ default: m.TradesHallVisualPage }))),
@@ -90,11 +125,9 @@ const TradesHallVisualPage = lazy(() =>
 const TradesHouseLeafletPage = lazy(() =>
   import("./pages/TradesHouseLeafletPage.js").then((m) => ({ default: m.TradesHouseLeafletPage })),
 );
-const TradesHouseCraftQuizPage = lazy(() =>
-  import("./pages/TradesHouseCraftQuizPage.js").then((m) => ({ default: m.TradesHouseCraftQuizPage })),
-);
 const RoomsHomePage = lazy(() =>
-  cockpitImport(() => import("./pages/RoomsHomePage.js").then((m) => ({ default: m.RoomsHomePage }))),
+  // Fraunces, Newsreader and Geist (site.css): never the cockpit faces.
+  import("./pages/RoomsHomePage.js").then((m) => ({ default: m.RoomsHomePage })),
 );
 const RoomWalkPage = lazy(() =>
   cockpitImport(() => import("./pages/RoomWalkPage.js").then((m) => ({ default: m.RoomWalkPage }))),
@@ -102,69 +135,127 @@ const RoomWalkPage = lazy(() =>
 const RoomCapturesPage = lazy(() =>
   cockpitImport(() => import("./pages/RoomCapturesPage.js").then((m) => ({ default: m.RoomCapturesPage }))),
 );
-const TradesHallAssetStatusPage = lazy(() =>
+const TradesHallAssetStatusPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/TradesHallAssetStatusPage.js").then((m) => ({ default: m.TradesHallAssetStatusPage }))),
 );
-const CaptureIntakePage = lazy(() =>
+const CaptureIntakePage = lazyWithPreload(() =>
   import("./pages/CaptureIntakePage.js").then((m) => ({ default: m.CaptureIntakePage })),
 );
 const ProposalPage = lazy(() =>
   cockpitImport(() => import("./pages/ProposalPage.js").then((m) => ({ default: m.ProposalPage }))),
 );
+const DepositReturnPage = lazy(() =>
+  cockpitImport(() => import("./pages/DepositReturnPage.js").then((m) => ({ default: m.DepositReturnPage }))),
+);
+const ProposalPreviewPage = lazyWithPreload(() =>
+  cockpitImport(() => import("./pages/ProposalPreviewPage.js").then((m) => ({ default: m.ProposalPreviewPage }))),
+);
 const SupplierPortalPage = lazy(() =>
   cockpitImport(() => import("./pages/SupplierPortalPage.js").then((m) => ({ default: m.SupplierPortalPage }))),
 );
-const OpsHandoffPage = lazy(() =>
+const PlanViewPage = lazy(() =>
+  cockpitImport(() => import("./pages/PlanViewPage.js").then((m) => ({ default: m.PlanViewPage }))),
+);
+const SheetCheckPage = lazy(() =>
+  cockpitImport(() => import("./pages/SheetCheckPage.js").then((m) => ({ default: m.SheetCheckPage }))),
+);
+const OpsHandoffPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/OpsHandoffPage.js").then((m) => ({ default: m.OpsHandoffPage }))),
 );
-const EventDayOpsPage = lazy(() =>
+const EventDayOpsPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/EventDayOpsPage.js").then((m) => ({ default: m.EventDayOpsPage }))),
 );
-const EventArchitectPage = lazy(() =>
+const EventArchitectPage = lazyWithPreload(() =>
   import("./pages/EventArchitectPage.js").then((m) => ({ default: m.EventArchitectPage })),
 );
-const RoomShowcasePage = lazy(() =>
-  cockpitImport(() => import("./pages/RoomShowcasePage.js").then((m) => ({ default: m.RoomShowcasePage }))),
-);
 const FreshPage = lazy(() =>
-  // The homepage: never triggers the cockpit font load.
+  // The about-and-enquiry page: never triggers the cockpit font load.
   import("./pages/fresh/FreshPage.js").then((m) => ({ default: m.FreshPage })),
-);
-const LivingHallPage = lazy(() =>
-  cockpitImport(() => import("./pages/living-hall/LivingHallPage.js").then((m) => ({
-    default: m.LivingHallPage,
-  }))),
 );
 // Living Hall preview/preflight routes return WITH their pages when that
 // feature commits (in flight; see docs/sessions/2026-07-17.md, T-526).
 const TwinPage = lazy(() =>
   cockpitImport(() => import("./pages/TwinPage.js").then((m) => ({ default: m.TwinPage }))),
 );
-const DiaryBoardPage = lazy(() =>
+const DiaryBoardPage = lazyWithPreload(() =>
   import("./pages/diary/DiaryBoardPage.js").then((m) => ({ default: m.DiaryBoardPage })),
+);
+// The staff pages' persistent shell (roadmap N2): one header under every
+// staff page, drawn once.
+const PersistentStaffShell = lazyWithPreload(() =>
+  cockpitImport(() => import("./components/dashboard/DashboardLayout.js").then((m) => ({ default: m.PersistentStaffShell }))),
 );
 
 function LoadingFallback(): ReactElement {
-  return (
-    <div className="vv-route-state">
-      <section className="vv-state-panel" role="status" aria-live="polite">
-        <p className="vv-state-kicker">Venviewer</p>
-        <h1>Preparing the room workspace</h1>
-        <p>Loading the route shell, controls, and current planning context.</p>
-        {/* CARD A4: canonical chip grammar; the SAFE wording stays verbatim
-            as the chip detail. */}
-        <EvidenceChip state="review-required" detail="Human review required for operational decisions" />
-      </section>
-    </div>
-  );
+  return <RouteArrival />;
 }
 
 function withSuspense(node: ReactElement): ReactElement {
   return <Suspense fallback={<LoadingFallback />}>{node}</Suspense>;
 }
 
-function withClerk(node: ReactElement): ReactElement {
-  return withSuspense(<ClerkRouteProvider>{node}</ClerkRouteProvider>);
+function withSplatAccess(node: ReactElement): ReactElement {
+  return gaussianSplatsAvailable() ? withSuspense(node) : <SplatsWorkInProgressPage />;
+}
+
+/** Requests route code while rendering, before any lazy provider or guard below resolves. */
+function PreloadRouteCode({ code, children }: {
+  readonly code: readonly Preloadable[];
+  readonly children: ReactElement;
+}): ReactElement {
+  for (const chunk of code) chunk.preload();
+  return children;
+}
+
+// A page nested in the provider and a guard used to request its chunk only
+// after the provider chunk, Clerk and /auth/me had all resolved. Naming the
+// page here requests the provider chunk and then the page chunk as soon as the
+// route matches — the same order, so the same stylesheet order, as before. The
+// guard inside alone still decides whether the page renders or fetches.
+function withClerk(node: ReactElement, page?: Preloadable): ReactElement {
+  const provided = <ClerkRouteProvider>{node}</ClerkRouteProvider>;
+  if (page === undefined) return withSuspense(provided);
+  return withSuspense(<PreloadRouteCode code={[ClerkRouteProvider, page]}>{provided}</PreloadRouteCode>);
+}
+
+/** What a staff page's route carries: the page's code, for the shell to ask for. */
+interface StaffPageHandle { readonly staffPage: Preloadable }
+
+function isStaffPageHandle(handle: unknown): handle is StaffPageHandle {
+  return typeof handle === "object" && handle !== null && "staffPage" in handle;
+}
+
+/** Asks for Clerk's code, the shell's and the matched staff page's at once, as
+ *  withClerk does for a page of its own, so the page's chunk never waits for
+ *  the provider's. */
+function PreloadStaffRoute({ children }: { readonly children: ReactElement }): ReactElement {
+  const matches = useMatches();
+  ClerkRouteProvider.preload();
+  PersistentStaffShell.preload();
+  for (const match of matches) {
+    if (isStaffPageHandle(match.handle)) match.handle.staffPage.preload();
+  }
+  return children;
+}
+
+/**
+ * The staff pages' parent route (roadmap N2). A workspace member or platform
+ * admin gets the persistent shell. Until someone is signed in, and for anyone
+ * else, each page's own guard shows its states or sends them to sign in, and
+ * a page it admits wears its own layout, as it always has; none of them waits
+ * for the shell's code.
+ */
+function StaffShellRoute(): ReactElement {
+  const member = useAuthStore((state) => state.user !== null
+    && (state.user.platformRole === "admin" || hasRole(WORKSPACE_ROLES, state.user.role)));
+  if (!member) return withSuspense(<Outlet />);
+  return <PersistentStaffShell />;
+}
+
+/** A staff page under the persistent shell: its guard and page open beneath
+ *  the header, which stays as the pages change. */
+function staffPage(path: string, page: Preloadable, node: ReactElement): RouteObject {
+  return { path, handle: { staffPage: page } satisfies StaffPageHandle, element: node };
 }
 
 // Planner routes stay Clerk-free for guests (no script cost) but mount the
@@ -172,20 +263,44 @@ function withClerk(node: ReactElement): ReactElement {
 // layout-timeline dock, phase-snapshot freeze, review submit) call
 // authenticated endpoints. Detection is cookie-only — see
 // lib/clerk-session-hint.ts for the full rationale.
-function PlannerAuthBoundary({ children }: { readonly children: ReactElement }): ReactElement {
-  if (!hasLikelyClerkSession()) return children;
+export function PlannerAuthBoundary({ children, page }: {
+  readonly children: ReactElement;
+  /** The lazy planner page; requested now rather than after the provider. */
+  readonly page?: Preloadable;
+}): ReactElement {
+  const hasHydratedSession = useAuthStore((state) => state.isAuthenticated || state.user !== null || state.accessStatus !== "signed_out");
+  const needsClerk = hasHydratedSession || hasLikelyClerkSession();
+  if (page !== undefined) {
+    // Provider first, as the nested imports used to order it for signed-in
+    // planners; a guest renders the page at once, so this changes nothing.
+    if (needsClerk) ClerkRouteProvider.preload();
+    page.preload();
+  }
+
+  useEffect(() => {
+    if (needsClerk) return;
+    // No Clerk bridge mounts for guests, so this boundary must settle their
+    // initial loading state. Recheck before writing: never clear a session
+    // that hydrated after render, and leave membership decisions to Clerk.
+    const current = useAuthStore.getState();
+    if (!hasLikelyClerkSession() && !current.isAuthenticated && current.user === null && current.accessStatus === "signed_out" && current.isLoading) {
+      current.setLoading(false);
+    }
+  }, [needsClerk]);
+
+  if (!needsClerk) return children;
   return <ClerkRouteProvider>{children}</ClerkRouteProvider>;
 }
 
-function withPlannerAuth(node: ReactElement): ReactElement {
-  return withSuspense(<PlannerAuthBoundary>{node}</PlannerAuthBoundary>);
+function withPlannerAuth(node: ReactElement, page: Preloadable): ReactElement {
+  return withSuspense(<PlannerAuthBoundary page={page}>{node}</PlannerAuthBoundary>);
 }
 
 // ---------------------------------------------------------------------------
 // Dev-only fixture routes.
 //
 // These two render internal engineering fixtures with no client-facing value:
-// /dev/splat-fixture is the Spark 2.1 + Three 0.180 smoke probe (it writes a
+// /dev/splat-fixture is the native Three r186 Gaussian smoke probe (it writes a
 // `window.__splatFixture` bridge for headless checks), and /dev/evidence-chips
 // is the CARD A4 storybook of every chip state. Both were reachable in
 // production — `venviewer.com/dev/splat-fixture` returned 200 — because they
@@ -216,11 +331,33 @@ function devFixtureRoutes(): readonly RouteObject[] {
   const TimeMachineFixturePage = lazy(() =>
     import("./pages/TimeMachineFixturePage.js").then((m) => ({ default: m.TimeMachineFixturePage })),
   );
+  const GrandHallLabPage = lazy(() =>
+    cockpitImport(() => import("./pages/GrandHallLabPage.js").then((m) => ({ default: m.GrandHallLabPage }))),
+  );
+  const SurveyedRoomLabPage = lazy(() =>
+    cockpitImport(() => import("./pages/SurveyedRoomLabPage.js").then((m) => ({ default: m.SurveyedRoomLabPage }))),
+  );
+  const FurnitureLabPage = lazy(() =>
+    cockpitImport(() => import("./pages/FurnitureLabPage.js").then((m) => ({ default: m.FurnitureLabPage }))),
+  );
+  const PlannerLabPage = lazy(() =>
+    cockpitImport(() => import("./pages/PlannerLabPage.js").then((m) => ({ default: m.PlannerLabPage }))),
+  );
+  // Through cockpitImport, as the planner itself loads: its Inter comes with it.
+  const PlannerChromeFixturePage = lazy(() =>
+    cockpitImport(() => import("./pages/PlannerChromeFixturePage.js").then((m) => ({ default: m.PlannerChromeFixturePage }))),
+  );
 
   return [
     {
+      // T-671 slice 4: every shared primitive of the planner's new chrome over
+      // a room (`?bg=` a same-origin frame), for review and the contrast audit.
+      path: "/dev/planner-chrome",
+      element: withSuspense(<PlannerChromeFixturePage />),
+    },
+    {
       // Dev smoke route for T-087: proves the production renderer stack imports
-      // Spark 2.1 with Three.js 0.180 without reaching for drei's <Splat />.
+      // the first-party Three.js r186 Gaussian addon and its native renderer.
       path: "/dev/splat-fixture",
       element: withSuspense(<SplatFixturePage />),
     },
@@ -237,6 +374,30 @@ function devFixtureRoutes(): readonly RouteObject[] {
       path: "/dev/time-machine",
       element: withSuspense(<TimeMachineFixturePage />),
     },
+    {
+      // The Grand Hall's real-time room in every mood and view, posed by a
+      // window bridge for headless visual review.
+      path: "/dev/grand-hall",
+      element: withSuspense(<GrandHallLabPage />),
+    },
+    {
+      // One surveyed room drawn by the room-driven path from a public folder
+      // (`?base=<folder>&r=<revision>`), posed by a window bridge for review.
+      path: "/dev/surveyed-room",
+      element: withSuspense(<SurveyedRoomLabPage />),
+    },
+    {
+      // The crafted furniture beside the supplied models it replaces, in the
+      // hall's light, posed by a window bridge for headless visual review.
+      path: "/dev/furniture",
+      element: withSuspense(<FurnitureLabPage />),
+    },
+    {
+      // The planner's own scene in the Grand Hall with a furnished layout and
+      // no backend, for looking at the room and measuring its frames.
+      path: "/dev/planner-lab",
+      element: withSuspense(<PlannerLabPage />),
+    },
   ];
 }
 
@@ -245,49 +406,68 @@ function OnboardRedirect(): ReactElement {
   return <Navigate to={`/register${location.search}`} replace />;
 }
 
-export const router = createBrowserRouter([
+// A stale chunk's preload failing after a deploy reloads the page once, after
+// the app's own server has answered (route-error-boundary.tsx). The import
+// itself rejects, and the route boundary below takes the rest.
+if (typeof window !== "undefined") installStaleChunkReload(window);
+
+// Every route under one root whose error boundary shows the recovery screen
+// and reports to Sentry, instead of React Router's raw error page.
+export const router = createBrowserRouter(underRouteErrorBoundary([
   {
-    // The Rite (the previous scroll-dramaturgy homepage) lives on here for
-    // comparison and stale bookmarks. The homepage at `/` is now the
-    // spotlight-reveal hero (see the bottom of this route list).
+    path: "/work-in-progress",
+    element: <SplatsWorkInProgressPage />,
+  },
+  {
+    path: "/splats/*",
+    element: <SplatsWorkInProgressPage />,
+  },
+  {
+    // T-616, Blake's decision of 26 September 2026: the older home page
+    // designs leave public addresses and their code stays. The Rite (/landing),
+    // Spotlight (/welcome) and the Living Hall (/living-hall) redirect to the
+    // one front door at `/`, so a stale bookmark still lands on a real page.
     path: "/landing",
-    element: withSuspense(<LandingPage />),
+    element: <Navigate to="/" replace />,
   },
   {
-    // Alias of `/` from the spotlight page's first review round — links
-    // already shared to /welcome keep working.
+    // An internal sales deck that was public and crawlable: admin-only now.
+    path: "/demo",
+    element: withClerk(
+      <ProtectedRoute allowedRoles={["admin"]}>
+        <DemoShowcasePage />
+      </ProtectedRoute>,
+      DemoShowcasePage,
+    ),
+  },
+  {
     path: "/welcome",
-    element: withSuspense(<SpotlightLandingPage />),
+    element: <Navigate to="/" replace />,
   },
   {
-    // /fresh — pictures-only prototype (2026 grammar: kinetic variable type,
-    // organic shapes, light/dark theming, a11y-first). Preview route for
-    // Blake's verdict; not linked from anywhere.
+    // /fresh survives as the about-and-enquiry page the front door links to;
+    // it renders the same composer as `/` (pages/fresh/FreshEnquiry.tsx).
     path: "/fresh",
     element: withSuspense(<FreshPage />),
   },
   {
-    // The Living Hall — P0 DOM-first document (spec:
-    // docs/superpowers/specs/2026-07-09-living-hall-landing-plan.md).
-    // Dev/preview route while the 3D tiers are built; intended to take `/`
-    // when the minimum-viable narrative ships.
     path: "/living-hall",
-    element: withSuspense(<LivingHallPage />),
+    element: <Navigate to="/" replace />,
   },
   {
     path: "/login",
-    element: withClerk(<LoginPage />),
+    element: withClerk(<LoginPage />, LoginPage),
   },
   {
     path: "/register",
-    element: withClerk(<RegisterPage />),
+    element: withClerk(<RegisterPage />, RegisterPage),
   },
   {
     // Clerk OAuth application consent screen. Keep this route minimal:
     // no app nav, no account menu, and no custom consent logic that can
     // hide scopes, redirect warnings, or the deny action.
     path: "/oauth-consent",
-    element: withClerk(<OAuthConsentPage />),
+    element: withClerk(<OAuthConsentPage />, OAuthConsentPage),
   },
   {
     // Temporary acquisition path until a dedicated billing/onboarding flow lands.
@@ -297,18 +477,18 @@ export const router = createBrowserRouter([
   },
   {
     // `/editor` is the URL Trades Hall already shares publicly (on flyers,
-    // on their own website, in email signatures). It renders the current
-    // marketing homepage so visitors see the new design, not the planner
-    // app's login wall. The actual planner moved to `/plan` (below).
+    // on their own website, in email signatures), so it must land somewhere
+    // real: the front door, rather than a second copy of it (T-616). The
+    // planner itself moved to `/plan` (below).
     path: "/editor",
-    element: withSuspense(<FreshPage />),
+    element: <Navigate to="/" replace />,
   },
   {
     // `/plan` is the new home of the planner app. `/editor` used to live
-    // here; it now renders the landing page. Takes optional configId for
+    // here; it now redirects to the front door. Takes optional configId for
     // deep-link.
     path: "/plan",
-    element: withPlannerAuth(<EditorPage />),
+    element: withPlannerAuth(<EditorPage />, EditorPage),
   },
   {
     // The `:code` param matches either a legacy UUID or a guest shortcode.
@@ -320,7 +500,7 @@ export const router = createBrowserRouter([
     // (they don't mock /api/layouts/resolve) and removes a single point
     // of failure when the API is unreachable.
     path: "/plan/:code",
-    element: withPlannerAuth(<EditorPage />),
+    element: withPlannerAuth(<EditorPage />, EditorPage),
   },
   {
     // 2D top-down blueprint editor. Mounted alongside the 3D planner — both
@@ -342,19 +522,58 @@ export const router = createBrowserRouter([
     // the primary URL; `/plan` stays as the single-tenant shortcut for the
     // flagship customer.
     path: "/v/:venueSlug/plan",
-    element: withPlannerAuth(<EditorPage />),
+    element: withPlannerAuth(<EditorPage />, EditorPage),
   },
   {
-    // The Day Board (Day Board S1): the hallkeeper's live view of today —
-    // a projection of GET /calendar with the countdown/LIVE/exception state
-    // machine. Declared before /hallkeeper/:configId for clarity, though v7
-    // route ranking would prefer the static segment regardless.
-    path: "/hallkeeper/today",
-    element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "staff", "hallkeeper"]}>
-        <DayBoardPage />
-      </ProtectedRoute>,
+    // The staff pages share one shell (roadmap N2): the header is drawn once
+    // and stays while the pages beneath it change. Each page keeps its own
+    // guard, which alone decides whether it renders or fetches.
+    element: withSuspense(
+      <PreloadStaffRoute>
+        <ClerkRouteProvider><StaffShellRoute /></ClerkRouteProvider>
+      </PreloadStaffRoute>,
     ),
+    children: [
+      // The header's Hallkeeper link: forwarded under the shell, so the
+      // header stays on the way to the Day Board.
+      { path: "/hallkeeper", element: <Navigate to="/hallkeeper/today" replace /> },
+      // The workflow walkthrough is a FICTIONAL demonstration (Hillside House),
+      // so it moved under /dev, admin-only (Lane 6's hand-off, PR #21; Blake's
+      // decision of 26 September 2026). The old address forwards there, so a
+      // link Blake presented from still opens it for an admin, and nobody lands
+      // on a hallkeeper sheet for a configuration called "walkthrough".
+      { path: "/hallkeeper/walkthrough", element: <Navigate to="/dev/hallkeeper-walkthrough" replace /> },
+      // The Day Board (Day Board S1): the hallkeeper's live view of today —
+      // a projection of GET /calendar with the countdown/LIVE/exception state
+      // machine. v7 route ranking prefers this static segment to
+      // /hallkeeper/:configId.
+      staffPage("/hallkeeper/today", DayBoardRoute,
+        <ProtectedRoute allowedRoles={VENUE_DAY_ROLES}><DayBoardRoute /></ProtectedRoute>),
+      staffPage("/hallkeeper/rooms", HallkeeperRoomPlansPage,
+        <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}><HallkeeperRoomPlansPage /></ProtectedRoute>),
+      staffPage("/dev/hallkeeper-walkthrough", HallkeeperWalkthroughPage,
+        <ProtectedRoute allowedRoles={["admin"]}><HallkeeperWalkthroughPage /></ProtectedRoute>),
+      // The Diary Board (T-493): staff/admin move bookings; hallkeeper reads.
+      // The API enforces the same write split server-side.
+      staffPage("/diary", DiaryBoardPage,
+        <ProtectedRoute admits={opensDiary}><DiaryBoardPage /></ProtectedRoute>),
+      staffPage("/dashboard", DashboardPage,
+        <ProtectedRoute allowedRoles={WORKSPACE_ROLES}><DashboardPage /></ProtectedRoute>),
+      staffPage("/ops/handoff/:handoffPackId", OpsHandoffPage,
+        <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}><OpsHandoffPage /></ProtectedRoute>),
+      staffPage("/ops/events/:eventId", EventDayOpsPage,
+        <InternalEventRoute><EventDayOpsPage /></InternalEventRoute>),
+      staffPage("/event-architect", EventArchitectPage,
+        <InternalEventRoute><EventArchitectPage /></InternalEventRoute>),
+      staffPage("/event-architect/runs/:runId", EventArchitectPage,
+        <InternalEventRoute><EventArchitectPage /></InternalEventRoute>),
+      staffPage("/dev/capture-intake", CaptureIntakePage,
+        <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><CaptureIntakePage /></ProtectedRoute>),
+      // Legacy room-level registry remains available during Foundry migration;
+      // the Runtime Foundry dashboard links to it as a named compatibility tool.
+      staffPage("/dev/assets/rooms", TradesHallAssetStatusPage,
+        <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin"><TradesHallAssetStatusPage /></ProtectedRoute>),
+    ],
   },
   {
     // Hallkeeper sheets expose PII (enquiry contact details, event info) and
@@ -363,66 +582,57 @@ export const router = createBrowserRouter([
     // /login rather than hitting the page and getting a 401 from the fetch.
     path: "/hallkeeper/:configId",
     element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "hallkeeper", "planner"]}>
+      <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}>
         <HallkeeperPage />
       </ProtectedRoute>,
+      HallkeeperPage,
     ),
   },
   {
-    // The Diary Board (T-493): staff/admin move bookings; hallkeeper reads.
-    // The API enforces the same write split server-side.
-    path: "/diary",
+    // The client's own home (fix-first 12): where a client or planner lands
+    // after sign-in — their events, their plans, or what will appear there.
+    path: CLIENT_HOME_ROUTE,
     element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "staff", "hallkeeper"]}>
-        <DiaryBoardPage />
+      <ProtectedRoute allowedRoles={CLIENT_SIDE_ROLES}>
+        <ClientHomePage />
       </ProtectedRoute>,
+      ClientHomePage,
     ),
   },
   {
-    path: "/dashboard",
+    path: "/events/:eventId",
     element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "hallkeeper", "planner", "staff", "executive"]}>
-        <DashboardPage />
+      <ProtectedRoute>
+        <ClientEventPage />
       </ProtectedRoute>,
+      ClientEventPage,
     ),
   },
   {
-    path: "/ops/handoff/:handoffPackId",
+    // A client's remembered allergy notes ("ask once, then remember"): see
+    // and remove them at any time. The API answers for the signed-in account
+    // only, so any signed-in role may open it; staff simply have none.
+    path: "/account/allergy-notes",
     element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "hallkeeper", "planner", "staff"]}>
-        <OpsHandoffPage />
+      <ProtectedRoute>
+        <RememberedNotesPage />
       </ProtectedRoute>,
+      RememberedNotesPage,
     ),
   },
   {
-    path: "/ops/events/:eventId",
-    element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "hallkeeper", "planner", "staff"]}>
-        <EventDayOpsPage />
-      </ProtectedRoute>,
-    ),
-  },
-  {
-    path: "/event-architect",
-    element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "hallkeeper", "planner", "staff"]}>
-        <EventArchitectPage />
-      </ProtectedRoute>,
-    ),
-  },
-  {
-    path: "/event-architect/runs/:runId",
-    element: withClerk(
-      <ProtectedRoute allowedRoles={["admin", "hallkeeper", "planner", "staff"]}>
-        <EventArchitectPage />
-      </ProtectedRoute>,
-    ),
-  },
-  {
-    // Public SaaS pricing page. Entry point for prospective venues;
-    // CTAs route to registration until the Stripe+onboarding phases ship.
+    // The Venviewer subscription page. Admin-only until billing exists
+    // (Blake, 26 September 2026): it sells a tier nothing can yet bill, so it
+    // is off the sitemap and the crawl (robots.txt). Everyone else reads a
+    // plain page saying subscriptions are not yet public, with a person to
+    // write to, instead of a sign-in wall (fix-first item 19). Like the
+    // planner, a visitor with no sign-in cookie never loads Clerk here.
     path: "/pricing",
-    element: withSuspense(<PricingPage />),
+    element: withSuspense(
+      <PlannerAuthBoundary>
+        <PricingRoute admin={<PricingPage />} />
+      </PlannerAuthBoundary>,
+    ),
   },
   {
     // T-483 campaign preview. This is venue collateral and deliberately
@@ -440,42 +650,9 @@ export const router = createBrowserRouter([
   // calls live inside that function.
   ...(import.meta.env.DEV ? devFixtureRoutes() : []),
   {
-    // Internal P0 visual-layer route. It loads registered room runtime packages
-    // when present and keeps procedural fallback copy explicit when absent.
-    //
-    // Unlike the two fixtures above this console is a real production tool: the
-    // capture runbooks QA freshly trained rooms through the deployed URL
-    // (docs/operations/aws-g6e-xgrids-processing-runbook.md lists
-    // venviewer.com/dev/trades-hall-visual?venue=…&room=… per room), and the
-    // admin-only /dev/assets/rooms registry links into it per room. Deleting it
-    // from production would break both. So in production it now carries exactly
-    // the guard its two sibling internal routes carry — Clerk + venue admin +
-    // platform admin — instead of the plain withSuspense() that left a
-    // ~1,900-line engineering console open to anyone who guessed the URL.
-    //
-    // Dev builds keep it open because the console's own Playwright specs
-    // (e2e/trades-hall-visual.spec.ts, e2e/sspp-hardening.spec.ts) drive it
-    // anonymously against `vite dev`, which is the mode CI runs. Its page chunk
-    // stays in the production bundle by design — it is admin-reachable, so it
-    // must ship, exactly like TradesHallAssetStatusPage below.
+    // Founder hold: local development only, including the internal viewer.
     path: "/dev/trades-hall-visual",
-    element: import.meta.env.DEV
-      ? withSuspense(<TradesHallVisualPage />)
-      : withClerk(
-        <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin">
-          <TradesHallVisualPage />
-        </ProtectedRoute>,
-      ),
-  },
-  {
-    // Legacy room-level registry remains available during Foundry migration;
-    // the Runtime Foundry dashboard links to it as a named compatibility tool.
-    path: "/dev/assets/rooms",
-    element: withClerk(
-      <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin">
-        <TradesHallAssetStatusPage />
-      </ProtectedRoute>,
-    ),
+    element: withSplatAccess(<TradesHallVisualPage />),
   },
   {
     path: "/trades-house/leaflet",
@@ -483,20 +660,12 @@ export const router = createBrowserRouter([
   },
   {
     path: "/trades-house/discover-your-craft",
-    element: withSuspense(<TradesHouseCraftQuizPage />),
+    element: <AmissingBookRedirect />,
   },
   {
-    // The short shareable door to the same room — venviewer.com/quiz.
+    // Keep existing shared/printed quiz links opening the standalone game.
     path: "/quiz",
-    element: withSuspense(<TradesHouseCraftQuizPage />),
-  },
-  {
-    path: "/dev/capture-intake",
-    element: withClerk(
-      <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin">
-        <CaptureIntakePage />
-      </ProtectedRoute>,
-    ),
+    element: <AmissingBookRedirect />,
   },
   {
     // Room captures — the internal review console for every staged XGRIDS
@@ -505,33 +674,21 @@ export const router = createBrowserRouter([
     // from the public: /room/:roomSlug below is public and opens a room only
     // when data/room-walk-exposure.ts says its walk box can hold it.
     // Placed above /venues/:venueSlug/rooms/:roomSlug so it can never fall
-    // through to the public showcase matcher.
+    // through to the retired showcase address.
     path: "/venues/:venueSlug/captures/:roomSlug?",
-    element: import.meta.env.DEV
-      ? withSuspense(<RoomCapturesPage />)
-      : withClerk(
-        <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin">
-          <RoomCapturesPage />
-        </ProtectedRoute>,
-      ),
+    element: withSplatAccess(<RoomCapturesPage />),
   },
   {
     // Short internal door to the same room, for typing and sharing in ops.
     path: "/captures/:roomSlug?",
-    element: import.meta.env.DEV
-      ? withSuspense(<RoomCapturesPage />)
-      : withClerk(
-        <ProtectedRoute allowedRoles={["admin"]} requiredPlatformRole="admin">
-          <RoomCapturesPage />
-        </ProtectedRoute>,
-      ),
+    element: withSplatAccess(<RoomCapturesPage />),
   },
   {
     // Public room walkthrough — where a poster on the front door leads.
     // Streams one room; the front door never streams eight at once. Rooms
     // closed in data/room-walk-exposure.ts render a closed door, not a scene.
     path: "/room/:roomSlug",
-    element: withSuspense(<RoomWalkPage />),
+    element: withSplatAccess(<RoomWalkPage />),
   },
   {
     // Public walkable twin (Twin Phase 1). Placed above the room showcase
@@ -550,10 +707,12 @@ export const router = createBrowserRouter([
     element: withSuspense(<TwinPage />),
   },
   {
-    // Public room showcase. Uses only the client-safe room visual endpoint and
-    // planning-grade copy; internal package/debug data stays out of the route.
+    // The old public room showcase, retired with the older home pages (T-616):
+    // it was linked from nowhere and only ever rendered the API's fallback
+    // copy. The rooms live on `/` (the rail, the capacity table and the
+    // composer) and at /room/:roomSlug. RoomShowcasePage's code stays.
     path: "/venues/:venueSlug/rooms/:roomSlug",
-    element: withSuspense(<RoomShowcasePage />),
+    element: <Navigate to="/" replace />,
   },
   {
     // Client-facing proposal share link (T-427 phase 3). Public — the share
@@ -568,10 +727,41 @@ export const router = createBrowserRouter([
     element: withSuspense(<ProposalPage />),
   },
   {
+    // Back from Stripe's payment page (Plan 19 L5). Public, and carries no
+    // share token: the tab that left kept it and returns to the proposal.
+    path: "/deposit-return",
+    element: withSuspense(<DepositReturnPage />),
+  },
+  {
+    // Preview as the client (roadmap X1): the venue's commercial team reads a
+    // proposal's latest version as its client would, without the staff
+    // header, and the API never counts it as the link being opened.
+    path: "/proposal-preview/:proposalId",
+    element: withClerk(
+      <ProtectedRoute allowedRoles={COMMERCIAL_ROLES}>
+        <ProposalPreviewPage />
+      </ProtectedRoute>,
+      ProposalPreviewPage,
+    ),
+  },
+  {
     // Supplier coordination share token route. Public — the token is resolved
     // by the API through a stored hash and returns only supplier-scoped data.
     path: "/supplier-share/:token",
     element: withSuspense(<SupplierPortalPage />),
+  },
+  {
+    // A visitor's plan through a view-only link (fix-first item 11). Public —
+    // the token is resolved by the API through a stored hash, reads only, and
+    // never reveals the plan's id or planner address.
+    path: "/plan-view/:token",
+    element: withSuspense(<PlanViewPage />),
+  },
+  {
+    // The page a printed hallkeeper sheet's QR code opens. Public — it answers
+    // only whether that copy is current, never with anything from the sheet.
+    path: "/sheet-check",
+    element: withSuspense(<SheetCheckPage />),
   },
   {
     path: "/privacy",
@@ -598,22 +788,25 @@ export const router = createBrowserRouter([
     element: withSuspense(<AccessibilityPage />),
   },
   {
-    // Public front door — the eight captured rooms, poster first. Prior
-    // designs stay reachable: the photography page at /fresh, spotlight at
-    // /welcome, the Rite at /landing, the Living Hall at /living-hall.
+    // The one public front door (T-616): the Grand Hall and the captured
+    // rooms, then capacities by layout, the wedding rates and the enquiry
+    // composer. /fresh is its about-and-enquiry sibling; the older designs
+    // redirect here.
     path: "/",
     element: withSuspense(<RoomsHomePage />),
   },
   {
     // Role-aware post-sign-in destination. Used by the in-app Venviewer
     // logo click: signed-in staff land on their dashboard, admins on admin,
-    // planners on /editor. Kept off `/` so the public landing isn't
+    // clients and planners on their own events. Kept off `/` so the public landing isn't
     // bypassed for unauthenticated visitors.
     path: "/app",
     element: withClerk(<RoleAwareRedirect />),
   },
   {
+    // A wrong or expired link meets a designed page that says so, with the
+    // ways on, instead of silently becoming the homepage (T-616).
     path: "*",
-    element: <Navigate to="/" replace />,
+    element: withSuspense(<NotFoundPage />),
   },
-]);
+]));

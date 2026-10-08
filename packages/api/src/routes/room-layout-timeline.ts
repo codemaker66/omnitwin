@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import {
+  EVENT_ENDED_STATUSES,
   RoomLayoutTimelineQuerySchema,
   RoomLayoutTimelineResponseSchema,
+  eventDisplayName,
   type RoomLayoutTimelineQuery,
   type RoomLayoutTimelineRange,
   type RoomLayoutTimelineResponse,
@@ -27,7 +29,7 @@ import {
   resolveRoomLayoutTimelineKeyframe,
   type LayoutTimelineSnapshotCandidate,
 } from "../services/room-layout-timeline.js";
-import { canAccessResource, canReadVenuePlanningData } from "../utils/query.js";
+import { canManageCommercial, canReadVenuePlanningData } from "../utils/query.js";
 
 const MINUTE_MS = 60_000;
 /**
@@ -187,6 +189,9 @@ export async function roomLayoutTimelineRoutes(
 
     const range = await resolveRoomLayoutTimelineRange(db, query, room.timeZone);
     const { from, to } = range;
+    // An event that ended (cancelled; lost: every option went) will not
+    // happen and occupies no room, as on the Diary: its phases, layouts,
+    // guest counts and revenue estimates stay off the room's timeline.
     const phaseRows = await db
       .select({
         phaseId: eventPhases.id,
@@ -205,15 +210,16 @@ export async function roomLayoutTimelineRoutes(
         eventId: events.id,
         eventName: events.name,
         eventType: events.eventType,
+        eventStartsAt: events.startsAt,
         eventStatus: events.status,
         eventGuestCount: events.guestCount,
-        eventCreatedBy: events.createdBy,
       })
       .from(eventPhases)
       .innerJoin(events, eq(eventPhases.eventId, events.id))
       .where(and(
         eq(events.venueId, query.venueId),
         isNull(events.deletedAt),
+        notInArray(events.status, [...EVENT_ENDED_STATUSES]),
         eq(eventPhases.spaceId, query.spaceId),
         isNotNull(eventPhases.startsAt),
         gt(eventPhases.durationMinutes, 0),
@@ -342,7 +348,10 @@ export async function roomLayoutTimelineRoutes(
         id: row.phaseId,
         kind: isRoomFlip ? "room_flip" : "phase",
         eventId: row.eventId,
-        eventName: row.eventName,
+        // An event stored without a name (made before eventNameFor named
+        // every new one) is named by its occasion and the venue's day, for
+        // display only: the frame does not carry the event's start.
+        eventName: eventDisplayName({ name: row.eventName, eventType: row.eventType, startsAt: row.eventStartsAt }, room.timeZone),
         eventType: row.eventType,
         eventStatus: row.eventStatus,
         eventGuestCount: row.eventGuestCount,
@@ -359,11 +368,11 @@ export async function roomLayoutTimelineRoutes(
         densityLabel: row.densityLabel,
         staffConflictsStatus: row.staffConflictsStatus,
         staffConflictsLabel: row.staffConflictsLabel,
-        commercialAccess: canAccessResource(
-          request.user,
-          row.eventCreatedBy,
-          query.venueId,
-        ),
+        // A revenue estimate is a price: the roles that work the pipeline see
+        // it; a hallkeeper sees the room's facts without it (decision 6b),
+        // even for an event they made as staff, a manager or an admin. Who
+        // made it grants nothing, as for a proposal or a quote.
+        commercialAccess: canManageCommercial(request.user, query.venueId),
         keyframe: resolveRoomLayoutTimelineKeyframe({
           venueId: query.venueId,
           spaceId: query.spaceId,

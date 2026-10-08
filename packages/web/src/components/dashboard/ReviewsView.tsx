@@ -1,675 +1,664 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { ConfigurationReviewStatus } from "@omnitwin/types";
+import { ApiError } from "../../api/client.js";
 import {
   approveLayout,
   getAvailableTransitions,
+  getLatestSnapshot,
   getReviewHistory,
   listPendingReviews,
   rejectLayout,
   requestChanges,
+  safeParseSnapshot,
   startReview,
   withdrawReview,
   type PendingReviewEntry,
-  type ReviewHistoryEntry,
+  type ReviewNotificationPolicy,
 } from "../../api/configuration-reviews.js";
+import { useMediaQuery } from "../../hooks/use-media-query.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
-import { useReviewViewers } from "../../hooks/use-review-viewers.js";
-import { useFocusTrap } from "../../lib/use-focus-trap.js";
+import { ActivityStatus } from "../shared/Activity.js";
+import { deskGreeting, venueYear } from "./enquiries/enquiry-desk-format.js";
+import {
+  countStages, orderQueue, queueSummary, STATUS_IN_WORDS, type ReviewFilter,
+} from "./reviews/review-desk-format.js";
+import { ReviewStages } from "./reviews/ReviewStages.js";
+import { ReviewLedger } from "./reviews/ReviewLedger.js";
+import {
+  ReviewPanel, type ReviewContextState, type ReviewDecision, type ReviewMove, type SnapshotState,
+} from "./reviews/ReviewPanel.js";
+import { ReviewOverview, type Recorded } from "./reviews/ReviewOverview.js";
+import "./enquiries/EnquiriesDesk.css";
+import "./reviews/ReviewsDesk.css";
 
 // ---------------------------------------------------------------------------
-// ReviewsView — staff approval dashboard for pending configuration reviews.
+// ReviewsView — the Layout reviews desk (roadmap X2).
 //
-// Scope this iteration:
-//   - List view: all pending reviews scoped by the user's role (staff →
-//     own venue, admin → everywhere). Cards sorted by submittedAt asc so
-//     the oldest unactioned review surfaces at the top.
-//   - Detail view: event metadata, history timeline, action buttons
-//     (Start Review / Approve / Request Changes / Reject / Withdraw).
-//     Rejection + changes-requested open a note modal (both actions
-//     require a note by API contract).
-//   - Side-by-side 3D preview + inline extracted sheet is Phase 4 polish;
-//     for now "Open Layout" and "Preview Sheet" buttons deep-link
-//     to the existing pages.
+// The queue of submitted layouts sits on the ivory sheet under its three
+// stage counts, which are also its filters; the forest decision panel beside
+// it holds the open review, so the queue keeps its place while a reviewer
+// works through it with the mouse or with j, k and Enter alone. The open
+// review is in the address (?review=), so a reload or a shared link returns
+// to it. Below 1180px the queue and the panel take turns.
 //
-// Visual language matches EnquiriesView: pill status badges, card rows,
-// sticky back button, modal confirmations for destructive transitions.
+// Every decision is said in place: what it will send before it is made, and
+// what happened after. A decision that met a review someone else had already
+// moved says where the review now stands instead of "did not save".
 // ---------------------------------------------------------------------------
 
-const STATUS_VISUALS: Readonly<Record<ConfigurationReviewStatus, {
-  readonly label: string;
-  readonly background: string;
-  readonly color: string;
-}>> = {
-  draft:             { label: "Draft",              background: "rgba(246, 241, 232, 0.09)", color: "rgba(246, 241, 232, 0.72)" },
-  submitted:         { label: "Submitted",          background: "rgba(215, 181, 109, 0.14)", color: "#f1c978" },
-  under_review:      { label: "Under Review",       background: "rgba(104, 216, 210, 0.13)", color: "#68d8d2" },
-  approved:          { label: "Approved",           background: "rgba(143, 209, 158, 0.13)", color: "#9ff2cb" },
-  rejected:          { label: "Rejected",           background: "rgba(255, 91, 71, 0.13)", color: "#ffb59a" },
-  changes_requested: { label: "Changes Requested",  background: "rgba(242, 179, 94, 0.14)", color: "#f2b35e" },
-  withdrawn:         { label: "Withdrawn",          background: "rgba(246, 241, 232, 0.07)", color: "rgba(246, 241, 232, 0.58)" },
-  archived:          { label: "Archived",           background: "rgba(246, 241, 232, 0.07)", color: "rgba(246, 241, 232, 0.58)" },
-};
+const WIDE_DESK = "(min-width: 1180px)";
 
-const cardStyle: React.CSSProperties = {
-  background: "linear-gradient(135deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018)), rgba(9,14,16,0.94)",
-  borderRadius: 8, padding: 16, marginBottom: 8,
-  border: "1px solid rgba(215, 181, 109, 0.22)", cursor: "pointer", transition: "border-color 0.15s, background 0.15s",
-  textAlign: "left", width: "100%", fontFamily: "inherit",
-};
+/** The statuses that keep a review in the queue. */
+const PENDING: ReadonlySet<ConfigurationReviewStatus> = new Set<ConfigurationReviewStatus>([
+  "submitted", "under_review", "changes_requested",
+]);
 
-const buttonPrimary: React.CSSProperties = {
-  padding: "10px 18px", fontSize: 13, fontWeight: 600,
-  background: "linear-gradient(135deg, #d7b56d, #f0cf84)", backgroundColor: "#d7b56d", color: "#0b0d0d", border: "1px solid rgba(255,224,154,0.52)", borderRadius: 8, cursor: "pointer",
-};
+// The API's 409 codes for a review that moved on before a decision reached
+// it: someone else decided, the planner withdrew it or sent a new version,
+// or a decision made at the same moment rolled this one back (RETRY).
+const REVIEW_MOVED_CODES: ReadonlySet<string> = new Set([
+  "INVALID_TRANSITION", "SNAPSHOT_CONFLICT", "SNAPSHOT_ALREADY_APPROVED", "RETRY",
+]);
 
-const buttonSecondary: React.CSSProperties = {
-  padding: "10px 18px", fontSize: 13, fontWeight: 600,
-  background: "rgba(255,247,232,0.07)", color: "#fff7e8", border: "1px solid rgba(215,181,109,0.25)", borderRadius: 8, cursor: "pointer",
-};
-
-const buttonDanger: React.CSSProperties = {
-  padding: "10px 18px", fontSize: 13, fontWeight: 600,
-  background: "rgba(255,91,71,0.16)", color: "#ffd2bd", border: "1px solid rgba(255,125,91,0.44)", borderRadius: 8, cursor: "pointer",
-};
-
-const buttonWarning: React.CSSProperties = {
-  padding: "10px 18px", fontSize: 13, fontWeight: 600,
-  background: "rgba(242,179,94,0.18)", color: "#f2b35e", border: "1px solid rgba(242,179,94,0.42)", borderRadius: 8, cursor: "pointer",
-};
-
-const panelStyle: React.CSSProperties = {
-  background:
-    "linear-gradient(135deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018)), rgba(9,14,16,0.94)",
-  borderRadius: 12,
-  padding: 24,
-  border: "1px solid rgba(215, 181, 109, 0.24)",
-  color: "var(--house-text-1, #f6f1e8)",
-  boxShadow: "0 22px 70px rgba(0,0,0,0.28)",
-};
-
-const alertStyle: React.CSSProperties = {
-  padding: "12px 14px",
-  borderRadius: 8,
-  border: "1px solid rgba(255, 181, 82, 0.38)",
-  background: "rgba(255, 181, 82, 0.09)",
-  color: "#ffd89a",
-  fontSize: 13,
-  lineHeight: 1.45,
-};
-
-type ReviewContextState =
-  | { readonly status: "loading" }
-  | { readonly status: "ready" }
-  | { readonly status: "error"; readonly message: string };
-
-// ---------------------------------------------------------------------------
-// Status badge
-// ---------------------------------------------------------------------------
-
-function ReviewStatusBadge({ status }: { status: ConfigurationReviewStatus }): React.ReactElement {
-  const visual = STATUS_VISUALS[status];
-  return (
-    <span style={{
-      display: "inline-block",
-      padding: "3px 10px",
-      fontSize: 11,
-      fontWeight: 600,
-      letterSpacing: 0.3,
-      textTransform: "uppercase",
-      background: visual.background,
-      color: visual.color,
-      borderRadius: 999,
-    }}>
-      {visual.label}
-    </span>
-  );
+function reviewMovedOn(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && REVIEW_MOVED_CODES.has(error.code);
 }
 
-/**
- * Presence badge — "Catherine is viewing" pill shown in the review
- * detail header when another staff member is actively viewing the
- * same review. Pluralises cleanly for 2+ viewers.
- *
- * Rendered as role="status" with an aria-label so screen readers
- * announce the presence change without disrupting the review flow.
- */
-function PresenceBadge({
-  viewers,
-}: {
-  readonly viewers: readonly { readonly displayName: string }[];
-}): React.ReactElement {
-  const names = viewers.map((v) => v.displayName);
-  const label = names.length === 1
-    ? `${names[0] ?? ""} is viewing`
-    : names.length === 2
-      ? `${names[0] ?? ""} and ${names[1] ?? ""} are viewing`
-      : `${names[0] ?? ""} and ${String(names.length - 1)} others are viewing`;
-  const title = names.join(", ");
-  return (
-    <span
-      role="status"
-      aria-label={label}
-      title={title}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 6,
-        padding: "3px 10px",
-        fontSize: 11,
-        fontWeight: 500,
-        color: "#1f4e9b",
-        background: "rgba(104,216,210,0.13)",
-        borderRadius: 999,
-        border: "1px solid rgba(104,216,210,0.32)",
-      }}
-    >
-      <span
-        aria-hidden="true"
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: "50%",
-          background: "#68d8d2",
-        }}
-      />
-      {label}
-    </span>
-  );
+function approvalOutcome(policy: ReviewNotificationPolicy | undefined, hasPlanner: boolean): string {
+  if (policy === "suppressed_demo") return "Approved. Nobody was emailed.";
+  return hasPlanner
+    ? "Approved. The planner and your hallkeepers are being emailed."
+    : "Approved. Your hallkeepers are being emailed.";
 }
 
-// ---------------------------------------------------------------------------
-// Note modal — for reject + request-changes. Enforces non-empty note
-// client-side; the API also validates.
-// ---------------------------------------------------------------------------
+const FAILURE_WORDS: Readonly<Record<ReviewMove, string>> = {
+  under_review: "The review could not be started. Nothing was changed; try again.",
+  approved: "Approval did not save. The layout has not been approved and nobody was emailed.",
+  changes_requested: "The change request did not save. The planner has not been emailed.",
+  rejected: "The rejection did not save. The planner has not been emailed.",
+  withdrawn: "Withdrawing did not save. This review is still active.",
+};
 
-interface NoteModalProps {
-  readonly title: string;
-  readonly description: string;
-  readonly confirmLabel: string;
-  readonly confirmStyle: React.CSSProperties;
-  readonly onConfirm: (note: string) => void;
-  readonly onCancel: () => void;
-  readonly inFlight: boolean;
-  readonly errorMessage: string | null;
+const ANNOUNCEMENTS: Readonly<Partial<Record<ConfigurationReviewStatus, string>>> = {
+  under_review: "Now in review with you.",
+  changes_requested: "Sent back to the planner for changes.",
+};
+
+interface QueueState {
+  readonly status: "loading" | "ready" | "error";
+  /** The latest queue; kept while it is read again. */
+  readonly entries: readonly PendingReviewEntry[];
+  readonly message: string | null;
 }
 
-function NoteModal(props: NoteModalProps): React.ReactElement {
-  const [note, setNote] = useState("");
-  const trapRef = useFocusTrap<HTMLDivElement>();
-  const trimmed = note.trim();
-  const canConfirm = trimmed.length > 0 && !props.inFlight;
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="review-note-modal-title"
-      aria-describedby="review-note-modal-description"
-      onClick={() => { if (!props.inFlight) props.onCancel(); }}
-      onKeyDown={(event) => { if (event.key === "Escape" && !props.inFlight) props.onCancel(); }}
-      style={{
-        position: "fixed", inset: 0, zIndex: 100,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        background:
-          "radial-gradient(circle at 50% 40%, rgba(104,216,210,0.08), transparent 34%), radial-gradient(circle at 78% 18%, rgba(215,181,109,0.1), transparent 28%), rgba(0,0,0,0.82)",
-        contain: "paint",
-      }}
-    >
-      <div ref={trapRef} onClick={(event) => { event.stopPropagation(); }} style={{
-        background: "linear-gradient(150deg, rgba(22,19,15,0.98), rgba(10,10,9,0.95))",
-        border: "1px solid rgba(215,181,109,0.28)",
-        borderRadius: 8, padding: 24, maxWidth: 520, width: "90%",
-        boxShadow: "0 8px 32px rgba(0,0,0,0.2)",
-      }}>
-        <h3 id="review-note-modal-title" style={{ margin: "0 0 8px", fontSize: 18, color: "#fff7e8" }}>{props.title}</h3>
-        <p id="review-note-modal-description" style={{ margin: "0 0 16px", fontSize: 14, color: "rgba(246,241,232,0.72)", lineHeight: 1.5 }}>
-          {props.description}
-        </p>
-        {props.errorMessage !== null && (
-          <div role="alert" style={{ ...alertStyle, marginBottom: 12 }}>
-            {props.errorMessage}
-          </div>
-        )}
-        <textarea
-          aria-label="Review note"
-          value={note}
-          onChange={(e) => { setNote(e.target.value); }}
-          placeholder="Explain what needs to change…"
-          rows={5}
-          maxLength={2000}
-          style={{
-            width: "100%", padding: 10, fontSize: 14, fontFamily: "inherit",
-            border: "1px solid rgba(215,181,109,0.28)", borderRadius: 8, resize: "vertical",
-            color: "#fff7e8",
-            background: "rgba(255,247,232,0.08)",
-            boxSizing: "border-box",
-          }}
-        />
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-          <button type="button" style={buttonSecondary} onClick={props.onCancel} disabled={props.inFlight}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            style={{ ...props.confirmStyle, opacity: canConfirm ? 1 : 0.5, cursor: canConfirm ? "pointer" : "not-allowed" }}
-            onClick={() => { props.onConfirm(trimmed); }}
-            disabled={!canConfirm}
-          >
-            {props.inFlight ? "Submitting…" : props.confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+interface PendingFocus {
+  readonly kind: "panel" | "row" | "action" | "recorded";
+  readonly id: string | null;
 }
 
-// ---------------------------------------------------------------------------
-// Detail view — per-review actions + history
-// ---------------------------------------------------------------------------
-
-interface DetailViewProps {
-  readonly entry: PendingReviewEntry;
-  readonly onBack: () => void;
-  readonly onStatusChange: (id: string, next: ConfigurationReviewStatus) => void;
+export interface ReviewsViewProps {
+  /** The review the address names (?review=, or the reviewer email's
+   *  ?config=). Opened once the queue has been read, and only if it is still
+   *  in it: a link to a review that has since been decided says so and lands
+   *  on the queue, not on an error. */
+  readonly reviewId?: string | null;
+  /** Told which review is open, or null, so the address can follow it. */
+  readonly onReviewShown?: (reviewId: string | null) => void;
 }
 
-function DetailView({ entry, onBack, onStatusChange }: DetailViewProps): React.ReactElement {
+export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps = {}): ReactElement {
+  const wide = useMediaQuery(WIDE_DESK);
+  const titleId = useId();
   const addToast = useToastStore((s) => s.addToast);
-  const [history, setHistory] = useState<ReviewHistoryEntry[]>([]);
-  const [availableTransitions, setAvailableTransitions] = useState<readonly ConfigurationReviewStatus[]>([]);
-  const [contextState, setContextState] = useState<ReviewContextState>({ status: "loading" });
-  const [inFlight, setInFlight] = useState(false);
-  const [modal, setModal] = useState<null | "reject" | "changes">(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  // Presence — who else is viewing this same review. Heartbeats + polls
-  // while mounted; fires an explicit leave on unmount so other viewers
-  // drop the badge within a couple of seconds.
-  const { viewers } = useReviewViewers(entry.id);
-
-  const loadContext = useCallback((): void => {
-    setContextState({ status: "loading" });
-    setActionError(null);
-    void (async () => {
-      try {
-        const [hist, trans] = await Promise.all([
-          getReviewHistory(entry.id),
-          getAvailableTransitions(entry.id),
-        ]);
-        setHistory([...hist]);
-        setAvailableTransitions(trans.availableTransitions);
-        setContextState({ status: "ready" });
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : "Review context unavailable.";
-        setHistory([]);
-        setAvailableTransitions([]);
-        setContextState({ status: "error", message });
-        addToast("Failed to load review context", "error");
-      }
-    })();
-  }, [entry.id, addToast]);
-
-  useEffect(() => {
-    loadContext();
-  }, [loadContext]);
-
-  const can = (status: ConfigurationReviewStatus): boolean =>
-    availableTransitions.includes(status);
-
-  const handleStartReview = (): void => {
-    setInFlight(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        const next = await startReview(entry.id);
-        addToast("Review started", "success");
-        onStatusChange(entry.id, next);
-      } catch {
-        setActionError("Could not start this review. Check your role and retry before making a decision.");
-        addToast("Failed to start review", "error");
-      } finally {
-        setInFlight(false);
-      }
-    })();
-  };
-
-  const handleApprove = (): void => {
-    setInFlight(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        const { reviewStatus } = await approveLayout(entry.id);
-        addToast("Layout approved — planner + hallkeepers notified", "success");
-        onStatusChange(entry.id, reviewStatus);
-      } catch {
-        setActionError("Approval did not save. The layout has not been approved.");
-        addToast("Failed to approve", "error");
-      } finally {
-        setInFlight(false);
-      }
-    })();
-  };
-
-  const handleReject = (note: string): void => {
-    setInFlight(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        const next = await rejectLayout(entry.id, note);
-        addToast("Rejection sent to planner", "success");
-        setModal(null);
-        onStatusChange(entry.id, next);
-      } catch {
-        setActionError("Rejection did not save. The planner has not been notified.");
-        addToast("Failed to reject", "error");
-      } finally {
-        setInFlight(false);
-      }
-    })();
-  };
-
-  const handleRequestChanges = (note: string): void => {
-    setInFlight(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        const next = await requestChanges(entry.id, note);
-        addToast("Change request sent to planner", "success");
-        setModal(null);
-        onStatusChange(entry.id, next);
-      } catch {
-        setActionError("Change request did not save. The planner has not been notified.");
-        addToast("Failed to request changes", "error");
-      } finally {
-        setInFlight(false);
-      }
-    })();
-  };
-
-  const handleWithdraw = (): void => {
-    setInFlight(true);
-    setActionError(null);
-    void (async () => {
-      try {
-        const next = await withdrawReview(entry.id);
-        addToast("Review withdrawn", "success");
-        onStatusChange(entry.id, next);
-      } catch {
-        setActionError("Withdraw did not save. This review is still active.");
-        addToast("Failed to withdraw", "error");
-      } finally {
-        setInFlight(false);
-      }
-    })();
-  };
-
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={onBack}
-        style={{
-          background: "none", border: "none", color: "#68d8d2",
-          cursor: "pointer", fontSize: 13, marginBottom: 16, padding: 0,
-        }}
-      >
-        &larr; Back to pending reviews
-      </button>
-
-      <div style={panelStyle}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
-          <h2 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>{entry.name}</h2>
-          <ReviewStatusBadge status={entry.reviewStatus} />
-          {viewers.length > 0 && <PresenceBadge viewers={viewers} />}
-        </div>
-
-        <div style={{
-          display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12,
-          fontSize: 13, color: "#666", marginBottom: 20,
-        }}>
-          <div style={{ color: "rgba(246,241,232,0.72)" }}>Guests: {String(entry.guestCount)}</div>
-          {entry.submittedAt !== null && (
-            <div style={{ color: "rgba(246,241,232,0.72)" }}>Submitted: {new Date(entry.submittedAt).toLocaleString()}</div>
-          )}
-          <div style={{ color: "rgba(246,241,232,0.72)" }}>Last updated: {new Date(entry.updatedAt).toLocaleString()}</div>
-        </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 24 }}>
-          <a href={`/plan/${entry.id}`} target="_blank" rel="noreferrer"
-            style={{ ...buttonSecondary, textDecoration: "none", display: "inline-block" }}>
-            Open Layout
-          </a>
-          <a href={`/hallkeeper/${entry.id}`} target="_blank" rel="noreferrer"
-            style={{ ...buttonSecondary, textDecoration: "none", display: "inline-block" }}>
-            Preview Sheet
-          </a>
-        </div>
-
-        <div style={{ borderTop: "1px solid rgba(215,181,109,0.16)", paddingTop: 16, marginBottom: 16 }}>
-          <h3 style={{ fontSize: 13, fontWeight: 600, color: "#f1c978", margin: "0 0 8px" }}>Actions</h3>
-          {contextState.status === "loading" && (
-            <div role="status" aria-live="polite" style={{ ...alertStyle, color: "rgba(246,241,232,0.72)" }}>
-              Loading review gates, transitions, and decision history...
-            </div>
-          )}
-          {contextState.status === "error" && (
-            <div role="alert" data-testid="review-context-error" style={alertStyle}>
-              <div style={{ marginBottom: 10 }}>Could not load the review context: {contextState.message}</div>
-              <button type="button" style={buttonSecondary} onClick={loadContext}>
-                Retry review context
-              </button>
-            </div>
-          )}
-          {actionError !== null && (
-            <div role="alert" data-testid="review-action-error" style={{ ...alertStyle, marginBottom: 10 }}>
-              {actionError}
-            </div>
-          )}
-          {contextState.status === "ready" && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {can("under_review") && (
-              <button type="button" style={buttonSecondary} onClick={handleStartReview} disabled={inFlight}>
-                Start Review
-              </button>
-            )}
-            {can("approved") && (
-              <button type="button" style={buttonPrimary} onClick={handleApprove} disabled={inFlight}>
-                Approve
-              </button>
-            )}
-            {can("changes_requested") && (
-              <button type="button" style={buttonWarning} onClick={() => { setModal("changes"); }} disabled={inFlight}>
-                Request Changes
-              </button>
-            )}
-            {can("rejected") && (
-              <button type="button" style={buttonDanger} onClick={() => { setModal("reject"); }} disabled={inFlight}>
-                Reject
-              </button>
-            )}
-            {can("withdrawn") && (
-              <button type="button" style={buttonSecondary} onClick={handleWithdraw} disabled={inFlight}>
-                Withdraw
-              </button>
-            )}
-            {availableTransitions.length === 0 && (
-              <span style={{ fontSize: 12, color: "rgba(246,241,232,0.58)" }}>
-                No actions available for your role in state &lsquo;{entry.reviewStatus}&rsquo;.
-              </span>
-            )}
-          </div>
-          )}
-        </div>
-
-        {contextState.status === "ready" && history.length > 0 && (
-          <div style={{ borderTop: "1px solid rgba(215,181,109,0.16)", paddingTop: 16 }}>
-            <h3 style={{ fontSize: 13, fontWeight: 600, color: "#f1c978", margin: "0 0 8px" }}>Timeline</h3>
-            {history.map((h) => (
-              <div key={h.id} style={{
-                fontSize: 12, color: "rgba(246,241,232,0.66)", padding: "6px 0",
-                borderLeft: "2px solid rgba(215,181,109,0.22)", paddingLeft: 12, marginLeft: 4,
-              }}>
-                <ReviewStatusBadge status={h.fromStatus} /> &rarr; <ReviewStatusBadge status={h.toStatus} />
-                <div style={{ fontSize: 11, marginTop: 2 }}>
-                  {new Date(h.createdAt).toLocaleString()}
-                  {h.changedByName !== null && (
-                    <>
-                      <span aria-hidden="true" style={{ margin: "0 6px", opacity: 0.5 }}>·</span>
-                      <span>{h.changedByName}</span>
-                    </>
-                  )}
-                </div>
-                {h.note !== null && h.note !== "" && (
-                  <div style={{
-                    fontSize: 12, color: "#fff7e8", marginTop: 4,
-                    padding: "6px 10px", background: "rgba(255,247,232,0.07)", borderRadius: 4,
-                  }}>
-                    {h.note}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {modal === "reject" && (
-        <NoteModal
-          title="Reject this layout?"
-          description="Tell the planner why you're rejecting. This note is emailed directly to them and stored in the review history."
-          confirmLabel="Send rejection"
-          confirmStyle={buttonDanger}
-          onConfirm={handleReject}
-          onCancel={() => { setModal(null); }}
-          inFlight={inFlight}
-          errorMessage={actionError}
-        />
-      )}
-      {modal === "changes" && (
-        <NoteModal
-          title="Request changes on this layout?"
-          description="Describe the revisions you need. The planner can re-open the layout, revise, and re-submit. Your note is preserved in the review history."
-          confirmLabel="Send change request"
-          confirmStyle={buttonWarning}
-          onConfirm={handleRequestChanges}
-          onCancel={() => { setModal(null); }}
-          inFlight={inFlight}
-          errorMessage={actionError}
-        />
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ReviewsView — top-level list + detail router
-// ---------------------------------------------------------------------------
-
-export function ReviewsView(): React.ReactElement {
-  const addToast = useToastStore((s) => s.addToast);
-  const [entries, setEntries] = useState<PendingReviewEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const userName = useAuthStore((s) => s.user?.name ?? null);
+  const [queue, setQueue] = useState<QueueState>({ status: "loading", entries: [], message: null });
+  // A read the reader asked for shows it is reading; a quiet one (each minute,
+  // and when the tab is looked at again) keeps the queue current unseen.
+  const [reload, setReload] = useState<{ readonly count: number; readonly quiet: boolean }>({ count: 0, quiet: false });
+  const [filter, setFilter] = useState<ReviewFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [openedIndex, setOpenedIndex] = useState(-1);
+  // The open review's gates and timeline, and the read (contextVersion) they
+  // are from.
+  const [context, setContext] = useState<{ readonly id: string | null; readonly version: number } & ReviewContextState>({ id: null, version: 0, status: "loading", value: null, message: null });
+  const [contextVersion, setContextVersion] = useState(0);
+  const [snapshot, setSnapshot] = useState<{ readonly id: string | null; readonly state: SnapshotState }>({ id: null, state: { status: "loading" } });
+  const [snapshotVersion, setSnapshotVersion] = useState(0);
+  const [confirming, setConfirming] = useState<ReviewDecision | null>(null);
+  const [saving, setSaving] = useState<{ readonly id: string; readonly move: ReviewMove } | null>(null);
+  const [failure, setFailure] = useState<{ readonly id: string; readonly message: string } | null>(null);
+  const [movedNotice, setMovedNotice] = useState<{ readonly id: string; readonly message: string } | null>(null);
+  const [recorded, setRecorded] = useState<Recorded | null>(null);
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState<string | null>(null);
+  const [stamp, setStamp] = useState<{ readonly id: string; readonly key: number } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const deskRef = useRef<HTMLDivElement>(null);
+  const sheetHeadingRef = useRef<HTMLHeadingElement>(null);
+  const panelHeadingRef = useRef<HTMLHeadingElement>(null);
+  const selectedIdRef = useRef(selectedId);
+  const pendingFocusRef = useRef<PendingFocus | null>(null);
+  // Each address is honoured once, so closing a review is not undone by the
+  // next render, and the address the desk itself wrote is not re-applied.
+  const appliedLinkRef = useRef<string | null>(null);
+  const openingRef = useRef<string | null>(null);
+  const savingIdRef = useRef<string | null>(null);
 
-  const refresh = useCallback((): void => {
-    setLoading(true);
-    setLoadError(null);
+  useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
+
+  // "3 hours ago" stays true while the desk is open all day.
+  useEffect(() => {
+    const timer = window.setInterval(() => { setNowMs(Date.now()); }, 60_000);
+    return () => { window.clearInterval(timer); };
+  }, []);
+
+  // The queue, read on arrival and on Try again; the rows stay while it is re-read.
+  useEffect(() => {
+    let current = true;
+    if (!reload.quiet) setQueue((previous) => ({ ...previous, status: "loading", message: null }));
     void listPendingReviews()
-      .then((list) => { setEntries([...list]); })
-      .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "Pending reviews are unavailable.";
-        setLoadError(message);
-        addToast("Failed to load pending reviews", "error");
+      .then((entries) => {
+        if (!current) return;
+        const open = selectedIdRef.current;
+        const departed = open === null || entries.some((entry) => entry.id === open) || savingIdRef.current === open
+          ? undefined : entriesRef.current.find((entry) => entry.id === open);
+        setQueue({ status: "ready", entries, message: null });
+        if (departed !== undefined) void explainDepartureRef.current(departed);
       })
-      .finally(() => { setLoading(false); });
-  }, [addToast]);
+      .catch((error: unknown) => {
+        // A quiet read that fails leaves the queue as it was.
+        if (!current || reload.quiet) return;
+        setQueue((previous) => ({ ...previous, status: "error",
+          message: error instanceof Error ? error.message : "The queue could not be read." }));
+      });
+    return () => { current = false; };
+  }, [reload]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    const readQuietly = (): void => {
+      if (document.visibilityState === "visible") setReload((previous) => ({ count: previous.count + 1, quiet: true }));
+    };
+    const timer = window.setInterval(readQuietly, 60_000);
+    document.addEventListener("visibilitychange", readQuietly);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", readQuietly);
+    };
+  }, []);
 
-  const handleStatusChange = (id: string, next: ConfigurationReviewStatus): void => {
-    // If the entry transitioned out of the "pending" set, drop it from
-    // the list. Otherwise keep it and update the status in place.
-    const stillPending: ReadonlySet<ConfigurationReviewStatus> = new Set<ConfigurationReviewStatus>([
-      "submitted", "under_review", "changes_requested",
-    ]);
-    setEntries((prev) => {
-      if (!stillPending.has(next)) return prev.filter((e) => e.id !== id);
-      return prev.map((e) => (e.id === id ? { ...e, reviewStatus: next } : e));
-    });
-    if (!stillPending.has(next)) {
-      setSelectedId(null);
+  const entries = queue.entries;
+  const selected = entries.find((entry) => entry.id === selectedId);
+  const rows = orderQueue(entries, filter);
+  const entriesRef = useRef(entries);
+  useEffect(() => { entriesRef.current = entries; }, [entries]);
+
+  // The address names a review: open it once the queue holds it.
+  useEffect(() => {
+    if (reviewId === null || queue.status !== "ready" || appliedLinkRef.current === reviewId) return;
+    appliedLinkRef.current = reviewId;
+    if (reviewId === selectedIdRef.current) return;
+    const linked = entries.find((entry) => entry.id === reviewId);
+    if (linked === undefined) {
+      setLinkNotice("The review you followed is no longer waiting for a decision.");
+      onReviewShown?.(null);
+      return;
+    }
+    setFilter("all");
+    openingRef.current = linked.id;
+    setSelectedId(linked.id);
+    setOpenedIndex(orderQueue(entries, "all").findIndex((entry) => entry.id === linked.id));
+    pendingFocusRef.current = { kind: "panel", id: linked.id };
+  }, [entries, onReviewShown, queue.status, reviewId]);
+
+  // The address follows the open review.
+  const shownId = selected?.id ?? null;
+  useEffect(() => {
+    // Until the queue has been read, a review the address names may yet open.
+    if (queue.status !== "ready" && shownId === null) return;
+    // A linked review about to open is not a review closed.
+    if (shownId === null && openingRef.current !== null) return;
+    openingRef.current = null;
+    if (shownId !== null) appliedLinkRef.current = shownId;
+    onReviewShown?.(shownId);
+  }, [onReviewShown, queue.status, shownId]);
+
+  // The open review's gates and timeline. Read again after every move; the
+  // last reading stays on screen until the new one lands.
+  useEffect(() => {
+    if (selectedId === null) return;
+    let current = true;
+    const version = contextVersion;
+    setContext((previous) => previous.id === selectedId
+      ? { ...previous, version, status: "loading", message: null }
+      : { id: selectedId, version, status: "loading", value: null, message: null });
+    void Promise.all([getReviewHistory(selectedId), getAvailableTransitions(selectedId)])
+      .then(([history, gates]) => {
+        if (!current) return;
+        setContext({ id: selectedId, version, status: "ready", message: null, value: {
+          currentStatus: gates.currentStatus,
+          availableTransitions: gates.availableTransitions,
+          demoEligible: gates.internalDemoReviewEligible,
+          history,
+        } });
+        // Where the server's status differs from the queue's, the server is right.
+        const listed = entriesRef.current.find((entry) => entry.id === selectedId);
+        if (listed !== undefined && listed.reviewStatus !== gates.currentStatus) {
+          applyStatusRef.current(listed, gates.currentStatus, {
+            outcome: `${listed.name} changed after the queue was read. It is now ${STATUS_IN_WORDS[gates.currentStatus]}.`,
+            movedElsewhere: true,
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!current) return;
+        setContext({ id: selectedId, version, status: "error", value: null,
+          message: error instanceof Error ? error.message : null });
+      });
+    return () => { current = false; };
+  }, [selectedId, contextVersion]);
+
+  // When the queue and the gates disagree about the open review's stage (after
+  // a move here, or a quiet read of someone else's), read its gates again.
+  const selectedStatus = selected?.reviewStatus ?? null;
+  useEffect(() => {
+    if (selectedStatus === null || context.id !== selectedId || context.status === "loading") return;
+    if (context.value !== null && context.value.currentStatus !== selectedStatus) setContextVersion((version) => version + 1);
+    // Only a change of stage asks; the context it compares with is read here.
+  }, [selectedStatus]);
+
+  // The plan as it was submitted, read once per review opened. Read again,
+  // the plan on screen stays until the new one arrives, and a decision made
+  // meanwhile names it: the API refuses it if a newer one was submitted.
+  useEffect(() => {
+    if (selectedId === null) return;
+    let current = true;
+    setSnapshot((previous) => previous.id === selectedId && previous.state.status === "ready"
+      ? previous
+      : { id: selectedId, state: { status: "loading" } });
+    void getLatestSnapshot(selectedId)
+      .then((envelope) => {
+        if (!current) return;
+        const parsed = safeParseSnapshot(envelope);
+        setSnapshot({ id: selectedId, state: parsed === null ? { status: "error" } : { status: "ready", snapshot: parsed } });
+      })
+      .catch((error: unknown) => {
+        if (!current) return;
+        const none = error instanceof ApiError && error.status === 404;
+        setSnapshot({ id: selectedId, state: none ? { status: "none" } : { status: "error" } });
+      });
+    return () => { current = false; };
+  }, [selectedId, snapshotVersion]);
+
+  // Keyboard focus follows the reader: into the panel when a review opens,
+  // onto the next step after a move, back to its row when it closes. A
+  // request waits for the render that shows its target.
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (pending === null) return;
+    const desk = deskRef.current;
+    if (desk === null) return;
+    switch (pending.kind) {
+      case "panel":
+        if (shownId !== pending.id || panelHeadingRef.current === null) return;
+        pendingFocusRef.current = null;
+        panelHeadingRef.current.focus();
+        return;
+      case "action": {
+        if (shownId !== pending.id || confirming !== null) return;
+        // Wait for the steps of the stage the review is in now.
+        if (context.status !== "error" && (context.status === "loading" || context.value?.currentStatus !== selected?.reviewStatus)) return;
+        const action = desk.querySelector<HTMLButtonElement>("button[data-primary='true']:not(:disabled)");
+        (action ?? panelHeadingRef.current)?.focus();
+        pendingFocusRef.current = null;
+        return;
+      }
+      case "recorded": {
+        if (recorded === null || shownId !== null) return;
+        pendingFocusRef.current = null;
+        const next = desk.querySelector<HTMLButtonElement>(".rev-panel button[data-primary='true']");
+        (next ?? panelHeadingRef.current)?.focus();
+        return;
+      }
+      case "row": {
+        if (shownId !== null) return;
+        pendingFocusRef.current = null;
+        const row = [...desk.querySelectorAll<HTMLButtonElement>("button[data-review-id]")]
+          .find((button) => button.dataset.reviewId === pending.id);
+        (row ?? sheetHeadingRef.current)?.focus();
+        return;
+      }
+    }
+  });
+
+  const open = (entry: PendingReviewEntry): void => {
+    setOpenedIndex(rows.findIndex((row) => row.id === entry.id));
+    setSelectedId(entry.id);
+    setConfirming(null);
+    setRecorded(null);
+    setLinkNotice(null);
+    setAnnouncement(null);
+    pendingFocusRef.current = { kind: "panel", id: entry.id };
+  };
+
+  const close = (): void => {
+    const closing = selectedId ?? recorded?.id ?? null;
+    setSelectedId(null);
+    setConfirming(null);
+    setRecorded(null);
+    setAnnouncement(null);
+    pendingFocusRef.current = { kind: "row", id: closing };
+  };
+
+  const listedIndex = selectedId === null ? -1 : rows.findIndex((row) => row.id === selectedId);
+  // Where the open review sat when it was opened. A decision can move it to
+  // another stage, or out of the queue; the reader carries on from its place.
+  const anchor = openedIndex >= 0 ? openedIndex : listedIndex;
+  const others = rows.filter((row) => row.id !== selectedId);
+  const stepTarget = (direction: 1 | -1): PendingReviewEntry | undefined => {
+    if (listedIndex >= 0 && listedIndex === anchor) return rows[listedIndex + direction];
+    if (anchor < 0) return undefined;
+    return direction === 1 ? others[anchor] : others[anchor - 1];
+  };
+  /** The next review that waits on the venue, from the open review's place on. */
+  const nextWaiting = (): PendingReviewEntry | null => {
+    const waits = (row: PendingReviewEntry): boolean => row.reviewStatus === "submitted" || row.reviewStatus === "under_review";
+    const from = Math.max(0, anchor);
+    return others.slice(from).find(waits) ?? others.slice(0, from).find(waits) ?? null;
+  };
+  const step = (direction: 1 | -1): void => {
+    const target = stepTarget(direction);
+    if (target !== undefined) open(target);
+  };
+
+  /** Moves a review to a status in the queue: kept with its new stage, or
+   *  taken out with a record of what happened when it has left the queue. */
+  function applyStatus(entry: PendingReviewEntry, next: ConfigurationReviewStatus, leaving: Omit<Recorded, "id" | "name">): void {
+    const stays = PENDING.has(next);
+    setQueue((previous) => ({
+      ...previous,
+      entries: stays
+        ? previous.entries.map((row) => row.id === entry.id ? { ...row, reviewStatus: next, stageSince: new Date().toISOString(), stageByName: null } : row)
+        : previous.entries.filter((row) => row.id !== entry.id),
+    }));
+    if (selectedIdRef.current !== entry.id) return;
+    if (stays) {
+      setStamp((previous) => ({ id: entry.id, key: (previous?.key ?? 0) + 1 }));
+      return;
+    }
+    setOpenedIndex(rows.findIndex((row) => row.id === entry.id));
+    setSelectedId(null);
+    setConfirming(null);
+    setRecorded({ id: entry.id, name: entry.name, ...leaving });
+    pendingFocusRef.current = { kind: "recorded", id: entry.id };
+  }
+
+  const applyStatusRef = useRef(applyStatus);
+  useEffect(() => { applyStatusRef.current = applyStatus; });
+  useEffect(() => { savingIdRef.current = saving?.id ?? null; }, [saving]);
+
+  /** The open review left the queue on a quiet read: someone else decided it,
+   *  or its planner withdrew it. Say where it went rather than let it vanish. */
+  async function explainDeparture(entry: PendingReviewEntry): Promise<void> {
+    let outcome = `${entry.name} is no longer waiting for review.`;
+    try {
+      const now = await getAvailableTransitions(entry.id);
+      outcome = `${entry.name} changed while it was open here. It is now ${STATUS_IN_WORDS[now.currentStatus]}.`;
+    } catch {
+      // The plainer words stand.
+    }
+    if (selectedIdRef.current !== entry.id) return;
+    const focusWasInPanel = deskRef.current?.querySelector(".rev-panel")?.contains(document.activeElement) === true;
+    setOpenedIndex(rows.findIndex((row) => row.id === entry.id));
+    setSelectedId(null);
+    setConfirming(null);
+    setRecorded({ id: entry.id, name: entry.name, outcome, movedElsewhere: true });
+    if (focusWasInPanel) pendingFocusRef.current = { kind: "recorded", id: entry.id };
+  }
+  const explainDepartureRef = useRef(explainDeparture);
+  useEffect(() => { explainDepartureRef.current = explainDeparture; });
+
+  const reportMovedOn = async (entry: PendingReviewEntry, sameMoment: boolean): Promise<void> => {
+    try {
+      const now = await getAvailableTransitions(entry.id);
+      // The plan is read again too: the version judged may have been replaced.
+      if (selectedIdRef.current === entry.id) setSnapshotVersion((version) => version + 1);
+      if (now.currentStatus === entry.reviewStatus) {
+        if (selectedIdRef.current === entry.id) {
+          setConfirming(null);
+          setMovedNotice({ id: entry.id, message: sameMoment
+            ? "Another change reached this review at the same moment, so your decision was not recorded. The review itself has not moved; you can make it again."
+            : "This review changed while it was open here, so your decision was not recorded. It has been read again; look it over before deciding." });
+          setContextVersion((version) => version + 1);
+        }
+        return;
+      }
+      const notice = `${entry.name} changed while it was open here. It is now ${STATUS_IN_WORDS[now.currentStatus]}, so your decision was not recorded.`;
+      if (selectedIdRef.current === entry.id && PENDING.has(now.currentStatus)) {
+        setConfirming(null);
+        setMovedNotice({ id: entry.id, message: notice });
+      }
+      applyStatus(entry, now.currentStatus, { outcome: notice, movedElsewhere: true });
+    } catch {
+      if (selectedIdRef.current === entry.id) {
+        setFailure({ id: entry.id, message: "This review changed while it was open here, so your decision was not recorded. Close it and open it again from the queue." });
+      }
     }
   };
 
-  const selected = entries.find((e) => e.id === selectedId);
+  const runMove = async (entry: PendingReviewEntry, move: ReviewMove, input: { readonly note: string; readonly notifyTeam: boolean }): Promise<void> => {
+    setSaving({ id: entry.id, move });
+    setFailure(null);
+    setMovedNotice(null);
+    setAnnouncement(null);
+    const hasPlanner = entry.userId !== null;
+    // The version on screen: the API refuses the decision if a newer one was submitted.
+    const judged = snapshot.id === entry.id && snapshot.state.status === "ready" ? snapshot.state.snapshot.id : undefined;
+    try {
+      let next: ConfigurationReviewStatus;
+      let outcome: string;
+      switch (move) {
+        case "under_review":
+          next = await startReview(entry.id);
+          outcome = "In review.";
+          break;
+        case "approved": {
+          const demoEligible = context.id === entry.id && context.value?.demoEligible === true;
+          const result = await approveLayout(entry.id, undefined, demoEligible ? input.notifyTeam : undefined, judged);
+          next = result.reviewStatus;
+          outcome = approvalOutcome(result.notificationPolicy, hasPlanner);
+          break;
+        }
+        case "changes_requested":
+          next = await requestChanges(entry.id, input.note, judged);
+          outcome = hasPlanner ? "Changes asked for. The planner is being emailed your note." : "Changes asked for. There is no planner account to email.";
+          break;
+        case "rejected":
+          next = await rejectLayout(entry.id, input.note, judged);
+          outcome = hasPlanner ? "Rejected. The planner is being emailed your note." : "Rejected. There is no planner account to email.";
+          break;
+        case "withdrawn":
+          next = await withdrawReview(entry.id);
+          outcome = "Withdrawn from review. Nobody was emailed.";
+          break;
+      }
+      const stillOpen = selectedIdRef.current === entry.id;
+      applyStatus(entry, next, { outcome, movedElsewhere: false });
+      if (stillOpen && PENDING.has(next)) {
+        setConfirming(null);
+        setAnnouncement(ANNOUNCEMENTS[next] ?? outcome);
+        pendingFocusRef.current = { kind: "action", id: entry.id };
+      }
+    } catch (error: unknown) {
+      if (reviewMovedOn(error)) {
+        await reportMovedOn(entry, error instanceof ApiError && error.code === "RETRY");
+      } else if (selectedIdRef.current === entry.id) {
+        setFailure({ id: entry.id, message: FAILURE_WORDS[move] });
+      } else {
+        addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, "error");
+      }
+    } finally {
+      setSaving((current) => current?.id === entry.id ? null : current);
+    }
+  };
 
-  if (selected !== undefined) {
-    return (
-      <DetailView
-        entry={selected}
-        onBack={() => { setSelectedId(null); }}
-        onStatusChange={handleStatusChange}
-      />
-    );
-  }
+  const requestDecision = (decision: ReviewDecision): void => {
+    if (selected === undefined || saving?.id === selected.id) return;
+    setFailure(null);
+    setMovedNotice(null);
+    setAnnouncement(null);
+    setConfirming(decision);
+  };
+
+  const confirmDecision = (input: { readonly note: string; readonly notifyTeam: boolean }): void => {
+    if (selected === undefined || confirming === null || saving?.id === selected.id) return;
+    void runMove(selected, confirming, input);
+  };
+
+  const cancelDecision = (): void => {
+    if (confirming === null || (selected !== undefined && saving?.id === selected.id)) return;
+    setConfirming(null);
+    setFailure(null);
+    if (selected !== undefined) {
+      const decision = confirming;
+      pendingFocusRef.current = null;
+      window.requestAnimationFrame(() => {
+        deskRef.current?.querySelector<HTMLButtonElement>(`button[data-decision="${decision}"]`)?.focus();
+      });
+    }
+  };
+
+  const onDeskKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (confirming !== null) {
+      event.preventDefault();
+      cancelDecision();
+      return;
+    }
+    if (selectedId !== null || recorded !== null) {
+      event.preventDefault();
+      close();
+    }
+  };
+
+  const chooseFilter = (next: ReviewFilter): void => {
+    setOpenedIndex(-1);
+    setFilter(next);
+  };
+
+  const retryContext = useCallback((): void => { setContextVersion((version) => version + 1); }, []);
+  const retrySnapshot = useCallback((): void => { setSnapshotVersion((version) => version + 1); }, []);
+
+  const counts = queue.status === "loading" && entries.length === 0 ? null : countStages(entries);
+  const longestWaiting = orderQueue(entries, "to_start")[0] ?? null;
+  const summary = counts === null ? null : queueSummary(counts, longestWaiting, nowMs);
+  const year = venueYear(nowMs);
+  const greeting = deskGreeting(nowMs, userName);
+  const panelOpen = selected !== undefined || recorded !== null;
+  const showSheet = wide || !panelOpen;
+  const showPanel = wide || panelOpen;
+  const navigation = {
+    layout: wide ? "wide" as const : "single" as const,
+    canPrevious: stepTarget(-1) !== undefined,
+    canNext: stepTarget(1) !== undefined,
+    onClose: close,
+    onStep: step,
+  };
+  // A read asked for is on its way in the very render that asks for it, so the
+  // steps wait from then, not from the render after; the last reading stays on
+  // screen until the new one lands.
+  const panelContext: ReviewContextState = selected === undefined || context.id !== selected.id
+    ? { status: "loading", value: null, message: null }
+    : context.version === contextVersion ? context : { status: "loading", value: context.value, message: null };
 
   return (
-    <div style={{ display: "grid", gap: 16, color: "#fff7e8" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-        <h2 style={{ margin: 0, fontSize: 24, color: "#fff7e8", fontFamily: "Georgia, 'Times New Roman', serif", letterSpacing: 0 }}>
-          Pending Reviews {entries.length > 0 && (
-            <span style={{ color: "rgba(246,241,232,0.56)", fontWeight: 400 }}>({String(entries.length)})</span>
-          )}
-        </h2>
-        <button type="button" style={buttonSecondary} onClick={refresh} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
-
-      {loading && entries.length === 0 && (
-        <div role="status" aria-live="polite" style={{ ...panelStyle, padding: 40, textAlign: "center", color: "rgba(246,241,232,0.72)" }}>Loading reviews...</div>
-      )}
-
-      {loadError !== null && entries.length === 0 && (
-        <div role="alert" data-testid="reviews-load-error" style={alertStyle}>
-          <div style={{ marginBottom: 10 }}>Could not load pending reviews: {loadError}</div>
-          <button type="button" style={buttonSecondary} onClick={refresh} disabled={loading}>
-            Retry reviews
-          </button>
-        </div>
-      )}
-
-      {!loading && loadError === null && entries.length === 0 && (
-        <div style={{
-          padding: 40, textAlign: "center", color: "rgba(246,241,232,0.66)",
-          background: "rgba(255,247,232,0.05)", borderRadius: 8, border: "1px dashed rgba(215,181,109,0.24)",
-        }}>
-          No pending reviews. Planners&rsquo; submissions will appear here.
-        </div>
-      )}
-
-      {entries.map((entry) => (
-        <button
-          key={entry.id}
-          type="button"
-          aria-label={`Open review for ${entry.name}`}
-          style={cardStyle}
-          onClick={() => { setSelectedId(entry.id); }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: "#fff7e8" }}>{entry.name}</div>
-            <ReviewStatusBadge status={entry.reviewStatus} />
-          </div>
-          <div style={{ display: "flex", gap: 16, fontSize: 12, color: "rgba(246,241,232,0.66)" }}>
-            <span>Guests: {String(entry.guestCount)}</span>
-            {entry.submittedAt !== null && (
-              <span>Submitted: {new Date(entry.submittedAt).toLocaleString()}</span>
+    <div ref={deskRef} className={`enq-desk rev-desk${wide ? "" : " enq-desk--single"}`} data-register="ivory" onKeyDown={onDeskKeyDown}>
+      {showSheet && (
+        <section className="enq-sheet" aria-labelledby={titleId}>
+          <header className="enq-head">
+            <p className="enq-greeting">
+              <span>{greeting.date}</span>
+              <span aria-hidden="true">·</span>
+              <span>{greeting.greeting}</span>
+            </p>
+            <h1 id={titleId} ref={sheetHeadingRef} tabIndex={-1}>Pending reviews</h1>
+          </header>
+          <div className="enq-summary">
+            {summary !== null && (
+              <p data-testid="reviews-summary">
+                {summary.map((part, index) => typeof part === "string" ? part
+                  : <strong key={index} data-tone={part.tone}>{part.strong}</strong>)}
+              </p>
             )}
+            {summary === null && queue.status === "loading" && <ActivityStatus>Reading the queue…</ActivityStatus>}
           </div>
-        </button>
-      ))}
+
+          <ReviewStages filter={filter} counts={counts} onFilter={chooseFilter} />
+
+          {linkNotice !== null && (
+            <div className="enq-notice" data-testid="reviews-link-notice">
+              <p role="status">{linkNotice}</p>
+            </div>
+          )}
+
+          {queue.status === "loading" && entries.length > 0 && <ActivityStatus className="enq-sheet__activity">Reading the queue again…</ActivityStatus>}
+
+          {queue.status === "error" && (
+            <div className="enq-notice enq-notice--alert" role="alert" data-testid="reviews-load-error">
+              <p>The queue could not be read{queue.message === null ? "." : `: ${queue.message}`}</p>
+              <button type="button" className="enq-button" onClick={() => { setReload((previous) => ({ count: previous.count + 1, quiet: false })); }}>Try again</button>
+            </div>
+          )}
+
+          {queue.status === "ready" && rows.length === 0 && (
+            <div className="enq-empty">
+              <h2>{filter === "all" ? "No layouts waiting" : "None at this stage"}</h2>
+              <p>{filter === "all" ? "Layouts appear here as planners submit them for review." : "Choose All to see every layout waiting."}</p>
+            </div>
+          )}
+
+          <ReviewLedger rows={rows} selectedId={selectedId} nowMs={nowMs} year={year} onOpen={open} />
+        </section>
+      )}
+
+      {showPanel && (selected !== undefined ? (
+        <ReviewPanel
+          key={selected.id}
+          entry={selected}
+          nowMs={nowMs}
+          readerName={userName}
+          context={panelContext}
+          snapshot={snapshot.id === selected.id ? snapshot.state : { status: "loading" }}
+          decision={{
+            confirming,
+            saving: saving?.id === selected.id ? saving.move : null,
+            failure: failure?.id === selected.id ? failure.message : null,
+            movedNotice: movedNotice?.id === selected.id ? movedNotice.message : null,
+          }}
+          announcement={announcement}
+          stampKey={stamp !== null && stamp.id === selected.id ? stamp.key : null}
+          navigation={navigation}
+          headingRef={panelHeadingRef}
+          onStart={() => { void runMove(selected, "under_review", { note: "", notifyTeam: true }); }}
+          onRequest={requestDecision}
+          onConfirm={confirmDecision}
+          onCancel={cancelDecision}
+          onRetryContext={retryContext}
+          onRetrySnapshot={retrySnapshot}
+        />
+      ) : (wide || recorded !== null) ? (
+        <ReviewOverview
+          counts={counts}
+          next={longestWaiting}
+          nowMs={nowMs}
+          recorded={recorded}
+          after={recorded === null ? null : nextWaiting()}
+          navigation={recorded === null ? null : navigation}
+          headingRef={panelHeadingRef}
+          onOpen={open}
+          onFilter={chooseFilter}
+        />
+      ) : null)}
     </div>
   );
 }

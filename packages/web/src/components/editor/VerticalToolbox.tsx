@@ -1,5 +1,6 @@
-import { Suspense, lazy, useState, useCallback, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { Fragment, Suspense, lazy, useState, useCallback, useRef, useEffect, useLayoutEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useNavigate } from "react-router-dom";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../../hooks/use-media-query.js";
 import {
@@ -11,23 +12,33 @@ import {
   Camera, Grid3X3, Save, User, Eye, FileText, Check, X, MoreHorizontal,
   PenLine, Eraser, Minus, Plus,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { accountRoute } from "../../lib/role-routing.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
-import { useVisibilityStore, WALL_KEYS } from "../../stores/visibility-store.js";
+import { setWallsFull, useVisibilityStore } from "../../stores/visibility-store.js";
 import { useMarkupStore, MARKUP_COLOR_VALUES, type MarkupColor } from "../../stores/markup-store.js";
-import { useMeasurementStore } from "../../stores/measurement-store.js";
-import { useGuidelineStore } from "../../stores/guideline-store.js";
+import { useToolStore } from "../../stores/tool-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
+import type { PlannerTool } from "../../lib/planner-tools.js";
+import { useEscapeLayer } from "../../lib/planner-keys.js";
+import { putDownPieceInHand } from "../../lib/planner-keymap.js";
+import { useLensRail, useShownLens } from "../../lib/use-lens-rail.js";
+import { ReferenceSceneSettings } from "./cockpit/ReferenceSceneSettings.js";
+import { HallViewSheetControls } from "./cockpit/CanvasLayerControls.js";
+import { useModelledGrandHall } from "../grand-hall/hall-space.js";
+import { FurnitureCataloguePreview } from "../shared/FurnitureCataloguePreview.js";
 import type { FurnitureCategory } from "@omnitwin/types";
 import {
   copyForEditorSaveStatus,
+  copyForRefusedSave,
   deriveEditorSaveStatus,
-  type EditorSaveStatus,
 } from "../../lib/editor-save-status.js";
+import { refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import {
   PLANNER_TOOLBAR_COMMAND_EVENT,
   readPlannerToolbarCommand,
@@ -38,12 +49,15 @@ import {
   getCatalogueByCategory,
   getCatalogueItem,
   categoryLabel,
-  catalogueIcon,
 } from "../../lib/catalogue.js";
 import type { CatalogueItem } from "../../lib/catalogue.js";
 import { isSceneFurniturePlacement } from "../../lib/table-dressing.js";
 import { FloatingWidgetFrame, type FloatingWidgetPlacement } from "../shared/FloatingWidgetFrame.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
+import { countLabel } from "../../lib/count-label.js";
+import { plannerFeatureEnabled } from "../../lib/planner-features.js";
+import { focusedByKeyboard } from "../../lib/focused-by-keyboard.js";
+import { placeToolCard, toolScrolledOut, type ToolCardPlacement } from "../../lib/tool-card-placement.js";
 
 const LazyAuthModal = lazy(() =>
   import("./AuthModal.js").then((m) => ({ default: m.AuthModal })),
@@ -60,7 +74,7 @@ const LazyClerkRouteProvider = lazy(() =>
 const TOOLBAR_W = 68;
 const PANEL_W = 336;
 const DESKTOP_HEADER_H = 70;
-const GOLD = "#c9a84c";
+const GOLD = "#c98a5b";
 const ICON_SIZE = 22;
 
 const TOOL_WIDGET_AVOID_SELECTORS = [
@@ -84,8 +98,8 @@ const TOOL_WIDGET_AVOID_SELECTORS = [
 const toolbarStyle: React.CSSProperties = {
   position: "fixed", left: 0, top: DESKTOP_HEADER_H, bottom: 0, width: TOOLBAR_W,
   background: "linear-gradient(180deg, rgba(7,7,7,0.99) 0%, rgba(18,15,12,0.99) 48%, rgba(8,8,8,0.99) 100%)",
-  borderRight: "1px solid rgba(218,183,86,0.24)",
-  boxShadow: "12px 0 42px rgba(0,0,0,0.56), inset -1px 0 0 rgba(255,236,180,0.08), inset -10px 0 24px rgba(201,168,76,0.035)",
+  borderRight: "1px solid rgba(201,138,91,0.24)",
+  boxShadow: "12px 0 42px rgba(0,0,0,0.56), inset -1px 0 0 rgba(255,236,180,0.08), inset -10px 0 24px rgba(201, 138, 91,0.035)",
   display: "flex", flexDirection: "column", alignItems: "center",
   padding: "14px 0", gap: 6, zIndex: 50,
   boxSizing: "border-box",
@@ -111,14 +125,14 @@ const btnStyle = (active: boolean, disabled = false, compact = false): React.CSS
   borderRadius: 10,
   cursor: disabled ? "default" : "pointer",
   background: active
-    ? `linear-gradient(145deg, #e0c66c 0%, ${GOLD} 44%, #9d7a23 100%)`
+    ? `linear-gradient(145deg, #dca475 0%, ${GOLD} 44%, #7e4620 100%)`
     : "linear-gradient(145deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018))",
   color: active ? "#0e0e0e" : disabled ? "#555" : "#d8d8d8",
   transition: "background 0.18s, color 0.18s, border-color 0.18s, transform 0.18s, box-shadow 0.18s",
   opacity: disabled ? 0.4 : 1,
   borderColor: active ? "rgba(255,239,177,0.62)" : "rgba(255,255,255,0.045)",
   boxShadow: active
-    ? "0 10px 26px rgba(201,168,76,0.32), 0 0 0 1px rgba(201,168,76,0.24), inset 0 1px 0 rgba(255,255,255,0.36)"
+    ? "0 10px 26px rgba(201, 138, 91,0.32), 0 0 0 1px rgba(201, 138, 91,0.24), inset 0 1px 0 rgba(255,255,255,0.36)"
     : "inset 0 1px 0 rgba(255,255,255,0.045), 0 8px 18px rgba(0,0,0,0.16)",
   padding: 0,
 });
@@ -126,32 +140,32 @@ const btnStyle = (active: boolean, disabled = false, compact = false): React.CSS
 const dividerStyle: React.CSSProperties = {
   width: 30,
   height: 1,
-  background: "linear-gradient(90deg, transparent, rgba(201,168,76,0.34), transparent)",
+  background: "linear-gradient(90deg, transparent, rgba(201, 138, 91,0.34), transparent)",
   margin: "5px 0",
 };
 
 const panelStyle: React.CSSProperties = {
   position: "fixed", left: TOOLBAR_W, top: DESKTOP_HEADER_H, bottom: 0, width: PANEL_W,
-  background: "radial-gradient(circle at 22% 0%, rgba(201,168,76,0.13), transparent 31%), linear-gradient(180deg, rgba(8,9,10,0.988) 0%, rgba(16,14,12,0.99) 46%, rgba(8,8,8,0.99) 100%)",
-  borderRight: "1px solid rgba(201,168,76,0.24)",
+  background: "radial-gradient(circle at 22% 0%, rgba(201, 138, 91,0.13), transparent 31%), linear-gradient(180deg, rgba(8,9,10,0.988) 0%, rgba(16,14,12,0.99) 46%, rgba(8,8,8,0.99) 100%)",
+  borderRight: "1px solid rgba(201, 138, 91,0.24)",
   zIndex: 49, overflowY: "auto", padding: "24px 18px",
   fontFamily: "'Inter', sans-serif", color: "#ccc",
   backdropFilter: "blur(24px) saturate(1.05)", WebkitBackdropFilter: "blur(24px) saturate(1.05)",
-  boxShadow: "18px 0 64px rgba(0,0,0,0.56), inset -1px 0 0 rgba(255,232,170,0.07), inset -16px 0 42px rgba(201,168,76,0.04)",
+  boxShadow: "18px 0 64px rgba(0,0,0,0.56), inset -1px 0 0 rgba(255,232,170,0.07), inset -16px 0 42px rgba(201, 138, 91,0.04)",
 };
 
 const categoryHeaderStyle: React.CSSProperties = {
   fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: 2,
   color: GOLD, padding: "18px 8px 9px", cursor: "pointer",
   display: "flex", justifyContent: "space-between", alignItems: "center",
-  borderBottom: "1px solid rgba(201,168,76,0.08)",
+  borderBottom: "1px solid rgba(201, 138, 91,0.08)",
 };
 
 const catalogueHeroStyle: React.CSSProperties = {
   padding: "15px 16px",
   borderRadius: 18,
   marginBottom: 14,
-  background: "linear-gradient(145deg, rgba(255,255,255,0.072), rgba(201,168,76,0.055))",
+  background: "linear-gradient(145deg, rgba(255,255,255,0.072), rgba(201, 138, 91,0.055))",
   border: "1px solid rgba(255,255,255,0.08)",
   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 18px 42px rgba(0,0,0,0.24)",
 };
@@ -166,9 +180,9 @@ const workflowGridStyle: React.CSSProperties = {
 const workflowCardStyle = (active = false): React.CSSProperties => ({
   minHeight: 76,
   borderRadius: 14,
-  border: active ? "1px solid rgba(201,168,76,0.58)" : "1px solid rgba(255,255,255,0.08)",
+  border: active ? "1px solid rgba(201, 138, 91,0.58)" : "1px solid rgba(255,255,255,0.08)",
   background: active
-    ? "linear-gradient(145deg, rgba(215,180,77,0.22), rgba(108,76,20,0.18))"
+    ? "linear-gradient(145deg, rgba(201,138,91,0.22), rgba(126,70,32,0.18))"
     : "linear-gradient(145deg, rgba(255,255,255,0.055), rgba(255,255,255,0.022))",
   color: active ? "#fff0c8" : "rgba(255,255,255,0.72)",
   padding: "10px 8px",
@@ -178,7 +192,7 @@ const workflowCardStyle = (active = false): React.CSSProperties => ({
   textAlign: "left",
   cursor: "pointer",
   fontFamily: "'Inter', system-ui, sans-serif",
-  boxShadow: active ? "0 12px 28px rgba(201,168,76,0.13), inset 0 1px 0 rgba(255,255,255,0.08)" : "none",
+  boxShadow: active ? "0 12px 28px rgba(201, 138, 91,0.13), inset 0 1px 0 rgba(255,255,255,0.08)" : "none",
 });
 
 const catalogueQuickNavStyle: React.CSSProperties = {
@@ -188,16 +202,16 @@ const catalogueQuickNavStyle: React.CSSProperties = {
   margin: "0 0 14px",
   padding: 6,
   borderRadius: 14,
-  background: "linear-gradient(145deg, rgba(255,255,255,0.035), rgba(201,168,76,0.035))",
+  background: "linear-gradient(145deg, rgba(255,255,255,0.035), rgba(201, 138, 91,0.035))",
   border: "1px solid rgba(255,255,255,0.055)",
 };
 
 const catalogueChipStyle = (active: boolean): React.CSSProperties => ({
   minHeight: 42,
   borderRadius: 9,
-  border: active ? `1px solid rgba(201,168,76,0.5)` : "1px solid rgba(255,255,255,0.08)",
+  border: active ? `1px solid rgba(201, 138, 91,0.5)` : "1px solid rgba(255,255,255,0.08)",
   background: active
-    ? "linear-gradient(145deg, rgba(229,194,92,0.28), rgba(128,91,24,0.18))"
+    ? "linear-gradient(145deg, rgba(220,164,117,0.28), rgba(126,70,32,0.18))"
     : "linear-gradient(145deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
   color: active ? "#f3ddb0" : "rgba(255,255,255,0.62)",
   display: "flex",
@@ -207,8 +221,8 @@ const catalogueChipStyle = (active: boolean): React.CSSProperties => ({
   padding: "0 8px",
   cursor: "pointer",
   fontFamily: "'Inter', system-ui, sans-serif",
-  fontSize: 9,
-  fontWeight: 750,
+  fontSize: 11,
+  fontWeight: 600,
   letterSpacing: 1.2,
   textTransform: "uppercase",
   boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,0.08), 0 8px 22px rgba(0,0,0,0.18)" : "none",
@@ -249,9 +263,9 @@ const catalogueDragPreviewStyle = (preview: CatalogueDragPreview): React.CSSProp
   padding: "12px 14px",
   borderRadius: 18,
   background: "linear-gradient(145deg, rgba(18,18,18,0.94), rgba(31,29,24,0.95))",
-  border: "1px solid rgba(201,168,76,0.48)",
+  border: "1px solid rgba(201, 138, 91,0.48)",
   boxShadow: preview.active
-    ? "0 24px 70px rgba(0,0,0,0.58), 0 0 0 1px rgba(255,255,255,0.08), 0 0 32px rgba(201,168,76,0.18)"
+    ? "0 24px 70px rgba(0,0,0,0.58), 0 0 0 1px rgba(255,255,255,0.08), 0 0 32px rgba(201, 138, 91,0.18)"
     : "0 14px 40px rgba(0,0,0,0.46)",
   color: "#f6efe0",
   fontFamily: "'Inter', system-ui, sans-serif",
@@ -273,7 +287,7 @@ const MARKUP_COLOR_META: Record<MarkupColor, {
   readonly swatch: string;
   readonly halo: string;
 }> = {
-  gold: { label: "Gold", swatch: "#f1c861", halo: "rgba(201,168,76,0.32)" },
+  gold: { label: "Gold", swatch: "#dca475", halo: "rgba(201, 138, 91,0.32)" },
   ivory: { label: "Ivory", swatch: "#fff2cf", halo: "rgba(255,242,207,0.26)" },
   ruby: { label: "Ruby", swatch: "#ff5d6c", halo: "rgba(169,46,58,0.28)" },
   cyan: { label: "Cyan", swatch: "#7bdcff", halo: "rgba(72,169,207,0.24)" },
@@ -320,9 +334,14 @@ function ToolWidgetPortal({ children }: { readonly children: ReactNode }): React
   return portalRoot === null ? null : createPortal(children, portalRoot);
 }
 
+/** A mobile catalogue must escape the stage stacking context above the schedule. */
+function CatalogueLayer({ mobile, children }: { readonly mobile: boolean; readonly children: ReactNode }): React.ReactElement {
+  return mobile ? <ToolWidgetPortal>{children}</ToolWidgetPortal> : <>{children}</>;
+}
+
 const markupPanelEyebrowStyle: React.CSSProperties = {
-  fontSize: 10,
-  fontWeight: 850,
+  fontSize: 11,
+  fontWeight: 700,
   letterSpacing: 2,
   textTransform: "uppercase",
   color: GOLD,
@@ -332,7 +351,7 @@ const markupPanelTitleStyle: React.CSSProperties = {
   marginTop: 4,
   fontSize: 17,
   lineHeight: 1.05,
-  fontWeight: 820,
+  fontWeight: 700,
   color: "#fff6df",
 };
 
@@ -347,9 +366,9 @@ function markupActionButtonStyle(primary = false, disabled = false): React.CSSPr
   return {
     minHeight: 34,
     borderRadius: 10,
-    border: primary ? "1px solid rgba(201,168,76,0.55)" : "1px solid rgba(255,255,255,0.1)",
+    border: primary ? "1px solid rgba(201, 138, 91,0.55)" : "1px solid rgba(255,255,255,0.1)",
     background: primary
-      ? "linear-gradient(145deg, #d5b652, #b99a32)"
+      ? "linear-gradient(145deg, #c98a5b, #c98a5b)"
       : "rgba(255,255,255,0.05)",
     color: primary ? "#15120c" : "#f4ead7",
     display: "inline-flex",
@@ -357,7 +376,7 @@ function markupActionButtonStyle(primary = false, disabled = false): React.CSSPr
     justifyContent: "center",
     gap: 8,
     fontSize: 11,
-    fontWeight: 760,
+    fontWeight: 600,
     cursor: disabled ? "default" : "pointer",
     opacity: disabled ? 0.42 : 1,
     padding: "0 9px",
@@ -375,15 +394,16 @@ function MarkupToolPanel({
   const selectedWidth = useMarkupStore((state) => state.selectedWidth);
   const strokes = useMarkupStore((state) => state.strokes);
   const draftStroke = useMarkupStore((state) => state.draftStroke);
+  const hasClearedDrawing = useMarkupStore((state) => state.clearedStrokes !== null);
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
-  const canUndoMarkup = draftStroke !== null || strokes.length > 0;
+  const canUndoMarkup = draftStroke !== null || strokes.length > 0 || hasClearedDrawing;
   const widthLabel = selectedWidth < 0.024 ? "Fine" : selectedWidth > 0.052 ? "Bold" : "Signature";
 
   return (
     <ToolWidgetPortal>
       <FloatingWidgetFrame
         id="planner-markup-panel"
-        title="Laser diagram"
+        title="Draw tools"
         compactLabel={MARKUP_COLOR_META[selectedColor].label}
         strategy="fixed"
         testId="markup-panel"
@@ -397,7 +417,7 @@ function MarkupToolPanel({
         <div data-testid="markup-panel-body" style={markupPanelContentStyle(open, mobileChrome)}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
         <div>
-          <div style={markupPanelEyebrowStyle}>Laser diagram</div>
+          <div style={markupPanelEyebrowStyle}>Draw</div>
           <div style={markupPanelTitleStyle}>{mobileChrome ? "Draw on the floor" : "Draw notes"}</div>
         </div>
         <div style={{
@@ -407,7 +427,7 @@ function MarkupToolPanel({
           display: "grid",
           placeItems: "center",
           background: MARKUP_COLOR_META[selectedColor].halo,
-          border: "1px solid rgba(201,168,76,0.28)",
+          border: "1px solid rgba(201, 138, 91,0.28)",
           color: MARKUP_COLOR_META[selectedColor].swatch,
           boxShadow: `0 0 28px ${MARKUP_COLOR_META[selectedColor].halo}`,
         }}>
@@ -428,7 +448,7 @@ function MarkupToolPanel({
               <button
                 key={color}
                 type="button"
-                aria-label={`Use ${MARKUP_COLOR_META[color].label} laser ink`}
+                aria-label={`Use ${MARKUP_COLOR_META[color].label} ink`}
                 aria-pressed={active}
                 onClick={() => { useMarkupStore.getState().setColor(color); }}
                 style={{
@@ -464,7 +484,7 @@ function MarkupToolPanel({
         <div style={{ display: "grid", gridTemplateColumns: mobileChrome ? "42px 1fr 42px" : "34px 1fr 34px", gap: mobileChrome ? 8 : 6, alignItems: "center" }}>
           <button
             type="button"
-            aria-label="Make laser stroke thinner"
+            aria-label="Make the line thinner"
             onClick={() => { useMarkupStore.getState().setWidth(selectedWidth - 0.008); }}
             style={markupActionButtonStyle()}
           >
@@ -489,7 +509,7 @@ function MarkupToolPanel({
           </div>
           <button
             type="button"
-            aria-label="Make laser stroke thicker"
+            aria-label="Make the line thicker"
             onClick={() => { useMarkupStore.getState().setWidth(selectedWidth + 0.008); }}
             style={markupActionButtonStyle()}
           >
@@ -522,8 +542,8 @@ function MarkupToolPanel({
           marginTop: 12,
           padding: "10px 11px",
           borderRadius: 13,
-          border: "1px solid rgba(201,168,76,0.13)",
-          background: "rgba(201,168,76,0.07)",
+          border: "1px solid rgba(201, 138, 91,0.13)",
+          background: "rgba(201, 138, 91,0.07)",
           color: "rgba(246,238,220,0.66)",
           fontSize: 11,
           lineHeight: 1.35,
@@ -540,21 +560,27 @@ function MarkupToolPanel({
 function CameraViewsPanel({
   bookmarks,
   mobileChrome,
+  hallControls,
   open,
   onSelect,
+  onHallView,
 }: {
   readonly bookmarks: readonly CameraBookmark[];
   readonly mobileChrome: boolean;
+  /** The Grand Hall's views and light, first in a phone's sheet. */
+  readonly hallControls: boolean;
   readonly open: boolean;
   readonly onSelect: (presetIndex: number) => void;
+  /** A Grand Hall view was chosen: close, as a saved view does. */
+  readonly onHallView: () => void;
 }): React.ReactElement {
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   return (
     <ToolWidgetPortal>
       <FloatingWidgetFrame
         id="planner-camera-views"
-        title="Camera views"
-        compactLabel={String(bookmarks.length)}
+        title={hallControls ? "View and light" : "Camera views"}
+        compactLabel={hallControls ? "View" : String(bookmarks.length)}
         strategy="fixed"
         testId="camera-views-panel"
         defaultPlacement={toolPanelPlacement(mobileChrome, 280)}
@@ -576,6 +602,7 @@ function CameraViewsPanel({
               : "omni-dropdown-pop-out 0.2s cubic-bezier(0.55, 0, 1, 0.45) forwards",
           }}
         >
+          {hallControls ? <HallViewSheetControls onViewChosen={onHallView} /> : null}
           {bookmarks.map((bm, i) => (
             <button
               key={bm.id}
@@ -587,7 +614,7 @@ function CameraViewsPanel({
               }}
               onClick={() => { onSelect(i); }}
             >
-              <span style={{ color: "#f2f2f2", fontWeight: 750, lineHeight: 1.2 }}>
+              <span style={{ color: "#f2f2f2", fontWeight: 600, lineHeight: 1.2 }}>
                 {bm.name}
               </span>
               <span style={{ color: "rgba(255,255,255,0.44)", fontSize: 11, lineHeight: 1.2 }}>
@@ -622,14 +649,17 @@ function useDelayedUnmount(isOpen: boolean, delayMs: number): boolean {
   // React 18 silently discards state updates on truly unmounted components,
   // making the guard unnecessary. The cleanup return already handles the
   // timeout lifecycle correctly via clearTimeout.
+  // Only a panel that is still mounted waits out its exit. A panel that was
+  // never open starts no timer, so nothing is left running when the planner
+  // mounts with every panel closed.
   useEffect(() => {
     if (isOpen) {
       setMounted(true);
-    } else {
+    } else if (mounted) {
       const t = setTimeout(() => { setMounted(false); }, delayMs);
       return () => { clearTimeout(t); };
     }
-  }, [isOpen, delayMs]);
+  }, [isOpen, delayMs, mounted]);
   return mounted;
 }
 
@@ -683,15 +713,15 @@ if (typeof document !== "undefined" && document.getElementById(PANEL_ANIM_ID) ==
     }
     @media (hover: hover) and (pointer: fine) {
       .omni-asset-row:hover {
-        background: linear-gradient(90deg, rgba(201,168,76,0.14), rgba(255,255,255,0.035)) !important;
+        background: linear-gradient(90deg, rgba(201, 138, 91,0.14), rgba(255,255,255,0.035)) !important;
         transform: translateX(6px) !important;
-        border-left: 2px solid rgba(230,195,92,0.72) !important;
+        border-left: 2px solid rgba(220,164,117,0.72) !important;
         box-shadow: inset 0 1px 0 rgba(255,255,255,0.045), 0 12px 24px rgba(0,0,0,0.18);
       }
     }
     .omni-asset-row:active {
       transform: scale(0.97);
-      background: rgba(201,168,76,0.15) !important;
+      background: rgba(201, 138, 91,0.15) !important;
     }
     @media (hover: hover) and (pointer: fine) {
       [data-testid="planner-toolbar"] button:hover:not(:disabled) {
@@ -700,7 +730,7 @@ if (typeof document !== "undefined" && document.getElementById(PANEL_ANIM_ID) ==
       }
     }
     [data-testid="planner-toolbar"] button:focus-visible {
-      outline: 2px solid rgba(226,193,93,0.72);
+      outline: 2px solid rgba(220,164,117,0.72);
       outline-offset: 2px;
     }
     [data-testid="planner-toolbar"] button:active:not(:disabled) {
@@ -736,9 +766,9 @@ if (typeof document !== "undefined" && document.getElementById(PANEL_ANIM_ID) ==
     }
     @media (hover: hover) and (pointer: fine) {
       .omni-cam-item:hover {
-        background: rgba(201,168,76,0.1) !important;
+        background: rgba(201, 138, 91,0.1) !important;
         transform: translateX(6px) !important;
-        color: #dfc06a !important;
+        color: #dca475 !important;
       }
     }
   `;
@@ -775,7 +805,15 @@ if (typeof document !== "undefined" && document.getElementById(ONBOARDING_ANIM_I
 
 const ONBOARDING_KEY = "omni-onboarding-dismissed";
 
-const TOOLTIP_ANIM_ID = "omni-tooltip-anims-v2";
+/**
+ * One tool's card at a time, as the planner chrome's tooltips (one host). The
+ * cards share a place beside the toolbar, so a card that opens takes the last
+ * one down at once, rather than over its fading exit (Tab runs through tools).
+ */
+let closeShownToolCard: (() => void) | null = null;
+
+// v3 adds the -left keyframes, for a card that opens to the left of its toolbar.
+const TOOLTIP_ANIM_ID = "omni-tooltip-anims-v3";
 if (typeof document !== "undefined" && document.getElementById(TOOLTIP_ANIM_ID) === null) {
   const s = document.createElement("style");
   s.id = TOOLTIP_ANIM_ID;
@@ -791,8 +829,8 @@ if (typeof document !== "undefined" && document.getElementById(TOOLTIP_ANIM_ID) 
       100% { opacity: 0; transform: translateX(-12px) scale(0.7); filter: blur(6px); }
     }
     @keyframes omni-tt-glow {
-      0%, 100% { box-shadow: 0 12px 48px rgba(0,0,0,0.6), 0 0 0 1px rgba(201,168,76,0.15), inset 0 1px 0 rgba(255,255,255,0.04); }
-      50% { box-shadow: 0 16px 64px rgba(0,0,0,0.7), 0 0 0 1px rgba(201,168,76,0.3), inset 0 1px 0 rgba(255,255,255,0.06), 0 0 24px rgba(201,168,76,0.08); }
+      0%, 100% { box-shadow: 0 12px 48px rgba(0,0,0,0.6), 0 0 0 1px rgba(201, 138, 91,0.15), inset 0 1px 0 rgba(255,255,255,0.04); }
+      50% { box-shadow: 0 16px 64px rgba(0,0,0,0.7), 0 0 0 1px rgba(201, 138, 91,0.3), inset 0 1px 0 rgba(255,255,255,0.06), 0 0 24px rgba(201, 138, 91,0.08); }
     }
     @keyframes omni-tt-shimmer {
       0% { background-position: -200% 0; }
@@ -800,6 +838,20 @@ if (typeof document !== "undefined" && document.getElementById(TOOLTIP_ANIM_ID) 
     }
     @keyframes omni-tt-arrow {
       0% { opacity: 0; transform: translateY(-50%) translateX(-4px); }
+      100% { opacity: 1; transform: translateY(-50%) translateX(0); }
+    }
+    @keyframes omni-tt-enter-left {
+      0% { opacity: 0; transform: translateX(16px) scale(0.85); filter: blur(6px); }
+      60% { transform: translateX(-6px) scale(1.03); filter: blur(0); }
+      100% { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    @keyframes omni-tt-pop-out-left {
+      0% { opacity: 1; transform: translateX(0) scale(1); filter: blur(0); }
+      40% { transform: translateX(-4px) scale(1.08); }
+      100% { opacity: 0; transform: translateX(12px) scale(0.7); filter: blur(6px); }
+    }
+    @keyframes omni-tt-arrow-left {
+      0% { opacity: 0; transform: translateY(-50%) translateX(4px); }
       100% { opacity: 1; transform: translateY(-50%) translateX(0); }
     }
     @keyframes omni-tt-badge {
@@ -812,6 +864,10 @@ if (typeof document !== "undefined" && document.getElementById(TOOLTIP_ANIM_ID) 
 
 interface ToolBtnProps {
   readonly active: boolean;
+  /** For a mode or a switch (Select, Furniture, Rotate, Draw, Snap, Walls):
+   *  exposed as pressed, so the active one is announced. One-off actions such
+   *  as Undo leave it out. */
+  readonly pressed?: boolean;
   readonly disabled?: boolean;
   readonly label: string;
   readonly description: string;
@@ -826,8 +882,21 @@ interface ToolBtnProps {
   readonly children: React.ReactNode;
 }
 
+/**
+ * The Walls button's hint, as a click on a wall behaves: with `wallClickAlt`
+ * (decision 4) only an Alt-click hides one, Option-click on a Mac, whose
+ * browser says "Macintosh"; without it any click does. It follows the
+ * button's name, "Show All Walls", so it does not say it again.
+ */
+function wallsHint(): string {
+  if (!plannerFeatureEnabled("wallClickAlt")) return "Click a wall to toggle it.";
+  const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  return `${/Macintosh|Mac OS X/u.test(agent) ? "Option" : "Alt"}-click a wall to hide it.`;
+}
+
 function ToolBtn({
   active,
+  pressed,
   disabled = false,
   label,
   description,
@@ -843,19 +912,119 @@ function ToolBtn({
   const [exiting, setExiting] = useState(false);
   const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The card's words, its shortcut with them, are the button's description for
+  // a screen reader. Their span is hidden, so a reader's browse mode or swipe
+  // never lands on it: the words are said once, with the button.
+  const descriptionId = useId();
+  const spoken = shortcut !== undefined && showShortcut ? `${description} Shortcut: ${shortcut}.` : description;
 
-  const onEnter = (): void => {
+  const cancelExit = (): void => {
     if (exitTimer.current !== null) { clearTimeout(exitTimer.current); exitTimer.current = null; }
     setExiting(false);
+  };
+  const onEnter = (): void => {
+    cancelExit();
     enterTimer.current = setTimeout(() => { setShowTooltip(true); }, 200);
+  };
+  const onFocus = (event: React.FocusEvent<HTMLButtonElement>): void => {
+    // Keyboard focus shows the card at once; a click's focus does not.
+    if (!focusedByKeyboard(event.currentTarget)) return;
+    cancelExit();
+    setShowTooltip(true);
   };
   const dismiss = (): void => {
     if (enterTimer.current !== null) { clearTimeout(enterTimer.current); enterTimer.current = null; }
     if (!showTooltip) { setShowTooltip(false); return; }
+    // Already leaving: one exit, one timer, however often it is asked.
+    if (exitTimer.current !== null) return;
     setExiting(true);
-    exitTimer.current = setTimeout(() => { setShowTooltip(false); setExiting(false); }, 250);
+    exitTimer.current = setTimeout(() => { exitTimer.current = null; setShowTooltip(false); setExiting(false); }, 250);
   };
   const onLeave = (): void => { dismiss(); };
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
+  const closeNow = (): void => {
+    if (enterTimer.current !== null) { clearTimeout(enterTimer.current); enterTimer.current = null; }
+    if (exitTimer.current !== null) { clearTimeout(exitTimer.current); exitTimer.current = null; }
+    setShowTooltip(false);
+    setExiting(false);
+  };
+  const closeNowRef = useRef(closeNow);
+  closeNowRef.current = closeNow;
+  // A disabled tool, or one whose hints are off, draws no card, so it holds no
+  // place in the Escape order either.
+  const cardOpen = showTooltip && !disabled && tooltipEnabled;
+  // The card is the first layer of the planner's one Escape order: Escape takes
+  // it down and does nothing else (WCAG 1.4.13).
+  useEscapeLayer("tooltip", { open: cardOpen && !exiting, onEscape: dismiss, element: cardRef });
+
+  // The card is drawn in a portal, fixed to the viewport, so the toolbar's own
+  // scrolling never clips it (it did, in the More planner tools panel). It is
+  // placed beside the toolbar before it paints, follows its tool while the
+  // toolbar scrolls or the window resizes, and goes when its tool scrolls out.
+  const [placement, setPlacement] = useState<ToolCardPlacement | null>(null);
+  /** The card's own width, measured once while it is unplaced (its words make it 240-300 px). */
+  const naturalWidth = useRef<number | null>(null);
+  const placed = useRef(false);
+  const place = (): void => {
+    const button = buttonRef.current;
+    const card = cardRef.current;
+    if (button === null || card === null) return;
+    const toolbarElement = button.closest<HTMLElement>("[data-testid='planner-toolbar']");
+    const tool = button.getBoundingClientRect();
+    const toolbar = (toolbarElement ?? button).getBoundingClientRect();
+    if (toolScrolledOut(tool, toolbar)) {
+      // A card already on screen goes when the toolbar scrolls its tool away. An
+      // unplaced one waits, unseen, for its tool to come into view. Chromium
+      // scrolls a Tabbed-to tool in before its focus event (measured at 683 x 320,
+      // 17 Nov); the wait keeps the card through either order, so an engine or
+      // path that focuses first and scrolls after is covered too.
+      if (placed.current) dismissRef.current();
+      return;
+    }
+    naturalWidth.current ??= card.offsetWidth;
+    // The layout that sets the toolbar where it is says which way its cards
+    // open (ReferenceViewer.css: the More panel, by the dock, opens left).
+    const toward = toolbarElement !== null && getComputedStyle(toolbarElement).getPropertyValue("--tool-cards").trim() === "left" ? "left" : "right";
+    const next = placeToolCard(tool, toolbar, { width: naturalWidth.current, height: card.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, toward);
+    placed.current = true;
+    setPlacement((was) => (
+      was?.left === next.left && was.top === next.top && was.side === next.side && was.width === next.width && was.arrowTop === next.arrowTop ? was : next
+    ));
+  };
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  useLayoutEffect(() => {
+    if (!cardOpen) return;
+    const closeMine = (): void => { closeNowRef.current(); };
+    closeShownToolCard?.();
+    closeShownToolCard = closeMine;
+    naturalWidth.current = null;
+    placed.current = false;
+    placeRef.current();
+    let frame = 0;
+    const follow = (): void => {
+      if (frame !== 0) return;
+      frame = window.requestAnimationFrame(() => { frame = 0; placeRef.current(); });
+    };
+    window.addEventListener("scroll", follow, { capture: true, passive: true });
+    window.addEventListener("resize", follow);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", follow, { capture: true });
+      window.removeEventListener("resize", follow);
+      if (closeShownToolCard === closeMine) closeShownToolCard = null;
+      setPlacement(null);
+    };
+  }, [cardOpen]);
+  // A card narrowed to the room beside its toolbar wraps taller: place it again
+  // at the height it is drawn now, still before it paints.
+  const placedWidth = placement?.width;
+  useLayoutEffect(() => {
+    if (cardOpen && placedWidth !== undefined) placeRef.current();
+  }, [cardOpen, placedWidth]);
   const handleClick = (): void => {
     dismiss();
     onClick();
@@ -871,31 +1040,37 @@ function ToolBtn({
       onMouseLeave={tooltipEnabled ? onLeave : undefined}
     >
       <button
+        ref={buttonRef}
         type="button"
         aria-label={label}
+        aria-pressed={pressed}
+        aria-describedby={descriptionId}
         style={btnStyle(active, disabled, compact)}
         onClick={handleClick}
+        onFocus={tooltipEnabled ? onFocus : undefined}
+        onBlur={tooltipEnabled ? onLeave : undefined}
         disabled={disabled}
       >
         {children}
         {subLabel !== undefined && (
           <span data-testid={captionTestId} style={{
-            // Subtle, professional caption — uppercase Inter at 9px with
-            // generous tracking. Active button flips to dark text on the
-            // gold gradient; inactive uses a low-contrast neutral so the
-            // icon stays the dominant visual element.
+            // Subtle, professional caption — Inter at the 11px floor, weight
+            // 600, in title case as the deck's are: uppercase at 11px ran
+            // "FURNITURE" to 64.6px in a 56px button, where "Furniture" is
+            // 50.7px. Active button flips to dark text on the gold gradient;
+            // inactive uses a low-contrast neutral so the icon stays the
+            // dominant visual element.
             display: "block",
             maxWidth: "100%",
-            fontSize: compact ? 8 : subLabel.length >= 8 ? 8.5 : 9,
+            fontSize: 11,
             fontWeight: 600,
-            letterSpacing: compact ? 0.2 : subLabel.length >= 8 ? 0.25 : 0.6,
+            letterSpacing: 0.2,
             lineHeight: 1,
             color: active
               ? "rgba(14,14,14,0.78)"
               : disabled
                 ? "rgba(255,255,255,0.18)"
                 : "rgba(255,255,255,0.42)",
-            textTransform: "uppercase",
             whiteSpace: "nowrap",
             fontFamily: "'Inter', system-ui, sans-serif",
             userSelect: "none",
@@ -905,51 +1080,62 @@ function ToolBtn({
           </span>
         )}
       </button>
-      {showTooltip && !disabled && tooltipEnabled && (
-        <div style={{
-          position: "absolute",
-          left: 58,
-          top: "50%",
-          transform: "translateY(-50%)",
-          zIndex: 100,
+      <span id={descriptionId} hidden>{spoken}</span>
+      {cardOpen && createPortal(
+        <div ref={cardRef} data-testid="toolbox-tooltip" data-side={placement?.side} aria-hidden="true" style={{
+          position: "fixed",
+          left: placement?.left ?? 0,
+          top: placement?.top ?? 0,
+          // Its own width, or narrowed to the room beside the toolbar.
+          width: placement?.width,
+          // With the planner chrome's tooltips (.pc-tooltip), over the toolbar's 50.
+          zIndex: 60,
           pointerEvents: "none",
-          animation: exiting
-            ? "omni-tt-pop-out 0.18s cubic-bezier(0.55, 0, 1, 0.45) forwards"
-            : "omni-tt-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards",
+          // Measured unseen, then placed before the first paint.
+          visibility: placement === null ? "hidden" : "visible",
+          animation: placement === null
+            ? "none"
+            : `${exiting ? "omni-tt-pop-out" : "omni-tt-enter"}${placement.side === "left" ? "-left" : ""} ${exiting
+              ? "0.18s cubic-bezier(0.55, 0, 1, 0.45)"
+              : "0.2s cubic-bezier(0.16, 1, 0.3, 1)"} forwards`,
         }}>
-          {/* Arrow — large, gold-tinted */}
+          {/* Arrow — large, gold-tinted, level with the tool, pointing at the toolbar */}
           <div style={{
             position: "absolute",
-            left: -10,
-            top: "50%",
+            ...(placement?.side === "left"
+              ? { right: -10, borderLeft: "11px solid #141414" }
+              : { left: -10, borderRight: "11px solid #141414" }),
+            top: placement?.arrowTop ?? "50%",
             width: 0, height: 0,
             borderTop: "11px solid transparent",
             borderBottom: "11px solid transparent",
-            borderRight: "11px solid #141414",
-            animation: "omni-tt-arrow 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards",
+            animation: `omni-tt-arrow${placement?.side === "left" ? "-left" : ""} 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards`,
           }} />
           {/* Card */}
           <div style={{
             background: "linear-gradient(145deg, #141414 0%, #1c1c1c 50%, #181818 100%)",
-            border: "1px solid rgba(201,168,76,0.2)",
+            border: "1px solid rgba(201, 138, 91,0.2)",
             borderRadius: 16,
-            padding: "18px 24px 16px",
-            minWidth: 240,
-            maxWidth: 300,
-            boxShadow: "0 12px 48px rgba(0,0,0,0.6), 0 0 0 1px rgba(201,168,76,0.15), inset 0 1px 0 rgba(255,255,255,0.04)",
+            // A card narrowed under its 240 px keeps more of its width for words.
+            padding: placement !== null && placement.width < 240 ? "16px 18px 14px" : "18px 24px 16px",
+            // Its words set its own width while it is measured, unplaced; placed,
+            // it fills the width the placement gives it.
+            minWidth: placement === null ? 240 : undefined,
+            maxWidth: placement === null ? 300 : undefined,
+            boxShadow: "0 12px 48px rgba(0,0,0,0.6), 0 0 0 1px rgba(201, 138, 91,0.15), inset 0 1px 0 rgba(255,255,255,0.04)",
           }}>
             {/* Gold accent bar at top */}
             <div style={{
               width: 36,
               height: 3,
               borderRadius: 2,
-              background: `linear-gradient(90deg, ${GOLD}, rgba(201,168,76,0.3))`,
+              background: `linear-gradient(90deg, ${GOLD}, rgba(201, 138, 91,0.3))`,
               marginBottom: 12,
             }} />
             {/* Label */}
             <div style={{
               fontSize: 20,
-              fontWeight: 800,
+              fontWeight: 700,
               color: "#fff",
               letterSpacing: -0.4,
               fontFamily: "'Playfair Display', serif",
@@ -977,8 +1163,8 @@ function ToolBtn({
                 gap: 6,
                 padding: "5px 12px",
                 borderRadius: 8,
-                background: "linear-gradient(135deg, rgba(201,168,76,0.15), rgba(201,168,76,0.08))",
-                border: "1px solid rgba(201,168,76,0.2)",
+                background: "linear-gradient(135deg, rgba(201, 138, 91,0.15), rgba(201, 138, 91,0.08))",
+                border: "1px solid rgba(201, 138, 91,0.2)",
                 color: GOLD,
                 fontSize: 12,
                 fontWeight: 700,
@@ -986,12 +1172,13 @@ function ToolBtn({
                 letterSpacing: 0.8,
                 animation: "omni-tt-badge 0.4s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both",
               }}>
-                <span style={{ fontSize: 10, color: "rgba(201,168,76,0.6)", fontWeight: 500 }}>SHORTCUT</span>
+                <span style={{ fontSize: 11, color: "rgba(201, 138, 91,0.6)", fontWeight: 500 }}>SHORTCUT</span>
                 <span>{shortcut}</span>
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -1064,54 +1251,8 @@ function OnboardingHint({ onDismiss, onOpenFurniture }: OnboardingHintProps): Re
           fontFamily: "'Inter', system-ui, sans-serif",
         }}
       >
-        <div style={{ display: "grid", gap: 4 }}>
-          <div style={{ fontSize: 10, fontWeight: 820, letterSpacing: "0.14em", color: GOLD, textTransform: "uppercase" }}>
-            Fastest first move
-          </div>
-          <div style={{ color: "#fff7e8", fontSize: 17, fontWeight: 680, lineHeight: 1.04, fontFamily: "'Playfair Display', Georgia, serif" }}>
-            Build floor. Check risk.
-          </div>
-          <div style={{ color: "rgba(246,239,227,0.68)", fontSize: 11.8, fontWeight: 620, lineHeight: 1.36 }}>
-            Open the catalogue, place core furniture, then run Flow and Evidence before handoff.
-          </div>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
-          {[
-            ["1", "Add"],
-            ["2", "Tune"],
-            ["3", "Review"],
-          ].map(([step, label]) => (
-            <div
-              key={step}
-              style={{
-                display: "grid",
-                gap: 4,
-                justifyItems: "center",
-                color: "rgba(246,239,227,0.72)",
-                fontSize: 11,
-                fontWeight: 720,
-                minWidth: 0,
-              }}
-            >
-              <span
-                style={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: 22,
-                  height: 22,
-                  borderRadius: 999,
-                  background: "rgba(201,168,76,0.14)",
-                  color: "#f4d47c",
-                  fontSize: 11,
-                  fontWeight: 840,
-                }}
-              >
-                {step}
-              </span>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{label}</span>
-            </div>
-          ))}
+        <div style={{ color: "rgba(246,239,227,0.68)", fontSize: 11.8, fontWeight: 620, lineHeight: 1.36 }}>
+          Place furniture, then review Flow and Evidence.
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1122,7 +1263,7 @@ function OnboardingHint({ onDismiss, onOpenFurniture }: OnboardingHintProps): Re
               minHeight: 34,
               border: "1px solid rgba(255,236,180,0.42)",
               borderRadius: 7,
-              background: `linear-gradient(145deg, #e0c66c 0%, ${GOLD} 52%, #9d7a23 100%)`,
+              background: `linear-gradient(145deg, #dca475 0%, ${GOLD} 52%, #7e4620 100%)`,
               color: "#12100c",
               cursor: "pointer",
               font: "820 12px/1 'Inter', system-ui, sans-serif",
@@ -1157,14 +1298,18 @@ function OnboardingHint({ onDismiss, onOpenFurniture }: OnboardingHintProps): Re
 // Mobile interaction dock
 // ---------------------------------------------------------------------------
 
-type ActiveTool = "select" | "add" | "rotate" | "delete" | "markup";
-
 type MobileShellMode = "idle" | "placing" | "selected";
 
 interface MobileDockAction {
+  readonly buttonRef?: React.RefObject<HTMLButtonElement>;
+  readonly expanded?: boolean;
+  readonly controls?: string;
   readonly label: string;
   readonly ariaLabel?: string;
   readonly active?: boolean;
+  /** For a mode or a switch (Select, Draw, Snap, Walls), as on the toolbar's
+   *  ToolBtn: announced pressed or not pressed, so the off state is heard too. */
+  readonly pressed?: boolean;
   readonly disabled?: boolean;
   readonly tone?: "default" | "primary" | "danger" | "quiet";
   readonly onClick: () => void;
@@ -1173,7 +1318,7 @@ interface MobileDockAction {
 
 interface MobilePlannerDockProps {
   readonly mode: MobileShellMode;
-  readonly activeTool: ActiveTool;
+  readonly activeTool: PlannerTool;
   readonly panelOpen: boolean;
   readonly cameraOpen: boolean;
   readonly moreOpen: boolean;
@@ -1190,6 +1335,7 @@ interface MobilePlannerDockProps {
   readonly onMarkup: () => void;
   readonly onCamera: () => void;
   readonly onMore: () => void;
+  readonly onDismissMore: () => void;
   readonly onSnap: () => void;
   readonly onWalls: () => void;
   readonly onUndo: () => void;
@@ -1207,7 +1353,7 @@ const mobileDockWrapperStyle: React.CSSProperties = {
   position: "fixed",
   left: "max(12px, env(safe-area-inset-left))",
   right: "max(12px, env(safe-area-inset-right))",
-  bottom: "calc(env(safe-area-inset-bottom) + 10px)",
+  bottom: "calc(var(--client-event-dock-height, var(--cockpit-bottom-height, 0px)) + env(safe-area-inset-bottom) + 10px)",
   zIndex: 64,
   display: "flex",
   flexDirection: "column",
@@ -1247,7 +1393,7 @@ const mobileSheetStyle: React.CSSProperties = {
 const mobileSheetTitleStyle: React.CSSProperties = {
   color: "#241913",
   fontSize: 15,
-  fontWeight: 780,
+  fontWeight: 600,
   lineHeight: 1.2,
   marginBottom: 3,
 };
@@ -1270,11 +1416,11 @@ function mobileActionStyle(action: MobileDockAction): React.CSSProperties {
     borderRadius: 22,
     border: "1px solid transparent",
     background: primary
-      ? "linear-gradient(145deg, #e0c66c, #b99130)"
+      ? "linear-gradient(145deg, #dca475, #c98a5b)"
       : danger
         ? "rgba(145, 34, 45, 0.18)"
         : active
-          ? "linear-gradient(145deg, rgba(201,168,76,0.26), rgba(201,168,76,0.12))"
+          ? "linear-gradient(145deg, rgba(201, 138, 91,0.26), rgba(201, 138, 91,0.12))"
           : quiet
             ? "rgba(255,255,255,0.03)"
             : "linear-gradient(145deg, rgba(255,255,255,0.075), rgba(255,255,255,0.035))",
@@ -1286,7 +1432,7 @@ function mobileActionStyle(action: MobileDockAction): React.CSSProperties {
     justifyContent: "center",
     gap: 4,
     fontSize: 11,
-    fontWeight: 720,
+    fontWeight: 600,
     lineHeight: 1,
     cursor: action.disabled === true ? "default" : "pointer",
     opacity: action.disabled === true ? 0.36 : 1,
@@ -1296,11 +1442,15 @@ function mobileActionStyle(action: MobileDockAction): React.CSSProperties {
 }
 
 function MobileDockButton(action: MobileDockAction): React.ReactElement {
+  // A mode or a switch says both states; a panel opener (Add, View, More) marks only its open one.
   return (
     <button
       type="button"
+      ref={action.buttonRef}
       aria-label={action.ariaLabel ?? action.label}
-      aria-pressed={action.active === true ? true : undefined}
+      aria-expanded={action.expanded}
+      aria-controls={action.controls}
+      aria-pressed={action.pressed ?? (action.active === true ? true : undefined)}
       disabled={action.disabled}
       onClick={action.onClick}
       style={mobileActionStyle(action)}
@@ -1332,6 +1482,7 @@ function MobilePlannerDock({
   onMarkup,
   onCamera,
   onMore,
+  onDismissMore,
   onSnap,
   onWalls,
   onUndo,
@@ -1344,12 +1495,22 @@ function MobilePlannerDock({
   onRotateSelected,
   onDeleteSelected,
 }: MobilePlannerDockProps): React.ReactElement {
+  const lensRail = useLensRail();
+  const shownLens = useShownLens();
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const moreSheetId = useId();
+  const dismissMore = (): void => {
+    onDismissMore();
+    moreButtonRef.current?.focus();
+  };
+  // Esc closes the More sheet and gives focus back to More (the planner's one Escape order).
+  useEscapeLayer("panel", { open: moreOpen, onEscape: onDismissMore, returnFocusTo: moreButtonRef });
   const idleActions: readonly MobileDockAction[] = [
-    { label: "Select", active: activeTool === "select", onClick: onSelect, icon: <MousePointer2 size={20} /> },
+    { label: "Select", active: activeTool === "select", pressed: activeTool === "select", onClick: onSelect, icon: <MousePointer2 size={20} /> },
     { label: "Add", active: panelOpen, onClick: onAdd, icon: <Armchair size={20} /> },
-    { label: "Draw", active: activeTool === "markup", onClick: onMarkup, icon: <PenLine size={20} /> },
+    { label: "Draw", active: activeTool === "draw", pressed: activeTool === "draw", onClick: onMarkup, icon: <PenLine size={20} /> },
     { label: "View", active: cameraOpen, onClick: onCamera, icon: <Camera size={20} /> },
-    { label: "More", active: moreOpen, onClick: onMore, icon: <MoreHorizontal size={20} /> },
+    { label: "More", active: moreOpen, expanded: moreOpen, controls: moreOpen ? moreSheetId : undefined, buttonRef: moreButtonRef, onClick: onMore, icon: <MoreHorizontal size={20} /> },
   ];
   const placingActions: readonly MobileDockAction[] = [
     { label: "Rotate", tone: "primary", onClick: onRotatePlacement, icon: <RotateCw size={20} /> },
@@ -1358,7 +1519,7 @@ function MobilePlannerDock({
   ];
   const selectedActions: readonly MobileDockAction[] = [
     { label: "Done", tone: "primary", onClick: onDoneSelected, icon: <Check size={20} /> },
-    { label: "Rotate", active: activeTool === "rotate", onClick: onRotateSelected, icon: <RotateCw size={20} /> },
+    { label: "Rotate", onClick: onRotateSelected, icon: <RotateCw size={20} /> },
     { label: "Delete", tone: "danger", onClick: onDeleteSelected, icon: <Trash2 size={20} /> },
     { label: "View", active: cameraOpen, onClick: onCamera, icon: <Camera size={20} /> },
   ];
@@ -1368,7 +1529,7 @@ function MobilePlannerDock({
         : idleActions;
 
   return (
-    <div data-testid="planner-toolbar" style={mobileDockWrapperStyle}>
+    <div data-testid="planner-toolbar" className="mobile-planner-dock" style={mobileDockWrapperStyle}>
       {mode === "placing" ? (
         <div data-testid="mobile-planner-sheet" style={mobileSheetStyle}>
           <div style={mobileSheetTitleStyle}>Tap to place {placingName ?? "item"}</div>
@@ -1382,15 +1543,37 @@ function MobilePlannerDock({
         <div data-testid="mobile-object-sheet" style={mobileSheetStyle}>
           <div style={mobileSheetTitleStyle}>{selectedName ?? "Selected item"}</div>
           <div style={mobileSheetDetailStyle}>{selectedDetail ?? "Drag in the scene to move. Use Done when placed."}</div>
+          <div id="mobile-object-notes" />
         </div>
       ) : null}
 
       {moreOpen ? (
-        <div data-testid="mobile-more-sheet" style={{ ...mobileSheetStyle, display: "grid", gap: 8 }}>
+        <div id={moreSheetId} data-testid="mobile-more-sheet" role="region" aria-label="More planner tools"
+          style={{ ...mobileSheetStyle, display: "grid", gap: 8 }}>
+          <div style={mobileSheetTitleStyle}>Planner lenses</div>
+          {/* This viewer's lenses (lib/cockpit-lenses.ts): a titled section is the "Venue tools" group. */}
+          {lensRail.sections.map((section) => (
+            <Fragment key={section.label ?? "lenses"}>
+              {section.label !== null && <div style={mobileSheetTitleStyle}>{section.label}</div>}
+              <div className="mobile-planner-lenses" role="group" aria-label={section.label ?? "Planner lenses"}>
+                {section.lenses.map((lens) => (
+                  <button key={lens.id} type="button" className="mobile-planner-lenses__button"
+                    aria-pressed={shownLens === lens.id}
+                    onClick={() => {
+                      useCockpitStore.getState().setMode(lens.id);
+                      dismissMore();
+                    }}>
+                    <span>{lens.label}</span>
+                    {shownLens === lens.id && <Check size={18} aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+            </Fragment>
+          ))}
           <div style={mobileSheetTitleStyle}>Tools</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-            <MobileDockButton label="Snap" active={snapEnabled} onClick={onSnap} icon={<Grid3X3 size={20} />} />
-            <MobileDockButton label="Walls" active={allWallsUp} onClick={onWalls} icon={<Eye size={20} />} />
+            <MobileDockButton label="Snap" active={snapEnabled} pressed={snapEnabled} onClick={onSnap} icon={<Grid3X3 size={20} />} />
+            <MobileDockButton label="Walls" active={allWallsUp} pressed={allWallsUp} onClick={onWalls} icon={<Eye size={20} />} />
             <MobileDockButton label="Undo" disabled={!canUndo} onClick={onUndo} icon={<Undo2 size={20} />} />
             <MobileDockButton label="Redo" disabled={!canRedo} onClick={onRedo} icon={<Redo2 size={20} />} />
             <MobileDockButton label="Sheet" onClick={onGenerateSheet} icon={<FileText size={20} />} />
@@ -1416,7 +1599,8 @@ function shouldRenderDesktopToolbar(mobileChrome: boolean): boolean {
   return !mobileChrome;
 }
 
-export function VerticalToolbox(): React.ReactElement {
+export function VerticalToolbox({ compactDesktop = false }: { readonly compactDesktop?: boolean }): React.ReactElement {
+  const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
   const navigate = useNavigate();
   // Narrow-viewport flag: ≤640 CSS px. Drives the bottom-rail layout AND
   // publishes CSS vars that App.tsx consumes to pad the Canvas correctly.
@@ -1444,13 +1628,30 @@ export function VerticalToolbox(): React.ReactElement {
     };
   }, [mobileChrome]);
 
-  const [activeTool, setActiveTool] = useState<ActiveTool>("select");
-  const [panelOpen, setPanelOpen] = useState(false);
+  // The tool is the tool store's (T-671 slice 5): the furniture panel is open
+  // exactly while Add is held, so A, the deck and this toolbox always agree.
+  const activeTool = useToolStore((s) => s.activeTool);
+  const setTool = useToolStore((s) => s.setTool);
+  const panelOpen = activeTool === "add";
+  const cataloguePanelRef = useRef<HTMLDivElement>(null);
+  const catalogueOpenerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!panelOpen) return;
+    const opener = document.activeElement;
+    catalogueOpenerRef.current = opener instanceof HTMLElement ? opener : null;
+    if (!mobileChrome) return;
+    return () => {
+      if (opener instanceof HTMLElement && document.contains(opener)
+        && cataloguePanelRef.current?.contains(document.activeElement) === true) opener.focus();
+    };
+  }, [mobileChrome, panelOpen]);
+  const closeCatalogue = (): void => { setTool("select"); };
+  // Esc closes the furniture panel and gives focus back to what opened it.
+  useEscapeLayer("panel", { open: panelOpen, onEscape: closeCatalogue, returnFocusTo: () => catalogueOpenerRef.current });
   const [cameraOpen, setCameraOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
   const [focusedCategory, setFocusedCategory] = useState<FurnitureCategory>(CATALOGUE_CATEGORIES[0] ?? "table");
-  const [saveFlash, setSaveFlash] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [catalogueDragPreview, setCatalogueDragPreview] = useState<CatalogueDragPreview | null>(null);
@@ -1468,9 +1669,9 @@ export function VerticalToolbox(): React.ReactElement {
     0,
   ));
 
-  const history = useEditorStore((s) => s.history);
-  const canUndo = historyCanUndo(history);
-  const canRedo = historyCanRedo(history);
+  // Flags, not the history object: every drag frame records a new history.
+  const canUndo = useEditorStore((s) => historyCanUndo(s.history));
+  const canRedo = useEditorStore((s) => historyCanRedo(s.history));
   const snapEnabled = usePlacementStore((s) => s.snapEnabled);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isSaving = useEditorStore((s) => s.isSaving);
@@ -1478,12 +1679,14 @@ export function VerticalToolbox(): React.ReactElement {
   const saveError = useEditorStore((s) => s.saveError);
   const saveConflict = useEditorStore((s) => s.saveConflict);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
+  const savedConfigId = useEditorStore((s) => s.configId);
   const wallMode = useVisibilityStore((s) => s.mode);
   const allWallsUp = wallMode === "manual";
-  const saveStatus = deriveEditorSaveStatus({ isDirty, isSaving, saveError, lastSavedAt });
-  const displayedSaveStatus: EditorSaveStatus =
-    saveFlash && saveStatus !== "failed" && saveStatus !== "saving" ? "saved" : saveStatus;
-  const baseSaveCopy = copyForEditorSaveStatus(displayedSaveStatus);
+  // A save refused over a note this browser is not shown (409 NOTE_HELD): the API's own sentence, and nothing that says retry.
+  const refusedForHeldNote = useEditorStore((s) => refusedOverHeldNote(s.saveErrorCode));
+  const saveStatus = deriveEditorSaveStatus({ configId: savedConfigId, isDirty, isSaving, saveError, lastSavedAt, refusedForHeldNote });
+  const refusalStands = refusedForHeldNote && saveError !== null && !isSaving;
+  const baseSaveCopy = refusalStands ? copyForRefusedSave(saveError) : copyForEditorSaveStatus(saveStatus);
   const saveCopy = saveConflict === null
     ? baseSaveCopy
     : {
@@ -1491,16 +1694,22 @@ export function VerticalToolbox(): React.ReactElement {
       shortLabel: "Reload",
       description: "This layout changed in another tab. Reload the server copy before saving again.",
     };
-  const placedItems = usePlacementStore((s) => s.placedItems);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
-  const selectedItem = placedItems.find(
-    (item) => selectedIds.has(item.id) && isSceneFurniturePlacement(item),
-  );
+  // Catalogue ids of the selected furniture only: dragging replaces placedItems
+  // every frame, and positions never reach the toolbox.
+  const selectedFurniture = usePlacementStore(useShallow((s) => s.placedItems
+    .filter((item) => selectedIds.has(item.id) && isSceneFurniturePlacement(item))
+    .map((item) => item.catalogueItemId)));
+  const selectedTables = selectedFurniture.filter((catalogueItemId) => getCatalogueItem(catalogueItemId)?.category === "table");
+  const selectedChairs = selectedFurniture.filter((catalogueItemId) => getCatalogueItem(catalogueItemId)?.category === "chair");
+  const selectedItem = selectedTables[0] ?? selectedFurniture[0];
   const selectedCatalogueItem = selectedItem !== undefined
-    ? getCatalogueItem(selectedItem.catalogueItemId)
+    ? getCatalogueItem(selectedItem)
     : undefined;
-  const selectedName = selectedCatalogueItem?.name ?? null;
-  const selectedDetail = selectedCatalogueItem !== undefined
+  const selectedName = selectedTables.length > 1 ? `${String(selectedTables.length)} tables selected` : selectedCatalogueItem?.name ?? null;
+  const selectedDetail = selectedFurniture.length > 1
+    ? `${countLabel(selectedChairs.length, "chair")} placed · ${countLabel(selectedFurniture.length, "object")} selected`
+    : selectedCatalogueItem !== undefined
     ? `${selectedCatalogueItem.subtitle} · ${selectedCatalogueItem.width.toFixed(1)}m × ${selectedCatalogueItem.depth.toFixed(1)}m`
     : null;
   const placingItemId = useCatalogueStore((s) => s.selectedItemId);
@@ -1517,38 +1726,31 @@ export function VerticalToolbox(): React.ReactElement {
 
   const openFurniturePanel = useCallback(() => {
     if (isLayoutTimelineMutationLocked()) return;
-    setPanelOpen(true);
-    setActiveTool("add");
+    setTool("add");
+  }, [setTool]);
+
+  // However Add was taken up (this toolbox, A, the deck), the panel shows alone
+  // and the first-visit hint has done its job.
+  useEffect(() => {
+    if (!panelOpen) return;
     setCameraOpen(false);
     setMobileMoreOpen(false);
     setOnboardingDismissed(true);
     try { window.localStorage.setItem(ONBOARDING_KEY, "1"); } catch { /* storage unavailable */ }
-  }, []);
+  }, [panelOpen]);
 
-  const handleToolClick = useCallback((tool: ActiveTool) => {
+  const handleToolClick = useCallback((tool: "select" | "add" | "rotate" | "draw") => {
     if (isLayoutTimelineMutationLocked()) return;
     if (tool === "add") {
-      if (activeTool === "add" && panelOpen) {
-        setPanelOpen(false);
-        setActiveTool("select");
-      } else {
-        openFurniturePanel();
-      }
-    } else if (tool === "markup") {
-      setPanelOpen(false);
-      setActiveTool("markup");
-      useCatalogueStore.getState().clearSelection();
-      usePlacementStore.getState().clearGhost();
-      useSelectionStore.getState().clearSelection();
-      useMeasurementStore.getState().deactivate();
-      useGuidelineStore.getState().deactivate();
+      if (panelOpen) setTool("select");
+      else openFurniturePanel();
     } else {
-      setPanelOpen(false);
-      setActiveTool(tool);
+      // The store puts down the piece in hand, the selection and the tapes for Draw.
+      setTool(tool);
     }
     setCameraOpen(false);
     setMobileMoreOpen(false);
-  }, [activeTool, openFurniturePanel, panelOpen]);
+  }, [openFurniturePanel, panelOpen, setTool]);
 
   useEffect(() => {
     function onPlannerToolbarCommand(event: Event): void {
@@ -1556,7 +1758,7 @@ export function VerticalToolbox(): React.ReactElement {
       if (command === "open-furniture") {
         openFurniturePanel();
       } else if (command === "open-markup") {
-        handleToolClick("markup");
+        handleToolClick("draw");
       } else if (command === "select") {
         handleToolClick("select");
       }
@@ -1568,14 +1770,9 @@ export function VerticalToolbox(): React.ReactElement {
     };
   }, [handleToolClick, openFurniturePanel]);
 
-  useEffect(() => {
-    useMarkupStore.getState().setActive(activeTool === "markup");
-  }, [activeTool]);
-
-  useEffect(() => {
-    return () => {
-      useMarkupStore.getState().setActive(false);
-    };
+  // Leaving the toolbox (a phase preview, another view) puts the pen down.
+  useEffect(() => () => {
+    if (useToolStore.getState().activeTool === "draw") useToolStore.getState().setTool("select");
   }, []);
 
   // Undo/redo restore the selection the history captured (the store re-selects
@@ -1592,40 +1789,23 @@ export function VerticalToolbox(): React.ReactElement {
 
   const handleCameraToggle = useCallback(() => {
     setCameraOpen((p) => !p);
-    setActiveTool("select");
-    setPanelOpen(false);
+    setTool("select");
     setMobileMoreOpen(false);
-  }, []);
+  }, [setTool]);
 
   const handleMobileMoreToggle = useCallback(() => {
     setMobileMoreOpen((p) => !p);
-    setPanelOpen(false);
+    if (useToolStore.getState().activeTool === "add") setTool("select");
     setCameraOpen(false);
-  }, []);
+  }, [setTool]);
 
   const handleSnapToggle = useCallback(() => {
     usePlacementStore.getState().toggleSnap();
   }, []);
 
+  // Full stands every wall up; Cut hands them back to the camera.
   const handleToggleAllWalls = useCallback(() => {
-    const store = useVisibilityStore.getState();
-    if (store.mode === "manual") {
-      // Switch back to auto — camera controls walls again
-      store.setMode("auto-3");
-    } else {
-      // Switch to manual with all walls up, locks cleared
-      store.setMode("manual");
-      const allUp: Record<string, boolean> = {};
-      const allOpacity: Record<string, number> = {};
-      for (const key of WALL_KEYS) {
-        allUp[key] = true;
-        allOpacity[key] = 1;
-      }
-      useVisibilityStore.setState({
-        walls: allUp as Record<typeof WALL_KEYS[number], boolean>,
-        wallOpacity: allOpacity as Record<typeof WALL_KEYS[number], number>,
-      });
-    }
+    setWallsFull(useVisibilityStore.getState().mode !== "manual");
   }, []);
 
   const handleGenerateSheet = useCallback(() => {
@@ -1634,20 +1814,25 @@ export function VerticalToolbox(): React.ReactElement {
     window.open(`/hallkeeper/${configId}`, "_blank");
   }, []);
 
+  // Your Account (desktop) and Account (the phone's More sheet): the person's
+  // own place, never a route that refuses their role (lib/role-routing.ts).
+  // This toolbox is the planner's own, so a person whose own place is the
+  // planner (a caterer) is there already: the control stays put rather than
+  // drop the plan's code and ?eventId from the address (#418 C2).
   const handleAuth = useCallback(() => {
-    if (useAuthStore.getState().isAuthenticated) {
-      void navigate("/dashboard");
+    const { isAuthenticated: signedIn, user } = useAuthStore.getState();
+    if (signedIn && user !== null) {
+      const destination = accountRoute(user.role, user.platformRole);
+      if (destination !== "/plan") void navigate(destination);
     } else {
       setShowAuth(true);
     }
   }, [navigate]);
 
   const handleCancelPlacement = useCallback(() => {
-    useCatalogueStore.getState().clearSelection();
-    usePlacementStore.getState().clearGhost();
-    setActiveTool("select");
-    setPanelOpen(false);
-  }, []);
+    putDownPieceInHand();
+    setTool("select");
+  }, [setTool]);
 
   const handleRotatePlacement = useCallback(() => {
     usePlacementStore.getState().rotateGhost(Math.PI / 12);
@@ -1655,9 +1840,10 @@ export function VerticalToolbox(): React.ReactElement {
 
   const handleDoneSelected = useCallback(() => {
     useSelectionStore.getState().clearSelection();
-    setActiveTool("select");
-  }, []);
+    setTool("select");
+  }, [setTool]);
 
+  // A turn of 15°, as Q gives; it is an action, not a tool to hold.
   const handleRotateSelected = useCallback(() => {
     const ids = Array.from(useSelectionStore.getState().selectedIds);
     const state = usePlacementStore.getState();
@@ -1667,15 +1853,14 @@ export function VerticalToolbox(): React.ReactElement {
         state.rotateItem(id, item.rotationY + Math.PI / 12);
       }
     }
-    setActiveTool("rotate");
   }, []);
 
   const handleDeleteSelected = useCallback(() => {
     const ids = useSelectionStore.getState().selectedIds;
     usePlacementStore.getState().removeItems(ids);
     useSelectionStore.getState().clearSelection();
-    setActiveTool("select");
-  }, []);
+    setTool("select");
+  }, [setTool]);
 
   const handleSave = useCallback(() => {
     // Punch list #10: previously called saveToServer(true) unconditionally,
@@ -1690,11 +1875,7 @@ export function VerticalToolbox(): React.ReactElement {
       void useEditorStore.getState().reloadAfterConflict(authed);
       return;
     }
-    void useEditorStore.getState().saveToServer(authed).then((saved) => {
-      if (!saved) return;
-      setSaveFlash(true);
-      window.setTimeout(() => { setSaveFlash(false); }, 2000);
-    });
+    void useEditorStore.getState().saveToServer(authed);
   }, []);
 
   const queueCatalogueDragPreview = useCallback((item: CatalogueItem, x: number, y: number, active: boolean): void => {
@@ -1802,10 +1983,9 @@ export function VerticalToolbox(): React.ReactElement {
       return;
     }
     useCatalogueStore.getState().selectItem(item.id);
-    setPanelOpen(false);
-    setActiveTool("select");
+    setTool("select");
     setMobileMoreOpen(false);
-  }, []);
+  }, [setTool]);
 
   const toggleCategory = useCallback((cat: string) => {
     setCollapsedCategories((prev) => {
@@ -1844,34 +2024,24 @@ export function VerticalToolbox(): React.ReactElement {
     setCameraOpen(false);
     setMobileMoreOpen(false);
   }, []);
+  const handleHallView = useCallback(() => {
+    setCameraOpen(false);
+    setMobileMoreOpen(false);
+  }, []);
 
   const bookmarks = useBookmarkStore((s) => s.bookmarks);
+  // A phone's stage docks no hall controls; its View sheet carries them.
+  const modelledHall = useModelledGrandHall();
+  const hallViewSheet = mobileChrome && modelledHall;
 
   // Delayed unmount for exit animations
   const panelMounted = useDelayedUnmount(panelOpen, 300);
   const cameraMounted = useDelayedUnmount(cameraOpen, 250);
-  const markupMounted = useDelayedUnmount(activeTool === "markup", 220);
+  const markupMounted = useDelayedUnmount(activeTool === "draw", 220);
 
-  // F key opens furniture panel
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent): void {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (isLayoutTimelineMutationLocked()) {
-        if (e.code === "KeyF" || e.code === "KeyD") e.preventDefault();
-        return;
-      }
-      if (e.code === "KeyF" && !e.ctrlKey && !e.metaKey) {
-        // Don't conflict with placement rotation (handled by PlacementGhost)
-        if (useCatalogueStore.getState().selectedItemId !== null) return;
-        handleToolClick("add");
-      } else if (e.code === "KeyD" && !e.ctrlKey && !e.metaKey) {
-        if (useCatalogueStore.getState().selectedItemId !== null) return;
-        handleToolClick("markup");
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => { window.removeEventListener("keydown", onKeyDown); };
-  }, [handleToolClick]);
+  // A (F for one release) opens the furniture panel, D the drawing tools, and
+  // V returns to Select: the planner's tool keys (lib/planner-keymap.ts), which
+  // reach this toolbox through the tool store.
 
   useEffect(() => {
     return () => {
@@ -1896,20 +2066,18 @@ export function VerticalToolbox(): React.ReactElement {
 
   const showDesktopHints = !isTouch && !isNarrow;
   const selectDescription = isTouch
-    ? "Tap furniture to select it, then drag to move it across the room."
-    : "Click any piece of furniture to grab it. Drag to slide it across the room. Shift+click to select multiple.";
-  const addDescription = isTouch
-    ? "Open the furniture catalogue, then tap an item and place it in the room."
-    : "Open the catalogue — round tables, trestle tables, poseur tables, chairs, staging, AV gear, lecterns and more.";
+    ? "Tap to select; drag to move."
+    : "Drag to move. Shift+click to select more.";
+  const addDescription = "Choose furniture to place.";
   const rotateDescription = isTouch
-    ? "Rotate the selected item with touch-friendly controls."
-    : "Twist any selected item 15° at a time. Perfect for angling tables toward the stage or lining up rows.";
+    ? "Rotate selected furniture."
+    : "Rotate selected furniture in 15° steps.";
 
-  const desktopToolbarVisible = shouldRenderDesktopToolbar(mobileChrome);
+  const desktopToolbarVisible = shouldRenderDesktopToolbar(mobileChrome) && (!compactDesktop || desktopMoreOpen);
 
   return (
     <>
-      {showOnboarding && (
+      {showOnboarding && !compactDesktop && (
         <OnboardingHint onDismiss={dismissOnboarding} onOpenFurniture={openFurniturePanel} />
       )}
 
@@ -1930,9 +2098,10 @@ export function VerticalToolbox(): React.ReactElement {
           placingName={placingCatalogueItem?.name ?? null}
           onSelect={() => { handleToolClick("select"); }}
           onAdd={() => { handleToolClick("add"); }}
-          onMarkup={() => { handleToolClick("markup"); }}
+          onMarkup={() => { handleToolClick("draw"); }}
           onCamera={handleCameraToggle}
           onMore={handleMobileMoreToggle}
+          onDismissMore={() => { setMobileMoreOpen(false); }}
           onSnap={handleSnapToggle}
           onWalls={handleToggleAllWalls}
           onUndo={handleUndo}
@@ -1947,8 +2116,11 @@ export function VerticalToolbox(): React.ReactElement {
         />
       ) : null}
 
+      {compactDesktop && !mobileChrome && <button type="button" className="reference-more-tools"
+        aria-label="More planner tools" aria-expanded={desktopMoreOpen} aria-controls="reference-extra-tools"
+        onClick={() => { setDesktopMoreOpen((open) => !open); }}><MoreHorizontal size={19} aria-hidden /></button>}
       {desktopToolbarVisible && (
-      <div data-testid="planner-toolbar" style={isNarrow ? {
+      <div id={compactDesktop ? "reference-extra-tools" : undefined} data-testid="planner-toolbar" className={compactDesktop ? "reference-extra-tools" : undefined} style={isNarrow ? {
         // Bottom rail on phone portrait: fixed bottom, horizontal flex,
         // horizontal scroll if the tool set doesn't fit. The same buttons
         // as desktop — no progressive disclosure needed; we have ~8 primary
@@ -1959,7 +2131,7 @@ export function VerticalToolbox(): React.ReactElement {
         height: "calc(64px + env(safe-area-inset-bottom))",
         boxSizing: "border-box" as const,
         background: "linear-gradient(180deg, rgba(8,8,8,0.98) 0%, rgba(21,17,12,0.98) 100%)",
-        borderTop: "1px solid rgba(201,168,76,0.22)",
+        borderTop: "1px solid rgba(201, 138, 91,0.22)",
         boxShadow: "0 -10px 42px rgba(0,0,0,0.46), inset 0 1px 0 rgba(255,236,180,0.08)",
         display: "flex", flexDirection: "row" as const, alignItems: "center",
         padding: "6px 10px calc(6px + env(safe-area-inset-bottom))", gap: 6, zIndex: 50,
@@ -1967,73 +2139,80 @@ export function VerticalToolbox(): React.ReactElement {
         scrollbarWidth: "none" as const,
         fontFamily: "'Inter', sans-serif",
       } : toolbarStyle}>
-        <ToolBtn active={activeTool === "select"} compact={isNarrow} subLabel="Select" label="Select & Move" description={selectDescription} shortcut="V" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("select"); }}>
+        <ToolBtn active={activeTool === "select"} pressed={activeTool === "select"} compact={isNarrow} subLabel="Select" label="Select & Move" description={selectDescription} shortcut="V" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("select"); }}>
           <MousePointer2 size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={activeTool === "add"} compact={isNarrow} subLabel={isNarrow ? "Place" : "Furniture"} label="Add Furniture" description={addDescription} shortcut="F" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("add"); }}>
+        <ToolBtn active={activeTool === "add"} pressed={activeTool === "add"} compact={isNarrow} subLabel={isNarrow ? "Place" : "Furniture"} label="Add Furniture" description={addDescription} shortcut="A" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("add"); }}>
           <Armchair size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={activeTool === "rotate"} compact={isNarrow} subLabel="Rotate" label="Rotate" description={rotateDescription} shortcut="Q / E" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("rotate"); }}>
+        <ToolBtn active={activeTool === "rotate"} pressed={activeTool === "rotate"} compact={isNarrow} subLabel="Rotate" label="Rotate" description={rotateDescription} shortcut="Q / E" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("rotate"); }}>
           <RotateCw size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={displayedSaveStatus === "saved"} compact={isNarrow} subLabel={saveCopy.shortLabel} disabled={isSaving} label={saveCopy.label} description={saveCopy.description} tooltipEnabled={showDesktopHints} onClick={handleSave}>
-          <Save size={ICON_SIZE} />
+        <ToolBtn active={saveStatus === "saved"} compact={isNarrow} subLabel={saveCopy.shortLabel} disabled={isSaving} label={saveCopy.label} description={saveCopy.description} tooltipEnabled={showDesktopHints} onClick={handleSave}>
+          {isSaving ? <ActivityIndicator size={ICON_SIZE} /> : <Save size={ICON_SIZE} />}
         </ToolBtn>
 
-        <ToolBtn active={activeTool === "delete"} compact={isNarrow} subLabel="Delete" label="Delete" description="Remove whatever you've selected. Tables will take their chairs with them — no orphans left behind." shortcut="Del" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("delete"); }}>
+        {/* Deletes the selection, as Del does. It used to switch to a
+            "delete" tool nothing read, so the press did nothing. */}
+        <ToolBtn active={false} compact={isNarrow} subLabel="Delete" label="Delete" disabled={selectedIds.size === 0} description={selectedIds.size === 0 ? "Select furniture to delete it and its attached chairs." : "Delete selected furniture and attached chairs."} shortcut="Del" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={handleDeleteSelected}>
           <Trash2 size={ICON_SIZE} />
         </ToolBtn>
 
         <div style={dividerStyle} />
 
-        <ToolBtn active={false} compact={isNarrow} subLabel="Undo" disabled={!canUndo} label="Undo" description="Made a mistake? Step back in time. Every move, place, and delete can be reversed." shortcut="Ctrl+Z" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={handleUndo}>
+        <ToolBtn active={false} compact={isNarrow} subLabel="Undo" disabled={!canUndo} label="Undo" description="Undo the last change." shortcut="Ctrl+Z" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={handleUndo}>
           <Undo2 size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={false} compact={isNarrow} subLabel="Redo" disabled={!canRedo} label="Redo" description="Changed your mind about undoing? Bring it back exactly as it was." shortcut="Ctrl+Y" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={handleRedo}>
+        <ToolBtn active={false} compact={isNarrow} subLabel="Redo" disabled={!canRedo} label="Redo" description="Redo the last change." shortcut="Ctrl+Y" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={handleRedo}>
           <Redo2 size={ICON_SIZE} />
         </ToolBtn>
 
         <div style={dividerStyle} />
 
-        <ToolBtn active={cameraOpen} compact={isNarrow} subLabel="Camera" label="Camera Views" description="Teleport to pre-set viewpoints — see the room from the entrance, the stage, or overhead." tooltipEnabled={showDesktopHints} onClick={handleCameraToggle}>
+        <ToolBtn active={cameraOpen} compact={isNarrow} subLabel="Camera" label="Camera Views" description="Choose a room viewpoint." tooltipEnabled={showDesktopHints} onClick={handleCameraToggle}>
           <Camera size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={activeTool === "markup"} compact={isNarrow} subLabel="Draw" label="Laser Diagram" description="Sketch routes, zones, and setup notes directly on the hall floor with polished luminous markup." shortcut="D" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("markup"); }}>
+        <ToolBtn active={activeTool === "draw"} pressed={activeTool === "draw"} compact={isNarrow} subLabel="Draw" label="Draw" description="Draw routes, zones and setup notes." shortcut="D" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={() => { handleToolClick("draw"); }}>
           <PenLine size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={snapEnabled} compact={isNarrow} subLabel="Snap" label="Grid Snap" description="Furniture locks to a 1-metre grid for perfectly aligned layouts. Toggle off for freeform placement." shortcut="G" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={handleSnapToggle}>
+        <ToolBtn active={snapEnabled} pressed={snapEnabled} compact={isNarrow} subLabel="Snap" label="Grid Snap" description="Snap furniture to a 1-metre grid." shortcut="G" showShortcut={showDesktopHints} tooltipEnabled={showDesktopHints} onClick={handleSnapToggle}>
           <Grid3X3 size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={allWallsUp} compact={isNarrow} subLabel="Walls" label="Show All Walls" description={isTouch ? "Toggle the room walls for a clearer touch planning view." : "Pin every wall up so you can see the full room structure. Click individual walls to toggle them."} tooltipEnabled={showDesktopHints} onClick={handleToggleAllWalls}>
+        <ToolBtn active={allWallsUp} pressed={allWallsUp} compact={isNarrow} subLabel="Walls" label="Show All Walls" description={isTouch ? "Toggle room walls." : wallsHint()} tooltipEnabled={showDesktopHints} onClick={handleToggleAllWalls}>
           <Eye size={ICON_SIZE} />
         </ToolBtn>
 
-        <ToolBtn active={false} compact={isNarrow} subLabel="Sheet" label="Events Sheet" description="Generate a professional setup sheet the crew can print and use on event day. Tables, chairs, positions — all laid out." tooltipEnabled={showDesktopHints} onClick={handleGenerateSheet}>
+        <ToolBtn active={false} compact={isNarrow} subLabel="Sheet" label="Events Sheet" description="Print the crew setup sheet." tooltipEnabled={showDesktopHints} onClick={handleGenerateSheet}>
           <FileText size={ICON_SIZE} />
         </ToolBtn>
 
         <div style={{ flex: 1 }} />
 
-        <ToolBtn active={false} compact={isNarrow} subLabel={isAuthenticated ? "Account" : "Sign In"} label={isAuthenticated ? "Your Account" : "Sign In"} description={isAuthenticated ? "View your saved layouts, manage your profile, and track your enquiries." : "Create a free account to save layouts, share with your team, and send to the venue."} tooltipEnabled={showDesktopHints} onClick={() => { if (isAuthenticated) { void navigate("/dashboard"); } else { setShowAuth(true); } }}>
+        <ToolBtn active={false} compact={isNarrow} subLabel={isAuthenticated ? "Account" : "Sign In"} label={isAuthenticated ? "Your Account" : "Sign In"} description={isAuthenticated ? "Saved layouts and enquiries." : "Sign in to save and share layouts."} tooltipEnabled={showDesktopHints} onClick={handleAuth}>
           <User size={ICON_SIZE} />
         </ToolBtn>
+        {compactDesktop && <ReferenceSceneSettings />}
       </div>
       )}
 
       {markupMounted ? (
-        <MarkupToolPanel open={activeTool === "markup"} mobileChrome={mobileChrome} />
+        <MarkupToolPanel open={activeTool === "draw"} mobileChrome={mobileChrome} />
       ) : null}
 
       {/* === Slide-out asset panel === */}
       {panelMounted && (
+        <CatalogueLayer mobile={mobileChrome}>
         <div
+          ref={cataloguePanelRef}
+          role="region"
+          aria-label="Furniture catalogue"
           data-testid="furniture-panel"
           style={{
             ...panelStyle,
@@ -2041,24 +2220,36 @@ export function VerticalToolbox(): React.ReactElement {
               left: 10,
               right: 10,
               top: "auto",
-              bottom: "calc(var(--toolbox-bottom, 64px) + 10px)",
+              bottom: "max(10px, env(safe-area-inset-bottom))",
               width: "auto",
-              maxHeight: "min(58dvh, 430px)",
+              maxHeight: "min(70dvh, calc(100dvh - 108px))",
+              overflowY: "hidden",
+              padding: 0,
+              zIndex: 100,
+              backdropFilter: "none",
+              WebkitBackdropFilter: "none",
               borderRadius: 18,
               boxSizing: "border-box" as const,
-              boxShadow: "0 -18px 50px rgba(0,0,0,0.45), 0 0 0 1px rgba(201,168,76,0.12)",
+              boxShadow: "0 -18px 50px rgba(0,0,0,0.45), 0 0 0 1px rgba(201, 138, 91,0.12)",
             } : {}),
             animation: panelOpen
               ? "omni-panel-slide 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards"
               : "omni-panel-slide-out 0.3s cubic-bezier(0.55, 0, 1, 0.45) forwards",
           }}
         >
-          <div style={catalogueHeroStyle}>
-            <div style={{ width: 40, height: 3, borderRadius: 2, background: `linear-gradient(90deg, ${GOLD}, rgba(201,168,76,0.12))`, marginBottom: 12 }} />
-            <div style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase" as const, letterSpacing: 2.4, color: GOLD, marginBottom: 4 }}>
+          {mobileChrome && <button type="button" aria-label="Close furniture catalogue"
+            onClick={closeCatalogue} style={{ position: "absolute", top: 10, right: 10, zIndex: 1,
+              width: 44, height: 44, display: "grid", placeItems: "center", borderRadius: 12,
+              color: "#f4e5c7", background: "#27221b", border: "1px solid #756346", cursor: "pointer" }}>
+            <X size={20} aria-hidden />
+          </button>}
+          <div style={mobileChrome ? { maxHeight: "inherit", overflowY: "auto", padding: "24px 18px", boxSizing: "border-box" } : { display: "contents" }}>
+          <div style={{ ...catalogueHeroStyle, ...(mobileChrome ? { paddingRight: 44 } : {}) }}>
+            <div style={{ width: 40, height: 3, borderRadius: 2, background: `linear-gradient(90deg, ${GOLD}, rgba(201, 138, 91,0.12))`, marginBottom: 12 }} />
+            <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase" as const, letterSpacing: 2.4, color: GOLD, marginBottom: 4 }}>
               Event kit
             </div>
-            <div style={{ fontSize: 28, lineHeight: 1, fontWeight: 850, color: "#fff8e7", fontFamily: "'Playfair Display', serif", letterSpacing: -0.4 }}>
+            <div style={{ fontSize: 28, lineHeight: 1, fontWeight: 700, color: "#fff8e7", fontFamily: "'Playfair Display', serif", letterSpacing: -0.4 }}>
               Build the room
             </div>
             <div style={{ marginTop: 8, color: "rgba(255,246,224,0.58)", fontSize: 12, lineHeight: 1.45 }}>
@@ -2074,8 +2265,8 @@ export function VerticalToolbox(): React.ReactElement {
             >
               <Armchair size={18} />
               <span>
-                <span style={{ display: "block", fontSize: 11, fontWeight: 850 }}>Rows</span>
-                <span style={{ display: "block", marginTop: 2, fontSize: 9, color: "rgba(255,255,255,0.48)" }}>drag chair</span>
+                <span style={{ display: "block", fontSize: 11, fontWeight: 700 }}>Rows</span>
+                <span style={{ display: "block", marginTop: 2, fontSize: 11, color: "rgba(255,255,255,0.48)" }}>drag chair</span>
               </span>
             </button>
             <button
@@ -2085,8 +2276,8 @@ export function VerticalToolbox(): React.ReactElement {
             >
               <Grid3X3 size={18} />
               <span>
-                <span style={{ display: "block", fontSize: 11, fontWeight: 850 }}>Tables</span>
-                <span style={{ display: "block", marginTop: 2, fontSize: 9, color: "rgba(255,255,255,0.48)" }}>rounds + rows</span>
+                <span style={{ display: "block", fontSize: 11, fontWeight: 700 }}>Tables</span>
+                <span style={{ display: "block", marginTop: 2, fontSize: 11, color: "rgba(255,255,255,0.48)" }}>rounds + rows</span>
               </span>
             </button>
             <button
@@ -2096,8 +2287,8 @@ export function VerticalToolbox(): React.ReactElement {
             >
               <PenLine size={18} />
               <span>
-                <span style={{ display: "block", fontSize: 11, fontWeight: 850 }}>Dress</span>
-                <span style={{ display: "block", marginTop: 2, fontSize: 9, color: "rgba(255,255,255,0.48)" }}>cloth + plates</span>
+                <span style={{ display: "block", fontSize: 11, fontWeight: 700 }}>Dress</span>
+                <span style={{ display: "block", marginTop: 2, fontSize: 11, color: "rgba(255,255,255,0.48)" }}>cloth + plates</span>
               </span>
             </button>
           </div>
@@ -2118,7 +2309,7 @@ export function VerticalToolbox(): React.ReactElement {
                 boxSizing: "border-box",
                 transition: "border-color 0.2s, box-shadow 0.2s",
               }}
-              onFocus={(e) => { e.currentTarget.style.borderColor = "rgba(201,168,76,0.3)"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(201,168,76,0.06)"; }}
+              onFocus={(e) => { e.currentTarget.style.borderColor = "rgba(201, 138, 91,0.3)"; e.currentTarget.style.boxShadow = "0 0 0 3px rgba(201, 138, 91,0.06)"; }}
               onBlur={(e) => { e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)"; e.currentTarget.style.boxShadow = "none"; }}
             />
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="2" strokeLinecap="round" style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
@@ -2174,7 +2365,7 @@ export function VerticalToolbox(): React.ReactElement {
                     toggleCategory(cat);
                   }}
                 >
-                  <span>{categoryLabel(cat)} <span style={{ fontSize: 10, fontWeight: 400, color: "rgba(255,255,255,0.3)" }}>{items.length}</span></span>
+                  <span>{categoryLabel(cat)} <span style={{ fontSize: 11, fontWeight: 400, color: "rgba(255,255,255,0.3)" }}>{items.length}</span></span>
                   <span style={{ fontSize: 14 }}>{collapsed ? "+" : "\u2212"}</span>
                 </div>
                 {cat === "chair" && !collapsed && q.length === 0 && (
@@ -2184,16 +2375,16 @@ export function VerticalToolbox(): React.ReactElement {
                       margin: "10px 0 8px",
                       padding: "10px 11px",
                       borderRadius: 13,
-                      background: "linear-gradient(145deg, rgba(201,168,76,0.12), rgba(255,255,255,0.045))",
-                      border: "1px solid rgba(201,168,76,0.18)",
+                      background: "linear-gradient(145deg, rgba(201, 138, 91,0.12), rgba(255,255,255,0.045))",
+                      border: "1px solid rgba(201, 138, 91,0.18)",
                       color: "rgba(255,245,220,0.72)",
                       fontSize: 11,
                       lineHeight: 1.45,
                     }}
                   >
-                    <span style={{ color: GOLD, fontWeight: 850, letterSpacing: 1.4, textTransform: "uppercase" }}>Chair brush</span>
+                    <span style={{ color: GOLD, fontWeight: 700, letterSpacing: 1.4, textTransform: "uppercase" }}>Chair brush</span>
                     <span style={{ display: "block", marginTop: 3 }}>
-                      Drag straight across the floor for a row. Drag diagonally to fill a seating block.
+                      Drag straight for a row; diagonally for a block.
                     </span>
                   </div>
                 )}
@@ -2214,20 +2405,21 @@ export function VerticalToolbox(): React.ReactElement {
                     tabIndex={0}
                     onKeyDown={(e) => { if (e.key === "Enter") handleAssetClick(item); }}
                   >
-                    {/* SVG thumbnail */}
+                    {/* Supplied-model preview, with a silhouette fallback. */}
                     <div
                       style={{
                         width: 36, height: 36, borderRadius: 8, flexShrink: 0,
-                        background: "rgba(201,168,76,0.04)",
-                        border: "1px solid rgba(201,168,76,0.08)",
+                        background: "rgba(201, 138, 91,0.04)",
+                        border: "1px solid rgba(201, 138, 91,0.08)",
                         display: "flex", alignItems: "center", justifyContent: "center",
                         padding: 2,
                         userSelect: "none",
                         WebkitUserSelect: "none",
                       }}
                       draggable={false}
-                      dangerouslySetInnerHTML={{ __html: catalogueIcon(item) }}
-                    />
+                    >
+                      <FurnitureCataloguePreview item={item} />
+                    </div>
                     {/* Name + subtitle */}
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontSize: 13, fontWeight: 600, color: "#eee", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -2252,7 +2444,9 @@ export function VerticalToolbox(): React.ReactElement {
               No items match &ldquo;{searchQuery.trim()}&rdquo;
             </div>
           )}
+          </div>
         </div>
+        </CatalogueLayer>
       )}
 
       {catalogueDragPreview !== null && (
@@ -2266,27 +2460,28 @@ export function VerticalToolbox(): React.ReactElement {
               width: 52,
               height: 52,
               borderRadius: 15,
-              background: "linear-gradient(145deg, rgba(201,168,76,0.18), rgba(201,168,76,0.06))",
-              border: "1px solid rgba(201,168,76,0.34)",
+              background: "linear-gradient(145deg, rgba(201, 138, 91,0.18), rgba(201, 138, 91,0.06))",
+              border: "1px solid rgba(201, 138, 91,0.34)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08)",
             }}
-            dangerouslySetInnerHTML={{ __html: catalogueIcon(catalogueDragPreview.item) }}
-          />
+          >
+            <FurnitureCataloguePreview item={catalogueDragPreview.item} size={44} />
+          </div>
           <div style={{ minWidth: 0 }}>
             <div style={{
               width: 34,
               height: 3,
               borderRadius: 99,
               marginBottom: 7,
-              background: `linear-gradient(90deg, ${GOLD}, rgba(201,168,76,0.18))`,
+              background: `linear-gradient(90deg, ${GOLD}, rgba(201, 138, 91,0.18))`,
               animation: "omni-catalogue-drag-pulse 1.1s ease-in-out infinite",
             }} />
             <div style={{
               fontSize: 14,
-              fontWeight: 850,
+              fontWeight: 700,
               letterSpacing: -0.1,
               whiteSpace: "nowrap",
               overflow: "hidden",
@@ -2306,8 +2501,8 @@ export function VerticalToolbox(): React.ReactElement {
             </div>
             <div style={{
               marginTop: 8,
-              fontSize: 9,
-              fontWeight: 800,
+              fontSize: 11,
+              fontWeight: 700,
               letterSpacing: 1.5,
               textTransform: "uppercase",
               color: GOLD,
@@ -2319,16 +2514,18 @@ export function VerticalToolbox(): React.ReactElement {
       )}
 
       {/* === Camera dropdown === */}
-      {cameraMounted && bookmarks.length > 0 && (
+      {cameraMounted && (bookmarks.length > 0 || hallViewSheet) && (
         <CameraViewsPanel
           bookmarks={bookmarks}
           mobileChrome={mobileChrome}
+          hallControls={hallViewSheet}
           open={cameraOpen}
           onSelect={handleCameraPreset}
+          onHallView={handleHallView}
         />
       )}
       {showAuth ? (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ActivityStatus variant="panel">Loading account…</ActivityStatus>}>
           <LazyClerkRouteProvider>
             <LazyAuthModal onClose={() => { setShowAuth(false); }} />
           </LazyClerkRouteProvider>

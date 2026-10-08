@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { resolveTaskStatusTransition } from "../services/event-day-ops.js";
+import { EVENT_DAY_ISSUE_AUDIENCE, isCapturedSupplierArrival, resolveTaskStatusTransition } from "../services/event-day-ops.js";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -99,6 +99,16 @@ describe("event-day ops API", () => {
     });
   });
 
+  it("addresses a logged issue to exactly the roles the board says are notified", async () => {
+    // EventDayOpsPage tells the person logging it "Staff and hallkeepers are
+    // notified." — true only while the plan change goes to these two roles.
+    expect(EVENT_DAY_ISSUE_AUDIENCE).toEqual(["staff", "hallkeeper"]);
+    // The issue's change-feed copy is written in the issue's own transaction
+    // (createEventDayIssue), addressed to that list.
+    const service = await readFile(resolve("src/services/event-day-ops.ts"), "utf-8");
+    expect(service).toContain("audienceRoles: [...EVENT_DAY_ISSUE_AUDIENCE]");
+  });
+
   it("registers the requested event-day routes with safe language", async () => {
     const sources = await Promise.all([
       readFile(resolve("src/routes/event-day-ops.ts"), "utf-8"),
@@ -112,5 +122,33 @@ describe("event-day ops API", () => {
     expect(source).toContain("/:id/status");
     expect(source).not.toContain("legally compliant");
     expect(source).not.toContain("approved for occupancy");
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Supplier arrivals vs handoff notes (Ship Friday, Lane 6)
+//
+// compileSupplierInstructions derives prompts from the approved snapshot
+// ("Decor supplier handoff", "Supplier coordination check") that carry no
+// supplier and no arrival window. Listing those under "Supplier arrivals"
+// told a hallkeeper that vans were booked when nobody had booked one. An
+// arrival is something somebody captured; everything else is a note.
+// ---------------------------------------------------------------------------
+
+describe("isCapturedSupplierArrival", () => {
+  it("counts an arrival window as captured", () => {
+    expect(isCapturedSupplierArrival({ supplierId: null, arrivalWindow: "16:00-16:30" })).toBe(true);
+  });
+
+  it("counts a named supplier as captured even without a window", () => {
+    expect(isCapturedSupplierArrival({
+      supplierId: "00000000-0000-4000-8000-000000002099",
+      arrivalWindow: null,
+    })).toBe(true);
+  });
+
+  it("does not count a compiler prompt with neither as an arrival", () => {
+    expect(isCapturedSupplierArrival({ supplierId: null, arrivalWindow: null })).toBe(false);
   });
 });

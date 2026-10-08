@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useEditorStore } from "../../stores/editor-store.js";
+import { ActivityIndicator } from "../shared/Activity.js";
+import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../../stores/editor-store.js";
 import { GuestEnquiryModal } from "./GuestEnquiryModal.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../../hooks/use-media-query.js";
 import { prepareLayoutForGuestEnquiry } from "./send-layout-flow.js";
@@ -13,6 +14,7 @@ const COCKPIT_DOCK_CLEARANCE_PX = 24;
 
 interface SaveSendPanelProps {
   readonly avoidRightDock?: boolean;
+  readonly embedded?: boolean;
 }
 
 export function saveSendPanelPlacement(avoidRightDock: boolean): FloatingWidgetPlacement {
@@ -49,21 +51,23 @@ const sendBtn: React.CSSProperties = {
   width: "100%",
   padding: "9px 20px",
   fontSize: 13,
-  fontWeight: 760,
+  fontWeight: 600,
   letterSpacing: 0,
-  border: "1px solid rgba(201,168,76,0.3)",
+  border: "1px solid rgba(201, 138, 91,0.3)",
   borderRadius: 6,
   cursor: "pointer",
-  background: "linear-gradient(135deg, #c9a84c 0%, #a8893e 100%)",
+  background: "linear-gradient(135deg, #c98a5b 0%, #c98a5b 100%)",
   color: "#1a1a1a",
-  boxShadow: "0 2px 12px rgba(201,168,76,0.2)",
+  boxShadow: "0 2px 12px rgba(201, 138, 91,0.2)",
 };
 
 export function SaveSendPanel({
   avoidRightDock = false,
+  embedded = false,
 }: SaveSendPanelProps = {}): React.ReactElement | null {
-  const objects = useEditorStore((s) => s.objects);
+  const hasObjects = useEditorStore((s) => s.objects.length > 0);
   const configId = useEditorStore((s) => s.configId);
+  const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const isNarrow = useIsNarrowViewport();
   const isTouch = useIsCoarsePointer();
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
@@ -79,17 +83,23 @@ export function SaveSendPanel({
     };
   }, []);
 
-  if (objects.length === 0 || configId === null) return null;
+  if (!hasObjects || configId === null) return null;
+  // The guest enquiry (POST /public/enquiries) accepts only a guest's draft. A
+  // plan saved to an account, a client's or staff's, goes to the venue through
+  // its review (SubmitForReviewPanel) or the share lens, so this button could
+  // only fail for it, after the whole form was filled in (QoL E-01).
+  if (!isPublicPreview) return null;
   if (isNarrow || isTouch) return null;
 
   const handleSend = (): void => {
     if (timelinePreviewActive) return;
+    const session = captureEditorSession();
     setFlushing(true);
     void prepareLayoutForGuestEnquiry(configId)
       .then((readyToSend) => {
         if (!mountedRef.current) return;
         setFlushing(false);
-        if (readyToSend) {
+        if (readyToSend && isCurrentEditorSession(session)) {
           setShowEnquiry(true);
         }
       })
@@ -100,9 +110,16 @@ export function SaveSendPanel({
       });
   };
 
+  const sendAction = <button type="button" aria-label="Send to Events Team"
+    style={{ ...sendBtn, opacity: flushing || timelinePreviewActive ? 0.6 : 1 }}
+    onClick={handleSend} disabled={flushing || timelinePreviewActive} aria-busy={flushing}
+    title={timelinePreviewActive ? "Exit the room timeline preview before sending this saved plan." : undefined}>
+    {flushing && <ActivityIndicator size={18} />}
+    {flushing ? "Preparing layout" : timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}
+  </button>;
   return (
     <>
-      <FloatingWidgetFrame
+      {embedded ? <div className="reference-handoff-action" data-testid="save-send-panel">{sendAction}</div> : <FloatingWidgetFrame
         id="save-send-panel"
         title="Client handoff"
         compactLabel="Send"
@@ -116,22 +133,8 @@ export function SaveSendPanel({
         storageScope={avoidRightDock ? "cockpit" : "planner"}
         autoCompact={cameraInteractionActive}
       >
-        <button
-          type="button"
-          aria-label="Send to Events Team"
-          style={{
-            ...sendBtn,
-            opacity: flushing || timelinePreviewActive ? 0.6 : 1,
-          }}
-          onClick={handleSend}
-          disabled={flushing || timelinePreviewActive}
-          title={timelinePreviewActive
-            ? "Exit the room timeline preview before sending this saved plan."
-            : undefined}
-        >
-          {timelinePreviewActive ? "Exit preview to send" : "Send to Events Team"}
-        </button>
-      </FloatingWidgetFrame>
+        {sendAction}
+      </FloatingWidgetFrame>}
 
       {showEnquiry && (
         <GuestEnquiryModal

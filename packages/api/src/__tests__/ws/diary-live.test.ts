@@ -1,7 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { DiaryLiveHub, type DiaryLiveSocket } from "../../ws/diary-live.js";
+import Fastify from "fastify";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { STAFF_AUDIENCE_ROLES, USER_ROLES } from "@omnitwin/types";
+import { __resetRegistryForTests, emit } from "../../observability/event-bus.js";
+import {
+  DIARY_READ_ROLES, DiaryAuthMessage, DiaryLiveHub, subscribeConversationFrames, subscribeRequestFrames,
+  type DiaryLiveSocket,
+} from "../../ws/diary-live.js";
+import { DIARY_WRITE_ROLES } from "../../services/booking-mutations.js";
 
 // ---------------------------------------------------------------------------
 // Diary live hub (T-497; Canon §9/§15) — per-venue connection registry:
@@ -37,6 +44,26 @@ function messagesOf(socket: FakeSocket): { type: string }[] {
 }
 
 describe("DiaryLiveHub", () => {
+  // Goal 19 S7: the office reads which screens are on. One person on the
+  // wall and on a phone is one entry with both devices, in a fixed order.
+  it("names every kind of screen a person is on, once each, wall first", () => {
+    const hub = new DiaryLiveHub();
+    const wall = fakeSocket();
+    const phone = fakeSocket();
+    const phoneAgain = fakeSocket();
+    const older = fakeSocket();
+    hub.join(VENUE_A, phone, { userId: "u1", name: "Elaine", role: "hallkeeper" }, 1_000, { device: "phone" });
+    hub.join(VENUE_A, wall, { userId: "u1", name: "Elaine", role: "hallkeeper" }, 2_000, { device: "wall" });
+    hub.join(VENUE_A, phoneAgain, { userId: "u1", name: "Elaine", role: "hallkeeper" }, 3_000, { device: "phone" });
+    hub.join(VENUE_A, older, { userId: "u2", name: "Fiona", role: "staff" }, 4_000);
+    expect(hub.presenceFor(VENUE_A)).toEqual([
+      { userId: "u1", name: "Elaine", role: "hallkeeper", devices: ["wall", "phone"] },
+      { userId: "u2", name: "Fiona", role: "staff", devices: [] },
+    ]);
+    const lastPresence = messagesOf(older).filter((message) => message.type === "presence").at(-1);
+    expect(lastPresence).toEqual(expect.objectContaining({ type: "presence", users: hub.presenceFor(VENUE_A) }));
+  });
+
   it("joins a venue, broadcasts presence, and dedupes the same user twice", () => {
     const hub = new DiaryLiveHub();
     const first = fakeSocket();
@@ -46,7 +73,7 @@ describe("DiaryLiveHub", () => {
 
     expect(hub.connectionCount(VENUE_A)).toBe(2);
     expect(hub.presenceFor(VENUE_A)).toEqual([
-      { userId: "u1", name: "Elaine", role: "hallkeeper" },
+      { userId: "u1", name: "Elaine", role: "hallkeeper", devices: [] },
     ]);
     // Both sockets heard the presence broadcast triggered by the second join.
     expect(messagesOf(first).some((message) => message.type === "presence")).toBe(true);
@@ -75,7 +102,7 @@ describe("DiaryLiveHub", () => {
     hub.leave(VENUE_A, connection);
 
     expect(hub.connectionCount(VENUE_A)).toBe(1);
-    expect(hub.presenceFor(VENUE_A)).toEqual([{ userId: "u1", name: "A", role: "staff" }]);
+    expect(hub.presenceFor(VENUE_A)).toEqual([{ userId: "u1", name: "A", role: "staff", devices: [] }]);
   });
 
   it("sweeps connections with no inbound activity past the threshold and closes them", () => {
@@ -91,7 +118,46 @@ describe("DiaryLiveHub", () => {
     expect(swept).toBe(1);
     expect(stale.closed).toBe(true);
     expect(fresh.closed).toBe(false);
-    expect(hub.presenceFor(VENUE_A)).toEqual([{ userId: "u1", name: "A", role: "staff" }]);
+    expect(hub.presenceFor(VENUE_A)).toEqual([{ userId: "u1", name: "A", role: "staff", devices: [] }]);
+  });
+
+  // The requests channel rides this door from every floor page. T-619 made
+  // the Diary's count name only colleagues who are there; a page that only
+  // listens must not put its person "here".
+  it("hears a listening connection's frames but never counts it as presence", () => {
+    const hub = new DiaryLiveHub();
+    const onDiary = fakeSocket();
+    const listening = fakeSocket();
+    hub.join(VENUE_A, onDiary, { userId: "u1", name: "Elaine", role: "hallkeeper" }, 0);
+    const presenceFrames = (): number => messagesOf(onDiary).filter((message) => message.type === "presence").length;
+    const before = presenceFrames();
+
+    const listener = hub.join(VENUE_A, listening, { userId: "u2", name: "Fiona", role: "staff" }, 0, { present: false });
+
+    expect(hub.presenceFor(VENUE_A)).toEqual([{ userId: "u1", name: "Elaine", role: "hallkeeper", devices: [] }]);
+    expect(presenceFrames()).toBe(before);
+    hub.broadcastToRoles(VENUE_A, ["staff"], { type: "request.event" });
+    expect(messagesOf(listening).some((message) => message.type === "request.event")).toBe(true);
+
+    hub.leave(VENUE_A, listener);
+    expect(presenceFrames()).toBe(before);
+    expect(hub.connectionCount(VENUE_A)).toBe(1);
+  });
+
+  it("takes a person's presence only from where they are, not from their listening page", () => {
+    const hub = new DiaryLiveHub();
+    const watcher = fakeSocket();
+    hub.join(VENUE_A, watcher, { userId: "u9", name: "Watcher", role: "admin" }, 0);
+    const diaryTab = hub.join(VENUE_A, fakeSocket(), { userId: "u1", name: "Elaine", role: "hallkeeper" }, 0);
+    hub.join(VENUE_A, fakeSocket(), { userId: "u1", name: "Elaine", role: "hallkeeper" }, 0, { present: false });
+    expect(hub.presenceFor(VENUE_A).map((person) => person.userId).sort()).toEqual(["u1", "u9"]);
+
+    // Elaine closes the Diary; her other page still listens, but she has gone.
+    hub.leave(VENUE_A, diaryTab);
+    expect(hub.presenceFor(VENUE_A).map((person) => person.userId)).toEqual(["u9"]);
+    const last = messagesOf(watcher).filter((message) => message.type === "presence").at(-1) as
+      { type: string; users: readonly { userId: string }[] } | undefined;
+    expect(last?.users.map((person) => person.userId)).toEqual(["u9"]);
   });
 
   it("send failures never break the fanout loop", () => {
@@ -111,7 +177,229 @@ describe("DiaryLiveHub", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Requests on the diary channel (Ship Friday slice 10). The guarantee: a frame
+// reaches only the connections whose role is in the request's OWN stored
+// audience, or the people an inbox copy names, in that venue and no other.
+// Driven through the real event bus and a real hub, so the wiring is proved,
+// not only the targeting.
+// ---------------------------------------------------------------------------
+
+describe("request frames reach only the request's own audience", () => {
+  afterEach(() => { __resetRegistryForTests(); });
+
+  const log = Fastify({ logger: false }).log;
+
+  function floorAndBeyond(hub: DiaryLiveHub): Record<string, FakeSocket> {
+    const people: Record<string, FakeSocket> = {};
+    for (const role of ["hallkeeper", "staff", "manager", "admin", "sales"] as const) {
+      people[role] = fakeSocket();
+      hub.join(VENUE_A, people[role], { userId: `${role}-a`, name: role, role }, 0);
+    }
+    people["elsewhere"] = fakeSocket();
+    hub.join(VENUE_B, people["elsewhere"], { userId: "hallkeeper-b", name: "B", role: "hallkeeper" }, 0);
+    return people;
+  }
+
+  function framesOf(socket: FakeSocket, type: string): Record<string, unknown>[] {
+    return socket.sent
+      .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+      .filter((message) => message["type"] === type);
+  }
+
+  it("targets roles within the venue, and nobody beyond them", () => {
+    const hub = new DiaryLiveHub();
+    const people = floorAndBeyond(hub);
+    hub.broadcastToRoles(VENUE_A, ["hallkeeper", "staff"], { type: "probe" });
+    expect(framesOf(people["hallkeeper"] as FakeSocket, "probe")).toHaveLength(1);
+    expect(framesOf(people["staff"] as FakeSocket, "probe")).toHaveLength(1);
+    for (const outside of ["manager", "admin", "sales", "elsewhere"]) {
+      expect(framesOf(people[outside] as FakeSocket, "probe"), outside).toHaveLength(0);
+    }
+  });
+
+  it("targets named people within the venue, and nobody when nobody is named", () => {
+    const hub = new DiaryLiveHub();
+    const people = floorAndBeyond(hub);
+    hub.broadcastToUsers(VENUE_A, ["admin-a"], { type: "probe" });
+    hub.broadcastToUsers(VENUE_A, [], { type: "nobody" });
+    expect(framesOf(people["admin"] as FakeSocket, "probe")).toHaveLength(1);
+    for (const other of ["hallkeeper", "staff", "manager", "sales", "elsewhere"]) {
+      expect(framesOf(people[other] as FakeSocket, "probe"), other).toHaveLength(0);
+    }
+    for (const socket of Object.values(people)) expect(framesOf(socket, "nobody")).toHaveLength(0);
+  });
+
+  it("routes a request change to its stored audience, and says only that something changed", () => {
+    const hub = new DiaryLiveHub();
+    const people = floorAndBeyond(hub);
+    subscribeRequestFrames(hub);
+    emit(log, "request.changed", {
+      venueId: VENUE_A, kind: "request.created", requestId: "r-1", bookingId: "b-1", roomId: "room-1",
+      state: "sent", audienceRoles: [...STAFF_AUDIENCE_ROLES], actorUserId: "hallkeeper-a",
+      at: "2026-09-26T10:00:00.000Z",
+    });
+    for (const role of ["hallkeeper", "staff", "manager", "admin"]) {
+      const frames = framesOf(people[role] as FakeSocket, "request.event");
+      expect(frames, role).toHaveLength(1);
+      // Goal 19 D5/D9: every frame also carries the server's clock.
+      expect(Object.keys(frames[0] ?? {}).sort()).toEqual(
+        ["at", "bookingId", "kind", "requestId", "roomId", "serverNowMs", "state", "type", "venueId"],
+      );
+    }
+    expect(framesOf(people["sales"] as FakeSocket, "request.event")).toHaveLength(0);
+    expect(framesOf(people["elsewhere"] as FakeSocket, "request.event")).toHaveLength(0);
+  });
+
+  it("delivers an escalation's inbox frame to the administrators it names, and no one else", () => {
+    const hub = new DiaryLiveHub();
+    const people = floorAndBeyond(hub);
+    subscribeRequestFrames(hub);
+    emit(log, "notification.created", {
+      venueId: VENUE_A, audienceRoles: [], recipientUserIds: ["admin-a"], notificationIds: ["n-1"],
+      title: "A request in Grand Hall is still waiting", severity: "urgent", at: "2026-09-26T10:03:00.000Z",
+    });
+    expect(framesOf(people["admin"] as FakeSocket, "notification.event")).toHaveLength(1);
+    for (const other of ["hallkeeper", "staff", "manager", "sales", "elsewhere"]) {
+      expect(framesOf(people[other] as FakeSocket, "notification.event"), other).toHaveLength(0);
+    }
+  });
+
+  it("stops routing once the server has closed", () => {
+    const hub = new DiaryLiveHub();
+    const people = floorAndBeyond(hub);
+    const unsubscribe = subscribeRequestFrames(hub);
+    unsubscribe();
+    emit(log, "request.changed", {
+      venueId: VENUE_A, kind: "request.updated", requestId: "r-1", bookingId: null, roomId: "room-1",
+      state: "accepted", audienceRoles: ["hallkeeper"], actorUserId: null, at: "2026-09-26T10:05:00.000Z",
+    });
+    expect(framesOf(people["hallkeeper"] as FakeSocket, "request.event")).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Conversation frames (goal 19 S2). A message landed: the frame reaches only
+// the connections the thread's stored audience admits, decided per connection
+// by the one arbiter; it says where and carries the cursor, never the words;
+// and every frame the hub sends carries the server's clock.
+// ---------------------------------------------------------------------------
+
+describe("conversation frames reach only the connections the thread's audience admits", () => {
+  afterEach(() => { __resetRegistryForTests(); });
+
+  const log = Fastify({ logger: false }).log;
+
+  function venueFloor(hub: DiaryLiveHub): Record<string, FakeSocket> {
+    const people: Record<string, FakeSocket> = {};
+    for (const role of ["hallkeeper", "staff", "manager", "admin", "sales"] as const) {
+      people[role] = fakeSocket();
+      hub.join(VENUE_A, people[role], { userId: `${role}-a`, name: role, role }, 0);
+    }
+    people["elsewhere"] = fakeSocket();
+    hub.join(VENUE_B, people["elsewhere"], { userId: "admin-b", name: "B", role: "admin" }, 0);
+    return people;
+  }
+
+  function frames(socket: FakeSocket, type: string): Record<string, unknown>[] {
+    return socket.sent
+      .map((raw) => JSON.parse(raw) as Record<string, unknown>)
+      .filter((message) => message["type"] === type);
+  }
+
+  function landed(audience: "staff-private" | "client-facing", subject: "booking" | "request") {
+    return {
+      venueId: VENUE_A, kind: "message.sent" as const, threadId: "t-1", audience, subject,
+      bookingId: "b-1", eventId: null, requestId: subject === "request" ? "r-1" : null,
+      messageId: "m-1", cursor: 7, actorUserId: "staff-a", at: "2026-10-08T15:00:00.000Z",
+    };
+  }
+
+  it("stamps every frame it sends with the server's clock", () => {
+    const hub = new DiaryLiveHub(() => 1_234);
+    const socket = fakeSocket();
+    hub.join(VENUE_A, socket, { userId: "u1", name: "A", role: "staff" }, 0);
+    hub.broadcast(VENUE_A, { type: "diary.event", kind: "booking.created" });
+    hub.pingAll();
+    const sent = socket.sent.map((raw) => JSON.parse(raw) as { serverNowMs?: number });
+    expect(sent.length).toBeGreaterThanOrEqual(3);
+    expect(sent.every((frame) => frame.serverNowMs === 1_234)).toBe(true);
+  });
+
+  it("sends a client-facing booking thread to the office and never to a hallkeeper or sales", () => {
+    const hub = new DiaryLiveHub(() => 1);
+    const people = venueFloor(hub);
+    subscribeConversationFrames(hub, log);
+    emit(log, "conversation.changed", landed("client-facing", "booking"));
+    for (const role of ["staff", "manager", "admin"]) {
+      expect(frames(people[role] as FakeSocket, "conversation.event"), role).toHaveLength(1);
+    }
+    for (const outside of ["hallkeeper", "sales", "elsewhere"]) {
+      expect(frames(people[outside] as FakeSocket, "conversation.event"), outside).toHaveLength(0);
+    }
+  });
+
+  it("sends a client-facing request thread to the hallkeeper too", () => {
+    const hub = new DiaryLiveHub(() => 1);
+    const people = venueFloor(hub);
+    subscribeConversationFrames(hub, log);
+    emit(log, "conversation.changed", landed("client-facing", "request"));
+    for (const role of ["hallkeeper", "staff", "manager", "admin"]) {
+      expect(frames(people[role] as FakeSocket, "conversation.event"), role).toHaveLength(1);
+    }
+    expect(frames(people["sales"] as FakeSocket, "conversation.event")).toHaveLength(0);
+    expect(frames(people["elsewhere"] as FakeSocket, "conversation.event")).toHaveLength(0);
+  });
+
+  it("sends a staff-private thread to the whole floor and says where, never the words", () => {
+    const hub = new DiaryLiveHub(() => 1);
+    const people = venueFloor(hub);
+    subscribeConversationFrames(hub, log);
+    emit(log, "conversation.changed", landed("staff-private", "booking"));
+    for (const role of ["hallkeeper", "staff", "manager", "admin"]) {
+      const [frame] = frames(people[role] as FakeSocket, "conversation.event");
+      expect(frame, role).toBeDefined();
+      expect(Object.keys(frame ?? {}).sort()).toEqual([
+        "actorUserId", "at", "audience", "bookingId", "cursor", "eventId", "kind", "messageId",
+        "requestId", "serverNowMs", "subject", "threadId", "type", "venueId",
+      ]);
+      expect(frame?.["cursor"]).toBe(7);
+    }
+    expect(frames(people["sales"] as FakeSocket, "conversation.event")).toHaveLength(0);
+    expect(frames(people["elsewhere"] as FakeSocket, "conversation.event")).toHaveLength(0);
+  });
+
+  it("stops routing once the server has closed", () => {
+    const hub = new DiaryLiveHub(() => 1);
+    const people = venueFloor(hub);
+    const unsubscribe = subscribeConversationFrames(hub, log);
+    unsubscribe();
+    emit(log, "conversation.changed", landed("staff-private", "booking"));
+    expect(frames(people["staff"] as FakeSocket, "conversation.event")).toHaveLength(0);
+  });
+});
+
 describe("registerDiaryLive — source contract", () => {
+  it("carries the conversation half: commands, cursor replay, caughtUp and the clock on every frame", async () => {
+    const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
+    expect(source).toContain('"conversation.command"');
+    expect(source).toContain("executeConversationCommand");
+    expect(source).toContain("afterCursor");
+    expect(source).toContain('"conversation.caughtUp"');
+    expect(source).toContain('subscribe("conversation.changed"');
+    expect(source).toContain("serverNowMs: Date.now()");
+    // Replay first, snapshot second: the replay runs after hello, and the
+    // audience is re-checked per message by the one arbiter.
+    const hello = source.indexOf('type: "hello"');
+    const replay = source.indexOf("await replayConversation");
+    expect(hello).toBeGreaterThan(-1);
+    expect(replay).toBeGreaterThan(hello);
+    expect(source).toContain("threadAudienceAdmits");
+    // The landed-within-a-second measure is logged, never felt.
+    expect(source).toContain('"conversation.fanout"');
+    expect(source).toContain("latencyMs");
+  });
+
   it("authenticates first, scopes to the user's venue, and admits read roles", async () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
     expect(source).toContain("resolveWsUser");
@@ -126,6 +414,8 @@ describe("registerDiaryLive — source contract", () => {
   it("subscribes to the house event bus and cleans up on server close", async () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
     expect(source).toContain('subscribe("diary.changed"');
+    // A command's change goes to the booking's venue, not the connection's.
+    expect(source).toContain("venueId: execution.changed.venueId");
     expect(source).toContain('server.addHook("onClose"');
     expect(source).toContain("clearInterval");
   });
@@ -162,11 +452,60 @@ describe("registerDiaryLive — source contract", () => {
     expect(parse).toBeGreaterThan(inFlightGuard);
   });
 
+  it("reads presence from the auth frame: absent is present, false only listens", async () => {
+    expect(DiaryAuthMessage.parse({ type: "auth", token: "t" }).presence).toBeUndefined();
+    expect(DiaryAuthMessage.parse({ type: "auth", token: "t", presence: false }).presence).toBe(false);
+    expect(DiaryAuthMessage.safeParse({ type: "auth", token: "t", presence: "no" }).success).toBe(false);
+    const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
+    expect(source).toContain("DiaryAuthMessage.safeParse(data)");
+    expect(source).toContain("{ present: auth.data.presence !== false }");
+  });
+
   it("never joins a socket that closed while authentication was in flight", async () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
     const livenessGuard = source.indexOf("if (closed || socket.readyState !== 1) return;");
     const join = source.indexOf("hub.join(");
     expect(livenessGuard).toBeGreaterThan(-1);
     expect(join).toBeGreaterThan(livenessGuard);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The diary read set (goal 18 §2 line 25, §6 decision 6a)
+//
+// Three role sets govern the diary and they are maintained in three files:
+// this read set, DIARY_WRITE_ROLES in services/booking-mutations.ts, and
+// DIARY_COMMAND_WRITE_ROLES in services/diary-commands.ts. The read set must
+// be the widest — a role that may ink the diary but not watch it, or watch a
+// slot change it cannot make, is a surface that half works.
+// ---------------------------------------------------------------------------
+
+describe("DIARY_READ_ROLES", () => {
+  it("admits everyone who works the venue's day or its pipeline", () => {
+    for (const role of ["staff", "admin", "manager", "hallkeeper", "sales"]) {
+      expect(DIARY_READ_ROLES.has(role), `${role} may watch the diary`).toBe(true);
+    }
+  });
+
+  it("refuses the customer roles and the event-scoped caterer", () => {
+    for (const role of ["client", "planner", "caterer"]) {
+      expect(DIARY_READ_ROLES.has(role), `${role} may not watch the diary`).toBe(false);
+    }
+  });
+
+  it("refuses names outside the vocabulary", () => {
+    for (const role of ["executive", "supplier", "future_role", ""]) {
+      expect(DIARY_READ_ROLES.has(role)).toBe(false);
+    }
+  });
+
+  it("is at least as wide as every role that may write the diary", () => {
+    for (const role of USER_ROLES) {
+      if (!DIARY_WRITE_ROLES.has(role)) continue;
+      expect(
+        DIARY_READ_ROLES.has(role),
+        `${role} may ink the diary but could not watch it`,
+      ).toBe(true);
+    }
   });
 });

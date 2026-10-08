@@ -32,6 +32,35 @@ export function resolveProgressMutation(
   return desired ? "insert" : "delete";
 }
 
+/**
+ * The event a sheet's ticks belong to, or null for the layout's own,
+ * eventless ticks.
+ *
+ * A layout can be reused across events, so a tick belongs to the event the
+ * room was set for, not to the layout: keyed on the layout alone, a reused
+ * layout opened with the last event's ticks and the Day Board counted them
+ * as tonight's.
+ *
+ * The event the hallkeeper arrived from (?eventId=) decides when the layout
+ * serves it: linked, a live variant, or the latest frozen phase plan in the
+ * layout's room, which is how the Day Board offers a layout with no link row
+ * (`linkedEventIds`). Any other id (a stale bookmark, a hand-edited link,
+ * another event of the venue or another venue's) is ignored, exactly as the
+ * sheet's times ignore it (`resolveTiming`), so ticks and times always name
+ * the same event (T-695 api-eventday-sheet-6). With no event named, the
+ * layout's only event; otherwise none. Ticks stored before events were
+ * recorded carry none, so they are never counted towards any event.
+ */
+export function progressEventFor(input: {
+  /** The events the layout serves (hallkeeper-sheet-v2-data.ts linkedEventIds). */
+  readonly linkedEventIds: readonly string[];
+  readonly requestedEventId: string | null;
+}): string | null {
+  const { linkedEventIds, requestedEventId } = input;
+  if (requestedEventId !== null && linkedEventIds.includes(requestedEventId)) return requestedEventId;
+  return linkedEventIds.length === 1 ? linkedEventIds[0] ?? null : null;
+}
+
 /** The checked state that results from applying a resolved mutation. */
 export function checkedStateAfter(mutation: ProgressMutation, existing: boolean): boolean {
   switch (mutation) {

@@ -1,6 +1,8 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Shape, DoubleSide, BufferGeometry, Float32BufferAttribute } from "three";
+import { DoubleSide, BufferGeometry, Float32BufferAttribute, type Group } from "three";
+import { raycastDescendants, skipDescendantRaycast } from "../../lib/raycast-gate.js";
+import { roomOutlineShape } from "../../lib/room-outline-shape.js";
 import { toRenderSpace } from "../../constants/scale.js";
 import type { RoomGeometry, RoomFeature } from "../../data/room-geometries.js";
 import { FLOOR_COLOR, GRID_COLOR, DOME_COLOR, WALL_COLOR } from "../../constants/colors.js";
@@ -10,6 +12,7 @@ import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { BrickWall } from "../BrickWall.js";
 import { GrandHallOrnaments } from "../GrandHallOrnaments.js";
 import { GrandHallDome } from "../GrandHallDome.js";
+import { RoomLighting } from "../RoomLighting.js";
 import {
   createDomeInteriorTexture,
   createParquetFloorTexture,
@@ -39,21 +42,6 @@ export function shouldRenderGrandHallOrnaments({
 
 export function shouldUseLeanPlannerRoomShell(viewportWidth: number): boolean {
   return viewportWidth < DETAILED_ROOM_SHELL_MIN_VIEWPORT_WIDTH;
-}
-
-function polygonToShape(polygon: readonly (readonly [number, number])[]): Shape {
-  const shape = new Shape();
-  const first = polygon[0];
-  if (first === undefined) return shape;
-  shape.moveTo(toRenderSpace(first[0]), toRenderSpace(first[1]));
-  for (let i = 1; i < polygon.length; i++) {
-    const pt = polygon[i];
-    if (pt !== undefined) {
-      shape.lineTo(toRenderSpace(pt[0]), toRenderSpace(pt[1]));
-    }
-  }
-  shape.closePath();
-  return shape;
 }
 
 // ---------------------------------------------------------------------------
@@ -136,10 +124,12 @@ function computeRenderBounds(polygon: readonly (readonly [number, number])[]): R
 // CameraWallDriver — updates visibility store from camera position
 // ---------------------------------------------------------------------------
 
-function CameraWallDriver(): null {
+/** Inactive while its shell is hidden: camera gestures leave wall opacity untouched. */
+function CameraWallDriver({ active }: { readonly active: boolean }): null {
   const { camera, invalidate } = useThree();
 
   useFrame((_state, delta) => {
+    if (!active) return;
     const mode = useVisibilityStore.getState().mode;
     if (mode === "manual") return;
 
@@ -159,7 +149,7 @@ function CameraWallDriver(): null {
 // ---------------------------------------------------------------------------
 
 function FeatureMesh({ feature }: { readonly feature: RoomFeature }): React.ReactElement {
-  const shape = useMemo(() => polygonToShape(feature.polygon), [feature.polygon]);
+  const shape = useMemo(() => roomOutlineShape(feature.polygon), [feature.polygon]);
   return (
     <mesh
       name={`feature-${feature.label.toLowerCase().replace(/\s+/g, "-")}`}
@@ -176,16 +166,26 @@ function LeanWall({
   segment,
   wallHeight,
   color,
+  standsInForBricks,
 }: {
   readonly segment: WallSegment;
   readonly wallHeight: number;
   readonly color: string;
+  /**
+   * The lean shell is drawn in place of the brick walls during a camera
+   * gesture. A wall under click control (clicked away, or mid-animation)
+   * belongs to its bricks, which keep their state behind the lean shell, so
+   * it is not drawn as a whole wall here.
+   */
+  readonly standsInForBricks: boolean;
 }): React.ReactElement {
+  const clickControlled = useVisibilityStore((state) => state.wallLocks[segment.wallKey]);
   return (
     <mesh
       name={segment.wallKey}
       position={[segment.cx, wallHeight / 2, segment.cz]}
       rotation={[0, segment.rotY, 0]}
+      visible={!(standsInForBricks && clickControlled)}
     >
       <boxGeometry args={[segment.width, wallHeight, 0.08]} />
       <meshBasicMaterial
@@ -196,6 +196,40 @@ function LeanWall({
       />
     </mesh>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Shell layer — a shell kept mounted across camera gestures
+// ---------------------------------------------------------------------------
+
+/**
+ * Holds one room shell. An inactive layer is neither drawn (three skips an
+ * invisible group's subtree, lights included) nor raycast, which is exactly
+ * what an unmounted shell was — without rebuilding its bricks, materials and
+ * GPU buffers when a gesture starts or settles.
+ */
+function RoomShellLayer({
+  name,
+  active,
+  children,
+}: {
+  readonly name: string;
+  readonly active: boolean;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  const layerRef = useRef<Group>(null);
+  const invalidate = useThree((state) => state.invalidate);
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    if (layer === null) return;
+    layer.visible = active;
+    layer.raycast = active ? raycastDescendants : skipDescendantRaycast;
+    // Remounting a shell requested a frame (R3F does for every added or
+    // removed object). A gesture settles on a timer after the camera stops,
+    // so without this request the lean shell would stay on screen.
+    invalidate();
+  }, [active, invalidate]);
+  return <group ref={layerRef} name={name}>{children}</group>;
 }
 
 // ---------------------------------------------------------------------------
@@ -246,6 +280,8 @@ interface RoomMeshProps {
   readonly geometry: RoomGeometry;
   readonly variant?: "grand-hall" | "generic";
   readonly detail?: RoomMeshDetail;
+  /** Disable when the parent scene owns lighting independently of this shell. */
+  readonly includeLighting?: boolean;
 }
 
 export function shouldUseRoomMeshLeanShell(
@@ -259,10 +295,10 @@ export function shouldUseRoomMeshLeanShell(
   return shouldUseLeanPlannerRoomShell(viewportWidth);
 }
 
-export function RoomMesh({ geometry, variant = "generic", detail = "auto" }: RoomMeshProps): React.ReactElement {
+export function RoomMesh({ geometry, variant = "generic", detail = "auto", includeLighting = true }: RoomMeshProps): React.ReactElement {
   const { size } = useThree();
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
-  const floorShape = useMemo(() => polygonToShape(geometry.wallPolygon), [geometry.wallPolygon]);
+  const floorShape = useMemo(() => roomOutlineShape(geometry.wallPolygon), [geometry.wallPolygon]);
   const walls = useMemo(() => computeWallSegments(geometry.wallPolygon), [geometry.wallPolygon]);
   const bounds = useMemo(() => computeRenderBounds(geometry.wallPolygon), [geometry.wallPolygon]);
   const { ceilingHeight } = geometry;
@@ -273,8 +309,12 @@ export function RoomMesh({ geometry, variant = "generic", detail = "auto" }: Roo
     viewportWidth: size.width,
   });
 
+  // Keyed on whether the detailed shell is ever shown here, not on camera
+  // motion: every orbit swaps to the lean shell, and regenerating the parquet
+  // and dome canvases (plus their uploads) on each release was a hitch.
+  const detailedShellAtRest = !shouldUseRoomMeshLeanShell(detail, size.width);
   const surfaceTextures = useMemo(() => {
-    if (!isGrandHall || useLeanRoomShell || typeof document === "undefined") return null;
+    if (!isGrandHall || !detailedShellAtRest || typeof document === "undefined") return null;
     try {
       return {
         floor: createParquetFloorTexture(),
@@ -283,7 +323,7 @@ export function RoomMesh({ geometry, variant = "generic", detail = "auto" }: Roo
     } catch {
       return null;
     }
-  }, [isGrandHall, useLeanRoomShell]);
+  }, [isGrandHall, detailedShellAtRest]);
 
   useEffect(() => {
     return () => {
@@ -292,23 +332,74 @@ export function RoomMesh({ geometry, variant = "generic", detail = "auto" }: Roo
     };
   }, [surfaceTextures]);
 
+  // Camera gestures swap the detailed shell for the lean one. Both stay
+  // mounted wherever the detailed shell is ever shown, and only the active one
+  // is drawn, lit and raycast, so a gesture no longer rebuilds brick layouts,
+  // materials, lights or GPU buffers when it starts or settles.
   return (
     <group name="room-mesh">
-      {/* Lighting */}
-      {!useLeanRoomShell && (
-        <>
-          <hemisphereLight args={["#f0f0ff", "#d0c8c0", 1.2]} />
-          <ambientLight intensity={0.3} />
-        </>
+      {detailedShellAtRest && (
+        <RoomShellLayer name="room-mesh-detailed-shell" active={!useLeanRoomShell}>
+          {includeLighting && <RoomLighting variant="polygon" />}
+
+          {/* Camera-driven wall auto-fade */}
+          <CameraWallDriver active={!useLeanRoomShell} />
+
+          {/* Floor */}
+          <mesh name="floor" rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+            <shapeGeometry args={[floorShape]} />
+            <meshStandardMaterial
+              color={FLOOR_COLOR}
+              map={surfaceTextures?.floor ?? null}
+              side={DoubleSide}
+              roughness={isGrandHall ? 0.62 : 0.95}
+              metalness={isGrandHall ? 0.05 : 0}
+              polygonOffset
+              polygonOffsetFactor={1}
+              polygonOffsetUnits={1}
+              clippingPlanes={noClipPlanes}
+            />
+          </mesh>
+
+          {/* Walls — BrickWall instances with click-to-toggle animation.
+              Each segment maps to a cardinal WallKey so the visibility store
+              drives auto-fade from camera position AND click toggles. */}
+          {walls.map((w, i) => (
+            <BrickWall
+              key={`wall-${String(i)}`}
+              name={w.wallKey}
+              wallWidth={w.width}
+              wallHeight={ceilingHeight}
+              position={[w.cx, ceilingHeight / 2, w.cz]}
+              rotation={[0, w.rotY, 0]}
+              color={WALL_COLOR}
+              active={!useLeanRoomShell}
+            />
+          ))}
+
+          {/* Features (balconies, platforms) */}
+          {geometry.features.map((f, i) => (
+            <FeatureMesh key={`feature-${String(i)}`} feature={f} />
+          ))}
+
+          {/* Dome */}
+          {geometry.hasDome && geometry.domeRadius > 0 && (
+            <GrandHallDome
+              radius={geometry.domeRadius}
+              ceilingHeight={ceilingHeight}
+              color={DOME_COLOR}
+              texture={surfaceTextures?.dome ?? null}
+              clippingPlanes={sectionClipPlanes}
+            />
+          )}
+        </RoomShellLayer>
       )}
 
-      {/* Camera-driven wall auto-fade */}
-      {!useLeanRoomShell && <CameraWallDriver />}
-
-      {/* Floor */}
-      <mesh name="floor" rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
-        <shapeGeometry args={[floorShape]} />
-        {useLeanRoomShell ? (
+      {/* Lean shell: unlit floor and walls, no features or lights. Where the
+          detailed shell exists, it stands in for it during camera gestures. */}
+      <RoomShellLayer name="room-mesh-lean-shell" active={useLeanRoomShell}>
+        <mesh name="floor" rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+          <shapeGeometry args={[floorShape]} />
           <meshBasicMaterial
             color={FLOOR_COLOR}
             side={DoubleSide}
@@ -317,63 +408,20 @@ export function RoomMesh({ geometry, variant = "generic", detail = "auto" }: Roo
             polygonOffsetUnits={1}
             clippingPlanes={noClipPlanes}
           />
-        ) : (
-          <meshStandardMaterial
-            color={FLOOR_COLOR}
-            map={surfaceTextures?.floor ?? null}
-            side={DoubleSide}
-            roughness={isGrandHall ? 0.62 : 0.95}
-            metalness={isGrandHall ? 0.05 : 0}
-            polygonOffset
-            polygonOffsetFactor={1}
-            polygonOffsetUnits={1}
-            clippingPlanes={noClipPlanes}
-          />
-        )}
-      </mesh>
-
-      {/* Floor grid */}
-      <FloorGrid polygon={geometry.wallPolygon} />
-
-      {/* Walls — BrickWall instances with click-to-toggle animation.
-          Each segment maps to a cardinal WallKey so the visibility store
-          drives auto-fade from camera position AND click toggles. */}
-      {walls.map((w, i) => (
-        useLeanRoomShell ? (
+        </mesh>
+        {walls.map((w, i) => (
           <LeanWall
             key={`wall-${String(i)}`}
             segment={w}
             wallHeight={ceilingHeight}
             color={WALL_COLOR}
+            standsInForBricks={detailedShellAtRest}
           />
-        ) : (
-          <BrickWall
-            key={`wall-${String(i)}`}
-            name={w.wallKey}
-            wallWidth={w.width}
-            wallHeight={ceilingHeight}
-            position={[w.cx, ceilingHeight / 2, w.cz]}
-            rotation={[0, w.rotY, 0]}
-            color={WALL_COLOR}
-          />
-        )
-      ))}
+        ))}
+      </RoomShellLayer>
 
-      {/* Features (balconies, platforms) */}
-      {!useLeanRoomShell && geometry.features.map((f, i) => (
-        <FeatureMesh key={`feature-${String(i)}`} feature={f} />
-      ))}
-
-      {/* Dome */}
-      {!useLeanRoomShell && geometry.hasDome && geometry.domeRadius > 0 && (
-        <GrandHallDome
-          radius={geometry.domeRadius}
-          ceilingHeight={ceilingHeight}
-          color={DOME_COLOR}
-          texture={surfaceTextures?.dome ?? null}
-          clippingPlanes={sectionClipPlanes}
-        />
-      )}
+      {/* Floor grid */}
+      <FloorGrid polygon={geometry.wallPolygon} />
 
       {renderGrandHallOrnaments && (
         <GrandHallOrnaments width={bounds.width} length={bounds.length} height={ceilingHeight} />

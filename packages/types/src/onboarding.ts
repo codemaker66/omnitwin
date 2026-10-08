@@ -6,7 +6,7 @@ import {
   VenueIdSchema,
   VenueSlugSchema,
 } from "./venue.js";
-import { EmailSchema, UserIdSchema } from "./user.js";
+import { EmailSchema, USER_ROLES, UserIdSchema } from "./user.js";
 
 // ---------------------------------------------------------------------------
 // Organisation / workspace onboarding foundation
@@ -22,9 +22,13 @@ export const ONBOARDING_SCHEMA_VERSION = "venviewer.onboarding.v1";
 
 export const ORGANISATION_STATUSES = ["prospect", "onboarding", "active", "suspended", "archived"] as const;
 export const WORKSPACE_STATUSES = ["onboarding", "active", "suspended", "archived"] as const;
-export const WORKSPACE_MEMBER_ROLES = ["owner", "admin", "staff", "hallkeeper", "planner", "client"] as const;
-export const STAFF_WORKSPACE_MEMBER_ROLES = ["admin", "staff", "hallkeeper", "planner", "client"] as const;
-export const VENUE_INVITATION_ROLES = ["staff", "hallkeeper", "planner", "client"] as const;
+// A workspace membership names a venue role plus the workspace-only "owner".
+// Every venue role in USER_ROLES can be invited, so these lists derive from
+// the vocabulary rather than restating it — a new role was previously
+// invitable nowhere until someone remembered these three lines.
+export const WORKSPACE_MEMBER_ROLES = ["owner", ...USER_ROLES] as const;
+export const STAFF_WORKSPACE_MEMBER_ROLES = USER_ROLES;
+export const VENUE_INVITATION_ROLES = USER_ROLES;
 export const WORKSPACE_MEMBERSHIP_STATUSES = ["invited", "active", "suspended", "removed"] as const;
 export const ONBOARDING_PROJECT_STATUSES = [
   "intake",
@@ -60,15 +64,17 @@ export const ONBOARDING_AUDIT_EVENT_TYPES = [
   "entitlement_recorded",
   "provider_verification_updated",
   "operator_review_updated",
+  "member_access_accepted",
+  "invitation_revoked",
 ] as const;
 
-export const OrganisationIdSchema = z.string().uuid();
-export const WorkspaceIdSchema = z.string().uuid();
-export const WorkspaceMembershipIdSchema = z.string().uuid();
-export const OnboardingProjectIdSchema = z.string().uuid();
-export const WorkspaceEntitlementIdSchema = z.string().uuid();
-export const OnboardingAuditEventIdSchema = z.string().uuid();
-export const UserInvitationIdSchema = z.string().uuid();
+export const OrganisationIdSchema = z.uuid();
+export const WorkspaceIdSchema = z.uuid();
+export const WorkspaceMembershipIdSchema = z.uuid();
+export const OnboardingProjectIdSchema = z.uuid();
+export const WorkspaceEntitlementIdSchema = z.uuid();
+export const OnboardingAuditEventIdSchema = z.uuid();
+export const UserInvitationIdSchema = z.uuid();
 
 export type OrganisationId = z.infer<typeof OrganisationIdSchema>;
 export type WorkspaceId = z.infer<typeof WorkspaceIdSchema>;
@@ -104,7 +110,7 @@ export type WorkspaceEntitlementStatus = z.infer<typeof WorkspaceEntitlementStat
 export type ProviderVerificationStatus = z.infer<typeof ProviderVerificationStatusSchema>;
 export type OnboardingAuditEventType = z.infer<typeof OnboardingAuditEventTypeSchema>;
 
-const IsoDateTimeSchema = z.string().datetime();
+const IsoDateTimeSchema = z.iso.datetime();
 const PlanKeySchema = z
   .string()
   .trim()
@@ -142,7 +148,7 @@ function addProviderVerificationIssues(
 
   if (verified && input.billingProvider === "none") {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["billingProvider"],
       message: "Provider verification requires a real billing or invoice provider",
     });
@@ -150,7 +156,7 @@ function addProviderVerificationIssues(
 
   if (verified && !hasProviderEvidence(input)) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["providerEvidenceRef"],
       message: "Provider verification requires a customer, entitlement, or evidence reference",
     });
@@ -158,7 +164,7 @@ function addProviderVerificationIssues(
 
   if (input.accessEnforced && !verified) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["accessEnforced"],
       message: "Access cannot be enforced until the provider state is verified",
     });
@@ -169,7 +175,7 @@ export const ManagedVenueOnboardingInputSchema = z.object({
   name: z.string().trim().min(1).max(200),
   slug: VenueSlugSchema,
   address: z.string().trim().min(1).max(500),
-  logoUrl: z.string().url().nullable().optional(),
+  logoUrl: z.url().nullable().optional(),
   brandColour: BrandColourSchema.optional(),
   timezone: TimezoneSchema.default(DEFAULT_VENUE_TIMEZONE),
 }).strict();
@@ -179,7 +185,7 @@ export const WorkspaceOwnerInviteInputSchema = z.object({
   email: EmailSchema,
   name: z.string().trim().min(1).max(200).nullable().optional(),
   workspaceRole: z.literal("owner").default("owner"),
-  venueRole: VenueInvitationRoleSchema.default("staff"),
+  venueRole: VenueInvitationRoleSchema.default("admin"),
 }).strict();
 export type WorkspaceOwnerInviteInput = z.infer<typeof WorkspaceOwnerInviteInputSchema>;
 
@@ -205,19 +211,23 @@ export type WorkspaceEntitlementInput = z.infer<typeof WorkspaceEntitlementInput
 export const CreateManagedOnboardingSchema = z.object({
   organisationName: z.string().trim().min(1).max(200),
   workspaceName: z.string().trim().min(1).max(200).optional(),
-  venue: ManagedVenueOnboardingInputSchema,
+  venue: ManagedVenueOnboardingInputSchema.optional(),
+  existingVenueId: VenueIdSchema.optional(),
   ownerInvite: WorkspaceOwnerInviteInputSchema,
   staffInvites: z.array(WorkspaceStaffInviteInputSchema).max(25).default([]),
   entitlement: WorkspaceEntitlementInputSchema,
   operatorReviewNote: ReviewNoteSchema.nullable().optional(),
 }).strict().superRefine((input, ctx) => {
+  if ((input.venue === undefined) === (input.existingVenueId === undefined)) {
+    ctx.addIssue({ code: "custom", path: ["venue"], message: "Choose an existing venue or provide a new venue, but not both" });
+  }
   const seen = new Set<string>();
   const emails = [input.ownerInvite.email, ...input.staffInvites.map((invite) => invite.email)];
   for (const [index, email] of emails.entries()) {
     const normalized = email.trim().toLowerCase();
     if (seen.has(normalized)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: index === 0 ? ["ownerInvite", "email"] : ["staffInvites", index - 1, "email"],
         message: "Each workspace invitation email must be unique",
       });
@@ -235,7 +245,7 @@ export const InviteWorkspaceMembersSchema = z.object({
     const normalized = invite.email.trim().toLowerCase();
     if (seen.has(normalized)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["staffInvites", index, "email"],
         message: "Each workspace invitation email must be unique",
       });
@@ -279,7 +289,7 @@ export const OnboardingVenueSchema = z.object({
   name: z.string().trim().min(1).max(200),
   slug: VenueSlugSchema,
   address: z.string().trim().min(1).max(500),
-  logoUrl: z.string().url().nullable(),
+  logoUrl: z.url().nullable(),
   brandColour: BrandColourSchema,
   timezone: TimezoneSchema,
   createdAt: IsoDateTimeSchema,
@@ -349,14 +359,14 @@ export const WorkspaceEntitlementSchema = z.object({
 }).strict().superRefine((input, ctx) => {
   if (input.accessEnforced && input.providerVerificationStatus !== "provider_verified") {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["accessEnforced"],
       message: "Access cannot be enforced until the provider state is verified",
     });
   }
   if (input.accessEnforced && input.providerVerifiedAt === null) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["providerVerifiedAt"],
       message: "Access enforcement requires a provider verification timestamp",
     });
@@ -375,6 +385,18 @@ export const OnboardingAuditEventSchema = z.object({
 }).strict();
 export type OnboardingAuditEvent = z.infer<typeof OnboardingAuditEventSchema>;
 
+export const OnboardingInvitationSchema = z.object({
+  id: UserInvitationIdSchema,
+  email: EmailSchema.nullable(),
+  venueId: VenueIdSchema.nullable(),
+  role: VenueInvitationRoleSchema,
+  status: z.enum(["pending", "accepted", "expired", "revoked"]),
+  expiresAt: IsoDateTimeSchema.nullable(),
+  acceptedAt: IsoDateTimeSchema.nullable(),
+  acceptedBy: UserIdSchema.nullable(),
+});
+export type OnboardingInvitation = z.infer<typeof OnboardingInvitationSchema>;
+
 export const OnboardingSummarySchema = z.object({
   organisations: z.array(OrganisationSchema),
   workspaces: z.array(WorkspaceSchema),
@@ -383,6 +405,7 @@ export const OnboardingSummarySchema = z.object({
   projects: z.array(OnboardingProjectSchema),
   entitlements: z.array(WorkspaceEntitlementSchema),
   auditEvents: z.array(OnboardingAuditEventSchema),
+  invitations: z.array(OnboardingInvitationSchema).default([]),
 }).strict();
 export type OnboardingSummary = z.infer<typeof OnboardingSummarySchema>;
 

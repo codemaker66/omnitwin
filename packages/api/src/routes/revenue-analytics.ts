@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   ComfortConstraintSchema,
@@ -8,38 +8,44 @@ import {
   RevenueScenarioBundleSchema,
   RevenueScenarioSchema,
   RoomUtilisationRowSchema,
+  resolveRotaTimeZone,
   type ComfortConstraint,
   type PricingAssumption,
   type RevenueScenario,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
+  bookings,
   comfortConstraints,
   configurations,
   enquiries,
   events,
   pricingAssumptions,
   proposals,
+  proposalStatusHistory,
   quotes,
   revenueScenarios,
   spaces,
+  venues,
 } from "../db/schema.js";
-import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
-import { canAccessResource } from "../utils/query.js";
+import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
+import { outerColumn } from "../utils/outer-column.js";
+import { canAccessInternalEvent, canManageCommercial, canWriteEvents } from "../utils/query.js";
+import { loadPipelineValueMinor } from "../services/commercial-pipeline.js";
 import {
   buildPipelineSummary,
   buildRoomUtilisationRows,
   buildVenueDashboardAnalytics,
+  roomUtilisationWindow,
   summarizeRevenueScenarios,
 } from "../services/revenue-analytics.js";
 
-const IdParam = z.object({ id: z.string().uuid() });
-const AnalyticsQuery = z.object({ venueId: z.string().uuid().optional() });
+const IdParam = z.object({ id: z.uuid() });
+const AnalyticsQuery = z.object({ venueId: z.uuid().optional() });
 
 type RevenueScenarioRow = typeof revenueScenarios.$inferSelect;
 type PricingAssumptionRow = typeof pricingAssumptions.$inferSelect;
 type ComfortConstraintRow = typeof comfortConstraints.$inferSelect;
-type AuthedUser = Pick<JwtUser, "id" | "role" | "platformRole" | "venueId">;
 
 function validationError(reply: FastifyReply, details: unknown): FastifyReply {
   return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details });
@@ -49,15 +55,23 @@ function toIso(value: Date): string {
   return value.toISOString();
 }
 
-function canManageVenueRevenue(user: AuthedUser, venueId: string): boolean {
-  if (isPlatformAdmin(user)) return true;
-  return (user.role === "staff" || user.role === "planner") && user.venueId === venueId;
-}
+// Two analytics surfaces, two capabilities. A payload carrying money —
+// pipelineValueMinor, quote totals, revenue scenarios — is a price surface,
+// and hallkeepers never see prices (goal 18 §6 decision 6b). Room utilisation
+// carries no money at all (RoomUtilisationRowSchema is room names, counts and
+// a percentage), and reading how busy the rooms are is the hallkeeper's own
+// job, so it keeps the venue-operations policy it has always had. Neither
+// customer role name grants venue-wide analytics authority on either.
+type VenueScopeCapability = (
+  user: FastifyRequest["user"],
+  venueId: string,
+) => boolean;
 
 function resolveVenueScope(
   request: FastifyRequest,
   reply: FastifyReply,
   requestedVenueId: string | undefined,
+  capability: VenueScopeCapability,
 ): string | null {
   const user = request.user;
   if (isPlatformAdmin(user)) {
@@ -72,6 +86,10 @@ function resolveVenueScope(
   }
   if (user.venueId === null) {
     void reply.status(403).send({ error: "User has no venue scope", code: "FORBIDDEN" });
+    return null;
+  }
+  if (!capability(user, user.venueId)) {
+    void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     return null;
   }
   if (requestedVenueId !== undefined && requestedVenueId !== user.venueId) {
@@ -179,7 +197,7 @@ export async function revenueScenarioRoutes(server: FastifyInstance, opts: { db:
   server.post("/", { preHandler: [authenticate] }, async (request, reply) => {
     const parsed = CreateRevenueScenarioSchema.safeParse(request.body);
     if (!parsed.success) return validationError(reply, parsed.error.issues);
-    if (!canManageVenueRevenue(request.user, parsed.data.venueId)) {
+    if (!canWriteEvents(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
@@ -263,7 +281,7 @@ export async function eventRevenueRoutes(server: FastifyInstance, opts: { db: Da
     if (eventRow === undefined) {
       return reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
     }
-    if (!canAccessResource(request.user, eventRow.createdBy, eventRow.venueId)) {
+    if (!canManageCommercial(request.user, eventRow.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
@@ -281,7 +299,7 @@ export async function analyticsRoutes(server: FastifyInstance, opts: { db: Datab
   server.get("/pipeline-summary", { preHandler: [authenticate] }, async (request, reply) => {
     const query = AnalyticsQuery.safeParse(request.query);
     if (!query.success) return validationError(reply, query.error.issues);
-    const venueId = resolveVenueScope(request, reply, query.data.venueId);
+    const venueId = resolveVenueScope(request, reply, query.data.venueId, canManageCommercial);
     if (venueId === null) return;
     const pipeline = await loadPipelineSummary(db, venueId);
     return { data: pipeline };
@@ -290,7 +308,7 @@ export async function analyticsRoutes(server: FastifyInstance, opts: { db: Datab
   server.get("/room-utilisation", { preHandler: [authenticate] }, async (request, reply) => {
     const query = AnalyticsQuery.safeParse(request.query);
     if (!query.success) return validationError(reply, query.error.issues);
-    const venueId = resolveVenueScope(request, reply, query.data.venueId);
+    const venueId = resolveVenueScope(request, reply, query.data.venueId, canAccessInternalEvent);
     if (venueId === null) return;
     const rows = await loadRoomUtilisation(db, venueId);
     return { data: rows };
@@ -299,7 +317,7 @@ export async function analyticsRoutes(server: FastifyInstance, opts: { db: Datab
   server.get("/venue-dashboard", { preHandler: [authenticate] }, async (request, reply) => {
     const query = AnalyticsQuery.safeParse(request.query);
     if (!query.success) return validationError(reply, query.error.issues);
-    const venueId = resolveVenueScope(request, reply, query.data.venueId);
+    const venueId = resolveVenueScope(request, reply, query.data.venueId, canManageCommercial);
     if (venueId === null) return;
     const [pipeline, roomUtilisation, scenarioRows, constraintRows] = await Promise.all([
       loadPipelineSummary(db, venueId),
@@ -324,49 +342,88 @@ export async function analyticsRoutes(server: FastifyInstance, opts: { db: Datab
   });
 }
 
+// Counted in PostgreSQL: the dashboard needs a venue's totals, not every
+// proposal and enquiry row. Pipeline value comes from the SHARED definition
+// (services/commercial-pipeline.ts, open opportunities), the same figure the
+// Pipeline tab reads, rather than from quote totals.
 async function loadPipelineSummary(db: Database, venueId: string) {
-  const [quoteRows, proposalRows, enquiryRows] = await Promise.all([
-    db.select({ totalMinor: quotes.totalMinor }).from(quotes).where(and(eq(quotes.venueId, venueId), isNull(quotes.deletedAt))),
-    db.select({ status: proposals.status }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt))),
-    db.select({ id: enquiries.id }).from(enquiries).where(eq(enquiries.venueId, venueId)),
+  const live = and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt));
+  const [pipelineValueMinor, proposalRows, [enquiryTotal], [acceptedTotal]] = await Promise.all([
+    loadPipelineValueMinor(db, venueId),
+    db.select({ status: proposals.status, count: sql<number>`count(*)`.mapWith(Number) })
+      .from(proposals).where(live)
+      .groupBy(proposals.status).orderBy(proposals.status),
+    db.select({ count: sql<number>`count(*)`.mapWith(Number) }).from(enquiries).where(eq(enquiries.venueId, venueId)),
+    // Proposals whose answer was acceptance: accepted now, or archived
+    // straight from accepted (the office files a won proposal with Archive).
+    // An archived proposal's answer is read as migration 0083 and a client's
+    // link read it (routes/proposals.ts presentedStatus): the status its
+    // newest move into archived came from. One a platform admin moved out of
+    // accepted (to declined, withdrawn or sent) does not count, archived later
+    // or not. This differs on purpose from everAccepted (routes/proposals.ts),
+    // the delete lock, where any acceptance ever recorded is the safe rule.
+    db.select({ count: sql<number>`count(*)`.mapWith(Number) }).from(proposals).where(and(live, or(
+      eq(proposals.status, "accepted"),
+      and(eq(proposals.status, "archived"), sql`(SELECT ${proposalStatusHistory.fromStatus} FROM ${proposalStatusHistory}
+        WHERE ${proposalStatusHistory.proposalId} = ${outerColumn(proposals.id)} AND ${proposalStatusHistory.toStatus} = 'archived'
+        ORDER BY ${proposalStatusHistory.createdAt} DESC LIMIT 1) = 'accepted'`),
+    ))),
   ]);
   return buildPipelineSummary({
-    quoteTotalsMinor: quoteRows.map((row) => row.totalMinor),
-    enquiryCount: enquiryRows.length,
-    proposalStatuses: proposalRows.map((row) => row.status),
+    pipelineValueMinor,
+    enquiryCount: enquiryTotal?.count ?? 0,
+    proposalStatusCounts: Object.fromEntries(proposalRows.map((row) => [row.status, row.count])),
+    acceptedProposalCount: acceptedTotal?.count ?? 0,
   });
 }
 
 async function loadRoomUtilisation(db: Database, venueId: string): Promise<readonly z.infer<typeof RoomUtilisationRowSchema>[]> {
-  const [roomRows, quoteRows, scenarioRows] = await Promise.all([
-    db.select({ spaceId: spaces.id, roomName: spaces.name }).from(spaces).where(and(eq(spaces.venueId, venueId), isNull(spaces.deletedAt))),
-    db.select({ spaceId: quotes.spaceId, status: quotes.status }).from(quotes).where(and(eq(quotes.venueId, venueId), isNull(quotes.deletedAt))),
-    db.select({ configurationId: revenueScenarios.configurationId, reviewGateCount: revenueScenarios.reviewGateCount })
-      .from(revenueScenarios)
-      .where(eq(revenueScenarios.venueId, venueId)),
-  ]);
+  // The window the utilisation figure is measured over: 90 of the venue's own
+  // Diary days (04:00 to 04:00 on its clock) from its operational today, so
+  // the same request made twice in one day returns the same denominator and
+  // an evening past midnight is one day, not two.
+  const [venueRow] = await db.select({ timezone: venues.timezone }).from(venues)
+    .where(eq(venues.id, venueId)).limit(1);
+  const timeZone = resolveRotaTimeZone(venueRow?.timezone);
+  const window = roomUtilisationWindow(Date.now(), timeZone);
 
-  const configIds = scenarioRows
-    .map((row) => row.configurationId)
-    .filter((value): value is string => value !== null);
-  const configRows = configIds.length === 0
-    ? []
-    : await db.select({ id: configurations.id, spaceId: configurations.spaceId })
-      .from(configurations)
-      .where(eq(configurations.venueId, venueId));
-  const configSpaceById = new Map(configRows.map((row) => [row.id, row.spaceId] as const));
-  const reviewBottlenecksBySpaceId = new Map<string, number>();
-  for (const scenario of scenarioRows) {
-    if (scenario.configurationId === null) continue;
-    const spaceId = configSpaceById.get(scenario.configurationId);
-    if (spaceId === undefined) continue;
-    reviewBottlenecksBySpaceId.set(spaceId, (reviewBottlenecksBySpaceId.get(spaceId) ?? 0) + scenario.reviewGateCount);
-  }
+  const [roomRows, bookingRows, bottleneckRows] = await Promise.all([
+    db.select({ spaceId: spaces.id, roomName: spaces.name }).from(spaces).where(and(eq(spaces.venueId, venueId), isNull(spaces.deletedAt))),
+    // Only ACTIVE bookings overlapping the window. A released hold or a
+    // cancelled booking is not demand, and a booking that ended last year is
+    // not this quarter's utilisation. The window bounds the rows read; the
+    // distinct-day count needs each booking's span, so it is taken here.
+    db.select({
+      spaceId: bookings.spaceId,
+      kind: bookings.kind,
+      startsAt: bookings.startsAt,
+      endsAt: bookings.endsAt,
+    }).from(bookings).where(and(
+      eq(bookings.venueId, venueId),
+      eq(bookings.status, "active"),
+      isNull(bookings.deletedAt),
+      lt(bookings.startsAt, window.endsAt),
+      gt(bookings.endsAt, window.startsAt),
+    )),
+    // A scenario's review gates count against its layout's room; the layout
+    // must belong to this venue (a soft-deleted layout still counts).
+    db.select({
+      spaceId: configurations.spaceId,
+      reviewGateCount: sql<number>`sum(${revenueScenarios.reviewGateCount})`.mapWith(Number),
+    }).from(revenueScenarios)
+      .innerJoin(configurations, and(
+        eq(configurations.id, revenueScenarios.configurationId),
+        eq(configurations.venueId, venueId),
+      ))
+      .where(eq(revenueScenarios.venueId, venueId))
+      .groupBy(configurations.spaceId),
+  ]);
 
   return buildRoomUtilisationRows({
     rooms: roomRows.length > 0 ? roomRows : [{ spaceId: null, roomName: "Unassigned room" }],
-    quoteSpaceIds: quoteRows.map((row) => row.spaceId),
-    acceptedQuoteSpaceIds: quoteRows.filter((row) => row.status === "accepted").map((row) => row.spaceId),
-    reviewBottlenecksBySpaceId,
+    bookings: bookingRows,
+    windowDates: window.dates,
+    timeZone,
+    reviewBottlenecksBySpaceId: new Map(bottleneckRows.map((row) => [row.spaceId, row.reviewGateCount])),
   });
 }

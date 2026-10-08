@@ -34,6 +34,16 @@ const round = (id: string, x: number, y: number, seats = 10): RoundTableItem => 
   centrepiece: "Low floral",
 });
 
+describe("placed seating metrics", () => {
+  it("prefers the actual chair tally over nominal table capacity, including zero", () => {
+    const items = Array.from({ length: 18 }, (_unused, index) => round(String(index), 0, 0));
+    expect(totalSeats(items)).toBe(180);
+    expect(computeStatusMetrics({ ...DEMO_SCENE, items, placedChairCount: 144 }).totalSeats).toBe(144);
+    expect(computeStatusMetrics({ ...DEMO_SCENE, items, placedChairCount: 0 }).totalSeats).toBe(0);
+    expect(computeStatusMetrics({ ...DEMO_SCENE, items }).totalSeats).toBe(180);
+  });
+});
+
 describe("metresToPixels / pixelsToMetres", () => {
   it("round-trips a value", () => {
     const m = 3.5;
@@ -279,6 +289,23 @@ describe("relativeTimeShort", () => {
 describe("inspectorTitle / formatDimensions / isRoundTable", () => {
   it("round-table title includes seat count", () => {
     expect(inspectorTitle(round("t", 5, 5, 10))).toBe("ROUND TABLE · 10");
+  });
+
+  it("distinguishes unknown round-table capacity from known zero and positive capacity", () => {
+    const unknown: RoundTableItem = { ...round("unknown", 5, 5), seats: undefined };
+    const zero = round("zero", 5, 5, 0);
+    const known = round("known", 5, 5, 10);
+    const items = [unknown, zero, known];
+    const scene: BlueprintScene = { ...DEMO_SCENE, items, placedChairCount: 16 };
+
+    expect(inspectorTitle(unknown, true)).toBe("ROUND TABLE · 1.8m ⌀");
+    expect(inspectorTitle(zero, true)).toBe("ROUND TABLE · CAPACITY 0");
+    expect(inspectorTitle(known, true)).toBe("ROUND TABLE · CAPACITY 10");
+    expect(getLayerRows(scene).map((row) => row.label)).toEqual([
+      "Round table · capacity 10", "Round table · capacity 0", "Round table · 1.8m ⌀",
+    ]);
+    expect(totalSeats(items)).toBe(10);
+    expect(computeStatusMetrics(scene).totalSeats).toBe(16);
   });
 
   it("stage title includes dimensions", () => {

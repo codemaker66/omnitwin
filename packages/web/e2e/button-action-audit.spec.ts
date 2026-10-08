@@ -15,13 +15,15 @@ import type {
   WorkspaceEntitlement,
   WorkspaceMembership,
 } from "@omnitwin/types";
+import { VALID_CONFIGURATION_REVIEW_TRANSITIONS, type ConfigurationReviewStatus } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
 import type { Activity, FollowUpTask, Opportunity, OpportunityDetail, PipelineSummary } from "../src/api/crm.js";
 import type { Loadout, LoadoutDetail, LoadoutPhoto } from "../src/api/loadouts.js";
 import type { PricingRule } from "../src/api/pricing.js";
-import type { PublicProposal } from "../src/api/proposals.js";
+import type { PublicProposal, PublicProposalPayload } from "../src/api/proposals.js";
 import type { ProposalCommentRow, ProposalHistoryEntry, StaffProposal, StaffProposalVersion } from "../src/api/proposals.js";
 import type { Space } from "../src/api/spaces.js";
+import { visibleControlsInPage, type VisibleControlSnapshot } from "../src/test/in-page-controls.js";
 
 // Installed into the page by exposeFunction("buttonAuditPrintCalled", …) below;
 // evaluate() closures read it off window.
@@ -58,16 +60,6 @@ const SHARE_CODE = "abcdef";
 const SHARE_TOKEN = "button-audit-share";
 const HASH = "b".repeat(64);
 
-interface VisibleControlSnapshot {
-  readonly tagName: string;
-  readonly role: string | null;
-  readonly label: string;
-  readonly rawHref: string | null;
-  readonly disabled: boolean;
-  readonly width: number;
-  readonly height: number;
-}
-
 interface PageProblems {
   readonly pageErrors: readonly string[];
   readonly consoleErrors: readonly string[];
@@ -94,6 +86,7 @@ interface DashboardMockState {
   readonly createdAdminSpaces: string[];
   readonly createdPricingRules: string[];
   readonly deletedPricingRules: string[];
+  readonly restoredPricingRules: string[];
   readonly createdPipelineOpportunities: string[];
   readonly enquiryOpportunityRequests: string[];
   readonly pipelineStageUpdates: string[];
@@ -106,7 +99,8 @@ interface DashboardMockState {
 interface DashboardMockOptions {
   readonly onboardingPopulated?: boolean;
   readonly failProjectGateOnce?: boolean;
-  readonly failAnalyticsOnce?: boolean;
+  // Every analytics read fails until the test routes a recovered API.
+  readonly failAnalytics?: boolean;
   readonly failPipelineOnce?: boolean;
   readonly failOpportunityDetailOnce?: boolean;
   readonly failProposalHistoryOnce?: boolean;
@@ -136,7 +130,7 @@ function watchPageProblems(page: Page): PageProblems {
   return { pageErrors, consoleErrors };
 }
 
-type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "executive" | "supplier";
+type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "manager" | "supplier";
 
 async function seedAuthenticatedUser(page: Page, role: SeedRole): Promise<void> {
   await page.addInitScript(({ seedRole, venueId }) => {
@@ -146,7 +140,7 @@ async function seedAuthenticatedUser(page: Page, role: SeedRole): Promise<void> 
       hallkeeper: "93",
       admin: "94",
       "platform-admin": "97",
-      executive: "95",
+      manager: "95",
       supplier: "96",
     };
     const isPlatformAdmin = seedRole === "platform-admin";
@@ -233,7 +227,7 @@ function publicConfigurationFixture() {
   };
 }
 
-function publicProposalFixture(status: PublicProposal["status"] = "sent"): PublicProposal {
+function publicProposalFixture(status: PublicProposal["status"] = "sent"): PublicProposalPayload {
   return {
     title: "Reception Room wedding proposal",
     status,
@@ -260,7 +254,7 @@ function publicProposalFixture(status: PublicProposal["status"] = "sent"): Publi
     },
     version: 1,
     comments: [
-      { kind: "comment", authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW },
+      { kind: "comment", authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW, from: "venue" },
     ],
     packages: [
       { label: "Dinner package", quantity: 1, totalMinor: 125_000, status: "included" },
@@ -393,14 +387,18 @@ function opportunityDetailFixture(overrides: Partial<OpportunityDetail> = {}): O
     activities: [opportunityActivityFixture()],
     tasks: [pipelineTaskFixture()],
     proposals: [],
+    history: [],
+    contact: null,
+    room: null,
+    latestQuote: null,
     ...overrides,
   };
 }
 
 function pipelineSummaryFixture(overrides: Partial<PipelineSummary> = {}): PipelineSummary {
   return {
-    opportunities: [opportunityFixture()],
-    todayTasks: [pipelineTaskFixture()],
+    opportunities: [{ ...opportunityFixture(), contactName: null }],
+    todayTasks: [{ ...pipelineTaskFixture(), opportunityTitle: opportunityFixture().title }],
     stageCounts: { new: 1 },
     ...overrides,
   };
@@ -413,10 +411,15 @@ function pendingReviewFixture(overrides: Partial<PendingReviewEntry> = {}): Pend
     venueId: VENUE_ID,
     spaceId: SPACE_ID,
     userId: null,
-    reviewStatus: "submitted",
+    reviewStatus: "under_review",
     submittedAt: NOW,
     updatedAt: NOW,
     guestCount: 120,
+    spaceName: "Reception Room",
+    plannerName: null,
+    eventStartsAt: null,
+    stageSince: NOW,
+    stageByName: null,
     ...overrides,
   };
 }
@@ -503,6 +506,7 @@ function onboardingSummaryFixture(): OnboardingSummary {
     memberships: [],
     projects: [],
     entitlements: [],
+    invitations: [],
     auditEvents: [],
   };
 }
@@ -599,6 +603,7 @@ function onboardingSummaryFromCreate(result: CreateManagedOnboardingResult): Onb
     memberships: [result.ownerMembership, ...result.staffMemberships],
     projects: [result.project],
     entitlements: [result.entitlement],
+    invitations: [],
     auditEvents: [],
   };
 }
@@ -909,6 +914,7 @@ function revenueAnalyticsFixture(): VenueDashboardAnalytics {
 }
 
 async function mockPlannerRoutes(page: Page): Promise<void> {
+  await page.route(`${API}/venues/${VENUE_ID}`, (route) => route.fulfill({ json: { data: venueDetailFixture() } }));
   await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
     void route.fulfill({ json: { data: publicConfigurationFixture() } });
   });
@@ -917,24 +923,6 @@ async function mockPlannerRoutes(page: Page): Promise<void> {
   });
   await page.route(`${API}/assets/runtime-packages/latest**`, (route) => {
     void route.fulfill({ json: { data: null } });
-  });
-}
-
-async function mockPublicRoomRoutes(page: Page): Promise<void> {
-  await page.route(`${API}/assets/runtime-packages/public-room-visual**`, (route) => {
-    void route.fulfill({
-      json: {
-        data: {
-          venueSlug: "trades-hall",
-          roomSlug: "reception-room",
-          runtimeVisualAvailable: false,
-          visualUrl: null,
-          visualLabel: "Visual preview",
-          safeCopy: "Runtime room visual is not currently available for this public preview. Final details are confirmed by the venue team.",
-          humanReviewRequired: true,
-        },
-      },
-    });
   });
 }
 
@@ -986,6 +974,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   const createdAdminSpaces: string[] = [];
   const createdPricingRules: string[] = [];
   const deletedPricingRules: string[] = [];
+  const restoredPricingRules: string[] = [];
   const createdPipelineOpportunities: string[] = [];
   const enquiryOpportunityRequests: string[] = [];
   const pipelineStageUpdates: string[] = [];
@@ -1009,13 +998,19 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     ? onboardingPopulatedSummaryFixture()
     : onboardingSummaryFixture();
   let failProjectGateOnce = options.failProjectGateOnce === true;
-  let remainingAnalyticsFailures = options.failAnalyticsOnce === true ? 2 : 0;
+  const failAnalytics = options.failAnalytics === true;
   let remainingPipelineFailures = options.failPipelineOnce === true ? 2 : 0;
   let failOpportunityDetailOnce = options.failOpportunityDetailOnce === true;
+  // The deal's stage as the API holds it: a move is kept, so a re-read after
+  // it shows the deal where it moved to.
+  let opportunityStage = "new";
   let failProposalHistoryOnce = options.failProposalHistoryOnce === true;
   let failProposalCommentsOnce = options.failProposalCommentsOnce === true;
   let remainingReviewsListFailures = options.failReviewsListOnce === true ? 2 : 0;
-  let remainingReviewHistoryFailures = options.failReviewHistoryOnce === true ? 2 : 0;
+  // The desk reads a review's timeline once when it opens it.
+  let remainingReviewHistoryFailures = options.failReviewHistoryOnce === true ? 1 : 0;
+  // Where the review stands: each accepted move changes it, as the API does.
+  let reviewStatus: ConfigurationReviewStatus = "under_review";
   let failReviewApproveOnce = options.failReviewApproveOnce === true;
   let failLoadoutListOnce = options.failLoadoutListOnce === true;
   let failLoadoutCreateOnce = options.failLoadoutCreateOnce === true;
@@ -1150,9 +1145,22 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     }
     void route.fulfill({ json: { data: [pricingRuleFixture()] } });
   });
+  // Venue settings also lists the venue's changeover times (T-637).
+  await page.route(`${API}/venues/${VENUE_ID}/turnaround-rules`, (route) => {
+    void route.fulfill({ json: { data: { rules: [], rooms: [], eventTypes: [] } } });
+  });
+  // ...and which rooms' dates assistants and the website may show.
+  await page.route(`${API}/venues/${VENUE_ID}/forward-book`, (route) => {
+    void route.fulfill({ json: { data: { rooms: [] } } });
+  });
   await page.route(`${API}/venues/${VENUE_ID}/pricing/${pricingRuleFixture().id}`, (route) => {
     deletedPricingRules.push(pricingRuleFixture().id);
     void route.fulfill({ status: 204 });
+  });
+  await page.route(`${API}/venues/${VENUE_ID}/pricing/${pricingRuleFixture().id}/restore`, (route) => {
+    const body = route.request().postDataJSON() as { readonly isActive?: boolean };
+    restoredPricingRules.push(`${pricingRuleFixture().id}|${String(body.isActive)}`);
+    void route.fulfill({ json: { data: pricingRuleFixture() } });
   });
   await page.route(`${API}/venues/${VENUE_ID}/spaces/${SPACE_ID}/loadouts`, (route) => {
     if (route.request().method() === "POST") {
@@ -1277,30 +1285,39 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     void route.fulfill({ json: { data: loadoutPhotos } });
   });
   await page.route(`${API}/enquiries**`, (route) => {
-    void route.fulfill({ json: { data: [] } });
+    void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0 } } });
   });
+  let unreadNotifications = 1;
   await page.route(`${API}/notifications**`, (route) => {
     if (route.request().method() === "PATCH") {
+      unreadNotifications = 0;
       void route.fulfill({ json: { data: notificationFixture(NOW) } });
+      return;
+    }
+    // The shell's nav chip reads /notifications/unread-count, as the API serves it.
+    if (new URL(route.request().url()).pathname === "/notifications/unread-count") {
+      void route.fulfill({ json: { data: { unread: unreadNotifications } } });
       return;
     }
     void route.fulfill({ json: { data: [notificationFixture()] } });
   });
   await page.route(`${API}/analytics/venue-dashboard**`, (route) => {
-    if (remainingAnalyticsFailures > 0) {
-      remainingAnalyticsFailures -= 1;
+    if (failAnalytics) {
       void route.fulfill({ status: 500, json: { error: "button audit analytics failure" } });
       return;
     }
     void route.fulfill({ json: { data: revenueAnalyticsFixture() } });
   });
-  await page.route(`${API}/crm/pipeline`, (route) => {
+  // The pipeline desk asks with a query (?order=due), so the path is matched.
+  await page.route((url) => url.origin === API && url.pathname === "/crm/pipeline", (route) => {
     if (remainingPipelineFailures > 0) {
       remainingPipelineFailures -= 1;
       void route.fulfill({ status: 500, json: { error: "button audit pipeline failure" } });
       return;
     }
-    void route.fulfill({ json: { data: pipelineSummaryFixture() } });
+    void route.fulfill({ json: { data: pipelineSummaryFixture({
+      opportunities: [{ ...opportunityFixture({ stage: opportunityStage }), contactName: null }],
+    }) } });
   });
   await page.route(`${API}/crm/from-enquiry/**`, (route) => {
     const enquiryId = decodeURIComponent(route.request().url().split("/").pop() ?? "");
@@ -1342,14 +1359,8 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     if (route.request().method() === "PATCH") {
       const body = route.request().postDataJSON() as { readonly stage?: string; readonly note?: string | null };
       pipelineStageUpdates.push(`${body.stage ?? ""}|${body.note ?? ""}`);
-      void route.fulfill({
-        json: {
-          data: opportunityFixture({
-            stage: body.stage ?? "new",
-            nextAction: body.note ?? "Confirm event basics",
-          }),
-        },
-      });
+      if (body.stage !== undefined) opportunityStage = body.stage;
+      void route.fulfill({ json: { data: opportunityFixture({ stage: opportunityStage }) } });
       return;
     }
     if (failOpportunityDetailOnce) {
@@ -1357,7 +1368,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
       void route.fulfill({ status: 500, json: { error: "button audit opportunity detail failure" } });
       return;
     }
-    void route.fulfill({ json: { data: opportunityDetailFixture() } });
+    void route.fulfill({ json: { data: opportunityDetailFixture({ opportunity: opportunityFixture({ stage: opportunityStage }) }) } });
   });
   await page.route(`${API}/opportunities/${OPPORTUNITY_ID}/activities`, (route) => {
     const body = route.request().postDataJSON() as { readonly body?: string };
@@ -1388,7 +1399,8 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
       void route.fulfill({ status: 500, json: { error: "button audit reviews list failure" } });
       return;
     }
-    void route.fulfill({ json: { data: { entries: [pendingReviewFixture()] } } });
+    const pending = reviewStatus === "submitted" || reviewStatus === "under_review" || reviewStatus === "changes_requested";
+    void route.fulfill({ json: { data: { entries: pending ? [pendingReviewFixture({ reviewStatus })] : [] } } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/history`, (route) => {
     if (remainingReviewHistoryFailures > 0) {
@@ -1403,13 +1415,17 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
       json: {
         data: {
           configurationId: CONFIG_ID,
-          currentStatus: "submitted",
-          availableTransitions: ["under_review", "approved", "changes_requested", "rejected"],
+          currentStatus: reviewStatus,
+          availableTransitions: VALID_CONFIGURATION_REVIEW_TRANSITIONS[reviewStatus],
         },
       },
     });
   });
+  await page.route(`${API}/configurations/${CONFIG_ID}/snapshot/latest`, (route) => {
+    void route.fulfill({ status: 404, json: { error: "button audit has no submitted plan", code: "NOT_FOUND" } });
+  });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/start-review`, (route) => {
+    reviewStatus = "under_review";
     void route.fulfill({ json: { data: { reviewStatus: "under_review" } } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
@@ -1418,16 +1434,19 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
       void route.fulfill({ status: 500, json: { error: "Approval did not save" } });
       return;
     }
+    reviewStatus = "approved";
     void route.fulfill({ json: { data: { reviewStatus: "approved", snapshot: snapshotEnvelopeFixture() } } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/request-changes`, (route) => {
     const body = route.request().postDataJSON() as { readonly note?: string };
     if (body.note !== undefined) reviewNotes.push(body.note);
+    reviewStatus = "changes_requested";
     void route.fulfill({ json: { data: { reviewStatus: "changes_requested" } } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/reject`, (route) => {
     const body = route.request().postDataJSON() as { readonly note?: string };
     if (body.note !== undefined) reviewNotes.push(body.note);
+    reviewStatus = "rejected";
     void route.fulfill({ json: { data: { reviewStatus: "rejected" } } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/viewers/heartbeat`, (route) => {
@@ -1439,7 +1458,8 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/review/viewers/self`, (route) => {
     void route.fulfill({ status: 204 });
   });
-  await page.route(`${API}/proposals`, (route) => {
+  // The list asks for a page (?limit=&offset=); a create posts to the bare path.
+  await page.route(new RegExp(`^${API}/proposals(?:\\?.*)?$`, "u"), (route) => {
     if (route.request().method() === "POST") {
       const body = route.request().postDataJSON() as {
         readonly title?: string;
@@ -1459,7 +1479,11 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
       });
       return;
     }
-    void route.fulfill({ json: { data: [staffProposalFixture()] } });
+    void route.fulfill({ json: { data: [staffProposalFixture()], meta: { total: 1, limit: 50, offset: 0 } } });
+  });
+  // The Proposals desk's ledger, with every status's count over the list.
+  await page.route(new RegExp(`^${API}/proposals/desk(?:\\?.*)?$`, "u"), (route) => {
+    void route.fulfill({ json: { data: [staffProposalFixture()], meta: { total: 1, limit: 50, offset: 0 }, statusCounts: { draft: 1 } } });
   });
   await page.route(`${API}/proposals/${PROPOSAL_ID}`, (route) => {
     void route.fulfill({ json: { data: staffProposalFixture({ currentVersion: 1 }) } });
@@ -1628,6 +1652,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     createdAdminSpaces,
     createdPricingRules,
     deletedPricingRules,
+    restoredPricingRules,
     createdPipelineOpportunities,
     enquiryOpportunityRequests,
     pipelineStageUpdates,
@@ -1652,7 +1677,29 @@ async function mockEventDayRoutes(page: Page): Promise<{
   await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
     void route.fulfill({ json: { data: [changeFeedFixture()] } });
   });
-  await page.route(`${API}/events/${EVENT_ID}/change-acknowledgements`, (route) => {
+  // The board asks for the changes still awaiting acknowledgement.
+  await page.route(`${API}/events/${EVENT_ID}/changes-awaiting-acknowledgement`, (route) => {
+    void route.fulfill({ json: { data: [changeFeedFixture()] } });
+  });
+  await page.route(`${API}/events/${EVENT_ID}/change-acknowledgements**`, (route) => {
+    // The board reads what the room has already acknowledged: the ones this
+    // spec has saved, as the API would list them.
+    if (route.request().method() === "GET") {
+      void route.fulfill({
+        json: {
+          data: acknowledgements.map((changeId) => ({
+            id: "00000000-0000-4000-8000-000000004017",
+            changeId,
+            eventId: EVENT_ID,
+            acknowledgedBy: "00000000-0000-4000-8000-000000004093",
+            acknowledgedByRole: "hallkeeper",
+            note: null,
+            createdAt: NOW,
+          })),
+        },
+      });
+      return;
+    }
     const body = route.request().postDataJSON() as { readonly changeId?: string };
     if (body.changeId !== undefined) acknowledgements.push(body.changeId);
     void route.fulfill({
@@ -1735,7 +1782,7 @@ async function mockHallkeeperRoutes(page: Page): Promise<{
                       afterDepth: 0,
                       isAccessory: false,
                       notes: "Place before tables",
-                      positions: [{ x: 3, y: 2 }],
+                      positions: [{ objectId: "00000000-0000-4000-8000-000000004081", x: 3, z: 2, rotationY: 0 }],
                     },
                   ],
                 },
@@ -1755,7 +1802,7 @@ async function mockHallkeeperRoutes(page: Page): Promise<{
                       afterDepth: 0,
                       isAccessory: false,
                       notes: "",
-                      positions: [{ x: 9, y: 4 }],
+                      positions: [{ objectId: "00000000-0000-4000-8000-000000004082", x: 9, z: 4, rotationY: 0 }],
                     },
                   ],
                 },
@@ -1826,8 +1873,9 @@ async function setupRouteMocks(page: Page, routeName: string): Promise<void> {
     });
     return;
   }
-  if (routeName === "public room") {
-    await mockPublicRoomRoutes(page);
+  if (routeName === "pricing") {
+    // Admin-only until billing exists (Blake, 26 September 2026).
+    await seedAuthenticatedUser(page, "admin");
     return;
   }
   if (routeName === "proposal") {
@@ -1855,90 +1903,8 @@ async function setupRouteMocks(page: Page, routeName: string): Promise<void> {
 }
 
 async function visibleControls(page: Page): Promise<readonly VisibleControlSnapshot[]> {
-  return page.evaluate((): VisibleControlSnapshot[] => {
-    const selector = [
-      "button",
-      "a[href]",
-      "[role='button']",
-      "[role='tab']",
-      "[role='menuitem']",
-      "[role='menuitemcheckbox']",
-      "[role='checkbox']",
-      "input:not([type='hidden'])",
-      "select",
-      "textarea",
-      "summary",
-    ].join(",");
-
-    function textFromLabelledBy(element: Element): string {
-      const labelledBy = element.getAttribute("aria-labelledby");
-      if (labelledBy === null) return "";
-      return labelledBy
-        .split(/\s+/u)
-        .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
-        .filter((text) => text.length > 0)
-        .join(" ");
-    }
-
-    function textFromAssociatedLabel(element: Element): string {
-      if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) {
-        return "";
-      }
-      if (element.labels !== null && element.labels.length > 0) {
-        return Array.from(element.labels)
-          .map((label) => label.textContent?.trim() ?? "")
-          .filter((text) => text.length > 0)
-          .join(" ");
-      }
-      return "";
-    }
-
-    function controlLabel(element: Element): string {
-      return [
-        element.getAttribute("aria-label"),
-        textFromLabelledBy(element),
-        textFromAssociatedLabel(element),
-        element.getAttribute("title"),
-        element.getAttribute("placeholder"),
-        element instanceof HTMLInputElement ? element.value : null,
-        element.textContent,
-      ]
-        .map((value) => value?.replace(/\s+/gu, " ").trim() ?? "")
-        .find((value) => value.length > 0) ?? "";
-    }
-
-    function isVisibleControl(element: Element): boolean {
-      if (!(element instanceof HTMLElement)) return false;
-      const rect = element.getBoundingClientRect();
-      const style = window.getComputedStyle(element);
-      return rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== "none" &&
-        style.visibility !== "hidden" &&
-        Number(style.opacity) !== 0;
-    }
-
-    return Array.from(document.querySelectorAll(selector))
-      .filter(isVisibleControl)
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-        const disabled = element instanceof HTMLButtonElement ||
-          element instanceof HTMLInputElement ||
-          element instanceof HTMLSelectElement ||
-          element instanceof HTMLTextAreaElement
-          ? element.disabled
-          : element.getAttribute("aria-disabled") === "true";
-        return {
-          tagName: element.tagName.toLowerCase(),
-          role: element.getAttribute("role"),
-          label: controlLabel(element),
-          rawHref: element instanceof HTMLAnchorElement ? element.getAttribute("href") : null,
-          disabled,
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-        };
-      });
-  });
+  // The reader runs in the page and is unit-tested where it lives.
+  return page.evaluate(visibleControlsInPage);
 }
 
 function describeControl(control: VisibleControlSnapshot): string {
@@ -1981,21 +1947,23 @@ test.describe("SS++ button and action inventory", () => {
       name: "landing (fresh)",
       path: "/",
       waitFor: async (page) => {
-        await expect(page.getByRole("heading", { level: 1, name: /The hall has been/i })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
       },
     },
     {
+      // T-616: /landing forwards to the front door; this audits what a stale
+      // link reaches. The name is kept: it names the address.
       name: "the rite (previous landing)",
       path: "/landing",
       waitFor: async (page) => {
-        await expect(page.getByRole("heading", { level: 1, name: /There is a hall in Glasgow/i })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
       },
     },
     {
       name: "pricing",
       path: "/pricing",
       waitFor: async (page) => {
-        await expect(page.getByRole("heading", { level: 1, name: /Turn every enquiry/i })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: "Pricing", exact: true })).toBeVisible();
       },
     },
     {
@@ -2013,10 +1981,12 @@ test.describe("SS++ button and action inventory", () => {
       },
     },
     {
+      // T-616 retired the room showcase: its address forwards to the front
+      // door, whose rail and capacity table now carry every room.
       name: "public room",
       path: "/venues/trades-hall/rooms/reception-room",
       waitFor: async (page) => {
-        await expect(page.getByRole("heading", { level: 1, name: "Reception Room" })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
       },
     },
     {
@@ -2051,7 +2021,8 @@ test.describe("SS++ button and action inventory", () => {
       name: "hallkeeper",
       path: `/hallkeeper/${CONFIG_ID}`,
       waitFor: async (page) => {
-        await expect(page.getByRole("heading", { level: 1, name: "Button audit gala" })).toBeVisible();
+        await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
+    await expect(page.getByText("Button audit gala", { exact: true }).first()).toBeVisible();
       },
     },
   ];
@@ -2072,22 +2043,34 @@ test.describe("SS++ button and action inventory", () => {
 
 test.describe("SS++ representative button behavior", () => {
   test("planner cockpit controls update visible state", async ({ page }) => {
+    // The shell alone may take 20 s on a busy CPU runner, so 30 s left the seven
+    // controls after it ~10 s: runs took 14 s on a quiet runner and timed out at 30 s on a busy one.
+    test.setTimeout(45_000);
     await mockPlannerRoutes(page);
-    await page.goto(`/plan/${CONFIG_ID}`);
+    // The cockpit's controls are under test, Flow among them, not who may open
+    // which lens: with lensesByRole on, an anonymous visitor sees four lenses.
+    await page.goto(`/plan/${CONFIG_ID}?pf=-lensesByRole`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("[data-testid='cockpit-shell']", { timeout: 20_000 });
 
-    const visualLayer = page.getByRole("group", { name: "Visual layer" });
-    await visualLayer.getByRole("button", { name: "Splat" }).click();
-    await expect(visualLayer.getByRole("button", { name: "Splat" })).toHaveAttribute("aria-pressed", "true");
+    // The Grand Hall is drawn as the surveyed room, with its own views and light.
+    const hallView = page.getByRole("group", { name: "Grand Hall view" });
+    const candlelight = hallView.getByRole("button", { name: "Candlelight", exact: true });
+    await candlelight.click();
+    await expect(candlelight).toHaveAttribute("aria-pressed", "true");
+    const plan = hallView.getByRole("button", { name: "Plan", exact: true });
+    await plan.click();
+    await expect(plan).toHaveAttribute("aria-pressed", "true");
 
     await page.locator("[data-testid='cockpit-rail']").getByRole("button", { name: "Flow" }).click();
     await expect(page.locator(".cockpit-stage")).toHaveAttribute("data-cockpit-mode", "flow");
+    await page.getByTestId("cockpit-rail").getByRole("button", { name: "Design", exact: true }).click();
 
-    await page.getByRole("button", { name: "Layers" }).click();
-    const guestFlowToggle = page.getByRole("menuitemcheckbox", { name: "Guest flow" });
-    await expect(guestFlowToggle).toHaveAttribute("aria-checked", "true");
+    await page.getByRole("button", { name: "More planner tools" }).click();
+    await page.getByText("Scene overlays", { exact: true }).click();
+    const guestFlowToggle = page.getByRole("checkbox", { name: "Guest flow", exact: true });
+    await expect(guestFlowToggle).toBeChecked();
     await guestFlowToggle.click();
-    await expect(guestFlowToggle).toHaveAttribute("aria-checked", "false");
+    await expect(guestFlowToggle).not.toBeChecked();
   });
 
   test("internal visual controls switch layer, phase, and command mode", async ({ page }) => {
@@ -2107,28 +2090,36 @@ test.describe("SS++ representative button behavior", () => {
     await expect(page.getByRole("button", { name: "Ops", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("public room buttons select event context and preserve safe runtime copy", async ({ page }) => {
-    await mockPublicRoomRoutes(page);
-    await page.goto("/venues/trades-hall/rooms/reception-room");
-    await expect(page.getByRole("heading", { level: 1, name: "Reception Room" })).toBeVisible();
-    await expect(page.getByLabel("Reception Room visual preview").getByText(/Runtime room visual is not currently available/i)).toBeVisible();
+  // T-616: the room showcase's event buttons retired with it. The occasion
+  // is chosen in the enquiry composer on the front door now, and the draft
+  // the visitor reads before sending follows every choice.
+  test("front door enquiry buttons choose the occasion and keep the draft in step", async ({ page }) => {
+    await page.goto("/#enquire");
+    const composer = page.getByTestId("enquiry-composer");
+    await expect(composer.getByText("Enquiry — Wedding for 100")).toBeVisible();
 
-    const eventType = page.locator(".room-showcase-event-types button").first();
-    await eventType.click();
-    await expect(eventType).toHaveClass(/selected/u);
+    const conference = composer.getByRole("button", { name: "Conference" });
+    await conference.click();
+    await expect(conference).toHaveAttribute("aria-pressed", "true");
+    await expect(composer.getByRole("button", { name: "Wedding" })).toHaveAttribute("aria-pressed", "false");
+    await expect(composer.getByText("Enquiry — Conference for 100")).toBeVisible();
+
+    await composer.getByLabel("Guests").fill("40");
+    await expect(composer.getByText("Enquiry — Conference for 40")).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Send enquiry" })).toBeEnabled();
   });
 
   test("proposal controls approve, reveal change request, and post token comments", async ({ page }) => {
     await mockProposalRoutes(page);
     await page.goto(`/proposal/${SHARE_CODE}`);
-    await page.getByRole("button", { name: "Request changes" }).click();
-    const sendRequest = page.getByRole("button", { name: "Send request" });
+    await page.getByRole("button", { name: "Ask for changes…" }).click();
+    const sendRequest = page.getByRole("button", { name: "Send to the venue team" });
     await expect(sendRequest).toBeDisabled();
-    await page.getByLabel(/what you'd like changed/i).fill("Can we move speeches earlier?");
+    await page.getByLabel("What would you like changed?").fill("Can we move speeches earlier?");
     await expect(sendRequest).toBeEnabled();
 
-    await page.getByRole("button", { name: "Approve proposal" }).click();
-    await expect(page.getByText("Proposal accepted")).toBeVisible();
+    await page.getByRole("button", { name: "Accept version 1" }).click();
+    await expect(page.getByText("You accepted this version. The venue team has been told.")).toBeVisible();
 
     await page.goto(`/proposal-share/${SHARE_TOKEN}`);
     await page.getByTestId("comment-input").fill("Could we move the arrival time thirty minutes later?");
@@ -2142,15 +2133,50 @@ test.describe("SS++ representative button behavior", () => {
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
 
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: /unread notification/i }).click();
-    await expect(page.getByRole("heading", { name: "Change feed" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
     await page.getByRole("button", { name: "Refresh notifications" }).click();
-    await page.getByRole("button", { name: /Mark Guest count updated read/i }).click();
-    await expect(page.getByText("No unread changes for this workspace.")).toBeVisible();
+    await page.getByRole("button", { name: "Mark read: Guest count updated" }).click();
+    await expect(page.getByText("Nothing waiting on you.")).toBeVisible();
 
-    await page.getByRole("button", { name: "Executive Analytics" }).click();
-    await expect(page.getByRole("heading", { name: "Commercial planning dashboard" })).toBeVisible();
+    await page.getByRole("button", { name: "Executive analytics" }).click();
+    await expect(page.getByRole("heading", { name: "Executive analytics" })).toBeVisible();
     await expect(page.getByText("Pipeline value")).toBeVisible();
+  });
+
+  test("on a phone the header menus open on screen and the bell opens the list", async ({ page }) => {
+    // The smallest phone in common use, where the menu is shortest.
+    const phone = { width: 375, height: 667 };
+    await page.setViewportSize(phone);
+    await seedAuthenticatedUser(page, "staff");
+    await mockDashboardRoutes(page);
+    await page.goto("/dashboard");
+    await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
+
+    // The wrapped row puts the bell and More at its left edge; a menu anchored
+    // to More's right edge opened almost entirely off the screen.
+    const onScreen = async (id: string | null): Promise<void> => {
+      if (id === null) throw new Error("expected the menu's id");
+      const box = await page.locator(`[id="${id}"]`).boundingBox();
+      if (box === null) throw new Error("expected the menu on screen");
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(phone.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(phone.height);
+    };
+    const bell = page.getByRole("button", { name: "Notifications: 1 unread" });
+    await bell.click();
+    await onScreen(await bell.getAttribute("aria-controls"));
+    // The bell was pressed to read notifications, so they are already showing,
+    // brought to the top of the menu rather than left below its links.
+    await expect(page.getByRole("heading", { level: 3, name: "Guest count updated" })).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Mark read: Guest count updated" }).click();
+    await expect(page.getByText("Nothing waiting on you.")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    const account = page.getByRole("button", { name: /^Account: / });
+    await account.click();
+    await onScreen(await account.getAttribute("aria-controls"));
   });
 
   test("event-day controls acknowledge changes, update tasks, and log issues", async ({ page }) => {
@@ -2175,7 +2201,9 @@ test.describe("SS++ representative button behavior", () => {
   });
 
   test("hallkeeper controls update progress, locate rows, download, and print", async ({ page }) => {
-    await seedAuthenticatedUser(page, "planner");
+    // The venue's hallkeeper: a layout's planner reads the checklist and ticks
+    // nothing (release audit tenancy-f-2, e2e/hallkeeper.spec.ts).
+    await seedAuthenticatedUser(page, "hallkeeper");
     const mock = await mockHallkeeperRoutes(page);
     let printCalled = false;
     await page.addInitScript(() => {
@@ -2196,16 +2224,17 @@ test.describe("SS++ representative button behavior", () => {
       });
     });
 
-    await expect(page.getByRole("heading", { level: 1, name: "Button audit gala" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
+    await expect(page.getByText("Button audit gala", { exact: true }).first()).toBeVisible();
     const row = page.getByRole("checkbox", { name: /Stage Platform/i });
     await row.click();
     await expect(row).toHaveAttribute("aria-checked", "true");
     await expect.poll(() => mock.progressUpdates.length).toBeGreaterThan(0);
 
-    await page.getByRole("button", { name: "Locate on floor plan" }).first().click();
-    await expect(page.getByRole("button", { name: "Clear highlight" })).toBeVisible();
-    await page.getByRole("button", { name: "Clear highlight" }).click();
-    await expect(page.getByRole("button", { name: "Clear highlight" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Locate Stage Platform on floor plan" }).first().click();
+    await expect(page.getByRole("button", { name: "Clear selection" })).toBeVisible();
+    await page.getByRole("button", { name: "Clear selection" }).click();
+    await expect(page.getByRole("button", { name: "Clear selection" })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Download PDF" }).click();
     await expect.poll(() => mock.pdfDownloads.length).toBe(1);
@@ -2223,9 +2252,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto(`/proposal/${SHARE_CODE}`);
     await expect(page.getByRole("heading", { level: 1, name: "Reception Room wedding proposal" })).toBeVisible();
-    await expect(page.getByText("Proposal expired")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Approve proposal" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Request changes" })).toHaveCount(0);
+    await expect(page.getByTestId("proposal-standing")).toHaveText("This proposal has expired. Ask the venue team for a current one.");
+    await expect(page.getByRole("button", { name: /^Accept/u })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ask for changes…" })).toHaveCount(0);
   });
 
   test("proposal response and comment failures keep clients informed", async ({ page }) => {
@@ -2237,13 +2266,15 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     });
 
     await page.goto(`/proposal/${SHARE_CODE}`);
-    await page.getByRole("button", { name: "Request changes" }).click();
-    const sendRequest = page.getByRole("button", { name: "Send request" });
+    await page.getByRole("button", { name: "Ask for changes…" }).click();
+    const sendRequest = page.getByRole("button", { name: "Send to the venue team" });
     await expect(sendRequest).toBeDisabled();
-    await page.getByLabel(/what you'd like changed/i).fill("Please move speeches before dinner.");
+    await page.getByLabel("What would you like changed?").fill("Please move speeches before dinner.");
     await expect(sendRequest).toBeEnabled();
     await sendRequest.click();
-    await expect(page.getByRole("alert")).toContainText("Something went wrong sending your response");
+    await expect(page.getByRole("alert")).toContainText("Your answer did not reach the venue team.");
+    // What was typed is still there to send again.
+    await expect(page.getByLabel("What would you like changed?")).toHaveValue("Please move speeches before dinner.");
 
     await page.route(`${API}/proposal-share/${SHARE_TOKEN}`, (route) => {
       void route.fulfill({ json: { data: publicProposalFixture() } });
@@ -2258,7 +2289,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByTestId("comment-input").fill("Please keep a clear route for a wheelchair user.");
     await expect(sendComment).toBeEnabled();
     await sendComment.click();
-    await expect(page.getByRole("alert")).toContainText("We couldn't post your comment");
+    await expect(page.getByRole("alert")).toContainText("Your message was not posted.");
   });
 
   test("dashboard role restrictions hide staff/admin-only surfaces from hallkeepers", async ({ page }) => {
@@ -2267,13 +2298,14 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await expect(page.getByRole("button", { name: "Pipeline" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Proposals" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Onboarding" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Admin" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Pending Reviews" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Executive Analytics" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Venue Settings" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clients & access" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Pending reviews" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Executive analytics" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Venue settings" })).toBeVisible();
   });
 
   test("dashboard direct admin-view URLs fail closed for hallkeepers", async ({ page }) => {
@@ -2283,28 +2315,37 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.goto("/dashboard?view=onboarding");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
     await expect(page.getByRole("heading", { name: /not available for this role/u })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Workspace onboarding" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Clients & access", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Grant venue access", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Open enquiries" }).click();
     await expect(page).toHaveURL(/\/dashboard\?view=enquiries$/u);
   });
 
-  test("executive users get only the analytics cockpit and direct commercial surfaces fail closed", async ({ page }) => {
-    await seedAuthenticatedUser(page, "executive");
+  test("managers get the analytics cockpit and the commercial surfaces, and platform-only views fail closed", async ({ page }) => {
+    await seedAuthenticatedUser(page, "manager");
     await mockDashboardRoutes(page);
 
-    await page.goto("/dashboard");
+    // Every role opens on Enquiries; the cockpit is asked for by name.
+    await page.goto("/dashboard?view=analytics");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: "Commercial planning dashboard" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Executive Analytics" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Pipeline" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Proposals" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Onboarding" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Admin" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Executive analytics" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Executive analytics" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pipeline" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Proposals" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clients & access" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Admin", exact: true })).toHaveCount(0);
 
+    // What the nav offers, the route opens.
     await page.goto("/dashboard?view=pipeline");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+
+    // What it withholds stays closed when the URL is typed in.
+    await page.goto("/dashboard?view=onboarding");
+    await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
     await expect(page.getByRole("heading", { name: /not available for this role/u })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Commercial pipeline" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Clients & access", exact: true })).toHaveCount(0);
   });
 
   test("supplier users are denied internal dashboard routes before any staff data loads", async ({ page }) => {
@@ -2312,20 +2353,25 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await mockDashboardRoutes(page);
 
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { level: 1, name: "This workspace is not available to your role" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Access needed" })).toBeVisible();
     await expect(page.locator("#dashboard-main")).toHaveCount(0);
   });
 
   test("executive analytics failure exposes a branded retry path", async ({ page }) => {
-    await seedAuthenticatedUser(page, "executive");
-    await mockDashboardRoutes(page, { failAnalyticsOnce: true });
+    await seedAuthenticatedUser(page, "manager");
+    await mockDashboardRoutes(page, { failAnalytics: true });
 
     await page.goto("/dashboard?view=analytics");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
     await expect(page.getByRole("heading", { name: "Analytics unavailable" })).toBeVisible();
     await expect(page.getByRole("alert")).toContainText("button audit analytics failure");
+    // The API recovers before the retry, however many reads the first load
+    // sent (StrictMode mounts the view twice, and it cancels the first read).
+    await page.route(`${API}/analytics/venue-dashboard**`, (route) => {
+      void route.fulfill({ json: { data: revenueAnalyticsFixture() } });
+    });
     await page.getByRole("button", { name: "Retry analytics" }).click();
-    await expect(page.getByRole("heading", { name: "Commercial planning dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Executive analytics" })).toBeVisible();
   });
 
   test("dashboard admin role exposes commercial and deployment controls", async ({ page }) => {
@@ -2334,10 +2380,11 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await expect(page.getByRole("button", { name: "Pipeline" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Proposals" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Onboarding" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Admin" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clients & access" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Admin", exact: true })).toBeVisible();
   });
 
   test("admin registry view wires venue, space, and pricing actions", async ({ page }) => {
@@ -2370,6 +2417,10 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByRole("button", { name: "Delete pricing rule Grand Hall Half Day" }).click();
     await expect.poll(() => mock.deletedPricingRules)
       .toContain("00000000-0000-4000-8000-000000004038");
+    // A delete only marks the rule, so it can be brought back.
+    await page.getByRole("button", { name: "Undo: bring back Grand Hall Half Day" }).click();
+    await expect.poll(() => mock.restoredPricingRules)
+      .toContain("00000000-0000-4000-8000-000000004038|true");
 
     await page.getByRole("button", { name: "Back to venues" }).click();
     await page.getByRole("button", { name: "New Venue" }).click();
@@ -2387,27 +2438,27 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard?view=settings");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: "Venue Settings" })).toBeVisible();
-    await expect(page.getByText("Venue record in sync")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Venue settings" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
 
-    const save = page.getByRole("button", { name: "Save Changes" });
+    const save = page.getByRole("button", { name: "Save changes" });
     await expect(save).toBeDisabled();
-    await page.getByLabel("Brand Colour").fill("gold");
-    await expect(page.getByText(/six-digit hex colour/u)).toBeVisible();
+    await page.getByLabel("Brand colour").fill("gold");
+    await expect(page.getByText(/six-digit colour code/u)).toBeVisible();
     await expect(save).toBeDisabled();
 
-    await page.getByRole("button", { name: "Reset" }).click();
-    await expect(page.getByText(/six-digit hex colour/u)).toHaveCount(0);
-    await page.getByLabel("Venue Name").fill("Trades Hall Operations");
+    await page.getByRole("button", { name: "Undo changes" }).click();
+    await expect(page.getByText(/six-digit colour code/u)).toHaveCount(0);
+    await page.getByLabel("Venue name").fill("Trades Hall Operations");
     await page.getByLabel("Address").fill("85 Glassford Street, Glasgow");
-    await page.getByLabel("Brand Colour").fill("#68d8d2");
-    await page.getByLabel("Logo URL").fill("https://assets.example/trades-hall.svg");
+    await page.getByLabel("Brand colour").fill("#68d8d2");
+    await page.getByLabel("Logo link").fill("https://assets.example/trades-hall.svg");
     await expect(save).toBeEnabled();
     await save.click();
 
     await expect.poll(() => mock.savedVenueSettings)
       .toContain("Trades Hall Operations|85 Glassford Street, Glasgow|#68d8d2|https://assets.example/trades-hall.svg");
-    await expect(page.getByText("Venue record in sync")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
   });
 
   test("notification drawer view action navigates to the live event-day board", async ({ page }) => {
@@ -2417,8 +2468,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: /unread notification/i }).click();
-    await page.getByRole("button", { name: "View Guest count updated" }).click();
+    await page.getByRole("button", { name: "View: Guest count updated" }).click();
     await expect(page).toHaveURL(new RegExp(`/ops/events/${EVENT_ID}$`, "u"));
     await expect(page.getByRole("heading", { level: 1, name: "Wilson wedding" })).toBeVisible();
   });
@@ -2436,6 +2488,12 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
       void route.fulfill({ json: { data: [] } });
     });
+    await page.route(`${API}/events/${EVENT_ID}/changes-awaiting-acknowledgement`, (route) => {
+      void route.fulfill({ json: { data: [] } });
+    });
+    await page.route(`${API}/events/${EVENT_ID}/change-acknowledgements**`, (route) => {
+      void route.fulfill({ json: { data: [] } });
+    });
 
     await page.goto(`/ops/events/${EVENT_ID}`);
     await expect(page.getByRole("heading", { level: 1, name: "Event-day board unavailable" })).toBeVisible();
@@ -2443,7 +2501,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByRole("button", { name: "Retry" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Wilson wedding" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "No handoff pack linked" })).toBeVisible();
-    await expect(page.getByText("No unacknowledged planner or client changes are open for this event.")).toBeVisible();
+    await expect(page.getByText("No changes awaiting acknowledgement.")).toBeVisible();
   });
 
   test("hallkeeper sheet retry and PDF download failure paths are visible", async ({ page }) => {
@@ -2484,7 +2542,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
                         afterDepth: 0,
                         isAccessory: false,
                         notes: "Place before tables",
-                        positions: [{ x: 3, y: 2 }],
+                        positions: [{ objectId: "00000000-0000-4000-8000-000000004081", x: 3, z: 2, rotationY: 0 }],
                       },
                     ],
                   },
@@ -2518,7 +2576,8 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("alert")).toContainText("Failed to load");
     allowSheetSuccess = true;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Button audit gala" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
+    await expect(page.getByText("Button audit gala", { exact: true }).first()).toBeVisible();
 
     await page.getByRole("button", { name: "Download PDF" }).click();
     await expect.poll(() => mock.pdfDownloads.length).toBe(1);
@@ -2549,7 +2608,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
             space: { name: "Grand Hall", widthM: 21, lengthM: 10, heightM: 7 },
             config: { id: CONFIG_ID, name: "Button audit gala", layoutStyle: "dinner-banquet", guestCount: 120 },
             timing: null,
-            instructions: "Mobile recovery check",
+            instructions: { specialInstructions: "Mobile recovery check" },
             phases: [
               {
                 phase: "structure",
@@ -2565,7 +2624,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
                         afterDepth: 0,
                         isAccessory: false,
                         notes: "Place before tables",
-                        positions: [{ x: 3, y: 2 }],
+                        positions: [{ objectId: "00000000-0000-4000-8000-000000004081", x: 3, z: 2, rotationY: 0 }],
                       },
                     ],
                   },
@@ -2587,38 +2646,44 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     });
 
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
-    await expect(page.getByRole("alert")).toContainText("You don't have permission to view this events sheet.");
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("You don't have permission to view this event's sheet.");
+    // Trying again cannot grant access (roadmap N4), so none is offered; the
+    // sheet's navigation is the way out, and a reload once access is given.
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Today's rooms" })).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     allowSheetSuccess = true;
-    await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Button audit gala" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
+    await expect(page.getByText("Button audit gala", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
   });
 
-  test("review change-request modal requires a note and posts the review action", async ({ page }) => {
+  test("review change request asks inline, requires a note and posts the review action", async ({ page }) => {
     await seedAuthenticatedUser(page, "staff");
     const mock = await mockDashboardRoutes(page);
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Pending Reviews" }).click();
-    await expect(page.getByRole("heading", { name: /Pending Reviews/u })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Pending reviews" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Pending reviews" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Open review for Reception Room dinner review" }).click();
-    await expect(page.getByRole("heading", { name: "Reception Room dinner review" })).toBeVisible();
-    await page.getByRole("button", { name: "Request Changes" }).click();
+    await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
+    await expect(page.getByRole("heading", { level: 2, name: "Reception Room dinner review" })).toBeVisible();
+    await page.getByRole("button", { name: "Ask for changes…" }).click();
 
-    const dialog = page.getByRole("dialog", { name: "Request changes on this layout?" });
-    await expect(dialog).toBeVisible();
-    const send = dialog.getByRole("button", { name: "Send change request" });
+    const confirm = page.getByRole("group", { name: "Ask for changes on Reception Room dinner review?" });
+    await expect(confirm).toBeVisible();
+    const send = confirm.getByRole("button", { name: "Record the request" });
     await expect(send).toBeDisabled();
-    await dialog.getByLabel("Review note").fill("Keep the 1.2m route clearance open beside the main doors.");
+    await confirm.getByLabel("What needs to change").fill("Keep the 1.2m route clearance open beside the main doors.");
     await expect(send).toBeEnabled();
     await send.click();
 
     await expect.poll(() => mock.reviewNotes).toContain("Keep the 1.2m route clearance open beside the main doors.");
-    await expect(dialog).toHaveCount(0);
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByText("Back with the planner for changes. It returns to To start when it is submitted again.")).toBeVisible();
   });
 
   test("review list, context, and approve failures remain visible and retryable", async ({ page }) => {
@@ -2631,20 +2696,23 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard?view=reviews");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await expect(page.getByTestId("reviews-load-error")).toContainText("Could not load pending reviews");
-    await page.getByRole("button", { name: "Retry reviews" }).click();
-    await page.getByRole("button", { name: "Open review for Reception Room dinner review" }).click();
+    await expect(page.getByTestId("reviews-load-error")).toContainText("The queue could not be read");
+    await page.getByTestId("reviews-load-error").getByRole("button", { name: "Try again" }).click();
+    await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
 
     await expect(page.getByTestId("review-context-error")).toContainText("button audit review history failure");
-    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Retry review context" }).click();
-    await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve…" })).toHaveCount(0);
+    await page.getByTestId("review-context-error").getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("button", { name: "Approve…" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByRole("button", { name: "Approve…" }).click();
+    const approve = page.getByRole("button", { name: "Approve and email" });
+    await approve.click();
     await expect(page.getByTestId("review-action-error")).toContainText("Approval did not save");
-    await expect(page.getByRole("button", { name: "Approve" })).toBeEnabled();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await expect(approve).toBeEnabled();
+    await approve.click();
     await expect(page.getByTestId("review-action-error")).toHaveCount(0);
+    await expect(page.getByTestId("review-recorded")).toHaveText("Reception Room dinner review");
   });
 
   test("reference-loadout modal is keyboard-readable and creates a real loadout", async ({ page }) => {
@@ -2653,12 +2721,13 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Reference Loadouts" }).click();
-    await expect(page.getByRole("heading", { name: "Reference Loadouts" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Reference loadouts" }).click();
+    await expect(page.getByRole("heading", { name: "Reference loadouts" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open reference loadout Ceremony reference setup" })).toBeVisible();
 
-    await page.getByRole("button", { name: "New Loadout" }).click();
-    const dialog = page.getByRole("dialog", { name: "New Reference Loadout" });
+    await page.getByRole("button", { name: "New loadout" }).click();
+    const dialog = page.getByRole("dialog", { name: "New reference loadout" });
     await expect(dialog).toBeVisible();
     const create = dialog.getByRole("button", { name: "Create" });
     await expect(create).toBeDisabled();
@@ -2681,8 +2750,8 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByRole("button", { name: "Retry loadouts" }).click();
     await expect(page.getByRole("button", { name: "Open reference loadout Ceremony reference setup" })).toBeVisible();
 
-    await page.getByRole("button", { name: "New Loadout" }).click();
-    const dialog = page.getByRole("dialog", { name: "New Reference Loadout" });
+    await page.getByRole("button", { name: "New loadout" }).click();
+    const dialog = page.getByRole("dialog", { name: "New reference loadout" });
     await dialog.getByLabel("Name *").fill("Dinner retry reference");
     const create = dialog.getByRole("button", { name: "Create" });
     await create.click();
@@ -2712,13 +2781,51 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
+  test("a loadout caption fits its card, and saves once on Enter or on leaving the field", async ({ page }) => {
+    await seedAuthenticatedUser(page, "staff");
+    const mock = await mockDashboardRoutes(page);
+
+    await page.goto("/dashboard");
+    await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Reference loadouts" }).click();
+    await page.getByRole("button", { name: "Open reference loadout Ceremony reference setup" }).click();
+    await expect(page.getByRole("heading", { name: "Ceremony reference setup" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Room entrance" }).click();
+    const field = page.getByLabel("Caption for setup-entrance.jpg");
+    // At the grid's narrowest column the field gives way, so Save stays
+    // inside the card rather than clipped by it.
+    const card = page.locator("[draggable='true']").filter({ has: field });
+    await card.evaluate((element) => { element.style.width = "200px"; });
+    const cardBox = await card.boundingBox();
+    const saveBox = await card.getByRole("button", { name: "Save" }).boundingBox();
+    expect(cardBox).not.toBeNull();
+    expect(saveBox).not.toBeNull();
+    if (cardBox !== null && saveBox !== null) {
+      expect(saveBox.x + saveBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+    }
+
+    await field.fill("Main doors remain clear");
+    await field.press("Enter");
+    await expect(page.getByRole("button", { name: "Main doors remain clear" })).toBeVisible();
+    // Leaving the field saves what was typed, as Enter does.
+    await page.getByRole("button", { name: "Main doors remain clear" }).click();
+    await page.getByLabel("Caption for setup-entrance.jpg").fill("Side doors clear");
+    await page.getByRole("heading", { name: "Ceremony reference setup" }).click();
+    await expect(page.getByRole("button", { name: "Side doors clear" })).toBeVisible();
+    // One save each: closing the field after Enter does not save again.
+    expect(mock.photoCaptions).toEqual(["Main doors remain clear", "Side doors clear"]);
+  });
+
   test("reference-loadout detail edits, uploads, captions, reorders, and deletes through real controls", async ({ page }) => {
     await seedAuthenticatedUser(page, "staff");
     const mock = await mockDashboardRoutes(page);
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Reference Loadouts" }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Reference loadouts" }).click();
     await page.getByRole("button", { name: "Open reference loadout Ceremony reference setup" }).click();
     await expect(page.getByRole("heading", { name: "Ceremony reference setup" })).toBeVisible();
 
@@ -2756,7 +2863,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(deleteDialog).toBeVisible();
     await deleteDialog.getByRole("button", { name: "Delete" }).click();
     await expect.poll(() => mock.deletedLoadouts).toContain(LOADOUT_ID);
-    await expect(page.getByRole("heading", { name: "Reference Loadouts" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reference loadouts" })).toBeVisible();
   });
 
   test("proposal conversation and client-link controls call the staff proposal APIs", async ({ page }) => {
@@ -2765,6 +2872,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: "Proposals" }).click();
     await page.getByTestId(`proposal-row-${PROPOSAL_ID}`).click();
     await expect(page.getByRole("heading", { name: "Reception Room wedding proposal" })).toBeVisible();
@@ -2776,6 +2884,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await reply.click();
     await expect.poll(() => mock.proposalReplies).toContain("We will re-check the main-door route with operations before sending the next version.");
 
+    // Sending asks first, in place, and says it marks the proposal sent.
+    await page.getByRole("button", { name: "Send to the client…" }).click();
+    await expect(page.getByTestId("send-consequence")).toContainText("marks the proposal Sent");
     await page.getByTestId("send-button").click();
     await expect.poll(() => mock.proposalShareRequests).toContain(PROPOSAL_ID);
     await expect(page.getByTestId("share-link")).toHaveText(new RegExp(`/proposal-share/${SHARE_TOKEN}$`, "u"));
@@ -2805,41 +2916,43 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard?view=pipeline");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: "Commercial pipeline" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
 
+    // A new deal: a value it cannot read is refused, never coerced to zero.
+    await page.getByRole("button", { name: "New deal" }).click();
     await page.getByTestId("manual-opportunity-title").fill("Winter dinner");
     await page.getByTestId("manual-opportunity-value").fill("-10");
-    await page.getByRole("button", { name: "Add" }).click();
-    await expect(page.getByTestId("manual-opportunity-error")).toContainText("non-negative pounds amount");
+    await page.getByRole("button", { name: "Open the deal" }).click();
+    await expect(page.getByTestId("manual-opportunity-error")).toContainText("Enter the value in pounds");
     await expect.poll(() => mock.createdPipelineOpportunities.length).toBe(0);
-
     await page.getByTestId("manual-opportunity-value").fill("120.50");
-    await page.getByRole("button", { name: "Add" }).click();
+    await page.getByRole("button", { name: "Open the deal" }).click();
     await expect.poll(() => mock.createdPipelineOpportunities).toContain("Winter dinner|12050");
 
-    await page.getByTestId("pipeline-enquiry-id").fill("enquiry-button-audit");
-    await page.getByTestId("pipeline-enquiry-create").click();
-    await expect.poll(() => mock.enquiryOpportunityRequests).toContain("enquiry-button-audit");
+    // The deal opens beside the ledger. A New deal is offered only the moves
+    // the API accepts from New.
+    const panel = page.getByRole("region", { name: "Reception Room wedding enquiry" });
+    await expect(panel.getByRole("button", { name: "Mark qualified" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Mark won…" })).toHaveCount(0);
+    await panel.getByRole("button", { name: "Mark qualified" }).click();
+    await expect.poll(() => mock.pipelineStageUpdates).toContain("qualified|");
 
-    await page.getByTestId(`opportunity-${OPPORTUNITY_ID}`).click();
-    await expect(page.getByLabel("Opportunity detail")).toBeVisible();
-    await page.getByTestId("opportunity-stage").selectOption("proposal_drafting");
-    await expect.poll(() => mock.pipelineStageUpdates).toContain("proposal_drafting|Moved to Proposal drafting");
-
-    await page.getByRole("button", { name: "Done" }).click();
-    await expect.poll(() => mock.completedPipelineTasks).toContain("done");
-
-    await page.getByLabel("New task title").fill("Confirm AV arrival");
-    await page.getByTestId("opportunity-task-add").click();
-    await expect.poll(() => mock.addedPipelineTasks).toContain("Confirm AV arrival");
-
-    await page.getByLabel("Activity note").fill("Client prefers later speeches.");
-    await page.getByRole("button", { name: "Add note" }).click();
-    await expect.poll(() => mock.addedOpportunityNotes).toContain("Client prefers later speeches.");
-
-    await page.getByRole("button", { name: "Create proposal draft" }).click();
+    // Qualified, it drafts a proposal and moves on to Proposal drafting.
+    await panel.getByRole("button", { name: "Draft a proposal" }).click();
     await expect.poll(() => mock.createdOpportunityProposalDrafts)
       .toContain(`${OPPORTUNITY_ID}|Reception Room wedding enquiry proposal`);
+    await expect.poll(() => mock.pipelineStageUpdates).toContain("proposal_drafting|Proposal draft created");
+
+    await panel.getByRole("button", { name: "Mark “Confirm planning assumptions” done" }).click();
+    await expect.poll(() => mock.completedPipelineTasks).toContain("done");
+
+    await panel.getByLabel("A follow-up").fill("Confirm AV arrival");
+    await panel.getByRole("button", { name: "Add", exact: true }).click();
+    await expect.poll(() => mock.addedPipelineTasks).toContain("Confirm AV arrival");
+
+    await panel.getByLabel("Add a note").fill("Client prefers later speeches.");
+    await panel.getByRole("button", { name: "Add the note" }).click();
+    await expect.poll(() => mock.addedOpportunityNotes).toContain("Client prefers later speeches.");
   });
 
   test("commercial pipeline load and detail failures expose recovery paths", async ({ page }) => {
@@ -2848,14 +2961,14 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard?view=pipeline");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await expect(page.getByRole("alert")).toContainText("Could not load the commercial pipeline");
-    await page.getByRole("button", { name: "Retry pipeline" }).click();
+    await expect(page.getByRole("alert")).toContainText("The pipeline could not be read");
+    await page.getByRole("button", { name: "Try again" }).click();
     await expect(page.getByTestId(`opportunity-${OPPORTUNITY_ID}`)).toBeVisible();
 
     await page.getByTestId(`opportunity-${OPPORTUNITY_ID}`).click();
-    await expect(page.getByTestId("opportunity-detail-error")).toContainText("Could not load that opportunity");
-    await page.getByTestId(`opportunity-${OPPORTUNITY_ID}`).click();
-    await expect(page.getByLabel("Opportunity detail")).toBeVisible();
+    await expect(page.getByTestId("opportunity-detail-error")).toContainText("The deal could not be opened");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("region", { name: "Reception Room wedding enquiry" })).toBeVisible();
   });
 
   test("admin onboarding form enforces required fields and posts the rollout package", async ({ page }) => {
@@ -2864,8 +2977,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Onboarding" }).click();
-    await expect(page.getByRole("heading", { name: "Workspace onboarding" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Clients & access" }).click();
+    await expect(page.getByRole("heading", { name: "New client workspace" })).toBeVisible();
 
     const create = page.getByTestId("create-onboarding-workspace");
     await expect(create).toBeDisabled();
@@ -2874,12 +2988,16 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByTestId("venue-slug")).toHaveValue("trades-hall-glasgow");
     await page.getByTestId("venue-address").fill("85 Glassford Street, Glasgow G1 1UH");
     await page.getByTestId("owner-email").fill("owner@tradeshall.co.uk");
-    await page.getByTestId("staff-emails").fill("events@tradeshall.co.uk\nops@tradeshall.co.uk");
+    await page.getByText("Team, billing and setup options", { exact: true }).click();
+    await page.getByTestId("staff-emails").fill("events@tradeshall.co.uk\nops@tradeshall.co.uk\nevents@tradeshall.co.uk");
     await expect(create).toBeEnabled();
+    const requestPromise = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/onboarding/managed-workspaces"));
     await create.click();
+    const submitted = (await requestPromise).postDataJSON() as { readonly staffInvites: readonly { readonly email: string }[] };
+    expect(submitted.staffInvites.map((invite) => invite.email)).toEqual(["events@tradeshall.co.uk", "ops@tradeshall.co.uk"]);
 
     await expect.poll(() => mock.createdOnboarding).toContain("Trades Hall Trust");
-    await expect(page.getByText("Workspace onboarding created")).toBeVisible();
+    await expect(page.getByText("Client workspace created. Access is recorded for owner@tradeshall.co.uk; share the account link below.", { exact: true })).toBeVisible();
   });
 
   test("admin deployment controls invite staff and save reviewed rollout gates", async ({ page }) => {
@@ -2888,30 +3006,35 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Onboarding" }).click();
-    await expect(page.getByRole("heading", { name: "Operator action board" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Clients & access" }).click();
+    await expect(page.getByRole("heading", { name: "People & access" })).toBeVisible();
 
-    await page.getByLabel("Invite staff for Trades Hall deployment").fill("planner@tradeshall.co.uk\nops@tradeshall.co.uk\nplanner@tradeshall.co.uk");
-    await page.getByRole("button", { name: "Send 2 invite(s)" }).click();
-    await expect.poll(() => mock.invitedStaffEmails).toContain("planner@tradeshall.co.uk");
-    await expect.poll(() => mock.invitedStaffEmails).toContain("ops@tradeshall.co.uk");
-    await expect(page.getByText("2 staff invitation(s) recorded")).toBeVisible();
+    const accessForm = page.getByRole("form", { name: "Grant venue access" });
+    for (const email of ["planner@tradeshall.co.uk", "ops@tradeshall.co.uk"]) {
+      await accessForm.getByLabel("Email address").fill(email);
+      await accessForm.getByLabel("Venue role").selectOption("staff");
+      await accessForm.getByRole("button", { name: "Grant venue access", exact: true }).click();
+      await expect.poll(() => mock.invitedStaffEmails).toContain(email);
+      await expect(page.getByRole("status").filter({ hasText: `Access recorded for ${email}.` })).toBeVisible();
+    }
+    await page.getByText("Setup review and billing", { exact: true }).click();
 
     await page.getByLabel("Project status for Trades Hall deployment").selectOption("ready");
     await page.getByLabel("Operator review for Trades Hall deployment").selectOption("approved");
     await page.getByLabel("Current step for Trades Hall deployment").fill("Ready for staff handoff.");
     await page.getByLabel("Evidence note for Trades Hall deployment").fill("Owner accepted and staff invite list reviewed.");
-    await page.getByRole("button", { name: "Save project gate for Trades Hall deployment" }).click();
+    await page.getByRole("button", { name: "Save setup review for Trades Hall deployment" }).click();
     await expect.poll(() => mock.savedProjectGates).toContain("ready|approved|Ready for staff handoff.");
-    await expect(page.getByText("Deployment review gate updated")).toBeVisible();
+    await expect(page.getByText("Setup review saved.", { exact: true })).toBeVisible();
 
     await page.getByLabel("Billing provider for Trades Hall deployment").selectOption("manual_invoice");
     await page.getByLabel("Provider status for Trades Hall deployment").selectOption("provider_verified");
     await page.getByLabel("Provider evidence reference for Trades Hall deployment").fill("invoice-2026-001");
-    await page.getByLabel("Enforce managed access for Trades Hall deployment").check();
-    await page.getByRole("button", { name: "Save provider gate for Trades Hall deployment" }).click();
+    await page.getByLabel("Managed access agreed for Trades Hall deployment, recorded only").check();
+    await page.getByRole("button", { name: "Save billing verification for Trades Hall deployment" }).click();
     await expect.poll(() => mock.savedProviderGates).toContain("manual_invoice|provider_verified|true");
-    await expect(page.getByText("Provider verification gate updated")).toBeVisible();
+    await expect(page.getByText("Billing verification saved.", { exact: true })).toBeVisible();
   });
 
   test("admin deployment project-gate failures keep the save control retryable", async ({ page }) => {
@@ -2920,16 +3043,18 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.goto("/dashboard");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Onboarding" }).click();
-    await expect(page.getByRole("heading", { name: "Operator action board" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Clients & access" }).click();
+    await expect(page.getByRole("heading", { name: "People & access" })).toBeVisible();
 
-    const saveProjectGate = page.getByRole("button", { name: "Save project gate for Trades Hall deployment" });
+    await page.getByText("Setup review and billing", { exact: true }).click();
+    const saveProjectGate = page.getByRole("button", { name: "Save setup review for Trades Hall deployment" });
     await saveProjectGate.click();
     await expect(page.getByRole("alert")).toContainText("button audit project gate failure");
     await expect(saveProjectGate).toBeEnabled();
 
     await saveProjectGate.click();
     await expect.poll(() => mock.savedProjectGates).toContain("admin_invite|pending_review|Workspace owner invitation is pending acceptance.");
-    await expect(page.getByText("Deployment review gate updated")).toBeVisible();
+    await expect(page.getByText("Setup review saved.", { exact: true })).toBeVisible();
   });
 });

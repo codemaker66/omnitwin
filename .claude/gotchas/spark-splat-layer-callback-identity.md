@@ -1,30 +1,40 @@
-**Read this when:** passing `onLoad`/`onError` to `SparkSplatLayer`, wiring
-any splat scene to React state (progress bars, load counters), or debugging a
-splat scene that reaches its "loaded" state but renders nothing.
+**Read this when:** wiring splat-layer callbacks, progress updates or a scene
+that appears loaded while refetching or staying blank.
 
-# SparkSplatLayer callbacks must be identity-stable
+# Loader callbacks participate in asset lifetime
 
-`SparkSplatLayer`'s load effect is keyed on `[invalidate, onError, onLoad,
-url]` (components/scene/SparkSplatLayer.tsx). A new callback identity
-**disposes the SplatMesh and refetches the whole tile**.
+The native migration on 18 September 2026 supersedes the Spark effect described
+below. See [the native runtime note](../../docs/engineering/native-splats.md) for
+the current integration. The historical filename remains for existing links.
 
-If those callbacks are inline arrows — or `useCallback`s whose deps change on
-progress renders — every tile completion re-renders the parent, changes the
-identities, and dispose/refetches **all** mounted layers. Consequences:
+`NativeSplatLayer`'s load effect depends on `host, anchor, url, invalidate`.
+Callbacks and dynamic opacity/settings are read through its current-props ref;
+changing an `onLoad`, `onRendered` or `onError` callback alone does not refetch the
+source. URL or host changes end the previous lifetime, abort loading, unregister
+the source and dispose its geometry. Keep the latest-callback and cancellation
+behavior when changing this boundary; parent callbacks still need correct source
+and renderer-generation ownership.
 
-- Tiles are fetched N times instead of once (63MB rooms become hundreds of MB
-  on slow networks; easy to misread as StrictMode double-fetching in dev).
-- On slow connections the churn never converges: the scene can reach its
-  "live"/"loaded" state (the last `initialized` promise resolves) while Spark
-  never presents a frame — **state says live, canvas stays blank**. Fast
-  localhost loads hide the bug completely.
+`onLoad` means decoded geometry is available. `onRendered` means a main-camera
+draw completed on the GPU with the source's submitted opacity at least 0.98;
+it does not mean the compositor has presented that frame. Avoid reporting a
+resolved room from decode-only progress, or making reveal wait on rendered
+readiness when opacity itself gates that readiness.
 
-**The contract:** handlers passed to `SparkSplatLayer` are `useCallback`
-with `[]` deps for the life of the scene. If they must call parent props,
-keep the latest props in refs (`useEffect` updates the ref; the stable
-handler reads `ref.current`). FreshWalk.tsx and LivingHallScene.tsx are the
-reference implementations.
+## Historical Spark callback-identity failure
 
-Found 2026-07-17: the homepage "Walk the room" embed painted on localhost
-and stayed blank on venviewer.com until the handlers were stabilised
-(regression-proved with a 12 Mbps CDP throttle — one fetch per tile, painted).
+The former `SparkSplatLayer` load effect depended on
+`invalidate, lod, onError, onLoad, paged, url`. Changing a callback identity could
+dispose the mesh and refetch the tile. A July 2026 parent-progress loop repeatedly
+changed inline callbacks, causing reloads that fast local delivery concealed.
+
+For effects that include callbacks in their dependency lists, keep callbacks
+stable for the intended asset lifetime. Use correct `useCallback`
+dependencies or a stable handler reading deliberately maintained refs for current
+parent behavior. Do not mechanically use an empty dependency array and capture
+stale values. A semantic source change may legitimately require a new lifetime.
+
+Verify request counts, cleanup and state under delayed success, failure, unmount
+and parent updates. State saying "settled" does not prove successful loads or a
+rendered frame. Recheck the actual effect before relying on a historical
+dependency list.

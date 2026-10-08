@@ -21,9 +21,9 @@ export function TradesHouseLeafletPage(): ReactElement {
           <h1>Visitor leaflet</h1>
         </div>
         <nav aria-label="Trades House campaign">
-          <a className="trades-house-leaflet-action is-primary" href="/trades-house/discover-your-craft">
+          <a className="trades-house-leaflet-action is-primary" href="/amissing-book/">
             <Sparkles aria-hidden="true" size={17} strokeWidth={1.5} />
-            Discover your Craft
+            Play the game
           </a>
           <a
             className="trades-house-leaflet-action"
@@ -35,9 +35,6 @@ export function TradesHouseLeafletPage(): ReactElement {
             Open printable leaflet
           </a>
         </nav>
-        <p className="trades-house-leaflet-review-note">
-          Venue-supplied campaign preview · final copy and image-rights review required before print.
-        </p>
       </header>
       <iframe
         className="trades-house-leaflet-frame"

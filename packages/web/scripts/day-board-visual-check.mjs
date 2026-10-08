@@ -1,21 +1,33 @@
-// Day Board visual-verification harness (Day Board S1) — drives its OWN
+// Day Board visual-verification harness (goal 19 S3) — drives its OWN
 // headless Chromium via Playwright, same family as visual-check.mjs /
-// rite-visual-check.mjs. Verifies BOTH motion contracts:
-//   1. motion on:  pulse/breathe animations RUNNING and phase-locked (every
-//      animated chip shares one animation-delay — the epoch);
-//   2. reduced motion: every animation computed to "none" while the chip
-//      TEXT still carries the full meaning.
-// The calendar API is route-mocked with entries relative to Date.now(), so
-// every state (live / guests-due / organisers-due / scheduled / done /
-// exception) is on screen no matter when this runs.
+// rite-visual-check.mjs. Verifies the attention system (D3) as rendered:
+//   1. motion on:  every state's verb on screen; the breaths RUNNING at
+//      their cadences (4 s organisers, 3 s guests, 2 s doors, 4 s live) and
+//      phase-locked (every breath shares one animation-delay — the epoch);
+//      the copper ring breathing on an unowned request, pulsing on an urgent
+//      one, still once owned; the UNOWNED rail and the next-action line;
+//   2. reduced motion: every animation computed to "none" while the verbs
+//      still carry the full meaning;
+//   3. the phone: every room in one column, the page no wider than the screen;
+//   4. the wall register (?register=wall);
+//   5. an open slot, with the request region mounted;
+//   6. (goal 19 S4) the open slot's conversation: the request card on the
+//      paper register, one tab per thread with the copper badge only on the
+//      thread the client can read, on the office sheet and on the phone.
+// The calendar, requests and conversation APIs are route-mocked with entries
+// relative to one instant, 13:00 today in Glasgow, and the page's clock is
+// fixed there, so every state is on screen, inside the day, whenever this runs.
 // Run from repo root with the web dev server up:
 //   node packages/web/scripts/day-board-visual-check.mjs
-// Env: BASE_URL (default http://localhost:5173), OUT_DIR (screenshot dir).
+// Env: BASE_URL (default http://localhost:5173), OUT_DIR (screenshot dir),
+//   CHROMIUM_PATH (a Chromium binary, when Playwright's own is not installed).
 import { chromium } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:5173";
+/** The API origin the page calls, as the e2e config pins it; mocked below. */
+const API = process.env.API_URL ?? "http://localhost:3001";
 const OUT = process.env.OUT_DIR ?? join(process.cwd(), "visual-out", "day-board");
 mkdirSync(OUT, { recursive: true });
 
@@ -27,6 +39,18 @@ const ROOMS = [
   { id: "00000000-0000-4000-8000-0000000000a4", name: "Robert Adam Room", slug: "robert-adam", sortOrder: 3 },
 ];
 const MIN = 60_000;
+const B = (n) => `00000000-0000-4000-8000-0000000000b${String(n)}`;
+
+/** 13:00 today in Glasgow: late in the evening, a fixture built on the real
+ *  clock put the turnover pair past midnight and off the day. */
+function middayInGlasgow() {
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const guess = Date.parse(`${date}T13:00:00.000Z`);
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(new Date(guess)));
+  return guess - (hour - 13) * 60 * MIN;
+}
+const NOW = middayInGlasgow();
+const KEEPER = { id: "visual-hallkeeper", email: "visual-hallkeeper@e2e.test", role: "hallkeeper", venueId: VENUE, name: "Visual Hallkeeper" };
 
 function booking(id, spaceId, startOffsetMin, endOffsetMin, title, eventType, now) {
   return {
@@ -48,16 +72,13 @@ function booking(id, spaceId, startOffsetMin, endOffsetMin, title, eventType, no
     nextActionDueAt: null,
     eventId: null,
     seriesId: null,
+    guestCount: 120,
   };
 }
 
 /** Every state on one board, whatever the wall clock says. */
 function calendarFixture(now) {
-  const B = (n) => `00000000-0000-4000-8000-0000000000b${String(n)}`;
-  const grand = ROOMS[0].id;
-  const saloon = ROOMS[1].id;
-  const reception = ROOMS[2].id;
-  const adam = ROOMS[3].id;
+  const [grand, saloon, reception, adam] = ROOMS.map((room) => room.id);
   return {
     venueId: VENUE,
     range: {
@@ -69,11 +90,15 @@ function calendarFixture(now) {
       booking(B(1), grand, -60, 120, "Chamber banquet", "dinner", now),
       booking(B(2), saloon, 25, 180, "Craft ceilidh", "ceilidh", now),
       booking(B(3), reception, 50, 240, "Board afternoon", "conference", now),
-      booking(B(4), adam, 300, 420, "Evening recital", "concert", now),
+      booking(B(8), adam, 8, 60, "Press briefing", "conference", now),
       booking(B(5), adam, -300, -120, "Morning assembly", "assembly", now),
+      booking(B(4), adam, 300, 420, "Evening recital", "concert", now),
       // Back-to-back pair whose changeover the conflict below flags.
       booking(B(6), saloon, 200, 260, "Turnover pair A", "dinner", now),
       booking(B(7), saloon, 262, 320, "Turnover pair B", "dinner", now),
+      // Half an hour after the board afternoon against the house hour: short,
+      // and nothing the Diary holds against it, so its turn-round says itself.
+      booking(B(9), reception, 270, 330, "Evening drinks", "reception", now),
     ],
     conflicts: {
       conflicts: [
@@ -83,7 +108,7 @@ function calendarFixture(now) {
           severity: "blocking",
           spaceId: saloon,
           entryIds: [B(6), B(7)],
-          explanation: "2 minutes between events; this changeover needs 90.",
+          explanation: "2 minutes between events; this changeover needs 60.",
         },
       ],
       checks: {
@@ -92,44 +117,172 @@ function calendarFixture(now) {
         turnaround: { status: "checked", uncoveredPairCount: 1, detail: "One gap uncovered." },
       },
     },
+    turnaroundRules: [{ spaceId: null, eventType: null, name: "House", minutes: 60, isActive: true }],
   };
 }
 
-async function preparePage(context) {
+function request(id, bookingId, room, fields, now) {
+  const createdAt = new Date(now - fields.minutesAgo * MIN).toISOString();
+  return {
+    id,
+    venueId: VENUE,
+    bookingId,
+    eventId: null,
+    roomId: room.id,
+    roomName: room.name,
+    kind: fields.kind,
+    quantity: fields.quantity ?? null,
+    urgency: fields.urgency,
+    detail: null,
+    requestedByUserId: "00000000-0000-4000-8000-0000000000fe",
+    requestedByName: "Morag",
+    requestedByRole: fields.client ? "client" : "hallkeeper",
+    audienceRoles: ["admin", "manager", "staff", "hallkeeper"],
+    ownerUserId: fields.owner ? "00000000-0000-4000-8000-0000000000fd" : null,
+    ownerName: fields.owner ?? null,
+    state: fields.owner ? "accepted" : "sent",
+    outcome: null,
+    outcomeNote: null,
+    escalationDueAt: null,
+    escalatedAt: null,
+    acknowledgedAt: fields.owner ? createdAt : null,
+    acceptedAt: fields.owner ? createdAt : null,
+    resolvedAt: null,
+    threadId: fields.threadId ?? null,
+    handoverToUserId: null,
+    handoverToName: null,
+    handedOverAt: null,
+    underwayAt: null,
+    reopenedAt: null,
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
+
+/** An unowned request on the ceilidh (the client's, with its client-facing
+ *  thread), an urgent one on the banquet, and one Elaine already has on the
+ *  Board afternoon. */
+const CLIENT_THREAD = "00000000-0000-4000-8000-0000000000c1";
+function requestsFixture(now) {
+  return [
+    request("00000000-0000-4000-8000-0000000000d1", B(2), ROOMS[1], { kind: "chairs", quantity: 10, urgency: "soon", minutesAgo: 3, client: true, threadId: CLIENT_THREAD }, now),
+    request("00000000-0000-4000-8000-0000000000d2", B(1), ROOMS[0], { kind: "temperature", urgency: "now", minutesAgo: 1 }, now),
+    request("00000000-0000-4000-8000-0000000000d3", B(3), ROOMS[2], { kind: "av", urgency: "soon", minutesAgo: 12, owner: "Elaine" }, now),
+  ];
+}
+
+/** The ceilidh's threads: the client's request thread (goal 19 S4). The
+ *  floor's own notes do not exist until the first one is written. */
+function threadsFixture(bookingId, now) {
+  if (bookingId !== B(2)) return [];
+  return [{
+    id: CLIENT_THREAD, venueId: VENUE, audience: "client-facing", subject: "request", bookingId: B(2), eventId: null,
+    requestId: "00000000-0000-4000-8000-0000000000d1", subjectUserId: null, title: "Chairs × 10 · Saloon", createdByUserId: null,
+    messageCount: 1, lastMessageAt: new Date(now - 3 * MIN).toISOString(), lastCursor: 1, createdAt: new Date(now - 3 * MIN).toISOString(),
+  }];
+}
+
+function messagesFixture(threadId, now) {
+  if (threadId !== CLIENT_THREAD) return { thread: null, messages: [], cursor: 0, serverNowMs: now };
+  const [thread] = threadsFixture(B(2), now);
+  return {
+    thread,
+    messages: [{
+      id: "00000000-0000-4000-8000-0000000000e1", threadId: CLIENT_THREAD, cursor: 1, kind: "request",
+      authorUserId: "00000000-0000-4000-8000-0000000000fe", authorName: "Morag", authorRole: "client",
+      body: "Chairs × 10 · Soon\nTen more for the top table, please.", createdAt: new Date(now - 3 * MIN).toISOString(), receipts: [],
+    }],
+    cursor: 1,
+    serverNowMs: now,
+  };
+}
+
+async function preparePage(context, path = "/hallkeeper/today") {
   const page = await context.newPage();
+  await page.clock.setFixedTime(NOW);
   await page.addInitScript((seed) => {
     Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
     Object.defineProperty(window, "__OMNITWIN_SEED_USER__", { value: seed, writable: false });
-  }, {
-    id: "visual-hallkeeper",
-    email: "visual-hallkeeper@e2e.test",
-    role: "hallkeeper",
-    venueId: VENUE,
-    name: "Visual Hallkeeper",
+  }, KEEPER);
+  // Every route is anchored to the API origin: an origin-agnostic glob such
+  // as **/notifications** also matched Vite's own /src/api/notifications.ts
+  // module URL, and a module served as JSON left the shell unable to mount.
+  await page.route(`${API}/calendar?*`, (route) => {
+    void route.fulfill({ json: { data: calendarFixture(NOW) } });
   });
-  await page.route("**/calendar?*", (route) => {
-    void route.fulfill({ json: calendarFixture(Date.now()) });
+  await page.route(`${API}/venues/*/requests?*`, (route) => {
+    void route.fulfill({ json: { data: requestsFixture(NOW) } });
   });
-  await page.goto(`${BASE_URL}/hallkeeper/today`, { waitUntil: "networkidle" });
-  await page.waitForSelector(".dayboard-slot", { timeout: 20_000 });
+  // The slot's conversation (goal 19 S4): threads by booking, a page of
+  // messages by thread, the floor's handlers, and receipts accepted.
+  await page.route(`${API}/venues/*/threads?*`, (route) => {
+    const bookingId = new URL(route.request().url()).searchParams.get("bookingId") ?? "";
+    void route.fulfill({ json: { data: threadsFixture(bookingId, NOW) } });
+  });
+  await page.route(`${API}/threads/*/messages?*`, (route) => {
+    const threadId = new URL(route.request().url()).pathname.split("/")[2] ?? "";
+    void route.fulfill({ json: { data: messagesFixture(threadId, NOW) } });
+  });
+  await page.route(`${API}/messages/*/receipt`, (route) => {
+    void route.fulfill({ json: { data: {
+      messageId: "00000000-0000-4000-8000-0000000000e1", recipientUserId: KEEPER.id, recipientName: KEEPER.name,
+      deliveredAt: new Date(NOW).toISOString(), readAt: new Date(NOW).toISOString(), acknowledgedAt: null,
+    } } });
+  });
+  await page.route(`${API}/venues/*/handlers`, (route) => {
+    void route.fulfill({ json: { data: [] } });
+  });
+  await page.route(`${API}/notifications**`, (route) => {
+    void route.fulfill({ json: { data: [] } });
+  });
+  await page.route(`${API}/venues/${VENUE}`, (route) => {
+    void route.fulfill({ json: { data: {
+      id: VENUE, name: "Trades Hall Glasgow", slug: "trades-hall-glasgow", address: "85 Glassford Street",
+      logoUrl: null, brandColour: null, timezone: "Europe/London", spaces: [],
+    } } });
+  });
+  const consoleErrors = [];
+  page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+  page.on("pageerror", (error) => { consoleErrors.push(String(error)); });
+  await page.goto(`${BASE_URL}${path}`, { waitUntil: "load" });
+  try {
+    await page.waitForSelector(".dayboard-slab", { timeout: 20_000 });
+  } catch (error) {
+    // Say what the page showed instead, so a failure names itself.
+    const text = (await page.locator("body").innerText().catch(() => "")).slice(0, 600);
+    console.error(`No slab on ${path}. Page said:\n${text}\nConsole errors:\n${consoleErrors.slice(0, 8).join("\n")}`);
+    throw error;
+  }
   return page;
 }
 
-/** Computed animation for every slot chip: [{ state, motion, name, delay }]. */
-async function readChipAnimations(page) {
+/** Every slab's state, motion and ring, with the computed animations that
+ *  carry them: [{ state, motion, attention, verb, dot, overlay, ring }]. */
+async function readSlabs(page) {
   return page.evaluate(() => {
+    const last = (value) => value.split(", ").pop() ?? "";
     const readings = [];
-    for (const slot of document.querySelectorAll(".dayboard-slot")) {
-      const dot = slot.querySelector(".dayboard-chip-dot");
-      const ring = getComputedStyle(dot, "::after");
-      const dotStyle = getComputedStyle(dot);
-      const running = ring.animationName !== "none" ? ring : dotStyle;
+    for (const slab of document.querySelectorAll(".dayboard-slab")) {
+      const dot = getComputedStyle(slab.querySelector(".dayboard-dot"));
+      const overlay = getComputedStyle(slab, "::after");
+      const ringElement = slab.querySelector(".dayboard-ring");
+      // The halo breathes, not the ring: its words keep their full ink.
+      const ring = ringElement === null ? null : getComputedStyle(ringElement, "::after");
       readings.push({
-        state: slot.dataset.state ?? "",
-        motion: slot.dataset.motion ?? "",
-        name: running.animationName,
-        duration: running.animationDuration,
-        delay: running.animationDelay,
+        title: slab.querySelector(".dayboard-slab-title")?.textContent ?? "",
+        state: slab.dataset.state ?? "",
+        motion: slab.dataset.motion ?? "",
+        attention: slab.dataset.attention ?? "",
+        verb: slab.querySelector(".dayboard-verb-words")?.textContent ?? "",
+        dot: { name: dot.animationName, duration: dot.animationDuration, delay: last(dot.animationDelay) },
+        overlay: { name: overlay.animationName, duration: overlay.animationDuration, delay: last(overlay.animationDelay) },
+        ring: ring === null ? null : {
+          level: ringElement.dataset.level ?? "",
+          words: ringElement.querySelector(".dayboard-ring-words")?.textContent ?? "",
+          name: last(ring.animationName),
+          duration: last(ring.animationDuration),
+          delay: last(ring.animationDelay),
+        },
       });
     }
     return readings;
@@ -142,7 +295,7 @@ function check(label, ok) {
   if (!ok) failures.push(label);
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROMIUM_PATH === undefined ? {} : { executablePath: process.env.CHROMIUM_PATH });
 try {
   // ---- Pass 1: motion on -------------------------------------------------
   const motionContext = await browser.newContext({
@@ -150,50 +303,144 @@ try {
     reducedMotion: "no-preference",
   });
   const page = await preparePage(motionContext);
-  const text = await page.locator(".dayboard").innerText();
+  // textContent, not innerText: the verbs are uppercased by CSS and the NOW
+  // plaque is laid out on two lines; the words themselves are what matter.
+  const text = await page.locator(".dayboard").evaluate((board) => board.textContent ?? "");
 
-  check("live chip text", /Live · .+left/u.test(text));
-  check("guests-due chip text", /Guests · \d+m/u.test(text));
-  check("organisers-due chip text", /Organisers · \d+m/u.test(text));
-  check("scheduled chip text", /Doors · \d{1,2}:\d{2}/u.test(text));
-  check("done chip text", /Ended · \d{1,2}:\d{2}/u.test(text));
-  check("exception label", /changeover at risk/iu.test(text));
-  check("legend teaches meanings", ["Organisers due", "Guests due", "Live", "Needs attention"].every((w) => text.includes(w)));
+  check("live verb", /LIVE · \d+ (?:min|h(?: \d{2})?) elapsed/u.test(text));
+  check("guests-due verb", /Guests · \d+ min/u.test(text));
+  check("organisers-due verb", /Organisers · \d+ min/u.test(text));
+  check("doors-soon verb", /Doors · \d+ min/u.test(text));
+  check("scheduled verb", /Scheduled \d{1,2}:\d{2}/u.test(text));
+  check("done verb", /Ended \d{1,2}:\d{2}/u.test(text));
+  check("exception verb says why", /Changeover at risk · /u.test(text));
+  check("legend teaches every state in the slots' words", [
+    "Scheduled", "Organisers due", "Guests due", "Doors soon", "Live", "Clear-down", "Ended", "Changeover at risk",
+  ].every((words) => text.includes(words)));
+  check("NOW plaque on the ruler", /NOW\d{1,2}:\d{2}/u.test(text));
+  const shortGaps = await page.locator(".dayboard-bar-gap").count();
+  check(`short changeovers drawn against the rule on their rooms' bars (${String(shortGaps)})`, shortGaps === 3);
+  // The rule on the bar is a picture nothing reads aloud: the words carry it.
+  check("a short turn-round says how long it has and what the rule needs", /Turn-round 30 min · needs 1 h/u.test(text));
+  const laterAtRisk = page.locator(".dayboard-slab.is-line", { hasText: "Turnover pair B" });
+  check("a later function at risk says why on its line, and in the words a screen reader hears", (await laterAtRisk.count()) === 1
+    && /this changeover needs 60/u.test(await laterAtRisk.innerText())
+    && /this changeover needs 60/u.test((await laterAtRisk.getAttribute("aria-label")) ?? ""));
+  check("the next action is the urgent request nobody owns", /^Take now:/u.test((await page.locator(".dayboard-next").innerText()).trim()));
+  check("UNOWNED rail lists the two requests nobody has", (await page.locator(".dayboard-rail-item").count()) === 2);
 
-  const animated = (await readChipAnimations(page)).filter((c) => c.motion !== "none");
-  check("every non-quiet chip animates", animated.length >= 4 && animated.every((c) => c.name.startsWith("dayboard-")));
-  const delays = [...new Set(animated.map((c) => c.delay))];
-  check(`phase lock: one shared epoch delay (saw ${delays.join(", ") || "none"})`, delays.length === 1);
-  const byMotion = Object.fromEntries(animated.map((c) => [c.motion, c.duration]));
-  check("cadences: 4s organisers / 3s guests / 1.5s exception / 4s breathe",
-    byMotion["pulse-4s"] === "4s" && byMotion["pulse-3s"] === "3s" &&
-    byMotion["pulse-fast"] === "1.5s" && byMotion["breathe-4s"] === "4s");
+  const slabs = await readSlabs(page);
+  const byState = Object.fromEntries(slabs.map((slab) => [slab.state, slab]));
+  check("every state is on the board", ["live", "guests-due", "organisers-due", "imminent", "scheduled", "done", "exception"].every((state) => state in byState));
+  check("two slabs carry the changeover exception", slabs.filter((slab) => slab.state === "exception").length === 2);
 
-  await page.screenshot({ path: join(OUT, "day-board-motion.png"), fullPage: true });
-  await motionContext.close();
+  const cadence = { "breath-4s": "4s", "breath-3s": "3s", "breath-2s": "2s", "live-breath": "4s" };
+  const breathing = slabs.filter((slab) => slab.motion !== "none");
+  check("every slab with a motion breathes on its dot", breathing.length >= 4 && breathing.every((slab) => slab.dot.name === "lt-dot-breath"));
+  check("cadences: 4 s organisers, 3 s guests, 2 s doors, 4 s live", breathing.every((slab) => slab.dot.duration === cadence[slab.motion]));
+  check("the live slab breathes its overlay at 4 s", byState.live?.overlay.name === "lt-live-breath" && byState.live?.overlay.duration === "4s");
+  check("still states do not move", slabs.filter((slab) => slab.motion === "none").every((slab) => slab.dot.name === "none" && slab.overlay.name === "none"));
+
+  const rings = slabs.filter((slab) => slab.ring !== null);
+  const ringByLevel = Object.fromEntries(rings.map((slab) => [slab.ring.level, slab.ring]));
+  check("an unowned request's halo breathes at 4 s", ringByLevel.attention?.name === "lt-halo-breath" && ringByLevel.attention?.duration === "4s");
+  check("an urgent request's halo pulses at 1.5 s", ringByLevel.urgent?.name === "lt-halo-pulse" && ringByLevel.urgent?.duration === "1.5s");
+  check("an owned request's ring is still and names its owner", ringByLevel.owned?.name === "none" && ringByLevel.owned?.words === "Elaine has this");
+
+  // Each breath samples its own epoch phase the moment it begins (D3 law 1);
+  // breaths that began in the same render differ by the milliseconds between
+  // their samples, never by a beat.
+  const delaysMs = [
+    ...breathing.map((slab) => slab.dot.delay),
+    ...(byState.live ? [byState.live.overlay.delay] : []),
+    ...rings.filter((slab) => slab.ring.name !== "none").map((slab) => slab.ring.delay),
+  ].map((delay) => Math.round(Number.parseFloat(delay) * 1000));
+  const spread = delaysMs.length === 0 ? Number.NaN : Math.max(...delaysMs) - Math.min(...delaysMs);
+  check(`phase lock: every breath on one epoch phase within 50 ms (spread ${String(spread)} ms over ${String(delaysMs.length)} breaths)`, delaysMs.length >= 5 && spread <= 50);
+
+  await page.screenshot({ path: join(OUT, "motion-on.png"), fullPage: true });
 
   // ---- Pass 2: reduced motion -------------------------------------------
-  const reducedContext = await browser.newContext({
+  const calmContext = await browser.newContext({
     viewport: { width: 1680, height: 1050 },
     reducedMotion: "reduce",
   });
-  const reducedPage = await preparePage(reducedContext);
-  const reducedChips = await readChipAnimations(reducedPage);
-  check("reduced motion: every animation is none", reducedChips.every((c) => c.name === "none"));
-  const reducedText = await reducedPage.locator(".dayboard").innerText();
-  check("reduced motion: text still carries every state",
-    /Live · .+left/u.test(reducedText) && /Guests · \d+m/u.test(reducedText) &&
-    /changeover at risk/iu.test(reducedText));
+  const calm = await preparePage(calmContext);
+  const calmSlabs = await readSlabs(calm);
+  check("reduced motion: no dot, overlay or ring animates", calmSlabs.every((slab) =>
+    slab.dot.name === "none" && slab.overlay.name === "none" && (slab.ring === null || slab.ring.name === "none")));
+  check("reduced motion: the verbs still carry the meaning", calmSlabs.every((slab) => slab.verb.length > 0));
+  await calm.screenshot({ path: join(OUT, "reduced-motion.png"), fullPage: true });
 
-  await reducedPage.screenshot({ path: join(OUT, "day-board-reduced-motion.png"), fullPage: true });
-  await reducedContext.close();
+  // ---- Pass 3: the phone ---------------------------------------------------
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const phone = await preparePage(phoneContext);
+  const fits = await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  check("phone: every room in one column, the page no wider than the screen", fits
+    && (await phone.locator(".dayboard[data-layout='phone']").count()) === 1 && (await phone.locator(".dayboard-room").count()) >= 2);
+  await phone.screenshot({ path: join(OUT, "phone.png"), fullPage: true });
+
+  // ---- Pass 4: the wall ----------------------------------------------------
+  const wallContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const wall = await preparePage(wallContext, "/hallkeeper/today?register=wall");
+  check("wall: the forest frame, without the day controls", (await wall.locator(".dayboard[data-register='wall']").count()) === 1
+    && (await wall.getByRole("button", { name: "Previous day" }).count()) === 0);
+  await wall.screenshot({ path: join(OUT, "wall.png"), fullPage: true });
+
+  // The office narrows the rooms to those at risk, then becomes the wall:
+  // the wall says nothing of a filter, so it shows every room in use. The
+  // switch remounts the board under the staff shell and reads the day again
+  // (a frame of "Loading the day's bookings…"), so the rooms are awaited.
+  const narrowed = await preparePage(wallContext);
+  await narrowed.getByRole("button", { name: /^At risk, /u }).click();
+  const officeRooms = await narrowed.locator(".dayboard-room").count();
+  await narrowed.getByRole("button", { name: "Wall display" }).click();
+  await narrowed.locator(".dayboard[data-register='wall'] .dayboard-room").first().waitFor({ timeout: 10_000 });
+  const wallRooms = await narrowed.locator(".dayboard-room").count();
+  check(`wall: every room in use, after the office was narrowed to those at risk (office ${String(officeRooms)}, wall ${String(wallRooms)})`,
+    officeRooms === 1 && wallRooms === ROOMS.length);
+  await narrowed.screenshot({ path: join(OUT, "wall-after-filter.png"), fullPage: true });
+
+  // ---- Pass 5: an open slot ------------------------------------------------
+  await page.locator(".dayboard-slab[data-state='live']").click();
+  const detail = page.locator(".dayboard-detail");
+  check("a tap opens the slot to its detail", (await detail.count()) === 1 && /Chamber banquet/u.test(await detail.innerText()));
+  check("the request region is mounted in the open slot", (await detail.locator(".vv-requests").count()) === 1);
+  await page.screenshot({ path: join(OUT, "open-slot.png"), fullPage: true });
+
+  // ---- Pass 6: the slot's conversation (goal 19 S4) --------------------------
+  // The ceilidh carries the client's ask: its card stands on the paper
+  // register, the slot shows one tab per thread, and only the client's wears
+  // the badge. Checked on the office sheet and on the phone.
+  async function conversationChecks(target, label) {
+    await target.locator(".dayboard-slab[data-state='guests-due']").click();
+    const open = target.locator(".dayboard-detail");
+    await open.locator(".vv-conversation-tab").first().waitFor({ timeout: 10_000 });
+    const card = open.locator(".vv-request").first();
+    const cardGround = await card.evaluate((element) => getComputedStyle(element).backgroundColor);
+    check(`${label}: the request card stands on the raised ivory (${cardGround})`, cardGround === "rgb(255, 253, 248)");
+    check(`${label}: the card names the client's ask`, /Chairs × 10/u.test(await card.innerText()) && /Morag \(client\)/u.test(await card.innerText()));
+    const tabs = open.locator(".vv-conversation-tab");
+    const labels = await tabs.evaluateAll((elements) => elements.map((element) => element.textContent ?? ""));
+    check(`${label}: one tab per thread, the floor's first`, labels.length === 2 && labels[0] === "Floor notes" && /Chairs × 10/u.test(labels[1] ?? ""));
+    const badges = await open.locator(".vv-conversation-tab .vv-thread-badge").evaluateAll((elements) => elements.map((element) => element.closest(".vv-conversation-tab")?.getAttribute("data-audience")));
+    check(`${label}: the badge is on the client-facing tab and on no other`, badges.length === 1 && badges[0] === "client-facing");
+    check(`${label}: the floor's composer is labelled for the floor`, (await open.getByLabel("Note to the floor").count()) === 1);
+    await tabs.nth(1).click();
+    await open.getByLabel("Reply to the client").waitFor({ timeout: 10_000 });
+    // The composer mounts before the page of messages lands; wait for the words.
+    await open.getByText(/Ten more for the top table/u).waitFor({ timeout: 10_000 });
+    check(`${label}: the client's thread shows the ask and a composer labelled for the client`,
+      /Ten more for the top table/u.test(await open.innerText()) && (await open.locator(".vv-thread-badge--composer").count()) === 1);
+  }
+  await page.locator(".dayboard-detail-close").click();
+  await conversationChecks(page, "office");
+  await page.screenshot({ path: join(OUT, "open-slot-conversation.png"), fullPage: true });
+  await conversationChecks(phone, "phone");
+  await phone.screenshot({ path: join(OUT, "open-slot-phone.png"), fullPage: true });
 } finally {
   await browser.close();
 }
 
-console.log(`\nScreenshots: ${OUT}`);
-if (failures.length > 0) {
-  console.error(`\n${String(failures.length)} check(s) failed.`);
-  process.exit(1);
-}
-console.log("Day Board visual check: all green.");
+console.log(failures.length === 0 ? `\nAll Day Board checks passed. Screenshots in ${OUT}` : `\n${String(failures.length)} check(s) failed.`);
+process.exit(failures.length === 0 ? 0 : 1);

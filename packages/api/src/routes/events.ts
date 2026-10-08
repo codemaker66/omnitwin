@@ -1,18 +1,20 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
   CreateEventPhaseSchema,
   CreateEventScenarioSchema,
   CreateEventSchema,
+  CreateEventConfigurationLinkSchema,
   CreateLayoutVariantSchema,
   EventConfigurationLinkSchema,
   EventPhaseGraphSchema,
   EventPhaseSchema,
   EventScenarioSchema,
-  EventPlanAudienceRoleSchema,
+  toEventPlanAudienceRole,
   EventSchema,
   LayoutVariantSchema,
   PhaseLayoutSnapshotSchema,
+  PlatformRoleSchema,
   UpdateEventPhaseSchema,
   UpdateEventSchema,
   defaultEventPhaseInputs,
@@ -35,11 +37,14 @@ import {
   layoutVariants,
   phaseLayoutSnapshots,
   spaces,
+  users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAccessResource, canWriteEvents, isEventWriteRole } from "../utils/query.js";
+import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
+import { updateEventCore } from "../services/event-mutations.js";
+import { lockLiveRoom } from "../services/room-liveness.js";
 
 type EventRow = typeof events.$inferSelect;
 type EventPhaseRow = typeof eventPhases.$inferSelect;
@@ -48,8 +53,8 @@ type LayoutVariantRow = typeof layoutVariants.$inferSelect;
 type EventConfigurationLinkRow = typeof eventConfigurationLinks.$inferSelect;
 type PhaseLayoutSnapshotRow = typeof phaseLayoutSnapshots.$inferSelect;
 
-const IdParam = z.object({ id: z.string().uuid() });
-const EventIdParam = z.object({ id: z.string().uuid() });
+const IdParam = z.object({ id: z.uuid() });
+const EventIdParam = z.object({ id: z.uuid() });
 
 function validationError(reply: FastifyReply, details: unknown): FastifyReply {
   return reply.status(400).send({
@@ -57,6 +62,81 @@ function validationError(reply: FastifyReply, details: unknown): FastifyReply {
     code: "VALIDATION_ERROR",
     details,
   });
+}
+
+/**
+ * Would an event↔configuration link hand the configuration's OWNER a view of
+ * the event? Mirrors the participation test in
+ * services/client-event-schedule.ts, which admits only a client or planner who
+ * does not already manage the venue. An unreadable platform role is treated as
+ * "none", so an unexpected value refuses the link rather than widening it.
+ */
+function grantsCustomerParticipation(
+  owner: { readonly role: string; readonly venueId: string | null; readonly platformRole: string },
+  venueId: string,
+): boolean {
+  if (owner.role !== "client" && owner.role !== "planner") return false;
+  const platformRole = PlatformRoleSchema.safeParse(owner.platformRole);
+  return !canManageVenue(
+    { role: owner.role, venueId: owner.venueId, platformRole: platformRole.success ? platformRole.data : "none" },
+    venueId,
+  );
+}
+
+type EventLinkTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+type LinkableLayout =
+  | { readonly ok: true; readonly id: string }
+  | { readonly ok: false; readonly status: 403 | 404 | 409; readonly body: { readonly error: string; readonly code: string } };
+
+/** The event a layout is about to be linked to, held before the layout: the
+ *  link's foreign key takes the event anyway, and taking it first keeps the
+ *  house order (event, then layout), as the phase freeze does
+ *  (phase-layout-snapshots.ts) and as an erasure does (people-erasure.ts).
+ *  The other way round, a link and an erasure each wait for the other. */
+async function holdEventForLink(tx: EventLinkTransaction, eventId: string): Promise<void> {
+  await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for("key share");
+}
+
+/**
+ * May this layout be linked to the event? Both link routes ask, inside the
+ * transaction that writes the link. The layout's row is read under a share
+ * lock: a claim (routes/claim-config.ts) locks the same row for update and
+ * refuses a layout with an event link, so a claim and a link never both pass
+ * on a stale read; whichever comes second waits and sees the other's result.
+ * A layout owned by a client account is refused, because owning a linked
+ * layout is what admits a client to the event (grantsCustomerParticipation).
+ */
+async function lockLinkableLayout(
+  tx: EventLinkTransaction,
+  user: FastifyRequest["user"],
+  configurationId: string,
+  eventVenueId: string,
+  venueMismatchError: string,
+): Promise<LinkableLayout> {
+  const [config] = await tx.select({ id: configurations.id, userId: configurations.userId, venueId: configurations.venueId })
+    .from(configurations)
+    .where(and(eq(configurations.id, configurationId), isNull(configurations.deletedAt)))
+    .limit(1)
+    .for("share");
+  if (config === undefined) return { ok: false, status: 404, body: { error: "Configuration not found", code: "NOT_FOUND" } };
+  if (!canAccessResource(user, config.userId, config.venueId)) {
+    return { ok: false, status: 403, body: { error: "Insufficient permissions", code: "FORBIDDEN" } };
+  }
+  if (config.venueId !== eventVenueId) {
+    return { ok: false, status: 409, body: { error: venueMismatchError, code: "CONFIGURATION_VENUE_MISMATCH" } };
+  }
+  if (config.userId !== null) {
+    const [owner] = await tx.select({ role: users.role, venueId: users.venueId, platformRole: users.platformRole })
+      .from(users).where(eq(users.id, config.userId)).limit(1);
+    if (owner !== undefined && grantsCustomerParticipation(owner, eventVenueId)) {
+      return { ok: false, status: 409, body: {
+        error: "This layout belongs to a client account, and linking it would give that client access to the event schedule",
+        code: "CONFIGURATION_OWNER_IS_CUSTOMER",
+      } };
+    }
+  }
+  return { ok: true, id: config.id };
 }
 
 function toIso(value: Date): string {
@@ -151,7 +231,11 @@ function serializeConfigurationLink(row: EventConfigurationLinkRow): EventConfig
   });
 }
 
-function serializePhaseLayoutSnapshot(row: PhaseLayoutSnapshotRow): PhaseLayoutSnapshot {
+type PhaseLayoutSnapshotSummaryRow = Pick<PhaseLayoutSnapshotRow,
+  "id" | "eventPhaseId" | "layoutVariantId" | "configurationId" | "snapshotHash" | "status" | "objectCount"
+  | "guestCount" | "payload" | "createdAt" | "frozenAt">;
+
+function serializePhaseLayoutSnapshot(row: PhaseLayoutSnapshotSummaryRow): PhaseLayoutSnapshot {
   return PhaseLayoutSnapshotSchema.parse({
     id: row.id,
     eventPhaseId: row.eventPhaseId,
@@ -176,14 +260,37 @@ async function loadEvent(db: Database, id: string): Promise<EventRow | null> {
   return row ?? null;
 }
 
-async function buildPhaseGraph(db: Database, eventRow: EventRow): Promise<EventPhaseGraph> {
+// `snapshotPayloads=omit` returns each phase snapshot with a null payload.
+// Every snapshot stores a full frozen layout; the web client reads only which
+// layout each phase froze and when. The default keeps the full graph.
+const PhaseGraphQuery = z.object({
+  snapshotPayloads: z.enum(["include", "omit"]).default("include"),
+});
+
+async function buildPhaseGraph(
+  db: Database,
+  eventRow: EventRow,
+  options: { readonly snapshotPayloads: "include" | "omit" } = { snapshotPayloads: "include" },
+): Promise<EventPhaseGraph> {
   const [phaseRows, scenarioRows, variantRows, linkRows, snapshotRows] = await Promise.all([
     db.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder),
     db.select().from(eventScenarios).where(eq(eventScenarios.eventId, eventRow.id)).orderBy(eventScenarios.createdAt),
     db.select().from(layoutVariants).where(eq(layoutVariants.eventId, eventRow.id)).orderBy(layoutVariants.createdAt),
     db.select().from(eventConfigurationLinks).where(eq(eventConfigurationLinks.eventId, eventRow.id)).orderBy(eventConfigurationLinks.createdAt),
     db
-      .select({ snapshot: phaseLayoutSnapshots })
+      .select({ snapshot: {
+        id: phaseLayoutSnapshots.id,
+        eventPhaseId: phaseLayoutSnapshots.eventPhaseId,
+        layoutVariantId: phaseLayoutSnapshots.layoutVariantId,
+        configurationId: phaseLayoutSnapshots.configurationId,
+        snapshotHash: phaseLayoutSnapshots.snapshotHash,
+        status: phaseLayoutSnapshots.status,
+        objectCount: phaseLayoutSnapshots.objectCount,
+        guestCount: phaseLayoutSnapshots.guestCount,
+        payload: options.snapshotPayloads === "omit" ? sql<null>`null` : phaseLayoutSnapshots.payload,
+        createdAt: phaseLayoutSnapshots.createdAt,
+        frozenAt: phaseLayoutSnapshots.frozenAt,
+      } })
       .from(phaseLayoutSnapshots)
       .innerJoin(eventPhases, eq(phaseLayoutSnapshots.eventPhaseId, eventPhases.id))
       .where(eq(eventPhases.eventId, eventRow.id))
@@ -215,7 +322,7 @@ async function requireEventAccess(
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
     return null;
   }
-  if (!canAccessResource(request.user, eventRow.createdBy, eventRow.venueId)) {
+  if (!canAccessInternalEvent(request.user, eventRow.venueId)) {
     void forbidden(reply);
     return null;
   }
@@ -245,17 +352,6 @@ async function requireEventWriteAccess(
     return null;
   }
   return eventRow;
-}
-
-function changedSurfacesForEventPatch(input: z.infer<typeof UpdateEventSchema>): EventPlanChangeSurface[] {
-  const surfaces = new Set<EventPlanChangeSurface>();
-  if (input.guestCount !== undefined) surfaces.add("guest_count");
-  if (input.startsAt !== undefined || input.endsAt !== undefined) surfaces.add("timings");
-  if (input.name !== undefined || input.eventType !== undefined || input.clientName !== undefined || input.notes !== undefined) {
-    surfaces.add("service_notes");
-  }
-  if (input.status !== undefined) surfaces.add("evidence");
-  return [...surfaces];
 }
 
 function requiresHallkeeperAcknowledgement(surfaces: readonly EventPlanChangeSurface[]): boolean {
@@ -377,47 +473,11 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     if (!requireEventWriteRole(request, reply)) return;
     const parsed = UpdateEventSchema.safeParse(request.body);
     if (!parsed.success) return validationError(reply, parsed.error.issues);
-    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
-    if (eventRow === null) return;
-
-    const [updated] = await db.update(events).set({
-      name: parsed.data.name ?? eventRow.name,
-      eventType: parsed.data.eventType === undefined ? eventRow.eventType : parsed.data.eventType,
-      status: parsed.data.status ?? eventRow.status,
-      startsAt: parsed.data.startsAt === undefined ? eventRow.startsAt : dateOrNull(parsed.data.startsAt),
-      endsAt: parsed.data.endsAt === undefined ? eventRow.endsAt : dateOrNull(parsed.data.endsAt),
-      guestCount: parsed.data.guestCount ?? eventRow.guestCount,
-      clientName: parsed.data.clientName === undefined ? eventRow.clientName : parsed.data.clientName,
-      notes: parsed.data.notes === undefined ? eventRow.notes : parsed.data.notes,
-      updatedAt: new Date(),
-    }).where(eq(events.id, eventRow.id)).returning();
-
-    if (updated === undefined) {
-      return reply.status(500).send({ error: "Failed to update event", code: "EVENT_UPDATE_FAILED" });
+    const result = await updateEventCore(db, request.user, params.data.id, parsed.data);
+    if (!result.ok) {
+      return reply.status(result.status).send({ error: result.error, code: result.code, details: result.details });
     }
-    const affectedSurfaces = changedSurfacesForEventPatch(parsed.data);
-    if (affectedSurfaces.length > 0) {
-      const actorRole = EventPlanAudienceRoleSchema.parse(request.user.role);
-      await recordEventPlanChange(db, {
-        eventId: updated.id,
-        venueId: updated.venueId,
-        actorUserId: request.user.id,
-        actorRole,
-        actorLabel: request.user.email,
-        sourceKind: "event",
-        sourceId: updated.id,
-        title: "Event plan updated",
-        summary: `${updated.name} changed: ${affectedSurfaces.join(", ").replace(/_/g, " ")}.`,
-        beforeSummary: `${String(eventRow.guestCount)} guests`,
-        afterSummary: `${String(updated.guestCount)} guests`,
-        affectedSurfaces,
-        audienceRoles: ["staff", "hallkeeper"],
-        riskLevel: requiresHallkeeperAcknowledgement(affectedSurfaces) ? "attention" : "info",
-        requiresHallkeeperAcknowledgement: requiresHallkeeperAcknowledgement(affectedSurfaces),
-        actionPath: `/ops/events/${updated.id}`,
-      });
-    }
-    return { data: serializeEvent(updated) };
+    return { data: serializeEvent(result.event) };
   });
 
   server.post("/:id/phases", { preHandler: [authenticate] }, async (request, reply) => {
@@ -443,24 +503,32 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
       .orderBy(desc(eventPhases.sortOrder))
       .limit(1);
 
-    const [phase] = await db.insert(eventPhases).values({
-      eventId: eventRow.id,
-      spaceId: parsed.data.spaceId ?? null,
-      templateKey: parsed.data.templateKey ?? null,
-      name: parsed.data.name,
-      sortOrder: (lastPhase?.sortOrder ?? -1) + 1,
-      startsAt: dateOrNull(parsed.data.startsAt),
-      durationMinutes: parsed.data.durationMinutes,
-      guestCount: parsed.data.guestCount ?? null,
-      opsTasksCount: parsed.data.opsTasksCount,
-      reviewGatesCount: parsed.data.reviewGatesCount,
-      densityStatus: "not_checked",
-      densityLabel: "Density not checked",
-      staffConflictsStatus: "not_checked",
-      staffConflictsLabel: "Staff conflicts not checked",
-      notes: parsed.data.notes ?? null,
-    }).returning();
+    // A phase given a room holds it until the phase is written, so a room
+    // being deleted never takes it (admin-venues-3).
+    const roomId = parsed.data.spaceId ?? null;
+    const phase = await db.transaction(async (tx) => {
+      if (roomId !== null && !(await lockLiveRoom(tx, eventRow.venueId, roomId))) return "room_deleted" as const;
+      const [row] = await tx.insert(eventPhases).values({
+        eventId: eventRow.id,
+        spaceId: parsed.data.spaceId ?? null,
+        templateKey: parsed.data.templateKey ?? null,
+        name: parsed.data.name,
+        sortOrder: (lastPhase?.sortOrder ?? -1) + 1,
+        startsAt: dateOrNull(parsed.data.startsAt),
+        durationMinutes: parsed.data.durationMinutes,
+        guestCount: parsed.data.guestCount ?? null,
+        opsTasksCount: parsed.data.opsTasksCount,
+        reviewGatesCount: parsed.data.reviewGatesCount,
+        densityStatus: "not_checked",
+        densityLabel: "Density not checked",
+        staffConflictsStatus: "not_checked",
+        staffConflictsLabel: "Staff conflicts not checked",
+        notes: parsed.data.notes ?? null,
+      }).returning();
+      return row;
+    });
 
+    if (phase === "room_deleted") return eventPhaseSpaceMismatch(reply);
     if (phase === undefined) {
       return reply.status(500).send({ error: "Failed to create event phase", code: "EVENT_PHASE_CREATE_FAILED" });
     }
@@ -516,25 +584,16 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
     if (eventRow === null) return;
 
-    if (parsed.data.configurationId !== undefined && parsed.data.configurationId !== null) {
-      const [config] = await db.select().from(configurations)
-        .where(and(eq(configurations.id, parsed.data.configurationId), isNull(configurations.deletedAt)))
-        .limit(1);
-      if (config === undefined) {
-        return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
-      }
-      if (!canAccessResource(request.user, config.userId, config.venueId)) {
-        return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-      }
-      if (config.venueId !== eventRow.venueId) {
-        return reply.status(409).send({
-          error: "A layout variant configuration must belong to the event venue",
-          code: "CONFIGURATION_VENUE_MISMATCH",
-        });
-      }
-    }
-
+    const configurationId = parsed.data.configurationId ?? null;
     const created = await db.transaction(async (tx) => {
+      // A variant's layout is linked to the event like any other (release
+      // audit public-surface-1): the same checks, under the same lock.
+      await holdEventForLink(tx, eventRow.id);
+      if (configurationId !== null) {
+        const layout = await lockLinkableLayout(tx, request.user, configurationId, eventRow.venueId,
+          "A layout variant configuration must belong to the event venue");
+        if (!layout.ok) return layout;
+      }
       const [variant] = await tx.insert(layoutVariants).values({
         eventId: eventRow.id,
         configurationId: parsed.data.configurationId ?? null,
@@ -545,16 +604,17 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
       }).returning();
       if (variant === undefined) return null;
 
-      if (parsed.data.configurationId !== undefined && parsed.data.configurationId !== null) {
+      if (configurationId !== null) {
         await tx.insert(eventConfigurationLinks).values({
           eventId: eventRow.id,
-          configurationId: parsed.data.configurationId,
+          configurationId,
           layoutVariantId: variant.id,
           linkType: "variant_configuration",
         });
       }
       return variant;
     });
+    if (created !== null && "ok" in created) return reply.status(created.status).send(created.body);
 
     if (created === null) {
       return reply.status(500).send({ error: "Failed to create layout variant", code: "LAYOUT_VARIANT_CREATE_FAILED" });
@@ -562,12 +622,71 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     return reply.status(201).send({ data: serializeLayoutVariant(created) });
   });
 
+  // The planner corridor: compiling an Ops handoff pack against an event link
+  // records the binding the Ops compiler requires before a pack can carry an
+  // eventId. Idempotent by the (event, configuration, link_type) unique
+  // constraint rather than a read-then-write precheck, so two compiles racing
+  // each other still leave exactly one row.
+  //
+  // TENANCY: a source_configuration link with no layout variant is also the
+  // sole participation grant that admits a client or planner to an event's
+  // schedule (services/client-event-schedule.ts). Linking a customer-owned
+  // layout would therefore widen who can read the event, so it is refused
+  // below. A distinct "compiled from this layout" link type would keep the two
+  // meanings apart, but the link_type CHECK constraint (migration 0027) cannot
+  // take a new value without a migration, and this lane owns no migration.
+  server.post("/:id/configuration-links", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = EventIdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    if (!requireEventWriteRole(request, reply)) return;
+    const parsed = CreateEventConfigurationLinkSchema.safeParse(request.body);
+    if (!parsed.success) return validationError(reply, parsed.error.issues);
+    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
+    if (eventRow === null) return;
+
+    const outcome = await db.transaction(async (tx) => {
+      await holdEventForLink(tx, eventRow.id);
+      const layout = await lockLinkableLayout(tx, request.user, parsed.data.configurationId, eventRow.venueId,
+        "A linked configuration must belong to the event venue");
+      if (!layout.ok) return layout;
+      const [inserted] = await tx.insert(eventConfigurationLinks).values({
+        eventId: eventRow.id,
+        configurationId: layout.id,
+        linkType: parsed.data.linkType,
+      }).onConflictDoNothing({
+        target: [
+          eventConfigurationLinks.eventId,
+          eventConfigurationLinks.configurationId,
+          eventConfigurationLinks.linkType,
+        ],
+      }).returning();
+      if (inserted !== undefined) return { ok: true as const, created: true, link: inserted };
+      const [existing] = await tx.select().from(eventConfigurationLinks)
+        .where(and(
+          eq(eventConfigurationLinks.eventId, eventRow.id),
+          eq(eventConfigurationLinks.configurationId, layout.id),
+          eq(eventConfigurationLinks.linkType, parsed.data.linkType),
+        ))
+        .limit(1);
+      return existing === undefined ? null : { ok: true as const, created: false, link: existing };
+    });
+
+    if (outcome === null) {
+      return reply.status(500).send({ error: "Failed to link configuration", code: "EVENT_CONFIGURATION_LINK_FAILED" });
+    }
+    if (!outcome.ok) return reply.status(outcome.status).send(outcome.body);
+    if (outcome.created) return reply.status(201).send({ data: serializeConfigurationLink(outcome.link) });
+    return { data: serializeConfigurationLink(outcome.link) };
+  });
+
   server.get("/:id/phase-graph", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
+    const query = PhaseGraphQuery.safeParse(request.query);
+    if (!query.success) return validationError(reply, query.error.issues);
     const eventRow = await requireEventAccess(db, request, reply, params.data.id);
     if (eventRow === null) return;
-    return { data: await buildPhaseGraph(db, eventRow) };
+    return { data: await buildPhaseGraph(db, eventRow, query.data) };
   });
 }
 
@@ -602,28 +721,45 @@ export async function eventPhaseRoutes(server: FastifyInstance, opts: { db: Data
       return eventPhaseSpaceMismatch(reply);
     }
 
-    const [updated] = await db.update(eventPhases).set({
-      spaceId: parsed.data.spaceId === undefined ? joined.phase.spaceId : parsed.data.spaceId,
-      name: parsed.data.name ?? joined.phase.name,
-      startsAt: parsed.data.startsAt === undefined ? joined.phase.startsAt : dateOrNull(parsed.data.startsAt),
-      durationMinutes: parsed.data.durationMinutes ?? joined.phase.durationMinutes,
-      guestCount: parsed.data.guestCount === undefined ? joined.phase.guestCount : parsed.data.guestCount,
-      opsTasksCount: parsed.data.opsTasksCount ?? joined.phase.opsTasksCount,
-      reviewGatesCount: parsed.data.reviewGatesCount ?? joined.phase.reviewGatesCount,
-      densityStatus: parsed.data.densityStatus ?? joined.phase.densityStatus,
-      densityLabel: parsed.data.densityLabel ?? joined.phase.densityLabel,
-      staffConflictsStatus: parsed.data.staffConflictsStatus ?? joined.phase.staffConflictsStatus,
-      staffConflictsLabel: parsed.data.staffConflictsLabel ?? joined.phase.staffConflictsLabel,
-      notes: parsed.data.notes === undefined ? joined.phase.notes : parsed.data.notes,
-      updatedAt: new Date(),
-    }).where(eq(eventPhases.id, params.data.id)).returning();
+    // Written from the phase as it stands under its event's lock, the lock a
+    // Diary move takes when it shifts phases (movePhasesWithBooking): a move
+    // that lands between this request's first read and its write is kept, not
+    // written over with the time read before it.
+    const updated = await db.transaction(async (tx) => {
+      await tx.select({ id: events.id }).from(events).where(eq(events.id, joined.event.id)).limit(1).for("no key update");
+      const [current] = await tx.select().from(eventPhases).where(eq(eventPhases.id, params.data.id)).limit(1);
+      if (current === undefined) return undefined;
+      // A phase moved into a room, or in time, holds the room it lands in
+      // until this commits, so a room being deleted never takes it
+      // (admin-venues-3).
+      const roomId = parsed.data.spaceId === undefined ? current.spaceId : parsed.data.spaceId;
+      const placed = parsed.data.spaceId !== undefined || parsed.data.startsAt !== undefined || parsed.data.durationMinutes !== undefined;
+      if (roomId !== null && placed && !(await lockLiveRoom(tx, joined.event.venueId, roomId))) return "room_deleted" as const;
+      const [written] = await tx.update(eventPhases).set({
+        spaceId: parsed.data.spaceId === undefined ? current.spaceId : parsed.data.spaceId,
+        name: parsed.data.name ?? current.name,
+        startsAt: parsed.data.startsAt === undefined ? current.startsAt : dateOrNull(parsed.data.startsAt),
+        durationMinutes: parsed.data.durationMinutes ?? current.durationMinutes,
+        guestCount: parsed.data.guestCount === undefined ? current.guestCount : parsed.data.guestCount,
+        opsTasksCount: parsed.data.opsTasksCount ?? current.opsTasksCount,
+        reviewGatesCount: parsed.data.reviewGatesCount ?? current.reviewGatesCount,
+        densityStatus: parsed.data.densityStatus ?? current.densityStatus,
+        densityLabel: parsed.data.densityLabel ?? current.densityLabel,
+        staffConflictsStatus: parsed.data.staffConflictsStatus ?? current.staffConflictsStatus,
+        staffConflictsLabel: parsed.data.staffConflictsLabel ?? current.staffConflictsLabel,
+        notes: parsed.data.notes === undefined ? current.notes : parsed.data.notes,
+        updatedAt: new Date(),
+      }).where(eq(eventPhases.id, params.data.id)).returning();
+      return written;
+    });
 
+    if (updated === "room_deleted") return eventPhaseSpaceMismatch(reply);
     if (updated === undefined) {
       return reply.status(500).send({ error: "Failed to update event phase", code: "EVENT_PHASE_UPDATE_FAILED" });
     }
     const affectedSurfaces = changedSurfacesForPhasePatch(parsed.data);
     if (affectedSurfaces.length > 0) {
-      const actorRole = EventPlanAudienceRoleSchema.parse(request.user.role);
+      const actorRole = toEventPlanAudienceRole(request.user.role);
       await recordEventPlanChange(db, {
         eventId: joined.event.id,
         venueId: joined.event.venueId,

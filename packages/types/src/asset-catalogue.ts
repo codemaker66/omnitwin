@@ -36,12 +36,21 @@ export interface CanonicalAsset {
   readonly slug: string;
   /** Human-readable name — shown in UI, stored in DB, used for hallkeeper sheet. */
   readonly name: string;
+  /**
+   * The words a guest reads, only where `name` is a maker's model reference
+   * ("Burgess Turini 18/3"). The planner shows it and the visitor's plan
+   * prints it; `name` stays the stock identity the database, inventory and
+   * hallkeeper sheet use. See `assetDisplayName`.
+   */
+  readonly plainName?: string;
   /** FurnitureCategory enum value. */
   readonly category: FurnitureCategory;
   /** Dimensions in real-world metres. */
   readonly widthM: number;
   readonly depthM: number;
   readonly heightM: number;
+  /** Provisional planning dimensions awaiting measurement confirmation. */
+  readonly dimensionStatus?: "approximate";
   /** Seated capacity. Null for non-seating items (stages, AV, decor). */
   readonly seatCount: number | null;
   /** Collision shape hint for the 3D editor. */
@@ -54,6 +63,10 @@ export interface CanonicalAsset {
   readonly subtitle: string;
   /** Colour for the placeholder mesh (hex). */
   readonly color: string;
+  /** Optional versioned presentation asset; dimensions remain catalogue facts. */
+  readonly meshUrl?: string;
+  /** Render of the supplied 3D model, not a photograph or stock evidence. */
+  readonly thumbnailUrl?: string;
   /**
    * Implicit event-sheet requirements triggered by placing this asset.
    * Drives the "Technical requirements" section on the hallkeeper
@@ -85,17 +98,19 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
     category: "table",
     widthM: 1.83, depthM: 1.83, heightM: 0.76,
     seatCount: 10, collisionType: "cylinder", tableShape: "round",
-    maxCount: null, subtitle: "1.8m round \u00B7 seats up to 12", color: "#c4a882",
+    maxCount: null, subtitle: "1.8m round \u00B7 seats 10", color: "#c4a882",
     equipmentTags: [],
   },
   {
     id: "c0d0b2df-23de-5265-81f3-2c06af79697d",
     slug: "trestle-6ft",
+    meshUrl: "/models/furniture/trestle-6ft/v1/model.glb",
+    thumbnailUrl: "/models/furniture/trestle-6ft/v1/preview.webp",
     name: "6ft Trestle Table",
     category: "table",
     widthM: 1.83, depthM: 0.76, heightM: 0.74,
     seatCount: null, collisionType: "box", tableShape: "rectangular",
-    maxCount: null, subtitle: "1.8m \u00D7 0.76m \u00B7 seats up to 20", color: "#b89b72",
+    maxCount: null, subtitle: "1.8m \u00D7 0.76m \u00B7 seats 6", color: "#b89b72",
     equipmentTags: [],
   },
   {
@@ -105,7 +120,7 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
     category: "table",
     widthM: 1.22, depthM: 0.76, heightM: 0.74,
     seatCount: null, collisionType: "box", tableShape: "rectangular",
-    maxCount: null, subtitle: "1.2m \u00D7 0.76m \u00B7 seats up to 12", color: "#b89b72",
+    maxCount: null, subtitle: "1.2m \u00D7 0.76m \u00B7 seats 4", color: "#b89b72",
     equipmentTags: [],
   },
   {
@@ -121,6 +136,8 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
   {
     id: "a06f4c87-0ad6-5573-85a4-025276c2de03",
     slug: "poseur-table-black",
+    meshUrl: "/models/furniture/poseur-table-black/v1/model.glb",
+    thumbnailUrl: "/models/furniture/poseur-table-black/v1/preview.webp",
     name: "Poseur Table (Black)",
     category: "table",
     widthM: 0.60, depthM: 0.60, heightM: 1.05,
@@ -131,6 +148,8 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
   {
     id: "55534f43-9515-5489-8963-f314712ae4db",
     slug: "poseur-table-white",
+    meshUrl: "/models/furniture/poseur-table-white/v1/model.glb",
+    thumbnailUrl: "/models/furniture/poseur-table-white/v1/preview.webp",
     name: "Poseur Table (White)",
     category: "table",
     widthM: 0.60, depthM: 0.60, heightM: 1.05,
@@ -151,12 +170,31 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
     equipmentTags: [],
   },
 
+  {
+    id: "7f1fb7a2-5210-57b1-9108-11255c059520",
+    slug: "burgess-turini-18-3",
+    name: "Burgess Turini 18/3",
+    // The velvet sibling of the Checked Banquet Chair (crafted-chairs.ts).
+    plainName: "Velvet Banquet Chair",
+    category: "chair",
+    // Manufacturer's standard 18/3 specifications, identified by Blake.
+    // The supplied Rodin model is generated presentation geometry.
+    widthM: 0.42, depthM: 0.58, heightM: 0.88,
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "42 × 58cm · seat height 44.5cm", color: "#bd7769",
+    meshUrl: "/models/furniture/burgess-turini-18-3/v1/chair.glb",
+    thumbnailUrl: "/models/furniture/burgess-turini-18-3/v1/preview.webp",
+    equipmentTags: [],
+  },
+
   // --- Stage ---
   // Stages imply dimmable lighting so the hallkeeper confirms the room
   // can spotlight a speaker/performer without floodlighting the audience.
   {
     id: "dec6b24b-d72c-5e5e-a883-cc9deed2f322",
     slug: "platform",
+    meshUrl: "/models/furniture/platform/v1/model.glb",
+    thumbnailUrl: "/models/furniture/platform/v1/preview.webp",
     name: "Platform",
     category: "stage",
     widthM: 2.44, depthM: 1.22, heightM: 0.40,
@@ -305,12 +343,361 @@ export const CANONICAL_ASSETS: readonly CanonicalAsset[] = [
   {
     id: "e10816ab-5ae2-5925-914d-7ad60d33530f",
     slug: "bar-counter",
+    meshUrl: "/models/furniture/bar-counter/v1/model.glb",
+    thumbnailUrl: "/models/furniture/bar-counter/v1/preview.webp",
     name: "Bar",
     category: "other",
     widthM: 1.60, depthM: 0.61, heightM: 1.208,
     seatCount: null, collisionType: "box", tableShape: null,
     maxCount: null, subtitle: "1.6m \u00D7 0.61m \u00B7 dark wood", color: "#3a2418",
     equipmentTags: [],
+  },
+
+  // --- Supplied furniture batch (2026-09-07) ---
+  // New item envelopes are provisional planning sizes, not measured venue facts.
+  // Supplied source geometry/materials and calibration are recorded beside each GLB.
+  {
+    id: "b55671ff-925d-573f-bf11-359e15736557",
+    slug: "trestle-4ft-black",
+    name: "4ft Trestle Table (Black Cloth)",
+    category: "table",
+    widthM: 1.22, depthM: 0.76, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: "rectangular",
+    maxCount: null, subtitle: "Black cloth included", color: "#242424",
+    meshUrl: "/models/furniture/trestle-4ft-black/v1/model.glb",
+    thumbnailUrl: "/models/furniture/trestle-4ft-black/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "166ead7c-6eba-5462-8380-519e9ba8e4bd",
+    slug: "trestle-4ft-white",
+    name: "4ft Trestle Table (White Cloth)",
+    category: "table",
+    widthM: 1.22, depthM: 0.76, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: "rectangular",
+    maxCount: null, subtitle: "White cloth included", color: "#eeeae3",
+    meshUrl: "/models/furniture/trestle-4ft-white/v1/model.glb",
+    thumbnailUrl: "/models/furniture/trestle-4ft-white/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "0275b4b9-1dc9-5af1-bd28-387d314abdf2",
+    slug: "trestle-6ft-black",
+    name: "Trestle Table (Black Cloth)",
+    category: "table",
+    widthM: 1.83, depthM: 0.76, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: "rectangular",
+    maxCount: null, subtitle: "Black cloth included", color: "#242424",
+    meshUrl: "/models/furniture/trestle-6ft-black/v1/model.glb",
+    thumbnailUrl: "/models/furniture/trestle-6ft-black/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "b5ff8bd6-2cf9-574e-8102-256b7442313f",
+    slug: "trestle-6ft-white",
+    name: "Trestle Table (White Cloth)",
+    category: "table",
+    widthM: 1.83, depthM: 0.76, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: "rectangular",
+    maxCount: null, subtitle: "White cloth included", color: "#eeeae3",
+    meshUrl: "/models/furniture/trestle-6ft-white/v1/model.glb",
+    thumbnailUrl: "/models/furniture/trestle-6ft-white/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "dd53b7d4-7683-5e30-939f-d7190201e19f",
+    slug: "trestle-6ft-wooden",
+    name: "6ft Wooden Trestle Table",
+    category: "table",
+    widthM: 1.83, depthM: 0.76, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: "rectangular",
+    maxCount: null, subtitle: "Wooden top · no cloth", color: "#8b6140",
+    meshUrl: "/models/furniture/trestle-6ft-wooden/v1/model.glb",
+    thumbnailUrl: "/models/furniture/trestle-6ft-wooden/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "4a84c25a-a205-59d3-a821-869c99b51430",
+    slug: "round-table-6ft-black",
+    name: "Round Table (Black Cloth)",
+    category: "table",
+    widthM: 1.83, depthM: 1.83, heightM: 0.76,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "cylinder", tableShape: "round",
+    maxCount: null, subtitle: "Black cloth included", color: "#242424",
+    meshUrl: "/models/furniture/round-table-6ft-black/v1/model.glb",
+    thumbnailUrl: "/models/furniture/round-table-6ft-black/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "aec69e97-d577-5931-ba13-8258dbdd9050",
+    slug: "round-table-6ft-white",
+    name: "Round Table (White Cloth)",
+    category: "table",
+    widthM: 1.83, depthM: 1.83, heightM: 0.76,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "cylinder", tableShape: "round",
+    maxCount: null, subtitle: "White cloth included", color: "#eeeae3",
+    meshUrl: "/models/furniture/round-table-6ft-white/v1/model.glb",
+    thumbnailUrl: "/models/furniture/round-table-6ft-white/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "6f56f59e-b35d-5ed3-af15-c99790cf4cd0",
+    slug: "cake-cutting-table",
+    name: "Cake Cutting Table",
+    category: "table",
+    widthM: 1.1, depthM: 1.1, heightM: 0.76,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "cylinder", tableShape: "round",
+    maxCount: null, subtitle: "White cloth included", color: "#eeeae3",
+    meshUrl: "/models/furniture/cake-cutting-table/v1/model.glb",
+    thumbnailUrl: "/models/furniture/cake-cutting-table/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "1c552d4e-35b5-5eca-be3c-7b56e294c47b",
+    slug: "ceremony-table",
+    name: "Ceremony Table",
+    category: "table",
+    widthM: 1.6, depthM: 1, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: "rectangular",
+    maxCount: null, subtitle: "Signing table for the ceremony", color: "#eeeae3",
+    meshUrl: "/models/furniture/ceremony-table/v1/model.glb",
+    thumbnailUrl: "/models/furniture/ceremony-table/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "ff127eed-4a88-5274-becb-3c5e65e1810b",
+    slug: "checked-banquet-chair",
+    name: "Checked Banquet Chair",
+    category: "chair",
+    widthM: 0.48, depthM: 0.62, heightM: 0.9,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Padded · stackable", color: "#a28a65",
+    meshUrl: "/models/furniture/checked-banquet-chair/v1/model.glb",
+    thumbnailUrl: "/models/furniture/checked-banquet-chair/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "55aed51f-aee8-5fd0-b8d0-bb11053ae2a5",
+    slug: "room-divider",
+    name: "Folding Room Divider",
+    category: "other",
+    widthM: 4.2, depthM: 0.75, heightM: 1.8,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Folding screen", color: "#764735",
+    meshUrl: "/models/furniture/room-divider/v1/model.glb",
+    thumbnailUrl: "/models/furniture/room-divider/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "e7336170-233c-518e-9af2-8fa3807c0e8a",
+    slug: "round-cafe-table-white",
+    name: "Round Café Table (White Cloth)",
+    category: "table",
+    widthM: 0.9, depthM: 0.9, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "cylinder", tableShape: "round",
+    maxCount: null, subtitle: "White cloth included", color: "#eeeae3",
+    meshUrl: "/models/furniture/round-cafe-table-white/v1/model.glb",
+    thumbnailUrl: "/models/furniture/round-cafe-table-white/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "a14d8f4d-24fd-51df-b89b-68dcab56bf0e",
+    slug: "square-cafe-table-white",
+    name: "Square Café Table (White Cloth)",
+    category: "table",
+    widthM: 1.05, depthM: 1.05, heightM: 0.74,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: "rectangular",
+    maxCount: null, subtitle: "White cloth included", color: "#eeeae3",
+    meshUrl: "/models/furniture/square-cafe-table-white/v1/model.glb",
+    thumbnailUrl: "/models/furniture/square-cafe-table-white/v1/preview.webp",
+    equipmentTags: [],
+  },
+  {
+    id: "94facedd-4305-5094-af1e-d5f772f51702",
+    slug: "servery-unit",
+    name: "Servery Unit",
+    category: "other",
+    widthM: 2.05, depthM: 0.6, heightM: 0.9,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Service counter for catering", color: "#805d45",
+    meshUrl: "/models/furniture/servery-unit/v1/model.glb",
+    thumbnailUrl: "/models/furniture/servery-unit/v1/preview.webp",
+    equipmentTags: [],
+  },
+
+  // --- Trades Hall equipment intake (source document dated 2026-09-05) -------
+  // Identities for equipment the venue reports owning but which had no
+  // catalogue entry, so stock can be recorded against a real item instead of
+  // being absent. Reported physical quantities live in the venue inventory,
+  // never here: this list is identity, geometry and presentation only.
+  //
+  // Dimensions: the source document states no chair, screen or microphone
+  // measurements, so every envelope below is a provisional planning size
+  // (`dimensionStatus: "approximate"`) and none of them is a measured venue
+  // fact. The staging decks are the exception in plan — 6 × 4 ft and 6 × 3 ft
+  // are stated — but their deck height is not, so they stay approximate too.
+  {
+    id: "ea8b110e-b4a6-5185-8ee3-932d77508721",
+    slug: "chiavari-chair",
+    name: "Chiavari Wedding Chair",
+    category: "chair",
+    // A UK hire supplier's Chiavari (43 × 41 × 92 cm, seat 44 cm; planner-qol
+    // research/chair-sizes.md, 26 Oct 2026). The venue's own make is unknown
+    // and its chairs unmeasured; Chiavari run 40 to 43 cm wide.
+    widthM: 0.43, depthM: 0.41, heightM: 0.92,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Ballroom chair · stackable", color: "#c9a227",
+    equipmentTags: [],
+  },
+  {
+    id: "45bd06d4-44b4-5e8e-8df7-5ddd513feb9e",
+    slug: "gallery-chair-red-gold",
+    name: "Red and Gold Gallery Chair",
+    category: "chair",
+    widthM: 0.45, depthM: 0.45, heightM: 0.90,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Gallery seating · red and gold", color: "#8c2f2f",
+    equipmentTags: [],
+  },
+  {
+    id: "34780845-a465-5abb-ab8f-953ff90bc9c1",
+    slug: "pink-chair",
+    name: "Pink Chair",
+    category: "chair",
+    // The venue's pink chair is the Burgess Turini 18/3 (Blake, 26 Oct 2026),
+    // so it takes that maker's envelope. It stays approximate: the
+    // identification is Blake's, and no one has measured the venue's chairs.
+    // The stock import records the venue's count here; the planner sets the
+    // burgess-turini-18-3 entry, which the store limit counts against this
+    // record (web lib/card-stock).
+    widthM: 0.42, depthM: 0.58, heightM: 0.88,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Padded · stackable · 42 × 58cm", color: "#c98a9b",
+    equipmentTags: [],
+  },
+  // Four highchairs, kept as separate identities because the venue counts them
+  // separately. Merging them into one row would invent a pooled count.
+  {
+    id: "67974103-36a8-59df-8102-13fdee55d97e",
+    slug: "highchair-white",
+    name: "White Highchair",
+    category: "chair",
+    widthM: 0.50, depthM: 0.55, heightM: 0.95,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Child seat", color: "#f0ede8",
+    equipmentTags: [],
+  },
+  {
+    id: "f642b94e-8f3a-5fbd-bb15-8e071113f5de",
+    slug: "highchair-green",
+    name: "Green Highchair",
+    category: "chair",
+    widthM: 0.50, depthM: 0.55, heightM: 0.95,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Child seat", color: "#4c6b4a",
+    equipmentTags: [],
+  },
+  {
+    id: "f4bf707a-c565-5f52-9afb-2340b1ffbaa9",
+    slug: "highchair-blue",
+    name: "Blue Highchair",
+    category: "chair",
+    widthM: 0.50, depthM: 0.55, heightM: 0.95,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Child seat", color: "#3f5d7d",
+    equipmentTags: [],
+  },
+  {
+    id: "1ca08680-3741-5119-9db9-b7aa1c554e2e",
+    slug: "highchair-wooden",
+    name: "Wooden Highchair",
+    category: "chair",
+    // A typical wooden commercial highchair (Bolero type: 51 × 51 × 75 cm,
+    // seat 50 cm; planner-qol research/chair-sizes.md). The make is unknown.
+    widthM: 0.51, depthM: 0.51, heightM: 0.75,
+    dimensionStatus: "approximate",
+    seatCount: 1, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Child seat", color: "#8b6140",
+    equipmentTags: [],
+  },
+  // Staging decks tile into a stage; like the existing platforms they imply
+  // dimmable lighting so a speaker can be lit without flooding the room.
+  {
+    id: "11d806d6-ac85-5519-b25f-78e86b9141ce",
+    slug: "staging-deck-6x4",
+    name: "6ft × 4ft Staging Deck",
+    category: "stage",
+    widthM: 1.83, depthM: 1.22, heightM: 0.40,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Tiles into a stage", color: "#4a4a4a",
+    equipmentTags: ["dimmable-lighting"],
+  },
+  {
+    id: "5276f0e8-533c-5aa3-acf2-a9631d3d8cef",
+    slug: "staging-deck-6x3",
+    name: "6ft × 3ft Staging Deck",
+    category: "stage",
+    widthM: 1.83, depthM: 0.91, heightM: 0.40,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Tiles into a stage", color: "#4a4a4a",
+    equipmentTags: ["dimmable-lighting"],
+  },
+  // The source writes the screen size as `65’`, so the unit is unconfirmed; the
+  // envelope below is a generic mobile-screen size, not a stated diagonal.
+  {
+    id: "83681742-320e-5429-af35-e11fb190f9a1",
+    slug: "hisense-television",
+    name: "Hisense Television",
+    category: "av",
+    widthM: 1.50, depthM: 0.55, heightM: 1.80,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Screen on a mobile stand", color: "#1f1f24",
+    equipmentTags: ["power-outlet", "av-cable-path"],
+  },
+  {
+    id: "c37b53d1-ab5c-5ae4-8ed5-50c069ef593f",
+    slug: "handheld-microphone",
+    name: "Handheld Microphone",
+    category: "av",
+    widthM: 0.05, depthM: 0.05, heightM: 0.23,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Handheld · for a speaker or host", color: "#2a2a2a",
+    equipmentTags: ["power-outlet", "av-cable-path"],
+  },
+  {
+    id: "48850450-aec6-5c31-b9fd-68414bc726e8",
+    slug: "lapel-microphone",
+    name: "Lapel Microphone",
+    category: "av",
+    widthM: 0.05, depthM: 0.05, heightM: 0.10,
+    dimensionStatus: "approximate",
+    seatCount: null, collisionType: "box", tableShape: null,
+    maxCount: null, subtitle: "Clip-on · worn by the speaker", color: "#2a2a2a",
+    equipmentTags: ["power-outlet", "av-cable-path"],
   },
 ];
 
@@ -334,4 +721,69 @@ export function getCanonicalAssetById(id: string): CanonicalAsset | undefined {
 
 export function getCanonicalAssetBySlug(slug: string): CanonicalAsset | undefined {
   return bySlug.get(slug);
+}
+
+/**
+ * The name a guest reads for a catalogue item, as the planner shows it: its
+ * `plainName` where the catalogue name is a maker's model reference, else
+ * the stored name. An item outside the canonical catalogue keeps the name it
+ * was stored with.
+ */
+export function assetDisplayName(id: string, storedName: string): string {
+  return byId.get(id)?.plainName ?? storedName;
+}
+
+// ---------------------------------------------------------------------------
+// Seat truth (card-dock spec §17.2, Q-09)
+//
+// One reader for how many people a dining table is set for: the cards, the
+// seat stepper, Lay out, the plane and the hallkeeper sheet all ask
+// `seatsFor`. `seatCount` above stays as it is, because the API sums it as
+// a capacity fallback and the seed writes it to the database.
+//
+// Figures are covers at the planner's 0.6 m pitch with the default chair,
+// never more than `seatCapacity` (packages/web/src/lib/table-group.ts) fits.
+// They are planning figures, not Trades Hall's own; the hall may set its own.
+// ---------------------------------------------------------------------------
+
+/** How many a dining table is set for by default, and how far + and − may take it. */
+export interface SeatRange {
+  readonly default: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+/** Seats by base piece. */
+const DINING_SEATS: Readonly<Record<string, SeatRange>> = {
+  "round-table-6ft": { default: 10, min: 8, max: 12 },
+  // Three a side; the ends take one each.
+  "trestle-6ft": { default: 6, min: 2, max: 8 },
+  "trestle-4ft": { default: 4, min: 2, max: 6 },
+  "round-cafe-table-white": { default: 4, min: 2, max: 6 },
+  "square-cafe-table-white": { default: 4, min: 2, max: 4 },
+};
+
+/** Cloth and finish variants take their base piece's seats. */
+const DINING_SEAT_BASE: Readonly<Record<string, string>> = {
+  "round-table-6ft-black": "round-table-6ft",
+  "round-table-6ft-white": "round-table-6ft",
+  "trestle-6ft-black": "trestle-6ft",
+  "trestle-6ft-white": "trestle-6ft",
+  "trestle-6ft-wooden": "trestle-6ft",
+  "trestle-4ft-black": "trestle-4ft",
+  "trestle-4ft-white": "trestle-4ft",
+};
+
+/** The base piece whose seats a catalogue piece takes (itself when it has no base). */
+export function seatBaseSlug(slug: string): string {
+  return Object.hasOwn(DINING_SEAT_BASE, slug) ? DINING_SEAT_BASE[slug] ?? slug : slug;
+}
+
+/**
+ * The seats a catalogue piece is set for, or null when it is not seated
+ * dining (chairs, poseurs, the cake and ceremony tables, staging, AV).
+ */
+export function seatsFor(item: { readonly slug: string }): SeatRange | null {
+  const base = seatBaseSlug(item.slug);
+  return Object.hasOwn(DINING_SEATS, base) ? DINING_SEATS[base] ?? null : null;
 }

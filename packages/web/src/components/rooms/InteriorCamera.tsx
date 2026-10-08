@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, type ReactElement } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
+import { interiorInputBlocked, interiorLookButton, type InteriorCameraInputPolicy } from "./interior-camera-input.js";
+import { DRAG_THRESHOLD_PX } from "../../lib/selection.js";
+import { KEY_PRIORITY, usePlannerKeyBindings, type KeyChord } from "../../lib/planner-keys.js";
 import {
   wheelStepMetres,
+  pinchStepMetres,
   clampPitch,
   containPosition,
   lookSensitivity,
@@ -44,8 +48,15 @@ const LOOK_TAU = 0.075;
 const MOVE_TAU = 0.16;
 /** Metres per wheel notch. A trackpad flick is one notch spread over many events. */
 const WHEEL_STEP_M = 0.55;
+/** Metres walked by spreading two fingers across the whole screen. */
+const PINCH_SPAN_M = 6;
+/** The most one touch event of a pinch may move, against a coarse late event. */
+const PINCH_MAX_STEP_M = 1;
 /** Metres per second on the keyboard. */
 const WALK_SPEED = 2.4;
+/** W A S D, with Shift or without, and the arrows, by the character typed. */
+const WALK_KEYS: readonly KeyChord[] = ["w", "a", "s", "d", "W", "A", "S", "D", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]
+  .map((key) => ({ key }));
 
 /**
  * Where the camera is, for tests and probes.
@@ -84,17 +95,26 @@ function useKeyed<T>(value: T, key: string): T {
 }
 
 export interface InteriorCameraProps {
-  readonly spawn: { readonly position: Vec3; readonly yaw: number };
+  readonly spawn: { readonly position: Vec3; readonly yaw: number; readonly pitch?: number };
+  /** Standalone walk keeps grab-to-look; planner reserves left drag for edits. */
+  readonly inputPolicy?: InteriorCameraInputPolicy;
+  /** Synchronous ownership check prevents a last frame racing a bookmark/tour. */
+  readonly ownsCamera?: () => boolean;
+  /** Planner placement/drawing tools retain their existing touch gestures. */
+  readonly touchLookEnabled?: () => boolean;
+  /** Editing tools can reserve keyboard navigation independently of looking. */
+  readonly keyboardNavigationEnabled?: () => boolean;
+  /** Disable when the host Canvas owns resolution throughout camera changes. */
+  readonly managePixelRatio?: boolean;
   readonly bounds: Bounds;
   /** Ceiling height above the floor, so the pitch limit can suit the room. */
   readonly roomHeightM?: number;
   /**
    * Pixel ratio while the view is settled / in motion.
    *
-   * The walkthrough page keeps the defaults (full detail at rest, 1 while
-   * driving). The planner passes its own budget: its canvas normally runs at
-   * 0.75 and must get that exact value back when walk mode ends — which the
-   * unmount restore below guarantees.
+   * The standalone walkthrough keeps its existing defaults (full detail at
+   * rest, 1 while driving). These values apply only with managePixelRatio=true;
+   * the planner's host Canvas owns resolution instead.
    */
   readonly settledDpr?: number;
   readonly motionDpr?: number;
@@ -116,6 +136,11 @@ export function InteriorCamera({
   settledDpr,
   motionDpr = 1,
   onMotionChange,
+  inputPolicy = "walk",
+  ownsCamera,
+  touchLookEnabled,
+  keyboardNavigationEnabled,
+  managePixelRatio = true,
 }: InteriorCameraProps): ReactElement {
   const camera = useThree((state) => state.camera);
   const gl = useThree((state) => state.gl);
@@ -127,7 +152,7 @@ export function InteriorCamera({
   useEffect(() => { onMotionChangeRef.current = onMotionChange; }, [onMotionChange]);
   const reportedMoving = useRef<boolean | null>(null);
 
-  const spawn = useKeyed(spawnProp, `${spawnProp.position.join(",")}|${String(spawnProp.yaw)}`);
+  const spawn = useKeyed(spawnProp, `${spawnProp.position.join(",")}|${String(spawnProp.yaw)}|${String(spawnProp.pitch ?? 0)}`);
   const bounds = useKeyed(boundsProp, `${boundsProp.min.join(",")}|${boundsProp.max.join(",")}`);
 
   // How far up this room allows. A 2.18 m ceiling and a dome are not the same
@@ -140,9 +165,10 @@ export function InteriorCamera({
   }, [roomHeightM, spawn]);
 
   useEffect(() => {
+    if (!managePixelRatio) return undefined;
     const mountDpr = gl.getPixelRatio();
     return () => { gl.setPixelRatio(mountDpr); };
-  }, [gl]);
+  }, [gl, managePixelRatio]);
 
   // Wake the demand loop the moment this camera takes over. Its useFrame is
   // what teleports the view to the spawn — and useFrame cannot run while the
@@ -155,8 +181,8 @@ export function InteriorCamera({
   const start = useMemo<CameraState>(() => ({
     position: containPosition(spawn.position, bounds),
     yaw: spawn.yaw,
-    pitch: 0,
-  }), [spawn, bounds]);
+    pitch: clampPitch(spawn.pitch ?? 0, maxPitchUp),
+  }), [spawn, bounds, maxPitchUp]);
 
   const current = useRef<CameraState>({ ...start, position: [...start.position] as Vec3 });
   const target = useRef<CameraState>({ ...start, position: [...start.position] as Vec3 });
@@ -179,8 +205,54 @@ export function InteriorCamera({
     // Every handler wakes the demand loop. Without this the scene simply does
     // not redraw, because useFrame is not running to notice the input at all.
     const wake = (): void => { invalidate(); };
+    const blocked = (eventTarget: EventTarget | null): boolean =>
+      ownsCamera?.() === false || interiorInputBlocked(inputPolicy, eventTarget);
+    let touchStart: { x: number; y: number; pointerId: number } | null = null;
+    let touchLookMoved = false;
+    const suppressedTouches = new Set<number>();
+    // The looking finger's latest point, and a second finger pinching against
+    // it: spreading the two walks forward and closing them walks back.
+    let primaryAt: { x: number; y: number } | null = null;
+    let pinch: { pointerId: number; x: number; y: number; spread: number } | null = null;
+    const stepByPinch = (): void => {
+      if (pinch === null || primaryAt === null) return;
+      const spread = Math.hypot(pinch.x - primaryAt.x, pinch.y - primaryAt.y);
+      const step = pinchStepMetres(spread - pinch.spread, canvas.clientWidth, PINCH_SPAN_M, PINCH_MAX_STEP_M);
+      pinch.spread = spread;
+      if (step === 0) return;
+      target.current.position = containPosition(
+        moveOnFloorPlane(target.current.position, target.current.yaw, step, 0),
+        bounds,
+      );
+      wake();
+    };
 
     const onPointerDown = (event: PointerEvent): void => {
+      if (!interiorLookButton(inputPolicy, event.button, event.pointerType) || blocked(event.target)) return;
+      if (inputPolicy === "planner" && event.pointerType === "touch") {
+        if (!event.isPrimary) {
+          if (touchStart !== null) {
+            suppressedTouches.add(event.pointerId);
+            event.stopImmediatePropagation();
+            // A second finger on the looking one makes a pinch: the look holds
+            // while the two fingers walk the view, and neither lift selects.
+            if (pinch === null && primaryAt !== null && dragging.current) {
+              pinch = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, spread: Math.hypot(event.clientX - primaryAt.x, event.clientY - primaryAt.y) };
+              touchLookMoved = true;
+            }
+          }
+          return;
+        }
+        suppressedTouches.delete(event.pointerId);
+        if (touchLookEnabled?.() === false) return;
+        touchStart = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+        primaryAt = { x: event.clientX, y: event.clientY };
+        touchLookMoved = false;
+      }
+      if (inputPolicy === "planner") {
+        // Clicking the canvas returns keyboard ownership from a toolbar button.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }
       dragging.current = true;
       lastPointer.current = { x: event.clientX, y: event.clientY };
       canvas.setPointerCapture(event.pointerId);
@@ -188,7 +260,31 @@ export function InteriorCamera({
     };
 
     const onPointerMove = (event: PointerEvent): void => {
+      if (suppressedTouches.has(event.pointerId)) {
+        event.stopImmediatePropagation();
+        if (pinch?.pointerId === event.pointerId) {
+          pinch.x = event.clientX;
+          pinch.y = event.clientY;
+          stepByPinch();
+        }
+        return;
+      }
       if (!dragging.current) return;
+      if (blocked(document.activeElement)) { dragging.current = false; return; }
+      if (inputPolicy === "planner" && event.pointerType === "touch") {
+        if (touchStart?.pointerId !== event.pointerId || touchLookEnabled?.() === false) return;
+        primaryAt = { x: event.clientX, y: event.clientY };
+        if (pinch !== null) {
+          event.stopImmediatePropagation();
+          stepByPinch();
+          return;
+        }
+        if (!touchLookMoved && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) <= DRAG_THRESHOLD_PX) return;
+        touchLookMoved = true;
+        // A touch drag belongs to navigation. Keep SelectionSystem's tap
+        // candidate from turning into a marquee on a later move event.
+        event.stopImmediatePropagation();
+      }
       const last = lastPointer.current;
       if (last === null) return;
       const dx = event.clientX - last.x;
@@ -209,6 +305,22 @@ export function InteriorCamera({
     };
 
     const onPointerUp = (event: PointerEvent): void => {
+      if (suppressedTouches.delete(event.pointerId)) {
+        if (pinch?.pointerId === event.pointerId) {
+          pinch = null;
+          // The finger still down looks on from where it is, without a jump.
+          if (primaryAt !== null) lastPointer.current = { ...primaryAt };
+        }
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (inputPolicy === "planner" && event.pointerType === "touch" && touchStart?.pointerId === event.pointerId) {
+        if (touchLookMoved) event.stopImmediatePropagation();
+        touchStart = null;
+        touchLookMoved = false;
+        primaryAt = null;
+        pinch = null;
+      }
       dragging.current = false;
       lastPointer.current = null;
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
@@ -216,6 +328,7 @@ export function InteriorCamera({
     };
 
     const onWheel = (event: WheelEvent): void => {
+      if (blocked(document.activeElement)) return;
       event.preventDefault();
       const step = wheelStepMetres(event.deltaY, event.deltaMode, WHEEL_STEP_M);
       target.current.position = containPosition(
@@ -225,42 +338,80 @@ export function InteriorCamera({
       wake();
     };
 
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Home") {
-        target.current.position = [...start.position] as Vec3;
-        target.current.yaw = start.yaw;
-        target.current.pitch = 0;
-        wake();
-        return;
-      }
-      keys.current.add(event.key.toLowerCase());
-      wake();
-    };
-    const onKeyUp = (event: KeyboardEvent): void => {
-      keys.current.delete(event.key.toLowerCase());
-      wake();
+    // The keys walk through the planner's one keyboard owner (WALK_KEYS below).
+    const onBlur = (): void => { keys.current.clear(); dragging.current = false; pinch = null; wake(); };
+    const onContextMenu = (event: MouseEvent): void => {
+      if (inputPolicy === "planner" && !blocked(document.activeElement)) event.preventDefault();
     };
 
-    canvas.addEventListener("pointerdown", onPointerDown);
-    canvas.addEventListener("pointermove", onPointerMove);
-    canvas.addEventListener("pointerup", onPointerUp);
-    canvas.addEventListener("pointercancel", onPointerUp);
+    const capturePlannerPointers = inputPolicy === "planner";
+    canvas.addEventListener("pointerdown", onPointerDown, capturePlannerPointers);
+    canvas.addEventListener("pointermove", onPointerMove, capturePlannerPointers);
+    canvas.addEventListener("pointerup", onPointerUp, capturePlannerPointers);
+    canvas.addEventListener("pointercancel", onPointerUp, capturePlannerPointers);
     canvas.addEventListener("wheel", onWheel, { passive: false });
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
+    canvas.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("blur", onBlur);
 
     return () => {
-      canvas.removeEventListener("pointerdown", onPointerDown);
-      canvas.removeEventListener("pointermove", onPointerMove);
-      canvas.removeEventListener("pointerup", onPointerUp);
-      canvas.removeEventListener("pointercancel", onPointerUp);
+      canvas.removeEventListener("pointerdown", onPointerDown, capturePlannerPointers);
+      canvas.removeEventListener("pointermove", onPointerMove, capturePlannerPointers);
+      canvas.removeEventListener("pointerup", onPointerUp, capturePlannerPointers);
+      canvas.removeEventListener("pointercancel", onPointerUp, capturePlannerPointers);
       canvas.removeEventListener("wheel", onWheel);
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
+      canvas.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("blur", onBlur);
     };
-  }, [gl, invalidate, bounds, camera, maxPitchUp, start]);
+  }, [gl, invalidate, bounds, camera, maxPitchUp, start, inputPolicy, ownsCamera, touchLookEnabled]);
+
+  const blockedAt = (eventTarget: EventTarget | null): boolean =>
+    ownsCamera?.() === false || interiorInputBlocked(inputPolicy, eventTarget);
+
+  // W A S D and the arrows walk, Home goes back to where you came in (T-671
+  // slice 5: through the planner's one keyboard owner, above every other use
+  // of those keys, so in Walk D walks and never draws). A held key is let go
+  // on its keyup or when the window loses focus.
+  usePlannerKeyBindings([
+    {
+      keys: WALK_KEYS,
+      priority: KEY_PRIORITY.walk,
+      repeat: true,
+      when: () => !blockedAt(document.activeElement) && keyboardNavigationEnabled?.() !== false,
+      run: (event) => {
+        keys.current.add(event.key.toLowerCase());
+        invalidate();
+      },
+      release: (event) => {
+        if (event === null) keys.current.clear();
+        else keys.current.delete(event.key.toLowerCase());
+        invalidate();
+      },
+    },
+    {
+      keys: [{ key: "Home" }],
+      priority: KEY_PRIORITY.walk,
+      when: () => !blockedAt(document.activeElement) && keyboardNavigationEnabled?.() !== false,
+      run: () => {
+        target.current.position = [...start.position] as Vec3;
+        target.current.yaw = start.yaw;
+        target.current.pitch = start.pitch;
+        invalidate();
+      },
+    },
+  ]);
 
   useFrame((_state, delta) => {
+    if (ownsCamera?.() === false) { keys.current.clear(); dragging.current = false; return; }
+    if (keyboardNavigationEnabled?.() === false) {
+      keys.current.clear();
+      target.current.position = [...current.current.position];
+    }
+    if (interiorInputBlocked(inputPolicy, document.activeElement)) {
+      keys.current.clear();
+      dragging.current = false;
+      // Discard a held key's outstanding easing when an editor/modal takes focus.
+      target.current = { ...current.current, position: [...current.current.position] };
+    }
     // A stalled tab can hand back a delta of seconds; clamping stops one long
     // frame teleporting the viewer across the room.
     const dt = Math.min(delta, 1 / 20);
@@ -331,14 +482,16 @@ export function InteriorCamera({
       contained: isContained(now.position, bounds),
     };
 
-    // Spark re-sorts every gaussian whenever the camera moves, so a camera that
+    // The native renderer re-sorts every Gaussian whenever the camera moves, so a camera that
     // moves continuously turns an occasional cost into a per-frame one. Drop
     // resolution while the viewer is driving and restore it once they stop:
     // motion hides the softness, and stillness is when detail gets looked at.
-    const wantedDpr = settled
-      ? (settledDpr ?? Math.min(window.devicePixelRatio, 2))
-      : motionDpr;
-    if (gl.getPixelRatio() !== wantedDpr) gl.setPixelRatio(wantedDpr);
+    if (managePixelRatio) {
+      const wantedDpr = settled
+        ? (settledDpr ?? Math.min(window.devicePixelRatio, 2))
+        : motionDpr;
+      if (gl.getPixelRatio() !== wantedDpr) gl.setPixelRatio(wantedDpr);
+    }
 
     // Sustain the loop while anything is resolving, and let it stop when
     // nothing is — which is what keeps an idle room off the GPU entirely.

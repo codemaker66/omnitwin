@@ -435,6 +435,321 @@
       "when": 1785672000000,
       "tag": "0063_phase_layout_snapshot_immutability",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1788717600000,
+      "tag": "0064_manual_layout_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1788717700000,
+      "tag": "0065_venue_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1788717800000,
+      "tag": "0066_inventory_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1788717900000,
+      "tag": "0067_burgess_turini_chair",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1788718000000,
+      "tag": "0068_furniture_model_batch",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1788718100000,
+      "tag": "0069_four_foot_trestle_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1788787200000,
+      "tag": "0070_client_onboarding_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1790251200000,
+      "tag": "0071_configuration_foreign_key_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1790276400000,
+      "tag": "0072_enquiry_list_order_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1790424000000,
+      "tag": "0073_vocabulary_checks_and_hot_path_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1790427600000,
+      "tag": "0074_catalogue_reconcile",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1790431200000,
+      "tag": "0075_workspace_membership_role_vocabulary",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1790434800000,
+      "tag": "0076_turnaround_rules_editable",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1790521200000,
+      "tag": "0077_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1790607600000,
+      "tag": "0078_staff_rota",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1790694000000,
+      "tag": "0079_enquiry_source_and_room_choice",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1790780400000,
+      "tag": "0080_enquiry_source_refill",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1790866800000,
+      "tag": "0081_trigram_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1790953200000,
+      "tag": "0082_proposal_sent_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1791039600000,
+      "tag": "0083_proposal_sent_version_refill",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1791126000000,
+      "tag": "0084_proposal_comment_author",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1791212400000,
+      "tag": "0085_proposal_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1791298800000,
+      "tag": "0086_venue_location",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1791385200000,
+      "tag": "0087_living_timetable_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1791471600000,
+      "tag": "0088_booking_observations",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1791558000000,
+      "tag": "0089_pricing_rule_windows",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1791644400000,
+      "tag": "0090_booking_event_bind",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1791730800000,
+      "tag": "0091_ai_usage_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1791903600000,
+      "tag": "0092_operating_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1791990000000,
+      "tag": "0093_forward_book_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1792076400000,
+      "tag": "0094_remembered_dietary_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1792162800000,
+      "tag": "0095_supplier_records_kept",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1792249200000,
+      "tag": "0096_configuration_view_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1792335600000,
+      "tag": "0097_competitor_watch",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1792422000000,
+      "tag": "0098_people_book",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1792454400000,
+      "tag": "0100_enquiry_funnel",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1792508400000,
+      "tag": "0101_sheet_ticks_per_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1792540800000,
+      "tag": "0102_configuration_claim_secrets",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1793048400000,
+      "tag": "0103_researched_chair_sizes",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1793052000000,
+      "tag": "0104_deposits_and_signatures",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1793059200000,
+      "tag": "0105_product_writes_share_foundry_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1794362400000,
+      "tag": "0106_grand_hall_e57_interior",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1794369600000,
+      "tag": "0107_event_architect_ops_review_managers",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1794510000000,
+      "tag": "0108_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1794553200000,
+      "tag": "0109_web_vital_samples",
+      "breakpoints": true
     }
   ]
 }

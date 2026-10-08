@@ -292,6 +292,8 @@ describe("cross-module ID consistency", () => {
       preferredDate: "2025-12-01",
       estimatedGuests: 100,
       state: "submitted",
+      source: "website",
+      roomChosen: false,
       createdAt: NOW,
       updatedAt: NOW,
     });
@@ -756,6 +758,8 @@ describe("type-level compatibility", () => {
       preferredDate: null,
       estimatedGuests: null,
       state: "submitted",
+      source: "planner",
+      roomChosen: true,
       createdAt: NOW,
       updatedAt: NOW,
     });
@@ -818,8 +822,8 @@ describe("export count verification", () => {
     expect(FURNITURE_CATEGORIES).toHaveLength(9);
   });
 
-  it("USER_ROLES has exactly 5 roles", () => {
-    expect(USER_ROLES).toHaveLength(5);
+  it("USER_ROLES has exactly 8 roles", () => {
+    expect(USER_ROLES).toHaveLength(8);
   });
 
   it("ENQUIRY_STATUSES has exactly 7 statuses", () => {

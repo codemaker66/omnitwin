@@ -43,13 +43,21 @@ import {
   CONVENER_DELIBERATION_BEAT_MS,
   convenerReaction,
 } from "../features/trades-house/convener/convener-lines.js";
+import {
+  INTRO_ACHIEVEMENT,
+  INTRO_ARMORIAL_SIZES,
+  INTRO_ARMS,
+  RAIL_CREST_SIZES,
+  medallionCrestSrc,
+  railCrestSources,
+} from "../features/trades-house/quiz-image-sources.js";
 import { useMediaQuery } from "../hooks/use-media-query.js";
 import {
   CRAFT_ORDER,
   CRAFT_PROFILES,
   CRAFT_QUESTIONS,
   applyCraftQuizAnswer,
-  buildCraftIntroductionMailto,
+  craftIntroductionHref,
   ZERO_CRAFT_QUIZ_PROGRESS,
   rankCrafts,
   type CraftQuizOption,
@@ -76,9 +84,10 @@ function CraftRail({ craftIds, side }: CraftRailProps): ReactElement {
       {craftIds.map((craftId) => {
         const craft = CRAFT_PROFILES[craftId];
         const label = railLabel(craft.name);
+        const crest = railCrestSources(craft.crest);
         return (
           <div className={`craft-quiz-rail-item${label.length > 12 ? " is-long" : ""}`} key={craftId}>
-            <img data-testid="craft-rail-crest" src={craft.crest} alt={craft.name} />
+            <img data-testid="craft-rail-crest" srcSet={crest.srcSet} sizes={RAIL_CREST_SIZES} src={crest.src} alt={craft.name} />
             <span>{label}</span>
             <i aria-hidden="true">◆</i>
           </div>
@@ -103,10 +112,12 @@ function IntroScreen({ onBegin }: IntroScreenProps): ReactElement {
               building engraving fused above the shield, and arms-over-
               architecture reads as collage at invitation scale. */}
           <picture>
-            <source media="(min-width: 1180px)" srcSet="/trades-house-media/assets/crest-sm.png" />
+            <source media="(min-width: 1180px)" srcSet={INTRO_ARMS.srcSet} sizes={INTRO_ARMORIAL_SIZES} />
             <img
               className="craft-quiz-achievement"
-              src="/trades-house-media/assets/achievement.png"
+              srcSet={INTRO_ACHIEVEMENT.srcSet}
+              sizes={INTRO_ARMORIAL_SIZES}
+              src={INTRO_ACHIEVEMENT.src}
               alt="Trades House of Glasgow — Union is Strength"
             />
           </picture>
@@ -118,11 +129,10 @@ function IntroScreen({ onBegin }: IntroScreenProps): ReactElement {
           <span>is yours?</span>
         </h1>
         <div className="craft-quiz-divider" aria-hidden="true"><i>❖</i></div>
-        <p>{CRAFT_QUESTIONS.length} questions · four centuries · one fellowship</p>
+        <p>{CRAFT_QUESTIONS.length} questions</p>
         <button type="button" className="craft-quiz-begin" onClick={onBegin} aria-label="Begin the Craft quiz">
           Begin
         </button>
-        <p className="craft-quiz-intro-foot">Your journey into Glasgow’s living heritage</p>
       </div>
     </section>
   );
@@ -574,7 +584,7 @@ function ResultScreen({ ranking, hung, ledger, onRetake }: ResultScreenProps): R
         <span className="craft-result-ember is-four" />
         <span className="craft-result-ember is-five" />
         <ResultLaurel />
-        <img src={craft.crest} alt={`${craft.name} crest`} />
+        <img src={medallionCrestSrc(craft.crest)} alt={`${craft.name} crest`} />
       </div>
       <h1 id="craft-result-name">{craft.name}</h1>
       <p className="craft-result-archetype">{craft.archetype}</p>
@@ -601,10 +611,9 @@ function ResultScreen({ ranking, hung, ledger, onRetake }: ResultScreenProps): R
         )}
       </p>
       <YourYear lines={ledger} craftName={craft.name} />
-      <a className="craft-result-introduction" href={buildCraftIntroductionMailto(winner.craftId)}>Request an introduction</a>
+      <a className="craft-result-introduction" href={craftIntroductionHref(winner.craftId)}>Request an introduction</a>
       <button type="button" className="craft-result-retake" onClick={onRetake}>Retake the questions</button>
       <a className="craft-result-leaflet" href="/trades-house/leaflet">View the visitor leaflet</a>
-      <p className="craft-result-signoff">Host here · belong here</p>
     </section>
   );
 }

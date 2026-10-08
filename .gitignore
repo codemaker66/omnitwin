@@ -12,8 +12,11 @@ __pycache__/
 test-results/
 playwright-report/
 blob-report/
+packages/api/.test-results/platform-db/
 output/
 packages/*/output/
+# The set-down listening page's builds and check screenshots (tools/set-down-listening/README.md)
+tools/set-down-listening/out/
 
 # react-email dev preview / export artifacts (regenerated via `pnpm email:dev` / `email:export`)
 .react-email/
@@ -33,6 +36,9 @@ packages/api/src/scripts/customers.json
 
 # Production-smoke saved auth session (playwright storage state; never commit).
 .smoke/
+
+# Disposable database gate receipts are retained locally or in CI artifacts.
+packages/api/.test-results/
 
 # One-off `tree` scratchpads — regenerate locally as needed.
 web-structure.txt

@@ -22,6 +22,8 @@ const pricing = await import("../pricing.js");
 const spaces = await import("../spaces.js");
 const uploads = await import("../uploads.js");
 const configurations = await import("../configurations.js");
+const { parseRevisionConflict } = await import("../configuration-conflict.js");
+const proposals = await import("../proposals.js");
 
 function jsonResponse(data: unknown, status = 200): Response {
   return {
@@ -85,6 +87,33 @@ describe("enquiries response validation", () => {
     const { email: _omit, ...broken } = validEnquiry;
     fetchMock.mockResolvedValue(jsonResponse({ data: [broken] }));
     await expectValidationError(enquiries.listEnquiries());
+  });
+
+  it("returns a page with its total and the order the server confirmed", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({
+      data: [validEnquiry], meta: { total: 57, limit: 25, offset: 15, order: "created_desc" },
+    }));
+    const page = await enquiries.listEnquiryPage({ status: "submitted", order: "created_desc", limit: 25, offset: 15 });
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/\/enquiries\?status=submitted&order=created_desc&limit=25&offset=15$/u);
+    expect(page).toEqual({ rows: [validEnquiry], total: 57, limit: 25, offset: 15, order: "created_desc" });
+  });
+
+  it("confirms no order from an API that predates the parameter", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [validEnquiry], meta: { total: 57, limit: 20, offset: 0 } }));
+    const page = await enquiries.listEnquiryPage({ order: "created_desc", limit: 20, offset: 0 });
+    expect(page.order).toBeNull();
+    expect(page.total).toBe(57);
+  });
+
+  it("rejects a page without its paging metadata instead of guessing a total", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [validEnquiry] }));
+    await expectValidationError(enquiries.listEnquiryPage({ limit: 20, offset: 0 }));
+  });
+
+  it("rejects a page whose total drifted to a string", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [], meta: { total: "57", limit: 20, offset: 0 } }));
+    await expectValidationError(enquiries.listEnquiryPage({ limit: 20, offset: 0 }));
   });
 });
 
@@ -181,6 +210,14 @@ describe("configurations response validation", () => {
     expect(result.revision).toBe(1);
   });
 
+  it("preserves the server save timestamp and rejects malformed dates", async () => {
+    const updatedAt = "2026-09-04T10:30:00.000Z";
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ...validConfiguration, updatedAt } }));
+    expect(await configurations.getPublicConfig("c1")).toHaveProperty("updatedAt", updatedAt);
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ...validConfiguration, updatedAt: "not a date" } }));
+    await expectValidationError(configurations.getPublicConfig("c1"));
+  });
+
   it("rejects a configuration whose revision token is missing", async () => {
     const { revision: _omit, ...broken } = validConfiguration;
     fetchMock.mockResolvedValue(jsonResponse({ data: broken }));
@@ -207,10 +244,96 @@ describe("configurations response validation", () => {
       { expectedRevision: 1, currentRevision: 2 },
     );
 
-    expect(configurations.parseRevisionConflict(err)).toEqual({
+    // An older server sends neither who nor when: still a conflict, both unknown.
+    expect(parseRevisionConflict(err)).toEqual({
       expectedRevision: 1,
       currentRevision: 2,
       message: "Layout changed on the server. Reload before saving again.",
+      changedBy: null,
+      changedAt: null,
+    });
+  });
+
+  it("reads who made the newer revision and when", () => {
+    const err = new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT", {
+      expectedRevision: 4,
+      currentRevision: 5,
+      changedBy: { userId: "u-elaine", name: "  Elaine  " },
+      changedAt: "2026-10-20T21:58:00.000Z",
+    });
+
+    const conflict = parseRevisionConflict(err);
+    expect(conflict?.changedBy).toEqual({ userId: "u-elaine", name: "Elaine" });
+    expect(conflict?.changedAt?.toISOString()).toBe("2026-10-20T21:58:00.000Z");
+  });
+
+  it("keeps the conflict when who or when is missing or malformed", () => {
+    const cases: readonly [unknown, unknown][] = [
+      [null, null],
+      [{ userId: null, name: null }, "not a date"],
+      [{ userId: 42, name: "" }, 1_700_000_000_000],
+      ["Elaine", { at: "21:58" }],
+    ];
+    for (const [changedBy, changedAt] of cases) {
+      const conflict = parseRevisionConflict(new ApiError(409, "changed", "REVISION_CONFLICT", {
+        expectedRevision: 1, currentRevision: 2, changedBy, changedAt,
+      }));
+      expect(conflict).toMatchObject({ expectedRevision: 1, currentRevision: 2, changedBy: null, changedAt: null });
+    }
+    // A guest's revision (no account) as the public route reports it: when, never who.
+    expect(parseRevisionConflict(new ApiError(409, "changed", "REVISION_CONFLICT", {
+      expectedRevision: 1, currentRevision: 2, changedBy: null, changedAt: "2026-10-20T21:58:00+01:00",
+    }))?.changedAt?.toISOString()).toBe("2026-10-20T20:58:00.000Z");
+  });
+
+  it("is not a revision conflict without the revisions themselves", () => {
+    expect(parseRevisionConflict(new ApiError(409, "changed", "REVISION_CONFLICT", {
+      changedBy: { userId: "u-elaine", name: "Elaine" }, changedAt: "2026-10-20T21:58:00.000Z",
+    }))).toBeNull();
+    expect(parseRevisionConflict(new ApiError(409, "locked", "CONFIG_LOCKED"))).toBeNull();
+  });
+
+  it("reads a layout's review status and survives one it does not know", async () => {
+    const row = { id: "c1", spaceId: "s1", venueId: "v1", userId: "u1", name: "Gala", isPublicPreview: false, revision: 3 };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { ...row, reviewStatus: "submitted" } }));
+    expect((await configurations.getConfig("c1")).reviewStatus).toBe("submitted");
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { ...row, reviewStatus: "on_hold_for_a_future_state" } }));
+    const unknown = await configurations.getConfig("c1");
+    expect(unknown.reviewStatus).toBeUndefined();
+    expect(unknown.revision).toBe(3);
+  });
+
+  it("reads whether a layout is one of the venue's samples, and never fails a load over it", async () => {
+    const row = { id: "c1", spaceId: "s1", venueId: "v1", userId: "u1", name: "Gala", isPublicPreview: false, revision: 3 };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { ...row, isTemplate: true } }));
+    expect((await configurations.getConfig("c1")).isTemplate).toBe(true);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { ...row, isTemplate: "yes" } }));
+    const odd = await configurations.getConfig("c1");
+    expect(odd.isTemplate).toBeUndefined();
+    expect(odd.revision).toBe(3);
+  });
+});
+
+describe("proposals: a move and a new link answer with the desk row", () => {
+  const row = {
+    id: "p1", venueId: "v1", opportunityId: null, enquiryId: null, configurationId: null, title: "Autumn gala", status: "withdrawn",
+    currentVersion: 3, shareCode: null, sentAt: "2026-10-01T09:00:00.000Z", createdBy: "u1", createdAt: "2026-09-20T09:00:00.000Z",
+    updatedAt: "2026-10-02T09:00:00.000Z", deletedAt: null, dealTitle: null, clientName: "Elaine Crawford", eventDate: null,
+    guestCount: null, eventType: null, latestTotalMinor: 1_000_000, latestCurrency: "GBP", linkOpenedAt: null, sentVersion: 2,
+    lastSentAt: "2026-10-01T09:00:00.000Z", hasLink: true, linkOpen: false,
+  };
+
+  it("keeps what a move changes: the link closed, and the figure the client was sent", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: row }));
+    await expect(proposals.transitionProposal("p1", "withdrawn")).resolves
+      .toMatchObject({ status: "withdrawn", linkOpen: false, latestTotalMinor: 1_000_000, sentVersion: 2 });
+  });
+
+  it("keeps what a send establishes on the proposal a new link answers with", async () => {
+    const sent = { ...row, status: "sent", sentVersion: 3, linkOpen: true, lastSentAt: "2026-10-02T09:00:00.000Z" };
+    fetchMock.mockResolvedValue(jsonResponse({ data: { token: "t", shareUrl: "/proposal-share/t", tokenPrefix: "t", proposal: sent } }, 201));
+    await expect(proposals.createProposalShareToken("p1", 3)).resolves.toMatchObject({
+      proposal: { status: "sent", sentVersion: 3, linkOpen: true, hasLink: true, lastSentAt: "2026-10-02T09:00:00.000Z", linkOpenedAt: null },
     });
   });
 });

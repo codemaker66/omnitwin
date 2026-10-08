@@ -27,6 +27,8 @@ import {
   relativeTimeShort,
 } from "../lib/blueprint/geometry.js";
 import type { LayerRow } from "../lib/blueprint/geometry.js";
+import { useEscapeToClose, useFocusTrap } from "../lib/use-focus-trap.js";
+import { useEscapeLayer, usePlannerKeyBindings, type KeyBinding, type KeyChord } from "../lib/planner-keys.js";
 import type {
   BlueprintItem,
   BlueprintScene,
@@ -44,6 +46,13 @@ import {
 } from "../lib/blueprint/adapt.js";
 import { canRedo, canUndo } from "../lib/editor-history.js";
 import { useEditorStore } from "../stores/editor-store.js";
+import { copyForEditorSaveStatus, deriveEditorSaveStatus } from "../lib/editor-save-status.js";
+import { refusedOverHeldNote } from "../lib/guest-plan-notes.js";
+import { ActivityIndicator } from "../components/shared/Activity.js";
+import { PlacementNotice } from "../components/editor/PlacementNotice.js";
+import { useIsCoarsePointer, useIsNarrowViewport } from "../hooks/use-media-query.js";
+import { useCockpitStore } from "../stores/cockpit-store.js";
+import { MAX_GUEST_FLOW_AGENTS } from "../lib/guest-flow-layout-input.js";
 import {
   NUDGE_STEP_BIG_M,
   NUDGE_STEP_M,
@@ -80,7 +89,9 @@ import "./BlueprintPage.css";
 //   · Live coordinate readout follows the cursor in world metres
 //   · Guest count stepper with + and −
 //   · Event-type pills toggle the scene state
-//   · Dirty / saved indicator + a working "Send for quote" path
+//   · Dirty / saved indicator, and "Ask about a date" to the front door's
+//     enquiry form (the one form that reaches the venue; this sketch stays on
+//     the device and is not sent with it)
 // ---------------------------------------------------------------------------
 
 const INK = "#1a1a1a";
@@ -163,90 +174,44 @@ function BlueprintDemo(): ReactElement {
     return () => { clearInterval(t); };
   }, []);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
-      const target = e.target as HTMLElement | null;
-      if (target !== null && isTypingTarget(target)) return;
-      const cmd = e.metaKey || e.ctrlKey;
-      if (cmd && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        dispatch({ type: e.shiftKey ? "redo" : "undo" });
-        return;
-      }
-      if (cmd && e.key.toLowerCase() === "d") {
-        e.preventDefault();
-        const seed = nextIdRef.current;
-        nextIdRef.current += 10;
-        dispatch({ type: "duplicate-selected", idSeed: seed });
-        return;
-      }
-      if (cmd && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        dispatch({ type: "select-all" });
-        return;
-      }
-      // Zoom — `+` / `=` in / `-` out / `0` reset (desktop companions
-      // to the pinch gesture on touch).
-      if (e.key === "+" || e.key === "=") {
-        e.preventDefault();
-        setZoom((z) => Math.min(4, z + 0.25));
-        return;
-      }
-      if (e.key === "-" || e.key === "_") {
-        e.preventDefault();
-        setZoom((z) => Math.max(0.5, z - 0.25));
-        return;
-      }
-      if (e.key === "0" && !cmd) {
-        e.preventDefault();
-        setZoom(() => 1);
-        return;
-      }
-      if (e.key === "?" || (e.shiftKey && e.key === "/")) {
-        e.preventDefault();
-        setHelpOpen((v) => !v);
-        return;
-      }
-      if (e.key === "Escape") {
-        setHelpOpen(false);
-        dispatch({ type: "select", id: null });
-        return;
-      }
-      if (e.key === "Delete" || e.key === "Backspace") {
-        e.preventDefault();
-        dispatch({ type: "remove-selected" });
-        return;
-      }
-      if (e.key.toLowerCase() === "r") {
-        dispatch({ type: "rotate-selected", deltaDeg: ROTATE_STEP_DEG });
-        return;
-      }
-      // Lock toggle — ⌘L / Ctrl+L (Figma-style).
-      if (cmd && e.key.toLowerCase() === "l") {
-        e.preventDefault();
-        dispatch({ type: "toggle-lock" });
-        return;
-      }
-      // Z-order — ] raise / [ lower; ⌘⇧ to send to extremes.
-      if (e.key === "]") {
-        e.preventDefault();
-        dispatch({ type: cmd ? "raise-to-top" : "raise-selected" });
-        return;
-      }
-      if (e.key === "[") {
-        e.preventDefault();
-        dispatch({ type: cmd ? "lower-to-bottom" : "lower-selected" });
-        return;
-      }
-      const step = e.shiftKey ? NUDGE_STEP_BIG_M : NUDGE_STEP_M;
-      if (e.key === "ArrowUp")    { e.preventDefault(); dispatch({ type: "nudge-selected", dx: 0, dy: -step }); return; }
-      if (e.key === "ArrowDown")  { e.preventDefault(); dispatch({ type: "nudge-selected", dx: 0, dy: step });  return; }
-      if (e.key === "ArrowLeft")  { e.preventDefault(); dispatch({ type: "nudge-selected", dx: -step, dy: 0 }); return; }
-      if (e.key === "ArrowRight") { e.preventDefault(); dispatch({ type: "nudge-selected", dx: step, dy: 0 });  return; }
-    }
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); };
-  }, []);
+  // The demo's keys, through the planner's one keyboard owner. As before,
+  // they answer while the shortcuts sheet is open (? closes it again), with
+  // the modifiers the old listener ignored, and on a held key; a focused form
+  // control keeps every key for itself.
+  const step = (e: KeyboardEvent): number => (e.shiftKey ? NUDGE_STEP_BIG_M : NUDGE_STEP_M);
+  usePlannerKeyBindings([
+    demoKey(looseChord({ code: "KeyZ", mod: true }), (e) => { dispatch({ type: e.shiftKey ? "redo" : "undo" }); }),
+    demoKey(looseChord({ code: "KeyD", mod: true }), () => {
+      const seed = nextIdRef.current;
+      nextIdRef.current += 10;
+      dispatch({ type: "duplicate-selected", idSeed: seed });
+    }),
+    demoKey(looseChord({ code: "KeyA", mod: true }), () => { dispatch({ type: "select-all" }); }),
+    // Zoom — `+` / `=` in / `-` out / `0` reset (desktop companions
+    // to the pinch gesture on touch).
+    demoKey([...looseChord({ key: "+" }, true), ...looseChord({ key: "=" }, true)], () => { setZoom((z) => Math.min(4, z + 0.25)); }),
+    demoKey([...looseChord({ key: "-" }, true), ...looseChord({ key: "_" }, true)], () => { setZoom((z) => Math.max(0.5, z - 0.25)); }),
+    demoKey(looseChord({ key: "0" }), () => { setZoom(() => 1); }),
+    demoKey([...looseChord({ key: "?" }, true), ...looseChord({ key: "/", shift: true }, true)], () => { setHelpOpen((v) => !v); }),
+    demoKey([...looseChord({ code: "Delete" }, true), ...looseChord({ code: "Backspace" }, true)], () => { dispatch({ type: "remove-selected" }); }),
+    // Ctrl/⌘ R stays the browser's reload.
+    demoKey(looseChord({ code: "KeyR" }), () => { dispatch({ type: "rotate-selected", deltaDeg: ROTATE_STEP_DEG }); }),
+    // Lock toggle — ⌘L / Ctrl+L (Figma-style).
+    demoKey(looseChord({ code: "KeyL", mod: true }), () => { dispatch({ type: "toggle-lock" }); }),
+    // Z-order — ] raise / [ lower; ⌘⇧ to send to extremes.
+    demoKey(looseChord({ key: "]" }, true), (e) => { dispatch({ type: e.metaKey || e.ctrlKey ? "raise-to-top" : "raise-selected" }); }),
+    demoKey(looseChord({ key: "[" }, true), (e) => { dispatch({ type: e.metaKey || e.ctrlKey ? "lower-to-bottom" : "lower-selected" }); }),
+    demoKey(looseChord({ code: "ArrowUp" }, true), (e) => { dispatch({ type: "nudge-selected", dx: 0, dy: -step(e) }); }),
+    demoKey(looseChord({ code: "ArrowDown" }, true), (e) => { dispatch({ type: "nudge-selected", dx: 0, dy: step(e) }); }),
+    demoKey(looseChord({ code: "ArrowLeft" }, true), (e) => { dispatch({ type: "nudge-selected", dx: -step(e), dy: 0 }); }),
+    demoKey(looseChord({ code: "ArrowRight" }, true), (e) => { dispatch({ type: "nudge-selected", dx: step(e), dy: 0 }); }),
+  ]);
+  // Esc deselects, last in the order: the shortcuts sheet and an item's menu
+  // close first. Escape in a form control stays the control's.
+  useEscapeLayer("selection", {
+    open: () => state.selectedIds.length > 0 && !isTypingTarget(document.activeElement),
+    onEscape: () => { dispatch({ type: "select", id: null }); },
+  });
 
   const selectedItem = useMemo<BlueprintItem | null>(() => {
     if (state.selectedId === null) return null;
@@ -288,12 +253,6 @@ function BlueprintDemo(): ReactElement {
 
   const clearGuides = useCallback(() => { setGuides([]); }, []);
 
-  const handleSendForQuote = useCallback(() => {
-    dispatch({ type: "mark-saved" });
-    setToast("Plan sent — our events team will respond within 24 hours.");
-    window.setTimeout(() => { setToast(null); }, 3200);
-  }, []);
-
   const handleApplyTemplate = useCallback((id: TemplateId) => {
     const seed = nextIdRef.current;
     nextIdRef.current += 200;
@@ -333,8 +292,13 @@ function BlueprintDemo(): ReactElement {
 
   return (
     <div className="bp-root" style={shell}>
+      {/* T-615: the landmark and skip link go on the standalone /blueprint
+          route only. BlueprintFromStore (below) renders inside EditorPage's
+          own <main>, and a second <main> — or a second #main-content — would
+          make the skip link ambiguous on the planner's 2D mode. */}
+      <a className="vv-skip-link" href="#main-content">Skip to the plan</a>
       <Chrome scene={state.scene} savedLabel={savedLabel} dirty={state.dirty} />
-      <div className="bp-body" style={body}>
+      <main id="main-content" className="bp-body" style={body}>
         <LeftSidebar
           scene={state.scene}
           onEventType={(t) => { dispatch({ type: "set-event-type", eventType: t }); }}
@@ -397,8 +361,8 @@ function BlueprintDemo(): ReactElement {
           onToggleLayerLock={(id) => { dispatch({ type: "toggle-lock", id }); }}
           onReorderLayers={(ids) => { dispatch({ type: "set-items-order", ids }); }}
         />
-      </div>
-      <StatusBar metrics={metrics} onSendForQuote={handleSendForQuote} onExportPng={handleExportPng} />
+      </main>
+      <StatusBar metrics={metrics} enquireHref={ENQUIRE_HREF} onExportPng={handleExportPng} />
       {toast !== null ? <Toast message={toast} /> : null}
       {helpOpen ? <KeyboardHelpOverlay onClose={() => { setHelpOpen(false); }} onDuplicate={handleDuplicate} /> : null}
     </div>
@@ -406,9 +370,16 @@ function BlueprintDemo(): ReactElement {
 }
 
 function KeyboardHelpOverlay({ onClose, onDuplicate }: { onClose: () => void; onDuplicate: () => void }): ReactElement {
+  // T-615: this overlay declared aria-modal with no trap and no Escape, so on
+  // the one surface whose whole subject is the keyboard, the keyboard could
+  // not leave it. Escape is captured at the document ahead of the page's own
+  // "Esc deselects" handler, so closing the sheet does not also clear the
+  // user's selection; the trap returns focus to the opener on unmount.
+  const dialogRef = useFocusTrap<HTMLDivElement>();
+  useEscapeToClose(onClose);
   return (
     <div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" style={overlayStyle} onClick={onClose}>
-      <div style={overlayCardStyle} onClick={(e) => { e.stopPropagation(); }}>
+      <div ref={dialogRef} style={overlayCardStyle} onClick={(e) => { e.stopPropagation(); }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
           <h2 style={{ margin: 0, fontSize: 16, fontWeight: 500, fontFamily: FONT_SANS }}>Keyboard shortcuts</h2>
           <button type="button" onClick={onClose} style={{ background: "transparent", border: "none", color: INK_FAINT, fontSize: 16, cursor: "pointer" }} aria-label="Close">✕</button>
@@ -523,7 +494,7 @@ function isRoundTableItem(item: BlueprintItem): item is RoundTableItem {
 }
 
 function isMetadataRectItem(item: BlueprintItem): item is RectItem {
-  return item.shape === "rect" && item.kind !== "mic-stand";
+  return item.shape === "rect" && item.kind !== "mic-stand" && item.kind !== "floor-equipment";
 }
 
 /**
@@ -625,7 +596,7 @@ function Minimap(props: {
  * grouped to the table in the 3D scene), each circle is drawn at its
  * actual metre-space position so the 2D view reflects the 3D auto-
  * arrange's wall-clearance offsets exactly. When `item.chairs` is
- * absent (BlueprintDemo mode, or a table without grouped chairs),
+ * absent (BlueprintDemo mode),
  * we fall back to a uniform algorithmic ring derived from `seats`.
  *
  * Visual only — not selectable — purely so a planner can see how each
@@ -636,7 +607,7 @@ function ChairRing({ item, pxPerM }: { item: RoundTableItem; pxPerM: number }): 
   const chairR = Math.max(4, tableR * 0.18);
   const chairs: ReactElement[] = [];
 
-  if (item.chairs !== undefined && item.chairs.length > 0) {
+  if (item.chairs !== undefined) {
     item.chairs.forEach((p, i) => {
       const x = metresToPixels(p.x, pxPerM);
       const y = metresToPixels(p.y, pxPerM);
@@ -660,7 +631,7 @@ function ChairRing({ item, pxPerM }: { item: RoundTableItem; pxPerM: number }): 
   const cx = metresToPixels(item.center.x, pxPerM);
   const cy = metresToPixels(item.center.y, pxPerM);
   const ringR = tableR + chairR + 2;
-  const n = Math.max(0, item.seats);
+  const n = Math.max(0, item.seats ?? 0);
   for (let i = 0; i < n; i += 1) {
     const theta = (Math.PI * 2 * i) / Math.max(1, n) - Math.PI / 2;
     const x = cx + Math.cos(theta) * ringR;
@@ -691,9 +662,30 @@ function halfExtentH(item: BlueprintItem): number {
   return item.lengthM / 2;
 }
 
-function isTypingTarget(el: HTMLElement): boolean {
+function isTypingTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
   const tag = el.tagName.toLowerCase();
   return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+}
+
+/** A chord that, like the demo's old listener, ignores Alt and (for a named key) Shift, and optionally Ctrl/⌘ too. */
+function looseChord(chord: KeyChord, orWithCtrl = false): KeyChord[] {
+  const loose: KeyChord = { ...chord, shift: chord.shift ?? "any", alt: "any" };
+  return orWithCtrl ? [loose, { ...loose, mod: true }] : [loose];
+}
+
+/** One of the demo's keys: held keys repeat, the shortcuts sheet does not silence it, and any form control keeps it. */
+function demoKey(keys: readonly KeyChord[], act: (e: KeyboardEvent) => void): KeyBinding {
+  return {
+    keys,
+    run: (e) => {
+      if (isTypingTarget(e.target)) return false;
+      act(e);
+    },
+    repeat: true,
+    inFields: true,
+    duringModal: true,
+  };
 }
 
 /**
@@ -723,13 +715,26 @@ function BlueprintFromStore(): ReactElement {
   const space = useEditorStore((s) => s.space);
   const objects = useEditorStore((s) => s.objects);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
+  const configId = useEditorStore((s) => s.configId);
+  const isDirty = useEditorStore((s) => s.isDirty);
+  const isSaving = useEditorStore((s) => s.isSaving);
+  const saveError = useEditorStore((s) => s.saveError);
+  const saveConflict = useEditorStore((s) => s.saveConflict);
   const selectedObjectId = useEditorStore((s) => s.selectedObjectId);
   const history = useEditorStore((s) => s.history);
+  const plannedGuestCount = useCockpitStore((s) => s.plannedGuestCount);
+  // As the 3D view decides it (App.tsx): a phone's notice sits above its toolbar.
+  const isNarrow = useIsNarrowViewport();
+  const isTouch = useIsCoarsePointer();
+  const mobileChrome = isNarrow || isTouch;
 
   const [eventType, setEventType] = useState<EventType>("wedding");
-  const [guestCount, setGuestCount] = useState<number>(() => Math.max(0, objects.length * 10));
+  const guestCount = plannedGuestCount ?? 0;
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  // The view's own zoom and pan: they change what is shown, never the layout.
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   useEffect(() => {
     const t = setInterval(() => { setNowMs(Date.now()); }, 60_000);
@@ -739,6 +744,14 @@ function BlueprintFromStore(): ReactElement {
   const scene = useMemo<BlueprintScene>(() => adaptEditorStateToBlueprintScene({
     space, objects, lastSavedAt, eventType, guestCount, status: "draft",
   }), [space, objects, lastSavedAt, eventType, guestCount]);
+  // A save refused over a note this browser is not shown (409 NOTE_HELD or HELD_PIECE_OMITTED) is unsaved work, not a save to retry (the save notice says why).
+  const refusedForHeldNote = useEditorStore((s) => refusedOverHeldNote(s.saveErrorCode) && s.saveConflict === null);
+  const saveStatus = deriveEditorSaveStatus({ configId, isDirty, isSaving, saveError, lastSavedAt, refusedForHeldNote });
+  const savedLabel = saveStatus === "failed" && saveConflict !== null
+    ? "Save conflict - reload"
+    : saveStatus === "saved" && scene.lastSavedAtMs !== null
+      ? `Saved ${relativeTimeShort(scene.lastSavedAtMs, nowMs)}`
+      : copyForEditorSaveStatus(saveStatus).label;
 
   const selectedItem = useMemo<BlueprintItem | null>(() => {
     if (selectedObjectId === null) return null;
@@ -787,12 +800,22 @@ function BlueprintFromStore(): ReactElement {
 
   return (
     <div className="bp-root" style={shell}>
-      <Chrome scene={scene} savedLabel={`Saved ${relativeTimeShort(scene.lastSavedAtMs, nowMs)}`} dirty={false} />
-      <div className="bp-body" style={body}>
+      <Chrome scene={scene} savedLabel={savedLabel} dirty={saveStatus === "unsaved" || saveStatus === "failed"} saving={isSaving} />
+      {/* T-615: the planner's 2D mode. This is the other half of the
+          landmark pair with PlannerCockpit's stage — exactly one of the two
+          is mounted at a time, so #main-content stays unique, and
+          EditorPage's skip link reaches whichever is showing. Chrome and
+          StatusBar are plain divs outside it, so nothing loses a role. */}
+      <main id="main-content" className="bp-body" style={body}>
         <LeftSidebar
           scene={scene}
           onEventType={setEventType}
-          onGuestsDelta={(d) => { setGuestCount((n) => Math.max(0, n + d)); }}
+          guestCountLabel={plannedGuestCount === null ? "Not set" : String(plannedGuestCount)}
+          onGuestsDelta={(d) => {
+            const cockpit = useCockpitStore.getState();
+            const next = Math.max(0, Math.min(MAX_GUEST_FLOW_AGENTS, (cockpit.plannedGuestCount ?? 0) + d));
+            cockpit.setPlannedGuestCount(next > 0 ? next : null);
+          }}
           onTapAdd={null}
           onApplyTemplate={null}
           onClear={null}
@@ -812,16 +835,18 @@ function BlueprintFromStore(): ReactElement {
           onUndo={() => { useEditorStore.getState().undo(); }}
           onRedo={() => { useEditorStore.getState().redo(); }}
           guides={EMPTY_GUIDES}
-          zoom={1}
-          setZoom={noop as Dispatch<SetStateAction<number>>}
-          pan={EMPTY_PAN}
-          setPan={noop as Dispatch<SetStateAction<{ x: number; y: number }>>}
+          zoom={zoom}
+          setZoom={setZoom}
+          pan={pan}
+          setPan={setPan}
         />
+        {/* Rotate and Remove are left to the 3D view, which moves and removes
+            a table with its chairs; offering them here did nothing. */}
         <RightInspector
           scene={scene}
           selected={selectedItem}
-          onRotate={noop}
-          onRemove={noop}
+          onRotate={null}
+          onRemove={null}
           onPatchItem={null}
           onToggleLock={null}
           onRaise={null}
@@ -833,27 +858,32 @@ function BlueprintFromStore(): ReactElement {
           onToggleLayerLock={null}
           onReorderLayers={null}
         />
-      </div>
-      <StatusBar metrics={metrics} onSendForQuote={noop} onExportPng={null} />
+      </main>
+      <StatusBar metrics={metrics} enquireHref={null} onExportPng={null} />
+      {/* The planner's placement notices (an Undo or Redo refused for a held
+          note, a piece that stayed), in the same polite status the 3D view
+          mounts (App.tsx). Without it a refused Undo here did nothing and said
+          nothing (delta review of #388 at 713dc3f1, C2). */}
+      <PlacementNotice mobile={mobileChrome} />
     </div>
   );
 }
 
-const noop = (): void => { /* intentional */ };
+/** The front door's enquiry form: the one form that reaches the venue. */
+const ENQUIRE_HREF = "/#enquire";
 const EMPTY_GUIDES: readonly AlignmentGuide[] = [];
-const EMPTY_PAN = { x: 0, y: 0 };
 const EMPTY_IDS: readonly string[] = [];
 
 // ---------------------------------------------------------------------------
 // Chrome
 // ---------------------------------------------------------------------------
 
-function Chrome({ scene, savedLabel, dirty }: { scene: BlueprintScene; savedLabel: string; dirty: boolean }): ReactElement {
+function Chrome({ scene, savedLabel, dirty, saving = false }: { scene: BlueprintScene; savedLabel: string; dirty: boolean; saving?: boolean }): ReactElement {
   return (
     <div className="bp-chrome" style={chrome}>
       <div style={{ display: "flex", gap: 6 }}>
         <Dot color="#e0574f" />
-        <Dot color="#e0b140" />
+        <Dot color="#c98a5b" />
         <Dot color="#66b559" />
       </div>
       <div className="bp-chrome-title" style={{ flex: 1, textAlign: "center", color: INK, fontSize: 13, letterSpacing: 0.3 }}>
@@ -863,13 +893,14 @@ function Chrome({ scene, savedLabel, dirty }: { scene: BlueprintScene; savedLabe
         <span style={{ color: INK_FAINT, margin: "0 8px" }}>·</span>
         <span style={{ color: INK_FAINT, textTransform: "capitalize" }}>{scene.status}</span>
       </div>
-      <div style={{
+      <div role="status" aria-live="polite" style={{
         color: dirty ? ACCENT_RED : INK_FAINT,
         fontSize: 11,
         letterSpacing: 0.8,
         textTransform: "uppercase",
         whiteSpace: "nowrap",
       }}>
+        {saving && <ActivityIndicator size={16} style={{ verticalAlign: "middle", marginRight: 4 }} />}
         {dirty ? "● " : ""}{savedLabel}
       </div>
     </div>
@@ -886,6 +917,7 @@ function Dot({ color }: { color: string }): ReactElement {
 
 function LeftSidebar(props: {
   scene: BlueprintScene;
+  guestCountLabel?: string;
   onEventType: (t: EventType) => void;
   onGuestsDelta: (d: number) => void;
   onTapAdd: ((chip: CatalogueChip) => void) | null;
@@ -893,7 +925,7 @@ function LeftSidebar(props: {
   onClear: (() => void) | null;
   onOpenHelp: (() => void) | null;
 }): ReactElement {
-  const { scene, onEventType, onGuestsDelta, onTapAdd, onApplyTemplate, onClear, onOpenHelp } = props;
+  const { scene, guestCountLabel, onEventType, onGuestsDelta, onTapAdd, onApplyTemplate, onClear, onOpenHelp } = props;
   return (
     <aside className="bp-left" style={leftPane}>
       <Section label="Room">
@@ -914,7 +946,7 @@ function LeftSidebar(props: {
       <Section label="Guests">
         <div style={stepper}>
           <button type="button" className="bp-stepper-btn" onClick={() => { onGuestsDelta(-5); }} style={stepperBtn} aria-label="Decrease guest count">−</button>
-          <span style={{ fontWeight: 500 }}>{String(scene.guestCount)}</span>
+          <span style={{ fontWeight: 500 }}>{guestCountLabel ?? String(scene.guestCount)}</span>
           <button type="button" className="bp-stepper-btn" onClick={() => { onGuestsDelta(5); }} style={stepperBtn} aria-label="Increase guest count">+</button>
         </div>
       </Section>
@@ -1484,6 +1516,7 @@ function CanvasPane(props: CanvasPaneProps): ReactElement {
             <ItemShape
               key={item.id}
               item={item}
+              catalogueCapacity={scene.placedChairCount !== undefined}
               selected={selectedIds.includes(item.id)}
               dragging={dragState?.id === item.id}
               onSelect={() => { onSelect(item.id); }}
@@ -1650,11 +1683,8 @@ function CanvasPane(props: CanvasPaneProps): ReactElement {
 
 function ItemContextMenu(props: { clientX: number; clientY: number; onRotate: () => void; onRemove: () => void; onClose: () => void }): ReactElement {
   const { clientX, clientY, onRotate, onRemove, onClose } = props;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); };
-  }, [onClose]);
+  // Esc closes the menu, one step before it would deselect the item.
+  useEscapeLayer("popover", { open: true, onEscape: onClose });
   return (
     <>
       <div
@@ -1740,6 +1770,7 @@ function CoordReadout({ cursor }: { cursor: { x: number; y: number } | null }): 
 
 interface ItemShapeProps {
   readonly item: BlueprintItem;
+  readonly catalogueCapacity: boolean;
   readonly selected: boolean;
   readonly dragging: boolean;
   readonly onSelect: () => void;
@@ -1783,7 +1814,7 @@ function LockGlyph({ item, pxPerM }: { item: BlueprintItem; pxPerM: number }): R
 }
 
 function ItemShape(props: ItemShapeProps): ReactElement {
-  const { item, selected, dragging, onSelect, onPointerDown, onPointerMove, onPointerUp, pxPerM } = props;
+  const { item, catalogueCapacity, selected, dragging, onSelect, onPointerDown, onPointerMove, onPointerUp, pxPerM } = props;
   const groupStyle: CSSProperties = {
     cursor: dragging ? "grabbing" : "grab",
     opacity: dragging ? 0.9 : 1,
@@ -1806,7 +1837,9 @@ function ItemShape(props: ItemShapeProps): ReactElement {
         {selected ? <circle cx={cx} cy={cy} r={r + 3} fill="none" stroke={ACCENT_RED} strokeWidth={2.5} /> : null}
         <circle cx={cx} cy={cy} r={r} fill={SHAPE_FILL} stroke={SHAPE_OUTLINE} strokeWidth={1} />
         <text x={cx} y={cy + 4} textAnchor="middle" fontFamily={FONT_MONO} fontSize={11} fill={INK}>
-          {item.kind === "round-table" ? String(item.seats) : "P"}
+          {item.kind === "round-table"
+            ? item.seats === undefined ? "Round" : `${String(item.seats)}${catalogueCapacity ? " cap." : ""}`
+            : "P"}
         </text>
       </g>
     );
@@ -1820,7 +1853,7 @@ function ItemShape(props: ItemShapeProps): ReactElement {
   const fill = isDancefloor ? INK : SHAPE_FILL;
   const textColor = isDancefloor ? PAPER : INK;
   const tagBg = isDancefloor ? ACCENT_RED_DEEP : INK;
-  const label = getRectLabel(item);
+  const label = getRectLabel(item, catalogueCapacity);
   const rotationDeg = item.rotationDeg ?? 0;
   const transform = rotationDeg === 0 ? undefined : `rotate(${String(rotationDeg)} ${String(x + w / 2)} ${String(y + h / 2)})`;
 
@@ -1849,18 +1882,22 @@ function ItemShape(props: ItemShapeProps): ReactElement {
   );
 }
 
-function getRectLabel(item: BlueprintItem): string {
+function getRectLabel(item: BlueprintItem, catalogueCapacity: boolean): string {
+  const capacityPrefix = catalogueCapacity ? "CAPACITY " : "";
   if (item.kind === "stage") return `STAGE · ${formatDimensions(item)}`;
   if (item.kind === "mic-stand") return `MIC STAND · ${formatDimensions(item)}`;
+  if (item.kind === "floor-equipment") return `${item.label.toUpperCase()} · ${formatDimensions(item)}`;
   if (item.kind === "top-table") {
+    if (catalogueCapacity && item.seats === undefined) return `TOP TABLE · ${formatDimensions(item)}`;
     const seats = item.shape === "rect" && typeof item.seats === "number" ? item.seats : 0;
-    return `TOP TABLE · ${String(seats)}`;
+    return `TOP TABLE · ${capacityPrefix}${String(seats)}`;
   }
   if (item.kind === "dancefloor") return `DANCEFLOOR · ${formatDimensions(item)}`;
   if (item.kind === "bar") return `BAR · ${formatM(item.widthM)}m`;
   if (item.kind === "long-table") {
+    if (catalogueCapacity && item.seats === undefined) return `LONG · ${formatDimensions(item)}`;
     const seats = item.shape === "rect" && typeof item.seats === "number" ? item.seats : 0;
-    return `LONG · ${String(seats)}`;
+    return `LONG · ${capacityPrefix}${String(seats)}`;
   }
   return item.kind;
 }
@@ -1868,6 +1905,7 @@ function getRectLabel(item: BlueprintItem): string {
 function getRectBodyLabel(item: BlueprintItem): string {
   if (item.kind === "stage") return "Stage";
   if (item.kind === "mic-stand") return "Mic stand";
+  if (item.kind === "floor-equipment") return item.label;
   if (item.kind === "top-table") return "Top table";
   if (item.kind === "dancefloor") return "Parquet";
   if (item.kind === "bar") return "Bar";
@@ -1886,8 +1924,8 @@ function formatM(n: number): string {
 function RightInspector(props: {
   scene: BlueprintScene;
   selected: BlueprintItem | null;
-  onRotate: () => void;
-  onRemove: () => void;
+  onRotate: (() => void) | null;
+  onRemove: (() => void) | null;
   onPatchItem: ((item: BlueprintItem) => void) | null;
   onToggleLock: (() => void) | null;
   onRaise: (() => void) | null;
@@ -1908,7 +1946,7 @@ function RightInspector(props: {
         <span style={{ color: INK_FAINT, fontSize: 12 }}>Select an item to inspect its details.</span>
       ) : (
         <>
-          <span style={inspectorTitleStyle}>{inspectorTitle(selected)}</span>
+          <span style={inspectorTitleStyle}>{inspectorTitle(selected, scene.placedChairCount !== undefined)}</span>
           {isRoundTable(selected) ? (
             <>
               {editable ? (
@@ -1926,15 +1964,15 @@ function RightInspector(props: {
               {editable ? (
                 <EditableNumberRow
                   label="Seats"
-                  value={selected.seats}
+                  value={selected.seats ?? 0}
                   min={0}
                   max={20}
                   step={1}
                   onCommit={(v) => { onPatchItem({ ...selected, seats: Math.round(v) }); }}
                 />
-              ) : (
-                <InspectorRow label="Seats" value={String(selected.seats)} />
-              )}
+              ) : selected.seats !== undefined ? (
+                <InspectorRow label={scene.placedChairCount === undefined ? "Seats" : "Table capacity"} value={String(selected.seats)} />
+              ) : null}
               {editable ? (
                 <EditableTextRow
                   label="Linen"
@@ -1971,7 +2009,7 @@ function RightInspector(props: {
                     onCommit={(v) => { onPatchItem({ ...selected, seats: Math.round(v) }); }}
                   />
                 ) : (
-                  <InspectorRow label="Seats" value={String(selected.seats)} />
+                  <InspectorRow label={scene.placedChairCount === undefined ? "Seats" : "Table capacity"} value={String(selected.seats)} />
                 )
               ) : null}
               {isMetadataRectItem(selected) && selected.linen !== undefined ? (
@@ -1999,11 +2037,18 @@ function RightInspector(props: {
             </>
           )}
           <span style={{ marginTop: 16, color: INK_FAINT, fontSize: 11, letterSpacing: 1 }}>
-            {String(countByKind(scene.items, selected.kind))} / {String(estimateTargetForKind(scene, selected.kind))} placed
+            {String(countByKind(scene.items, selected.kind))}
+            {scene.placedChairCount !== undefined && scene.guestCount === 0
+              ? ""
+              : ` / ${String(estimateTargetForKind(scene, selected.kind))}`} placed
           </span>
           <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-            <button type="button" className="bp-inspector-btn" onClick={onRotate} style={inspectorBtn} aria-label="Rotate 90°" disabled={isLocked}>Rotate 90°</button>
-            <button type="button" className="bp-inspector-btn" onClick={onRemove} style={{ ...inspectorBtn, background: ACCENT_RED, color: PAPER, borderColor: ACCENT_RED }} aria-label="Remove selected item" disabled={isLocked}>Remove</button>
+            {onRotate !== null ? (
+              <button type="button" className="bp-inspector-btn" onClick={onRotate} style={inspectorBtn} aria-label="Rotate 90°" disabled={isLocked}>Rotate 90°</button>
+            ) : null}
+            {onRemove !== null ? (
+              <button type="button" className="bp-inspector-btn" onClick={onRemove} style={{ ...inspectorBtn, background: ACCENT_RED, color: PAPER, borderColor: ACCENT_RED }} aria-label="Remove selected item" disabled={isLocked}>Remove</button>
+            ) : null}
             {onToggleLock !== null ? (
               <button type="button" className="bp-inspector-btn" onClick={onToggleLock} style={{ ...inspectorBtn, background: isLocked ? INK : PAPER, color: isLocked ? PAPER : INK }} aria-pressed={isLocked} aria-label={isLocked ? "Unlock item" : "Lock item"}>
                 {isLocked ? "🔒 Locked" : "Lock"}
@@ -2236,10 +2281,10 @@ function estimateTargetForKind(scene: BlueprintScene, kind: BlueprintItem["kind"
 // Status bar + toast
 // ---------------------------------------------------------------------------
 
-function StatusBar({ metrics, onSendForQuote, onExportPng }: { metrics: ReturnType<typeof computeStatusMetrics>; onSendForQuote: () => void; onExportPng: (() => void) | null }): ReactElement {
+function StatusBar({ metrics, enquireHref, onExportPng }: { metrics: ReturnType<typeof computeStatusMetrics>; enquireHref: string | null; onExportPng: (() => void) | null }): ReactElement {
   return (
     <div className="bp-status-bar" style={statusBar}>
-      <StatusChip label="Seats" value={String(metrics.totalSeats)} />
+      <StatusChip label={metrics.seatsArePlaced ? "Seats placed" : "Seats"} value={String(metrics.totalSeats)} />
       <StatusChip label="Rounds" value={String(metrics.roundCount)} />
       <StatusChip label="Floor used" value={`${String(metrics.floorUsedPercent)}%`} />
       <StatusChip
@@ -2251,7 +2296,9 @@ function StatusBar({ metrics, onSendForQuote, onExportPng }: { metrics: ReturnTy
       {onExportPng !== null ? (
         <button type="button" style={ghostCtaStyle} onClick={onExportPng}>Export PNG</button>
       ) : null}
-      <button type="button" className="bp-cta" style={cta} onClick={onSendForQuote}>Send for quote →</button>
+      {enquireHref !== null ? (
+        <a className="bp-cta" style={cta} href={enquireHref}>Ask about a date →</a>
+      ) : null}
     </div>
   );
 }
@@ -2511,7 +2558,7 @@ const layerDropIndicatorStyle: CSSProperties = {
 
 const layerGripStyle: CSSProperties = {
   color: INK_FAINT,
-  fontSize: 10,
+  fontSize: 11,
   letterSpacing: -1,
   cursor: "grab",
   userSelect: "none",
@@ -2538,6 +2585,8 @@ const statusChip: CSSProperties = {
 };
 
 const cta: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
   padding: "10px 18px",
   background: ACCENT_RED,
   color: PAPER,
@@ -2548,6 +2597,7 @@ const cta: CSSProperties = {
   fontWeight: 500,
   cursor: "pointer",
   letterSpacing: 0.3,
+  textDecoration: "none",
 };
 
 const zoomBadge: CSSProperties = {

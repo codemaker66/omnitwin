@@ -5,6 +5,7 @@ import {
   VALID_QUOTE_TRANSITIONS,
   type ProposalStatus,
   type QuoteStatus,
+  type UserRole,
 } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
@@ -15,37 +16,47 @@ import {
 // layers the ROLE policy on top, mirroring state-machines/enquiry.ts:
 // staff/admin drive the sales lifecycle; client/planner may only perform the
 // client-side responses (accept / decline / request changes). Admin override
-// follows the enquiry house rule: any transition, any state.
+// follows the enquiry house rule: any transition, any state, except the quote
+// moves canTransitionQuote names.
 // ---------------------------------------------------------------------------
 
 export const PROPOSAL_STATES = PROPOSAL_STATUSES;
 export const QUOTE_STATES = QUOTE_STATUSES;
 
 /** "planner" and "client" are the customer-facing roles (see enquiry.ts). */
-type TransitionRole = "client" | "planner" | "staff" | "hallkeeper" | "admin";
+type TransitionRole = UserRole;
+
+// The venue side of a proposal or quote: exactly the roles routes/proposals.ts
+// and routes/quotes.ts admit through canManageCommercial. A role allowed to
+// create the artefact and then refused the move that makes it useful is a
+// half-granted write, so these two lists are maintained as one idea.
+const VENUE_COMMERCIAL_ROLES: readonly TransitionRole[] = ["staff", "manager", "sales", "admin"];
+
+/** The customer's own decision, plus the venue side acting on their behalf. */
+const CUSTOMER_DECISION_ROLES: readonly TransitionRole[] = ["client", "planner", ...VENUE_COMMERCIAL_ROLES];
 
 const PROPOSAL_TRANSITION_ROLES: Record<string, readonly TransitionRole[]> = {
-  "draft→sent": ["staff", "admin"],
-  "draft→withdrawn": ["staff", "admin"],
-  "sent→accepted": ["client", "planner", "staff", "admin"],
-  "sent→declined": ["client", "planner", "staff", "admin"],
-  "sent→changes_requested": ["client", "planner", "staff", "admin"],
-  "sent→expired": ["staff", "admin"],
-  "sent→withdrawn": ["staff", "admin"],
-  "changes_requested→sent": ["staff", "admin"],
-  "changes_requested→withdrawn": ["staff", "admin"],
-  "accepted→archived": ["staff", "admin"],
-  "declined→archived": ["staff", "admin"],
-  "expired→archived": ["staff", "admin"],
-  "withdrawn→archived": ["staff", "admin"],
+  "draft→sent": VENUE_COMMERCIAL_ROLES,
+  "draft→withdrawn": VENUE_COMMERCIAL_ROLES,
+  "sent→accepted": CUSTOMER_DECISION_ROLES,
+  "sent→declined": CUSTOMER_DECISION_ROLES,
+  "sent→changes_requested": CUSTOMER_DECISION_ROLES,
+  "sent→expired": VENUE_COMMERCIAL_ROLES,
+  "sent→withdrawn": VENUE_COMMERCIAL_ROLES,
+  "changes_requested→sent": VENUE_COMMERCIAL_ROLES,
+  "changes_requested→withdrawn": VENUE_COMMERCIAL_ROLES,
+  "accepted→archived": VENUE_COMMERCIAL_ROLES,
+  "declined→archived": VENUE_COMMERCIAL_ROLES,
+  "expired→archived": VENUE_COMMERCIAL_ROLES,
+  "withdrawn→archived": VENUE_COMMERCIAL_ROLES,
 };
 
 const QUOTE_TRANSITION_ROLES: Record<string, readonly TransitionRole[]> = {
-  "draft→issued": ["staff", "admin"],
-  "issued→accepted": ["client", "planner", "staff", "admin"],
-  "issued→declined": ["client", "planner", "staff", "admin"],
-  "issued→superseded": ["staff", "admin"],
-  "issued→expired": ["staff", "admin"],
+  "draft→issued": VENUE_COMMERCIAL_ROLES,
+  "issued→accepted": CUSTOMER_DECISION_ROLES,
+  "issued→declined": CUSTOMER_DECISION_ROLES,
+  "issued→superseded": VENUE_COMMERCIAL_ROLES,
+  "issued→expired": VENUE_COMMERCIAL_ROLES,
 };
 
 /** Every role-policy key must be a structurally legal transition. Exported so
@@ -71,13 +82,25 @@ export function canTransitionProposal(
   return allowed.includes(role as TransitionRole);
 }
 
-/** True when `role` may move a quote from `currentState` to `nextState`. */
+/**
+ * True when `role` may move a quote from `currentState` to `nextState`.
+ * The admin house override reaches any move except two (audit pricing-money-5):
+ * - Out of `superseded`, for anyone: the row keeps its successor link, which
+ *   the quotes_superseded_coherent CHECK refuses, so the move could only fail
+ *   in the database.
+ * - Out of `accepted`, for a venue admin: it undoes the client's acceptance,
+ *   and back in draft the quote could be rewritten and deleted, which
+ *   routes/quotes.ts keeps from a venue admin. Whether a platform admin keeps
+ *   this override is Blake's open decision 4 (docs/state/goal-ledger-2026-10-24.md).
+ */
 export function canTransitionQuote(
   currentState: string,
   nextState: string,
   role: string,
+  platformAdmin: boolean,
 ): boolean {
-  if (role === "admin") return true;
+  if (currentState === "superseded" && nextState !== "superseded") return false;
+  if (role === "admin") return currentState !== "accepted" || nextState === "accepted" || platformAdmin;
   const allowed = QUOTE_TRANSITION_ROLES[`${currentState}→${nextState}`];
   if (allowed === undefined) return false;
   return allowed.includes(role as TransitionRole);
@@ -107,9 +130,10 @@ export function getAvailableProposalTransitions(
 export function getAvailableQuoteTransitions(
   currentState: string,
   role: string,
+  platformAdmin: boolean,
 ): readonly QuoteStatus[] {
   if (role === "admin") {
-    return QUOTE_STATES.filter((s) => s !== currentState);
+    return QUOTE_STATES.filter((s) => s !== currentState && canTransitionQuote(currentState, s, role, platformAdmin));
   }
   const result: QuoteStatus[] = [];
   for (const key of Object.keys(QUOTE_TRANSITION_ROLES)) {

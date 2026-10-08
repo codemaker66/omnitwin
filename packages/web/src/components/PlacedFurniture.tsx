@@ -1,19 +1,13 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react";
+import { memo, useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { plannerFeatureEnabled } from "../lib/planner-features.js";
+import { useCaptionPresenceStore } from "../stores/caption-presence-store.js";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
-  BoxGeometry,
   CanvasTexture,
-  CylinderGeometry,
   DoubleSide,
   Group,
   LinearFilter,
-  Matrix4,
-  MeshBasicMaterial,
-  Quaternion,
   SRGBColorSpace,
-  Vector3,
-  type InstancedMesh,
-  type Object3D,
 } from "three";
 import type { SpaceDimensions } from "@omnitwin/types";
 import { usePlacementStore } from "../stores/placement-store.js";
@@ -25,38 +19,52 @@ import { TimelinePreviewFurniture } from "./editor/TimelinePreviewFurniture.js";
 import { SAVED_LAYOUT_FURNITURE_GROUP } from "../lib/layout-timeline-capture.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useFurnitureInspectionStore } from "../stores/furniture-inspection-store.js";
+import { useRetainedTexture } from "../hooks/use-retained-texture.js";
+import { RetainedTextureCache, canvasFontGeneration } from "../lib/retained-texture-cache.js";
 import { getCatalogueItem } from "../lib/catalogue.js";
 import type { CatalogueItem } from "../lib/catalogue.js";
 import { normalizeFurnitureScale } from "../lib/furniture-scale.js";
+import { countLabel } from "../lib/count-label.js";
 import {
   appliedTableLinenStyle,
   isDiningTableItem,
-  isPoseurTableItem,
 } from "../lib/furniture-semantics.js";
 import { toRenderSpace } from "../constants/scale.js";
-import { SELECTION_COLOR } from "../lib/selection.js";
-import { CIRCULATION_AISLE } from "../lib/circulation.js";
-import { Html } from "@react-three/drei";
 import { FurnitureProxy } from "./FurnitureProxy.js";
 import { InstancedFurnitureLayer } from "./editor/InstancedFurnitureLayer.js";
+import { drawnRotationY } from "./meshes/crafted/crafted-turn.js";
+import { FurnitureSelectionOutlines } from "./editor/FurnitureSelectionOutlines.js";
 import { TableClothMesh } from "./meshes/TableClothMesh.js";
 import { AnimatedTableCloth } from "./meshes/AnimatedTableCloth.js";
 import { TableSettingMesh } from "./meshes/TableSettingMesh.js";
+import {
+  TableSettingResourcesContext,
+  useOwnedTableSettingResources,
+} from "./meshes/table-setting-resources.js";
 import { sectionClipPlanes } from "./SectionPlane.js";
 import { ConstraintViolationSkin } from "./ConstraintViolationSkin.js";
-import { getGroupMemberIds, getPlacementViolations } from "../lib/placement.js";
+import {
+  createGroupMemberIdsLookup,
+  createPlacementOverlapIndex,
+  getGroupMemberIds,
+  getPlacementViolations,
+  hasPlacementViolation,
+} from "../lib/placement.js";
 import type { PlacedItem } from "../lib/placement.js";
+import { newlyClothedIds } from "../lib/newly-clothed.js";
 import {
   TABLE_CLOTH_COLORS,
   isSceneFurniturePlacement,
-  tableGroupedChairCount,
+  tableGroupedChairCounts,
 } from "../lib/table-dressing.js";
 
 // ---------------------------------------------------------------------------
 // PlacedFurniture — renders all placed furniture items with selection highlight
 // ---------------------------------------------------------------------------
 
-export const LEAN_PLANNER_FURNITURE_MIN_VIEWPORT_WIDTH = 1100;
+// Only annotation/constraint work is bounded by viewport or camera motion.
+// Model geometry, materials and applied table dressing retain identical fidelity.
+export const COMPACT_PLANNER_OVERLAY_MIN_VIEWPORT_WIDTH = 1100;
 /**
  * How many constraint-warning skins the lean (mobile/tablet/camera-motion) path
  * may draw. One warning, spent on the item the planner is touching — silently
@@ -67,11 +75,11 @@ export const LEAN_PLANNER_FURNITURE_MIN_VIEWPORT_WIDTH = 1100;
  */
 export const MAX_LEAN_CONSTRAINT_VIOLATION_SKINS: number = 1;
 
-export function shouldUseLeanPlannerFurniture(
+export function shouldLimitPlannerFurnitureOverlays(
   viewportWidth: number,
   cameraInteractionActive = false,
 ): boolean {
-  return cameraInteractionActive || viewportWidth < LEAN_PLANNER_FURNITURE_MIN_VIEWPORT_WIDTH;
+  return cameraInteractionActive || viewportWidth < COMPACT_PLANNER_OVERLAY_MIN_VIEWPORT_WIDTH;
 }
 
 export function visibleConstraintViolationIds(
@@ -98,40 +106,35 @@ export function visibleConstraintViolationIds(
 export interface PlannerFurnitureRenderPartition {
   readonly instancedItems: readonly PlacedItem[];
   readonly instancedIds: ReadonlySet<string>;
-  readonly leanItems: readonly PlacedItem[];
 }
 
-/** Keep the inspected hierarchy out of both batched render paths. */
+/** Keep the inspected hierarchy out of the detailed instanced batch. */
 export function plannerFurnitureRenderPartition(
   placedItems: readonly PlacedItem[],
   inspectedPlacedItemId: string | null,
 ): PlannerFurnitureRenderPartition {
   const instancedItems: PlacedItem[] = [];
   const instancedIds = new Set<string>();
-  const leanItems: PlacedItem[] = [];
   for (const placed of placedItems) {
     if (placed.id === inspectedPlacedItemId) continue;
     const item = getCatalogueItem(placed.catalogueItemId);
     // Keep a legacy applicator row in editor/save state, but exclude it from
     // every visual batch. It represents an action on a table, not furniture.
     if (!isSceneFurniturePlacement(placed)) continue;
-    leanItems.push(placed);
-    if (item !== undefined && item.meshUrl === null) {
+    if (item !== undefined) {
       instancedItems.push(placed);
       instancedIds.add(placed.id);
     }
   }
-  return { instancedItems, instancedIds, leanItems };
+  return { instancedItems, instancedIds };
 }
 
 export function shouldRenderIndividualFurnitureModel(options: {
-  readonly leanRendering: boolean;
   readonly inspected: boolean;
   readonly instanced: boolean;
   readonly instancingFailed: boolean;
 }): boolean {
-  return options.inspected
-    || (!options.leanRendering && (!options.instanced || options.instancingFailed));
+  return options.inspected || !options.instanced || options.instancingFailed;
 }
 
 export const EMPTY_VIOLATION_IDS: ReadonlySet<string> = new Set<string>();
@@ -139,9 +142,8 @@ export const EMPTY_VIOLATION_IDS: ReadonlySet<string> = new Set<string>();
 /**
  * Which items the placement sweep still examines. On the lean path (small
  * viewport, or any camera motion) that is only what the planner is touching:
- * the full sweep is O(n²) and measured at 49ms for an 800-item banquet — three
- * dropped frames, fired at the instant a drag begins — while the cap discards
- * all but one result anyway.
+ * the full sweep still visits the whole layout while the cap discards all but
+ * one result anyway.
  */
 export function leanSweepCandidates(
   placedItems: readonly PlacedItem[],
@@ -158,6 +160,58 @@ export function leanSweepCandidates(
   );
 }
 
+/** Whether one scene-furniture candidate violates a placement rule. */
+type PlacementViolationVerdict = (placed: PlacedItem, item: CatalogueItem) => boolean;
+
+/**
+ * Up to this many candidates, scanning the layout once per candidate is
+ * cheaper than building the sweep index: measured break-even is three
+ * candidates for 88–1,287-item banquet and theatre layouts. The lean path
+ * usually sweeps the single selected item.
+ */
+export const DIRECT_VIOLATION_SCAN_MAX_CANDIDATES = 2;
+
+/** O(n) per candidate: the group scan and every other item. */
+function directViolationVerdict(
+  allItems: readonly PlacedItem[],
+  roomDims: SpaceDimensions,
+): PlacementViolationVerdict {
+  return (placed, item) => getPlacementViolations(
+    placed.x,
+    placed.z,
+    item,
+    placed.rotationY,
+    allItems,
+    getGroupMemberIds(placed.id, allItems),
+    placed.y,
+    roomDims,
+    placed.scale,
+  ).length > 0;
+}
+
+/**
+ * O(n) once, then each candidate visits only the furniture its footprint can
+ * reach — the same rules and verdicts as the direct scan.
+ */
+function indexedViolationVerdict(
+  allItems: readonly PlacedItem[],
+  roomDims: SpaceDimensions,
+): PlacementViolationVerdict {
+  const overlapIndex = createPlacementOverlapIndex(allItems);
+  const groupMemberIds = createGroupMemberIdsLookup(allItems);
+  return (placed, item) => hasPlacementViolation(
+    placed.x,
+    placed.z,
+    item,
+    placed.rotationY,
+    overlapIndex,
+    groupMemberIds(placed.id),
+    placed.y,
+    roomDims,
+    placed.scale,
+  );
+}
+
 /**
  * Ids among `candidates` that violate placement rules. Candidates are always
  * tested against the FULL item list: narrowing the outer loop is what makes the
@@ -170,59 +224,18 @@ export function placementViolationIds(
   roomDims: SpaceDimensions,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
+  if (candidates.length === 0) return ids;
+  const violates = candidates.length <= DIRECT_VIOLATION_SCAN_MAX_CANDIDATES
+    ? directViolationVerdict(allItems, roomDims)
+    : indexedViolationVerdict(allItems, roomDims);
   for (const placed of candidates) {
     if (!isSceneFurniturePlacement(placed)) continue;
     const item = getCatalogueItem(placed.catalogueItemId);
     if (item === undefined) continue;
-    const excludeIds = getGroupMemberIds(placed.id, allItems);
-    const violations = getPlacementViolations(
-      placed.x,
-      placed.z,
-      item,
-      placed.rotationY,
-      allItems,
-      excludeIds,
-      placed.y,
-      roomDims,
-      placed.scale,
-    );
-    if (violations.length > 0) ids.add(placed.id);
+    if (violates(placed, item)) ids.add(placed.id);
   }
   return ids;
 }
-
-const noFurnitureRaycast: Object3D["raycast"] = () => undefined;
-
-type LeanFurnitureShape = "box" | "round";
-
-interface LeanFurnitureVariant {
-  readonly key: string;
-  readonly shape: LeanFurnitureShape;
-  readonly width: number;
-  readonly height: number;
-  readonly depth: number;
-  readonly color: string;
-}
-
-interface LeanFurnitureInstance {
-  readonly id: string;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly rotationY: number;
-  readonly scale: number;
-}
-
-interface LeanFurnitureGroup {
-  readonly variant: LeanFurnitureVariant;
-  readonly instances: readonly LeanFurnitureInstance[];
-}
-
-const leanMatrix = new Matrix4();
-const leanPosition = new Vector3();
-const leanRotation = new Quaternion();
-const leanScale = new Vector3(1, 1, 1);
-const leanYAxis = new Vector3(0, 1, 0);
 
 function selectionBoxArgs(
   item: { width: number; height: number; depth: number },
@@ -233,53 +246,6 @@ function selectionBoxArgs(
     item.height * scale + 0.05,
     toRenderSpace(item.depth) * scale + 0.05,
   ];
-}
-
-/** Pure transform used by the lean instancer and pinned without a WebGL tree. */
-export function leanFurniturePresentationTransform(
-  itemY: number,
-  variantHeight: number,
-  scale: number | undefined,
-): { readonly centerY: number; readonly scale: number } {
-  const resolvedScale = normalizeFurnitureScale(scale);
-  return {
-    centerY: itemY + (variantHeight * resolvedScale) / 2,
-    scale: resolvedScale,
-  };
-}
-
-function leanShapeForItem(item: CatalogueItem): LeanFurnitureShape {
-  return item.category === "table" && item.tableShape === "round" ? "round" : "box";
-}
-
-function leanColorForItem(item: CatalogueItem): string {
-  if (item.category === "table") return "#7c6a4e";
-  if (item.category === "chair") return "#5f6470";
-  if (item.category === "stage") return "#74654d";
-  if (item.category === "av") return "#3f4854";
-  return item.color;
-}
-
-function leanVariantForItem(item: CatalogueItem): LeanFurnitureVariant {
-  const width = toRenderSpace(item.width);
-  const depth = toRenderSpace(item.depth);
-  const height = Math.max(0.08, item.height);
-  const shape = leanShapeForItem(item);
-  const color = leanColorForItem(item);
-  return {
-    key: [
-      shape,
-      width.toFixed(3),
-      height.toFixed(3),
-      depth.toFixed(3),
-      color,
-    ].join("|"),
-    shape,
-    width,
-    height,
-    depth,
-    color,
-  };
 }
 
 function fitCanvasText(
@@ -302,119 +268,151 @@ function fitCanvasText(
 
 interface NameplateTextureOptions {
   readonly cameraEnabled: boolean;
+  /** Chairs grouped with the plate's table; a plate without one names only its label. */
   readonly groupedSeatCount?: number;
+}
+
+/** No plate is wider than this, in metres, so it never covers the layout it names. */
+export const NAMEPLATE_MAX_WIDTH_M = 2.4;
+/** A plate's lower edge stands this far above the top of its piece, in metres. */
+export const NAMEPLATE_CLEARANCE_M = 0.9;
+/** The widest plate's texture; narrower plates keep its pixels per metre. */
+const NAMEPLATE_CANVAS_MAX_WIDTH = 1024;
+const NAMEPLATE_CANVAS_HEIGHT = 176;
+const NAMEPLATE_PADDING_PX = 60;
+const NAMEPLATE_TEXT_PX = 96;
+const NAMEPLATE_MIN_TEXT_PX = 64;
+const NAMEPLATE_TEXT_WEIGHT = 760;
+
+/**
+ * Nameplates unmount and return with camera gestures and the compact overlay
+ * budget. Sharing each texture (at most 1024×176, about 0.7 MB on the GPU) by
+ * its pixel inputs, and keeping it briefly after the last plate unmounts,
+ * stops every return from redrawing and re-uploading it. The idle window
+ * covers a gesture and its settle; the cap bounds what waits unused.
+ */
+export const nameplateTextures = new RetainedTextureCache<CanvasTexture>({
+  idleMs: 5_000,
+  maxIdle: 64,
+});
+
+function nameplateLabel(label: string): string {
+  return label.trim().slice(0, 80);
+}
+
+function nameplateSeatSuffix(groupedSeatCount: number | undefined): string {
+  return groupedSeatCount !== undefined && groupedSeatCount > 0
+    ? ` · ${countLabel(groupedSeatCount, "seat")}`
+    : "";
+}
+
+/** The plate's one line: "Table 4 · 10 seats", or the label alone without grouped seats. */
+export function nameplateText(label: string, groupedSeatCount?: number): string {
+  return `${nameplateLabel(label)}${nameplateSeatSuffix(groupedSeatCount)}`;
+}
+
+/** Every input createNameplateTexture reads, plus the fonts its text is drawn in. */
+export function nameplateTextureKey(
+  label: string,
+  options: NameplateTextureOptions,
+): string {
+  return JSON.stringify([
+    nameplateLabel(label),
+    options.groupedSeatCount ?? null,
+    options.cameraEnabled,
+    canvasFontGeneration(),
+  ]);
+}
+
+/**
+ * The plate in metres, [width, height]: the texture's aspect, with the widest
+ * texture at NAMEPLATE_MAX_WIDTH_M, so every plate shares one text size.
+ */
+export function nameplatePlaneSize(
+  canvasWidth: number,
+  canvasHeight: number,
+): readonly [number, number] {
+  if (canvasWidth <= 0) return [0, 0];
+  const width = Math.min(
+    NAMEPLATE_MAX_WIDTH_M,
+    (canvasWidth / NAMEPLATE_CANVAS_MAX_WIDTH) * NAMEPLATE_MAX_WIDTH_M,
+  );
+  return [width, (width * canvasHeight) / canvasWidth];
+}
+
+/** The line that fits: a label too long even at the smallest size shortens, its seat count kept. */
+function fittedNameplateLine(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  groupedSeatCount: number | undefined,
+  maxWidth: number,
+): string {
+  const full = nameplateText(label, groupedSeatCount);
+  if (ctx.measureText(full).width <= maxWidth) return full;
+  const display = nameplateLabel(label);
+  const suffix = nameplateSeatSuffix(groupedSeatCount);
+  for (let end = display.length - 1; end > 0; end -= 1) {
+    const line = `${display.slice(0, end).trimEnd()}…${suffix}`;
+    if (ctx.measureText(line).width <= maxWidth) return line;
+  }
+  return `…${suffix}`;
 }
 
 function createNameplateTexture(
   label: string,
-  item: CatalogueItem,
   options: NameplateTextureOptions,
 ): CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
-  canvas.width = 1600;
-  canvas.height = 880;
+  canvas.width = NAMEPLATE_CANVAS_MAX_WIDTH;
+  canvas.height = NAMEPLATE_CANVAS_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (ctx === null) return null;
 
-  const isTable = item.category === "table";
-  const eyebrow = isTable ? "TABLE" : item.category === "chair" ? "SEAT" : "ITEM";
-  const display = label.trim().slice(0, 80);
-  const detailLines = nameplateDetailLines(item, options);
+  const maxLineWidth = NAMEPLATE_CANVAS_MAX_WIDTH - NAMEPLATE_PADDING_PX * 2;
+  const textPx = fitCanvasText(
+    ctx,
+    nameplateText(label, options.groupedSeatCount),
+    maxLineWidth,
+    NAMEPLATE_TEXT_PX,
+    NAMEPLATE_MIN_TEXT_PX,
+    NAMEPLATE_TEXT_WEIGHT,
+  );
+  const line = fittedNameplateLine(ctx, label, options.groupedSeatCount, maxLineWidth);
+  // The plate hugs its line, no narrower than a pill. Resizing the canvas
+  // resets the context, so the font is set again before drawing.
+  canvas.width = Math.ceil(Math.min(
+    NAMEPLATE_CANVAS_MAX_WIDTH,
+    Math.max(NAMEPLATE_CANVAS_HEIGHT * 2, ctx.measureText(line).width + NAMEPLATE_PADDING_PX * 2),
+  ));
+  const { width, height } = canvas;
+  // The rim sits at the canvas edge, so the plane's lower edge is the plate's.
+  const inset = 3;
+  const radius = (height - inset * 2) / 2;
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.shadowColor = "rgba(0, 0, 0, 0.52)";
-  ctx.shadowBlur = 42;
-  ctx.shadowOffsetY = 24;
-
-  const bg = ctx.createLinearGradient(46, 52, 1518, 782);
-  bg.addColorStop(0, "rgba(10, 10, 9, 0.99)");
-  bg.addColorStop(0.52, "rgba(24, 21, 17, 0.975)");
-  bg.addColorStop(1, "rgba(8, 8, 7, 0.99)");
+  ctx.clearRect(0, 0, width, height);
+  const bg = ctx.createLinearGradient(0, 0, width, height);
+  bg.addColorStop(0, "rgba(10, 10, 9, 0.97)");
+  bg.addColorStop(0.52, "rgba(24, 21, 17, 0.95)");
+  bg.addColorStop(1, "rgba(8, 8, 7, 0.97)");
   ctx.fillStyle = bg;
-  roundedRect(ctx, 46, 52, 1508, 724, 76);
-  ctx.fill();
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  const sheen = ctx.createLinearGradient(46, 52, 1518, 776);
-  sheen.addColorStop(0, "rgba(255, 234, 160, 0.16)");
-  sheen.addColorStop(0.42, "rgba(255, 255, 255, 0.015)");
-  sheen.addColorStop(0.78, "rgba(219, 173, 65, 0.14)");
-  sheen.addColorStop(1, "rgba(255, 240, 184, 0.1)");
-  ctx.fillStyle = sheen;
-  roundedRect(ctx, 78, 84, 1444, 660, 58);
+  roundedRect(ctx, inset, inset, width - inset * 2, height - inset * 2, radius);
   ctx.fill();
 
-  const gradient = ctx.createLinearGradient(42, 46, 1494, 402);
-  gradient.addColorStop(0, "rgba(255, 229, 142, 1)");
-  gradient.addColorStop(0.32, "rgba(151, 105, 30, 0.72)");
-  gradient.addColorStop(0.68, "rgba(235, 192, 80, 0.88)");
-  gradient.addColorStop(1, "rgba(255, 226, 134, 1)");
-  ctx.strokeStyle = gradient;
-  ctx.lineWidth = 10;
-  roundedRect(ctx, 46, 52, 1508, 724, 76);
-  ctx.stroke();
-
-  ctx.fillStyle = options.cameraEnabled ? "rgba(76, 205, 255, 0.22)" : "rgba(232, 189, 78, 0.18)";
-  roundedRect(ctx, 102, 126, 96, 410, 42);
-  ctx.fill();
-  ctx.strokeStyle = options.cameraEnabled ? "rgba(111, 221, 255, 0.86)" : "rgba(232, 189, 78, 0.76)";
+  const rim = ctx.createLinearGradient(0, 0, width, height);
+  rim.addColorStop(0, options.cameraEnabled ? "rgba(151, 230, 255, 0.96)" : "rgba(255, 229, 142, 1)");
+  rim.addColorStop(0.5, options.cameraEnabled ? "rgba(76, 205, 255, 0.62)" : "rgba(151, 105, 30, 0.72)");
+  rim.addColorStop(1, options.cameraEnabled ? "rgba(151, 230, 255, 0.96)" : "rgba(255, 226, 134, 1)");
+  ctx.strokeStyle = rim;
   ctx.lineWidth = 5;
-  roundedRect(ctx, 102, 126, 96, 410, 42);
+  roundedRect(ctx, inset, inset, width - inset * 2, height - inset * 2, radius);
   ctx.stroke();
-  ctx.fillStyle = options.cameraEnabled ? "rgba(151, 230, 255, 0.96)" : "rgba(247, 206, 103, 0.95)";
-  ctx.beginPath();
-  ctx.arc(150, 190, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillRect(142, 244, 16, 210);
 
-  ctx.fillStyle = "rgba(232, 189, 78, 0.96)";
-  ctx.font = "900 58px Inter, Arial, sans-serif";
-  ctx.letterSpacing = "9px";
-  ctx.fillText(eyebrow, 246, 170);
-
+  ctx.font = `${String(NAMEPLATE_TEXT_WEIGHT)} ${String(textPx)}px Inter, Arial, sans-serif`;
   ctx.fillStyle = "#fff3d2";
-  fitCanvasText(ctx, display, 1178, item.category === "chair" ? 178 : 188, 92);
-  ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 9;
-  ctx.fillText(display, 244, 344);
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
-  ctx.strokeStyle = "rgba(255, 225, 140, 0.28)";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(244, 398);
-  ctx.lineTo(1424, 398);
-  ctx.stroke();
-
-  ctx.font = "760 48px Inter, Arial, sans-serif";
-  ctx.fillStyle = "rgba(255, 249, 229, 0.92)";
-  for (let i = 0; i < detailLines.length; i += 1) {
-    const y = 474 + i * 82;
-    ctx.fillStyle = i === 0 ? "rgba(255, 249, 229, 0.96)" : "rgba(226, 218, 199, 0.88)";
-    ctx.beginPath();
-    ctx.arc(260, y - 15, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillText(detailLines[i] ?? "", 292, y);
-  }
-
-  if (options.cameraEnabled) {
-    ctx.fillStyle = "rgba(77, 205, 255, 0.14)";
-    roundedRect(ctx, 1058, 612, 366, 76, 32);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(117, 224, 255, 0.62)";
-    ctx.lineWidth = 3;
-    roundedRect(ctx, 1058, 612, 366, 76, 32);
-    ctx.stroke();
-    ctx.fillStyle = "rgba(189, 241, 255, 0.96)";
-    ctx.font = "850 34px Inter, Arial, sans-serif";
-    ctx.fillText("CAMERA POV SAVED", 1092, 660);
-  }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(line, width / 2, height / 2);
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
@@ -422,37 +420,6 @@ function createNameplateTexture(
   texture.magFilter = LinearFilter;
   texture.needsUpdate = true;
   return texture;
-}
-
-function nameplateDetailLines(item: CatalogueItem, options: NameplateTextureOptions): readonly string[] {
-  const lines: string[] = [];
-  if (item.category === "table") {
-    if (isPoseurTableItem(item)) {
-      lines.push("Standing table");
-    } else if (options.groupedSeatCount !== undefined && options.groupedSeatCount > 0) {
-      lines.push(`${String(options.groupedSeatCount)} grouped seats`);
-    } else if (item.tableShape === "round") {
-      lines.push("Round table");
-    } else {
-      lines.push("Table placement");
-    }
-    lines.push("Planner label");
-  } else if (item.category === "chair") {
-    lines.push(item.name);
-    lines.push("Seat assignment");
-  } else {
-    lines.push(item.name);
-    lines.push("Planner object");
-  }
-
-  if (options.cameraEnabled) lines.push("Camera point of view active");
-  return lines.slice(0, 3);
-}
-
-function rotateOffset(dx: number, dz: number, rotationY: number): readonly [number, number] {
-  const cos = Math.cos(rotationY);
-  const sin = Math.sin(rotationY);
-  return [dx * cos + dz * sin, -dx * sin + dz * cos];
 }
 
 function roundedRect(
@@ -476,6 +443,45 @@ function roundedRect(
   ctx.closePath();
 }
 
+/**
+ * The selected piece that carries the one selection nameplate, or null.
+ *
+ * The selection store holds a plain set, with no primary or last-selected
+ * member, so the rule reads the selection's shape. It must be one unit: a
+ * single piece, or pieces that all share one group (the outliner selects a
+ * table with its seats). The plate goes on that unit's one table, or else
+ * on its one piece that is not a chair. Chairs never carry it, and separate
+ * pieces (Shift-clicks, a marquee over several tables) name nothing, because
+ * nothing says which of them is meant.
+ */
+export function primaryNameplateId(
+  selectedIds: ReadonlySet<string>,
+  placedItems: readonly PlacedItem[],
+): string | null {
+  if (selectedIds.size === 0) return null;
+  let unitGroupId: string | null | undefined;
+  let table: string | null = null;
+  let tables = 0;
+  let piece: string | null = null;
+  let pieces = 0;
+  for (const placed of placedItems) {
+    if (!selectedIds.has(placed.id) || !isSceneFurniturePlacement(placed)) continue;
+    if (unitGroupId === undefined) unitGroupId = placed.groupId;
+    else if (placed.groupId === null || placed.groupId !== unitGroupId) return null;
+    const category = getCatalogueItem(placed.catalogueItemId)?.category;
+    if (category === undefined || category === "chair") continue;
+    if (category === "table") {
+      table = placed.id;
+      tables += 1;
+    } else {
+      piece = placed.id;
+      pieces += 1;
+    }
+  }
+  if (tables === 1) return table;
+  return tables === 0 && pieces === 1 ? piece : null;
+}
+
 function FurnitureNamePlate({
   label,
   item,
@@ -495,9 +501,15 @@ function FurnitureNamePlate({
 }): React.ReactElement | null {
   const groupRef = useRef<Group>(null);
   const { camera } = useThree();
-  const texture = useMemo(
-    () => createNameplateTexture(label, item, { cameraEnabled, groupedSeatCount }),
-    [cameraEnabled, groupedSeatCount, item, label],
+  // Only a table counts seats: a chair's grouped count is its neighbours.
+  const textureOptions: NameplateTextureOptions = {
+    cameraEnabled,
+    groupedSeatCount: item.category === "table" ? groupedSeatCount : undefined,
+  };
+  const texture = useRetainedTexture(
+    nameplateTextures,
+    nameplateTextureKey(label, textureOptions),
+    () => createNameplateTexture(label, textureOptions),
   );
 
   useFrame(() => {
@@ -506,56 +518,26 @@ function FurnitureNamePlate({
     }
   });
 
-  useEffect(() => {
-    return () => {
-      texture?.dispose();
-    };
-  }, [texture]);
-
   if (texture === null) return null;
 
-  const width = item.category === "table"
-    ? Math.max(7.2, toRenderSpace(item.width) * 3.2)
-    : Math.max(4.8, toRenderSpace(item.width) * 6.6);
-  const height = item.category === "table"
-    ? Math.max(3.9, toRenderSpace(item.depth) * 1.48)
-    : 2.7;
-  const yOffset = furnitureNamePlateYOffset(item, scale);
-  const tableOffset = Math.max(2.35, toRenderSpace(item.width) * 0.72);
-  const chairOffset = Math.max(0.96, toRenderSpace(item.depth) * 1.6);
-  const [offsetX, offsetZ] = item.category === "table"
-    ? rotateOffset(tableOffset, -tableOffset * 0.32, rotationY)
-    : rotateOffset(0, -chairOffset, rotationY);
+  const [width, height] = nameplatePlaneSize(texture.image.width, texture.image.height);
 
+  // The group turns to the camera about the plate's lower edge, which stays
+  // NAMEPLATE_CLEARANCE_M above the piece however far the plate tilts.
   return (
     <group
       ref={groupRef}
       name="item-nameplate"
-      position={[position[0] + offsetX, position[1] + yOffset, position[2] + offsetZ]}
+      position={[position[0], position[1] + furnitureNamePlateYOffset(item, scale), position[2]]}
       rotation={[0, rotationY, 0]}
     >
-      <mesh renderOrder={cameraEnabled ? 21 : 20}>
+      <mesh position={[0, height / 2, 0]} renderOrder={cameraEnabled ? 21 : 20}>
         <planeGeometry args={[width, height]} />
         <meshBasicMaterial
           map={texture}
           side={DoubleSide}
           transparent
           opacity={cameraEnabled ? 1 : 0.96}
-          depthTest={false}
-          depthWrite={false}
-          clippingPlanes={sectionClipPlanes}
-        />
-      </mesh>
-      <mesh
-        name="item-nameplate-anchor-dot"
-        position={[-width * 0.48, -height * 0.44, 0.02]}
-        renderOrder={cameraEnabled ? 22 : 21}
-      >
-        <circleGeometry args={[0.13, 32]} />
-        <meshBasicMaterial
-          color={cameraEnabled ? "#8ee8ff" : "#f0ca66"}
-          transparent
-          opacity={0.92}
           depthTest={false}
           depthWrite={false}
           clippingPlanes={sectionClipPlanes}
@@ -602,12 +584,12 @@ function CameraReferenceGlow({
   );
 }
 
+/** Height of a plate's lower edge above the piece's base: its scaled top plus the clearance. */
 export function furnitureNamePlateYOffset(
-  item: Pick<CatalogueItem, "category" | "height">,
+  item: Pick<CatalogueItem, "height">,
   scale?: number,
 ): number {
-  const annotationClearance = item.category === "chair" ? 1.25 : 1.35;
-  return item.height * normalizeFurnitureScale(scale) + annotationClearance;
+  return item.height * normalizeFurnitureScale(scale) + NAMEPLATE_CLEARANCE_M;
 }
 
 export function cameraReferenceGlowRadius(
@@ -617,98 +599,6 @@ export function cameraReferenceGlowRadius(
   return Math.max(toRenderSpace(item.width), toRenderSpace(item.depth))
     * normalizeFurnitureScale(scale)
     * 0.66;
-}
-
-function LeanFurnitureInstances({
-  variant,
-  instances,
-}: {
-  readonly variant: LeanFurnitureVariant;
-  readonly instances: readonly LeanFurnitureInstance[];
-}): React.ReactElement | null {
-  const meshRef = useRef<InstancedMesh>(null);
-  const geometry = useMemo(() => (
-    variant.shape === "round"
-      ? new CylinderGeometry(variant.width / 2, variant.width / 2, variant.height, 28)
-      : new BoxGeometry(variant.width, variant.height, variant.depth)
-  ), [variant.depth, variant.height, variant.shape, variant.width]);
-  const material = useMemo(() => new MeshBasicMaterial({
-    color: variant.color,
-    clippingPlanes: sectionClipPlanes,
-  }), [variant.color]);
-
-  useLayoutEffect(() => {
-    const mesh = meshRef.current;
-    if (mesh === null) return;
-    for (let i = 0; i < instances.length; i += 1) {
-      const item = instances[i];
-      if (item === undefined) continue;
-      const transform = leanFurniturePresentationTransform(item.y, variant.height, item.scale);
-      leanPosition.set(item.x, transform.centerY, item.z);
-      leanRotation.setFromAxisAngle(leanYAxis, item.rotationY);
-      leanScale.setScalar(transform.scale);
-      leanMatrix.compose(leanPosition, leanRotation, leanScale);
-      mesh.setMatrixAt(i, leanMatrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  }, [instances, variant.height]);
-
-  useEffect(() => () => {
-    geometry.dispose();
-    material.dispose();
-  }, [geometry, material]);
-
-  if (instances.length === 0) return null;
-
-  return (
-    <instancedMesh
-      ref={meshRef}
-      args={[geometry, material, instances.length]}
-      raycast={noFurnitureRaycast}
-      frustumCulled={false}
-    />
-  );
-}
-
-function LeanFurnitureLayer({
-  items,
-}: {
-  readonly items: readonly PlacedItem[];
-}): React.ReactElement {
-  const groups = useMemo((): readonly LeanFurnitureGroup[] => {
-    const groupsByKey = new Map<string, { variant: LeanFurnitureVariant; instances: LeanFurnitureInstance[] }>();
-    for (const placed of items) {
-      const catalogueItem = getCatalogueItem(placed.catalogueItemId);
-      if (catalogueItem === undefined) continue;
-      const variant = leanVariantForItem(catalogueItem);
-      let group = groupsByKey.get(variant.key);
-      if (group === undefined) {
-        group = { variant, instances: [] };
-        groupsByKey.set(variant.key, group);
-      }
-      group.instances.push({
-        id: placed.id,
-        x: placed.x,
-        y: placed.y,
-        z: placed.z,
-        rotationY: placed.rotationY,
-        scale: normalizeFurnitureScale(placed.scale),
-      });
-    }
-    return Array.from(groupsByKey.values());
-  }, [items]);
-
-  return (
-    <group name="lean-furniture">
-      {groups.map((group) => (
-        <LeanFurnitureInstances
-          key={group.variant.key}
-          variant={group.variant}
-          instances={group.instances}
-        />
-      ))}
-    </group>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -736,9 +626,7 @@ interface PlacedFurnitureItemProps {
    * renders only an invisible pick proxy (so selection/drag stay unchanged).
    */
   readonly renderModel: boolean;
-  /** Detailed decorative layers are expensive on small canvases; keep them for desktop or focused items. */
-  readonly renderDetailLayers: boolean;
-  /** Large camera-facing nameplates are useful on desktop but costly when every mobile item has a label. */
+  /** Whether this piece shows its camera-facing nameplate: the primary selection's, or a camera reference's. */
   readonly renderNamePlate: boolean;
   readonly generatedInspectionActive: boolean;
   readonly generatedExplodeProgress: number;
@@ -756,7 +644,6 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
   hasConstraintViolation,
   tableSettingCount,
   renderModel,
-  renderDetailLayers,
   renderNamePlate,
   generatedInspectionActive,
   generatedExplodeProgress,
@@ -797,16 +684,17 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
         <FurnitureProxy
           item={catalogueItem}
           position={[placed.x, placed.y, placed.z]}
-          rotationY={placed.rotationY}
+          rotationY={drawnRotationY(placed)}
           scale={presentationScale}
           name={`furniture-${placed.id}-mesh`}
           generatedExplodeProgress={generatedInspectionActive ? generatedExplodeProgress : 0}
           generatedSelectedPartId={generatedInspectionActive ? generatedSelectedPartId : null}
           onGeneratedPartSelect={generatedInspectionActive ? onGeneratedPartSelect : undefined}
         />
-      ) : (
-        // Model is drawn by InstancedFurnitureLayer; this invisible box keeps
-        // the item pickable/draggable. The raycaster hits invisible meshes, and
+      ) : null}
+      {(!renderModel || isSelected) && (
+        // Keep instanced picking and the selected model's former box hit area.
+        // The raycaster hits invisible meshes, and
         // its neutral name lets findFurnitureItemId resolve to the parent
         // `furniture-{id}` group exactly as the real model did.
         <mesh
@@ -833,11 +721,11 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
         />
       )}
 
-      {/* Animated unfurl for newly clothed tables */}
-      {renderDetailLayers && appliedClothStyle !== null && isAnimating && (
+      {/* Animated unfurl for newly clothed tables, turned as the table is drawn (crafted-turn) */}
+      {appliedClothStyle !== null && isAnimating && (
         <group
           position={[placed.x, placed.y, placed.z]}
-          rotation={[0, placed.rotationY, 0]}
+          rotation={[0, drawnRotationY(placed), 0]}
           scale={presentationScale}
         >
           <AnimatedTableCloth
@@ -849,17 +737,17 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
       )}
 
       {/* Static cloth for settled tables */}
-      {renderDetailLayers && appliedClothStyle !== null && !isAnimating && (
+      {appliedClothStyle !== null && !isAnimating && (
         <group
           position={[placed.x, placed.y, placed.z]}
-          rotation={[0, placed.rotationY, 0]}
+          rotation={[0, drawnRotationY(placed), 0]}
           scale={presentationScale}
         >
           <TableClothMesh tableItem={catalogueItem} colorOverride={clothColor} />
         </group>
       )}
 
-      {renderDetailLayers && hasDinnerSetting && (
+      {hasDinnerSetting && (
         <group
           position={[placed.x, placed.y, placed.z]}
           rotation={[0, placed.rotationY, 0]}
@@ -868,87 +756,6 @@ const PlacedFurnitureItem = memo(function PlacedFurnitureItem({
           <TableSettingMesh tableItem={catalogueItem} settingsCount={tableSettingCount} />
         </group>
       )}
-
-      {/* Selection wireframe */}
-      {isSelected && (
-        <mesh
-          position={[
-            placed.x,
-            placed.y + (catalogueItem.height * presentationScale) / 2,
-            placed.z,
-          ]}
-          rotation={[0, placed.rotationY, 0]}
-        >
-          <boxGeometry args={memoizedSelectionArgs} />
-          <meshBasicMaterial
-            color={SELECTION_COLOR}
-            wireframe
-            transparent
-            opacity={0.8}
-            clippingPlanes={sectionClipPlanes}
-          />
-        </mesh>
-      )}
-
-      {/* Clearance ring (C2): the circulation band around the selected
-          piece, in real metres. Radius follows the dinner-rounds engine
-          (footprint circumradius = max(width, depth)/2); the band is the
-          circulation module's comfortable aisle — planning rules of
-          thumb, never regulatory egress. The label carries the figure so
-          the colour never carries the meaning alone. */}
-      {isSelected && (() => {
-        const innerM =
-          (Math.max(toRenderSpace(catalogueItem.width), toRenderSpace(catalogueItem.depth)) / 2) *
-          presentationScale;
-        const bandM = CIRCULATION_AISLE.comfortableM;
-        return (
-          <group position={[placed.x, placed.y + 0.015, placed.z]}>
-            <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[innerM, innerM + bandM, 48]} />
-              <meshBasicMaterial
-                color="#c6a15b"
-                transparent
-                opacity={0.22}
-                depthWrite={false}
-                clippingPlanes={sectionClipPlanes}
-              />
-            </mesh>
-            <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[innerM + bandM - 0.02, innerM + bandM, 48]} />
-              <meshBasicMaterial
-                color="#d9b96b"
-                transparent
-                opacity={0.7}
-                depthWrite={false}
-                clippingPlanes={sectionClipPlanes}
-              />
-            </mesh>
-            <Html
-              position={[0, 0.02, innerM + bandM]}
-              center
-              style={{ pointerEvents: "none" }}
-              zIndexRange={[20, 0]}
-            >
-              <span
-                className="clearance-ring-label"
-                title="Comfortable circulation band — planning rules of thumb, not regulatory egress widths."
-                style={{
-                  fontFamily: '"Geist Mono", ui-monospace, monospace',
-                  fontSize: "11px",
-                  color: "#f4efe6",
-                  background: "rgba(22, 18, 13, 0.85)",
-                  border: "1px solid rgba(198, 161, 91, 0.5)",
-                  borderRadius: "4px",
-                  padding: "1px 6px",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {bandM.toFixed(1)} m clearance
-              </span>
-            </Html>
-          </group>
-        );
-      })()}
 
       {renderNamePlate && displayLabel.length > 0 && (
         <FurnitureNamePlate
@@ -984,6 +791,7 @@ export function PlacedFurniture(): React.ReactElement {
   const timelinePreviewMode = useLayoutTimelinePreviewStore((state) => state.mode);
   const placedItems = usePlacementStore((s) => s.placedItems);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const marqueeActive = useSelectionStore((s) => s.marqueeActive);
   const bookmarks = useBookmarkStore((s) => s.bookmarks);
   const activeReferenceId = useBookmarkStore((s) => s.activeReferenceId);
   const roomDims = useRoomDimensionsStore((s) => s.dimensions);
@@ -1001,12 +809,15 @@ export function PlacedFurniture(): React.ReactElement {
   const selectGeneratedPart = useFurnitureInspectionStore(
     (state) => state.selectGeneratedPart,
   );
-  const useLeanFurniture = shouldUseLeanPlannerFurniture(size.width, cameraInteractionActive);
+  const limitFurnitureOverlays = shouldLimitPlannerFurnitureOverlays(size.width, cameraInteractionActive);
   const [failedInstancedVariantIds, setFailedInstancedVariantIds] =
     useState<ReadonlySet<string>>(new Set());
   const handleFailedVariantIdsChange = useCallback((ids: ReadonlySet<string>): void => {
     setFailedInstancedVariantIds(ids);
   }, []);
+  // One geometry and material per cover part for every dressed table, created
+  // here once and disposed with the layout.
+  const tableSettingResources = useOwnedTableSettingResources(1);
 
   useEffect(() => {
     if (inspectedPlacedItemId === null) return;
@@ -1018,39 +829,20 @@ export function PlacedFurniture(): React.ReactElement {
 
   // Track which items are currently animating their cloth unfurl
   const [animatingIds, setAnimatingIds] = useState<ReadonlySet<string>>(new Set());
-  const prevClothedRef = useRef<ReadonlyMap<string, string> | null>(null);
+  const prevItemsRef = useRef<readonly PlacedItem[] | null>(null);
 
-  // Detect newly clothed items to trigger animation.
-  // Avoids allocating intermediate Sets on every render — only builds new
-  // Sets when an item actually becomes clothed for the first time.
+  // A cloth drapes only when someone puts it on a piece already in the
+  // layout (newlyClothedIds): never on the first render, nor for the ids a
+  // save re-keys, an undo restores or a newly loaded layout brings.
   useEffect(() => {
-    const prev = prevClothedRef.current;
-    let newlyClothed: string[] | null = null;
-    const nextClothed = new Map<string, string>();
-
-    for (const item of placedItems) {
-      if (!isSceneFurniturePlacement(item)) continue;
-      const catalogueItem = getCatalogueItem(item.catalogueItemId);
-      if (catalogueItem === undefined) continue;
-      const appliedStyle = appliedTableLinenStyle(catalogueItem, item);
-      if (appliedStyle !== null) {
-        const key = appliedStyle;
-        nextClothed.set(item.id, key);
-        if (prev !== null && prev.get(item.id) !== key) {
-          (newlyClothed ??= []).push(item.id);
-        }
-      }
-    }
-
-    prevClothedRef.current = nextClothed;
-
-    if (prev !== null && newlyClothed !== null) {
-      setAnimatingIds((cur) => {
-        const next = new Set(cur);
-        for (const id of newlyClothed) next.add(id);
-        return next;
-      });
-    }
+    const newlyClothed = newlyClothedIds(prevItemsRef.current, placedItems);
+    prevItemsRef.current = placedItems;
+    if (newlyClothed.length === 0) return;
+    setAnimatingIds((cur) => {
+      const next = new Set(cur);
+      for (const id of newlyClothed) next.add(id);
+      return next;
+    });
   }, [placedItems]);
 
   const handleAnimationComplete = useCallback((id: string) => {
@@ -1072,10 +864,24 @@ export function PlacedFurniture(): React.ReactElement {
     }
     return ids;
   }, [bookmarks]);
-  const canRenderLeanItemDetail = useCallback((placedId: string): boolean => (
+  // One plate, for the piece in hand (primaryNameplateId), and none while a
+  // marquee sweeps: a plate over every labelled table covers the very layout
+  // it describes, and the layers list names every table. A camera reference
+  // keeps its plate whenever the camera rests. While the new chrome's
+  // caption is on screen it names the piece in hand, so that piece gets no
+  // plate (T-671 slice 11′); where the caption steps aside, the plate is back.
+  const captionShown = useCaptionPresenceStore((s) => s.shown);
+  const primaryNameplateItemId = useMemo(
+    () => primaryNameplateId(selectedIds, placedItems),
+    [placedItems, selectedIds],
+  );
+  const canRenderNameplate = useCallback((placedId: string): boolean => (
     !cameraInteractionActive
-    && (!useLeanFurniture || selectedIds.has(placedId) || cameraReferenceItemIds.has(placedId))
-  ), [cameraInteractionActive, cameraReferenceItemIds, selectedIds, useLeanFurniture]);
+    && (
+      cameraReferenceItemIds.has(placedId)
+      || (!captionShown && !marqueeActive && placedId === primaryNameplateItemId && plannerFeatureEnabled("roomCallouts"))
+    )
+  ), [cameraInteractionActive, cameraReferenceItemIds, captionShown, marqueeActive, primaryNameplateItemId]);
 
   const activeReferenceItemId = useMemo(() => {
     if (activeReferenceId === null) return null;
@@ -1085,31 +891,33 @@ export function PlacedFurniture(): React.ReactElement {
   }, [activeReferenceId, bookmarks]);
 
   // Two memos, deliberately. The lean sweep has to react to selection changes;
-  // the full sweep must NOT, or every desktop click would pay it (49ms at 800
-  // items). React has no conditional dependency array, so they are split and
-  // each early-returns on the path it does not serve.
+  // the full sweep must NOT, or every desktop click would re-sweep the whole
+  // layout. React has no conditional dependency array, so they are split and
+  // each early-returns on the path it does not serve. The full sweep does
+  // re-run on every drag frame (placedItems changes), which is why it is
+  // indexed rather than O(n²).
   const fullConstraintViolationIds = useMemo(
-    () => (useLeanFurniture
+    () => (limitFurnitureOverlays
       ? EMPTY_VIOLATION_IDS
       : placementViolationIds(placedItems, placedItems, roomDims)),
-    [placedItems, roomDims, useLeanFurniture],
+    [placedItems, roomDims, limitFurnitureOverlays],
   );
   const leanConstraintViolationIds = useMemo(
-    () => (useLeanFurniture && MAX_LEAN_CONSTRAINT_VIOLATION_SKINS > 0
+    () => (limitFurnitureOverlays && MAX_LEAN_CONSTRAINT_VIOLATION_SKINS > 0
       ? placementViolationIds(
         leanSweepCandidates(placedItems, selectedIds, true),
         placedItems,
         roomDims,
       )
       : EMPTY_VIOLATION_IDS),
-    [placedItems, roomDims, selectedIds, useLeanFurniture],
+    [placedItems, roomDims, selectedIds, limitFurnitureOverlays],
   );
-  const constraintViolationIds = useLeanFurniture
+  const constraintViolationIds = limitFurnitureOverlays
     ? leanConstraintViolationIds
     : fullConstraintViolationIds;
   const renderedConstraintViolationIds = useMemo(
     () => (
-      useLeanFurniture
+      limitFurnitureOverlays
         ? visibleConstraintViolationIds(
           constraintViolationIds,
           selectedIds,
@@ -1117,22 +925,14 @@ export function PlacedFurniture(): React.ReactElement {
         )
         : constraintViolationIds
     ),
-    [constraintViolationIds, selectedIds, useLeanFurniture],
+    [constraintViolationIds, selectedIds, limitFurnitureOverlays],
   );
 
-  const tableSettingCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const placed of placedItems) {
-      const count = tableGroupedChairCount(placedItems, placed);
-      if (count !== undefined) counts.set(placed.id, count);
-    }
-    return counts;
-  }, [placedItems]);
+  const tableSettingCounts = useMemo(() => tableGroupedChairCounts(placedItems), [placedItems]);
 
-  // Items whose model is procedural (no imported .glb) are drawn by the
-  // instanced layer; GLTF items load asynchronously and can't be harvested
-  // synchronously, so they keep their own per-item model rendering.
-  const { instancedItems, instancedIds, leanItems } = useMemo(
+  // Repeated procedural and imported models share detailed material batches.
+  // Imported templates refresh the batch when their GLB finishes loading.
+  const { instancedItems, instancedIds } = useMemo(
     () => plannerFurnitureRenderPartition(placedItems, inspectedPlacedItemId),
     [inspectedPlacedItemId, placedItems],
   );
@@ -1148,14 +948,11 @@ export function PlacedFurniture(): React.ReactElement {
   return (
     <group name={SAVED_LAYOUT_FURNITURE_GROUP}>
     <group name="placed-furniture">
-      {useLeanFurniture ? (
-        <LeanFurnitureLayer items={leanItems} />
-      ) : (
-        <InstancedFurnitureLayer
-          items={instancedItems}
-          onFailedVariantIdsChange={handleFailedVariantIdsChange}
-        />
-      )}
+      <InstancedFurnitureLayer
+        items={instancedItems}
+        onFailedVariantIdsChange={handleFailedVariantIdsChange}
+      />
+      <TableSettingResourcesContext.Provider value={tableSettingResources}>
       {placedItems.map((placed) => (
         <PlacedFurnitureItem
           key={placed.id}
@@ -1166,8 +963,7 @@ export function PlacedFurniture(): React.ReactElement {
           isActiveCameraReference={activeReferenceItemId === placed.id}
           hasConstraintViolation={renderedConstraintViolationIds.has(placed.id)}
           tableSettingCount={tableSettingCounts.get(placed.id)}
-          renderDetailLayers={canRenderLeanItemDetail(placed.id)}
-          renderNamePlate={canRenderLeanItemDetail(placed.id)}
+          renderNamePlate={canRenderNameplate(placed.id)}
           generatedInspectionActive={placed.id === inspectedPlacedItemId}
           generatedExplodeProgress={generatedExplodeProgress}
           generatedSelectedPartId={generatedSelectedPartId}
@@ -1175,7 +971,6 @@ export function PlacedFurniture(): React.ReactElement {
           onAnimationComplete={handleAnimationComplete}
           renderModel={
             shouldRenderIndividualFurnitureModel({
-              leanRendering: useLeanFurniture,
               inspected: placed.id === inspectedPlacedItemId,
               instanced: instancedIds.has(placed.id),
               instancingFailed: failedInstancedVariantIds.has(placed.catalogueItemId),
@@ -1183,6 +978,8 @@ export function PlacedFurniture(): React.ReactElement {
           }
         />
       ))}
+      </TableSettingResourcesContext.Provider>
+      <FurnitureSelectionOutlines items={placedItems} selectedIds={selectedIds} />
     </group>
     </group>
   );

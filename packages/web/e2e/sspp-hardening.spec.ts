@@ -1,14 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
-import type {
-  EventDayOpsBoard,
-  OpsTask,
-  VenueDashboardAnalytics,
+import {
+  HallkeeperSheetV2Schema,
+  type EventDayOpsBoard,
+  type OpsTask,
+  type VenueDashboardAnalytics,
 } from "@omnitwin/types";
-import type { PublicProposal } from "../src/api/proposals.js";
+import type { PublicProposalPayload } from "../src/api/proposals.js";
 
 const API = "http://localhost:3001";
 const NOW = "2026-06-12T09:00:00.000Z";
-const CONFIG_ID = "e2e-hardening-plan";
+const CONFIG_ID = "00000000-0000-4000-8000-000000004013";
 const VENUE_ID = "00000000-0000-4000-8000-000000004001";
 const SPACE_ID = "00000000-0000-4000-8000-000000004002";
 const EVENT_ID = "00000000-0000-4000-8000-000000004003";
@@ -65,6 +66,24 @@ async function seedAuthenticatedPlannerUser(page: Page): Promise<void> {
   }, { venueId: VENUE_ID });
 }
 
+// The Venviewer subscription page is admin-only until billing exists (Blake,
+// 26 September 2026), so its screenshot is taken as a venue admin.
+async function seedAuthenticatedAdminUser(page: Page): Promise<void> {
+  await page.addInitScript(({ venueId }) => {
+    Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
+    Object.defineProperty(window, "__OMNITWIN_SEED_USER__", {
+      value: {
+        id: "00000000-0000-4000-8000-000000004097",
+        email: "admin@e2e.test",
+        role: "admin",
+        venueId,
+        name: "Admin User",
+      },
+      writable: false,
+    });
+  }, { venueId: VENUE_ID });
+}
+
 async function mockPlannerRoutes(page: Page): Promise<void> {
   await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
     void route.fulfill({
@@ -105,25 +124,7 @@ async function mockPlannerRoutes(page: Page): Promise<void> {
   });
 }
 
-async function mockPublicRoomVisualRoutes(page: Page): Promise<void> {
-  await page.route(`${API}/assets/runtime-packages/public-room-visual*`, (route) => {
-    void route.fulfill({
-      json: {
-        data: {
-          venueSlug: "trades-hall",
-          roomSlug: "grand-hall",
-          runtimeVisualAvailable: false,
-          visualUrl: null,
-          visualLabel: "Visual preview",
-          safeCopy: "Runtime room visual is not currently available for this public preview. Final details are confirmed by the venue team.",
-          humanReviewRequired: true,
-        },
-      },
-    });
-  });
-}
-
-function publicProposalFixture(): PublicProposal {
+function publicProposalFixture(): PublicProposalPayload {
   return {
     title: "North Gallery reception proposal",
     status: "sent",
@@ -375,7 +376,15 @@ async function mockDashboardRoutes(page: Page): Promise<void> {
     });
   });
   await page.route(`${API}/enquiries*`, (route) => {
+    void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0 } } });
+  });
+  await page.route(`${API}/notifications*`, (route) => {
     void route.fulfill({ json: { data: [] } });
+  });
+  // The shell's nav chip reads the count at its own path, which the
+  // single-segment glob above does not reach.
+  await page.route(`${API}/notifications/unread-count`, (route) => {
+    void route.fulfill({ json: { data: { unread: 0 } } });
   });
   await page.route(`${API}/analytics/venue-dashboard*`, (route) => {
     void route.fulfill({ json: { data: revenueAnalyticsFixture() } });
@@ -399,7 +408,7 @@ async function mockHallkeeperRoutes(page: Page): Promise<void> {
   await page.route(`${API}/hallkeeper/${CONFIG_ID}/v2`, (route) => {
     void route.fulfill({
       json: {
-        data: {
+        data: HallkeeperSheetV2Schema.parse({
           venue: {
             name: "Trades Hall Glasgow",
             address: "85 Glassford Street, Glasgow G1 1UH",
@@ -459,17 +468,26 @@ async function mockHallkeeperRoutes(page: Page): Promise<void> {
             totalItems: 11,
           },
           diagramUrl: null,
-          webViewUrl: "http://localhost:5173/hallkeeper/e2e-hardening-plan",
+          webViewUrl: `http://localhost:5173/hallkeeper/${CONFIG_ID}`,
           generatedAt: NOW,
           approval: {
             version: 2,
             approvedAt: NOW,
             approverName: "Venue Operations",
           },
-        },
+        }),
       },
     });
   });
+  // This standalone sheet has no separate event context or review snapshot.
+  await page.route(`${API}/configurations/${CONFIG_ID}`, (route) => {
+    void route.fulfill({ status: 403, json: { error: "No linked context in fixture", code: "FORBIDDEN" } });
+  });
+  for (const endpoint of ["review/available-transitions", "snapshot/latest"]) {
+    await page.route(`${API}/configurations/${CONFIG_ID}/${endpoint}`, (route) => {
+      void route.fulfill({ status: 404, json: { error: "No review record in fixture", code: "NOT_FOUND" } });
+    });
+  }
   await page.route(`${API}/hallkeeper/${CONFIG_ID}/progress`, (route) => {
     if (route.request().method() === "GET") {
       void route.fulfill({ json: { data: { configId: CONFIG_ID, checked: {} } } });
@@ -504,35 +522,59 @@ test.describe("SS++ hardening visual regression", () => {
     expect(pageErrors).toEqual([]);
   });
 
+  // T-616: the room showcase is the front door's rail now — the Rite at
+  // /landing left its public address with the other older home pages.
   test("captures deterministic room showcase screenshot", async ({ page }) => {
     const pageErrors = collectPageErrors(page);
-    await page.goto("/landing");
-    await expect(page.getByRole("heading", { level: 1, name: /There is a hall in Glasgow/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Eight rooms, each keeping its own hours/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Explore The Robert Adam Room/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Enquire about Deacon Convener's Room/i })).toBeVisible();
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "More rooms", exact: true })).toBeVisible();
+    await expect(page.getByTestId("room-card-robert-adam-room")).toBeVisible();
+    await expect(page.getByTestId("room-card-deacon-conveners-room")).toBeVisible();
+    await page.getByRole("heading", { name: "More rooms", exact: true }).scrollIntoViewIfNeeded();
     await attachScreenshotSmoke(page, "sspp-room-showcase.png");
     expect(pageErrors).toEqual([]);
   });
 
+  // The public room route retired with the showcase (T-616): its address
+  // forwards to the front door, where every room keeps its card and its
+  // published capacities.
   test("captures deterministic public room route screenshot", async ({ page }) => {
     const pageErrors = collectPageErrors(page);
-    await mockPublicRoomVisualRoutes(page);
 
     await page.goto("/venues/trades-hall/rooms/grand-hall");
-    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /Eight room experiences/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Open The South Gallery room preview/i })).toBeVisible();
-    await expect(page.getByText(/Human review is required/i)).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === "/");
+    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "More rooms", exact: true })).toBeVisible();
+    await expect(page.getByTestId("room-card-south-gallery")).toBeVisible();
+    await expect(page.getByRole("row", { name: /The South Gallery/u })).toBeAttached();
+    // The front door resolves in (RoomsHomePage.css, "resolve-in on load"): the
+    // hero and the rail rise from opacity 0 over 620 ms after the first frame,
+    // and the photographs decode on their own clock. toBeVisible() counts an
+    // element at opacity 0 as visible, so the waits above pass on a dark band
+    // under the header, and a capture taken there (13,706 bytes on master
+    // 7f415b2e) failed the smoke's 15,000-byte floor. Capture the finished page.
+    await expect(page.locator(".rooms__hero")).toHaveCSS("opacity", "1");
+    await expect(page.locator(".rooms__rail")).toHaveCSS("opacity", "1");
+    await page.evaluate(async () => {
+      const inFrame = [...document.images].filter((image) => {
+        const box = image.getBoundingClientRect();
+        return box.bottom > 0 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth;
+      });
+      // decode() rejects for a broken image, so a missing photograph fails here,
+      // at the image, rather than later as a small screenshot.
+      await Promise.all(inFrame.map((image) => image.decode()));
+    });
     await attachScreenshotSmoke(page, "sspp-public-room-route.png");
     expect(pageErrors).toEqual([]);
   });
 
   test("captures deterministic pricing screenshot", async ({ page }) => {
     const pageErrors = collectPageErrors(page);
+    await seedAuthenticatedAdminUser(page);
 
     await page.goto("/pricing");
-    await expect(page.getByRole("heading", { level: 1, name: /Turn every enquiry/i })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Pricing", exact: true })).toBeVisible();
     await expect(page.getByRole("group", { name: "Billing cycle" })).toBeVisible();
     await attachScreenshotSmoke(page, "sspp-pricing.png");
     expect(pageErrors).toEqual([]);
@@ -546,7 +588,7 @@ test.describe("SS++ hardening visual regression", () => {
 
     await page.goto("/proposal/hardening-share");
     await expect(page.getByRole("heading", { level: 1, name: "North Gallery reception proposal" })).toBeVisible();
-    await expect(page.getByText(/planning estimates for discussion/i)).toBeVisible();
+    await expect(page.getByText(/planning estimates/iu)).toBeVisible();
     await attachScreenshotSmoke(page, "sspp-client-proposal.png");
     expect(pageErrors).toEqual([]);
   });
@@ -556,9 +598,11 @@ test.describe("SS++ hardening visual regression", () => {
     await seedAuthenticatedOpsUser(page);
     await mockDashboardRoutes(page);
 
-    await page.goto("/dashboard");
-    await page.getByRole("button", { name: "Executive Analytics" }).click();
-    await expect(page.getByRole("heading", { name: "Commercial planning dashboard" })).toBeVisible();
+    // Readiness is the rendered dashboard, independent of external font load.
+    await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Executive analytics" }).click();
+    await expect(page.getByRole("heading", { name: "Executive analytics" })).toBeVisible();
     await expect(page.getByText("Pipeline value")).toBeVisible();
     await attachScreenshotSmoke(page, "sspp-dashboard-pipeline.png");
     expect(pageErrors).toEqual([]);
@@ -570,7 +614,8 @@ test.describe("SS++ hardening visual regression", () => {
     await mockHallkeeperRoutes(page);
 
     await page.goto(`/hallkeeper/${CONFIG_ID}`);
-    await expect(page.getByRole("heading", { level: 1, name: "SS++ hardening gala" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeVisible();
+    await expect(page.locator("header").getByText("SS++ hardening gala", { exact: true })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: /Stage Platform/i })).toBeVisible();
     await attachScreenshotSmoke(page, "sspp-hallkeeper.png");
     expect(pageErrors).toEqual([]);
@@ -579,12 +624,11 @@ test.describe("SS++ hardening visual regression", () => {
 
 test.describe("SS++ hardening keyboard and mobile operations", () => {
   test("landing CTA is reachable by keyboard", async ({ page }) => {
-    await page.goto("/landing");
-    await expect(page.getByRole("heading", { name: /There is a hall in Glasgow/i })).toBeVisible();
-    // The Rite's nav is visually withheld until Act II but stays in the tab
-    // order (it reveals on :focus-within), so keyboard users reach the
-    // planner CTA within the first few tabs.
-    const primaryCta = page.getByRole("link", { name: /Open the planner/i });
+    // T-616: the landing is the front door at `/`. Its planning door leads
+    // the masthead, so a keyboard reaches it within the first few tabs.
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
+    const primaryCta = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Plan an event" });
 
     let focused = false;
     for (let i = 0; i < 12; i += 1) {
@@ -594,20 +638,19 @@ test.describe("SS++ hardening keyboard and mobile operations", () => {
     }
 
     expect(focused).toBe(true);
-    await expect(primaryCta).toBeVisible(); // focus-within reveals the nav
+    await expect(primaryCta).toBeVisible();
   });
 
+  // T-616: the public room selector is the front door's rail now.
   test("public room selector is keyboard reachable and mobile-safe", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await mockPublicRoomVisualRoutes(page);
 
-    await page.goto("/venues/trades-hall/rooms/grand-hall");
-    await expect(page.getByRole("heading", { name: /Eight room experiences/i })).toBeVisible();
-    await expect(
-      page.getByLabel("Grand Hall visual preview").getByText(/Final details are confirmed by the venue team/i),
-    ).toBeVisible();
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "More rooms", exact: true })).toBeVisible();
 
-    const nextRoom = page.getByRole("link", { name: /Open Lady Convener's Room room preview/i });
+    // A room that can be walked is a door; the Saloon opens here.
+    const nextRoom = page.getByTestId("room-card-saloon");
+    await expect(nextRoom).toHaveAttribute("href", "/room/saloon");
     await nextRoom.focus();
     await expect(nextRoom).toBeFocused();
 

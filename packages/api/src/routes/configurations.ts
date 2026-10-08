@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql } from "drizzle-orm";
 import {
   ConfigurationMetadataSchema,
   ConfigurationStatusSchema,
@@ -10,9 +10,10 @@ import {
 import { configurations, spaces, placedObjects } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { requireEditableConfig } from "../middleware/require-editable-config.js";
+import { configLockedBody, editableAtWrite, lockHolds, requireEditableConfig } from "../middleware/require-editable-config.js";
+import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { PaginationQuerySchema, paginate } from "../utils/pagination.js";
-import { canAccessResource } from "../utils/query.js";
+import { canAccessResource, canManageVenue } from "../utils/query.js";
 import { configurationRevisionEtag } from "../lib/configuration-revision.js";
 
 // ---------------------------------------------------------------------------
@@ -25,11 +26,17 @@ import { configurationRevisionEtag } from "../lib/configuration-revision.js";
 // test. Punch list #13.
 // ---------------------------------------------------------------------------
 
-const IdParam = z.object({ id: z.string().uuid() });
+const IdParam = z.object({ id: z.uuid() });
+
+const SummaryIdsQuery = z.object({
+  ids: z.string()
+    .transform((value) => [...new Set(value.split(","))])
+    .pipe(z.array(z.uuid()).min(1).max(100)),
+});
 
 const CreateConfigBody = z.object({
-  spaceId: z.string().uuid(),
-  venueId: z.string().uuid(),
+  spaceId: z.uuid(),
+  venueId: z.uuid(),
   name: z.string().trim().min(1).max(200),
   layoutStyle: LayoutStyleSchema,
   guestCount: z.number().int().nonnegative().default(0),
@@ -80,8 +87,8 @@ export async function configurationRoutes(
     if (isPlatformAdmin(user)) {
       // Venviewer platform admin sees all non-deleted configurations
       whereClause = isNull(configurations.deletedAt);
-    } else if ((user.role === "admin" || user.role === "staff" || user.role === "hallkeeper") && user.venueId !== null) {
-      // Venue admin/staff/hallkeeper sees configs for their venue
+    } else if (user.venueId !== null && canManageVenue(user, user.venueId)) {
+      // Everyone who works the venue's floor sees that venue's configurations
       whereClause = and(
         eq(configurations.venueId, user.venueId),
         isNull(configurations.deletedAt),
@@ -108,6 +115,36 @@ export async function configurationRoutes(
       .orderBy(configurations.updatedAt);
 
     return paginate(rows, total, pq.data);
+  });
+
+  // GET /configurations/summaries?ids=a,b — name and room of up to 100 layouts
+  // in one read, for event-linked layout choices that previously fetched each
+  // whole layout (objects and thumbnail). The access rule is GET /:id's; ids
+  // that are missing, deleted or not permitted are omitted alike.
+  server.get("/summaries", { preHandler: [authenticate] }, async (request, reply) => {
+    const query = SummaryIdsQuery.safeParse(request.query);
+    if (!query.success) {
+      return reply.status(400).send({ error: "Invalid configuration ids", code: "VALIDATION_ERROR", details: query.error.issues });
+    }
+
+    const rows = await db.select({
+      id: configurations.id,
+      name: configurations.name,
+      spaceId: configurations.spaceId,
+      venueId: configurations.venueId,
+      userId: configurations.userId,
+    })
+      .from(configurations)
+      .where(and(inArray(configurations.id, query.data.ids), isNull(configurations.deletedAt)));
+
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const data = query.data.ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row !== undefined && canAccessResource(request.user, row.userId, row.venueId)
+        ? [{ id: row.id, name: row.name, spaceId: row.spaceId, venueId: row.venueId }]
+        : [];
+    });
+    return { data };
   });
 
   // GET /configurations/:id — authenticated, owner/venue-admin/admin
@@ -194,7 +231,13 @@ export async function configurationRoutes(
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
 
-    const [config] = await db.select()
+    // Only what the access check reads; the response is the UPDATE's own
+    // RETURNING row. Skipping thumbnail_url keeps a metadata save from reading
+    // the stored data URL twice.
+    const [config] = await db.select({
+      userId: configurations.userId,
+      venueId: configurations.venueId,
+    })
       .from(configurations)
       .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
       .limit(1);
@@ -218,26 +261,54 @@ export async function configurationRoutes(
     if (parsed.data.visibility !== undefined) updateData["visibility"] = parsed.data.visibility;
     if (parsed.data.thumbnailUrl !== undefined) updateData["thumbnailUrl"] = parsed.data.thumbnailUrl;
     if (parsed.data.metadata !== undefined) {
-      // Preserve the .passthrough() contract declared on ConfigurationMetadataSchema:
+      // Preserve the .loose() contract declared on ConfigurationMetadataSchema:
       // unknown sibling keys (e.g. a future seatingChart or dietary flags) must
       // survive a partial PATCH that only updates `instructions`. Null clears the
-      // column outright; any object merges onto the existing blob.
-      if (parsed.data.metadata === null) {
-        updateData["metadata"] = null;
-      } else {
-        const existing = (config.metadata ?? {}) as Record<string, unknown>;
-        updateData["metadata"] = { ...existing, ...parsed.data.metadata };
-      }
+      // column outright (SQL NULL); an object merges onto the stored blob
+      // shallowly, each top-level key it carries replacing the stored one whole.
+      // The merge happens in the UPDATE itself, on the row as it stands: two
+      // saves of different keys at once (Event details' instructions, the
+      // planner's gangway review and event kind) once read the same old blob
+      // and the later write dropped the other's key. A stored value that is not
+      // an object (none is written today: a jsonb 'null' or an array put there
+      // from outside the route) starts again from {}, as the old read-and-spread
+      // did, instead of `||` wrapping it into an array.
+      updateData["metadata"] = parsed.data.metadata === null
+        ? null
+        : sql`(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end) || ${JSON.stringify(parsed.data.metadata)}::jsonb`;
     }
 
-    const [updated] = await db.update(configurations)
+    const rows = await db.update(configurations)
       .set(updateData)
-      .where(eq(configurations.id, params.data.id))
-      .returning();
+      .where(and(
+        eq(configurations.id, params.data.id),
+        isNull(configurations.deletedAt),
+        editableAtWrite(request.user, config.venueId),
+      ))
+      .returning()
+      .catch((error: unknown) => {
+        // A deadlock with a submit (it locks the row before migration 0058's
+        // global lock, which this write takes first): nothing was written.
+        const pgCode = lockConflictOf(error);
+        if (pgCode === null) throw error;
+        request.log.warn({ event: "configurations.patch.retry", configId: params.data.id, pgCode }, "layout write met a lock conflict");
+        return null;
+      });
+    if (rows === null) return reply.status(409).send(RETRY_ANSWER);
+    const [updated] = rows;
 
-    if (updated !== undefined) {
-      reply.header("ETag", configurationRevisionEtag(updated.revision));
+    if (updated === undefined) {
+      // A review begun since the check holds the layout, or it is gone (or
+      // its review moved on and back while this saved: try again).
+      const [now] = await db.select({ reviewStatus: configurations.reviewStatus })
+        .from(configurations)
+        .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
+        .limit(1);
+      if (now === undefined) return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+      return reply.status(409).send(lockHolds(request.user, config.venueId, now.reviewStatus)
+        ? configLockedBody(now.reviewStatus) : RETRY_ANSWER);
     }
+    reply.header("ETag", configurationRevisionEtag(updated.revision));
     return { data: updated };
   });
 
@@ -248,7 +319,7 @@ export async function configurationRoutes(
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
     }
 
-    const [config] = await db.select()
+    const [config] = await db.select({ userId: configurations.userId, venueId: configurations.venueId })
       .from(configurations)
       .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
       .limit(1);

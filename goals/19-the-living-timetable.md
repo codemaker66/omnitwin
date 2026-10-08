@@ -1,6 +1,6 @@
 # 19 · The living timetable — plan the room, set the when, and the house sees it live
 
-Written Thursday 8 October 2026 by the Fable 5.1 session at Blake's request: "can you create a plan for this and think of every component i may have missed that is neccessary to make it truly real world ready, then write a ./goal for me to give to you in the following prompts". Task **T-646**. Status: proposed; it activates when Blake pastes the block below. It is written against origin/master `5eec476e` and the source named under "Where we are"; re-verify both before cutting a worktree.
+Written Thursday 8 October 2026 by the Fable 5.1 session at Blake's request: "can you create a plan for this and think of every component i may have missed that is neccessary to make it truly real world ready, then write a ./goal for me to give to you in the following prompts". Task **T-651** (written as T-646; that id was already allocated on origin/master to the Startups application, so S0 re-numbered it). Status: active since 8 October 2026, when Blake pasted the block below. Written against origin/master `5eec476e`; re-verified at S0 against `01a779b8`, see "Re-verified at S0" under "Where we are".
 
 ## The /goal block
 
@@ -36,6 +36,21 @@ Not here: the visual quality of the captured room (T-632, goal 13), the cinemati
 - **Sheets**: the Ops Compiler compiles approved frozen snapshots; the approved sheet and its PDF are live (T-633).
 - **Register**: Blake selected the ivory, forest green, pale copper and sage direction on 6 September (`.claude/conventions/product-experience.md`); the dark "line of light" prescriptions in goals 01, 04 and 05 are proposals he did not approve. His timetable reference (`D:\downloads folder\venuebookingconceptimage9+.png`, the Devonshire House command centre; also `docs/plan/reference/day-board/command-centre-week-board.png`) is dark leather and brass: room photographs on the lanes, a NOW plaque, dimensioned gaps, annotations and an UNPLACED rail. The three-identity usability run (HUMAN.md 1) and the people matrix (HUMAN.md 8) have not happened; `docs/operations/people-matrix.md` does not exist.
 - **Repository**: origin/master `5eec476e`; migrations on origin run to `0085_proposal_templates.sql`; the shared checkout `C:\Users\blake\omnitwin2` is 831 commits behind and dirty across lanes. Vercel publishes every master push; Railway rebuilds the API from master pushes touching `packages/api` or `packages/types`; migrations are applied by hand, first. T-601 coordinates releases.
+
+### Re-verified at S0 (8 October 2026, origin/master `01a779b8`)
+
+- **A staff requests model already exists.** Ship Friday slice 10 (T-623) shipped migration `0077_requests.sql` (`venue_settings`, `requests`, `request_status_history`), `packages/api/src/services/requests.ts` and `routes/requests.ts`, `@omnitwin/types` `requests.ts`, the slab `packages/web/src/components/requests/SlotRequests.tsx` with its provider on the Day Board route, `request.changed` and `notification.event` frames on `/ws/diary` from a listen-only connection (`lib/requests-live.ts`), and a 15-second escalation sweep for unanswered "now" requests after `venue_settings.request_escalation_seconds` (180 s in production). Kinds: refreshments, temperature, cleaning, av, access, other. States: sent, acknowledged, accepted, resolved; outcomes done, not_possible, no_longer_needed. The audience is fixed at creation; the unique index is the idempotency guard; the ladder is applied in the UPDATE's own WHERE. Only staff (`canManageVenue`) may raise one; a client cannot. There are no threads, messages or receipts, no `serverNowMs`, no cursors, no push.
+- **D4 is revised accordingly:** a request is a `requests` row extended (not `event_day_issues`): `kind` gains chairs, tables and setup; `requestedByRole` admits client; `threadId` links the client-facing thread; states gain underway, reopened, escalated and handed-over. The shipped vocabulary and its tests are kept.
+- **The board** still shows claret LIVE with red reserved for exceptions (`day-board-state.ts`); D3 keeps Blake's spoken palette and names the token.
+- **Migrations:** origin's journal ends at `0085_proposal_templates` (idx 83); the first migration here is `0086` (idx 84). Renumbered on 9 October 2026 to `0087_living_timetable_conversations` (idx 85) when PR #58 merged `0086_venue_location` first.
+- **Roles** now include manager, sales and caterer (`USER_ROLES`); `DIARY_WRITE_ROLES` is staff, admin, manager, sales. D2's rows apply to these as the people matrix records.
+
+### Built at S4 (10 October 2026, `claude/living-timetable-s4` from master `849b9264`)
+
+- **The thread gates stay where S1 put them.** `canManageVenue` and `canHandleRequests` admit the same set today (admin, manager, staff, hallkeeper), so the venue thread routes already admit exactly D2 row 6 and the arbiter runs on every read, write, fan-out and replay; a Postgres case holds the row as behaviour rather than a renamed gate. Blake kept the accept wording "I’ll do it" (10 October), so the slab says that rather than "I'll take this".
+- **The client's slot comes from the schedule.** `ClientEventSchedule` gains `slots` (the event's live bookings) instead of a second route; the composer prefills the live or next one and offers the rest in "Room and time".
+- **Hand over needs the floor by name**: `GET /venues/:venueId/handlers`, each row admitted by the predicate the handover itself applies to its target.
+- **The cards are paper.** Slice 10's dark request card inside the ivory slot moved onto the paper register, with the conversation's tabs and the copper badge beside it.
 
 ## The system in one breath
 
@@ -202,9 +217,9 @@ A second clock, or any time written outside a booking. A generic chat widget, ch
 
 ## Human inputs
 
-1. **The wall register.** D7 makes the wall display dark, from your reference, and keeps the office and phone in the selected ivory register. Say "wall dark, as decided" or "all ivory".
-2. **The people matrix.** Correct `docs/operations/people-matrix.md` when S0 produces it: who receives each request kind, who covers, escalation windows, quiet hours, who may approve timing. Until then the D8 defaults apply.
-3. **A hallkeeper on production.** Invite one real hallkeeper account (or Elaine's) through the existing onboarding so S9 can run the three-identity live check without impersonation.
+1. **The wall register.** D7 makes the wall display dark, from your reference, and keeps the office and phone in the selected ivory register. Say "wall dark, as decided" or "all ivory". **Answered 10 October 2026: dark, as built.**
+2. **The people matrix.** Correct `docs/operations/people-matrix.md` when S0 produces it: who receives each request kind, who covers, escalation windows, quiet hours, who may approve timing. Until then the D8 defaults apply. **Answered 10 October 2026 on the two decisions asked: who may ink a time is staff and admin only (the code change lands with S6); escalation now 2 min, soon 5 min, routine 15 min, email quiet hours 22:00 to 07:00 (S7). The usual owner per kind, the duty admin by name and manager approvals keep the matrix's defaults until S7 asks.**
+3. **A hallkeeper on production.** Invite one real hallkeeper account (or Elaine's) through the existing onboarding so S9 can run the three-identity live check without impersonation. **In progress 10 October 2026: Blake invites a hallkeeper email and signs in once; the email follows, then the three-identity check runs.**
 4. **Already asked, not asked again:** the room tone (HUMAN.md 6) for the chime; a phone and an iPad for a day (HUMAN.md 3) so the 60 fps lines lose the word "emulated"; Elaine and a working hallkeeper for 60 to 90 minutes (HUMAN.md 1).
 
 ## Unlocks

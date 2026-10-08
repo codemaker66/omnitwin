@@ -74,6 +74,28 @@
   padding: 24px;
 }
 
+/* A static preview disclosure reserves a strip above the HUD. The canvas keeps
+ * its full viewer bounds beneath it, including in fullscreen. */
+.vv-twin-work-in-progress {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: calc(9px + env(safe-area-inset-top)) 16px 9px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--black-2);
+  color: var(--gold-2);
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.vv-twin-main > .vv-twin-work-in-progress {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
 /* — loading / error states — */
 
 .vv-twin-state {
@@ -133,6 +155,28 @@
 .vv-twin-viewer {
   position: absolute;
   inset: 0;
+  display: grid;
+  /* The HUD must shrink with the viewer on fullscreen exit and narrow screens. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.vv-twin-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.vv-twin-viewer-content {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+}
+
+/* Restore HUD hit targets without overriding their own click-through rules
+ * (coach, vignette, dossier frame and utility rails). */
+:where(.vv-twin-viewer-content) > * {
+  pointer-events: auto;
 }
 
 /* The opening: the canvas holds black until the first pano texture is on
@@ -198,7 +242,10 @@
   position: absolute;
   top: calc(18px + env(safe-area-inset-top));
   left: calc(18px + env(safe-area-inset-left));
-  z-index: 2;
+  /* Above the room dossier (z 3), whose top edge sits where the label's
+   * status pill and its "could not load" retry hang: both are brief, and
+   * both must be seen while they last. */
+  z-index: 4;
   padding: 7px 14px;
   border: 1px solid var(--rule);
   border-radius: 999px;
@@ -227,41 +274,72 @@
   animation: vv-twin-text-in 200ms var(--settle) both;
 }
 
-/* — initial-load shimmer: a 2 px hairline under the label, first node only — */
+/* Initial view activity; legacy class/test id retained for lifecycle checks. */
 
 .vv-twin-load-shimmer {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: -7px;
-  height: 2px;
-  border-radius: 1px;
-  overflow: hidden;
-  background: rgba(215, 166, 75, 0.22);
+  left: 0;
+  top: calc(100% + 8px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--black-2);
+  font-size: 12px;
+  white-space: nowrap;
   pointer-events: none;
   transition: opacity 400ms var(--settle);
 }
 
-.vv-twin-load-shimmer::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(240, 198, 107, 0.9),
-    transparent
-  );
-  transform: translateX(-100%);
-  animation: vv-twin-shimmer 1.4s linear infinite;
-}
-
-@keyframes vv-twin-shimmer {
-  to { transform: translateX(100%); }
-}
-
 .vv-twin-load-shimmer--out {
   opacity: 0;
+}
+
+/* The opening wait, centred on the black stage until the first panorama is
+ * up (TwinViewer). The shared Activity capsule in the tour's own ink; above
+ * First Light's wash, beside the HUD, never in the way of a pointer. */
+.vv-twin-opening {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--ink);
+  font-size: 15px;
+  pointer-events: none;
+  transition: opacity 400ms var(--settle);
+}
+
+.vv-twin-opening--out {
+  opacity: 0;
+}
+
+.vv-twin-load-error {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(300px, calc(100vw - 64px));
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--black-2);
+  color: var(--ink-2);
+  letter-spacing: normal;
+}
+
+.vv-twin-load-error button {
+  justify-self: start;
+  padding: 8px 12px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
 }
 
 /* — view-mode segmented control (Phase 2, Task 5) — */
@@ -562,6 +640,11 @@
   font-size: 12.5px;
   color: #f2b8b8;
   line-height: 1.4;
+}
+
+/* The same sentence beside the field it is about, between its label and it. */
+.vv-twin-enq-error--field {
+  margin: 0 0 8px;
 }
 
 .vv-twin-enq-label {
@@ -880,8 +963,21 @@
     /* 38vw keeps clear air between the label and the mode control. */
     max-width: 38vw;
     white-space: nowrap;
+  }
+
+  /* The text truncates, not the pill: an overflow on the pill clipped the
+   * detail pill and the "could not load" retry hung beneath it, so a phone
+   * never saw either. The venue is the page itself, so the narrow label
+   * spends its width on where the visitor is standing. */
+  .vv-twin-node-label-text {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+
+  .vv-twin-node-label-venue {
+    display: none;
   }
 
   .vv-twin-mode {
@@ -1006,7 +1102,8 @@
     animation: none;
   }
 
-  .vv-twin-load-shimmer {
+  .vv-twin-load-shimmer,
+  .vv-twin-opening {
     transition: none;
   }
 
@@ -1014,12 +1111,6 @@
   .vv-twin-coach,
   .vv-twin-coach--out {
     animation: none;
-  }
-
-  /* The hairline stays as a static presence; only the sweep stops. */
-  .vv-twin-load-shimmer::after {
-    animation: none;
-    opacity: 0;
   }
 
   .vv-twin .twin-minimap {

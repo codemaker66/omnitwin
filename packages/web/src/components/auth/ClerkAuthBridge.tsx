@@ -1,82 +1,69 @@
 import { useEffect } from "react";
-import { useUser, useAuth } from "@clerk/react";
+import { useUser, useAuth, useClerk } from "@clerk/react";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { setTokenGetter } from "../../api/auth-bridge.js";
-import { getCurrentAuthUser, PlatformRoleSchema } from "../../api/auth.js";
+import { getCurrentAuthUser } from "../../api/auth.js";
+import { ApiError } from "../../api/client.js";
 
-// ---------------------------------------------------------------------------
-// ClerkAuthBridge — syncs Clerk session state to the Zustand auth store
-// AND registers Clerk's getToken function with the API client's
-// auth-bridge module so non-React code can fetch tokens.
-//
-// Punch list #9: previously mutated `window.__clerk_getToken` to expose
-// getToken to the API client. Now uses a typed module-level setter pair
-// (api/auth-bridge.ts) — no window mutation, no race conditions if
-// multiple bridges mount.
-// ---------------------------------------------------------------------------
-
+/** Clerk proves identity; only the API may populate venue and platform access. */
 export function ClerkAuthBridge(): null {
   const { isLoaded, isSignedIn, user } = useUser();
   const { getToken } = useAuth();
+  // The provider's own script can fail to load (patchy wifi, an outage, a
+  // content blocker). It gives up by itself and reports "error"; `isLoaded`
+  // then stays false for good. Nobody is signed in on a page whose sign-in
+  // could not load, so that reads as signed out: a protected page sends the
+  // person to the sign-in page, which says sign-in is unavailable, instead of
+  // every page standing at "Checking access…" for ever.
+  const signInUnavailable = useClerk().status === "error";
+  const retry = useAuthStore((state) => state.accessRetry);
+  const identityId = user?.id;
+  const email = user?.primaryEmailAddress?.emailAddress ?? "";
 
   useEffect(() => {
     let cancelled = false;
-
-    if (!isLoaded) {
+    if (!isLoaded && !signInUnavailable) {
       useAuthStore.getState().setLoading(true);
-      return () => { cancelled = true; };
-    }
-
-    if (isSignedIn) {
+    } else if (isLoaded && isSignedIn) {
       setTokenGetter(getToken);
-      // After `isSignedIn` narrows, `user` is non-null per Clerk's types.
-      const email = user.primaryEmailAddress?.emailAddress ?? "";
-      // publicMetadata is `unknown` jsonb — only accept string values, never
-      // trust a cast (a previous `as string` would let through numbers/objects).
-      const rawRole = user.publicMetadata["role"];
-      const role = typeof rawRole === "string" ? rawRole : "planner";
-      const rawPlatformRole = user.publicMetadata["platformRole"];
-      const platformRoleResult = PlatformRoleSchema.safeParse(rawPlatformRole);
-      const platformRole = platformRoleResult.success ? platformRoleResult.data : "none";
-      const rawVenueId = user.publicMetadata["venueId"];
-      const venueId = typeof rawVenueId === "string" ? rawVenueId : null;
-
-      useAuthStore.getState().setUser({
-        id: user.id,
-        email,
-        role,
-        platformRole,
-        venueId,
-        name: user.fullName ?? user.firstName ?? email.split("@")[0] ?? "User",
+      // Each route group mounts its own bridge. A person already confirmed for
+      // this same identity stays on the page while /auth/me is asked again
+      // behind it; its answer applies a changed role, or a refusal, as a first
+      // check's would. Any other identity is checked from nobody.
+      useAuthStore.getState().beginAccessCheck(email, identityId ?? null);
+      // An explicit retry after email verification must not reuse older JWT claims.
+      const request = retry > 0
+        ? getToken({ skipCache: true }).then(() => cancelled ? null : getCurrentAuthUser())
+        : getCurrentAuthUser();
+      void request.then((dbUser) => {
+        // A confirmation: the same person, field for field, keeps the object
+        // held (auth-store.ts, confirmUser); a sign-in reached it from nobody.
+        if (!cancelled && dbUser !== null) useAuthStore.getState().confirmUser(dbUser);
+      }).catch((error: unknown) => {
+        if (cancelled) return;
+        const pending = error instanceof ApiError && error.code === "INVITATION_REQUIRED";
+        useAuthStore.getState().failAccessCheck(
+          pending ? "Your account is ready. Venue access is waiting for an invitation."
+            : "We could not confirm your venue access. Try again, or sign in again if your session has expired.",
+          pending,
+        );
       });
-
-      void getCurrentAuthUser()
-        .then((dbUser) => {
-          if (!cancelled) useAuthStore.getState().setUser(dbUser);
-        })
-        .catch(() => {
-          // Keep the Clerk-derived fallback. API calls remain server-gated,
-          // and uninvited users will fail closed at the endpoint boundary.
-        });
     } else {
+      // Only a sign-out (or a sign-in that cannot load) lets go of the getter.
+      setTokenGetter(null);
       useAuthStore.getState().setUser(null);
     }
-
-    return () => { cancelled = true; };
-  }, [getToken, isLoaded, isSignedIn, user]);
-
-  // Register getToken with the API client's auth-bridge module so
-  // non-React code (api/client.ts, api/enquiries.ts) can fetch tokens.
-  // Depends on isSignedIn so the getter is cleared on logout — otherwise
-  // the stale token function stays registered and returns expired tokens.
-  useEffect(() => {
-    if (isSignedIn === true) {
-      setTokenGetter(getToken);
-    } else {
-      setTokenGetter(null);
-    }
-    return () => { setTokenGetter(null); };
-  }, [getToken, isSignedIn]);
+    // Leaving the getter in place as the bridge unmounts is deliberate. What a
+    // page sends as it goes (the planner's last save, the action log behind
+    // it) is built after every cleanup of that route change, and the next page
+    // may have no sign-in provider at all. Clerk's getToken reads the browser's
+    // one live session each time it is called and answers null once nobody is
+    // signed in, so it never speaks for a person who has signed out, nor for
+    // the last person once another has signed in.
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, isLoaded, isSignedIn, signInUnavailable, identityId, email, retry]);
 
   return null;
 }

@@ -1,12 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { eq, and, inArray, isNull, sql } from "drizzle-orm";
 import { CreateQuoteLineItemSchema, CreateQuoteSchema, MAX_MINOR_UNIT_AMOUNT } from "@omnitwin/types";
-import { quotes, quoteLineItems, proposals, opportunities, enquiries, spaces } from "../db/schema.js";
+import { quotes, quoteLineItems, proposals, opportunities, enquiries, pricingRules, spaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
+import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
-import { canAccessResource } from "../utils/query.js";
+import { canManageCommercial } from "../utils/query.js";
 import { QUOTE_STATES, canTransitionQuote } from "../state-machines/proposal.js";
 import { multiplyMinor, sumMinor } from "../services/money.js";
 
@@ -18,13 +18,14 @@ import { multiplyMinor, sumMinor } from "../services/money.js";
 // rounding), and the subtotal/total are exact sums. The DB CHECK
 // quote_line_items_total_exact backstops the same invariant.
 //
-// Venue scoping mirrors proposals: admin anywhere, staff within their venue.
+// The venue's commercial roles (staff, admin, manager, sales) manage its quotes;
+// platform admins retain their override.
 // A replaced quote transitions to `superseded` and must point at its
 // successor; the DB CHECKs quotes_superseded_coherent / _not_self enforce
 // the referential shape.
 // ---------------------------------------------------------------------------
 
-const IdParam = z.object({ id: z.string().uuid() });
+const IdParam = z.object({ id: z.uuid() });
 
 const UpdateQuoteBody = z.object({
   name: z.string().trim().min(1).max(200).optional(),
@@ -35,23 +36,19 @@ const UpdateQuoteBody = z.object({
 const TransitionBody = z.object({
   status: z.enum(QUOTE_STATES),
   note: z.string().max(1000).nullable().optional(),
-  supersededByQuoteId: z.string().uuid().optional(),
+  supersededByQuoteId: z.uuid().optional(),
 });
 
 const ListQuery = z.object({
   status: z.enum(QUOTE_STATES).optional(),
-  proposalId: z.string().uuid().optional(),
+  proposalId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-type AuthedUser = Pick<JwtUser, "id" | "role" | "platformRole" | "venueId">;
 
-/** Create/mutate policy: admin anywhere, staff within their own venue. */
-function canManageVenueQuotes(user: AuthedUser, venueId: string): boolean {
-  if (isPlatformAdmin(user)) return true;
-  return user.role === "staff" && user.venueId === venueId;
-}
+
+
 
 async function validateOpportunityLink(db: Database, opportunityId: string | null | undefined, venueId: string): Promise<"ok" | "missing" | "mismatch"> {
   if (opportunityId === undefined || opportunityId === null) return "ok";
@@ -61,6 +58,25 @@ async function validateOpportunityLink(db: Database, opportunityId: string | nul
     .limit(1);
   if (opportunity === undefined) return "missing";
   return opportunity.venueId === venueId ? "ok" : "mismatch";
+}
+
+/** A line priced from the price list names the entry it came from, which must
+ *  be a live entry of the quote's own venue. Another venue's entry is looked
+ *  for only at this venue, so it is not found, exactly like a removed or
+ *  unknown one: answering it differently would let one venue's staff learn
+ *  which ids are in use at another venue. */
+async function validatePricingRuleLinks(
+  db: Database,
+  lines: readonly { readonly pricingRuleId?: string | null }[],
+  venueId: string,
+): Promise<"ok" | "missing"> {
+  // An id is one entry however its letters are cased, as PostgreSQL reads it.
+  const ids = [...new Set(lines.flatMap((line) => line.pricingRuleId === undefined || line.pricingRuleId === null ? [] : [line.pricingRuleId.toLowerCase()]))];
+  if (ids.length === 0) return "ok";
+  const rules = await db.select({ id: pricingRules.id })
+    .from(pricingRules)
+    .where(and(inArray(pricingRules.id, ids), eq(pricingRules.venueId, venueId), isNull(pricingRules.deletedAt)));
+  return rules.length === ids.length ? "ok" : "missing";
 }
 
 export async function quoteRoutes(
@@ -85,12 +101,17 @@ export async function quoteRoutes(
       whereConditions.push(eq(quotes.proposalId, query.data.proposalId));
     }
 
+    // The venue's commercial roles see the venue's quotes, and a platform
+    // admin every venue's. This must match the create and change gates below,
+    // or a role could manage a quote it cannot find in its own list. Anyone
+    // else is refused, as on opening one: a quote is money on a page, and who
+    // made it grants nothing.
     if (isPlatformAdmin(user)) {
-      // Admin sees all venues
-    } else if ((user.role === "staff" || user.role === "hallkeeper") && user.venueId !== null) {
+      // Every venue.
+    } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       whereConditions.push(eq(quotes.venueId, user.venueId));
     } else {
-      whereConditions.push(eq(quotes.createdBy, user.id));
+      return reply.status(403).send({ error: "Only the venue commercial team can view quotes", code: "FORBIDDEN" });
     }
 
     const where = and(...whereConditions);
@@ -110,14 +131,14 @@ export async function quoteRoutes(
     return paginate(rows, total, { limit: query.data.limit, offset: query.data.offset });
   });
 
-  // POST /quotes — staff (own venue) or admin; totals computed server-side
+  // POST /quotes — the venue's commercial roles or a platform admin; totals computed server-side
   server.post("/", { preHandler: [authenticate] }, async (request, reply) => {
     const parsed = CreateQuoteSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
 
-    if (!canManageVenueQuotes(request.user, parsed.data.venueId)) {
+    if (!canManageCommercial(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Only venue staff or admin can create quotes for this venue", code: "FORBIDDEN" });
     }
 
@@ -144,7 +165,7 @@ export async function quoteRoutes(
     }
 
     if (parsed.data.proposalId !== undefined && parsed.data.proposalId !== null) {
-      const [proposal] = await db.select({ venueId: proposals.venueId })
+      const [proposal] = await db.select({ venueId: proposals.venueId, opportunityId: proposals.opportunityId })
         .from(proposals)
         .where(and(eq(proposals.id, parsed.data.proposalId), isNull(proposals.deletedAt)))
         .limit(1);
@@ -153,6 +174,11 @@ export async function quoteRoutes(
       }
       if (proposal.venueId !== parsed.data.venueId) {
         return reply.status(422).send({ error: "Proposal belongs to a different venue", code: "VENUE_MISMATCH" });
+      }
+      // A quote for a proposal is for the proposal's deal, if it names one.
+      const namedDeal = parsed.data.opportunityId ?? null;
+      if (namedDeal !== null && namedDeal !== proposal.opportunityId) {
+        return reply.status(422).send({ error: "The quote names a deal that is not its proposal's", code: "LINK_MISMATCH" });
       }
     }
     if (parsed.data.enquiryId !== undefined && parsed.data.enquiryId !== null) {
@@ -176,6 +202,9 @@ export async function quoteRoutes(
       if (space.venueId !== parsed.data.venueId) {
         return reply.status(422).send({ error: "Space belongs to a different venue", code: "VENUE_MISMATCH" });
       }
+    }
+    if (await validatePricingRuleLinks(db, parsed.data.lineItems, parsed.data.venueId) === "missing") {
+      return reply.status(404).send({ error: "Price list entry not found", code: "NOT_FOUND" });
     }
 
     // Quote + line items in one transaction — no orphan headers.
@@ -211,6 +240,26 @@ export async function quoteRoutes(
         })),
       ).returning();
 
+      // A deal with no value yet takes its first quote's total, so nobody
+      // types the figure twice (roadmap X1). A value already set is left
+      // alone: the deal panel offers a newer quote's total instead. A
+      // proposal's quote gives its figure once a version carrying it is saved
+      // (POST /proposals/:id/versions): one made for a version that did not
+      // save is not the deal's figure.
+      const forProposal = parsed.data.proposalId !== undefined && parsed.data.proposalId !== null;
+      const dealId = forProposal ? null : parsed.data.opportunityId ?? null;
+      if (dealId !== null) {
+        await tx.update(opportunities)
+          .set({ estimatedValueMinor: totalMinor, updatedAt: new Date() })
+          .where(and(
+            eq(opportunities.id, dealId),
+            eq(opportunities.venueId, parsed.data.venueId),
+            isNull(opportunities.deletedAt),
+            eq(opportunities.estimatedValueMinor, 0),
+            eq(opportunities.currency, parsed.data.currency),
+          ));
+      }
+
       return { quote, lineItems: lineRows };
     });
 
@@ -230,7 +279,7 @@ export async function quoteRoutes(
     if (quote === undefined) {
       return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
     }
-    if (!canAccessResource(request.user, quote.createdBy, quote.venueId)) {
+    if (!canManageCommercial(request.user, quote.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
@@ -258,7 +307,7 @@ export async function quoteRoutes(
     if (quote === undefined) {
       return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
     }
-    if (!canManageVenueQuotes(request.user, quote.venueId)) {
+    if (!canManageCommercial(request.user, quote.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
     if (!isPlatformAdmin(request.user) && quote.status !== "draft") {
@@ -270,10 +319,30 @@ export async function quoteRoutes(
     if (parsed.data.notes !== undefined) updateData["notes"] = parsed.data.notes;
     if (parsed.data.validUntil !== undefined) updateData["validUntil"] = parsed.data.validUntil;
 
+    const isAdmin = isPlatformAdmin(request.user);
     const [updated] = await db.update(quotes)
       .set(updateData)
-      .where(eq(quotes.id, params.data.id))
+      // Recheck eligibility if issuance/deletion wins the row lock first.
+      .where(and(
+        eq(quotes.id, params.data.id),
+        isNull(quotes.deletedAt),
+        isAdmin ? undefined : eq(quotes.status, "draft"),
+        isAdmin ? undefined : eq(quotes.venueId, quote.venueId),
+      ))
       .returning();
+
+    if (updated === undefined) {
+      const [current] = await db.select({ venueId: quotes.venueId }).from(quotes)
+        .where(and(eq(quotes.id, params.data.id), isNull(quotes.deletedAt)))
+        .limit(1);
+      if (current === undefined) {
+        return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
+      }
+      if (!canManageCommercial(request.user, current.venueId)) {
+        return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+      }
+      return reply.status(422).send({ error: "Only draft quotes can be edited — supersede an issued quote instead", code: "NOT_EDITABLE" });
+    }
 
     return { data: updated };
   });
@@ -295,18 +364,36 @@ export async function quoteRoutes(
     if (quote === undefined) {
       return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
     }
-    if (!canManageVenueQuotes(request.user, quote.venueId)) {
+    if (!canManageCommercial(request.user, quote.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
     if (!isPlatformAdmin(request.user) && quote.status !== "draft") {
       return reply.status(422).send({ error: "Only draft quotes can be edited — supersede an issued quote instead", code: "NOT_EDITABLE" });
     }
 
+    if (await validatePricingRuleLinks(db, [parsed.data], quote.venueId) === "missing") {
+      return reply.status(404).send({ error: "Price list entry not found", code: "NOT_FOUND" });
+    }
+
     const created = await db.transaction(async (tx) => {
+      // Serialize appenders before reading the lines used for totals/order.
+      // A concurrent issue/delete may have completed since the initial lookup.
+      const [current] = await tx.select().from(quotes)
+        .where(and(eq(quotes.id, quote.id), isNull(quotes.deletedAt)))
+        .for("update");
+      if (current === undefined) return "QUOTE_NOT_FOUND" as const;
+      if (!canManageCommercial(request.user, current.venueId)) return "QUOTE_FORBIDDEN" as const;
+      if (!isPlatformAdmin(request.user) && current.status !== "draft") return "QUOTE_NOT_EDITABLE" as const;
+
       const existingLines = await tx.select().from(quoteLineItems)
         .where(eq(quoteLineItems.quoteId, quote.id))
         .orderBy(quoteLineItems.sortOrder);
+      // Held to the ceiling before the write, as POST /quotes is: a line past
+      // it can be past what the integer line_total_minor column holds, and
+      // the database would refuse the insert with a server error.
       const lineTotalMinor = multiplyMinor(parsed.data.unitAmountMinor, parsed.data.quantity);
+      const subtotalMinor = sumMinor([...existingLines.map((item) => item.lineTotalMinor), lineTotalMinor]);
+      if (subtotalMinor > MAX_MINOR_UNIT_AMOUNT) return "QUOTE_TOTAL_EXCEEDS_LIMIT" as const;
       const [lineItem] = await tx.insert(quoteLineItems).values({
         quoteId: quote.id,
         pricingRuleId: parsed.data.pricingRuleId ?? null,
@@ -319,23 +406,25 @@ export async function quoteRoutes(
       if (lineItem === undefined) throw new Error("quote line item insert returned no row");
 
       const lineItems = [...existingLines, lineItem];
-      const subtotalMinor = sumMinor(lineItems.map((item) => item.lineTotalMinor));
-      if (subtotalMinor > MAX_MINOR_UNIT_AMOUNT) {
-        throw new Error("QUOTE_TOTAL_EXCEEDS_LIMIT");
-      }
       const [updatedQuote] = await tx.update(quotes)
         .set({ subtotalMinor, totalMinor: subtotalMinor, updatedAt: new Date() })
         .where(eq(quotes.id, quote.id))
         .returning();
       if (updatedQuote === undefined) throw new Error("quote update returned no row");
       return { quote: updatedQuote, lineItems };
-    }).catch((err: unknown) => {
-      if (err instanceof Error && err.message === "QUOTE_TOTAL_EXCEEDS_LIMIT") return "QUOTE_TOTAL_EXCEEDS_LIMIT" as const;
-      throw err;
     });
 
     if (created === "QUOTE_TOTAL_EXCEEDS_LIMIT") {
       return reply.status(422).send({ error: "Quote total exceeds the supported ceiling", code: "QUOTE_TOTAL_EXCEEDS_LIMIT" });
+    }
+    if (created === "QUOTE_NOT_FOUND") {
+      return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
+    }
+    if (created === "QUOTE_FORBIDDEN") {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    if (created === "QUOTE_NOT_EDITABLE") {
+      return reply.status(422).send({ error: "Only draft quotes can be edited — supersede an issued quote instead", code: "NOT_EDITABLE" });
     }
 
     return reply.status(201).send({ data: { ...created.quote, lineItems: created.lineItems } });
@@ -354,16 +443,38 @@ export async function quoteRoutes(
     if (quote === undefined) {
       return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
     }
-    if (!canManageVenueQuotes(request.user, quote.venueId)) {
+    if (!canManageCommercial(request.user, quote.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
-    if (quote.status !== "draft" && !isPlatformAdmin(request.user)) {
+    const isAdmin = isPlatformAdmin(request.user);
+    if (quote.status !== "draft" && !isAdmin) {
       return reply.status(422).send({ error: "Issued quotes are a commercial record — supersede or expire them instead", code: "QUOTE_ISSUED_LOCKED" });
     }
 
-    await db.update(quotes)
+    const [deleted] = await db.update(quotes)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
-      .where(eq(quotes.id, params.data.id));
+      // Recheck eligibility if an issue or a delete wins the row lock first:
+      // an issued quote is a commercial record and is never deleted here.
+      .where(and(
+        eq(quotes.id, params.data.id),
+        isNull(quotes.deletedAt),
+        isAdmin ? undefined : eq(quotes.status, "draft"),
+        isAdmin ? undefined : eq(quotes.venueId, quote.venueId),
+      ))
+      .returning({ id: quotes.id });
+
+    if (deleted === undefined) {
+      const [current] = await db.select({ venueId: quotes.venueId }).from(quotes)
+        .where(and(eq(quotes.id, params.data.id), isNull(quotes.deletedAt)))
+        .limit(1);
+      if (current === undefined) {
+        return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
+      }
+      if (!canManageCommercial(request.user, current.venueId)) {
+        return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+      }
+      return reply.status(422).send({ error: "Issued quotes are a commercial record — supersede or expire them instead", code: "QUOTE_ISSUED_LOCKED" });
+    }
 
     return reply.status(204).send();
   });
@@ -391,10 +502,10 @@ export async function quoteRoutes(
     if (quote === undefined) {
       return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
     }
-    if (!canAccessResource(request.user, quote.createdBy, quote.venueId)) {
+    if (!canManageCommercial(request.user, quote.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
-    if (!canTransitionQuote(quote.status, parsed.data.status, request.user.role)) {
+    if (!canTransitionQuote(quote.status, parsed.data.status, request.user.role, isPlatformAdmin(request.user))) {
       return reply.status(422).send({
         error: `Cannot transition from '${quote.status}' to '${parsed.data.status}' with role '${request.user.role}'`,
         code: "INVALID_TRANSITION",
@@ -430,11 +541,37 @@ export async function quoteRoutes(
       updateData["supersededByQuoteId"] = parsed.data.supersededByQuoteId;
     }
 
-    const [updated] = await db.update(quotes)
-      .set(updateData)
-      .where(eq(quotes.id, params.data.id))
-      .returning();
+    // The move commits only from the status it was judged from, as a
+    // proposal's does: a move that landed meanwhile (the client's answer, a
+    // colleague's) stands rather than being overwritten.
+    const moved = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(quotes)
+        .where(and(eq(quotes.id, params.data.id), isNull(quotes.deletedAt)))
+        .for("update");
+      if (current === undefined) return "QUOTE_NOT_FOUND" as const;
+      if (!canManageCommercial(request.user, current.venueId)) return "QUOTE_FORBIDDEN" as const;
+      if (current.status !== quote.status) return "QUOTE_STATUS_CHANGED" as const;
+      const [row] = await tx.update(quotes)
+        .set(updateData)
+        .where(eq(quotes.id, current.id))
+        .returning();
+      if (row === undefined) throw new Error("quote transition returned no row");
+      return row;
+    });
 
-    return { data: updated };
+    if (moved === "QUOTE_NOT_FOUND") {
+      return reply.status(404).send({ error: "Quote not found", code: "NOT_FOUND" });
+    }
+    if (moved === "QUOTE_FORBIDDEN") {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    if (moved === "QUOTE_STATUS_CHANGED") {
+      return reply.status(409).send({
+        error: "The quote changed while this was on its way. Reload it to see where it stands.",
+        code: "QUOTE_STATUS_CHANGED",
+      });
+    }
+
+    return { data: moved };
   });
 }

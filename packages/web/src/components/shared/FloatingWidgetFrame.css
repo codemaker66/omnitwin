@@ -9,7 +9,7 @@
   max-height: calc(100% - 16px);
   contain: layout paint style;
   color: #f5ead7;
-  border: 1px solid rgba(231, 202, 139, 0.24);
+  border: 1px solid rgba(220, 164, 117, 0.24);
   border-radius: 8px;
   background:
     linear-gradient(180deg, rgba(17, 19, 20, 0.96), rgba(8, 10, 12, 0.92)),
@@ -19,6 +19,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
   pointer-events: auto;
   overflow: hidden;
+  transition: opacity 120ms var(--house-ease-out);
 }
 
 .vv-floating-widget--fixed {
@@ -47,9 +48,11 @@
   border-bottom-color: transparent;
 }
 
-.vv-floating-widget.is-auto-compact .vv-floating-widget__bar {
-  background:
-    linear-gradient(135deg, rgba(19, 32, 34, 0.72), rgba(255, 255, 255, 0.025));
+/* While the camera moves the panel only dims, as one piece: its bar keeps its
+   own background, so nothing in it changes look and back on every orbit. */
+.vv-floating-widget.is-auto-compact {
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 .vv-floating-widget__handle,
@@ -59,6 +62,9 @@
   border-radius: 6px;
   color: #d7c6a5;
   font: inherit;
+  transition:
+    color 120ms var(--house-ease-out),
+    background-color 120ms var(--house-ease-out);
 }
 
 .vv-floating-widget__handle {
@@ -75,7 +81,7 @@
 .vv-floating-widget__handle span {
   overflow: hidden;
   font-size: 11px;
-  font-weight: 780;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -91,21 +97,28 @@
   cursor: pointer;
 }
 
-.vv-floating-widget__handle:hover,
+/* Hover is a colour change only; the ring belongs to keyboard focus. */
+@media (hover: hover) and (pointer: fine) {
+  .vv-floating-widget__handle:hover,
+  .vv-floating-widget__icon-button:hover {
+    color: #dca475;
+    background: rgba(201, 138, 91, 0.13);
+  }
+}
+
 .vv-floating-widget__handle:focus-visible,
-.vv-floating-widget__icon-button:hover,
 .vv-floating-widget__icon-button:focus-visible {
-  color: #f4d37d;
-  background: rgba(215, 170, 73, 0.13);
-  outline: 1px solid rgba(215, 170, 73, 0.42);
-  outline-offset: 1px;
+  color: #dca475;
+  background: rgba(201, 138, 91, 0.13);
+  outline: var(--vv-focus-ring);
+  outline-offset: var(--vv-focus-ring-offset);
 }
 
 .vv-floating-widget__compact-label {
   padding: 0 6px;
   color: #6bd9e8;
   font-size: 11px;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
@@ -114,12 +127,14 @@
   min-height: 0;
   padding: 8px;
   overflow: auto;
-  scrollbar-color: rgba(215, 170, 73, 0.46) rgba(255, 255, 255, 0.06);
+  scrollbar-color: rgba(201, 138, 91, 0.46) rgba(255, 255, 255, 0.06);
   scrollbar-width: thin;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vv-floating-widget {
+  .vv-floating-widget,
+  .vv-floating-widget__handle,
+  .vv-floating-widget__icon-button {
     transition: none;
   }
 }

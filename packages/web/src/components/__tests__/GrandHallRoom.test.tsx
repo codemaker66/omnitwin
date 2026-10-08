@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render } from "@testing-library/react";
-import { FrontSide } from "three";
+import { Box3, FrontSide } from "three";
 import {
   computeRoomSurfaces,
   computeWainscotingSurfaces,
@@ -30,6 +30,100 @@ import {
   WAINSCOT_PANEL_TOP_Y,
   WINDOW_SILL_Y,
 } from "../GrandHallOrnaments.js";
+import {
+  describeGrandHallOrnaments,
+  fitWindowHeight,
+  WINDOW_ARCH_RADIUS,
+  WINDOW_CROWN_CLEARANCE,
+  type OrnamentLayer,
+  type OrnamentSurface,
+} from "../grand-hall-ornament-parts.js";
+import {
+  collectOrnamentDraws,
+  createOrnamentGeometry,
+  type OrnamentMeshNode,
+  type OrnamentNode,
+} from "../../lib/ornament-batching.js";
+
+// ---------------------------------------------------------------------------
+// Ornament description helpers — the data both the per-mesh tree and the
+// merged stand-ins are rendered from.
+// ---------------------------------------------------------------------------
+
+function grandHallOrnamentSurfaces(): readonly OrnamentSurface[] {
+  const { width, length, height } = GRAND_HALL_RENDER_DIMENSIONS;
+  const description = describeGrandHallOrnaments(width, length, height);
+  const walls = description.walls.flatMap((layer: OrnamentLayer) => (layer.kind === "surface" ? [layer] : layer.surfaces));
+  return [...description.ceiling, ...walls, ...description.rosette];
+}
+
+function ornamentSurface(name: string): OrnamentSurface {
+  const surface = grandHallOrnamentSurfaces().find((candidate) => candidate.name === name);
+  if (surface === undefined) throw new Error(`Ornament surface "${name}" not found`);
+  return surface;
+}
+
+function ornamentNodes(nodes: readonly OrnamentNode[]): OrnamentNode[] {
+  return nodes.flatMap((node) => (node.kind === "group" ? [node, ...ornamentNodes(node.children)] : [node]));
+}
+
+function ornamentMeshes(surface: OrnamentSurface, name: string): OrnamentMeshNode[] {
+  return ornamentNodes(surface.children).filter((node): node is OrnamentMeshNode => node.kind === "mesh" && node.name === name);
+}
+
+interface PartYExtent {
+  readonly min: number;
+  readonly max: number;
+}
+
+/** The world-space height range of every part under `nodes`: each primitive's geometry bounding box, placed. */
+function partYExtents(nodes: readonly OrnamentNode[]): PartYExtent[] {
+  return collectOrnamentDraws(nodes).flatMap((draw) => {
+    const geometry = createOrnamentGeometry(draw.geometry);
+    geometry.computeBoundingBox();
+    const local = geometry.boundingBox ?? new Box3();
+    geometry.dispose();
+    return draw.matrices.map((matrix): PartYExtent => {
+      const placed = local.clone().applyMatrix4(matrix);
+      return { min: placed.min.y, max: placed.max.y };
+    });
+  });
+}
+
+/** The arched windows (not the pilasters) and the crown moulding of the hall on a wall `wallHeight` tall. */
+function windowsAndCrown(wallHeight: number): { readonly windows: OrnamentNode[]; readonly crown: OrnamentNode[] } {
+  const { width, length } = GRAND_HALL_RENDER_DIMENSIONS;
+  const description = describeGrandHallOrnaments(width, length, wallHeight);
+  const surfaces = description.walls.flatMap((layer: OrnamentLayer) => (layer.kind === "surface" ? [layer] : layer.surfaces));
+  const windowWall = surfaces.find((surface) => surface.name === "window-wall-ornament-cluster");
+  if (windowWall === undefined) throw new Error("No window wall");
+  const windows = windowWall.children.filter((node) => node.kind === "group"
+    && ornamentNodes(node.children).some((child) => child.kind === "mesh" && child.name === "arched-window-daylight-pane-rect"));
+  const crownCluster = description.walls.find((layer) => layer.kind === "cluster" && layer.name === "crown-moulding");
+  if (crownCluster?.kind !== "cluster") throw new Error("No crown moulding");
+  return { windows, crown: crownCluster.surfaces.flatMap((surface) => surface.children) };
+}
+
+function allOrnamentNames(): string[] {
+  const { width, length, height } = GRAND_HALL_RENDER_DIMENSIONS;
+  const description = describeGrandHallOrnaments(width, length, height);
+  const surfaces = grandHallOrnamentSurfaces();
+  const chandelierNodes = description.chandeliers.flatMap((chandelier) => [...chandelier.fittings, ...chandelier.crystal]);
+  return [
+    ...surfaces.map((surface) => surface.name),
+    ...ornamentNodes([...surfaces.flatMap((surface) => surface.children), ...chandelierNodes])
+      .map((node) => node.name ?? ""),
+  ];
+}
+
+/** Both ornament sources, for guards against reintroduced components. */
+async function ornamentSources(): Promise<string> {
+  const fs = await import("node:fs/promises");
+  const path = await import("node:path");
+  const files = ["src/components/GrandHallOrnaments.tsx", "src/components/grand-hall-ornament-parts.ts"];
+  const sources = await Promise.all(files.map((file) => fs.readFile(path.resolve(file), "utf-8")));
+  return sources.join("\n");
+}
 
 // ---------------------------------------------------------------------------
 // Mock R3F — happy-dom has no WebGL context
@@ -428,17 +522,91 @@ describe("Grand Hall ornaments source", () => {
     expect(WINDOW_SILL_Y).toBeGreaterThan(WAINSCOT_PANEL_TOP_Y);
   });
 
-  it("gives the arched windows translucent glass over daylight backing", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
+  // The crown moulding follows the wall top; the arches must stand clear of
+  // it, not run behind the cornice (the scanned 6.7 m wall cut 0.28 m off
+  // each arch when the window heights were fixed for a 7 m wall).
+  it.each([6.7, 7])("keeps every arched-window part at least 2 cm under the crown moulding on a %s m wall", (wallHeight) => {
+    const { windows, crown } = windowsAndCrown(wallHeight);
+    expect(windows).toHaveLength(3);
+    const crownBottom = Math.min(...partYExtents(crown).map((part) => part.min));
+    // Geometry is stored as float32, so placed bounds hold to about 1e-7 m.
+    expect(crownBottom).toBeCloseTo(wallHeight - 0.28, 6);
 
-    expect(source).toContain("arched-window-daylight-pane-rect");
-    expect(source).toContain("arched-window-glass-pane-rect");
-    expect(source).toContain("arched-window-glass-pane-arch");
-    expect(source).toContain("arched-window-glass-highlight");
-    expect(source).toContain("opacity={0.42}");
-    expect(source).toContain("depthWrite={false}");
+    const parts = partYExtents(windows);
+    expect(parts.length).toBeGreaterThan(60);
+    for (const part of parts) {
+      expect(part.max).toBeLessThan(crownBottom);
+      expect(crownBottom - part.max).toBeGreaterThanOrEqual(WINDOW_CROWN_CLEARANCE - 1e-6);
+    }
+    // The sill does not move: the drapes' hems hang 0.12 m below it at any height.
+    expect(Math.min(...parts.map((part) => part.min))).toBeCloseTo(WINDOW_SILL_Y - 0.12, 6);
+  });
+
+  it("keeps the 7 m hall's windows exactly as drawn and fits only the arch head to a lower wall", () => {
+    expect(fitWindowHeight(7)).toBe(4.55);
+    expect(fitWindowHeight(8)).toBe(4.55);
+    // The apex on the 7 m wall: the sill plus the full window, as before.
+    const sevenMetreTop = Math.max(...partYExtents(windowsAndCrown(7).windows).map((part) => part.max));
+    expect(sevenMetreTop).toBeCloseTo(WINDOW_SILL_Y + 4.55, 6);
+    // The scanned 6.7 m wall: the head comes down 0.3 m, to 2 cm under a moulding at 6.42 m.
+    expect(fitWindowHeight(6.7)).toBeCloseTo(4.25, 9);
+    const scannedTop = Math.max(...partYExtents(windowsAndCrown(6.7).windows).map((part) => part.max));
+    expect(scannedTop).toBeCloseTo(6.4, 6);
+  });
+
+  // Only the straight run under the arch gives way, and below a wall of about
+  // 3.675 m (crown 0.28 + clearance + sill + arch radius) it would go negative
+  // and turn the window's rectangle inside out.
+  it("stops the window at its bare arch head on a wall too low for any straight run", () => {
+    const lowestFitted = 0.28 + WINDOW_CROWN_CLEARANCE + WINDOW_SILL_Y + WINDOW_ARCH_RADIUS;
+    expect(lowestFitted).toBeCloseTo(3.675, 9);
+    // Above it the run is still fitted to the wall, as before.
+    expect(fitWindowHeight(lowestFitted + 0.5)).toBeCloseTo(WINDOW_ARCH_RADIUS + 0.5, 9);
+    expect(fitWindowHeight(lowestFitted)).toBeCloseTo(WINDOW_ARCH_RADIUS, 9);
+    for (const wallHeight of [3.6, 3.2, 2.4, 0]) {
+      expect(fitWindowHeight(wallHeight), `${String(wallHeight)} m wall`).toBe(WINDOW_ARCH_RADIUS);
+    }
+
+    // On a 3.2 m wall no window part is sized negative: the rectangle's pieces
+    // shrink to nothing and the arch head stands on the sill.
+    const { windows } = windowsAndCrown(3.2);
+    expect(windows).toHaveLength(3);
+    const sized = ornamentNodes(windows).filter((node): node is OrnamentMeshNode =>
+      node.kind === "mesh" && (node.geometry.kind === "box" || node.geometry.kind === "plane"));
+    expect(sized.length).toBeGreaterThan(40);
+    for (const node of sized) {
+      for (const size of node.geometry.args) {
+        expect(size, node.name ?? node.geometry.kind).toBeGreaterThanOrEqual(0);
+      }
+    }
+    const top = Math.max(...partYExtents(windows).map((part) => part.max));
+    expect(top).toBeCloseTo(WINDOW_SILL_Y + WINDOW_ARCH_RADIUS, 6);
+  });
+
+  it("gives the arched windows translucent glass over daylight backing", () => {
+    const windows = ornamentSurface("window-wall-ornament-cluster");
+    const daylight = ornamentMeshes(windows, "arched-window-daylight-pane-rect");
+    const glass = ornamentMeshes(windows, "arched-window-glass-pane-rect");
+    const archGlass = ornamentMeshes(windows, "arched-window-glass-pane-arch");
+    expect(daylight).toHaveLength(3);
+    expect(glass).toHaveLength(3);
+    expect(archGlass).toHaveLength(3);
+    expect(ornamentMeshes(windows, "arched-window-daylight-pane-arch")).toHaveLength(3);
+    expect(ornamentMeshes(windows, "arched-window-glass-highlight")).toHaveLength(6);
+
+    for (const pane of daylight) {
+      expect(pane.material.emissive).toBe(pane.material.color);
+      expect(pane.material.transparent ?? false).toBe(false);
+    }
+    for (const pane of [...glass, ...archGlass]) {
+      expect(pane.material.transparent).toBe(true);
+      expect(pane.material.depthWrite).toBe(false);
+    }
+    expect(glass.map((pane) => pane.material.opacity)).toEqual([0.42, 0.42, 0.42]);
+    // The glass sits in front of (room-side of) its daylight backing.
+    glass.forEach((pane, i) => {
+      expect(pane.position?.[2] ?? 0).toBeGreaterThan(daylight[i]?.position?.[2] ?? 0);
+    });
   });
 
   it("uses a polished lengthwise plank texture for the floor", async () => {
@@ -456,17 +624,18 @@ describe("Grand Hall ornaments source", () => {
   });
 
   it("restores three ornate double-door sets on the long wall opposite the windows", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
-
-    expect(source).toContain("opposite-long-wall-three-door-cluster");
-    expect(source).toContain("computeOppositeLongWallDoorCenters(width)");
-    expect(source).toContain("front-long-wall-door-set");
-    expect(source).toContain("grand-hall-front-wall-door");
-    expect(source).toContain("front-wall-door-raised-panel-frame");
-    expect(source).toContain("front-wall-door-brass-handle");
-    expect(source).not.toContain("honour-cabinet-long-wall");
+    const { width, length } = GRAND_HALL_RENDER_DIMENSIONS;
+    const doors = ornamentSurface("opposite-long-wall-three-door-cluster");
+    expect(doors.surfaceKey).toBe("wall-front");
+    const doorSets = doors.children.filter((node) => node.kind === "group" && node.name === "front-long-wall-door-set");
+    expect(doorSets).toHaveLength(3);
+    expect(doorSets.map((node) => (node.kind === "group" ? node.position : undefined)))
+      .toEqual(computeOppositeLongWallDoorCenters(width).map((x) => [x, 0, length / 2 - 0.085]));
+    expect(ornamentMeshes(doors, "grand-hall-front-wall-door")).toHaveLength(6);
+    expect(ornamentMeshes(doors, "front-wall-door-raised-panel-frame")).toHaveLength(12);
+    expect(ornamentMeshes(doors, "front-wall-door-brass-handle")).toHaveLength(6);
+    expect(allOrnamentNames()).not.toContain("honour-cabinet-long-wall");
+    expect(await ornamentSources()).not.toContain("honour-cabinet-long-wall");
   });
 
   it("interrupts the opposite-wall chair rail around each double-door set", () => {
@@ -486,51 +655,59 @@ describe("Grand Hall ornaments source", () => {
     }
   });
 
-  it("renders a named interrupted chair rail on the opposite-wall door side", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
-
-    expect(source).toContain("front-long-wall-door-interrupted-chair-rail");
-    expect(source).toContain("computeOppositeLongWallChairRailSegments(width)");
+  it("renders a named interrupted chair rail on the opposite-wall door side", () => {
+    const { width } = GRAND_HALL_RENDER_DIMENSIONS;
+    const rails = ornamentMeshes(ornamentSurface("raised-wainscot-front"), "front-long-wall-door-interrupted-chair-rail");
+    const segments = computeOppositeLongWallChairRailSegments(width);
+    expect(rails).toHaveLength(segments.length);
+    rails.forEach((rail, i) => {
+      expect(rail.position?.[0]).toBe(segments[i]?.centerX);
+      expect(rail.geometry).toEqual({ kind: "box", args: [segments[i]?.width, 0.1, 0.075] });
+    });
   });
 
   it("keeps the opposite short end wall clear of door assemblies", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
-
-    expect(source).not.toContain("right-end-wall-doors");
-    expect(source).not.toContain("grand-hall-right-wall-door");
-    expect(source).not.toContain("right-wall-door-brass-handle");
+    const source = await ornamentSources();
+    const names = allOrnamentNames();
+    for (const banned of ["right-end-wall-doors", "grand-hall-right-wall-door", "right-wall-door-brass-handle", "short-end-door"]) {
+      expect(source).not.toContain(banned);
+      expect(names.some((name) => name.includes(banned))).toBe(false);
+    }
     expect(source).not.toContain("wallSide=\"right\"");
-    expect(source).not.toContain("short-end-door");
+    // The right short wall carries only its continuous mouldings and rail.
+    expect(grandHallOrnamentSurfaces().filter((surface) => surface.surfaceKey === "wall-right").map((surface) => surface.name))
+      .toEqual(["crown-right", "skirt-right", "raised-wainscot-right", "frieze-right"]);
   });
 
-  it("keeps the far short-end fireplace as separate surround pieces", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
-    expect(source).toContain("surfaceKey=\"wall-left\" name=\"left-end-wall-focal-point\"");
-    expect(source).toContain("left-firebox-back-panel");
-    expect(source).toContain("left-fireplace-left-jamb");
-    expect(source).toContain("left-fireplace-right-jamb");
-    expect(source).not.toContain("right-firebox-back-panel");
-    expect(source).not.toContain("<boxGeometry args={[0.16, 1.08, 2.4]} />");
-    expect(source).not.toContain("<boxGeometry args={[0.08, 0.72, 1.35]} />");
+  it("keeps the far short-end fireplace as separate surround pieces", () => {
+    const focal = ornamentSurface("left-end-wall-focal-point");
+    expect(focal.surfaceKey).toBe("wall-left");
+    for (const piece of ["left-firebox-back-panel", "left-fireplace-left-jamb", "left-fireplace-right-jamb"]) {
+      expect(ornamentMeshes(focal, piece)).toHaveLength(1);
+    }
+    expect(allOrnamentNames()).not.toContain("right-firebox-back-panel");
+    const boxes = grandHallOrnamentSurfaces()
+      .flatMap((surface) => ornamentNodes(surface.children))
+      .flatMap((node) => (node.kind === "mesh" && node.geometry.kind === "box" ? [node.geometry.args] : []));
+    expect(boxes).not.toContainEqual([0.16, 1.08, 2.4]);
+    expect(boxes).not.toContainEqual([0.08, 0.72, 1.35]);
   });
 
   it("removes decorative wall and ceiling ornaments in lowered section mode", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
-
+    const source = await ornamentSources();
     expect(source).toContain("wallOrnamentsVisible");
     expect(source).toContain("ceilingOrnamentsVisible");
-    expect(source).toContain("window-wall-ornament-cluster");
-    expect(source).toContain("opposite-long-wall-three-door-cluster");
-    expect(source).toContain("left-end-wall-focal-point");
-    expect(source).toContain("grand-hall-ceiling-ornaments");
+    const names = grandHallOrnamentSurfaces().map((surface) => surface.name);
+    for (const surface of [
+      "window-wall-ornament-cluster",
+      "opposite-long-wall-three-door-cluster",
+      "left-end-wall-focal-point",
+      "grand-hall-ceiling-ornaments",
+    ]) {
+      expect(names).toContain(surface);
+    }
+    // Rendered behaviour at each section height is compared with the
+    // pre-merge ornaments in GrandHallOrnaments.merge.test.tsx.
   });
 
   it("keeps wall ornaments only while the section plane is above planning-cut height", () => {
@@ -544,27 +721,24 @@ describe("Grand Hall ornaments source", () => {
     expect(shouldShowCeilingOrnamentsForSection(6.9, 7)).toBe(true);
   });
 
-  it("upgrades the fireplace beyond a flat box surround", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
-
-    expect(source).toContain("left-fireplace-realistic-surround");
-    expect(source).toContain("left-fireplace-firebox-arch");
-    expect(source).toContain("left-fireplace-brass-grate-bar");
-    expect(source).toContain("left-fireplace-charred-log");
-    expect(source).toContain("left-fireplace-ember-glow");
-    expect(source).toContain("left-fireplace-marble-vein");
+  it("upgrades the fireplace beyond a flat box surround", () => {
+    const focal = ornamentSurface("left-end-wall-focal-point");
+    const surround = ornamentNodes(focal.children).find((node) => node.name === "left-fireplace-realistic-surround");
+    expect(surround?.kind).toBe("group");
+    expect(ornamentMeshes(focal, "left-fireplace-firebox-arch")).toHaveLength(1);
+    expect(ornamentMeshes(focal, "left-fireplace-brass-grate-bar")).toHaveLength(4);
+    expect(ornamentMeshes(focal, "left-fireplace-charred-log")).toHaveLength(2);
+    expect(ornamentMeshes(focal, "left-fireplace-ember-glow")).toHaveLength(1);
+    expect(ornamentMeshes(focal, "left-fireplace-marble-vein")).toHaveLength(3);
   });
 
   it("does not bake fixed wall-chair rows into the empty hall", async () => {
-    const fs = await import("node:fs/promises");
-    const path = await import("node:path");
-    const source = await fs.readFile(path.resolve("src/components/GrandHallOrnaments.tsx"), "utf-8");
-    expect(source).not.toContain("WallChairRows");
-    expect(source).not.toContain("red-upholstered-wall-chair-rows");
-    expect(source).not.toContain("BalconyWallCue");
-    expect(source).not.toContain("floorplan-balcony-wall-cue");
+    const source = await ornamentSources();
+    const names = allOrnamentNames();
+    for (const banned of ["WallChairRows", "red-upholstered-wall-chair-rows", "BalconyWallCue", "floorplan-balcony-wall-cue"]) {
+      expect(source).not.toContain(banned);
+      expect(names).not.toContain(banned);
+    }
   });
 
 });

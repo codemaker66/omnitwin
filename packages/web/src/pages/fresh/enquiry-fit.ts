@@ -1,10 +1,11 @@
 import {
+  TRADES_HALL_PUBLISHED_ROOM_NAMES,
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_WEDDING_PRICING,
   formatPriceGBP,
   type PublishedRoomSlug,
   type RoomCapacity,
-} from "../../lib/trades-hall-venue-truth.js";
+} from "@omnitwin/types";
 
 // -----------------------------------------------------------------------------
 // enquiry-fit — the thinking half of the Enquiry Composer.
@@ -49,16 +50,10 @@ export const ENQUIRY_EVENT_TYPES: readonly EnquiryEventType[] = [
   },
 ] as const;
 
-/** Display names for every published room — the four photographed rooms use
- *  the same names as their cards; the galleries are named as the venue does. */
-export const ENQUIRY_ROOM_NAMES: Readonly<Record<PublishedRoomSlug, string>> = {
-  "grand-hall": "The Grand Hall",
-  saloon: "The Saloon",
-  "robert-adam-room": "The Robert Adam Room",
-  "reception-room": "The Reception Room",
-  "north-gallery": "The North Gallery",
-  "south-gallery": "The South Gallery",
-} as const;
+/** Display names for every published room: the shared venue truth's names, so
+ *  the page, its schema.org description and the public discovery endpoint
+ *  name each room alike. */
+export const ENQUIRY_ROOM_NAMES: Readonly<Record<PublishedRoomSlug, string>> = TRADES_HALL_PUBLISHED_ROOM_NAMES;
 
 const ROOM_ORDER = Object.keys(ENQUIRY_ROOM_NAMES) as readonly PublishedRoomSlug[];
 
@@ -171,12 +166,14 @@ export function enquiryYear(dateISO: string): number | null {
 export interface ComposedEnquiry {
   readonly subject: string;
   readonly body: string;
-  readonly mailtoHref: string;
 }
 
-/** The enquiry, written out — visible on the page, copyable, and openable
- *  in the visitor's own mail app. The email address is the venue's real one. */
-export function composeEnquiry(draft: EnquiryDraft, email: string): ComposedEnquiry {
+/** The enquiry, written out — visible on the page before it is sent, and
+ *  copyable. T-616 dropped the third field, a mailto href: the composer posts
+ *  to /public/enquiries now, and a link that opened the visitor's own mail app
+ *  beside the send button was a second way out of the page which left no row
+ *  in `enquiries` for the team to answer from. */
+export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
   const report = fitReport(draft.eventKey, draft.guests);
   const when = prettyEnquiryDate(draft.dateISO);
   const subject = `Enquiry — ${report.eventType.label} for ${String(report.guests)}${
@@ -198,8 +195,7 @@ export function composeEnquiry(draft: EnquiryDraft, email: string): ComposedEnqu
     "",
     "Thank you,",
   ].join("\n");
-  const mailtoHref = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  return { subject, body, mailtoHref };
+  return { subject, body };
 }
 
 /** Everything this module can say, for the page's claim-guard sweep —
@@ -210,10 +206,7 @@ export function allEnquiryFitCopy(): readonly string[] {
     for (const guests of [2, 40, 60, 61, 120, 180, 250, 400]) {
       const report = fitReport(type.key, guests);
       samples.push(fitSentence(report), alsoFitsSentence(report));
-      const composed = composeEnquiry(
-        { eventKey: type.key, guests, dateISO: "2027-03-14" },
-        "someone@example.com",
-      );
+      const composed = composeEnquiry({ eventKey: type.key, guests, dateISO: "2027-03-14" });
       samples.push(composed.subject, composed.body);
     }
   }

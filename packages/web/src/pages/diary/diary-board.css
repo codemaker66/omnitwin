@@ -1,1625 +1,531 @@
-/* ---------------------------------------------------------------------------
-   The Command Centre — Ink & Gilt, re-materialised (C1; T-493 Canon §18
-   concept A; the look is governed by docs/plan/reference/day-board/).
-
-   The Hallkeeper Test still governs: information first, beauty as its
-   reward. Everything stays crisp and opaque — no blur, no translucency,
-   no backdrop-filter where data lives (authority-map ruling), and no
-   text-shadow anywhere (House refusal). Bookings are physical objects:
-   INK = a brass-pinned plaque; PENCIL = a paper slip with a folded
-   corner, lying at a slight stable tilt (the tilt lives on the INNER
-   card — the positioned button stays rectangular so drag hit-testing
-   never bends); CONFLICT = wax-red hatching with a stamped label. The
-   board itself is a leather drawing sheet; grain is one cached SVG tile
-   (an image paint, never a live filter). Hands: Fraunces italic with its
-   SOFT/WONK axes (already shipped globally) falling back to Georgia
-   italic — the diary's established pencil voice. Data numerals: Geist
-   Mono, tabular.
---------------------------------------------------------------------------- */
-
+/* T603: warm ivory workspace, forest authority and readable room-day summaries.
+   Booking summaries do not represent duration. The precise timeline remains linear. */
 .diary-page {
-  --diary-rail-width: 208px;
-  --diary-paper: #efe7d6;
-  --diary-paper-2: #e4d9c2;
-  --diary-paper-ink: #2b241b;
-  --diary-wax: #8f2f2a;
-  --diary-line: rgba(246, 241, 232, 0.1);
-  --diary-brass: #c6a15b;
-  --diary-brass-bright: #d9b96b;
-  --diary-brass-deep: #a37f3c;
-  --diary-leather: #16120d;
-  --diary-leather-2: #201a12;
-  --diary-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.045 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
-  --diary-hand: "Fraunces", Georgia, "Times New Roman", serif;
-  --diary-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --diary-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-
-  min-height: 100vh;
-  background: var(--vv-ink);
-  color: var(--vv-cream);
-  padding: 20px 24px 32px;
+  --diary-rail-width: 196px;
+  --diary-line: #e1e4d9;
+  --diary-paper: #fffef9;
+  --diary-paper-2: #f1f2e9;
+  --diary-paper-ink: #203b31;
+  --diary-wax: #a33b30;
+  --diary-brass: #426653;
+  --diary-brass-bright: #294f40;
+  --diary-brass-deep: #345543;
+  /* Newsreader, the house's one serif (Blake, 26 September 2026). */
+  --diary-hand: var(--house-serif);
+  --diary-mono: inherit;
+  --diary-ease-out: cubic-bezier(.2,.8,.2,1);
+  color: #203b31;
+  background: #f6f5ed;
+  min-height: calc(100dvh - 72px);
+  padding: 28px 30px 40px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
+  font-size: 14px;
+  color-scheme: light;
+}
+.diary-page *, .diary-page *::before, .diary-page *::after { box-sizing: border-box; }
+.diary-page button, .diary-page input, .diary-page select, .diary-page textarea { font: inherit; }
+.diary-page button { cursor: pointer; }
+.diary-page button:disabled { opacity: .55; cursor: not-allowed; }
+.diary-form-fields { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.diary-booking-detail { padding: 14px 16px; background: #edf2e6; border: 1px solid #d5dfca; border-radius: 8px; }
+.diary-booking-detail h3 { font: 500 21px/1.3 var(--diary-hand); margin: 0 0 8px; overflow-wrap: anywhere; }
+.diary-booking-detail p { margin: 5px 0 0; font-size: 13px; color: #536b54; }
+/* Owner, client, event, guests as a labelled list (T-619): a bare line made
+   the reader guess which fact it was. */
+.diary-booking-facts { margin: 0; display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 14px; font-size: 13px; }
+.diary-booking-facts dt { color: var(--house-ink-3); font-size: 12px; align-self: baseline; }
+/* What the booking is, first (roadmap N3), with the legend's own swatch. */
+.diary-booking-detail .diary-booking-standing { display: flex; align-items: center; gap: 7px; margin: 0 0 11px; color: var(--house-ink-2); font-size: 13px; font-weight: 600; }
+.diary-booking-standing::before { content: ''; flex: none; width: 11px; height: 11px; border-radius: 3px; border: 1px solid #aabda5; background: #cbd9c3; }
+.diary-booking-standing[data-kind="ink"]::before { background: var(--house-forest); border-color: var(--house-forest-deep); }
+.diary-booking-standing[data-kind="hold"]::before { background: var(--house-sheet); border-color: #dca475; }
+.diary-booking-standing[data-kind="prospect"]::before { background: #fbfcf8; border-style: dashed; }
+.diary-booking-standing[data-kind="internal_block"]::before { background: #d7e2de; }
+/* A viewing (migration 0100) is a show-round, not booked time: raised paper
+   inside a sage ring, never a fill. Its swatch is round, so at legend size it
+   reads apart from the square commitments. */
+.diary-booking-standing[data-kind="viewing"]::before { background: var(--house-paper); border-color: var(--house-sage-dot); border-radius: 50%; }
+.diary-booking-standing[data-kind="exited"]::before { background: transparent; border-color: #c9ccc2; }
+.diary-booking-facts dd.is-overdue { color: var(--house-copper-text); font-weight: 600; }
+.diary-booking-facts dd { margin: 0; color: var(--house-ink-1); overflow-wrap: anywhere; }
+.diary-page button:focus-visible, .diary-page a:focus-visible, .diary-page input:focus-visible, .diary-page select:focus-visible, .diary-page textarea:focus-visible, .diary-page [tabindex]:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+.diary-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 22px; }
+.diary-heading-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 12px; }
+.diary-title { margin: 0; color: #183c30; font: 500 clamp(32px,3vw,46px)/1.13 var(--diary-hand); letter-spacing: -.035em; }
+.diary-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin-top: 20px; }
+.diary-controls-where, .diary-controls-how { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.diary-button.is-icon { padding: 8px 10px; }
+/* The View menu: a disclosure under its button, above the board and below the drawer. */
+.diary-view-menu { position: relative; }
+.diary-view-menu-panel { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; min-width: 270px; display: flex; flex-direction: column; gap: 2px; padding: 8px; border: 1px solid #d7dcce; border-radius: 10px; background: #fffef8; box-shadow: 0 14px 34px #152d3322; }
+.diary-view-menu-panel[hidden] { display: none; }
+.diary-view-menu-toggle, .diary-view-menu-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--house-ink-2); font-size: 14px; text-align: left; }
+.diary-view-menu-toggle { cursor: pointer; }
+.diary-view-menu-toggle input { accent-color: #2f5947; width: 16px; height: 16px; margin: 0; }
+.diary-view-menu-item { justify-content: space-between; width: 100%; }
+.diary-view-menu-toggle:hover, .diary-view-menu-item:hover { background: #ebf0e6; }
+/* Key caps (design system 4.4): an edge, a deeper bottom edge, 12 px type. */
+.diary-page kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; padding: 1px 6px; border: 1px solid #cfd8c6; border-bottom-width: 2px; border-radius: 4px; background: #fbfaf2; color: var(--house-ink-2); font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1.4; }
+.diary-button { border: 1px solid #d7dcce; background: #fffef8; color: #254235; border-radius: 7px; min-height: 38px; padding: 8px 13px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color 160ms ease,border-color 160ms ease; }
+.diary-button:hover { background: #ebf0e6; border-color: #95ad9a; }
+.diary-button.is-active { background: #2f5947; color: #fffef5; border-color: #2f5947; }
+.diary-button.is-primary { background: #dfa78c; color: #293b2f; border-color: #d99c7e; font-weight: 650; }
+.diary-button.is-primary:hover { background: #e7b79e; }
+.diary-view-switch, .diary-range-nav { display: flex; gap: 4px; }
+.diary-range-title { font-weight: 650; padding: 0 6px; font-size: 14px; }
+.diary-readonly { color: #536359; font-size: 12px; }
+.diary-live { border: 1px solid #d4dfcf; background: #f1f4eb; color: #627363; border-radius: 20px; padding: 6px 11px; font-size: 12px; white-space: nowrap; }
+.diary-live.is-connected { color: #31553e; }
+.diary-legend { display: flex; flex-wrap: wrap; gap: 9px 18px; list-style: none; padding: 0; margin: 17px 0 0; color: var(--house-ink-3); font-size: 12px; }
+/* The legend and the board's one status line share a row (roadmap N3), so a
+   refresh, a save or a range on its way does not push the board down. The
+   slot keeps a line's height when empty, which on a phone, where it wraps
+   under the legend, holds that line open. Only a failed refresh's notice
+   can need a second line there. */
+/* Go to date (roadmap N3): a date as it was said, and the rooms that day.
+   It opens under the toolbar and pushes nothing else aside. */
+.diary-goto { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; max-width: 760px; margin-top: 14px; padding: 14px 16px; border: 1px solid #d7dcce; border-left: 3px solid #c98a5b; border-radius: 3px; background: #fffef8; }
+.diary-goto-field { display: flex; flex-direction: column; gap: 6px; color: var(--house-ink-2); font-size: 12px; font-weight: 600; }
+.diary-goto-field input { min-width: 220px; min-height: 40px; padding: 8px 11px; border: 1px solid #ced8c4; border-radius: 6px; background: #fffef9; color: #284431; font-size: 15px; font-weight: 400; }
+.diary-goto-hint, .diary-goto-error { flex: 1 1 100%; margin: 0; font-size: 12px; color: var(--house-ink-3); }
+.diary-goto-error { color: var(--house-brick-text); }
+.diary-goto-answer { flex: 1 1 100%; margin: 0; color: var(--house-ink-1); font-size: 14px; line-height: 1.5; }
+.diary-goto-answer:empty { display: none; }
+.diary-goto-day { margin: 2px 0 8px; font-family: var(--diary-hand); font-size: 19px; font-weight: 500; }
+.diary-goto-rooms { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 20px; margin: 0; }
+.diary-goto-room { display: contents; }
+.diary-goto-room dt { grid-column: 1; font-weight: 650; }
+.diary-goto-room dd { grid-column: 2; margin: 0; }
+.diary-overview-day.is-sought { box-shadow: inset 0 -3px 0 #c98a5b; font-weight: 650; }
+.diary-header-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; margin-top: 17px; }
+.diary-header-foot .diary-legend { margin: 0; }
+.diary-status-slot { min-height: 28px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 18px; color: #536359; font-size: 12px; }
+.diary-status-notice { margin: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: #7a4a1f; }
+.diary-status-retry { min-height: 28px; padding: 2px 6px; border: 0; background: transparent; color: #294f40; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.diary-legend-item { display: flex; gap: 6px; align-items: center; }
+.diary-legend-item::before { content: ''; width: 11px; height: 11px; border-radius: 3px; border: 1px solid #aabda5; background: #cbd9c3; }
+.diary-legend-item.is-ink::before { background: var(--house-forest); border-color: var(--house-forest-deep); }
+.diary-legend-item.is-hold::before { background: var(--house-sheet); border-color: #dca475; }
+.diary-legend-item.is-prospect::before { background: #fbfcf8; border-style: dashed; }
+.diary-legend-item.is-internal_block::before { background: #d7e2de; }
+.diary-legend-item.is-viewing::before { background: var(--house-paper); border-color: var(--house-sage-dot); border-radius: 50%; }
+.diary-legend-item.is-phase::before { background: #f6f6ef; border-style: dotted; }
+.diary-layout { display: grid; grid-template-columns: minmax(0,1fr) 254px; gap: 22px; align-items: start; }
+.diary-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.diary-overview { min-width: 0; border: 1px solid #e0e3d7; border-radius: 12px; background: #fffefa; overflow: hidden; box-shadow: 0 5px 20px #233a2510; }
+.diary-overview-intro { padding: 15px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 7px 20px; border-bottom: 1px solid #e5e8de; }
+.diary-overview-intro > span { display: flex; align-items: center; gap: 9px; font-weight: 600; }
+.diary-overview-intro p { margin: 0; color: var(--house-ink-3); font-size: 12px; }
+/* A place reached from the keyboard scrolls clear of the sticky days (66 px)
+   and rooms, with room for its focus ring. */
+.diary-overview-scroll { --diary-overview-rail: 172px; overflow: auto; max-height: calc(100dvh - 265px); scroll-padding: 76px 0 0 calc(var(--diary-overview-rail) + 4px); scrollbar-width: thin; scrollbar-color: #b4c4af #f3f4ec; }
+.diary-overview-grid { min-width: 100%; }
+.diary-overview-grid.is-long-range { width: calc(var(--diary-overview-rail) + var(--diary-days) * 145px); }
+.diary-overview-row { display: grid; grid-template-columns: var(--diary-overview-rail) repeat(var(--diary-days),minmax(0,1fr)); border-bottom: 1px solid #e7e9df; }
+.diary-overview-row:last-child { border-bottom: 0; }
+.diary-overview-axis { position: sticky; top: 0; z-index: 4; background: #f2f5ec; }
+.diary-overview-room-heading { display: flex; justify-content: space-between; align-items: center; padding: 18px 15px; font-size: 13px; font-weight: 600; position: sticky; left: 0; background: #f2f5ec; z-index: 5; }
+.diary-overview-room-heading span { font-weight: 400; color: #4d604e; }
+.diary-overview-day { background: transparent; color: #314a3c; border: 0; border-left: 1px solid #e2e7d9; display: flex; justify-content: space-between; flex-wrap: wrap; align-content: center; align-items: center; gap: 4px; padding: 12px 10px; font-size: 12px; font-weight: 600; min-height: 56px; }
+.diary-overview-day svg { opacity: 0; }
+.diary-overview-day:hover { background: #e5eddc; }
+.diary-overview-day:hover svg { opacity: 1; }
+.diary-overview-day.is-today { background: #dfebd7; }
+.diary-overview-day small { font-size: 12px; background: #52754b; color: #fff; border-radius: 4px; padding: 3px 5px; }
+.diary-overview-room { position: sticky; left: 0; z-index: 2; padding: 18px 13px; display: flex; gap: 11px; align-items: flex-start; background: #fafaf4; border-right: 1px solid #e2e6d8; min-height: 138px; }
+.diary-overview-room img { width: 65px; height: 82px; border-radius: 6px; object-fit: cover; flex-shrink: 0; border: 1px solid #e0ddcf; }
+.diary-overview-room div { min-width: 0; }
+.diary-overview-room h2 { font: 500 16px/1.22 var(--diary-hand); margin: 0 0 6px; color: #234232; overflow-wrap: anywhere; }
+.diary-overview-room span, .diary-overview-room small { display: block; font-size: 12px; color: #4d604e; margin-top: 4px; }
+.diary-overview-cell { min-width: 0; padding: 10px 6px; border-left: 1px solid #eff0e9; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.diary-overview-cell.is-weekend { background: #fafbf6; }
+/* Create-in-context (T-619): the empty part of a room-day square is a quiet
+   dashed target that fills the room the day's bookings leave. With a pointer
+   that hovers it appears on the row's hover or on focus; on touch screens,
+   which have no hover, it is always shown. Colour only — nothing moves. */
+.diary-overview-new { flex: 1 1 auto; min-height: 34px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 5px; border: 1px dashed var(--house-rule-strong); border-radius: 6px; background: transparent; color: var(--house-ink-2); font-size: 12px; cursor: cell; opacity: 0; transition: opacity 140ms ease,border-color 140ms ease,background-color 140ms ease; }
+.diary-overview-row:hover .diary-overview-new, .diary-overview-new:focus-visible { opacity: 1; }
+.diary-overview-new:hover { border-color: var(--house-edge); background: var(--house-sheet-hover); }
+@media (hover: none) { .diary-overview-new { opacity: 1; } }
+.diary-overview-booking { --diary-conflict-edge: 0 0 #0000; width: 100%; min-height: 88px; border: 1px solid #bacbb0; border-radius: 7px; background: #d9e4cf; color: #294431; padding: 9px; text-align: left; display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; box-shadow: var(--diary-conflict-edge); transition: border-color 160ms ease,box-shadow 160ms ease; }
+.diary-overview-booking:hover { border-color: #6c8d65; box-shadow: var(--diary-conflict-edge), 0 3px 8px #24452a18; }
+.diary-overview-booking strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 1.35; font-weight: 650; }
+.diary-overview-booking time { display: block; font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+/* Commitment by luminance (roadmap N3): a confirmed booking is forest with
+   cream words; a provisional hold is ivory, its option and a near decision in
+   copper; interest only is dashed. Confirmed against a 1st option measures
+   about 9:1, where the old sage and yellow measured 1.08:1. */
+.diary-overview-booking.is-ink { background: var(--house-forest); border-color: var(--house-forest-deep); color: var(--house-forest-ink-1); }
+.diary-overview-booking.is-ink time, .diary-overview-booking.is-ink .diary-overview-meta { color: var(--house-forest-ink-2); }
+.diary-overview-booking.is-ink:hover { border-color: var(--house-forest-edge); }
+.diary-overview-booking.is-hold { background: var(--house-sheet); border-color: #dca475; color: var(--house-ink-1); }
+.diary-overview-booking.is-hold:hover { border-color: var(--house-copper-dot); }
+.diary-overview-booking.is-prospect { background: #f6f8f0; border-color: #b7c7ac; border-style: dashed; }
+.diary-overview-booking.is-internal_block { background: #e0e9e4; border-color: #b9cdc1; }
+/* A viewing: paper in a sage ring, ink words (13:1), quieter than any
+   commitment beside it. */
+.diary-overview-booking.is-viewing { background: var(--house-paper); border-color: var(--house-sage-dot); color: var(--house-ink-1); }
+.diary-overview-booking.is-viewing:hover { border-color: var(--house-sage-text); }
+.diary-overview-booking.is-exited { background: #f3f2ec; border-color: #e0dfd5; color: var(--house-ink-3); }
+/* A conflict is a brick edge and its word over the booking's own fill, so its
+   commitment still shows; a review is the same in copper. */
+.diary-overview-booking.has-blocking { --diary-conflict-edge: inset 4px 0 0 var(--house-brick-dot); }
+.diary-overview-booking.has-warning { --diary-conflict-edge: inset 4px 0 0 var(--house-copper-dot); }
+.diary-overview-booking.is-ink.has-blocking { --diary-conflict-edge: inset 4px 0 0 var(--house-brick-lit); }
+.diary-overview-booking.is-ink.has-warning { --diary-conflict-edge: inset 4px 0 0 var(--house-copper-lit); }
+.diary-overview-meta { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+.diary-overview-status { font-size: 12px; line-height: 1.3; }
+.diary-overview-warning { display: flex; align-items: center; gap: 4px; }
+.diary-overview-continuation { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.diary-overview-warning { color: var(--house-copper-text); font-size: 12px; font-weight: 600; }
+.diary-overview-warning.is-blocking { color: #a33b30; }
+.diary-overview-booking.is-ink .diary-overview-warning { color: var(--house-copper-lit); }
+.diary-overview-booking.is-ink .diary-overview-warning.is-blocking { color: var(--house-brick-lit); }
+.diary-option, .diary-overview-age, .diary-agenda-age { color: var(--house-copper-text); font-weight: 600; }
+/* Under the hold's option, on a line of its own, before any warning. */
+.diary-overview-age { flex-basis: 100%; font-size: 12px; line-height: 1.3; }
+.diary-overview-phase { background: #f2f5ee; border: 1px dashed #bdcbb4; border-radius: 5px; padding: 8px; display: flex; flex-direction: column; gap: 5px; color: var(--house-ink-3); font-size: 12px; overflow-wrap: anywhere; }
+.diary-overview-phase > span { text-transform: uppercase; letter-spacing: .035em; font-size: 12px; }
+.diary-overview-phase strong, .diary-overview-phase small, .diary-overview-phase time { font-size: 12px; }
+/* The week on a phone (roadmap N3): day by day, each day a card and its
+   bookings in time order, edged in the legend's own colours. */
+.diary-agenda-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.diary-agenda-day { border: 1px solid #dfe4d5; border-radius: 9px; background: #fffdf7; overflow: hidden; }
+.diary-agenda-day.is-today { border-color: #93ad98; }
+.diary-agenda-day.is-sought { border-color: var(--house-copper-text); }
+.diary-agenda-heading { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 0 8px; background: #f1f3e9; border-bottom: 1px solid #e3e8da; }
+.diary-agenda-dayname { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--house-ink-1); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.diary-agenda-dayname small { font-size: 12px; font-weight: 600; color: #fff; background: #335b45; border-radius: 10px; padding: 2px 8px; }
+.diary-agenda-add { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--house-ink-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.diary-agenda-list { list-style: none; margin: 0; padding: 0; }
+.diary-agenda-list li + li { border-top: 1px solid #edf0e6; }
+.diary-agenda-booking, .diary-agenda-phase { width: 100%; display: grid; grid-template-columns: 88px minmax(0,1fr); column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 11px 12px 11px 9px; border-left: 3px solid #aabda5; text-align: left; color: var(--house-ink-1); }
+.diary-agenda-booking { min-height: 44px; border-top: 0; border-right: 0; border-bottom: 0; background: transparent; font: inherit; cursor: pointer; transition: background-color 140ms ease; }
+.diary-agenda-booking:hover { background: #f1f4ea; }
+.diary-agenda-booking.is-ink { border-left-color: var(--house-forest); }
+.diary-agenda-booking.is-hold { border-left-color: #dca475; }
+.diary-agenda-booking.is-prospect { border-left-style: dashed; border-left-color: #9aa89c; }
+.diary-agenda-booking.is-internal_block { border-left-color: #9fb5ad; }
+.diary-agenda-booking.is-viewing { border-left-color: var(--house-sage-dot); }
+.diary-agenda-booking.is-exited { border-left-color: #c9ccc2; color: var(--house-ink-3); }
+.diary-agenda-phase { border-left-style: dotted; border-left-color: #bdcbb4; background: #f7f8f2; }
+.diary-agenda-time { grid-row: 1 / span 2; font-size: 13px; font-weight: 600; color: var(--house-ink-2); font-variant-numeric: tabular-nums; }
+.diary-agenda-title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.diary-agenda-meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; color: var(--house-ink-3); }
+.diary-agenda-free { margin: 0; padding: 12px 14px; font-size: 13px; color: var(--house-ink-3); }
+.diary-panel { border: 1px solid #dfe4d5; background: #f1f3e9; border-radius: 9px; padding: 15px; overflow: hidden; }
+.diary-panel-title { font: 500 23px/1.2 var(--diary-hand); color: #284936; margin: 0 0 14px; display: flex; justify-content: space-between; align-items: center; }
+.diary-tray > .diary-panel-title { margin: -15px -15px 15px; padding: 15px; background: #2f5845; color: #fffef3; }
+.diary-panel-empty { font-size: 12px; line-height: 1.55; color: var(--house-ink-3); margin: 8px 0 15px; }
+.diary-tray-count, .diary-conflict-count { font: 600 12px/1.2 sans-serif; background: #e4edda; color: #3a5c3b; border-radius: 16px; padding: 3px 7px; }
+.diary-tray-list, .diary-conflict-list, .diary-checks { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 9px; }
+.diary-tray-item, .diary-tray-enquiry { border: 1px solid #d8dfcf; background: #fffdf7; border-radius: 7px; padding: 12px; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; color: #34503c; }
+.diary-tray-item:hover { background: #e9efdf; }
+.diary-tray-item-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.diary-tray-item-reason { color: var(--house-ink-3); font-size: 12px; line-height: 1.4; }
+.diary-tray-enquiry .diary-button { align-self: flex-start; background: #335b45; color: #fff; border-color: #335b45; min-height: 32px; font-size: 12px; padding: 6px 10px; margin-top: 3px; }
+/* An enquiry slip leads with the date it asks for (roadmap N3), in the
+   enquiries desk's tile; the caps keep the Diary's 12 px floor. Pressing a
+   dated tile shows that date on the board. */
+.diary-tray-enquiry { display: grid; grid-template-columns: 58px minmax(0,1fr); align-items: start; gap: 0 10px; }
+.diary-slip-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.diary-slip-date { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 60px; padding: 6px 0; border: 1px solid var(--house-rule-strong); border-radius: 3px; background: var(--house-paper); color: var(--house-ink-1); font-family: inherit; line-height: 1.1; }
+button.diary-slip-date { width: 100%; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, transform 100ms ease-out; }
+button.diary-slip-date:hover { border-color: var(--house-ink-3); background: var(--house-sheet-hover); }
+button.diary-slip-date:active { transform: scale(0.97); }
+.diary-slip-date-caps { color: var(--house-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.diary-slip-date-day { font: 400 26px/1 var(--house-serif); }
+.diary-slip-date.is-past { background: transparent; color: var(--house-ink-3); }
+.diary-slip-date.is-open { border-style: dashed; background: transparent; }
+.diary-slip-date-tbc { font-size: 13px; color: var(--house-ink-3); }
+.diary-tray-drag-hint { font-size: 12px; color: var(--house-ink-3); }
+.diary-tray-more { font-size: 12px; line-height: 1.45; color: var(--house-ink-3); margin: 10px 0 0; }
+/* A finger scrolls the tray; a long press lifts the slip (T-619). The page
+   keeps pan-x pan-y until the press ripens, and only the slip being carried
+   takes the gesture from the browser. */
+.diary-tray-enquiry.is-draggable { cursor: grab; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.diary-tray-enquiry.is-lifted { cursor: grabbing; touch-action: none; }
+/* Decisions due (T-619): the quiet venue-wide list the Diary opens with.
+   Overdue decisions carry the copper tone and the word; the rest are ink. */
+.diary-decisions-group + .diary-decisions-group { margin-top: 14px; }
+.diary-decisions-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 9px; color: var(--house-ink-2); font-size: 12px; font-weight: 600; }
+.diary-decisions-group.is-overdue .diary-decisions-heading { color: var(--house-copper-text); }
+.diary-decisions-count { font-size: 12px; font-weight: 600; background: var(--house-sage-wash); color: var(--house-sage-chip); border-radius: 16px; padding: 2px 7px; }
+.diary-decisions-group.is-overdue .diary-decisions-count { background: var(--house-copper-wash); color: var(--house-copper-chip); }
+.diary-decisions-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.diary-decision { gap: 3px; padding: 10px 12px; color: var(--house-ink-1); }
+.diary-decision-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.diary-decision-meta { font-size: 12px; color: var(--house-ink-2); }
+.diary-decision-when { font-size: 12px; font-weight: 600; color: var(--house-ink-2); }
+.diary-decisions-group.is-overdue .diary-decision-when { color: var(--house-copper-text); }
+/* Contested dates (roadmap N3): one card per room and time, its ladder as
+   rows. Each row's edge is the legend's own: copper for a provisional hold,
+   forest for a confirmed booking, which always leads. */
+.diary-contested-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.diary-contested-date { border: 1px solid #d8dfcf; background: #fffdf7; border-radius: 7px; overflow: hidden; }
+.diary-contested-when { margin: 0; padding: 10px 12px 7px; color: var(--house-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.diary-contested-ladder { list-style: none; padding: 0; margin: 0; }
+.diary-contested-ladder li + li .diary-contested-booking { border-top: 1px solid #e7e9df; }
+.diary-contested-booking { width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 9px 12px 10px 11px; border: 0; border-left: 3px solid #dca475; background: transparent; color: var(--house-ink-1); font: inherit; text-align: left; cursor: pointer; transition: background-color 140ms ease; }
+.diary-contested-booking.is-confirmed { border-left-color: var(--house-forest); }
+.diary-contested-booking:hover { background: #e9efdf; }
+.diary-contested-booking .diary-decision-when.is-overdue { color: var(--house-copper-text); }
+.diary-conflicts { background: #f6e8de; border-color: #e6d2c2; }
+.diary-conflict-heading { display: flex; align-items: center; gap: 8px; color: var(--house-copper-text); text-transform: uppercase; font-size: 12px; letter-spacing: .05em; cursor: pointer; padding: 10px 0; }
+.diary-conflict-heading > span:last-child { margin-left: auto; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.diary-conflict-heading::after { content: '+'; font-size: 18px; line-height: 1; }
+.diary-conflict-group[open] > .diary-conflict-heading::after { content: '−'; }
+.diary-check-details > summary { cursor: pointer; }
+.diary-conflict-group.is-blocking .diary-conflict-heading { color: #a33b30; }
+.diary-conflict-item { text-align: left; border: 1px solid #e7d4c5; background: #fff8f1; color: #725440; padding: 10px; width: 100%; border-radius: 6px; font-size: 12px; line-height: 1.5; }
+.diary-checks-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 10px; color: #4d6653; }
+.diary-check, .diary-check-detail, .diary-disclosure { color: var(--house-ink-3); font-size: 12px; line-height: 1.5; }
+.diary-check-detail { display: block; margin-top: 3px; }
+.diary-disclosure { margin: 14px 0 0; }
+/* Precisely scaled Day/Timeline. Position and duration are supplied by time math. */
+.diary-scroll { overflow: auto; max-height: calc(100dvh - 265px); border: 1px solid #dfe4d5; border-radius: 10px; background: #fffef9; scrollbar-width: thin; scrollbar-color: #aebfa6 #f0f3e9; }
+.diary-canvas { position: relative; min-width: 100%; }
+.diary-axis-row { position: sticky; top: 0; z-index: 5; display: flex; background: #edf3e6; border-bottom: 1px solid #d3ddc9; }
+.diary-axis { position: relative; height: 53px; }
+.diary-axis-day { position: absolute; top: 0; bottom: 0; border-left: 1px solid #e0e7d8; padding: 7px 9px; overflow: hidden; white-space: nowrap; }
+.diary-axis-day-label { font-size: 12px; font-weight: 600; }
+.diary-axis-tick { position: absolute; bottom: 5px; transform: translateX(3px); font-size: 12px; color: var(--house-ink-3); }
+.diary-lanes { position: relative; }
+.diary-lane-row { display: flex; border-bottom: 1px solid #e3e8da; }
+.diary-rail { position: sticky; left: 0; z-index: 4; flex: 0 0 var(--diary-rail-width); width: var(--diary-rail-width); background: #f8faf2; border-right: 1px solid #dce4d1; padding: 12px; display: flex; align-items: center; gap: 10px; }
+.diary-rail-photo { width: 58px; height: 72px; object-fit: cover; border-radius: 6px; }
+.diary-rail-photo.is-missing { display: none; }
+.diary-rail-id { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.diary-rail-name { font: 500 17px/1.2 var(--diary-hand); }
+.diary-rail-capacity, .diary-rail-counts, .diary-rail-utilisation { font-size: 12px; color: var(--house-ink-3); }
+.diary-rail-counts { display: flex; flex-wrap: wrap; gap: 7px; }
+.diary-lane { position: relative; flex: 0 0 auto; }
+.diary-lane-col { position: absolute; top: 0; bottom: 0; border-left: 1px solid #e7ecdf; pointer-events: none; }
+/* Create-in-context (T-619): the whole empty lane is the target, UNDER the
+   blocks so it is only hit where the lane is genuinely free. It shows only
+   under the pointer or with focus — an always-visible "+" on every lane
+   would be noise across every room and hour. */
+.diary-lane-new { position: absolute; inset: 0; z-index: 1; width: 100%; border: 0; border-radius: 6px; background: transparent; padding: 0; cursor: cell; transition: background-color 140ms ease; }
+.diary-lane-new:hover { background: var(--house-sheet-hover); }
+.diary-page .diary-lane-new:focus-visible { outline-offset: -3px; background: var(--house-sheet-hover); }
+.diary-lane-col.is-weekend, .diary-axis-day.is-weekend { background: #f6f8f0; }
+/* A range on its way: rooms and days stand on a quieter ground, and nothing
+   counts bookings the board has not read. Static; the status line carries
+   the only motion. */
+.diary-scroll.is-pending .diary-lane, .diary-overview.is-pending .diary-overview-cell { background: #f1f2e9; }
+.diary-rail-counts.is-pending, .diary-rail-utilisation.is-pending, .diary-overview-room small.is-pending { visibility: hidden; }
+/* The lane pans under a finger until a long press lifts a block, and only the
+   lifted block claims the gesture (T-619). */
+.diary-block { position: absolute; border: 0; background: transparent; padding: 0; text-align: left; color: #2e4c37; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; border-radius: 7px; z-index: 2; }
+.diary-block.is-lifted { touch-action: none; }
+/* What the finger picked up casts a shadow. No transform: a block's position
+   on the timeline is data. */
+.diary-block.is-lifted .diary-block-card { box-shadow: var(--diary-conflict-edge), 0 6px 16px rgb(20 48 42 / 28%); }
+.diary-block-card { --diary-conflict-edge: 0 0 #0000; display: flex; flex-direction: column; gap: 5px; height: 100%; overflow: hidden; padding: 9px; background: #d8e4cc; border: 1px solid #b5caa5; border-radius: 7px; box-shadow: var(--diary-conflict-edge); }
+/* The overview's encoding by luminance, on the timeline: forest confirmed,
+   ivory holds with their option and a near decision in copper. */
+.diary-block.is-ink .diary-block-card { background: var(--house-forest); border-color: var(--house-forest-deep); color: var(--house-forest-ink-1); }
+.diary-block.is-ink .diary-block-time, .diary-block.is-ink .diary-block-client { color: var(--house-forest-ink-2); }
+.diary-block.is-hold .diary-block-card { background: var(--house-sheet); border-color: #dca475; color: var(--house-ink-1); }
+.diary-block.is-hold .diary-block-chip, .diary-block.is-hold .diary-block-decision { color: var(--house-copper-text); font-weight: 600; }
+.diary-block.is-prospect .diary-block-card { background: #f6f8ef; border-style: dashed; }
+.diary-block.is-internal_block .diary-block-card { background: #dce7e0; border-color: #b6cabe; }
+/* A viewing on the timeline: the overview's paper and sage ring, its word on
+   the face in sage (7.5:1), so the colour is never the only cue. */
+.diary-block.is-viewing .diary-block-card { background: var(--house-paper); border-color: var(--house-sage-dot); color: var(--house-ink-1); }
+.diary-block.is-viewing .diary-block-chip { color: var(--house-sage-text); font-weight: 600; }
+.diary-block.is-exited .diary-block-card { background: #f0f0e8; color: var(--house-ink-3); border-color: #dce0d3; }
+.diary-block.has-conflict-blocking .diary-block-card { --diary-conflict-edge: inset 4px 0 0 var(--house-brick-dot); }
+.diary-block.has-conflict-warning .diary-block-card { --diary-conflict-edge: inset 4px 0 0 var(--house-copper-dot); }
+.diary-block.is-ink.has-conflict-blocking .diary-block-card { --diary-conflict-edge: inset 4px 0 0 var(--house-brick-lit); }
+.diary-block.is-ink.has-conflict-warning .diary-block-card { --diary-conflict-edge: inset 4px 0 0 var(--house-copper-lit); }
+.diary-block:hover .diary-block-card { border-color: #628454; }
+.diary-block.is-ink:hover .diary-block-card { border-color: var(--house-forest-edge); }
+.diary-block.is-hold:hover .diary-block-card { border-color: var(--house-copper-dot); }
+.diary-block.is-viewing:hover .diary-block-card { border-color: var(--house-sage-text); }
+.diary-block-main { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; }
+.diary-block-title { font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.diary-block-time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.diary-block-face { display: flex; flex-direction: column; gap: 3px; }
+.diary-block-chip, .diary-block-countdown, .diary-block-client, .diary-block-decision { font-size: 12px; }
+/* The option never wraps: a narrow block shows its numeral alone. The time
+   keeps to one line, into the card's padding if it must. */
+.diary-block-chip, .diary-block-time { flex: none; white-space: nowrap; }
+/* The face's second line: the client, or a near decision, and the conflict's
+   word at its end. */
+.diary-block-note { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.diary-block-client, .diary-block-decision { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diary-block-segments { position: relative; display: block; height: 8px; margin-top: auto; background: #aabf9a; }
+.diary-block-segment { position: absolute; height: 8px; overflow: hidden; font-size: 0; background: #c5d4b8; }
+.diary-block-segment.is-live { background: #6f8d5d; }
+.diary-block.is-ink .diary-block-segments { background: var(--house-forest-rule); }
+.diary-block.is-ink .diary-block-segment { background: var(--house-forest-edge); }
+.diary-block.is-ink .diary-block-segment.is-live { background: var(--house-forest-ink-2); }
+.diary-block-stamp { flex: none; margin-left: auto; font-size: 12px; font-weight: 600; color: #a53f30; }
+.diary-block-stamp.is-warning { color: var(--house-copper-text); }
+.diary-block.is-ink .diary-block-stamp { color: var(--house-brick-lit); }
+.diary-block.is-ink .diary-block-stamp.is-warning { color: var(--house-copper-lit); }
+.diary-block.is-dragging { opacity: .35; }
+.diary-phase-strip { position: absolute; border: 1px dashed #96b697; border-radius: 3px; height: 16px; overflow: hidden; padding: 1px 4px; background: #e4ede0; color: var(--house-ink-3); font-size: 12px; }
+.diary-gap { position: absolute; bottom: 4px; height: 17px; display: flex; justify-content: center; align-items: center; color: var(--house-ink-3); pointer-events: none; font-size: 12px; }
+.diary-gap-line { position: absolute; height: 1px; width: 100%; background: #bdcdb2; }
+.diary-gap-label { background: #fffef9; padding: 1px 5px; position: relative; }
+.diary-gap-note { background: #fff6dc; padding: 1px 4px; position: relative; color: #93652d; }
+/* A gap's time opens the changeover sheet (T-637). The strip lies over the
+   lane's create control and still lets every click through; only the chip
+   takes the pointer, and its hit area reaches 24px and more around it. */
+.diary-gap { z-index: 2; }
+.diary-gap-chip { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: inherit; }
+button.diary-gap-chip { pointer-events: auto; }
+button.diary-gap-chip::before { content: ""; position: absolute; inset: -6px -6px; }
+button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(--house-ink-1); }
+/* The ghost passes under the sticky room rail and time axis, as blocks do, and
+   its time stays readable beside the rail while its start is scrolled out of
+   view: on a phone a lifted evening booking is wider than the lane (T-619).
+   `clip`, not `hidden`, so the ghost is no scroll container and its labels
+   stick to the lane's own scrollport. */
+.diary-ghost { position: absolute; top: 5px; height: 65px; border: 2px solid #547d43; border-radius: 7px; background: #deebd5; pointer-events: none; z-index: 3; padding: 5px; overflow: clip; }
+.diary-ghost.is-blocked { border-color: #ae4f3b; background: #f8dfd6; }
+.diary-ghost-time, .diary-ghost-reason { display: block; width: fit-content; position: sticky; left: calc(var(--diary-rail-width) + 6px); font-size: 12px; }
+.diary-now { position: absolute; top: 0; bottom: 0; width: 1px; background: #7a9b64; pointer-events: none; z-index: 3; }
+.diary-now-plaque { position: absolute; top: 0; left: -17px; background: var(--house-sage-chip); color: #fff; font-size: 12px; padding: 3px 6px; border-radius: 4px; }
+/* Real booking and approval surfaces. */
+.diary-notice { padding: 24px; border: 1px solid #dde3d2; border-radius: 10px; background: #fffef7; color: #4d6752; }
+.diary-notice.is-error, .diary-drawer-error, .diary-field-error { color: #a24933; }
+.diary-notice-detail { font-size: 12px; }
+.diary-toast { position: fixed; z-index: 110; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 18px; max-width: calc(100vw - 30px); background: #2c513d; color: #fffef0; padding: 14px 20px; border-radius: 10px; box-shadow: 0 8px 26px #25442525; font-size: 13px; }
+.diary-toast-undo { background: #e3edda; color: #2c513d; border: 0; border-radius: 5px; padding: 8px 12px; }
+.diary-ink-confirm { position: fixed; z-index: 120; bottom: 24px; left: 50%; transform: translateX(-50%); width: min(480px,calc(100vw - 30px)); background: #fffdf2; border: 1px solid #acbea0; border-radius: 12px; box-shadow: 0 10px 40px #284b3330; padding: 22px; }
+.diary-ink-confirm-title { font: 500 23px var(--diary-hand); margin: 0 0 10px; }
+.diary-ink-confirm-body { color: var(--house-ink-3); font-size: 13px; line-height: 1.6; }
+.diary-ink-confirm-actions, .diary-drawer-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.diary-drawer { position: fixed; z-index: 100; top: 0; right: 0; bottom: 0; width: 430px; max-width: 100vw; overflow-y: auto; padding: 26px; display: flex; flex-direction: column; gap: 20px; background: #fcfcf5; color: #264530; border-left: 1px solid #cbd8be; box-shadow: -8px 0 35px #243f2420; }
+.diary-drawer-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.diary-drawer-title { font: 500 27px/1.2 var(--diary-hand); margin: 0; }
+.diary-drawer-form { display: flex; flex-direction: column; gap: 15px; }
+.diary-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: #536a54; }
+.diary-field input, .diary-field select, .diary-field textarea { background: #fffef9; color: #284431; border: 1px solid #ced8c4; border-radius: 6px; padding: 10px 11px; min-height: 40px; width: 100%; }
+.diary-field textarea { min-height: 82px; resize: vertical; }
+.diary-field input[aria-invalid='true'] { border-color: #b86750; }
+.diary-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* Start and end stack: side by side, two date-and-time inputs ran past the
+   drawer's edge (by 34px at 1440 wide) and the drawer scrolled sideways. */
+.diary-field-row.is-times { grid-template-columns: minmax(0,1fr); }
+.diary-field-checkbox { display: flex; align-items: center; gap: 8px; color: var(--house-ink-3); font-size: 12px; }
+.diary-field-checkbox input { width: 16px; height: 16px; accent-color: #376047; }
+.diary-hygiene, .diary-drawer-plan { border: 1px solid #dce3d1; border-radius: 8px; padding: 15px; background: #f3f6eb; display: flex; flex-direction: column; gap: 12px; }
+.diary-hygiene legend { font: 500 20px var(--diary-hand); padding: 0 7px; }
+/* The enquiry drawer's one choice (migration 0100): hold its date, or book it
+   a viewing. Two quiet segments; the chosen one is ringed in forest, and the
+   radio's own dot says it too. Colour only on hover, nothing moves. */
+.diary-choice { border: 0; padding: 0; margin: 0; min-width: 0; }
+.diary-choice legend { padding: 0; margin: 0 0 6px; font-size: 12px; color: #536a54; }
+.diary-choice-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.diary-choice-option { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border: 1px solid #d7dcce; border-radius: 7px; background: #fffef8; color: #254235; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 160ms ease, border-color 160ms ease; }
+.diary-choice-option:hover { background: #ebf0e6; border-color: #95ad9a; }
+.diary-choice-option input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: #2f5947; }
+.diary-choice-option:has(input:checked) { border-color: #2f5947; background: #edf2e6; }
+.diary-field-error, .diary-drawer-error { font-size: 12px; line-height: 1.5; }
+.diary-drawer-note { font-size: 12px; line-height: 1.55; color: var(--house-ink-3); }
+/* The changeover sheet (T-637): the gap in light serif numerals, the room's
+   time on an ivory card, the fit in sage or, when short, copper. */
+.diary-changeover-gap { display: grid; gap: 4px; }
+.diary-changeover-room, .diary-changeover-kicker { margin: 0; color: var(--house-ink-3); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.diary-changeover-figure { margin: 0; color: var(--house-ink-1); font: 300 56px/1.05 var(--house-serif); letter-spacing: -.02em; font-variant-numeric: lining-nums; }
+.diary-changeover-between { margin: 4px 0 0; color: var(--house-ink-2); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.diary-changeover-rule { display: grid; gap: 6px; padding: 16px 18px; border: 1px solid #d5dfca; border-radius: 10px; background: #fffef9; }
+.diary-changeover-time { margin: 2px 0 0; color: var(--house-ink-1); font: 400 34px/1.1 var(--house-serif); font-variant-numeric: lining-nums; }
+.diary-changeover-scope, .diary-changeover-confirmation, .diary-changeover-note, .diary-changeover-none { margin: 0; color: var(--house-ink-2); font-size: 13px; line-height: 1.5; }
+.diary-changeover-fit { margin: 6px 0 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
+.diary-changeover-fit::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.diary-changeover-rule[data-fit="enough"] .diary-changeover-fit { color: var(--house-sage-text); }
+.diary-changeover-rule[data-fit="short"] { border-color: var(--house-copper-dot); background: #fffaf3; }
+.diary-changeover-rule[data-fit="short"] .diary-changeover-fit { color: var(--house-copper-text); }
+.diary-changeover-rule[data-fit="unchecked"] .diary-changeover-fit { color: var(--house-ink-3); font-weight: 500; }
+.diary-changeover-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.diary-changeover-edit { display: grid; gap: 10px; }
+.diary-changeover-edit .diary-field { max-width: 180px; }
+.diary-changeover-preview { color: var(--house-ink-2); font-size: 13px; }
+.diary-changeover-notice { margin: 0; padding: 10px 12px; border-radius: 8px; background: #edf2e6; color: var(--house-ink-1); font-size: 13px; line-height: 1.5; }
+.diary-changeover-failed { display: grid; gap: 10px; justify-items: start; }
+.diary-changeover-link { align-self: flex-start; color: var(--diary-brass-bright); font-size: 13.5px; font-weight: 600; text-underline-offset: 3px; }
+.diary-drawer-transitions { border-top: 1px solid #dde4d2; padding-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+/* Under the facts (roadmap N3), a rule below parts the next step from the form. */
+.diary-drawer-transitions { border-bottom: 1px solid #dde4d2; padding-bottom: 18px; }
+/* The lifecycle's confirmation (roadmap N3; design system 3.11 on the ivory
+   register): paper with an edge and a 3 px rule in its tone, copper for a
+   hold's end and brick for cancelling a confirmed booking. */
+.diary-consequence { flex: 1 1 100%; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid #d7dcce; border-left: 3px solid #c98a5b; border-radius: 3px; background: #fffef8; }
+.diary-consequence[data-tone="brick"] { border-left-color: #a24933; }
+.diary-consequence[data-tone="sage"] { border-left-color: #4d7a5a; }
+.diary-consequence-question { margin: 0; color: #183c30; font: 500 21px/1.3 var(--diary-hand); }
+.diary-consequence-line { margin: 0; color: #3f5a47; font-size: 14px; line-height: 1.5; }
+.diary-welcome-overlay { position: fixed; inset: 0; z-index: 115; display: grid; place-items: center; background: #1b342b55; padding: 20px; }
+.diary-welcome { width: min(660px,100%); max-height: calc(100dvh - 40px); overflow: auto; background: #fffdf4; color: #284431; border: 1px solid #d9dfca; border-radius: 15px; box-shadow: 0 20px 60px #152d3330; padding: 30px; }
+.diary-welcome-body { font-size: 14px; line-height: 1.65; }
+.diary-welcome-title { font: 500 34px/1.15 var(--diary-hand); margin: 0 0 15px; }
+.diary-welcome-intro { color: var(--house-ink-3); }
+.diary-welcome-entries { display: grid; grid-template-columns: 100px 1fr; gap: 12px 20px; }
+.diary-welcome-entry { display: contents; }
+.diary-welcome-entry dt { font-weight: 650; }
+.diary-welcome-entry dd { margin: 0; color: var(--house-ink-3); }
+.diary-welcome-disclosure { color: var(--house-ink-3); font-size: 12px; margin-top: 22px; }
+.diary-welcome-keys-title { margin: 22px 0 10px; font: 500 20px/1.2 var(--diary-hand); }
+.diary-welcome-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 22px; margin: 0; }
+.diary-welcome-key { display: flex; align-items: center; gap: 12px; }
+.diary-welcome-key dt { display: flex; gap: 4px; min-width: 86px; }
+.diary-welcome-key dd { margin: 0; color: var(--house-ink-2); }
+.diary-enquiry-ghost { position: fixed; z-index: 150; max-width: 240px; border: 1px solid #b9c7a7; border-radius: 8px; background: #f8f1d9; color: #43583d; padding: 12px; pointer-events: none; box-shadow: 0 5px 18px #284b3020; }
+.diary-enquiry-ghost-time { display: block; font-size: 12px; margin-top: 6px; }
+@media (min-width: 1500px) {
+  .diary-overview-scroll { --diary-overview-rail: 188px; }
+  .diary-overview-booking strong { font-size: 13px; }
+  .diary-overview-room img { width: 72px; height: 84px; }
+}
+@media (max-width: 1200px) {
+  .diary-page { padding: 24px 20px 32px; }
+  .diary-layout { grid-template-columns: minmax(0,1fr); }
+  .diary-side { display: grid; grid-template-columns: 1fr 1fr; }
+  .diary-overview-scroll { max-height: 72dvh; }
+}
+@media (max-width: 760px) {
+  .diary-page { padding: 20px 14px 28px; gap: 16px; --diary-rail-width: 145px; }
+  .diary-heading { gap: 8px 12px; }
+  .diary-title { font-size: 36px; }
+  .diary-controls { gap: 8px; margin-top: 16px; }
+  .diary-button { min-height: 40px; padding: 8px 11px; font-size: 12px; }
+  .diary-range-title { order: -1; flex-basis: 100%; padding: 0 0 5px; }
+  .diary-legend { gap: 8px 12px; font-size: 12px; }
+  .diary-overview-intro { padding: 13px; }
+  .diary-overview-scroll { --diary-overview-rail: 142px; }
+  .diary-overview-grid { width: calc(142px + var(--diary-days) * 145px); }
+  .diary-overview-room { padding: 12px 10px; gap: 8px; }
+  .diary-overview-room img { width: 47px; height: 64px; }
+  .diary-overview-room h2 { font-size: 15px; }
+  .diary-overview-booking { min-height: 106px; padding: 11px; }
+  .diary-overview-booking strong { font-size: 13px; }
+  .diary-side { display: flex; }
+  .diary-rail { padding: 10px 8px; }
+  .diary-rail-photo { width: 42px; height: 62px; }
+  .diary-rail-name { font-size: 15px; }
+  .diary-drawer { width: 100%; padding: 20px; }
+  .diary-toast { bottom: 12px; padding: 12px 15px; }
+  .diary-welcome { padding: 22px; }
+  .diary-welcome-entries { grid-template-columns: 1fr; gap: 5px; }
+  .diary-welcome-entry { display: block; margin-bottom: 12px; }
+  .diary-goto-field input { min-width: 0; width: 100%; }
+  .diary-goto-field { flex: 1 1 100%; }
+  .diary-goto-rooms { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .diary-goto-room dd { grid-column: 1; margin-bottom: 8px; }
+  .diary-tray-enquiry { grid-template-columns: 52px minmax(0,1fr); }
+  .diary-slip-date { min-height: 56px; }
+  .diary-slip-date-day { font-size: 22px; }
 }
-
-/* --- header ---------------------------------------------------------------- */
-
-.diary-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-}
-
-.diary-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.7rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: var(--vv-cream);
-  margin: 0;
-}
-
-.diary-subtitle {
-  margin: 0;
-  color: var(--vv-muted);
-  font-size: 0.9rem;
-}
-
-.diary-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.diary-button {
-  background: var(--vv-ink-2);
-  color: var(--vv-cream);
-  border: 1px solid var(--diary-line);
-  border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 0.85rem;
-  cursor: pointer;
-  transition: transform 160ms var(--diary-ease-out), border-color 160ms ease;
-}
-
-.diary-button:hover {
-  border-color: var(--vv-gold);
-}
-
-.diary-button:active {
-  transform: scale(0.97);
-}
-
-.diary-button.is-active,
-.diary-button.is-primary {
-  background: var(--vv-gold);
-  border-color: var(--vv-gold);
-  color: var(--vv-ink);
-  font-weight: 600;
-}
-
-.diary-view-switch,
-.diary-range-nav {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.diary-range-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1rem;
-  color: var(--vv-gold);
-}
-
-.diary-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.82rem;
-  color: var(--vv-muted);
-  cursor: pointer;
-}
-
-.diary-readonly {
-  font-size: 0.8rem;
-  color: var(--vv-cyan);
-  border: 1px solid rgba(107, 217, 232, 0.4);
-  border-radius: 999px;
-  padding: 3px 10px;
-}
-
-.diary-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  list-style: none;
-  margin: 10px 0 0;
-  padding: 0;
-  font-size: 0.78rem;
-  color: var(--vv-muted);
-}
-
-.diary-legend-item::before {
-  content: "";
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  margin-right: 6px;
-  vertical-align: -2px;
-}
-
-.diary-legend-item.is-ink::before {
-  background: var(--vv-ink-2);
-  border-left: 3px solid var(--vv-gold);
-}
-
-.diary-legend-item.is-hold::before {
-  background: var(--diary-paper);
-}
-
-.diary-legend-item.is-prospect::before {
-  border: 1px dashed var(--vv-muted);
-}
-
-.diary-legend-item.is-internal_block::before {
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(246, 241, 232, 0.25) 0 3px,
-    transparent 3px 6px
-  );
-}
-
-.diary-legend-item.is-phase::before {
-  background: rgba(107, 217, 232, 0.4);
-}
-
-/* --- layout ---------------------------------------------------------------- */
-
-.diary-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 1100px) {
-  .diary-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* --- grid ------------------------------------------------------------------ */
-
-.diary-scroll {
-  overflow: auto;
-  max-height: calc(100vh - 220px);
-  border: 1px solid rgba(198, 161, 91, 0.28);
-  border-radius: 10px;
-  /* The drawing sheet: leather ground + one cached grain tile. Layered
-     backgrounds are a single paint; never background-attachment: fixed
-     (it repaints every scroll frame in this very container). */
-  background:
-    var(--diary-grain),
-    linear-gradient(180deg, var(--diary-leather-2), var(--diary-leather));
-  outline-offset: -2px;
-}
-
-.diary-scroll:focus-visible {
-  outline: 2px solid var(--vv-focus);
-}
-
-.diary-canvas {
-  position: relative;
-  min-width: 100%;
-}
-
-.diary-axis-row {
-  display: flex;
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  background: var(--vv-ink);
-  border-bottom: 1px solid var(--vv-gold-2);
-}
-
-.diary-axis-corner {
-  border-bottom: none;
-}
-
-.diary-axis {
-  position: relative;
-  height: 44px;
-}
-
-.diary-axis-day {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 1px solid var(--diary-line);
-  padding: 4px 8px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.diary-axis-day.is-weekend {
-  background: rgba(215, 181, 109, 0.05);
-}
-
-.diary-axis-day-label {
-  font-size: 0.78rem;
-  color: var(--vv-cream);
-  font-weight: 600;
-}
-
-.diary-axis-tick {
-  position: absolute;
-  bottom: 2px;
-  transform: translateX(2px);
-  font-size: 0.62rem;
-  color: var(--vv-muted);
-}
-
-.diary-lanes {
-  position: relative;
-}
-
-.diary-lane-row {
-  display: flex;
-  border-bottom: 1px solid var(--diary-line);
-}
-
-.diary-rail {
-  position: sticky;
-  left: 0;
-  z-index: 4;
-  flex: 0 0 var(--diary-rail-width);
-  width: var(--diary-rail-width);
-  background:
-    var(--diary-grain),
-    linear-gradient(180deg, #241d14, #1b1510);
-  border-right: 1px solid rgba(198, 161, 91, 0.4);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-}
-
-/* The room's own photograph, framed in a brass hairline. A missing file
-   collapses to the typographic rail (is-missing set by onError). */
-.diary-rail-photo {
-  flex: 0 0 auto;
-  width: 64px;
-  height: 44px;
-  object-fit: cover;
-  border-radius: 4px;
-  border: 1px solid rgba(217, 185, 107, 0.55);
-  background: var(--diary-leather);
-}
-
-.diary-rail-photo.is-missing {
-  display: none;
-}
-
-.diary-rail-id {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.diary-rail-name {
-  font-family: var(--diary-hand);
-  font-size: 0.9rem;
-  line-height: 1.15;
-  color: var(--vv-cream);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.diary-rail-capacity {
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.66rem;
-  color: var(--diary-brass);
-}
-
-.diary-rail-counts {
-  display: flex;
-  gap: 8px;
-  font-size: 0.66rem;
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--vv-muted);
-}
-
-.diary-rail-count.is-ink {
-  color: var(--vv-gold);
-}
-
-.diary-lane {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.diary-lane-col {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 1px solid var(--diary-line);
-  pointer-events: none;
-}
-
-.diary-lane-col.is-weekend {
-  background: rgba(215, 181, 109, 0.04);
-}
-
-/* --- blocks ----------------------------------------------------------------- */
-
-/* The button is a transparent positioned SHELL: it owns layout, focus,
-   cursor and the drag surface (touch-action). The material lives on the
-   inner .diary-block-card, so paper tilt and the folded-corner clip never
-   bend the drag hit-rect. */
-.diary-block {
-  position: absolute;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 0.78rem;
-  text-align: left;
-  white-space: nowrap;
-  cursor: grab;
-  touch-action: none;
-}
-
-.diary-block-card {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  padding: 3px 8px 4px;
-  border-radius: 5px;
-  border: 1px solid transparent;
-  overflow: hidden;
-  transition: transform 160ms var(--diary-ease-out), box-shadow 160ms ease;
-}
-
-.diary-block-main,
-.diary-block-face {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.diary-block-client {
-  font-size: 0.64rem;
-  opacity: 0.75;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.diary-block-countdown {
-  flex: 0 0 auto;
-  margin-left: auto;
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.6rem;
-  color: var(--diary-brass-bright);
-  border: 1px solid rgba(217, 185, 107, 0.45);
-  border-radius: 3px;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-/* Paper slips lie at a slight, stable angle. */
-.diary-block-card[data-tilt="1"] { transform: rotate(0.45deg); }
-.diary-block-card[data-tilt="2"] { transform: rotate(-0.45deg); }
-
-/* The brass pin every physical card hangs from. */
-.diary-block.is-ink .diary-block-card::before,
-.diary-block.is-hold .diary-block-card::before {
-  content: "";
-  position: absolute;
-  top: 4px;
-  left: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 30%, #f0d9a0, var(--diary-brass-deep) 72%);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
-}
-
-.diary-block:focus-visible {
-  outline: 2px solid var(--vv-focus);
-  outline-offset: 1px;
-  z-index: 3;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .diary-block:hover {
-    z-index: 2;
-  }
-
-  .diary-block:hover .diary-block-card {
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-  }
-
-  .diary-block.is-hold:hover .diary-block-card {
-    /* Paper is clipped (folded corner) so outer shadows are cut; lift
-       with a hairline instead. */
-    box-shadow: none;
-    border-color: rgba(43, 36, 27, 0.5);
-  }
-}
-
-.diary-block:active {
-  cursor: grabbing;
-}
-
-.diary-block.is-dragging {
-  opacity: 0.35;
-}
-
-/* INK: a plaque. Bevelled ink, brass hairline, gold edge; the engraving
-   comes from weight and letter-spacing (text-shadow is banned). */
-.diary-block.is-ink .diary-block-card {
-  background: linear-gradient(180deg, #262019, #1d1811);
-  border-color: rgba(217, 185, 107, 0.4);
-  border-left: 3px solid var(--vv-gold);
-  color: var(--vv-cream);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 235, 190, 0.07);
-  padding-left: 16px;
-}
-
-.diary-block.is-ink .diary-block-title {
-  font-weight: 600;
-  letter-spacing: 0.015em;
-}
-
-/* PENCIL: a paper slip. Grain, pencil hatch, italic hand, folded corner.
-   Clipped paper casts no outer shadow; it lies flat, as paper does. */
-.diary-block.is-hold .diary-block-card {
-  background:
-    var(--diary-grain),
-    repeating-linear-gradient(
-      45deg,
-      rgba(43, 36, 27, 0.05) 0 2px,
-      transparent 2px 7px
-    ),
-    var(--diary-paper);
-  color: var(--diary-paper-ink);
-  border-color: rgba(43, 36, 27, 0.3);
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    100% calc(100% - 9px),
-    calc(100% - 9px) 100%,
-    0 100%
-  );
-  padding-left: 16px;
-}
-
-.diary-block.is-hold .diary-block-card::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 9px;
-  height: 9px;
-  background: linear-gradient(315deg, var(--diary-paper-2) 50%, rgba(43, 36, 27, 0.22) 52%, var(--diary-paper) 56%);
-}
-
-.diary-block.is-hold .diary-block-title {
-  font-family: var(--diary-hand);
-  font-style: italic;
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-}
-
-.diary-block.is-prospect .diary-block-card {
-  background: transparent;
-  border: 1px dashed rgba(246, 241, 232, 0.45);
-  color: var(--vv-muted);
-}
-
-.diary-block.is-internal_block {
-  cursor: default;
-}
-
-.diary-block.is-internal_block .diary-block-card {
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(246, 241, 232, 0.14) 0 4px,
-    rgba(9, 8, 7, 0.4) 4px 8px
-  );
-  color: var(--vv-muted);
-}
-
-.diary-block.is-exited {
-  cursor: default;
-}
-
-.diary-block.is-exited .diary-block-card {
-  background: transparent;
-  border: 1px solid var(--diary-line);
-  color: rgba(246, 241, 232, 0.4);
-  text-decoration: line-through;
-}
-
-.diary-block.is-clipped-start .diary-block-card {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-
-.diary-block.is-clipped-end .diary-block-card {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-/* CONFLICT: wax. Blocking gets the stamped treatment; the reason lives in
-   the aria-label and the conflict rail, and ivory on deep wax is 7.0:1,
-   so the colour never carries the meaning alone. */
-.diary-block.has-conflict-blocking .diary-block-card {
-  box-shadow: inset 0 0 0 2px var(--diary-wax);
-  background-image:
-    repeating-linear-gradient(
-      45deg,
-      rgba(143, 47, 42, 0.28) 0 6px,
-      rgba(143, 47, 42, 0.1) 6px 12px
-    );
-}
-
-.diary-block-stamp {
-  display: none;
-}
-
-.diary-block.has-conflict-blocking .diary-block-stamp {
-  display: inline-block;
-  position: absolute;
-  right: 6px;
-  top: 3px;
-  transform: rotate(-2deg);
-  border: 1px solid rgba(255, 235, 190, 0.4);
-  border-radius: 2px;
-  color: #f4efe6;
-  background-color: var(--diary-wax);
-  font-size: 0.56rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 0 4px;
-  pointer-events: none;
-}
-
-.diary-block.has-conflict-warning .diary-block-card {
-  box-shadow: inset 0 0 0 2px var(--vv-gold-2);
-}
-
-.diary-block.has-conflict-info .diary-block-card {
-  box-shadow: inset 0 0 0 1px rgba(107, 217, 232, 0.55);
-}
-
-.diary-block-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.diary-block-time {
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.66rem;
-  opacity: 0.8;
-  flex: 0 0 auto;
-}
-
-.diary-block-chip {
-  flex: 0 0 auto;
-  font-size: 0.62rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-radius: 999px;
-  padding: 1px 7px;
-  background: rgba(43, 36, 27, 0.14);
-}
-
-.diary-block.is-ink .diary-block-chip {
-  background: rgba(215, 181, 109, 0.2);
-}
-
-/* The card's own run of show: setup and teardown are hatched working
-   bands, live is the gilt underline. */
-.diary-block-segments {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 11px;
-  font-size: 0.52rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  line-height: 11px;
-}
-
-.diary-block-segment {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-align: center;
-  color: rgba(244, 239, 230, 0.85);
-  background: rgba(107, 217, 232, 0.5);
-  border-right: 1px solid var(--vv-ink);
-}
-
-.diary-block-segment.is-setup,
-.diary-block-segment.is-teardown {
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(198, 161, 91, 0.4) 0 4px,
-    rgba(198, 161, 91, 0.14) 4px 8px
-  );
-  color: #f4efe6;
-}
-
-.diary-block-segment.is-live {
-  background: linear-gradient(180deg, rgba(217, 185, 107, 0.85), rgba(163, 127, 60, 0.85));
-  color: #241c10;
-  font-weight: 700;
-}
-
-/* On paper cards the band text darkens to stay legible. */
-.diary-block.is-hold .diary-block-segment.is-setup,
-.diary-block.is-hold .diary-block-segment.is-teardown {
-  color: var(--diary-paper-ink);
-}
-
-.diary-phase-strip {
-  position: absolute;
-  height: 12px;
-  background: rgba(107, 217, 232, 0.22);
-  border: 1px solid rgba(107, 217, 232, 0.5);
-  border-radius: 3px;
-  overflow: hidden;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.diary-phase-strip-label {
-  font-size: 0.6rem;
-  color: var(--vv-cyan);
-  padding: 0 4px;
-}
-
-/* --- ghost & now-line -------------------------------------------------------- */
-
-.diary-ghost {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  border-radius: 5px;
-  pointer-events: none;
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 0 8px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.diary-ghost.is-ok {
-  border: 1.5px solid var(--vv-gold);
-  background: rgba(215, 181, 109, 0.12);
-}
-
-.diary-ghost.is-warning {
-  border: 1.5px solid var(--vv-gold-2);
-  background: rgba(215, 181, 109, 0.1);
-}
-
-.diary-ghost.is-blocked {
-  border: 1.5px solid var(--diary-wax);
-  background: rgba(143, 47, 42, 0.16);
-}
-
-.diary-ghost-time {
-  font-size: 0.7rem;
-  font-weight: 700;
-  color: var(--vv-cream);
-}
-
-.diary-ghost-reason {
-  font-size: 0.64rem;
-  color: var(--vv-cream);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Dimension lines between neighbouring occupancies — the drafting sheet's
-   own annotation. Decoration only (aria-hidden); pointer-events off so
-   drag hit-testing never sees them. */
-.diary-gap {
-  position: absolute;
-  top: 50%;
-  height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.diary-gap-line {
-  position: absolute;
-  left: 3px;
-  right: 3px;
-  top: 0;
-  border-top: 1px solid rgba(198, 161, 91, 0.45);
-}
-
-.diary-gap-line::before,
-.diary-gap-line::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  width: 0;
-  height: 0;
-  border-top: 3px solid transparent;
-  border-bottom: 3px solid transparent;
-}
-
-.diary-gap-line::before {
-  left: -1px;
-  border-right: 5px solid rgba(198, 161, 91, 0.6);
-}
-
-.diary-gap-line::after {
-  right: -1px;
-  border-left: 5px solid rgba(198, 161, 91, 0.6);
-}
-
-.diary-gap-label {
-  position: relative;
-  background: var(--diary-leather);
-  padding: 0 5px;
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.6rem;
-  color: rgba(217, 185, 107, 0.9);
-  white-space: nowrap;
-}
-
-.diary-gap-note {
-  position: absolute;
-  top: 8px;
-  font-family: var(--diary-hand);
-  font-style: italic;
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  font-size: 0.66rem;
-  color: rgba(239, 231, 214, 0.85);
-  white-space: nowrap;
-}
-
-.diary-gap.is-tight .diary-gap-label {
-  color: #e8b9a0;
-}
-
-/* The NOW thread and its hanging brass plaque. */
-.diary-now {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 0;
-  border-left: 1px solid var(--diary-brass-bright);
-  z-index: 5;
-  pointer-events: none;
-}
-
-.diary-now-plaque {
-  position: sticky;
-  top: 48px;
-  display: inline-block;
-  transform: translateX(-50%);
-  background: linear-gradient(180deg, var(--diary-brass-bright), var(--diary-brass-deep));
-  color: #241c10;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  border: 1px solid rgba(255, 235, 190, 0.6);
-  border-radius: 3px;
-  padding: 2px 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
-}
-
-/* --- side panels -------------------------------------------------------------- */
-
-.diary-side {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.diary-panel {
-  background: var(--vv-ink-2);
-  border: 1px solid var(--diary-line);
-  border-radius: 10px;
-  padding: 14px 16px;
-}
-
-.diary-panel-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1rem;
-  margin: 0 0 10px;
-  color: var(--vv-cream);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.diary-panel-empty {
-  color: var(--vv-muted);
-  font-size: 0.82rem;
-  margin: 0;
-}
-
-.diary-tray-count,
-.diary-conflict-count {
-  background: var(--vv-gold);
-  color: var(--vv-ink);
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 1px 8px;
-}
-
-.diary-tray-list,
-.diary-conflict-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.diary-tray-item,
-.diary-conflict-item {
-  width: 100%;
-  text-align: left;
-  background: var(--vv-ink);
-  border: 1px solid var(--diary-line);
-  border-radius: 6px;
-  padding: 8px 10px;
-  color: var(--vv-cream);
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: border-color 160ms ease, transform 160ms var(--diary-ease-out);
-}
-
-.diary-tray-item:hover,
-.diary-conflict-item:hover {
-  border-color: var(--vv-gold);
-}
-
-.diary-tray-item:active,
-.diary-conflict-item:active {
-  transform: scale(0.98);
-}
-
-.diary-tray-item-title {
-  display: block;
-  font-weight: 600;
-  margin-bottom: 2px;
-}
-
-.diary-tray-item-reason {
-  display: block;
-  color: var(--vv-muted);
-  font-size: 0.72rem;
-}
-
-.diary-conflict-group {
-  margin-bottom: 12px;
-}
-
-.diary-conflict-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  margin: 0 0 6px;
-}
-
-.diary-conflict-group.is-blocking .diary-conflict-heading {
-  color: #e5837c;
-}
-
-.diary-conflict-group.is-warning .diary-conflict-heading {
-  color: var(--vv-gold);
-}
-
-.diary-conflict-group.is-info .diary-conflict-heading {
-  color: var(--vv-cyan);
-}
-
-.diary-checks-title {
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--vv-muted);
-  margin: 14px 0 6px;
-}
-
-.diary-checks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.diary-check {
-  font-size: 0.78rem;
-  color: var(--vv-cream);
-}
-
-.diary-check.is-not_checked,
-.diary-check.is-partial {
-  color: var(--vv-gold-2);
-}
-
-.diary-check-detail {
-  display: block;
-  color: var(--vv-muted);
-  font-size: 0.72rem;
-  margin-top: 2px;
-}
-
-.diary-disclosure {
-  margin: 12px 0 0;
-  font-size: 0.72rem;
-  color: var(--vv-muted);
-}
-
-/* --- notices, toast, confirm ---------------------------------------------------- */
-
-.diary-notice {
-  border: 1px solid var(--diary-line);
-  border-radius: 10px;
-  background: var(--vv-ink-2);
-  padding: 24px;
-  color: var(--vv-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: flex-start;
-}
-
-.diary-notice.is-error {
-  border-color: rgba(241, 154, 143, 0.5);
-  color: var(--vv-cream);
-}
-
-.diary-notice-detail {
-  color: var(--vv-muted);
-  font-size: 0.82rem;
-  margin: 0;
-}
-
-.diary-toast {
-  position: fixed;
-  bottom: 22px;
-  left: 50%;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--vv-ink-2);
-  border: 1px solid var(--vv-gold);
-  border-radius: 8px;
-  padding: 10px 14px;
-  color: var(--vv-cream);
-  font-size: 0.85rem;
-  transform: translate(-50%, 0);
-  opacity: 1;
-  transition: transform 200ms var(--diary-ease-out), opacity 200ms ease;
-
-  @starting-style {
-    transform: translate(-50%, 120%);
-    opacity: 0;
-  }
-}
-
-.diary-toast-undo {
-  background: none;
-  border: none;
-  color: var(--vv-gold);
-  font-weight: 700;
-  font-size: 0.85rem;
-  cursor: pointer;
-  padding: 2px 4px;
-}
-
-.diary-toast-undo:hover {
-  text-decoration: underline;
-}
-
-.diary-ink-confirm {
-  position: fixed;
-  bottom: 80px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 31;
-  background: var(--vv-ink-2);
-  border: 1px solid var(--vv-gold);
-  border-radius: 10px;
-  padding: 16px 18px;
-  max-width: 380px;
-}
-
-.diary-ink-confirm-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1rem;
-  margin: 0 0 6px;
-  color: var(--vv-cream);
-}
-
-.diary-ink-confirm-body {
-  margin: 0 0 12px;
-  font-size: 0.82rem;
-  color: var(--vv-muted);
-}
-
-.diary-ink-confirm-actions {
-  display: flex;
-  gap: 8px;
-}
-
-/* --- live chip, drawer, tray enquiries (Slice 3) ----------------------------------- */
-
-.diary-live {
-  font-size: 0.78rem;
-  color: var(--vv-muted);
-  border: 1px solid var(--diary-line);
-  border-radius: 999px;
-  padding: 3px 10px;
-}
-
-.diary-live.is-connected {
-  color: var(--vv-success);
-  border-color: rgba(143, 209, 158, 0.4);
-}
-
-.diary-drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 400px;
-  max-width: 92vw;
-  background: var(--vv-ink-2);
-  border-left: 1px solid var(--vv-gold);
-  z-index: 25;
-  overflow-y: auto;
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  transform: translateX(0);
-  transition: transform 220ms var(--diary-ease-out);
-
-  @starting-style {
-    transform: translateX(28px);
-  }
-}
-
-.diary-drawer-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.diary-drawer-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.15rem;
-  margin: 0;
-  color: var(--vv-cream);
-}
-
-.diary-drawer-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.diary-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.78rem;
-  color: var(--vv-muted);
-}
-
-.diary-field input,
-.diary-field select,
-.diary-field textarea {
-  background: var(--vv-ink);
-  border: 1px solid var(--diary-line);
-  color: var(--vv-cream);
-  border-radius: 6px;
-  padding: 7px 9px;
-  font-size: 0.85rem;
-  font-family: inherit;
-}
-
-.diary-field input:focus-visible,
-.diary-field select:focus-visible,
-.diary-field textarea:focus-visible {
-  outline: 2px solid var(--vv-focus);
-  outline-offset: 1px;
-}
-
-.diary-field input[aria-invalid="true"] {
-  border-color: var(--vv-danger);
-}
-
-.diary-field-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.diary-field-checkbox {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  align-self: end;
-  padding-bottom: 8px;
-}
-
-.diary-hygiene {
-  border: 1px solid var(--diary-line);
-  border-radius: 8px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-}
-
-.diary-hygiene legend {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--vv-gold);
-  padding: 0 4px;
-}
-
-.diary-field-error {
-  color: var(--vv-danger);
-  font-size: 0.72rem;
-}
-
-.diary-drawer-error {
-  color: var(--vv-danger);
-  font-size: 0.8rem;
-  margin: 0;
-}
-
-.diary-drawer-note {
-  color: var(--vv-muted);
-  font-size: 0.75rem;
-  margin: 0;
-}
-
-.diary-drawer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.diary-drawer-transitions {
-  border-top: 1px solid var(--diary-line);
-  padding-top: 10px;
-}
-
-/* The Diary→planner corridor. Same rule as the lifecycle block so the two
-   trailing sections of the drawer read as one stack, not two ideas. */
-.diary-drawer-plan {
-  border-top: 1px solid var(--diary-line);
-  padding-top: 10px;
-}
-
-/* The way back out. Sits above the title so it reads as a level up, not as
-   another control on the board. */
-.diary-return {
-  display: inline-block;
-  margin-bottom: 6px;
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--vv-muted);
-  text-decoration: none;
-  transition: color 160ms ease-out;
-}
-
-.diary-return:hover,
-.diary-return:focus-visible {
-  color: var(--diary-ink, inherit);
-}
-
-/* An anchor styled as a button still needs the button's box: .diary-button
-   assumes a control, so a bare <a> would collapse to text metrics. */
-a.diary-button {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.diary-tray-enquiry {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border: 1px solid var(--diary-line);
-  border-radius: 6px;
-  padding: 8px 10px;
-}
-
-.diary-tray-enquiry .diary-button {
-  align-self: flex-start;
-}
-
-/* --- first-run welcome (T-520) ----------------------------------------------------- */
-
-.diary-welcome-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--vv-ink-1) 72%, transparent);
-  padding: 24px;
-}
-
-.diary-welcome {
-  background: var(--vv-ink-2);
-  border: 1px solid var(--vv-gold);
-  border-radius: 12px;
-  padding: 26px 28px;
-  max-width: 520px;
-  max-height: min(84vh, 680px);
-  display: flex;
-  flex-direction: column;
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity 240ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 240ms cubic-bezier(0.23, 1, 0.32, 1);
-
-  @starting-style {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
-
-/* The words scroll; the single button never leaves sight. */
-.diary-welcome-body {
-  overflow-y: auto;
-  margin-bottom: 16px;
-}
-
-.diary-welcome-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 22px;
-  margin: 0 0 8px;
-}
-
-.diary-welcome-intro {
-  margin: 0 0 16px;
-  opacity: 0.85;
-}
-
-.diary-welcome-entries {
-  display: grid;
-  gap: 12px;
-  margin: 0 0 16px;
-}
-
-.diary-welcome-entry dt {
-  font-weight: 600;
-  color: var(--vv-gold);
-  margin-bottom: 2px;
-}
-
-.diary-welcome-entry dd {
-  margin: 0;
-  opacity: 0.85;
-}
-
-.diary-welcome-disclosure {
-  font-size: 12px;
-  opacity: 0.6;
-  margin: 0 0 16px;
-}
-
-/* --- reduced motion --------------------------------------------------------------- */
-
 @media (prefers-reduced-motion: reduce) {
-  .diary-button,
-  .diary-block,
-  .diary-tray-item,
-  .diary-conflict-item {
-    transition: none;
-  }
-
-  .diary-toast {
-    transition: opacity 200ms ease;
-  }
-
-  .diary-drawer,
-  .diary-welcome {
-    transition: none;
-  }
+  .diary-page *, .diary-page *::before, .diary-page *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
-
-/* --- the unplaced clipboard (C1) ------------------------------------------ */
-
-.diary-tray-enquiry.is-draggable {
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-}
-
-.diary-tray-enquiry.is-draggable:active {
-  cursor: grabbing;
-}
-
-.diary-tray-enquiry {
-  background:
-    var(--diary-grain),
-    var(--diary-paper);
-  color: var(--diary-paper-ink);
-  border: 1px solid rgba(43, 36, 27, 0.3);
-  border-radius: 4px;
-  padding: 8px 10px 8px 18px;
-  position: relative;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
-}
-
-.diary-tray-enquiry::before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  left: 6px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 30%, #f0d9a0, var(--diary-brass-deep) 72%);
-}
-
-.diary-tray-enquiry .diary-tray-item-title {
-  font-family: var(--diary-hand);
-  font-style: italic;
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  color: var(--diary-paper-ink);
-}
-
-.diary-tray-enquiry .diary-tray-item-reason {
-  color: rgba(43, 36, 27, 0.75);
-}
-
-.diary-tray-drag-hint {
-  margin: 2px 0 8px;
-  font-size: 0.68rem;
-  color: var(--vv-muted);
-}
-
-/* The slip in flight: a fixed paper chip under the pointer. */
-.diary-enquiry-ghost {
-  position: fixed;
-  z-index: 60;
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  background:
-    var(--diary-grain),
-    var(--diary-paper);
-  color: var(--diary-paper-ink);
-  border: 1px solid rgba(43, 36, 27, 0.35);
-  border-radius: 4px;
-  padding: 6px 10px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-  max-width: 240px;
-}
-
-.diary-enquiry-ghost .diary-tray-item-title {
-  font-family: var(--diary-hand);
-  font-style: italic;
-  font-variation-settings: "SOFT" 100, "WONK" 1;
-  color: var(--diary-paper-ink);
-}
-
-.diary-enquiry-ghost-time {
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.68rem;
-  color: rgba(43, 36, 27, 0.85);
-}
-
-
-/* --- utilisation dial (C1) ------------------------------------------------- */
-
-.diary-rail-utilisation {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.64rem;
-  color: var(--vv-muted);
-}
-
-.diary-rail-dial {
-  position: relative;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-}
-
-.diary-rail-dial::after {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  background: #1b1510;
-}
-
-/* --- the finding palette (C1) ---------------------------------------------- */
-
-.diary-palette-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  background: rgba(9, 8, 7, 0.6);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 12vh;
-}
-
-.diary-palette {
-  width: min(560px, calc(100vw - 32px));
-  background:
-    var(--diary-grain),
-    linear-gradient(180deg, #241d14, #1b1510);
-  border: 1px solid rgba(198, 161, 91, 0.45);
-  border-radius: 10px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.diary-palette-input {
-  font: inherit;
-  font-size: 0.95rem;
-  color: var(--vv-cream);
-  background: rgba(9, 8, 7, 0.6);
-  border: 1px solid var(--diary-line);
-  border-radius: 6px;
-  padding: 8px 12px;
-}
-
-.diary-palette-input:focus-visible {
-  outline: 2px solid var(--vv-focus);
-}
-
-.diary-palette-empty {
-  margin: 2px 4px 6px;
-  font-size: 0.78rem;
-  color: var(--vv-muted);
-}
-
-.diary-palette-results {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 46vh;
-  overflow: auto;
-}
-
-.diary-palette-result {
-  width: 100%;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  text-align: left;
-  font: inherit;
-  font-size: 0.82rem;
-  color: var(--vv-cream);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 6px 8px;
-  cursor: pointer;
-}
-
-.diary-palette-result:hover,
-.diary-palette-result:focus-visible {
-  background: rgba(198, 161, 91, 0.12);
-  border-color: rgba(198, 161, 91, 0.3);
-  outline: none;
-}
-
-.diary-palette-kind {
-  flex: 0 0 auto;
-  font-size: 0.6rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--diary-brass);
-  border: 1px solid rgba(198, 161, 91, 0.4);
-  border-radius: 3px;
-  padding: 0 5px;
-}
-
-.diary-palette-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.diary-palette-detail {
-  margin-left: auto;
-  flex: 0 0 auto;
-  font-family: var(--diary-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.68rem;
-  color: var(--vv-muted);
-}
-
-/* --- the drawing-sheet title block (C1) ------------------------------------ */
-
-.diary-title-block {
-  align-self: flex-end;
-  display: inline-flex;
-  align-items: stretch;
-  border: 1px solid rgba(198, 161, 91, 0.45);
-  border-radius: 4px;
-  overflow: hidden;
-  font-family: var(--diary-mono);
-  font-size: 0.62rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: rgba(217, 185, 107, 0.9);
-  background: linear-gradient(180deg, #241d14, #1b1510);
-}
-
-.diary-title-block > span {
-  padding: 5px 12px;
-  border-left: 1px solid rgba(198, 161, 91, 0.3);
-  white-space: nowrap;
-}
-
-.diary-title-block > span:first-child {
-  border-left: 0;
-  color: #241c10;
-  background: linear-gradient(180deg, var(--diary-brass-bright), var(--diary-brass-deep));
-  font-weight: 700;
-}
+/* Goal 19 S7: which screens are on beyond this one, beside the live chip. */
+.diary-screens { color: #627363; font-size: 12px; white-space: nowrap; }

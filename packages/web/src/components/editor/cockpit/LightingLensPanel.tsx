@@ -4,11 +4,11 @@ import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { useLightingRigStore, rigGroupsForRig, fixtureDisplayLabel } from "../../../stores/lighting-rig-store.js";
 import { LIGHTING_FIXTURE_FAMILIES, type LightingFixtureFamily } from "../../../lib/photometrics.js";
 import { parseGdtfDescription, gdtfFixtureFamily, GDTF_IMPORT_DISCLAIMER } from "../../../lib/gdtf.js";
-import { readGdtfArchive, readMvrArchive } from "../../../lib/gdtf-archive.js";
 import { parseMvrScene, resolveMvrRig, MVR_IMPORT_DISCLAIMER, type ResolvedMvrRig } from "../../../lib/mvr.js";
 import { selectFixtureModel, type SelectedFixtureModel } from "../../../lib/gdtf-model.js";
 import { patchSheetCsv, PATCH_SHEET_FILENAME } from "../../../lib/patch-sheet.js";
 import { FixtureModelPreview } from "./FixtureModelPreview.js";
+import { ActivityStatus } from "../../shared/Activity.js";
 import {
   buildDmxPatch,
   estimateRigPower,
@@ -67,6 +67,7 @@ function GdtfImportSection(): ReactElement {
   const [modeIndex, setModeIndex] = useState(0);
   const [familyOverride, setFamilyOverride] = useState<LightingFixtureFamily | "">("");
   const [fileError, setFileError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const [mvrRig, setMvrRig] = useState<ResolvedMvrRig | null>(null);
   const [fixtureModel, setFixtureModel] = useState<SelectedFixtureModel | null>(null);
   const [fileName, setFileName] = useState<string | null>(null); // set when loaded from a file (hide the raw-XML editor)
@@ -90,12 +91,19 @@ function GdtfImportSection(): ReactElement {
   };
 
   const handleFile = async (file: File): Promise<void> => {
+    if (importing) return;
+    setImporting(true);
     setFileError(null);
     setMvrRig(null);
     setFixtureModel(null);
     setFileName(null);
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      // The ZIP reader stays out of the planner bundle until a file is chosen.
+      const [{ readGdtfArchive, readMvrArchive }, buffer] = await Promise.all([
+        import("../../../lib/gdtf-archive.js"),
+        file.arrayBuffer(),
+      ]);
+      const bytes = new Uint8Array(buffer);
       if (file.name.toLowerCase().endsWith(".mvr")) {
         const archive = await readMvrArchive(bytes);
         if (!archive.ok) { setFileError(archive.error); return; }
@@ -118,6 +126,8 @@ function GdtfImportSection(): ReactElement {
       }
     } catch {
       setFileError("Could not read the file.");
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -165,13 +175,14 @@ function GdtfImportSection(): ReactElement {
 
   return (
     <LensPanelSection label="Import fixtures (GDTF / MVR)">
-      <p className="lens-panel__field-hint">Choose a .gdtf fixture or an .mvr rig file, or paste a fixture&apos;s description.xml, to use real DMX footprints.</p>
+      <p className="lens-panel__field-hint">Import .gdtf or .mvr, or paste description.xml.</p>
       <div className="lens-panel__file-row">
         <label className="lens-panel__chip-link" data-testid="gdtf-file-label">
           Choose .gdtf / .mvr file
-          <input type="file" accept=".gdtf,.mvr,application/zip" onChange={onFile} data-testid="gdtf-file" aria-label="Choose a GDTF or MVR file" hidden />
+          <input type="file" accept=".gdtf,.mvr,application/zip" onChange={onFile} data-testid="gdtf-file" aria-label="Choose a GDTF or MVR file" disabled={importing} hidden />
         </label>
       </div>
+      {importing && <ActivityStatus>Importing fixture file…</ActivityStatus>}
       {fileError !== null && (
         <p className="lens-panel__error" data-testid="gdtf-file-error">{fileError}</p>
       )}
@@ -245,7 +256,7 @@ function GdtfImportSection(): ReactElement {
             </select>
           </label>
           {fixture.physical.weightKg !== null && (
-            <p className="lens-panel__field-hint" data-testid="gdtf-weight">Weight {String(fixture.physical.weightKg)} kg — feeds the Rigging lens.</p>
+            <p className="lens-panel__field-hint" data-testid="gdtf-weight">Weight {String(fixture.physical.weightKg)} kg</p>
           )}
           <button type="button" className="lens-panel__button" onClick={onAdd} disabled={!canAdd} data-testid="gdtf-add">Add to rig</button>
           <p className="lens-panel__note">{GDTF_IMPORT_DISCLAIMER}</p>
@@ -304,7 +315,6 @@ export function LightingLensPanel(): ReactElement {
   const imported = useLightingRigStore((state) => state.imported);
   const setCount = useLightingRigStore((state) => state.setCount);
   const clear = useLightingRigStore((state) => state.clear);
-  const reset = useLightingRigStore((state) => state.reset);
 
   const { patch, power } = useMemo(() => {
     const groups = rigGroupsForRig(counts, imported);
@@ -329,22 +339,22 @@ export function LightingLensPanel(): ReactElement {
 
   return (
     <LensPanel
-      eyebrow="Lighting lens"
       title="Lighting & DMX"
       icon={<Lightbulb size={18} />}
       source="Indicative"
       testId="lighting-lens-panel"
       footer={DMX_PLANNING_DISCLAIMER}
     >
-      <LensPanelSection label="Rig (editable)">
-        <p className="lens-panel__field-hint">Starter rig — set the fixtures in your design. Channel footprints are indicative per family.</p>
+      <LensPanelSection label="Rig">
+        <p className="lens-panel__field-hint">Add the fixtures your design uses. Channel footprints are typical for each family; import a fixture file for its own.</p>
         {LIGHTING_FIXTURE_FAMILIES.map((family) => (
           <RigField key={family} family={family} count={counts[family]} onCount={onCount} />
         ))}
-        <div className="lens-panel__share-buttons">
-          <button type="button" className="lens-panel__chip-link" onClick={() => { reset(); }} data-testid="rig-reset">Reset starter</button>
-          <button type="button" className="lens-panel__chip-link" onClick={() => { clear(); }} data-testid="rig-clear">Clear</button>
-        </div>
+        {patch.totalFixtures > 0 && (
+          <div className="lens-panel__share-buttons">
+            <button type="button" className="lens-panel__chip-link" onClick={() => { clear(); }} data-testid="rig-clear">Clear the rig</button>
+          </div>
+        )}
       </LensPanelSection>
 
       <GdtfImportSection />
@@ -355,7 +365,7 @@ export function LightingLensPanel(): ReactElement {
         <LensPanelMetric label="DMX channels" value={patch.totalChannels.toLocaleString("en-GB")} />
         <LensPanelMetric label="Universes" value={String(patch.universeCount)} />
         {patch.universeCount === 0 ? (
-          <p className="lens-panel__hint" data-testid="dmx-empty">Add fixtures to the rig to build a patch.</p>
+          <p className="lens-panel__hint" data-testid="dmx-empty">Add fixtures to build a patch.</p>
         ) : (
           patch.universes.map((u) => {
             const pct = Math.min(100, Math.round((u.channelsUsed / DMX_UNIVERSE_SIZE) * 100));

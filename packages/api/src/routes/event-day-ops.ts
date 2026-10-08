@@ -1,43 +1,46 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  ChangeFeedItemSchema,
   CreateEventDayIssueInputSchema,
   EventDayChangesSinceLastHandoffSchema,
-  EventPlanAudienceRoleSchema,
+  toEventPlanAudienceRole,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
   OpsTaskSchema,
   UpdateEventDayIssueInputSchema,
+  UpdateOpsTaskStatusConflictSchema,
   UpdateOpsTaskStatusInputSchema,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
-import { eventPhases, events, handoffPacks, opsTasks } from "../db/schema.js";
+import { eventPhases, eventPlanChangeAcknowledgements, eventPlanChanges, events, handoffPacks, opsTasks } from "../db/schema.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAccessResource } from "../utils/query.js";
+import { outerColumn } from "../utils/outer-column.js";
+import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
+import { canAccessInternalEvent } from "../utils/query.js";
 import {
   EventDayIssueNotFoundError,
   EventDayTaskNotFoundError,
+  EventDayTaskStatusConflictError,
   createEventDayIssue,
   getEventDayOpsBoard,
   loadEventForOpsBoard,
   updateEventDayIssue,
   updateOpsTaskStatus,
 } from "../services/event-day-ops.js";
-import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
+import { serializeEventPlanChange } from "../services/event-plan-lifecycle.js";
 
-const EventIdParam = z.object({ id: z.string().uuid() });
-const IssueParam = z.object({ id: z.string().uuid(), issueId: z.string().uuid() });
-const OpsTaskIdParam = z.object({ id: z.string().uuid() });
+/** More than a floor ever has waiting. A list cut here is still not empty, so
+ *  the board can never be told nothing waits when something does. */
+const AWAITING_ACKNOWLEDGEMENT_LIMIT = 200;
 
-type FastifyRequestUser = Parameters<typeof canAccessResource>[0];
+const EventIdParam = z.object({ id: z.uuid() });
+const IssueParam = z.object({ id: z.uuid(), issueId: z.uuid() });
+const OpsTaskIdParam = z.object({ id: z.uuid() });
+
+type FastifyRequestUser = Parameters<typeof canAccessInternalEvent>[0];
 type EventRow = typeof events.$inferSelect;
-
-function boundedLifecycleSummary(summary: string): string {
-  const trimmed = summary.trim();
-  if (trimmed.length === 0) return "Event-day operation changed.";
-  return trimmed.length <= 800 ? trimmed : `${trimmed.slice(0, 797)}...`;
-}
 
 function validationError(reply: FastifyReply, details: unknown): FastifyReply {
   return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details });
@@ -54,7 +57,7 @@ async function requireEventAccess(
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
     return null;
   }
-  if (!canAccessResource(request.user, eventRow.createdBy, eventRow.venueId)) {
+  if (!canAccessInternalEvent(request.user, eventRow.venueId)) {
     void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     return null;
   }
@@ -67,7 +70,6 @@ async function opsTaskAccessResponse(
   opsTaskId: string,
 ): Promise<"missing" | "forbidden" | "ok"> {
   const [joined] = await db.select({
-    createdBy: events.createdBy,
     venueId: events.venueId,
   })
     .from(opsTasks)
@@ -77,7 +79,7 @@ async function opsTaskAccessResponse(
     .limit(1);
 
   if (joined === undefined) return "missing";
-  return canAccessResource(user, joined.createdBy, joined.venueId) ? "ok" : "forbidden";
+  return canAccessInternalEvent(user, joined.venueId) ? "ok" : "forbidden";
 }
 
 async function validateIssueReferences(
@@ -133,6 +135,44 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
     return { data: EventDayChangesSinceLastHandoffSchema.parse(board.changesSinceLastHandoff) };
   });
 
+  // The changes to this event that ask for a hallkeeper's acknowledgement and
+  // have none yet, newest first.
+  //
+  // The board used to find these by reading the newest 25 changes of every
+  // kind (GET /:eventId/change-feed) and filtering in the browser. Every task
+  // move and every issue is a change too, so on a busy set-up an unacknowledged
+  // guest-count change fell off that page and the board said nothing was
+  // waiting. This asks the question the board means, so no number of later
+  // changes can hide one. One acknowledgement by anybody on the floor settles a
+  // change for the room, which is how the board has always read them.
+  server.get("/:id/changes-awaiting-acknowledgement", { preHandler: [authenticate] }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = EventIdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+
+    const eventRow = await requireEventAccess(db, request, reply, params.data.id);
+    if (eventRow === null) return;
+
+    const waiting = await db
+      .select()
+      .from(eventPlanChanges)
+      .where(and(
+        eq(eventPlanChanges.eventId, eventRow.id),
+        eq(eventPlanChanges.requiresHallkeeperAcknowledgement, true),
+        notExists(
+          db.select({ one: sql`1` })
+            .from(eventPlanChangeAcknowledgements)
+            // The change's id, named with its table: a bare "id" here would be
+            // the acknowledgement's own (utils/outer-column.ts).
+            .where(eq(eventPlanChangeAcknowledgements.changeId, outerColumn(eventPlanChanges.id))),
+        ),
+      ))
+      .orderBy(desc(eventPlanChanges.createdAt))
+      .limit(AWAITING_ACKNOWLEDGEMENT_LIMIT);
+
+    return { data: z.array(ChangeFeedItemSchema).parse(waiting.map(serializeEventPlanChange)) };
+  });
+
   server.post("/:id/issues", { preHandler: [authenticate] }, async (request, reply) => {
     const params = EventIdParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
@@ -151,28 +191,24 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
       });
     }
 
+    // The issue and its change-feed copy commit together (the service records
+    // the copy in its transaction), so an erasure of the event's person never
+    // falls between them.
     const issue = await createEventDayIssue(db, {
       ...parsed.data,
       eventId: eventRow.id,
       actorUserId: request.user.id,
+      changeActor: { actorRole: toEventPlanAudienceRole(request.user.role), actorLabel: request.user.email },
+    }).catch((err: unknown) => {
+      if (lockConflictOf(err) !== null) return null;
+      throw err;
     });
-
-    await recordEventPlanChange(db, {
-      eventId: eventRow.id,
-      venueId: eventRow.venueId,
-      actorUserId: request.user.id,
-      actorRole: EventPlanAudienceRoleSchema.parse(request.user.role),
-      actorLabel: request.user.email,
-      sourceKind: "ops_issue",
-      sourceId: issue.id,
-      title: "Event-day issue logged",
-      summary: boundedLifecycleSummary(`${issue.title}: ${issue.detail}`),
-      affectedSurfaces: ["ops_tasks", "service_notes"],
-      audienceRoles: ["staff", "hallkeeper"],
-      riskLevel: issue.severity === "urgent" ? "blocker" : issue.severity,
-      requiresHallkeeperAcknowledgement: false,
-      actionPath: `/ops/events/${eventRow.id}`,
-    });
+    // An erasure of the event's person does not fail it: the issue takes the
+    // event first, waits for the erasure and then is logged. This only guards a
+    // lock conflict PostgreSQL ends by rolling the issue back (none reaches it
+    // today); the board then keeps it to send again ("will sync when the
+    // connection returns"), as for a tick (#418).
+    if (issue === null) return reply.status(409).send(RETRY_ANSWER);
 
     return reply.status(201).send({ data: EventDayIssueSchema.parse(issue) });
   });
@@ -199,6 +235,9 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
       if (err instanceof EventDayIssueNotFoundError) {
         return reply.status(404).send({ error: "Issue not found", code: "NOT_FOUND" });
       }
+      // An erasure of a person whose event this is holds the event while it
+      // rewords this row: one of the two is rolled back (people-erasure.ts).
+      if (lockConflictOf(err) !== null) return reply.status(409).send(RETRY_ANSWER);
       throw err;
     }
   });
@@ -223,40 +262,33 @@ export async function eventDayOpsTaskRoutes(server: FastifyInstance, opts: { db:
     }
 
     try {
+      // The tick and its change-feed copy commit together (the service records
+      // the copy in its transaction, quoting the title as read after the event
+      // lock), so an erasure of the event's person never falls between them.
       const result = await updateOpsTaskStatus(db, {
         ...parsed.data,
         opsTaskId: params.data.id,
         actorUserId: request.user.id,
+        changeActor: { actorRole: toEventPlanAudienceRole(request.user.role), actorLabel: request.user.email },
       });
-
-      if (result.completionEvent !== null && !result.idempotentReplay) {
-        const eventRow = await loadEventForOpsBoard(db, result.completionEvent.eventId);
-        if (eventRow !== null) {
-          await recordEventPlanChange(db, {
-            eventId: eventRow.id,
-            venueId: eventRow.venueId,
-            handoffPackId: result.task.handoffPackId,
-            actorUserId: request.user.id,
-            actorRole: EventPlanAudienceRoleSchema.parse(request.user.role),
-            actorLabel: request.user.email,
-            sourceKind: "ops_task",
-            sourceId: result.completionEvent.id,
-            title: "Hallkeeper task updated",
-            summary: boundedLifecycleSummary(`Task "${result.task.title}" moved from ${result.completionEvent.fromStatus} to ${result.completionEvent.toStatus}.`),
-            affectedSurfaces: ["ops_tasks"],
-            audienceRoles: ["staff", "hallkeeper"],
-            riskLevel: result.completionEvent.toStatus === "blocked" ? "blocker" : "info",
-            requiresHallkeeperAcknowledgement: false,
-            actionPath: `/ops/events/${eventRow.id}`,
-          });
-        }
-      }
 
       return { data: OpsTaskSchema.parse(result.task) };
     } catch (err) {
       if (err instanceof EventDayTaskNotFoundError) {
         return reply.status(404).send({ error: "Task not found", code: "NOT_FOUND" });
       }
+      // A replayed status pressed against one the task has left (#418):
+      // nothing was written, and the board is given the task as it stands.
+      if (err instanceof EventDayTaskStatusConflictError) {
+        return reply.status(409).send({
+          error: "This task moved on before this status arrived.",
+          code: "TASK_STATUS_CONFLICT",
+          details: UpdateOpsTaskStatusConflictSchema.parse({ task: err.task }),
+        });
+      }
+      // An erasure of a person whose event this is holds the event while it
+      // rewords this row: one of the two is rolled back (people-erasure.ts).
+      if (lockConflictOf(err) !== null) return reply.status(409).send(RETRY_ANSWER);
       throw err;
     }
   });

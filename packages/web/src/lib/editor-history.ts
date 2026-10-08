@@ -67,6 +67,8 @@ export interface RecordChangeInput<T extends HistoryObject> {
   readonly epoch: number;
   readonly selectionBefore: readonly string[];
   readonly selectionAfter: readonly string[];
+  /** The caller owns an explicit pointer transaction, not a timed edit burst. */
+  readonly coalesceGesture?: boolean;
 }
 
 export function emptyHistory<T extends HistoryObject>(): EditorHistory<T> {
@@ -99,6 +101,12 @@ export function redoLabel<T extends HistoryObject>(history: EditorHistory<T>): s
 export interface HistoryIdAdapter {
   makeLocalId(): string;
   isLocalId(id: string): boolean;
+  /**
+   * Whether the server still holds this row: no save has removed it. Such a
+   * row re-enters as itself, with whatever the server keeps on it. Absent,
+   * every server-persisted row is taken as removed and healed.
+   */
+  isStored?(id: string): boolean;
 }
 
 /** Result of one undo/redo step. */
@@ -107,6 +115,8 @@ export interface HistoryStep<T extends HistoryObject> {
   readonly objects: readonly T[];
   readonly selection: readonly string[];
   readonly label: string;
+  /** Rows the step returned under a fresh local id (buildHealMap): original id to that id. */
+  readonly healed: ReadonlyMap<string, string>;
 }
 
 function remapId(id: string, idMap: ReadonlyMap<string, string>): string {
@@ -163,9 +173,38 @@ export function remapHistoryIds<T extends HistoryObject>(
 }
 
 /**
+ * Live co-editing: forget every undo/redo step's part for these objects.
+ * Someone else changed them after this person did, so replaying this
+ * person's older values over theirs would be a silent overwrite, not an
+ * undo. Steps left with nothing are dropped; seqs are untouched, so the
+ * action log's seal cursor is unaffected.
+ */
+export function forgetHistoryIds<T extends HistoryObject>(
+  history: EditorHistory<T>,
+  ids: ReadonlySet<string>,
+): EditorHistory<T> {
+  if (ids.size === 0) return history;
+  const forget = (entry: HistoryEntry<T>): HistoryEntry<T> | null => {
+    const added = entry.added.filter((placed) => !ids.has(placed.object.id));
+    const removed = entry.removed.filter((placed) => !ids.has(placed.object.id));
+    const updated = entry.updated.filter((patch) => !ids.has(patch.id));
+    if (added.length === entry.added.length && removed.length === entry.removed.length
+      && updated.length === entry.updated.length) return entry;
+    if (added.length + removed.length + updated.length === 0) return null;
+    return { ...entry, added, removed, updated };
+  };
+  const keep = (entries: readonly HistoryEntry<T>[]): HistoryEntry<T>[] =>
+    entries.map(forget).filter((entry): entry is HistoryEntry<T> => entry !== null);
+  return { past: keep(history.past), future: keep(history.future) };
+}
+
+/**
  * Fresh local ids for re-inserted objects that were server-persisted.
  * The batch save silently skips updates addressed to deleted rows, so a
- * resurrected object must re-enter as a new row, never by its dead id.
+ * resurrected object must re-enter as a new row, never by its dead id. A row
+ * the server still holds (isStored) is not dead: it re-enters as itself. Under
+ * a new id it would be left out of the next save and removed, and what the
+ * server keeps on it (a note this browser is not shown) would go with it.
  */
 function buildHealMap<T extends HistoryObject>(
   reinserted: readonly PlacedAt<T>[],
@@ -173,7 +212,7 @@ function buildHealMap<T extends HistoryObject>(
 ): ReadonlyMap<string, string> {
   const healMap = new Map<string, string>();
   for (const { object } of reinserted) {
-    if (!ids.isLocalId(object.id)) {
+    if (!ids.isLocalId(object.id) && ids.isStored?.(object.id) !== true) {
       healMap.set(object.id, ids.makeLocalId());
     }
   }
@@ -234,6 +273,7 @@ export function performUndo<T extends HistoryObject>(
     objects: applyEntryToDoc(objects, healed.added, healed.removed, healed.updated, "before"),
     selection: healed.selectionBefore,
     label: entry.label,
+    healed: healMap,
   };
 }
 
@@ -256,6 +296,7 @@ export function performRedo<T extends HistoryObject>(
     objects: applyEntryToDoc(objects, healed.removed, healed.added, healed.updated, "after"),
     selection: healed.selectionAfter,
     label: entry.label,
+    healed: healMap,
   };
 }
 
@@ -283,10 +324,12 @@ function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
 function canCoalesce<T extends HistoryObject>(
   top: HistoryEntry<T>,
   next: HistoryEntry<T>,
+  gesture: boolean,
 ): boolean {
   if (top.epoch !== next.epoch || !isUpdateOnly(top) || !isUpdateOnly(next)) {
     return false;
   }
+  if (gesture) return true;
   if (top.updated.length !== next.updated.length) {
     return false;
   }
@@ -301,14 +344,20 @@ function coalesceEntries<T extends HistoryObject>(
   top: HistoryEntry<T>,
   next: HistoryEntry<T>,
 ): HistoryEntry<T> {
-  const topById = new Map(top.updated.map((patch) => [patch.id, patch]));
+  const mergedById = new Map(top.updated.map((patch) => [patch.id, patch]));
+  for (const patch of next.updated) {
+    const prior = mergedById.get(patch.id);
+    mergedById.set(patch.id, prior === undefined ? patch : {
+      id: patch.id,
+      // A held drag can change X, then Z, then both (and surface height).
+      // Keep each field's first value and its latest value independently.
+      before: { ...patch.before, ...prior.before },
+      after: { ...prior.after, ...patch.after },
+    });
+  }
   return {
     ...top,
-    updated: next.updated.map((patch) => ({
-      id: patch.id,
-      before: topById.get(patch.id)?.before ?? patch.before,
-      after: patch.after,
-    })),
+    updated: [...mergedById.values()],
     selectionAfter: next.selectionAfter,
     label: next.label,
   };
@@ -397,7 +446,7 @@ export function recordChange<T extends HistoryObject>(
     selectionAfter: input.selectionAfter,
   };
   const top = history.future.length === 0 ? history.past.at(-1) : undefined;
-  if (top !== undefined && canCoalesce(top, entry)) {
+  if (top !== undefined && canCoalesce(top, entry, input.coalesceGesture === true)) {
     const merged = coalesceEntries(top, entry);
     const past = isIdentityEntry(merged)
       ? history.past.slice(0, -1)

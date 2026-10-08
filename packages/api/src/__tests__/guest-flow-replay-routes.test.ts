@@ -96,6 +96,34 @@ describe("guest-flow replay API", () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it("refuses geometry over the budget with one issue, before zod walks the points", async () => {
+    const points = Array.from({ length: 1000 }, (_, i) => ({ x: i % 7, y: Math.floor(i / 7) }));
+    const obstacles = Array.from({ length: 21 }, (_, i) => ({ id: `obstacle-${String(i)}`, label: "Obstacle", polygon: points }));
+    const res = await server.inject({
+      method: "POST",
+      url: "/guest-flow/scenarios",
+      headers: { authorization: `Bearer ${staffToken()}` },
+      payload: { name: "Too much geometry", input: { ...INPUT, obstacles } },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = res.json<{ code: string; details: Array<{ path: string[] }> }>();
+    expect(body.code).toBe("VALIDATION_ERROR");
+    expect(body.details).toHaveLength(1);
+    expect(body.details[0]?.path).toEqual(["input"]);
+  });
+
+  it("reports at most twenty issues for a body zod does walk", async () => {
+    const badPoints = Array.from({ length: 1000 }, () => ({ x: "east", y: "north" }));
+    const res = await server.inject({
+      method: "POST",
+      url: "/guest-flow/scenarios",
+      headers: { authorization: `Bearer ${staffToken()}` },
+      payload: { name: "Bad points", input: { ...INPUT, roomPolygon: badPoints } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ details: unknown[] }>().details).toHaveLength(20);
+  });
+
   it("rejects planner access and staff replay requests without venue scope", async () => {
     const planner = await server.inject({
       method: "POST",
@@ -113,6 +141,30 @@ describe("guest-flow replay API", () => {
     });
     expect(unscopedStaff.statusCode).toBe(422);
     expect(unscopedStaff.json()).toMatchObject({ code: "VENUE_SCOPE_REQUIRED" });
+  });
+
+  it("admits exactly the roles that write events, still held to the linked venue", async () => {
+    // A manager is senior to staff and writes events; before the role gate
+    // followed canWriteEvents it was refused a replay staff could run.
+    for (const role of ["manager", "admin"]) {
+      const res = await server.inject({
+        method: "POST",
+        url: "/guest-flow/scenarios",
+        headers: { authorization: `Bearer ${signToken({ id: "00000000-0000-4000-8000-000000003005", email: "m@test.com", role, venueId: "00000000-0000-4000-8000-000000003003" })}` },
+        payload: { name: "Arrival replay", input: INPUT },
+      });
+      expect(res.statusCode, role).toBe(422);
+      expect(res.json(), role).toMatchObject({ code: "VENUE_SCOPE_REQUIRED" });
+    }
+    for (const role of ["sales", "hallkeeper", "caterer", "client"]) {
+      const res = await server.inject({
+        method: "POST",
+        url: "/guest-flow/scenarios",
+        headers: { authorization: `Bearer ${signToken({ id: "00000000-0000-4000-8000-000000003006", email: "r@test.com", role, venueId: "00000000-0000-4000-8000-000000003003" })}` },
+        payload: { name: "Arrival replay", input: INPUT },
+      });
+      expect(res.statusCode, role).toBe(403);
+    }
   });
 
   it("keeps route source safe and registers persistence endpoints", async () => {

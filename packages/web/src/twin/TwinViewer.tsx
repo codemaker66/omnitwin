@@ -10,6 +10,7 @@ import {
   type ReactElement,
 } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import {
@@ -44,6 +45,8 @@ import {
 } from "./first-light.js";
 import { NavMarkers } from "./NavMarkers.js";
 import {
+  canUploadInSlice,
+  NEIGHBOUR_WARM_RELEASE_GRACE_MS,
   NEIGHBOUR_WARM_SLICE_MS,
   NEIGHBOUR_WARM_TIMEOUT_MS,
   planNeighbourWarm,
@@ -79,20 +82,28 @@ import {
   TWIN_MODE_PLAN_LABEL,
   TWIN_MODE_WALK_LABEL,
   TWIN_SURFACE_LABEL,
+  TWIN_DETAIL_LOADING_LINE,
+  TWIN_VIEW_RETRY_LOADING_LINE,
   TWIN_VIEWER_ROLE,
-  twinNodeLabel,
+  TWIN_TOUR_LABEL,
+  twinNodeLabelVenue,
+  twinOpeningViewLine,
   twinViewerLabel,
   twinViewpointAnnouncement,
+  whereStanding,
 } from "./twin-copy.js";
+import { lookUpRoom } from "./shell/twin-rooms.js";
 import { prefersReducedMotion } from "./reduced-motion.js";
 import { TwinCoachHint } from "./TwinCoachHint.js";
 import { TwinViewerControls } from "./TwinViewerControls.js";
 import { useDive, type DiveDirection } from "./useDive.js";
 import { useTwinMode, type TwinMode } from "./useTwinMode.js";
+import { advanceTextureResidency } from "./texture-residency.js";
 import { warmEquirectBase } from "./useEquirectTexture.js";
 import { useTwinPrefetch } from "./useTwinPrefetch.js";
 import { useTwinWalk } from "./useTwinWalk.js";
 import { lookStateFromCamera, WalkControls } from "./WalkControls.js";
+import { useTwinGraphicsRecovery } from "./TwinContextLossWatch.js";
 
 // -----------------------------------------------------------------------------
 // TwinViewer — the walkable pano viewer (Twin Phase 1, Task 9).
@@ -762,6 +773,14 @@ function requestWarmSlice(run: (deadline: IdleDeadlineLike) => void): number {
   }, WARM_FALLBACK_SLICE_MS);
 }
 
+/** Hold a moved-on warm queue's textures briefly, so the node just walked to
+ *  still finds the base prepared for it (NEIGHBOUR_WARM_RELEASE_GRACE_MS). */
+function deferWarmReleases(releases: readonly (() => void)[]): void {
+  window.setTimeout(() => {
+    for (const release of releases) release();
+  }, NEIGHBOUR_WARM_RELEASE_GRACE_MS);
+}
+
 function cancelWarmSlice(handle: number): void {
   if (HAS_IDLE_CALLBACK) {
     cancelIdleCallback(handle);
@@ -779,11 +798,11 @@ function cancelWarmSlice(handle: number): void {
  * neighbour-warm.ts, where the cap and the deadline gate are unit-tested
  * without a GPU. This component is only the wiring: it turns nav-graph
  * adjacency into ranked candidates, and turns "acquire" and "upload" into the
- * two real operations. Crucially the initTexture upload is NOT run in the
- * acquire's promise continuation (which lands long after the idle window has
- * closed) but stashed and performed in its own later slice, behind a live
- * deadline check. The previous neighbour set's registry refs are released as
- * the walk moves on.
+ * two real operations. Crucially the upload is NOT run in the acquire's
+ * promise continuation (which lands long after the idle window has closed) but
+ * stashed and performed in later slices, behind a live deadline check, one
+ * bounded texture-residency step per slice. The previous neighbour set's
+ * registry refs are released as the walk moves on.
  */
 function NeighborWarmer({
   neighbors,
@@ -815,7 +834,7 @@ function NeighborWarmer({
         acquire: async (id) => {
           // warmEquirectBase hands the texture to its callback synchronously
           // once decoded; stash it rather than uploading, so the ~33.5 MB
-          // initTexture can be spent inside a slice that has time for it.
+          // upload can be spent in slices that have time for it.
           const slot: { texture: Texture | null } = { texture: null };
           const release = await warmEquirectBase(id, assetBase, (texture) => {
             slot.texture = texture;
@@ -827,11 +846,11 @@ function NeighborWarmer({
           }
           return { texture, release };
         },
-        upload: (texture) => {
-          gl.initTexture(texture);
-        },
+        upload: (texture, deadline) =>
+          advanceTextureResidency(gl, texture, () => canUploadInSlice(deadline)),
         requestSlice: requestWarmSlice,
         cancelSlice: cancelWarmSlice,
+        releaseOnDispose: deferWarmReleases,
       }),
     [queue, assetBase, gl],
   );
@@ -1098,6 +1117,9 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // The element the fullscreen button takes fullscreen — the viewer root, so
   // the canvas AND the HUD stay inside the fullscreen surface.
   const viewerRef = useRef<HTMLDivElement>(null);
+  // The browser can take the canvas's graphics away (a backgrounded phone, a
+  // driver reset); this brings them back, or gives the tour a new canvas.
+  const graphics = useTwinGraphicsRecovery();
   // Dollhouse warm gating (finding [33]): only desktops with memory headroom
   // pay the ~7 MB glb speculatively; everyone else waits for intent so a
   // walk-only mobile visitor never downloads it.
@@ -1116,6 +1138,11 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   const [stageLive, setStageLive] = useState(false);
   const [shimmerPhase, setShimmerPhase] = useState<TwinShimmerPhase>("loading");
   const initialNodeIdRef = useRef(walk.currentId);
+  const activePanoRef = useRef({ nodeId: walk.currentId, mode });
+  activePanoRef.current = { nodeId: walk.targetId ?? walk.currentId, mode };
+  const [panoFailure, setPanoFailure] = useState<{ nodeId: string; hasPreview: boolean } | null>(null);
+  const [panoRetries, setPanoRetries] = useState<Readonly<Record<string, number>>>({});
+  const retryingPanoRef = useRef<string | null>(null);
 
   // — the exact-view deep link (?look=): decoded ONCE from the pristine URL.
   // Applied only when it names the node the walk actually opened on (the share
@@ -1164,10 +1191,17 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   const [usherQueue, setUsherQueue] = useState<readonly string[]>([]);
 
   const onPanoTier = useCallback((nodeId: string, tier: "preview" | "base") => {
+    if (activePanoRef.current.mode !== "walk" || activePanoRef.current.nodeId !== nodeId) return;
     setStageLive(true);
-    setShimmerPhase((phase) =>
-      shimmerPhaseAfterTier(phase, nodeId, initialNodeIdRef.current, tier),
-    );
+    if (tier === "base") setPanoFailure((failure) => failure?.nodeId === nodeId ? null : failure);
+    // A retry may immediately reapply its retained preview. It still has real
+    // work outstanding even when this is no longer the opening viewpoint.
+    if (retryingPanoRef.current !== nodeId || tier === "base") {
+      setShimmerPhase((phase) =>
+        shimmerPhaseAfterTier(phase, nodeId, initialNodeIdRef.current, tier),
+      );
+    }
+    if (tier === "base" && retryingPanoRef.current === nodeId) retryingPanoRef.current = null;
     // First Light arms only once the HERO's base tier is on stage — the
     // overture never cranes over a soft preview.
     if (tier === "base" && nodeId === initialNodeIdRef.current) {
@@ -1179,6 +1213,15 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
         return "running";
       });
     }
+  }, []);
+
+  const onPanoFailure = useCallback((nodeId: string, hasPreview: boolean) => {
+    if (activePanoRef.current.mode !== "walk" || activePanoRef.current.nodeId !== nodeId) return;
+    setPanoFailure({ nodeId, hasPreview });
+    retryingPanoRef.current = null;
+    setShimmerPhase("done");
+    setFirstLight("done");
+    if (hasPreview) setStageLive(true);
   }, []);
 
   // Any interaction dismisses the overture instantly — the visitor's intent
@@ -1579,6 +1622,10 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     stages.push({ node: targetNode, opacity: walk.progress, renderOrder: 1 });
   }
 
+  // Where the visitor stands, for the HUD label: the confirmed room or the
+  // viewpoint number (twin-copy.ts whereStanding).
+  const currentWhere = whereStanding(walk.currentId);
+
   return (
     <div
       ref={viewerRef}
@@ -1591,17 +1638,15 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
       aria-label={twinViewerLabel(manifest.name)}
       aria-roledescription={TWIN_VIEWER_ROLE}
     >
-      {/* Polite arrival announcement — where the walk just moved to (finding
-          [10]). Keyed span so identical text still re-announces on revisit. */}
-      <p className="vv-sr-only" aria-live="polite" data-testid="twin-live-region">
-        {twinViewpointAnnouncement(walk.currentId, manifest.nodes.length)}
-      </p>
+      <div className="vv-twin-canvas">
       <Canvas
+        key={graphics.canvasKey}
         frameloop="demand"
         dpr={[1, 2]}
         gl={{ powerPreference: "high-performance" }}
         camera={{ fov: 75, near: 0.1, far: 200 }}
       >
+        {graphics.watch}
         {mode === "walk" ? (
           <>
             {/* Order matters: the look seed must land before WalkControls
@@ -1640,6 +1685,8 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                 exposure={node.exposure}
                 imagery={manifest.imagery}
                 onTier={onPanoTier}
+                onFailure={onPanoFailure}
+                retryKey={panoRetries[node.id] ?? 0}
               />
             ))}
             {/* The moonshot: during hops the panos are projected onto the real
@@ -1765,6 +1812,37 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
           )
         )}
       </Canvas>
+      {graphics.notice}
+      </div>
+      {/* The opening wait, named. Until the first panorama is on stage the
+          canvas holds black (its opacity is 0); the live walk measured 4 s of
+          it on a desktop and 8 s or more on a phone, with only a small pill
+          that a phone's clipped label hid. While nothing is on screen the
+          stage says, centred, what it is waiting for; once the preview is
+          up, the pill under the label carries the rest. Mounted only while
+          that work is outstanding (the shimmer phase), so a failure or a
+          finished view stops it. */}
+      {shimmerPhase !== "done" && !stageLive && panoFailure === null && (
+        <div
+          data-testid="twin-load-shimmer"
+          className={
+            shimmerPhase === "fading"
+              ? "vv-twin-opening vv-twin-opening--out"
+              : "vv-twin-opening"
+          }
+        >
+          <ActivityStatus variant="panel">
+            {twinOpeningViewLine(lookUpRoom(walk.currentId)?.name ?? null)}
+          </ActivityStatus>
+        </div>
+      )}
+      <p className="vv-twin-work-in-progress">{TWIN_TOUR_LABEL}</p>
+      <div className="vv-twin-viewer-content">
+      {/* Polite arrival announcement — where the walk just moved to (finding
+          [10]). Keyed span so identical text still re-announces on revisit. */}
+      <p className="vv-sr-only" aria-live="polite" data-testid="twin-live-region">
+        {twinViewpointAnnouncement(walk.currentId)}
+      </p>
 
       {/* Settle vignette — deepens a few percent in motion, relaxes on arrival.
           Kept static at rest under reduced motion (never breathes). */}
@@ -1791,19 +1869,43 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
 
       <div className="vv-twin-node-label" data-testid="twin-node-label">
         {/* Keyed span: node changes remount the text through a 200 ms fade. */}
+        {/* Reads as twinNodeLabel: the venue, then where the visitor stands
+            (the room where it is confirmed, else the viewpoint number). */}
         <span key={walk.currentId} className="vv-twin-node-label-text">
-          {twinNodeLabel(walk.currentId, manifest.name)}
+          {currentWhere === null ? manifest.name : (
+            <>
+              <span className="vv-twin-node-label-venue">{twinNodeLabelVenue(manifest.name)}</span>
+              {currentWhere}
+            </>
+          )}
         </span>
-        {shimmerPhase !== "done" && (
+        {shimmerPhase !== "done" && stageLive && mode === "walk" && (
           <span
-            aria-hidden
+            role="status"
             data-testid="twin-load-shimmer"
             className={
               shimmerPhase === "fading"
                 ? "vv-twin-load-shimmer vv-twin-load-shimmer--out"
                 : "vv-twin-load-shimmer"
             }
-          />
+          ><ActivityIndicator size={24} /> {retryingPanoRef.current === walk.currentId
+            ? TWIN_VIEW_RETRY_LOADING_LINE
+            : TWIN_DETAIL_LOADING_LINE}</span>
+        )}
+        {mode === "walk" && panoFailure?.nodeId === walk.currentId && (
+          <div className="vv-twin-load-error" role="status">
+            <span>{panoFailure.hasPreview
+              ? "Preview available. Full detail could not load."
+              : "This view could not load."}</span>
+            <button type="button" onClick={() => {
+              retryingPanoRef.current = walk.currentId;
+              setPanoFailure(null);
+              setShimmerPhase("loading");
+              setPanoRetries((previous) => ({
+                ...previous, [walk.currentId]: (previous[walk.currentId] ?? 0) + 1,
+              }));
+            }}>Retry view</button>
+          </div>
         )}
       </div>
       {hasMesh && (
@@ -1906,6 +2008,9 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
           <span className="vv-twin-measure-trigger-label">{MEASURE_GROUP_LABEL}</span>
         </button>
       )}
+      </div>
+      {/* Projected positions use canvas fractions, so this overlay shares the
+          full viewer bounds rather than the shorter HUD content area. */}
       {measureArmed && (
         <MeasureLayer
           points={measurePoints}

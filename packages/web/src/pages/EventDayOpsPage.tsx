@@ -1,19 +1,67 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { useParams } from "react-router-dom";
-import { AlertCircle, Bell, Check, CircleDashed, Clock, RefreshCw, Send, ShieldAlert, Truck } from "lucide-react";
-import type { ChangeFeedItem, EventDayIssueSeverity, EventDayOpsBoard, OpsTask, OpsTaskStatus } from "@omnitwin/types";
+import { AlertCircle, Bell, Check, CircleDashed, Clock, NotebookPen, RefreshCw, Send, ShieldAlert, Truck } from "lucide-react";
+import {
+  eventDisplayName,
+  MAX_EARLIER_PRESS_KEYS,
+  UpdateOpsTaskStatusConflictSchema,
+  type ChangeFeedItem, type EventDayIssue, type EventDayIssueSeverity, type EventDayIssueStatus,
+  type EventDayOpsBoard, type OpsTask, type OpsTaskStatus, type SupplierInstruction, type UpdateOpsTaskStatusInput,
+} from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
-import { createEventDayIssue, getEventDayOpsBoard, updateOpsTaskStatus } from "../api/event-day-ops.js";
-import { acknowledgeEventPlanChange, getEventChangeFeed } from "../api/notifications.js";
+import { createEventDayIssue, getEventDayOpsBoard, updateEventDayIssue, updateOpsTaskStatus } from "../api/event-day-ops.js";
+import {
+  acknowledgeEventPlanChange,
+  getChangesAwaitingAcknowledgement,
+  getEventChangeFeed,
+  listEventChangeAcknowledgements,
+} from "../api/notifications.js";
 import {
   ackEventDayOp,
+  ackEventDayOpIf,
   enqueueEventDayIssueCreate,
   enqueueEventDayTaskStatus,
   listPendingEventDayOps,
+  type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
+import "../styles/hallkeeper-register.css";
 import "./EventDayOpsPage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
+import { HallkeeperEventLinks } from "../components/hallkeeper/HallkeeperEventLinks.js";
+import { SupplierPassesSection } from "../components/supplier-passes/SupplierPassesSection.js";
+import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { getCalendar } from "../api/diary.js";
+import { useAuthStore } from "../stores/auth-store.js";
+import { isBoardWorthy } from "./hallkeeper/lib/day-board-state.js";
+import { useVenueClock } from "./hallkeeper/lib/use-venue-timezone.js";
+import { deviceZone, zoneNote } from "../components/hallkeeper/sheet-facts.js";
+import { eventDayKicker } from "../lib/event-day-words.js";
+
+// ---------------------------------------------------------------------------
+// The event-day board — the hallkeeper's surface while an event is running
+// (Ship Friday, gate line 21; decision 7).
+//
+// Three properties this page owes a hallkeeper who is holding a tablet in a
+// room, and did not have before:
+//
+//   LIVE. Ops state (task status, issues, acknowledgements) does not travel
+//   on the diary websocket, so the board polls every 10s behind an in-flight
+//   guard and pauses while the tab is hidden — a wall tablet left on overnight
+//   must not hammer the API. Every mutation refetches immediately, so the
+//   board a second hallkeeper sees is never more than one tick stale.
+//
+//   ACTIONABLE. An issue can be assigned, resolved and closed here. A board
+//   that can only CREATE problems is a list that grows all evening.
+//
+//   SINGLE AUTHORITY. Tasks and issues are managed here and only here;
+//   Mission Control renders alongside as the live phase/timeline record with
+//   its own incident form and task grid suppressed. Two forms writing to two
+//   different tables, side by side, is how a room ends up with two truths.
+// ---------------------------------------------------------------------------
+
+/** Ops state has no push channel of its own; this is the honest interval. */
+const POLL_INTERVAL_MS = 10_000;
 
 type LoadState =
   | { readonly kind: "loading" }
@@ -32,7 +80,10 @@ const EMPTY_ISSUE_DRAFT: IssueDraft = {
   severity: "attention",
 };
 
-function formatEventDate(iso: string | null): string {
+// Every clock face on this page is the VENUE's wall clock. An un-pinned
+// toLocaleString reads the tablet's zone, which is whatever the device was
+// last set to — not a property of the event.
+function formatEventDate(iso: string | null, timeZone: string): string {
   if (iso === null) return "Date not set";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Date not set";
@@ -40,17 +91,69 @@ function formatEventDate(iso: string | null): string {
     weekday: "short",
     day: "2-digit",
     month: "short",
+    timeZone,
   });
 }
 
-function formatTime(iso: string | null): string {
+/** The changes awaiting the floor's acknowledgement, or null when they could
+ *  not be read: a failed read is never taken for "no changes".
+ *
+ *  The API is asked for exactly those. The newest page of every change is
+ *  mostly task moves on a busy set-up, and an unacknowledged guest count used
+ *  to fall off it while this board said nothing was waiting. An API from
+ *  before that answer says 404; until it catches up the board reads the feed
+ *  as it used to, at the feed's largest page. */
+function readChangeFeed(eventId: string): Promise<readonly ChangeFeedItem[] | null> {
+  return getChangesAwaitingAcknowledgement(eventId)
+    .catch((err: unknown) => {
+      if (err instanceof ApiError && err.status === 404) return getEventChangeFeed(eventId, 100);
+      throw err;
+    })
+    .catch((): null => null);
+}
+
+/** What the page says while the change feed cannot be read: that nothing is
+ *  known yet, or from when the changes shown were read. The failing time is
+ *  when the reads began to fail, so it stands still while they go on failing;
+ *  a retry someone pressed that also failed is said too. */
+function changeFeedFailed(since: string, readAt: string | null, triedAt: string | null): string {
+  const said = readAt === null
+    ? `Couldn't read the changes, so what waits for acknowledgement is not known yet. Trying every 10 seconds since ${since}.`
+    : readAt === since
+      ? `Couldn't refresh the changes since ${since}.`
+      : `Couldn't refresh the changes since ${since}. Showing them as they were at ${readAt}.`;
+  return triedAt === null ? said : `${said} Tried again at ${triedAt}.`;
+}
+
+/** What is said aloud about the change feed: that its reads began to fail,
+ *  that one landed again, or what a pressed retry found. Kept as what
+ *  happened and when, so it is said in the venue's own clock. */
+interface FeedHeard {
+  readonly kind: "failing" | "read" | "tried";
+  readonly at: string;
+  /** Each saying is a new one, even in words said before. */
+  readonly seq: number;
+}
+
+function feedHeardWords(heard: FeedHeard, timeZone: string): string {
+  const at = formatTime(heard.at, timeZone);
+  if (heard.kind === "failing") return `Couldn't read the changes at ${at}.`;
+  if (heard.kind === "read") return `The changes were read again at ${at}.`;
+  return `Tried again at ${at}. The changes still could not be read.`;
+}
+
+/** How a read of the board and its changes landed: the changes read, the
+ *  changes not read, or overtaken by a read that set out after it. */
+type BoardRead = "read" | "failed" | "stale";
+
+function formatTime(iso: string | null, timeZone: string): string {
   if (iso === null) return "--:--";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "--:--";
-  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
 }
 
-function formatChangeTime(iso: string): string {
+function formatChangeTime(iso: string, timeZone: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Time unknown";
   return date.toLocaleString("en-GB", {
@@ -58,13 +161,59 @@ function formatChangeTime(iso: string): string {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone,
   });
 }
 
+function openIssueCount(count: number): string {
+  if (count === 0) return "No open issues.";
+  return `${String(count)} open issue${count === 1 ? "" : "s"}.`;
+}
+
+function issueStatusLabel(status: EventDayIssueStatus): string {
+  switch (status) {
+    case "open": return "Open";
+    case "in_progress": return "Being handled";
+    case "resolved": return "Resolved";
+    case "closed": return "Closed";
+  }
+}
+
+/**
+ * The compiler emits two kinds of supplier row: an arrival somebody captured
+ * (a named supplier or an arrival window) and a prompt derived from the
+ * approved snapshot. Only the first is an arrival; the rest are notes, and
+ * they are labelled as notes rather than quietly dropped.
+ */
+function isHandoffNote(instruction: SupplierInstruction): boolean {
+  return instruction.supplierId === null && instruction.arrivalWindow === null;
+}
+
+/**
+ * The changes the room has already acknowledged, read from the server so a
+ * reload or a second tablet agrees with the first. Null when the read fails:
+ * the caller keeps what it last knew, so an unacknowledged change stays in
+ * front of the hallkeeper rather than disappearing.
+ */
+async function readAcknowledgedChangeIds(eventId: string): Promise<ReadonlySet<string> | null> {
+  try {
+    const rows = await listEventChangeAcknowledgements(eventId);
+    return new Set(rows.map((row) => row.changeId));
+  } catch {
+    return null;
+  }
+}
+
+/** A failure the same request may get past: no answer, the server's own
+ *  failure, a timeout or a rate limit, or a write PostgreSQL rolled back for
+ *  a lock conflict (409 with code RETRY, the API's RETRY_ANSWER; #247),
+ *  which wrote nothing. In each a press keeps its row and its key for the
+ *  next drain; a write that did land before its answer was lost is answered
+ *  from its key. */
 function isRetriableError(err: unknown): boolean {
   if (!(err instanceof ApiError)) return true;
   if (err.status === 0 || err.status >= 500 || err.status === 408 || err.status === 429) return true;
-  return false;
+  return err.status === 409 && err.code === "RETRY";
 }
 
 function makeIdempotencyKey(taskId: string, status: OpsTaskStatus): string {
@@ -72,6 +221,246 @@ function makeIdempotencyKey(taskId: string, status: OpsTaskStatus): string {
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   return `event-day:${taskId}:${status}:${suffix}`;
+}
+
+/** A write the server has told this page of: the status it left a task in,
+ *  and when (the task's updatedAt). */
+interface ServerTaskWrite {
+  readonly status: OpsTaskStatus;
+  readonly updatedAt: string;
+}
+
+/** The later of two writes; the second when they are the same write. */
+function laterWrite(a: ServerTaskWrite, b: ServerTaskWrite): ServerTaskWrite {
+  return Date.parse(b.updatedAt) >= Date.parse(a.updatedAt) ? b : a;
+}
+
+/** Keeps, for a task, the write with the latest updatedAt that the server
+ *  has told this page of, from a read of the board or an answer, in
+ *  whatever order they come back. Returns whether this one is it. */
+function learnServerTask(known: Map<string, ServerTaskWrite>, task: OpsTask): boolean {
+  const write: ServerTaskWrite = { status: task.status, updatedAt: task.updatedAt };
+  const before = known.get(task.id);
+  if (before !== undefined && laterWrite(before, write) !== write) return false;
+  known.set(task.id, write);
+  return true;
+}
+
+/** A status pressed on this page, and what has become of it so far:
+ *  on its way, landed, unsent (it failed and may be queued), or refused. */
+interface TaskPress {
+  readonly input: { readonly status: OpsTaskStatus; readonly idempotencyKey: string };
+  /** When it was pressed, by this device's clock (every tab on the device
+   *  reads the same one, and a queued row's queuedAt comes from it too). */
+  readonly pressedAt: string;
+  /** The task as the server had last told this page when this was pressed. */
+  readonly seen: ServerTaskWrite;
+  outcome: "sending" | "landed" | "unsent" | "refused";
+  /** Once it has landed, and only when the answer showed its own status:
+   *  the write it made, as the answer gave it (pressLanded). */
+  landed?: ServerTaskWrite;
+  /** Its queued row waits for a press made here before it, or for this
+   *  page's replay of the task's row, still on its way: pressed meanwhile
+   *  with a status the task may already hold (setTaskStatus), or held back
+   *  by the drain. That one settling sends it (releaseHeldBack, or the
+   *  drain once more). */
+  heldBack?: boolean;
+}
+
+/** A press the server answered: landed, and its own write only when the
+ *  answer shows the status it pressed. A key the server had recorded
+ *  already is answered with the task as it stands, which may be another
+ *  device's later write and is not this press's (#418, ruling B; review
+ *  DQ1). Its key still counts among a later press's earlier keys, so the
+ *  server applies that press while this one's write is the task's last. */
+function pressLanded(press: TaskPress, answer: OpsTask): void {
+  press.outcome = "landed";
+  if (answer.status === press.input.status) press.landed = { status: answer.status, updatedAt: answer.updatedAt };
+}
+
+/** The presses made on this page, task by task, oldest first. */
+type TaskPresses = Map<string, TaskPress[]>;
+
+type QueuedTaskStatus = Extract<QueuedEventDayOp, { readonly kind: "task_status" }>;
+
+/** The press here with the last word on a task: the latest one the server
+ *  has not refused. */
+function standingPress(presses: TaskPresses, opsTaskId: string): TaskPress | undefined {
+  return [...(presses.get(opsTaskId) ?? [])].reverse().find((press) => press.outcome !== "refused");
+}
+
+/** The status a press is replayed against (expectedStatus): what the task
+ *  held on the server, as this page knew it, when the press was made, moved
+ *  on by any press made here before it that has landed since. Not a status
+ *  the page drew for a press of its own that has not landed: the server may
+ *  never have held that one. */
+function expectedStatusFor(presses: TaskPresses, opsTaskId: string, press: TaskPress): OpsTaskStatus {
+  const own = presses.get(opsTaskId) ?? [];
+  return own.slice(0, Math.max(own.indexOf(press), 0))
+    .reduce((known, earlier) => (earlier.landed === undefined ? known : laterWrite(known, earlier.landed)), press.seen)
+    .status;
+}
+
+/** What is queued for a press: its status and key, the status it is
+ *  replayed against, and the keys of this page's earlier presses for the
+ *  task that the server may hold as its last write (on their way, failed,
+ *  or landed; not refused). The queue adds the keys the replaced row
+ *  carried, so a press of this page before a reload, or another tab's,
+ *  counts too (#418, ruling A). */
+function queuedInput(presses: TaskPresses, opsTaskId: string, press: TaskPress): UpdateOpsTaskStatusInput {
+  const own = presses.get(opsTaskId) ?? [];
+  const earlierPressKeys = own.slice(0, Math.max(own.indexOf(press), 0))
+    .filter((earlier) => earlier.outcome !== "refused")
+    .map((earlier) => earlier.input.idempotencyKey);
+  return {
+    ...press.input,
+    expectedStatus: expectedStatusFor(presses, opsTaskId, press),
+    ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys }),
+  };
+}
+
+/** A press's input with the earlier-press keys its queued row gathered as
+ *  well, each once, the newest MAX_EARLIER_PRESS_KEYS kept. */
+function withRowKeys(input: UpdateOpsTaskStatusInput, row: UpdateOpsTaskStatusInput): UpdateOpsTaskStatusInput {
+  const earlierPressKeys = [...new Set([...(row.earlierPressKeys ?? []), ...(input.earlierPressKeys ?? [])])]
+    .filter((key) => key !== input.idempotencyKey)
+    .slice(-MAX_EARLIER_PRESS_KEYS);
+  return { ...input, ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys }) };
+}
+
+/** Once a press here has landed, a status queued for its task before it was
+ *  pressed is an older word, whoever queued it: acked, while its row still
+ *  holds that press. A press made here before it is known by its key, and a
+ *  press made here after it is never acked by it. A row from another tab,
+ *  or from this page before a reload, is judged by the device's clock: it
+ *  is acked when it was queued before this press was made. The ack is more
+ *  than a saved request: a row pressed against the very status this press
+ *  set would otherwise be written over it when it replays (review DQ7).
+ *  Limit: a backward step of the device's clock between another tab's press
+ *  and this one can make that tab's later row read as older, and ack it
+ *  unsent (review DQ2). */
+async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, landed: TaskPress): Promise<void> {
+  const own = presses.get(opsTaskId) ?? [];
+  const at = own.indexOf(landed);
+  const keys = (made: readonly TaskPress[]): ReadonlySet<string> => new Set(made.map((press) => press.input.idempotencyKey));
+  const earlier = keys(at < 0 ? [] : own.slice(0, at));
+  const later = keys(at < 0 ? [] : own.slice(at + 1));
+  const pressedAt = Date.parse(landed.pressedAt);
+  const queued = await listPendingEventDayOps();
+  await Promise.all(queued.flatMap((op) => {
+    if (op.kind !== "task_status" || op.opsTaskId !== opsTaskId) return [];
+    const key = op.input.idempotencyKey;
+    if (key === undefined || later.has(key)) return [];
+    return earlier.has(key) || Date.parse(op.queuedAt) < pressedAt ? [ackEventDayOpIf(op.queueKey, key)] : [];
+  }));
+}
+
+/** A press the server refused has no word on its task. If it had the last
+ *  word, the press here before it has it again, and goes back in the queue
+ *  if it never reached the server. */
+async function refusePress(presses: TaskPresses, opsTaskId: string, press: TaskPress): Promise<void> {
+  const hadLastWord = standingPress(presses, opsTaskId) === press;
+  press.outcome = "refused";
+  if (!hadLastWord) return;
+  const standing = standingPress(presses, opsTaskId);
+  if (standing?.outcome === "unsent") await enqueueEventDayTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, standing));
+}
+
+/** The server refused a replay because the task has moved on since it was
+ *  pressed (409, TASK_STATUS_CONFLICT): the task as it stands, if the answer
+ *  carries it in the shape the API sends. */
+function movedOnTo(err: ApiError): OpsTask | null {
+  if (err.code !== "TASK_STATUS_CONFLICT") return null;
+  const parsed = UpdateOpsTaskStatusConflictSchema.safeParse(err.details);
+  return parsed.success ? parsed.data.task : null;
+}
+
+/** An API from before replays carried expectedStatus answers it with a 400
+ *  that names it as a key it does not know (its body schema is strict).
+ *  Only that answer: any other 400 is a refusal like any other (#418,
+ *  ruling C). */
+function refusedAsUnknownField(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") return false;
+  const issues: unknown = err.details;
+  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
+    && "code" in issue && issue.code === "unrecognized_keys"
+    && "keys" in issue && Array.isArray(issue.keys) && issue.keys.includes("expectedStatus"));
+}
+
+/** Sends a queued status. A bridge for a web that runs ahead of the API
+ *  (#418, ruling C): one merge publishes both, and this page can be live
+ *  before the API's build and pre-deploy step finish, or the API be rolled
+ *  back to a build without the fields. Such an API refuses the status a
+ *  replay was pressed against, and the earlier-press keys with it, and the
+ *  replay is sent once more as it used to be, under the same key, and
+ *  applied as on master. An API that knew expectedStatus but not
+ *  earlierPressKeys (never deployed) would name only the keys, so this
+ *  would not fire and the replay would be refused. To be removed once the
+ *  API that knows both fields is live and no rollback to one without them
+ *  is planned (task T-733). */
+async function sendQueuedStatus(opsTaskId: string, input: UpdateOpsTaskStatusInput): Promise<OpsTask> {
+  try {
+    return await updateOpsTaskStatus(opsTaskId, input);
+  } catch (err) {
+    if (input.expectedStatus === undefined || !refusedAsUnknownField(err)) throw err;
+    const { expectedStatus: _unknownToTheOlderApi, earlierPressKeys: _alsoUnknown, ...asBefore } = input;
+    return updateOpsTaskStatus(opsTaskId, asBefore);
+  }
+}
+
+/** Replays one queued status, and resolves the task as the server's answer
+ *  gave it, if it gave one. A press this page made and has superseded since
+ *  is only acked. This page's own latest press is held back while a press
+ *  made here before it is still on its way, since what it is replayed
+ *  against depends on where that one ends; it is sent as soon as that one
+ *  settles (releaseHeldBack). It goes against the status recomputed then,
+ *  with the earlier-press keys of this page and those its row gathered.
+ *  Any other row is sent as it was queued. The server decides: a task that
+ *  has moved on since, and whose last write none of the row's keys made,
+ *  refuses it (409), and the row is acked with nothing sent again. A row
+ *  queued before replays carried that status is sent without one, as
+ *  before. Every ack compares: a row a later press has written over in the
+ *  meantime stays queued. */
+async function replayQueuedTaskStatus(presses: TaskPresses, op: QueuedTaskStatus): Promise<OpsTask | undefined> {
+  const key = op.input.idempotencyKey;
+  const ack = (): Promise<unknown> => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key));
+  const own = presses.get(op.opsTaskId) ?? [];
+  const press = own.find((made) => made.input.idempotencyKey === key);
+  if (press !== undefined && standingPress(presses, op.opsTaskId) !== press) {
+    await ack();
+    return undefined;
+  }
+  if (press !== undefined && own.slice(0, own.indexOf(press)).some((earlier) => earlier.outcome === "sending")) {
+    press.heldBack = true;
+    return undefined;
+  }
+  // This page's own press goes against the status recomputed now, with the
+  // keys its row gathered (other tabs', a mount before a reload) and its own.
+  const input = press === undefined ? op.input : withRowKeys(queuedInput(presses, op.opsTaskId, press), op.input);
+  if (press !== undefined) {
+    press.outcome = "sending";
+    press.heldBack = false;
+  }
+  let answer: OpsTask;
+  try {
+    answer = await sendQueuedStatus(op.opsTaskId, input);
+  } catch (err) {
+    if (isRetriableError(err)) {
+      if (press !== undefined) press.outcome = "unsent";
+      return undefined;
+    }
+    await ack();
+    if (err instanceof ApiError && err.status === 409) {
+      // A later word stands on the server; nothing here takes the word back.
+      if (press !== undefined) press.outcome = "refused";
+      return movedOnTo(err) ?? undefined;
+    }
+    if (press !== undefined) await refusePress(presses, op.opsTaskId, press);
+    return undefined;
+  }
+  if (press !== undefined) pressLanded(press, answer);
+  await ack();
+  return answer;
 }
 
 function updateTaskInBoard(board: EventDayOpsBoard, updated: OpsTask): EventDayOpsBoard {
@@ -112,14 +501,16 @@ function Section(props: {
   readonly title: string;
   readonly subtitle?: string;
   readonly icon: ReactElement;
-  readonly children: ReactElement | readonly ReactElement[];
+  /** For a section that takes the focus when what had it is gone. */
+  readonly headingRef?: RefObject<HTMLHeadingElement>;
+  readonly children: ReactNode;
 }): ReactElement {
   return (
     <section className="event-day-section">
       <div className="event-day-section-head">
         {props.icon}
         <div>
-          <h2>{props.title}</h2>
+          <h2 ref={props.headingRef} tabIndex={props.headingRef === undefined ? undefined : -1}>{props.title}</h2>
           {props.subtitle !== undefined && <p>{props.subtitle}</p>}
         </div>
       </div>
@@ -133,16 +524,154 @@ export function EventDayOpsPage(): ReactElement {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [pendingWrites, setPendingWrites] = useState(0);
+  const [pendingIssues, setPendingIssues] = useState(0);
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
   const [notice, setNotice] = useState<string | null>(null);
-  const [changeFeed, setChangeFeed] = useState<readonly ChangeFeedItem[]>([]);
+  // The changes last read, or null before any read has landed; since when
+  // the reads have been failing, until one lands; and a pressed retry that
+  // failed too. A failed read keeps what was read.
+  const [changeFeed, setChangeFeed] = useState<readonly ChangeFeedItem[] | null>(null);
+  const [feedReadAt, setFeedReadAt] = useState<string | null>(null);
+  const [feedFailedSince, setFeedFailedSince] = useState<string | null>(null);
+  const [feedTriedAt, setFeedTriedAt] = useState<string | null>(null);
+  const [feedRetrying, setFeedRetrying] = useState(false);
+  // Said aloud once for each change: when the reads begin to fail, when one
+  // lands again, and what a pressed retry found. Never on every poll.
+  const [feedHeard, setFeedHeard] = useState<FeedHeard | null>(null);
+  const sayFeed = useCallback((kind: FeedHeard["kind"], at: string): void => {
+    setFeedHeard((previous) => ({ kind, at, seq: (previous?.seq ?? 0) + 1 }));
+  }, []);
+  const feedOutageRef = useRef<string | null>(null);
+  // Whether the latest read to land found the changes unreadable, as soon as
+  // it lands (the notice follows a render later).
+  const feedFailingRef = useRef(false);
+  // Reads are numbered as they set out, so an older answer never overrides a
+  // newer one: the board shown is the latest read's, and the changes are the
+  // latest that were read. A read that could not read the changes overtakes
+  // nothing on the feed; it says they could not be read only when no read
+  // that set out after it has landed.
+  const readsIssuedRef = useRef(0);
+  const readsLandedRef = useRef(0);
+  const feedLandedRef = useRef(0);
+  const acknowledgementsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const tryAgainRef = useRef<HTMLButtonElement>(null);
+  const [feedFocus, setFeedFocus] = useState<"heading" | "button" | null>(null);
   const [acknowledgedChanges, setAcknowledgedChanges] = useState<ReadonlySet<string>>(new Set());
+  // Until the first read of the room's acknowledgements settles, the page does
+  // not know which changes are still waiting, and says so rather than listing
+  // a change the room may already have acknowledged.
+  const [acknowledgementsKnown, setAcknowledgementsKnown] = useState(false);
   const [ackBusyId, setAckBusyId] = useState<string | null>(null);
-  const [missionActive, setMissionActive] = useState(false);
+  const [issueBusyId, setIssueBusyId] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  // The hour this room is actually booked for. `events.starts_at` is planning
+  // metadata that drifts from the Diary — on the seeded wedding the event row
+  // says 13:00 while the booking says 09:00 — and a board that disagrees with
+  // the sheet printed from it is worse than a board with no time at all.
+  const [bookedStartsAt, setBookedStartsAt] = useState<string | null>(null);
+  const currentUserId = useAuthStore((store) => store.user?.id ?? null);
+  // One request at a time for the event on screen. Without this guard a slow
+  // API turns a 10s tick into a queue of overlapping reads that each
+  // overwrite the last; a Try again joins the read already out.
+  const refreshInFlight = useRef<{ readonly eventId: string; readonly read: Promise<BoardRead> } | null>(null);
+  // Every status pressed on this page, task by task, with what became of it
+  // (audit hallkeeper-web-6; #418). A live press is sent as pressed. A press
+  // that fails is queued with the status the task held when it was pressed
+  // and the keys of the presses made here before it, and the server writes
+  // its replay only while the task still holds that status, or while the
+  // task's last write was made under one of those keys (409 otherwise):
+  // that is what keeps a stale replay from undoing a later press, after a
+  // reload, on another tab or another device too. A press of a status the
+  // task may already hold, made while an earlier press here or this page's
+  // replay of the task's row is still on its way, waits for it, queued, and
+  // is replayed once it settles (R5Q1). This page queues or replays only its
+  // latest press that the server did not refuse, acks a row only while it
+  // still holds the press being acked, and acks a row
+  // queued before a press here that landed (ackOlderQueuedPresses). Accepted
+  // limits (#418, ruling A): a page that had not yet read a write made
+  // elsewhere has its queued press refused, even when that press came after
+  // the write (order 2); a press queued on one tab while an earlier press of
+  // another tab is still on its way, and then lands, is refused (order 3);
+  // and a queued press is written over another device that moved the task
+  // on and back to the status it was pressed against (order 5).
+  const taskPresses = useRef<TaskPresses>(new Map());
+  // The latest write the server has told this page of, task by task: what a
+  // press is replayed against, never a status drawn for a press not landed.
+  const serverTasks = useRef<Map<string, ServerTaskWrite>>(new Map());
+
+  // The room's acknowledgements are read beside the board, never in front of
+  // it: a slow read must not hold the board on its loading state. They are
+  // append-only, so the server's list is merged into what this page already
+  // knows, and a poll that set out before an acknowledgement was saved cannot
+  // bring the change back. A read for an event this page has left is dropped.
+  const currentEventRef = useRef(eventId);
+  currentEventRef.current = eventId;
+  const readAcknowledgements = useCallback(() => {
+    if (eventId === undefined || eventId.length === 0) return;
+    void readAcknowledgedChangeIds(eventId).then((acknowledged) => {
+      if (currentEventRef.current !== eventId) return;
+      if (acknowledged !== null) {
+        setAcknowledgedChanges((previous) => new Set([...previous, ...acknowledged]));
+      }
+      setAcknowledgementsKnown(true);
+    });
+  }, [eventId]);
+  useEffect(() => {
+    setAcknowledgedChanges(new Set());
+    setAcknowledgementsKnown(false);
+    setChangeFeed(null);
+    setFeedReadAt(null);
+    setFeedFailedSince(null);
+    setFeedTriedAt(null);
+    setFeedRetrying(false);
+    setFeedHeard(null);
+    setFeedFocus(null);
+    feedOutageRef.current = null;
+    feedFailingRef.current = false;
+  }, [eventId]);
+
+  const applyChangeFeed = useCallback((changes: readonly ChangeFeedItem[] | null) => {
+    const at = new Date().toISOString();
+    feedFailingRef.current = changes === null;
+    if (changes === null) {
+      setFeedFailedSince((since) => since ?? at);
+      return;
+    }
+    // The notice goes with its button; a focus resting on the button goes to
+    // the section's heading rather than fall to the page.
+    if (tryAgainRef.current !== null && document.activeElement === tryAgainRef.current) setFeedFocus("heading");
+    setChangeFeed(changes);
+    setFeedReadAt(at);
+    setFeedFailedSince(null);
+    setFeedTriedAt(null);
+  }, []);
+
+  /** A read of the board and its changes, landing for the event it was for
+   *  and only if no read that set out after it has landed first. */
+  const landRead = useCallback((forEvent: string, seq: number, board: EventDayOpsBoard, changes: readonly ChangeFeedItem[] | null): BoardRead => {
+    if (currentEventRef.current !== forEvent) return "stale";
+    // Whatever the order reads land in, the latest write per task is kept.
+    for (const task of board.handoffPack?.opsTasks ?? []) learnServerTask(serverTasks.current, task);
+    const boardFresh = seq >= readsLandedRef.current;
+    const feedFresh = seq > feedLandedRef.current && (changes !== null || boardFresh);
+    if (!boardFresh && !feedFresh) return "stale";
+    if (boardFresh) {
+      readsLandedRef.current = seq;
+      setState({ kind: "ready", board });
+    }
+    if (feedFresh) {
+      if (changes !== null) feedLandedRef.current = seq;
+      applyChangeFeed(changes);
+    }
+    return changes === null ? "failed" : "read";
+  }, [applyChangeFeed]);
 
   const refreshPendingCount = useCallback(() => {
     void listPendingEventDayOps()
-      .then((ops) => { setPendingCount(ops.length); })
+      // A fact about a room (goal 19 S5) and a step on a floor request (L9)
+      // are the Day Board's to send; they are not this page's pending changes.
+      .then((ops) => { setPendingCount(ops.filter((op) => op.kind === "task_status" || op.kind === "issue_create").length); })
       .catch(() => { setPendingCount(0); });
   }, []);
 
@@ -152,32 +681,115 @@ export function EventDayOpsPage(): ReactElement {
       return;
     }
     setState({ kind: "loading" });
-    void (async () => {
-      const board = await getEventDayOpsBoard(eventId);
-      const changes = await getEventChangeFeed(eventId, 25).catch((): ChangeFeedItem[] => []);
-      setState({ kind: "ready", board });
-      setChangeFeed(changes);
-    })()
+    readAcknowledgements();
+    // The board and its change feed are read together, not one after the
+    // other. The page still waits for both, as it did, so the changes it
+    // lists for acknowledgement never appear after the board has drawn
+    // without them; only the board's own read can fail the page.
+    // A read for an event the page has left is dropped.
+    readsIssuedRef.current += 1;
+    const seq = readsIssuedRef.current;
+    void Promise.all([getEventDayOpsBoard(eventId), readChangeFeed(eventId)])
+      .then(([board, changes]) => {
+        if (landRead(eventId, seq, board, changes) !== "stale") setLastSyncedAt(new Date().toISOString());
+      })
       .catch(() => {
+        // A board read since has landed: the page keeps it.
+        if (currentEventRef.current !== eventId || seq < readsLandedRef.current) return;
         setState({
           kind: "error",
           message: "This event-day board could not be loaded. Check the event link or try again.",
         });
       });
-  }, [eventId]);
+  }, [eventId, landRead, readAcknowledgements]);
 
+  /**
+   * A background refresh: it never shows the full-page loading state and
+   * never clears the board on failure, so a tablet that loses the network
+   * mid-event keeps showing the last good truth instead of an error screen.
+   */
+  const refreshBoard = useCallback((): Promise<BoardRead> => {
+    if (eventId === undefined || eventId.length === 0) return Promise.resolve("stale");
+    const running = refreshInFlight.current;
+    if (running !== null && running.eventId === eventId) return running.read;
+    readAcknowledgements();
+    readsIssuedRef.current += 1;
+    const seq = readsIssuedRef.current;
+    const read: Promise<BoardRead> = Promise.all([getEventDayOpsBoard(eventId), readChangeFeed(eventId)])
+      .then(([board, changes]) => {
+        const landed = landRead(eventId, seq, board, changes);
+        if (landed !== "stale") setLastSyncedAt(new Date().toISOString());
+        return landed;
+      }, (): BoardRead => "failed") // Keep the last good board; the next tick retries.
+      .finally(() => {
+        if (refreshInFlight.current?.read === read) refreshInFlight.current = null;
+      });
+    refreshInFlight.current = { eventId, read };
+    return read;
+  }, [eventId, landRead, readAcknowledgements]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      // A wall tablet left on overnight must not poll a hidden tab.
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refreshBoard();
+    }, POLL_INTERVAL_MS);
+    return () => { window.clearInterval(timer); };
+  }, [refreshBoard]);
+
+  // One drain at a time, guarded here rather than by the rendered `syncing`,
+  // which a call made before the next render would not yet see. A drain
+  // asked for by a press that settled while one was running (DQ3) runs once
+  // that one ends.
+  const draining = useRef(false);
+  const drainAgain = useRef(false);
+  const flushQueueRef = useRef<() => void>(() => undefined);
+  // The tasks whose queued row the drain is replaying now: a press made on
+  // one of them meanwhile waits for that replay (setTaskStatus, R5Q1).
+  const replaying = useRef<Set<string>>(new Set());
   const flushQueue = useCallback(() => {
-    if (syncing) return;
+    if (draining.current) return;
+    draining.current = true;
     setSyncing(true);
+    const drained = (): void => {
+      draining.current = false;
+      setSyncing(false);
+      if (!drainAgain.current) return;
+      drainAgain.current = false;
+      flushQueueRef.current();
+    };
     void (async () => {
       const queued = await listPendingEventDayOps();
       for (const op of queued) {
+        // A fact about a room (goal 19 S5) and a step on a floor request (L9)
+        // are the Day Board's to replay; they stay queued here, untouched,
+        // for that screen.
+        if (op.kind !== "task_status" && op.kind !== "issue_create") continue;
         try {
           if (op.kind === "task_status") {
-            await updateOpsTaskStatus(op.opsTaskId, op.input);
-          } else {
-            await createEventDayIssue(op.eventId, op.input);
+            // The rule at taskPresses: the server's answer is handled there,
+            // so what reaches this catch is the device's own storage failing.
+            // The task is shown as the answer gives it, a refusal included,
+            // unless a later write has been read already.
+            replaying.current.add(op.opsTaskId);
+            let answered: OpsTask | undefined;
+            try {
+              answered = await replayQueuedTaskStatus(taskPresses.current, op);
+            } finally {
+              replaying.current.delete(op.opsTaskId);
+            }
+            if (answered !== undefined && learnServerTask(serverTasks.current, answered)) {
+              setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, answered) } : prev);
+            }
+            // A press made while this replay was on its way goes once this
+            // drain ends, if nothing else of the task's is on its way.
+            if (standingPress(taskPresses.current, op.opsTaskId)?.heldBack === true
+              && !(taskPresses.current.get(op.opsTaskId) ?? []).some((made) => made.outcome === "sending")) {
+              drainAgain.current = true;
+            }
+            continue;
           }
+          await createEventDayIssue(op.eventId, op.input);
           await ackEventDayOp(op.queueKey);
         } catch (err) {
           if (!isRetriableError(err)) {
@@ -187,19 +799,31 @@ export function EventDayOpsPage(): ReactElement {
       }
       refreshPendingCount();
       if (eventId !== undefined) {
-        const [board, changes] = await Promise.all([
-          getEventDayOpsBoard(eventId),
-          getEventChangeFeed(eventId, 25).catch((): ChangeFeedItem[] => []),
-        ]);
-        setState({ kind: "ready", board });
-        setChangeFeed(changes);
+        readAcknowledgements();
+        readsIssuedRef.current += 1;
+        const seq = readsIssuedRef.current;
+        const [board, changes] = await Promise.all([getEventDayOpsBoard(eventId), readChangeFeed(eventId)]);
+        landRead(eventId, seq, board, changes);
       }
-      setSyncing(false);
+      drained();
     })().catch(() => {
-      setSyncing(false);
       refreshPendingCount();
+      drained();
     });
-  }, [eventId, refreshPendingCount, syncing]);
+  }, [eventId, landRead, readAcknowledgements, refreshPendingCount]);
+  flushQueueRef.current = flushQueue;
+
+  /** A press here has settled, landed or not: a later press of this page
+   *  whose row the drain held back for it is sent now, while the device is
+   *  online, rather than at the next 'online' event or Sync tap (review DQ3). */
+  const releaseHeldBack = useCallback((opsTaskId: string, settled: TaskPress) => {
+    const own = taskPresses.current.get(opsTaskId) ?? [];
+    const at = own.indexOf(settled);
+    if (at < 0 || !own.slice(at + 1).some((later) => later.heldBack === true)) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    if (draining.current) drainAgain.current = true;
+    else flushQueueRef.current();
+  }, []);
 
   useEffect(() => {
     loadBoard();
@@ -212,14 +836,112 @@ export function EventDayOpsPage(): ReactElement {
   }, [flushQueue]);
 
   const board = state.kind === "ready" ? state.board : null;
+  const { timeZone, settled: clockSettled } = useVenueClock(board?.event.venueId ?? null);
+
+  // Said aloud once as the reads begin to fail and once as one lands again.
+  useEffect(() => {
+    const was = feedOutageRef.current;
+    feedOutageRef.current = feedFailedSince;
+    if (feedFailedSince !== null && was === null) sayFeed("failing", feedFailedSince);
+    else if (feedFailedSince === null && was !== null && feedReadAt !== null) sayFeed("read", feedReadAt);
+  }, [feedFailedSince, feedReadAt, sayFeed]);
+
+  // The focus moves only when it has fallen to the page (a pressed or removed
+  // button lets it fall), never from wherever someone has gone since.
+  useEffect(() => {
+    if (feedFocus === null) return;
+    setFeedFocus(null);
+    const active = document.activeElement;
+    // Only a focus that has fallen moves: a Try again still on the page keeps
+    // its focus, since answers landing together can keep the notice up.
+    const fallen = active === null || active === document.body || !active.isConnected;
+    if (!fallen) return;
+    (feedFocus === "heading" ? acknowledgementsHeadingRef.current : tryAgainRef.current)?.focus({ preventScroll: true });
+  }, [feedFocus]);
+
+  // Try again joins a read already out, says it is working until that read
+  // answers, and then says what it found. Once the changes are read, the
+  // notice and its button go, so the focus goes to the section's heading; a
+  // retry that fails hands it back to the button. A failure is reported only
+  // while the reads are still failing: a read that set out later may have
+  // found the changes meanwhile.
+  const tryFeedAgain = useCallback(() => {
+    if (feedRetrying) return;
+    const forEvent = eventId;
+    setFeedRetrying(true);
+    void refreshBoard().then(() => {
+      if (currentEventRef.current !== forEvent) return;
+      setFeedRetrying(false);
+      if (!feedFailingRef.current) {
+        setFeedFocus("heading");
+        return;
+      }
+      const at = new Date().toISOString();
+      setFeedTriedAt(at);
+      sayFeed("tried", at);
+      setFeedFocus("button");
+    });
+  }, [eventId, feedRetrying, refreshBoard, sayFeed]);
+  // The zone is named only for a device on another clock, and the kicker
+  // follows the venue's calendar as the day turns.
+  const zone = useMemo(() => zoneNote(timeZone, deviceZone()), [timeZone]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => { setNowMs(Date.now()); }, 60_000);
+    return () => { window.clearInterval(timer); };
+  }, []);
+
+  // One read of the Diary for the event's own day, so the hero shows the
+  // booked hour rather than the event record's planned one.
+  const eventVenueId = board?.event.venueId ?? null;
+  const eventPlannedStart = board?.event.startsAt ?? null;
+  const boardEventId = board?.event.id ?? null;
+  useEffect(() => {
+    if (eventVenueId === null || eventPlannedStart === null || boardEventId === null) return;
+    const anchor = Date.parse(eventPlannedStart);
+    if (!Number.isFinite(anchor)) return;
+    let current = true;
+    const from = new Date(anchor - 36 * 3_600_000).toISOString();
+    const to = new Date(anchor + 36 * 3_600_000).toISOString();
+    void getCalendar(eventVenueId, from, to)
+      .then((calendar) => {
+        if (!current) return;
+        // Same predicate the Day Board uses, so the two boards and the sheet
+        // cannot disagree about which bookings count; and compared as
+        // instants, because lexicographic ISO ordering only holds while every
+        // string carries the same offset and precision.
+        const candidates = calendar.entries
+          .flatMap((entry) => entry.entryType === "booking"
+            && entry.eventId === boardEventId
+            && isBoardWorthy(entry)
+            ? [{ iso: entry.startsAt, ms: Date.parse(entry.startsAt) }]
+            : [])
+          .filter((entry) => Number.isFinite(entry.ms))
+          .sort((a, b) => a.ms - b.ms);
+        setBookedStartsAt(candidates[0]?.iso ?? null);
+      })
+      .catch(() => {
+        // No Diary read: the hero falls back to the event record and says so.
+        if (current) setBookedStartsAt(null);
+      });
+    return () => { current = false; };
+  }, [boardEventId, eventPlannedStart, eventVenueId]);
   const tasks = board?.handoffPack?.opsTasks ?? [];
   const setupTasks = useMemo(() => tasks.filter((task) => task.kind === "setup"), [tasks]);
   const roomFlipTasks = useMemo(() => tasks.filter((task) => task.kind === "room_flip"), [tasks]);
   const taskList = useMemo(() => [...setupTasks, ...roomFlipTasks], [setupTasks, roomFlipTasks]);
-  const openIssues = useMemo(() => board?.issues.filter((issue) => issue.status !== "closed") ?? [], [board]);
+  // Open means someone still has to act: open or being handled, as the
+  // hallkeeper's sheet and Mission Control count it. A resolved issue waits
+  // apart, quietly, until someone closes it.
+  const openIssues = useMemo(() => board?.issues.filter((issue) => issue.status === "open" || issue.status === "in_progress") ?? [], [board]);
+  const resolvedIssues = useMemo(() => board?.issues.filter((issue) => issue.status === "resolved") ?? [], [board]);
+  const handoffNotes = useMemo(
+    () => board?.handoffPack?.supplierInstructions.filter(isHandoffNote) ?? [],
+    [board],
+  );
   const syncLabel = pendingCount === 0 ? "Synced" : `${String(pendingCount)} pending sync`;
   const requiredAcknowledgements = useMemo(
-    () => changeFeed
+    () => (changeFeed ?? [])
       .filter((change) => change.requiresHallkeeperAcknowledgement)
       .filter((change) => !acknowledgedChanges.has(change.id)),
     [acknowledgedChanges, changeFeed],
@@ -230,24 +952,81 @@ export function EventDayOpsPage(): ReactElement {
     const optimistic = { ...task, status, updatedAt: new Date().toISOString() };
     setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, optimistic) } : prev);
     const input = { status, idempotencyKey: makeIdempotencyKey(task.id, status) };
+    // The rule at taskPresses. A live press is sent as pressed, against nothing.
+    const presses = taskPresses.current;
+    const earlier = presses.get(task.id) ?? [];
+    const press: TaskPress = {
+      input,
+      pressedAt: new Date().toISOString(),
+      seen: serverTasks.current.get(task.id) ?? { status: task.status, updatedAt: task.updatedAt },
+      outcome: "sending",
+    };
+    presses.set(task.id, [...earlier, press]);
+    // Unless the task may already hold this status on the server (as this
+    // page last knew it, or as a press made here before it may have left
+    // it) while a press here before it, or this page's replay of the task's
+    // row, is still on its way (review R5Q1). The server answers a status
+    // the task holds with nothing written, so sent now this one would be
+    // answered first, and the earlier one would then land over it. It waits
+    // instead, queued: drawn as pressed and counted in the pending sync, then
+    // replayed against what the earlier one wrote once it settles. A press of
+    // any other status is written as it arrives, as before.
+    const known = serverTasks.current.get(task.id)?.status;
+    const mayHold = new Set([
+      ...(known === undefined ? [] : [known]),
+      ...earlier.filter((made) => made.outcome !== "refused").map((made) => made.input.status),
+    ]);
+    if (mayHold.has(status) && (replaying.current.has(task.id) || earlier.some((made) => made.outcome === "sending"))) {
+      press.outcome = "unsent";
+      press.heldBack = true;
+      void enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press))
+        .then(refreshPendingCount)
+        .catch(() => {
+          setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, task) } : prev);
+          setNotice("Task could not be saved on this device. Please try again.");
+        });
+      return;
+    }
+    setPendingWrites((count) => count + 1);
     void updateOpsTaskStatus(task.id, input)
       .then((updated) => {
-        setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, updated) } : prev);
+        pressLanded(press, updated);
+        // Drawn only when it is the latest write this page knows of, as a
+        // replay's answer is (review R5Q2).
+        if (learnServerTask(serverTasks.current, updated)) {
+          setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, updated) } : prev);
+        }
         setNotice("Task status updated.");
+        void refreshBoard();
+        // This status reached the server after anything queued for the task
+        // before it was pressed: that is stale now.
+        void ackOlderQueuedPresses(presses, task.id, press).catch(() => undefined).then(refreshPendingCount);
       })
       .catch((err: unknown) => {
         if (isRetriableError(err)) {
-          void enqueueEventDayTaskStatus(task.id, input)
+          press.outcome = "unsent";
+          // A status pressed since has the last word, unless the server
+          // refuses it (refusePress puts this one back in the queue then).
+          if (standingPress(presses, task.id) !== press) return;
+          return enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press))
             .then(() => {
               refreshPendingCount();
               setNotice("Task saved on this device and will sync when the connection returns.");
             });
-          return;
         }
         setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, task) } : prev);
         setNotice("Task update was rejected by the server.");
+        void refusePress(presses, task.id, press).catch(() => undefined).then(refreshPendingCount);
+      })
+      .catch(() => {
+        setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, task) } : prev);
+        setNotice("Task could not be saved on this device. Please try again.");
+      })
+      .finally(() => {
+        setPendingWrites((count) => count - 1);
+        releaseHeldBack(task.id, press);
       });
-  }, [refreshPendingCount]);
+  }, [refreshBoard, refreshPendingCount, releaseHeldBack]);
 
   const submitIssue = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -257,17 +1036,23 @@ export function EventDayOpsPage(): ReactElement {
       detail: issueDraft.detail,
       severity: issueDraft.severity,
     };
+    setPendingIssues((count) => count + 1);
     void createEventDayIssue(eventId, input)
       .then((issue) => {
         setIssueDraft(EMPTY_ISSUE_DRAFT);
-        setNotice("Issue logged.");
+        // The API records the issue as a plan change addressed to staff and
+        // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
+        // the issue's own transaction), which is what raises their
+        // notifications; say who hears, so nobody assumes more or less.
+        setNotice("Issue logged. Staff and hallkeepers are notified.");
         setState((prev) => prev.kind === "ready"
           ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues] } }
           : prev);
+        void refreshBoard();
       })
       .catch((err: unknown) => {
         if (isRetriableError(err)) {
-          void enqueueEventDayIssueCreate(eventId, input)
+          return enqueueEventDayIssueCreate(eventId, input)
             .then(() => {
               setIssueDraft(EMPTY_ISSUE_DRAFT);
               refreshPendingCount();
@@ -276,8 +1061,10 @@ export function EventDayOpsPage(): ReactElement {
         } else {
           setNotice("Issue could not be logged. Check the wording and try again.");
         }
-      });
-  }, [eventId, issueDraft, refreshPendingCount]);
+      })
+      .catch(() => { setNotice("Issue could not be saved on this device. Please try again."); })
+      .finally(() => { setPendingIssues((count) => count - 1); });
+  }, [eventId, issueDraft, refreshBoard, refreshPendingCount]);
 
   const acknowledgeChange = useCallback((change: ChangeFeedItem) => {
     if (eventId === undefined || ackBusyId !== null) return;
@@ -286,19 +1073,43 @@ export function EventDayOpsPage(): ReactElement {
       .then(() => {
         setAcknowledgedChanges((prev) => new Set([...prev, change.id]));
         setNotice("Change acknowledged.");
+        void refreshBoard();
       })
       .catch(() => { setNotice("Change acknowledgement could not be saved."); })
       .finally(() => { setAckBusyId(null); });
-  }, [ackBusyId, eventId]);
+  }, [ackBusyId, eventId, refreshBoard]);
+
+  /**
+   * Issue lifecycle. A board that can only create issues is a list that grows
+   * all evening; resolving, closing and taking ownership are what let a
+   * hallkeeper clear the deck before handback, and the sheet's "Keep in view"
+   * strip reads the same `issues` array, so a resolved issue leaves it too.
+   */
+  const changeIssue = useCallback((issue: EventDayIssue, patch: {
+    readonly status?: EventDayIssueStatus;
+    readonly assignedTo?: string | null;
+  }, doneNotice: string) => {
+    if (eventId === undefined || issueBusyId !== null) return;
+    setIssueBusyId(issue.id);
+    void updateEventDayIssue(eventId, issue.id, patch)
+      .then((updated) => {
+        setState((prev) => prev.kind === "ready"
+          ? { kind: "ready", board: { ...prev.board, issues: prev.board.issues.map((row) => row.id === updated.id ? updated : row) } }
+          : prev);
+        setNotice(doneNotice);
+        void refreshBoard();
+      })
+      .catch(() => { setNotice("That issue change could not be saved. Try again."); })
+      .finally(() => { setIssueBusyId(null); });
+  }, [eventId, issueBusyId, refreshBoard]);
 
   if (state.kind === "loading") {
     return (
-      <DashboardLayout>
+      <DashboardLayout mainLabel="Event day">
 
-        <div className="event-day-page event-day-centered">
-        <RefreshCw aria-hidden="true" className="event-day-spin" />
+        <div className="event-day-page event-day-centered" role="status">
+        <ActivityIndicator size={64} />
         <h1>Loading event-day board</h1>
-        <p>Preparing the latest internal operations view.</p>
         </div>
 
       </DashboardLayout>
@@ -307,7 +1118,7 @@ export function EventDayOpsPage(): ReactElement {
 
   if (state.kind === "error") {
     return (
-      <DashboardLayout>
+      <DashboardLayout mainLabel="Event day">
 
         <div className="event-day-page event-day-centered">
         <AlertCircle aria-hidden="true" />
@@ -325,74 +1136,155 @@ export function EventDayOpsPage(): ReactElement {
 
   const readyBoard = state.board;
 
+  const issueItem = (issue: EventDayIssue): ReactElement => (
+    <li key={issue.id} data-severity={issue.severity}>
+      <div>
+        <span>{issue.severity} · {issueStatusLabel(issue.status)}</span>
+        <h3>{issue.title}</h3>
+        <p>{issue.detail}</p>
+        <small>
+          {formatChangeTime(issue.createdAt, timeZone)}
+          {issue.assignedTo === null
+            ? " · unassigned"
+            : issue.assignedTo === currentUserId ? " · with you" : " · assigned"}
+        </small>
+      </div>
+      <div className="event-day-issue-actions" aria-label={`${issue.title} actions`}>
+        {issue.status !== "resolved" && currentUserId !== null && issue.assignedTo !== currentUserId && (
+          <button
+            type="button"
+            disabled={issueBusyId !== null}
+            aria-busy={issueBusyId === issue.id}
+            onClick={() => { changeIssue(issue, { assignedTo: currentUserId, status: "in_progress" }, "Issue assigned to you."); }}
+          >
+            Take it
+          </button>
+        )}
+        {issue.status !== "resolved" && (
+          <button
+            type="button"
+            disabled={issueBusyId !== null}
+            aria-busy={issueBusyId === issue.id}
+            onClick={() => { changeIssue(issue, { status: "resolved" }, "Issue resolved."); }}
+          >
+            Resolve
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={issueBusyId !== null}
+          aria-busy={issueBusyId === issue.id}
+          onClick={() => { changeIssue(issue, { status: "closed" }, "Issue closed."); }}
+        >
+          Close
+        </button>
+      </div>
+    </li>
+  );
+
   return (
-    <DashboardLayout>
+    <DashboardLayout mainLabel="Event day">
 
       <div className="event-day-page">
       <header className="event-day-hero">
         <div>
-          <p className="event-day-kicker">Today&apos;s event</p>
-          <h1>{readyBoard.event.name}</h1>
-          <p>{formatEventDate(readyBoard.event.startsAt)} · {formatTime(readyBoard.event.startsAt)} · {readyBoard.event.guestCount} guests</p>
+          <p className="event-day-kicker">{eventDayKicker(bookedStartsAt ?? readyBoard.event.startsAt, timeZone, nowMs)}</p>
+          <h1>{eventDisplayName(readyBoard.event, timeZone)}</h1>
+          <p>
+            {formatEventDate(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
+            {" · "}{formatTime(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
+            {bookedStartsAt === null ? " (planned)" : ""}
+            {zone === null ? "" : ` · ${zone}`}{" · "}{readyBoard.event.guestCount} guests
+          </p>
         </div>
         <div className="event-day-sync">
           <span data-pending={pendingCount > 0}>{syncLabel}</span>
-          <button type="button" className="event-day-icon-button" onClick={flushQueue} aria-label="Sync pending event-day changes">
-            <RefreshCw aria-hidden="true" className={syncing ? "event-day-spin" : undefined} />
+          <span className="event-day-live">{lastSyncedAt === null ? "Checking for changes…" : `Updated ${formatTime(lastSyncedAt, timeZone)}`}</span>
+          <button type="button" className="event-day-icon-button" onClick={flushQueue} aria-label="Sync pending event-day changes" aria-busy={syncing}>
+            {syncing ? <ActivityIndicator /> : <RefreshCw aria-hidden="true" />}
           </button>
         </div>
       </header>
 
-      {notice !== null && <p className="event-day-notice">{notice}</p>}
+      <HallkeeperEventLinks board={readyBoard} />
 
+      {notice !== null && <p className="event-day-notice">{notice}</p>}
+      {pendingWrites > 0 && <ActivityStatus>Saving event-day changes…</ActivityStatus>}
+
+      {/* Decision 7: this board owns tasks and issues. Mission Control keeps
+          the live phase and timeline record, with its own incident form and
+          task grid suppressed so there is one place to act. */}
       <EventMissionControl
         eventId={readyBoard.event.id}
         handoffPackId={readyBoard.handoffPack?.pack.id ?? null}
-        onMissionActiveChange={setMissionActive}
+        ownsExecutionControls={false}
       />
 
       {readyBoard.sourceStatus === "missing_handoff" && (
         <section className="event-day-empty">
           <h2>No handoff pack linked</h2>
-          <p>Compile an internal ops handoff from an approved snapshot before using the live board.</p>
+          <p>Create a handoff from an approved snapshot to use this board.</p>
         </section>
       )}
 
       <Section
         title="Required acknowledgements"
-        subtitle={`${String(requiredAcknowledgements.length)} live change(s) need hallkeeper acknowledgement.`}
         icon={<Bell aria-hidden="true" />}
+        headingRef={acknowledgementsHeadingRef}
       >
-        {requiredAcknowledgements.length === 0 ? (
-          <p className="event-day-muted">No unacknowledged planner or client changes are open for this event.</p>
-        ) : (
-          <div className="event-day-change-feed">
-            {requiredAcknowledgements.map((change) => (
-              <article key={change.id} data-risk={change.riskLevel}>
-                <div>
-                  <span>{change.riskLevel}</span>
-                  <h3>{change.title}</h3>
-                  <p>{change.summary}</p>
-                  <small>{formatChangeTime(change.createdAt)} · {change.affectedSurfaces.join(", ")}</small>
-                </div>
-                <button
-                  type="button"
-                  className="event-day-button secondary"
-                  disabled={ackBusyId === change.id}
-                  onClick={() => { acknowledgeChange(change); }}
-                >
-                  <Check aria-hidden="true" />
-                  Acknowledge change
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
+        {/* One column beside the heading: what could not be read, above what was. */}
+        <div>
+          <p className="vv-sr-only" role="status" data-testid="change-feed-heard">
+            {feedHeard !== null && clockSettled && <span key={feedHeard.seq}>{feedHeardWords(feedHeard, timeZone)}</span>}
+          </p>
+          {feedFailedSince !== null && (
+            <div className="event-day-feed-notice" data-testid="change-feed-notice">
+              <p>
+                {changeFeedFailed(
+                  formatTime(feedFailedSince, timeZone),
+                  feedReadAt === null ? null : formatTime(feedReadAt, timeZone),
+                  feedTriedAt === null ? null : formatTime(feedTriedAt, timeZone),
+                )}
+              </p>
+              <button ref={tryAgainRef} type="button" className="event-day-button secondary" onClick={tryFeedAgain} disabled={feedRetrying} aria-busy={feedRetrying}>
+                {feedRetrying && <ActivityIndicator size={20} />}
+                {feedRetrying ? "Trying again…" : "Try again"}
+              </button>
+            </div>
+          )}
+          {changeFeed === null ? null : !acknowledgementsKnown && changeFeed.some((change) => change.requiresHallkeeperAcknowledgement) ? (
+            <ActivityStatus>Checking what the room has acknowledged…</ActivityStatus>
+          ) : requiredAcknowledgements.length === 0 ? (
+            <p className="event-day-muted">No changes awaiting acknowledgement.</p>
+          ) : (
+            <div className="event-day-change-feed">
+              {requiredAcknowledgements.map((change) => (
+                <article key={change.id} data-risk={change.riskLevel}>
+                  <div>
+                    <span>{change.riskLevel}</span>
+                    <h3>{change.title}</h3>
+                    <p>{change.summary}</p>
+                    <small>{formatChangeTime(change.createdAt, timeZone)} · {change.affectedSurfaces.join(", ")}</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="event-day-button secondary"
+                    disabled={ackBusyId === change.id}
+                    aria-busy={ackBusyId === change.id}
+                    onClick={() => { acknowledgeChange(change); }}
+                  >
+                    {ackBusyId === change.id ? <ActivityIndicator size={20} /> : <Check aria-hidden="true" />}
+                    Acknowledge change
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
       </Section>
 
       <Section
         title="Phase timeline"
-        subtitle="Planning phases from the event record."
         icon={<Clock aria-hidden="true" />}
       >
         <ol className="event-day-phases">
@@ -407,7 +1299,7 @@ export function EventDayOpsPage(): ReactElement {
 
       <Section
         title="Setup progress"
-        subtitle={`${String(readyBoard.setupProgress.doneTasks)} of ${String(readyBoard.setupProgress.totalTasks)} task(s) done.`}
+        subtitle={`${String(readyBoard.setupProgress.doneTasks)} of ${String(readyBoard.setupProgress.totalTasks)} tasks done.`}
         icon={<Check aria-hidden="true" />}
       >
         <div className="event-day-progress" aria-label="Setup progress">
@@ -422,13 +1314,11 @@ export function EventDayOpsPage(): ReactElement {
 
       <Section
         title="Task checklist"
-        subtitle={missionActive
-          ? "The frozen task projections are controlled by Mission Control above."
-          : "Pre-mission status for setup and room flip work."}
+        subtitle="Tasks are managed here for the whole event."
         icon={<CircleDashed aria-hidden="true" />}
       >
         {taskList.length === 0 ? (
-          <p className="event-day-muted">No setup or room flip tasks are available from the latest handoff pack.</p>
+          <p className="event-day-muted">No setup or room flip tasks in this handoff.</p>
         ) : (
           <div className="event-day-task-list">
             {taskList.map((task) => (
@@ -438,21 +1328,17 @@ export function EventDayOpsPage(): ReactElement {
                   <h3>{task.title}</h3>
                   <p>{task.detail}</p>
                 </div>
-                {missionActive ? (
-                  <p className="event-day-task-authority">Managed by the revisioned mission task above.</p>
-                ) : (
-                  <div className="event-day-task-actions" aria-label={`${task.title} status actions`}>
-                    <button type="button" onClick={() => { setTaskStatus(task, "in_progress"); }}>
-                      Start
-                    </button>
-                    <button type="button" onClick={() => { setTaskStatus(task, "done"); }}>
-                      Done
-                    </button>
-                    <button type="button" onClick={() => { setTaskStatus(task, "blocked"); }}>
-                      Block
-                    </button>
-                  </div>
-                )}
+                <div className="event-day-task-actions" aria-label={`${task.title} status actions`}>
+                  <button type="button" onClick={() => { setTaskStatus(task, "in_progress"); }}>
+                    Start
+                  </button>
+                  <button type="button" onClick={() => { setTaskStatus(task, "done"); }}>
+                    Done
+                  </button>
+                  <button type="button" onClick={() => { setTaskStatus(task, "blocked"); }}>
+                    Block
+                  </button>
+                </div>
               </article>
             ))}
           </div>
@@ -461,7 +1347,7 @@ export function EventDayOpsPage(): ReactElement {
 
       <Section
         title="Issue report"
-        subtitle={`${String(openIssues.length)} open issue(s).`}
+        subtitle={openIssueCount(openIssues.length)}
         icon={<ShieldAlert aria-hidden="true" />}
       >
         <form className="event-day-issue-form" onSubmit={submitIssue}>
@@ -494,11 +1380,22 @@ export function EventDayOpsPage(): ReactElement {
               <option value="urgent">Urgent</option>
             </select>
           </label>
-          <button type="submit" className="event-day-button primary">
-            <Send aria-hidden="true" />
+          <button type="submit" className="event-day-button primary" aria-busy={pendingIssues > 0}>
+            {pendingIssues > 0 ? <ActivityIndicator /> : <Send aria-hidden="true" />}
             Log issue
           </button>
         </form>
+        {openIssues.length === 0 ? (
+          <p className="event-day-muted">No open issues on this event.</p>
+        ) : (
+          <ul className="event-day-issue-list">{openIssues.map(issueItem)}</ul>
+        )}
+        {resolvedIssues.length === 0 ? null : (
+          <>
+            <h3 className="event-day-issue-group">Resolved</h3>
+            <ul className="event-day-issue-list is-resolved">{resolvedIssues.map(issueItem)}</ul>
+          </>
+        )}
       </Section>
 
       <Section
@@ -524,11 +1421,11 @@ export function EventDayOpsPage(): ReactElement {
 
       <Section
         title="Supplier arrivals"
-        subtitle="Existing supplier instructions only."
+        subtitle="Only suppliers or arrival windows someone captured."
         icon={<Truck aria-hidden="true" />}
       >
         {readyBoard.supplierArrivals.length === 0 ? (
-          <p className="event-day-muted">No supplier arrival notes are available in this handoff pack.</p>
+          <p className="event-day-muted">No supplier arrival has been captured for this event.</p>
         ) : (
           <div className="event-day-arrivals">
             {readyBoard.supplierArrivals.map((arrival) => (
@@ -536,15 +1433,38 @@ export function EventDayOpsPage(): ReactElement {
                 <span>{arrival.category}</span>
                 <h3>{arrival.title}</h3>
                 <p>{arrival.statusLabel}</p>
+                <p>{arrival.detail}</p>
               </article>
             ))}
           </div>
         )}
       </Section>
 
+      {/* Everyone outside the venue with a part in the event: who has their
+          pass, who has read it, and who still needs a word. Read beside the
+          board, never in front of it. */}
+      <SupplierPassesSection eventId={readyBoard.event.id} />
+
+      {handoffNotes.length > 0 && (
+        <Section
+          title="Handoff notes"
+          subtitle="Compiled from the approved layout. Notes to check — not booked arrivals."
+          icon={<NotebookPen aria-hidden="true" />}
+        >
+          <ul className="event-day-handoff-notes">
+            {handoffNotes.map((note) => (
+              <li key={note.id}>
+                <span>Note · {note.category}</span>
+                <h3>{note.title}</h3>
+                <p>{note.detail}</p>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       <Section
         title="Escalation notes"
-        subtitle="Open urgent notes and escalation updates."
         icon={<AlertCircle aria-hidden="true" />}
       >
         {readyBoard.escalationNotes.length === 0 ? (

@@ -1,5 +1,6 @@
 import { CANONICAL_ASSETS, type CanonicalAsset, type TableShape } from "@omnitwin/types";
 import type { FurnitureCategory } from "@omnitwin/types";
+import { craftedFurniturePreviewUrl } from "./crafted-furniture.js";
 
 // ---------------------------------------------------------------------------
 // Catalogue — furniture definitions for the venue planning tool
@@ -30,6 +31,8 @@ export interface CatalogueItem {
   readonly width: number;
   readonly height: number;
   readonly depth: number;
+  /** Provisional planning dimensions awaiting measurements. */
+  readonly dimensionStatus?: "approximate";
   /** Placeholder colour for the proxy cube mesh. */
   readonly color: string;
   /** Shape hint for tables (used by chair snap). Null for non-tables. */
@@ -40,22 +43,30 @@ export interface CatalogueItem {
   readonly subtitle: string;
   /** URL to a .glb model file. Null = use procedural mesh. */
   readonly meshUrl: string | null;
+  /** Rendered preview of the model the planner draws, when there is one. */
+  readonly thumbnailUrl?: string | null;
 }
 
 function canonicalToCatalogue(a: CanonicalAsset): CatalogueItem {
   return {
     id: a.id,
     slug: a.slug,
-    name: a.name,
+    // The planner shows a guest's words; a maker's model reference ("Burgess
+    // Turini 18/3") moves to the subtitle, where staff still find and search
+    // it. The visitor's PDF and view-only link print the same name.
+    name: a.plainName ?? a.name,
     category: a.category,
     width: a.widthM,
     height: a.heightM,
     depth: a.depthM,
+    dimensionStatus: a.dimensionStatus,
     color: a.color,
     tableShape: a.tableShape,
     maxCount: a.maxCount,
-    subtitle: a.subtitle,
-    meshUrl: null,
+    subtitle: a.plainName === undefined ? a.subtitle : `${a.name} · ${a.subtitle}`,
+    meshUrl: a.meshUrl ?? null,
+    // Crafted pieces show their own render, not the supplied model's.
+    thumbnailUrl: craftedFurniturePreviewUrl(a.slug) ?? a.thumbnailUrl ?? null,
   };
 }
 
@@ -67,15 +78,15 @@ export const CATALOGUE_ITEMS: readonly CatalogueItem[] =
 // SVG icon silhouettes for catalogue panel (gold stroke on transparent)
 // ---------------------------------------------------------------------------
 
-const ICON_STROKE = "rgba(201,168,76,0.7)";
-const ICON_FILL = "rgba(201,168,76,0.08)";
+const ICON_STROKE = "rgba(201, 138, 91,0.7)";
+const ICON_FILL = "rgba(201, 138, 91,0.08)";
 
 /** Returns an inline SVG string for the catalogue thumbnail. */
 export function catalogueIcon(item: CatalogueItem): string {
   const s = ICON_STROKE;
   const f = ICON_FILL;
   // Dispatch on slug (stable developer ID) rather than UUID.
-  switch ((item as CatalogueItem & { slug: string }).slug) {
+  switch (item.slug) {
     case "round-table-6ft":
       return `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><circle cx="20" cy="20" r="14" fill="${f}" stroke="${s}" stroke-width="1.5"/><circle cx="20" cy="20" r="3" fill="${s}" opacity="0.3"/></svg>`;
     case "trestle-6ft":
@@ -85,6 +96,7 @@ export function catalogueIcon(item: CatalogueItem): string {
     case "poseur-table-black":
     case "poseur-table-white":
       return `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><circle cx="20" cy="16" r="8" fill="${f}" stroke="${s}" stroke-width="1.5"/><line x1="20" y1="24" x2="20" y2="36" stroke="${s}" stroke-width="1.5"/><line x1="14" y1="36" x2="26" y2="36" stroke="${s}" stroke-width="1.5"/></svg>`;
+    case "burgess-turini-18-3":
     case "banquet-chair":
       return `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><rect x="12" y="6" width="16" height="8" rx="2" fill="${f}" stroke="${s}" stroke-width="1.5"/><rect x="12" y="16" width="16" height="12" rx="2" fill="${f}" stroke="${s}" stroke-width="1.5"/><line x1="14" y1="28" x2="14" y2="34" stroke="${s}" stroke-width="1.5"/><line x1="26" y1="28" x2="26" y2="34" stroke="${s}" stroke-width="1.5"/></svg>`;
     case "dancefloor-panel":
@@ -107,7 +119,7 @@ export function catalogueIcon(item: CatalogueItem): string {
     case "lectern":
       return `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><rect x="12" y="4" width="16" height="24" rx="2" fill="${f}" stroke="${s}" stroke-width="1.5"/><line x1="14" y1="28" x2="14" y2="36" stroke="${s}" stroke-width="1.5"/><line x1="26" y1="28" x2="26" y2="36" stroke="${s}" stroke-width="1.5"/></svg>`;
     case "black-table-cloth":
-      return `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><path d="M8 13c3-4 21-4 24 0v15c-5 3-19 3-24 0V13Z" fill="rgba(10,10,10,0.82)" stroke="${s}" stroke-width="1.5"/><path d="M10 14c4 3 16 3 20 0" fill="none" stroke="${s}" stroke-width="1" opacity="0.6"/><path d="M13 18v10M20 17v12M27 18v10" stroke="rgba(201,168,76,0.38)" stroke-width="1"/></svg>`;
+      return `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><path d="M8 13c3-4 21-4 24 0v15c-5 3-19 3-24 0V13Z" fill="rgba(10,10,10,0.82)" stroke="${s}" stroke-width="1.5"/><path d="M10 14c4 3 16 3 20 0" fill="none" stroke="${s}" stroke-width="1" opacity="0.6"/><path d="M13 18v10M20 17v12M27 18v10" stroke="rgba(201, 138, 91,0.38)" stroke-width="1"/></svg>`;
     case "white-table-cloth":
       return `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg"><path d="M8 13c3-4 21-4 24 0v15c-5 3-19 3-24 0V13Z" fill="rgba(245,241,232,0.9)" stroke="${s}" stroke-width="1.5"/><path d="M10 14c4 3 16 3 20 0" fill="none" stroke="${s}" stroke-width="1" opacity="0.6"/><path d="M13 18v10M20 17v12M27 18v10" stroke="rgba(110,88,50,0.32)" stroke-width="1"/></svg>`;
     case "dinner-place-setting":

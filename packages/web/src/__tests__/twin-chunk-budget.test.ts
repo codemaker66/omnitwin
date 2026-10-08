@@ -35,6 +35,15 @@ import {
 const ASSETS_DIR = resolve("dist/assets");
 const TWIN_CHUNK_BUDGET_GZIP_BYTES = 250 * 1024;
 
+// The enquiry forms' chunk: Vite names it after @omnitwin/types' enquiry
+// module (dist/assets/enquiry-<8-character hash>.js, so not enquiry-fit-* or
+// enquiry-desk-format-*). It was 1.79 kB gzip in CI's build of #404. Which
+// modules reach it is held in packages/types
+// (enquiry-module-imports.test.ts); its bytes are held here, to about 2.5 KB
+// gzip (review of #404, Q6).
+const ENQUIRY_CHUNK = /^enquiry-[\w-]{8}\.js$/u;
+const ENQUIRY_CHUNK_BUDGET_GZIP_BYTES = 2_560;
+
 function jsChunks(prefix: string): string[] {
   return readdirSync(ASSETS_DIR).filter(
     (name) => name.startsWith(`${prefix}-`) && name.endsWith(".js"),
@@ -42,6 +51,18 @@ function jsChunks(prefix: string): string[] {
 }
 
 const hasTwinBuild = existsSync(ASSETS_DIR) && jsChunks("TwinPage").length > 0;
+
+// CI's Build job builds the bundle and then runs this file with
+// REQUIRE_WEB_DIST=1, so there a missing build fails instead of skipping the
+// budgets below (T-685: they had skipped in every CI run, since the Test job
+// never builds the web app).
+const REQUIRE_WEB_DIST = process.env["REQUIRE_WEB_DIST"] === "1";
+
+describe.runIf(REQUIRE_WEB_DIST)("the build these budgets check", () => {
+  it("is there, with its twin route chunk", () => {
+    expect(hasTwinBuild, `no TwinPage chunk in ${ASSETS_DIR}`).toBe(true);
+  });
+});
 
 describe("twin fixture bundle", () => {
   it("parse-validates against twin/0 with the walk graph the e2e relies on", () => {
@@ -83,8 +104,49 @@ describe("twin chunk budgets", () => {
     }
   });
 
-  it.skipIf(!hasTwinBuild)("keeps twin modules out of the LandingPage chunk", async () => {
-    const chunks = jsChunks("LandingPage");
+  it.skipIf(!hasTwinBuild)("keeps the enquiry forms' chunk within 2.5 KB gzip", async () => {
+    const chunks = readdirSync(ASSETS_DIR).filter((name) => ENQUIRY_CHUNK.test(name));
+    // Exactly one: with none the module has moved, and this would measure nothing.
+    expect(chunks).toHaveLength(1);
+    for (const chunk of chunks) {
+      const gzippedBytes = gzipSync(await readFile(resolve(ASSETS_DIR, chunk))).byteLength;
+      expect(
+        gzippedBytes,
+        `${chunk} must stay within the enquiry chunk gzip budget`,
+      ).toBeLessThanOrEqual(ENQUIRY_CHUNK_BUDGET_GZIP_BYTES);
+    }
+  });
+
+  it.skipIf(!hasTwinBuild)("keeps the WebGPU renderer chunk out of the twin route's static graph", async () => {
+    // The tour renders with a WebGL R3F canvas. Only NativeCanvas surfaces
+    // should pay for three.webgpu, TSL and the splat addons.
+    expect(jsChunks("three-webgpu").length).toBeGreaterThan(0);
+    const staticImport = /import\s*(?:(?:\{[^}]*\}|\*\s*as\s*[\w$]+|[\w$]+)\s*from\s*)?["']\.\/([^"']+\.js)["']/g;
+    const reached = new Set<string>();
+    const pending = [...jsChunks("TwinPage")];
+    while (pending.length > 0) {
+      const chunk = pending.pop();
+      if (chunk === undefined || reached.has(chunk)) continue;
+      reached.add(chunk);
+      const source = await readFile(resolve(ASSETS_DIR, chunk), "utf-8");
+      for (const match of source.matchAll(staticImport)) {
+        const imported = match[1];
+        if (imported !== undefined) pending.push(imported);
+      }
+    }
+    expect([...reached].some((chunk) => chunk.startsWith("three-") && !chunk.startsWith("three-webgpu-"))).toBe(true);
+    expect([...reached].filter((chunk) => chunk.startsWith("three-webgpu-"))).toEqual([]);
+  });
+
+  // T-616 retargeted this from LandingPage to RoomsHomePage. `/landing` is
+  // retired and redirects to `/`, so the router imports LandingPage nowhere,
+  // Vite emits no chunk for it, and `jsChunks("LandingPage")` came back empty.
+  // The subject was never that one page: it is that the PUBLIC front door must
+  // not drag the twin's basis decoder and walk hook into its chunk. `/` is the
+  // front door now, so that is the chunk to watch. The `toBeGreaterThan(0)`
+  // guard is what caught this instead of letting an empty loop pass — keep it.
+  it.skipIf(!hasTwinBuild)("keeps twin modules out of the front door's chunk", async () => {
+    const chunks = jsChunks("RoomsHomePage");
     expect(chunks.length).toBeGreaterThan(0);
     for (const chunk of chunks) {
       const source = await readFile(resolve(ASSETS_DIR, chunk), "utf-8");

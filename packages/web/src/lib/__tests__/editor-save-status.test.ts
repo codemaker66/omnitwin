@@ -61,6 +61,21 @@ describe("editor save status", () => {
     })).toBe("unsaved");
   });
 
+  // A refused clear of a note leaves nothing unsaved (isDirty false) while its
+  // notice stands, and a save that lands since sets lastSavedAt: the status is
+  // still not saved (ruling R1(b) on #388; delta review at 33a8e0ad, T3).
+  it("reports unsaved, not saved, while a refused clear's notice stands over a layout with nothing left unsaved", () => {
+    expect(deriveEditorSaveStatus({
+      configId: "TEST ONLY layout",
+      isDirty: false,
+      isSaving: false,
+      saveError: "Table 7's note was not removed: it was changed somewhere else, and that note cannot be shown here.",
+      refusedForHeldNote: true,
+      lastSavedAt: new Date(),
+      isOnline: true,
+    })).toBe("unsaved");
+  });
+
   it("does not imply autosave before a real save has happened", () => {
     const copy = copyForEditorSaveStatus("idle");
     expect(copy.label).toBe("Save Layout");
@@ -68,8 +83,14 @@ describe("editor save status", () => {
     expect(copy.description).not.toMatch(/instantly/i);
   });
 
-  it("uses an honest post-save label", () => {
-    expect(copyForEditorSaveStatus("saved").label).toBe("Saved just now");
+  it("recognises a clean server configuration even if a legacy response omitted its timestamp", () => {
+    expect(deriveEditorSaveStatus({ configId: "existing", isDirty: false, isSaving: false, saveError: null, lastSavedAt: null })).toBe("saved");
+    expect(deriveEditorSaveStatus({ configId: null, isDirty: false, isSaving: false, saveError: null, lastSavedAt: null })).toBe("idle");
+    expect(deriveEditorSaveStatus({ configId: "existing", isDirty: true, isSaving: false, saveError: null, lastSavedAt: null })).toBe("unsaved");
+  });
+
+  it("uses an age-neutral saved label for both newly saved and reopened layouts", () => {
+    expect(copyForEditorSaveStatus("saved").label).toBe("Layout saved");
   });
 
   it("does not claim offline changes are server-saved", () => {

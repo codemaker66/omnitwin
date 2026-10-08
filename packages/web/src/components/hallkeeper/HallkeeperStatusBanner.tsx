@@ -40,6 +40,7 @@ interface StatusMeta {
 function describeStatus(
   status: ConfigurationReviewStatus,
   snapshot: SnapshotEnvelope | null,
+  timeZone: string,
 ): StatusMeta {
   const version = snapshot !== null ? ` · v${String(snapshot.version)}` : "";
   const approvedAt = snapshot?.approvedAt ?? null;
@@ -48,9 +49,11 @@ function describeStatus(
     case "approved": {
       const approvedStamp = approvedAt === null
         ? ""
-        : ` · approved ${new Date(approvedAt).toLocaleString(undefined, {
+        // The venue's own clock and a British 24-hour time, whatever the
+        // reader's device is set to.
+        : ` · approved ${new Date(approvedAt).toLocaleString("en-GB", {
             weekday: "short", day: "numeric", month: "short",
-            hour: "2-digit", minute: "2-digit",
+            hour: "2-digit", minute: "2-digit", timeZone,
           })}`;
       return {
         label: "Approved — source of truth",
@@ -65,9 +68,13 @@ function describeStatus(
       return {
         label: "Awaiting approval",
         detail: `Preview only${version} — the venue hasn't signed off yet.`,
-        background: "#fef9e6",
-        borderColor: "#8a6a00",
-        color: "#8a6a00",
+        // Awaiting = the register's signal hue, sage ink (--vv-sage-ink), on
+        // an ivory ground (--vv-ivory-3) so it cannot be read as the green
+        // "Approved"; "Changes requested" below takes oxblood (--vv-oxblood
+        // on --vv-oxblood-bg). Fix round 1 had put both on one copper ink.
+        background: "#fbf8ee",
+        borderColor: "#4a6650",
+        color: "#4a6650",
         critical: true,
       };
     case "under_review":
@@ -83,9 +90,9 @@ function describeStatus(
       return {
         label: "Changes requested",
         detail: "The venue asked the planner for revisions. A new version will replace this draft.",
-        background: "#fff4e0",
-        borderColor: "#8c5a00",
-        color: "#8c5a00",
+        background: "#fbf0ec",
+        borderColor: "#8e3a2c",
+        color: "#8e3a2c",
         critical: true,
       };
     case "rejected":
@@ -129,10 +136,13 @@ function describeStatus(
 
 interface HallkeeperStatusBannerProps {
   readonly configId: string;
+  /** The venue's IANA zone, for the approval time. */
+  readonly timeZone: string;
+  readonly compact?: boolean;
 }
 
 export function HallkeeperStatusBanner(
-  { configId }: HallkeeperStatusBannerProps,
+  { configId, timeZone, compact = false }: HallkeeperStatusBannerProps,
 ): React.ReactElement | null {
   const [status, setStatus] = useState<ConfigurationReviewStatus | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotEnvelope | null>(null);
@@ -166,25 +176,30 @@ export function HallkeeperStatusBanner(
 
   if (!loaded || status === null) return null;
 
-  const meta = describeStatus(status, snapshot);
+  const meta = describeStatus(status, snapshot, timeZone);
 
   return (
     <div
       role={meta.critical ? "alert" : "status"}
       aria-live={meta.critical ? "assertive" : "polite"}
       style={{
-        margin: "0 0 12px",
-        padding: "10px 14px",
+        margin: compact ? 0 : "0 0 12px",
+        display: compact ? "flex" : "block",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: compact ? 8 : 0,
+        padding: compact ? "6px 10px" : "10px 14px",
         borderLeft: `4px solid ${meta.borderColor}`,
         background: meta.background,
         color: meta.color,
         borderRadius: "0 6px 6px 0",
         fontFamily: "inherit",
-        fontSize: 13,
+        // Nothing operational under 12 px (roadmap N4).
+        fontSize: compact ? 12 : 13,
         lineHeight: 1.4,
       }}
     >
-      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", opacity: 0.85 }}>
+      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase" }}>
         {meta.label}
       </div>
       <div style={{ marginTop: 2 }}>{meta.detail}</div>

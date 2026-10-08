@@ -1,6 +1,7 @@
 import { z } from "zod";
-import type { EventInstructions, GuestEnquiry } from "@omnitwin/types";
-import { ApiError, api } from "./client.js";
+import { ConfigurationReviewStatusSchema, type EventInstructions, type GangwayReview, type GuestEnquiry, type PlannerEventKindSchema } from "@omnitwin/types";
+import { api } from "./client.js";
+import { trackedClaimSecret } from "../lib/tracked-claim-secret.js";
 
 // ---------------------------------------------------------------------------
 // Response schemas — Zod validation at the API boundary
@@ -35,9 +36,12 @@ export interface ObjectMetadata {
   readonly displayLabel?: string;
   /** Planner-authored note surfaced on the hallkeeper sheet. */
   readonly notes?: string;
+  /** Said by the API in place of `notes`, to a reader a guest plan's notes
+   *  are kept from: this piece holds one. Never sent back. */
+  readonly noteHeld?: boolean;
 }
 
-const ObjectMetadataResponseSchema = z.object({
+export const ObjectMetadataResponseSchema = z.object({
   clothed: z.boolean().optional(),
   clothStyle: z.enum(["black", "white"]).nullable().optional(),
   tableSetting: z.enum(["dinner"]).nullable().optional(),
@@ -46,6 +50,8 @@ const ObjectMetadataResponseSchema = z.object({
   groupId: z.string().nullable().optional(),
   displayLabel: z.string().optional(),
   notes: z.string().optional(),
+  // A mark, not the layout: anything but a boolean reads as absent.
+  noteHeld: z.boolean().optional().catch(undefined),
 }).nullable();
 
 const PlacedObjectResponseSchema = z.object({
@@ -73,6 +79,9 @@ const ConfigurationResponseSchema = z.object({
   name: z.string(),
   isPublicPreview: z.boolean(),
   revision: z.number().int().min(1),
+  // Keep the server timestamp for saved-state display after a clean reopen.
+  // Older responses may omit it; never substitute the browser's load time.
+  updatedAt: z.iso.datetime({ offset: true }).optional(),
   objects: z.array(PlacedObjectResponseSchema).optional(),
   // Event-level metadata (special instructions, day-of contact, phase
   // deadlines, access notes). Absent on legacy rows, null on cleared rows,
@@ -83,9 +92,30 @@ const ConfigurationResponseSchema = z.object({
   // field, Zod's default object mode strips metadata entirely and the
   // Event Details panel loads blank on every reopen.
   metadata: z.unknown().optional(),
+  // The review workflow's state (authenticated reads return the whole row).
+  // A value this client does not know reads as absent rather than failing
+  // the layout's load: the editor only needs to know when edits are refused.
+  reviewStatus: ConfigurationReviewStatusSchema.optional().catch(undefined),
+  // One of the venue's sample layouts (the row's is_template). Optional, and
+  // anything but a boolean reads as absent: a label never fails a load.
+  isTemplate: z.boolean().optional().catch(undefined),
+  // A guest plan's notes go only to the browser that made it, so the public
+  // read says which answer this is: true when the pieces carry their notes.
+  // Absent from an API before this, and from the signed-in routes; anything
+  // but true is "not said", never "included".
+  notesIncluded: z.boolean().optional().catch(undefined),
 });
 
 export type Configuration = z.infer<typeof ConfigurationResponseSchema>;
+
+// A new public plan comes back with the secret that lets this browser, and
+// only this browser, claim it into an account later (migration 0102). An API
+// from before 0102 sends none, and the plan then stays a public draft.
+const CreatedPublicConfigurationSchema = ConfigurationResponseSchema.extend({
+  claimSecret: z.string().min(16).optional(),
+});
+
+export type CreatedPublicConfiguration = z.infer<typeof CreatedPublicConfigurationSchema>;
 
 const PlacedObjectArraySchema = z.array(PlacedObjectResponseSchema);
 
@@ -119,12 +149,10 @@ export interface BatchObjectInput {
   readonly scale: number;
   readonly sortOrder: number;
   readonly metadata?: ObjectMetadata | null;
-}
-
-export interface RevisionConflict {
-  readonly expectedRevision: number;
-  readonly currentRevision: number;
-  readonly message: string;
+  /** The note this piece's note replaces, as the server last confirmed it to
+   *  this browser (lib/guest-plan-notes.ts). The public save reads it and
+   *  stores none of it. */
+  readonly replacesNote?: string;
 }
 
 /** Re-export the canonical guest enquiry input type from @omnitwin/types. */
@@ -134,75 +162,120 @@ export type GuestEnquiryInput = GuestEnquiry;
 // Public endpoints (no auth)
 // ---------------------------------------------------------------------------
 
-export async function createPublicConfig(spaceId: string, name?: string): Promise<Configuration> {
-  return api.post("/public/configurations", { spaceId, name }, true, ConfigurationResponseSchema);
+export async function createPublicConfig(spaceId: string, name?: string): Promise<CreatedPublicConfiguration> {
+  return api.post("/public/configurations", { spaceId, name }, true, CreatedPublicConfigurationSchema);
+}
+
+/** How a batch save travels: `keepalive` lets one sent as the page hides or
+ *  closes finish after the page has gone, when its body is small enough. */
+export interface BatchSaveTransport {
+  readonly keepalive?: boolean;
+}
+
+/** How a guest plan's save travels, and what it says of its notes. */
+export interface BatchSaveOptions extends BatchSaveTransport {
+  /** The document being saved was read with the plan's notes, so its notes
+   *  are the whole truth: the store says so only for a plan loaded from a
+   *  read that included them. The claim secret alone is not that word. */
+  readonly notesIncluded?: boolean;
+}
+
+/**
+ * A guest plan's notes go only to the browser that made the plan (final
+ * review, TENANCY-3): the API returns them when a request carries the claim
+ * secret that browser was given. Every anonymous read and save below presents
+ * it for a plan made here, and nothing for any other plan, so a plan opened
+ * from a link shows its layout without its notes.
+ *
+ * The secret says which browser is asking, not what the copy being saved was
+ * read with (a page that read the plan without its notes keeps work on the
+ * device). So a save's notes are taken as the whole truth only when it also
+ * says so (BatchSaveOptions.notesIncluded).
+ */
+function asMaker(configId: string): { planClaimSecret?: string } {
+  const secret = trackedClaimSecret(configId);
+  return secret === null ? {} : { planClaimSecret: secret };
 }
 
 export async function publicBatchSave(
   configId: string,
   objects: readonly BatchObjectInput[],
   expectedRevision: number,
+  options?: BatchSaveOptions,
 ): Promise<BatchSaveResponse> {
   return api.post(
     `/public/configurations/${configId}/objects/batch`,
-    { expectedRevision, objects },
+    { expectedRevision, objects, ...(options?.notesIncluded === true ? { notesIncluded: true } : {}) },
     true,
     BatchSaveResponseSchema,
+    { ...(options?.keepalive === true ? { keepalive: true } : {}), ...asMaker(configId) },
   );
 }
 
-export async function getPublicConfig(configId: string): Promise<Configuration> {
-  return api.get(`/public/configurations/${configId}`, ConfigurationResponseSchema);
+export async function getPublicConfig(configId: string, signal?: AbortSignal): Promise<Configuration> {
+  return api.get(`/public/configurations/${configId}`, ConfigurationResponseSchema, signal, asMaker(configId));
 }
 
 /**
  * Set the floor plan thumbnail on a public preview config.
- * Accepts a PNG data URL from the orthographic capture.
+ * Accepts a PNG or JPEG data URL of at most 270,000 characters; the planner
+ * sends PLAN_THUMBNAIL's JPEG (lib/ortho-capture.ts).
  */
 export async function updatePublicThumbnail(configId: string, thumbnailUrl: string): Promise<Configuration> {
-  return api.post(`/public/configurations/${configId}/thumbnail`, { thumbnailUrl }, true, ConfigurationResponseSchema);
+  return api.post(`/public/configurations/${configId}/thumbnail`, { thumbnailUrl }, true, ConfigurationResponseSchema, asMaker(configId));
 }
 
 // ---------------------------------------------------------------------------
 // Authenticated endpoints
 // ---------------------------------------------------------------------------
 
+/**
+ * The signed-in read. It returns the whole row and every piece's note to
+ * whoever it admits (the API's GET /configurations/:id withholds nothing), so
+ * its answer is a read with the plan's notes whether or not the API says so:
+ * the editor may save it through the signed-in route, which stores notes as
+ * sent. The public read of the same plan says for itself (getPublicConfig).
+ */
 export async function getConfig(configId: string): Promise<Configuration> {
-  return api.get(`/configurations/${configId}`, ConfigurationResponseSchema);
+  const config = await api.get(`/configurations/${configId}`, ConfigurationResponseSchema);
+  return { ...config, notesIncluded: true };
 }
 
-export async function claimConfig(configId: string): Promise<Configuration> {
-  return api.post(`/configurations/${configId}/claim`, undefined, undefined, ConfigurationResponseSchema);
+const ConfigurationSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  spaceId: z.string(),
+  venueId: z.string(),
+});
+
+export type ConfigurationSummary = z.infer<typeof ConfigurationSummarySchema>;
+
+/** Name and room of up to 100 layouts in one request. Layouts the caller may
+ *  not open, or that no longer exist, are absent from the result. */
+export async function getConfigSummaries(configIds: readonly string[]): Promise<ConfigurationSummary[]> {
+  const ids = configIds.map((id) => encodeURIComponent(id)).join(",");
+  return api.get(`/configurations/summaries?ids=${ids}`, z.array(ConfigurationSummarySchema));
+}
+
+/** Claims a public plan into the signed-in account with the secret its
+ *  creating browser was given; lib/planner-claim.ts is the caller. */
+export async function claimConfig(configId: string, claimSecret: string): Promise<Configuration> {
+  return api.post(`/configurations/${configId}/claim`, { claimSecret }, undefined, ConfigurationResponseSchema);
 }
 
 export async function authBatchSave(
   configId: string,
   objects: readonly BatchObjectInput[],
   expectedRevision: number,
+  transport?: BatchSaveTransport,
 ): Promise<BatchSaveResponse> {
   return api.post(
     `/configurations/${configId}/objects/batch`,
     { expectedRevision, objects },
     undefined,
     BatchSaveResponseSchema,
+    transport?.keepalive === true ? { keepalive: true } : undefined,
   );
-}
-
-const RevisionConflictDetailsSchema = z.object({
-  expectedRevision: z.number().int().min(1),
-  currentRevision: z.number().int().min(1),
-});
-
-export function parseRevisionConflict(err: unknown): RevisionConflict | null {
-  if (!(err instanceof ApiError)) return null;
-  if (err.status !== 409 || err.code !== "REVISION_CONFLICT") return null;
-  const parsed = RevisionConflictDetailsSchema.safeParse(err.details);
-  if (!parsed.success) return null;
-  return {
-    expectedRevision: parsed.data.expectedRevision,
-    currentRevision: parsed.data.currentRevision,
-    message: err.message,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -210,14 +283,23 @@ export function parseRevisionConflict(err: unknown): RevisionConflict | null {
 //
 // The planner's human layer: special instructions, day-of contact, per-
 // phase deadlines, access notes. Persists to the configurations.metadata
-// JSONB column via the auth PATCH endpoint. Pass null to clear.
+// JSONB column via the auth PATCH endpoint. Each key sent replaces the stored
+// one whole and the others are kept (a shallow merge on the server). No single
+// key can be removed: the server refuses null for instructions and
+// gangwayReview, and only a null for the whole value clears the column, every
+// key with it. An eventKind of null is an answer, not a removal: the person
+// skipped the question (lib/event-kind-record).
 // ---------------------------------------------------------------------------
 
 export interface ConfigMetadataInput {
-  readonly instructions?: EventInstructions | null;
+  readonly instructions?: EventInstructions;
+  /** The layout's gangway review, as lib/gangway-review-record writes it. */
+  readonly gangwayReview?: GangwayReview;
+  /** The kind of event the layout is for, as the planner asks it on first open; null when skipped (lib/event-kind-record). */
+  readonly eventKind?: z.infer<typeof PlannerEventKindSchema> | null;
 }
 
-const PatchConfigResponseSchema = z.object({ id: z.string() }).passthrough();
+const PatchConfigResponseSchema = z.object({ id: z.string() }).loose();
 
 export async function patchConfigMetadata(
   configId: string,

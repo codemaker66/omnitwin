@@ -6,6 +6,15 @@
 # production DATABASE_URL, then Railway's native GitHub integration
 # rebuilds + redeploys the container image automatically.
 #
+# Since 10 October 2026 Railway also migrates BEFORE it promotes a new
+# container: its pre-deploy command (declared in .railway/railway.ts and
+# applied to Railway's stored settings) runs the same tail gate and
+# the pending migrations inside the built image (src/scripts/
+# migrate-before-deploy.ts), so the API never runs ahead of its schema the
+# way it did for eleven minutes on 9 October (0087). This workflow stays
+# as the audited second pass with the explicit 0044 approval gate; when
+# Railway has already migrated it finds nothing pending.
+#
 # Railway deploy is deliberately NOT triggered from this workflow —
 # coupling deploy orchestration into our repo would mean a Railway-
 # token secret lives here indefinitely. Letting Railway's built-in
@@ -32,15 +41,33 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# The job's token reads this repository and nothing more.
+permissions:
+  contents: read
+
 jobs:
   migrate:
     name: Apply DB migrations
-    # Only proceed if CI actually succeeded.
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    # Only a CI run that succeeded on a push to this repository's master.
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 10
     steps:
+      # Before anything is fetched: the commit must already be on master.
+      - name: Refuse a commit master does not contain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          status="$(gh api "repos/${REPO}/compare/${HEAD_SHA}...master" --jq .status)"
+          case "${status}" in
+            identical|ahead) echo "master contains ${HEAD_SHA}." ;;
+            *) echo "::error::master does not contain ${HEAD_SHA} (compare status: ${status}); not deploying."; exit 1 ;;
+          esac
+
       - name: Checkout
         uses: actions/checkout@v5
         with:
@@ -67,7 +94,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           APPROVED_MIGRATION_0044_SHA256: ${{ vars.APPROVED_MIGRATION_0044_SHA256 }}
-        run: pnpm --filter @omnitwin/api db:verify-tail -- --deploy-gate
+        run: pnpm --filter @omnitwin/api db:verify-tail --deploy-gate
 
       - name: Apply pending Drizzle migrations
         env:

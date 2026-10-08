@@ -1,23 +1,30 @@
 import { type ReactElement } from "react";
 import { App as Editor3D } from "../../../App.js";
 import { CockpitNavRail } from "./CockpitNavRail.js";
-import { CockpitTopBar } from "./CockpitTopBar.js";
 import { CockpitRightDock } from "./CockpitRightDock.js";
+import { LensSheet } from "./LensSheet.js";
 import { WhenRibbon } from "./WhenRibbon.js";
 import { CockpitBottom } from "./CockpitBottom.js";
 import { CanvasLayerControls } from "./CanvasLayerControls.js";
 import { ToolPill } from "./ToolPill.js";
-import { CockpitMinimap } from "./CockpitMinimap.js";
 import { RoomResolveCaption } from "./RoomResolveCaption.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
+import { useSurveyedRoomStore } from "../../../stores/surveyed-room-store.js";
+import { surveyedRoomTrouble } from "../../surveyed-room/room-status.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { canReadInternalEventData } from "../../../lib/event-access.js";
+import { CLIENT_SIDE_ROLES, hasRole } from "../../../lib/role-capabilities.js";
+import { useOfferViewerLenses, useShownLens } from "../../../lib/use-lens-rail.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { SceneOutliner } from "./SceneOutliner.js";
+import { ReferenceRoomHeader } from "./ReferenceRoomHeader.js";
+import { ChromeClearHint, ChromeFoldControls, ChromeFoldMark, ChromePresence, ChromeSaveWord, ChromeSpine, PhoneChromeSeal } from "./ChromeFold.js";
 import "./PlannerCockpit.css";
+import "./ReferenceViewer.css";
 
 /**
- * The planner cockpit shell: a CSS grid that frames the live editable editor
- * (stage cell) with the navigation rail. In Phase 1 the top bar / Truth rail /
- * phase strip are labeled placeholders that Phase 2 replaces with real,
- * data-bound chrome.
+ * Frames the live editor with the desktop room/layers dock, inspector and
+ * actual room timeline. Narrow mobile layouts retain their existing controls.
  *
  * The stage hosts the full editor (App) so every editing surface — toolbox,
  * command deck, section slider, chair dialog, markup, measurement — stays
@@ -26,30 +33,57 @@ import "./PlannerCockpit.css";
  * lens is exposed as `data-cockpit-mode` so CSS shows the editing toolbar in
  * the Design lens only.
  */
-export function PlannerCockpit({ mobile = false }: { readonly mobile?: boolean }): ReactElement {
-  const activeMode = useCockpitStore((s) => s.activeMode);
+export function PlannerCockpit({ mobile = false, hasLinkedEvent = false }: { readonly mobile?: boolean; readonly hasLinkedEvent?: boolean }): ReactElement {
+  const auth = useAuthStore();
+  const canViewBookingTime = canReadInternalEventData(auth);
+  // The client's side gets its own ribbon (goal 19 S6): the room's day,
+  // anonymised, and the door to propose a time.
+  const clientSide = !canViewBookingTime && !auth.isLoading && auth.isAuthenticated && hasRole(CLIENT_SIDE_ROLES, auth.user?.role);
+  // Decision 5: the store learns which lenses this viewer may open, and the
+  // stage names the lens it shows (Design for one the viewer is not offered).
+  useOfferViewerLenses();
+  const activeMode = useShownLens();
   const resolvePhase = useCockpitStore((s) => s.roomResolve.phase);
+  // A surveyed room that could not load, or a photograph of it, is said on a phone too, as a failed capture is.
+  const surveyedTrouble = useSurveyedRoomStore((s) => surveyedRoomTrouble(s.status));
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const timelinePreviewMode = useLayoutTimelinePreviewStore((state) => state.mode);
   const timelineUnavailableMessage = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
   return (
     <div
-      className={`cockpit-shell${mobile ? " is-mobile" : ""}`}
+      className={`cockpit-shell${mobile ? " is-mobile" : " reference-viewer"}`}
       data-testid="cockpit-shell"
       data-layout-timeline-preview={String(timelinePreviewActive)}
     >
-      {mobile ? null : <CockpitTopBar key="topbar" />}
-      {mobile ? null : <CockpitNavRail key="rail" />}
-      <section
+      {mobile ? null : <div className="reference-left-dock" key="left-dock">
+        <CockpitNavRail />
+        <div className="reference-left-content"><ReferenceRoomHeader /><SceneOutliner /></div>
+      </div>}
+      {/* On the dock's edge, outside it: the dock clips, and its lens rail
+          runs to its foot. */}
+      {mobile ? null : <ChromeFoldMark key="left-fold-mark" unit="left" />}
+      {mobile ? null : <ChromeSpine key="left-spine" unit="left" />}
+      {/* T-615: the stage is the planner's <main>, and the landmark belongs
+          here rather than on the shell in EditorPage. A <main> wrapped around
+          the whole shell strips the implicit `banner` role off
+          ReferenceRoomHeader's <header> and `contentinfo` off
+          ClientEventScheduleDock's <footer> — HTML grants those roles only to
+          a <header>/<footer> with no sectioning ancestor — so it would remove
+          two landmarks to add one. Both are siblings of this element and keep
+          their roles. This was a <section> (role=region) with the same
+          aria-label; nothing selects it by that role. */}
+      <main
         key="stage"
+        id="main-content"
         className="cockpit-stage"
         data-cockpit-mode={activeMode}
         data-resolve-phase={resolvePhase}
         data-layout-timeline-preview={String(timelinePreviewActive)}
         aria-label="Planner scene"
       >
-        <Editor3D />
-        {mobile || timelinePreviewActive ? null : <RoomResolveCaption />}
+        <Editor3D compactDesktop={!mobile} />
+        {timelinePreviewActive || (mobile && resolvePhase !== "degraded" && resolvePhase !== "unavailable" && !surveyedTrouble)
+          ? null : <RoomResolveCaption />}
         {timelinePreviewActive && (
           <p
             className="layout-timeline-preview-caption"
@@ -64,9 +98,12 @@ export function PlannerCockpit({ mobile = false }: { readonly mobile?: boolean }
           </p>
         )}
         {mobile || timelinePreviewActive ? null : <ToolPill />}
-        {mobile || timelinePreviewActive ? null : <CanvasLayerControls />}
-        {mobile ? null : <CockpitMinimap />}
-      </section>
+        {mobile || timelinePreviewActive ? null : <ChromeFoldControls unit="top" />}
+        {mobile || timelinePreviewActive ? null : <CanvasLayerControls embedded />}
+      </main>
+      {/* Above the stage, as the side ones are: the room timeline's bar is
+          drawn over the stage and would bury the bottom mark's lower edge. */}
+      {mobile || timelinePreviewActive ? null : <ChromeFoldControls key="bottom-fold" unit="bottom" />}
       {mobile ? null : timelinePreviewActive ? (
         <aside
           key="preview-lock"
@@ -76,13 +113,23 @@ export function PlannerCockpit({ mobile = false }: { readonly mobile?: boolean }
         >
           <span className="cockpit-preview-lock__title">Phase preview</span>
           <strong>Editing is paused</strong>
-          <p>Return to the saved plan from the timeline before changing this layout.</p>
+          <p>Return to the saved plan to edit.</p>
         </aside>
       ) : <CockpitRightDock key="right-dock" />}
+      {mobile || timelinePreviewActive ? null : <ChromeFoldControls key="right-fold" unit="right" />}
       {/* The When ribbon (S2) shares the transport's clock and booking; it
           rests while a phase preview holds the stage. */}
-      {mobile || timelinePreviewActive ? null : <WhenRibbon />}
-      <CockpitBottom key="room-layout-timeline" />
+      {mobile || timelinePreviewActive || !hasLinkedEvent || !(canViewBookingTime || clientSide) ? null : <details className="reference-when-ribbon"><summary>{clientSide ? "Your time" : "Booking time"}</summary><WhenRibbon /></details>}
+      <CockpitBottom key="room-layout-timeline" initiallyCollapsed={!mobile} />
+      {/* Phones and tablets have no right dock: a chosen lens rises as a
+          bottom sheet instead (it portals itself above the planner chrome). */}
+      {mobile ? <LensSheet key="lens-sheet" /> : null}
+      {mobile ? <PhoneChromeSeal key="phone-seal" /> : null}
+      <ChromeClearHint key="clear-hint" />
+      <ChromeSaveWord key="save-word" mobile={mobile} />
+      {/* T-680: every panel folds to a spine, and \ or the crest clears them
+          all. Last, and a leaf, so clearing never draws the cockpit again. */}
+      <ChromePresence key="chrome-presence" />
     </div>
   );
 }

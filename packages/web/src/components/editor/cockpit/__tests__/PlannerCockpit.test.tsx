@@ -1,23 +1,151 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useCockpitStore } from "../../../../stores/cockpit-store.js";
+import { useAuthStore } from "../../../../stores/auth-store.js";
+import { useChromePresenceStore } from "../../../../stores/chrome-presence-store.js";
+import { useSurveyedRoomStore } from "../../../../stores/surveyed-room-store.js";
 
 // The cockpit hosts the full editor (App) in its stage; mock it to a stand-in
 // so the test stays a structural shell test (no WebGL). The top bar reads
 // router + store context of its own, so mock it too for this shell test.
-vi.mock("../../../../App.js", () => ({ App: () => <div data-testid="mock-editor-3d" /> }));
-vi.mock("../CockpitTopBar.js", () => ({ CockpitTopBar: () => <header data-testid="cockpit-topbar-mock" /> }));
+// Counted, so a test can say when the cockpit draws its hall again.
+const editorDrawn = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../../../../App.js", () => ({ App: () => { editorDrawn.count += 1; return <div data-testid="mock-editor-3d" />; } }));
+// The header's save line (headerSaveLabel) stays real: the chrome's save word speaks it.
+vi.mock("../ReferenceRoomHeader.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../ReferenceRoomHeader.js")>(),
+  ReferenceRoomHeader: () => <header data-testid="reference-room-header-mock" />,
+}));
 vi.mock("../CockpitRightDock.js", () => ({ CockpitRightDock: () => <aside data-testid="cockpit-dock-mock" /> }));
 vi.mock("../CockpitBottom.js", () => ({ CockpitBottom: () => <footer data-testid="cockpit-bottom-mock" /> }));
+// The phone lens sheet has its own suite (LensSheet.test.tsx); here only where
+// it is mounted matters.
+vi.mock("../LensSheet.js", () => ({ LensSheet: () => <div data-testid="lens-sheet-mock" /> }));
 // The When ribbon reads router search params (its ?eventId corridor) and
 // fetches the calendar — out of scope for a structural shell test.
 vi.mock("../WhenRibbon.js", () => ({ WhenRibbon: () => <aside data-testid="when-ribbon-mock" /> }));
 
 const { PlannerCockpit } = await import("../PlannerCockpit.js");
 
-afterEach(() => { cleanup(); useCockpitStore.getState().reset(); });
+function seedUser(role: string, platformRole: "none" | "admin" = "none"): void {
+  useAuthStore.getState().setUser({ id: "operator", role, platformRole, venueId: "venue", name: "Operator", email: "operator@example.test" });
+}
+
+beforeEach(() => { seedUser("staff"); });
+afterEach(() => { cleanup(); useCockpitStore.getState().reset(); useAuthStore.getState().logout(); });
 
 describe("PlannerCockpit", () => {
+  it("does not render an empty booking disclosure for an unknown role", () => {
+    seedUser("unknown");
+    const { container } = render(<PlannerCockpit hasLinkedEvent />);
+    expect(screen.queryByText("Booking time")).toBeNull();
+    expect(screen.queryByTestId("when-ribbon-mock")).toBeNull();
+    expect(container.querySelector(".reference-when-ribbon")).toBeNull();
+  });
+
+  it.each(["client", "planner"])("gives the client's side its own time disclosure, never the office's, for %s (goal 19 S6)", (role) => {
+    seedUser(role);
+    render(<PlannerCockpit hasLinkedEvent />);
+    expect(screen.getByText("Your time")).toBeTruthy();
+    expect(screen.queryByText("Booking time")).toBeNull();
+    expect(screen.getByTestId("when-ribbon-mock")).toBeTruthy();
+  });
+
+  it.each(["client", "planner"])("mounts nothing for %s without a linked event", (role) => {
+    seedUser(role);
+    const { container } = render(<PlannerCockpit />);
+    expect(container.querySelector(".reference-when-ribbon")).toBeNull();
+  });
+
+  it.each(["staff", "admin", "hallkeeper"])("keeps the booking disclosure for an authenticated %s", (role) => {
+    seedUser(role);
+    render(<PlannerCockpit hasLinkedEvent />);
+    expect(screen.getByText("Booking time")).toBeTruthy();
+    expect(screen.getByTestId("when-ribbon-mock")).toBeTruthy();
+  });
+
+  it("keeps the booking disclosure for a platform admin with a customer base role", () => {
+    seedUser("planner", "admin");
+    render(<PlannerCockpit hasLinkedEvent />);
+    expect(screen.getByText("Booking time")).toBeTruthy();
+  });
+
+  it.each(["checking", "signed out"])("removes the booking disclosure while %s", (state) => {
+    render(<PlannerCockpit hasLinkedEvent />);
+    act(() => {
+      if (state === "checking") useAuthStore.getState().setLoading(true);
+      else useAuthStore.getState().logout();
+    });
+    expect(screen.queryByText("Booking time")).toBeNull();
+    expect(screen.queryByTestId("when-ribbon-mock")).toBeNull();
+  });
+
+  it.each([
+    { role: "client", mobile: true }, { role: "client", mobile: false },
+    { role: "planner", mobile: true }, { role: "planner", mobile: false },
+  ])("keeps capture failure visible without staff booking controls for $role on mobile=$mobile", ({ role, mobile }) => {
+    seedUser(role);
+    useCockpitStore.getState().setRoomResolve({ phase: "unavailable", loadedChunks: 1, totalChunks: 12 });
+    render(<PlannerCockpit mobile={mobile} hasLinkedEvent />);
+    expect(screen.getByTestId("room-resolve-caption").textContent).toContain("Room capture could not load");
+    expect(screen.queryByText("Booking time")).toBeNull();
+    // The client's side keeps its own ribbon on a desktop; phones get none.
+    if (mobile) expect(screen.queryByTestId("when-ribbon-mock")).toBeNull();
+    else expect(screen.getByText("Your time")).toBeTruthy();
+  });
+
+  it.each([true, false])("keeps settled capture failure visible without working motion on mobile=%s", (mobile) => {
+    useCockpitStore.getState().setRoomResolve({ phase: "unavailable", loadedChunks: 1, totalChunks: 12 });
+    const { rerender } = render(<PlannerCockpit mobile={mobile} />);
+    const caption = screen.getByTestId("room-resolve-caption");
+    expect(caption.getAttribute("data-visible")).toBe("true");
+    expect(caption.textContent).toContain("Room capture could not load");
+    expect(caption.querySelector("svg")).toBeNull();
+    useCockpitStore.getState().setRoomResolve({ phase: "degraded", loadedChunks: 11, totalChunks: 12 });
+    rerender(<PlannerCockpit mobile={mobile} />);
+    expect(screen.getByTestId("room-resolve-caption").textContent).toContain("Part of the room capture");
+    expect(screen.getByTestId("room-resolve-caption").querySelector("svg")).toBeNull();
+  });
+  it.each([true, false])("says that a surveyed room could not load on mobile=%s, and on a phone only then", (mobile) => {
+    const store = useSurveyedRoomStore.getState();
+    try {
+      // Still loading: a phone keeps its stage clear, as it does while a capture loads.
+      store.publish({ roomName: "Saloon", phase: "loading", files: { settled: 1, expected: 3 }, failure: null });
+      const { rerender } = render(<PlannerCockpit mobile={mobile} />);
+      if (mobile) expect(screen.queryByTestId("room-resolve-caption")).toBeNull();
+      else expect(screen.getByTestId("room-resolve-caption").textContent).toContain("Loading the Saloon as surveyed");
+      act(() => { store.publish({ roomName: "Saloon", phase: "failed", files: { settled: 0, expected: null }, failure: "survey.json (http): HTTP 404" }); });
+      rerender(<PlannerCockpit mobile={mobile} />);
+      const caption = screen.getByTestId("room-resolve-caption");
+      expect(caption.getAttribute("data-visible")).toBe("true");
+      expect(caption.textContent).toContain("The surveyed Saloon could not load");
+      expect(caption.querySelector("svg")).toBeNull();
+    } finally {
+      act(() => { store.publish(null); });
+    }
+  });
+
+  it("keeps booking controls reachable independently of the layout timeline's expansion", () => {
+    const { container, rerender } = render(<PlannerCockpit hasLinkedEvent />);
+    const disclosure = screen.getByText("Booking time").closest("details");
+    expect(disclosure).not.toBeNull();
+    expect(disclosure?.querySelector('[data-testid="when-ribbon-mock"]')).not.toBeNull();
+    expect(container.querySelector(".reference-when-ribbon")?.parentElement).toBe(screen.getByTestId("cockpit-shell"));
+    rerender(<PlannerCockpit hasLinkedEvent={false} />);
+    expect(screen.queryByText("Booking time")).toBeNull();
+  });
+  it("gives phones and tablets the lens sheet in place of the right dock", () => {
+    render(<PlannerCockpit mobile />);
+    expect(screen.getByTestId("lens-sheet-mock")).toBeTruthy();
+    expect(screen.queryByTestId("cockpit-dock-mock")).toBeNull();
+  });
+
+  it("keeps lenses in the right dock on a desktop, with no sheet", () => {
+    render(<PlannerCockpit />);
+    expect(screen.getByTestId("cockpit-dock-mock")).toBeTruthy();
+    expect(screen.queryByTestId("lens-sheet-mock")).toBeNull();
+  });
+
   it("renders the grid regions, the live editor, and the nav rail", () => {
     render(<PlannerCockpit />);
     expect(screen.getByTestId("cockpit-shell")).toBeTruthy();
@@ -59,5 +187,46 @@ describe("PlannerCockpit", () => {
 
     expect(container.querySelector(".cockpit-stage")?.getAttribute("data-resolve-phase")).toBe("fallback");
     expect(screen.getByTestId("room-resolve-caption").getAttribute("data-visible")).toBe("false");
+  });
+
+  it("pauses pending capture motion and announcements in Model without claiming unseen chunks are ready", () => {
+    useCockpitStore.getState().setRoomResolve({ phase: "developing", loadedChunks: 0, totalChunks: 7 });
+    render(<PlannerCockpit />);
+    const caption = screen.getByTestId("room-resolve-caption");
+    expect(caption.querySelector("svg")).not.toBeNull();
+    act(() => { useCockpitStore.getState().setLayerMode("mesh"); });
+    expect(caption.getAttribute("data-visible")).toBe("false");
+    expect(caption.getAttribute("aria-hidden")).toBe("true");
+    expect(caption.getAttribute("aria-live")).toBe("off");
+    expect(caption.querySelector("svg")).toBeNull();
+    expect(useCockpitStore.getState().roomResolve).toEqual({ phase: "developing", loadedChunks: 0, totalChunks: 7 });
+    act(() => { useCockpitStore.getState().setLayerMode("splat"); });
+    expect(caption.getAttribute("data-visible")).toBe("true");
+    expect(caption.getAttribute("aria-hidden")).toBe("false");
+    expect(caption.getAttribute("aria-live")).toBe("polite");
+    expect(caption.querySelector("svg")).not.toBeNull();
+  });
+
+  it.each(["degraded", "unavailable"] as const)("keeps the terminal %s capture notice visible in Model", (phase) => {
+    useCockpitStore.getState().setLayerMode("mesh");
+    useCockpitStore.getState().setRoomResolve({ phase, loadedChunks: 0, totalChunks: 7 });
+    render(<PlannerCockpit />);
+    const caption = screen.getByTestId("room-resolve-caption");
+    expect(caption.getAttribute("data-visible")).toBe("true");
+    expect(caption.getAttribute("aria-live")).toBe("polite");
+    expect(caption.querySelector("svg")).toBeNull();
+  });
+
+  // T-680 performance review, 4 Nov: the cockpit itself listened for
+  // clear-all, so every clear and restore drew the whole cockpit again, the
+  // hall's editor with it (65-103 ms of script a change against 12 idle).
+  it("clears and restores the tools without drawing the cockpit or its hall again", () => {
+    render(<PlannerCockpit />);
+    const drawn = editorDrawn.count;
+    act(() => { useChromePresenceStore.getState().clearAll(); });
+    expect(document.documentElement.getAttribute("data-planner-chrome")).toBe("cleared");
+    act(() => { useChromePresenceStore.getState().restoreAll(); });
+    expect(useChromePresenceStore.getState().cleared).toBe(false);
+    expect(editorDrawn.count).toBe(drawn);
   });
 });

@@ -1,9 +1,18 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
+import type { BatchObjectInput } from "../src/api/configurations.js";
+
+declare global {
+  interface Window {
+    __venPerf?: { gl: WebGLRenderer | import("three/webgpu").WebGPURenderer; scene: Scene; camera: Camera };
+  }
+}
 
 const API = "http://localhost:3001";
 const CONFIG_ID = "e2e-mobile-config";
 const VENUE_ID = "e2e-mobile-venue";
 const SPACE_ID = "e2e-mobile-space";
+const TABLE_ASSET_ID = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 
 const TRUTH_MODE_SUMMARY_FIXTURE = {
   targetType: "configuration",
@@ -53,7 +62,7 @@ const TABLET_VIEWPORTS: readonly ViewportCase[] = [
 const MOCK_OBJECT = {
   id: "e2e-mobile-obj-001",
   configurationId: CONFIG_ID,
-  assetDefinitionId: "round-table-6ft",
+  assetDefinitionId: TABLE_ASSET_ID,
   positionX: "0",
   positionY: "0",
   positionZ: "0",
@@ -101,6 +110,60 @@ function expectWithinViewport(box: Box | null, viewport: ViewportCase): void {
   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
 }
 
+/** Presses Tab until `target` has focus, the way a keyboard user reaches it. */
+async function tabTo(page: Page, target: Locator, maxPresses = 80): Promise<void> {
+  for (let press = 0; press < maxPresses; press += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
+}
+
+/**
+ * One tool's card shows, placed on the side its toolbar's layout opens toward, wholly on
+ * screen, covering none of the toolbar's tools, and it stays.
+ */
+async function expectCardBesideToolbar(card: Locator, toolbar: Locator, side: "left" | "right"): Promise<void> {
+  // Tab ran through other tools on its way; their cards are gone, not stacked with this
+  // one (that they go at once is the unit test's: "shows one card at a time").
+  await expect(card).toHaveCount(1);
+  // Placed (an unplaced card waits with visibility: hidden), on its layout's side: the More
+  // panel's `--tool-cards: left` (ReferenceViewer.css), over the room, not the dock.
+  await expect(card).toBeVisible();
+  await expect(card).toHaveAttribute("data-side", side);
+  await expect(card).toBeInViewport({ ratio: 1 });
+  const cardBox = await card.boundingBox();
+  const barBox = await toolbar.boundingBox();
+  expect(cardBox).not.toBeNull();
+  expect(barBox).not.toBeNull();
+  if (cardBox === null || barBox === null) return;
+  const clear = cardBox.x >= barBox.x + barBox.width || cardBox.x + cardBox.width <= barBox.x;
+  expect(clear, `card ${JSON.stringify(cardBox)} overlaps toolbar ${JSON.stringify(barBox)}`).toBe(true);
+  // And it stays: past a card's 250 ms exit it is still there, still shown.
+  await card.page().waitForTimeout(400);
+  await expect(card).toHaveCount(1);
+  await expect(card).toBeVisible();
+}
+
+/**
+ * A button's description in Chromium's own accessibility tree, the one a screen reader is
+ * given. Searched within one test id's element: the tool pill has a Rotate button too.
+ */
+async function chromiumDescription(page: Page, withinTestId: string, name: string): Promise<string | null> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: `[data-testid="${withinTestId}"]` });
+    const { nodes } = await cdp.send("Accessibility.queryAXTree", { nodeId, accessibleName: name, role: "button" });
+    const exposed = nodes.filter((node) => !node.ignored);
+    expect(exposed, `exposed buttons named ${name}`).toHaveLength(1);
+    const value: unknown = exposed[0]?.description?.value;
+    return typeof value === "string" ? value : null;
+  } finally {
+    await cdp.detach();
+  }
+}
+
 function expectOutsideSceneCenter(box: Box | null, viewport: ViewportCase): void {
   expect(box).not.toBeNull();
   if (box === null) return;
@@ -118,7 +181,14 @@ function expectOutsideSceneCenter(box: Box | null, viewport: ViewportCase): void
   expect(overlaps).toBe(false);
 }
 
-async function mockPlannerApis(page: Page): Promise<void> {
+async function mockPlannerApis(page: Page, onSave?: (objects: readonly BatchObjectInput[]) => void): Promise<void> {
+  await page.route(`${API}/venues/${VENUE_ID}`, (route) => {
+    void route.fulfill({ json: { data: {
+      id: VENUE_ID, name: "Trades Hall", slug: "trades-hall",
+      address: "85 Glassford Street", logoUrl: null, brandColour: null,
+      spaces: [MOCK_SPACE],
+    } } });
+  });
   await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
     void route.fulfill({ json: { data: MOCK_CONFIG } });
   });
@@ -126,7 +196,15 @@ async function mockPlannerApis(page: Page): Promise<void> {
     void route.fulfill({ json: { data: MOCK_SPACE } });
   });
   await page.route(`${API}/public/configurations/${CONFIG_ID}/objects/batch`, (route) => {
-    void route.fulfill({ json: { data: { objects: [MOCK_OBJECT], revision: 2 } } });
+    const body = route.request().postDataJSON() as { readonly objects: readonly BatchObjectInput[] };
+    onSave?.(body.objects);
+    const objects = body.objects.map((object, index) => ({
+      ...object, id: object.id ?? `e2e-saved-${String(index)}`, configurationId: CONFIG_ID,
+      positionX: String(object.positionX), positionY: String(object.positionY), positionZ: String(object.positionZ),
+      rotationX: String(object.rotationX), rotationY: String(object.rotationY), rotationZ: String(object.rotationZ),
+      scale: String(object.scale), metadata: object.metadata ?? null,
+    }));
+    void route.fulfill({ json: { data: { objects, revision: 2 } } });
   });
   await page.route(`${API}/public/configurations/${CONFIG_ID}/thumbnail`, (route) => {
     void route.fulfill({ json: { data: MOCK_CONFIG } });
@@ -159,9 +237,16 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(hasOverflow).toBe(false);
 }
 
+// These cases open a furnished Grand Hall layout to test the shell at rest. The Grand Assembly plays a layout the
+// first time it opens on a device, with the chrome stepped back (grand-assembly.spec.ts); it is turned off on this
+// one (flag.ts).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.localStorage.setItem("venviewer.assembly", "off"); });
+});
+
 test.describe("3D planner mobile shell", () => {
   for (const viewport of PHONE_VIEWPORTS) {
-    test(`${viewport.name} uses touch-native chrome without clipped controls`, async ({ page }) => {
+    test(`${viewport.name} uses touch-native chrome without clipped controls`, async ({ page }, testInfo) => {
       const consoleErrors = await openPlanner(page, viewport);
 
       await expectNoHorizontalOverflow(page);
@@ -186,13 +271,41 @@ test.describe("3D planner mobile shell", () => {
       await expect(toolbar).toBeVisible();
       expectWithinViewport(await toolbar.boundingBox(), viewport);
 
-      await expect(page.getByText(/Save Layout|Saved just now|Unsaved changes|Saving|Save failed|Offline/)).toBeVisible();
+      await expect(topBar.getByText("Layout saved", { exact: true })).toBeVisible();
       await expect(toolbar.getByRole("button", { name: "Add" })).toBeVisible();
       await expect(toolbar.getByRole("button", { name: "View" })).toBeVisible();
       await expect(toolbar.getByRole("button", { name: "More" })).toBeVisible();
 
-      await toolbar.getByRole("button", { name: "Add" }).click();
-      await page.getByTestId("furniture-panel").getByText("6ft Round Table").click();
+      const add = toolbar.getByRole("button", { name: "Add", exact: true });
+      await add.click();
+      const catalogue = page.getByRole("region", { name: "Furniture catalogue", exact: true });
+      await expect(catalogue).toBeVisible();
+      // Measure the settled sheet, not its intentional entrance translation.
+      await expect.poll(async () => {
+        const box = await catalogue.boundingBox();
+        return box !== null && box.x >= -1 && box.y >= -1
+          && box.x + box.width <= viewport.width + 1
+          && box.y + box.height <= viewport.height + 1;
+      }, { message: "catalogue entrance settles fully inside the viewport" }).toBe(true);
+      await catalogue.getByRole("button", { name: "Close furniture catalogue" }).click();
+      await expect(catalogue).toBeHidden();
+      await expect(add).toBeFocused();
+      await add.click();
+      await catalogue.getByRole("textbox", { name: "Search furniture" }).focus();
+      await page.keyboard.press("Escape");
+      await expect(catalogue).toBeHidden();
+      await expect(add).toBeFocused();
+      await add.click();
+      const item = catalogue.getByText("6ft Round Table", { exact: true });
+      await item.scrollIntoViewIfNeeded();
+      await expect.poll(() => item.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }), { message: "catalogue item must receive the pointer above the planner chrome" }).toBe(true);
+      if (viewport.width === 320) {
+        await testInfo.attach("small-phone-catalogue", { body: await page.screenshot(), contentType: "image/png" });
+      }
+      await item.click();
       const placingSheet = page.getByTestId("mobile-planner-sheet");
       await expect(placingSheet).toBeVisible();
       await expect(page.getByText("Tap to place 6ft Round Table")).toBeVisible();
@@ -211,12 +324,27 @@ test.describe("3D planner mobile shell", () => {
       const consoleErrors = await openPlanner(page, viewport);
 
       await expectNoHorizontalOverflow(page);
+      const tools = page.getByRole("toolbar", { name: "Planner tools" });
+      await expect(tools).toBeVisible();
+      expectWithinViewport(await tools.boundingBox(), viewport);
+      for (const name of ["Select", "Move", "Rotate", "Measure"]) {
+        const tool = tools.getByRole("button", { name, exact: true });
+        await expect(tool).toBeVisible();
+        expectWithinViewport(await tool.boundingBox(), viewport);
+      }
+      // Catalogue pieces have real sizes, so Scale is gone (spec D10, QoL B-07).
+      await expect(tools.getByRole("button", { name: "Scale", exact: true })).toHaveCount(0);
+      // The current reference viewer discloses extra tools instead of using
+      // the retired full-height rail. Verify the real controls remain usable.
+      const more = page.getByRole("button", { name: "More planner tools", exact: true });
+      await more.click();
+      await expect(more).toHaveAttribute("aria-expanded", "true");
       const toolbar = page.getByTestId("planner-toolbar");
       await expect(toolbar).toBeVisible();
-      const toolbarBox = await toolbar.boundingBox();
-      expectWithinViewport(toolbarBox, viewport);
-      expect(toolbarBox?.height ?? 0).toBeGreaterThan(viewport.height * 0.5);
-      expect(toolbarBox?.width ?? 0).toBeLessThanOrEqual(80);
+      expectWithinViewport(await toolbar.boundingBox(), viewport);
+      await expect(toolbar.getByRole("button", { name: "Add Furniture", exact: true })).toBeVisible();
+      await more.click();
+      await expect(toolbar).toBeHidden();
 
       const sendButton = page.getByRole("button", { name: "Send to Events Team" });
       await expect(sendButton).toBeVisible();
@@ -232,9 +360,186 @@ test.describe("3D planner mobile shell", () => {
     const consoleErrors = await openPlanner(page, desktop);
 
     await expectNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: "Rotate" }).hover();
-    await expect(page.getByText("SHORTCUT")).toBeVisible();
-    await expect(page.getByText("Q / E")).toBeVisible();
+    const more = page.getByRole("button", { name: "More planner tools", exact: true });
+    await more.click();
+    const toolbar = page.getByTestId("planner-toolbar");
+    const rotate = toolbar.getByRole("button", { name: "Rotate", exact: true });
+    const spoken = "Rotate selected furniture in 15° steps. Shortcut: Q / E.";
+    await rotate.hover();
+    // The card, not each tool's hidden description, which says "Shortcut: Q / E." for a screen reader.
+    const card = page.getByTestId("toolbox-tooltip");
+    await expect(card.getByText("SHORTCUT", { exact: true })).toBeVisible();
+    // Visible is not readable: in the scrolling panel the card was cut off at its edge. An
+    // IntersectionObserver counts an ancestor's clip, so the whole badge must be on screen.
+    await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectCardBesideToolbar(card, toolbar, "left");
+    // Playwright's own accessible-description computation, run in Chromium...
+    await expect(rotate).toHaveAccessibleDescription(spoken);
+    // ...and Chromium's accessibility tree, which is what a screen reader is given.
+    expect(await chromiumDescription(page, "planner-toolbar", "Rotate")).toBe(spoken);
+
+    // A keyboard user, with a piece selected: the selection is a lower layer of the one Escape order.
+    await page.mouse.move(640, 760);
+    await expect(card).toHaveCount(0);
+    const tableRow = page.getByTestId("reference-scene-outliner").getByRole("button", { name: /Table 1/u });
+    await tableRow.click();
+    await expect(tableRow).toHaveAttribute("aria-pressed", "true");
+    // Tab onto Rotate and its whole card shows at once.
+    await tabTo(page, rotate);
+    await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectCardBesideToolbar(card, toolbar, "left");
+    // Escape takes the card down and nothing else: the piece stays selected, Rotate keeps focus...
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    await expect(rotate).toBeFocused();
+    await expect(tableRow).toHaveAttribute("aria-pressed", "true");
+    // ...and the next Escape reaches the selection, so the first one stopped at the card.
+    await page.keyboard.press("Escape");
+    await expect(tableRow).toHaveAttribute("aria-pressed", "false");
+
+    // A click's focus shows no card.
+    const snap = toolbar.getByRole("button", { name: "Grid Snap", exact: true });
+    const snapWas = await snap.getAttribute("aria-pressed");
+    await snap.click();
+    await expect(snap).not.toHaveAttribute("aria-pressed", snapWas ?? "");
+    await page.waitForTimeout(600);
+    await expect(card).toHaveCount(0);
+
+    // A narrow window: 683 x 320 is a 1366 x 641 laptop window at 200 % zoom (WCAG 1.4.4). The
+    // panel scrolls, and the room beside it, 190 px, is narrower than a card.
+    await page.setViewportSize({ width: 683, height: 320 });
+    await expect(toolbar).toBeVisible();
+    const select = toolbar.getByRole("button", { name: "Select & Move", exact: true });
+    await toolbar.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect(select).not.toBeInViewport();
+    // Tab from More onto Select & Move, out of view until focus brings it in: its card shows, whole.
+    await more.focus();
+    await page.keyboard.press("Tab");
+    await expect(select).toBeFocused();
+    await expect(card).toContainText("Select & Move");
+    await expectCardBesideToolbar(card, toolbar, "left");
+    // Rotate's card narrows to the room beside the panel, rather than lie over the panel and Rotate.
+    await tabTo(page, rotate);
+    await expect(card.getByText("Q / E", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expectCardBesideToolbar(card, toolbar, "left");
     expect(consoleErrors).toEqual([]);
+  });
+});
+
+
+test.describe("Small phone canvas placement", () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true });
+
+  test("a signed-out visitor places and saves a table through touch", async ({ page }, testInfo) => {
+    let savedObjects: readonly BatchObjectInput[] = [];
+    await mockPlannerApis(page, (objects) => { savedObjects = objects; });
+    await page.goto(`/plan/${CONFIG_ID}`);
+    await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("cockpit-shell")).toBeVisible();
+    const toolbar = page.getByTestId("planner-toolbar");
+    // A signed-out visitor with no event link has no schedule to act on, so
+    // the "No event linked" card no longer takes the bottom of the phone.
+    await expect(page.getByRole("contentinfo", { name: "Your event schedule" })).toHaveCount(0);
+    const add = toolbar.getByRole("button", { name: "Add", exact: true });
+    await add.tap();
+    const catalogue = page.getByRole("region", { name: "Furniture catalogue" });
+    const table = catalogue.getByText("6ft Round Table", { exact: true });
+    await table.scrollIntoViewIfNeeded();
+    const close = catalogue.getByRole("button", { name: "Close furniture catalogue" });
+    expectWithinViewport(await close.boundingBox(), { name: "small phone", width: 320, height: 568 });
+    await expect.poll(() => close.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), { message: "Close stays reachable after catalogue scrolling" }).toBe(true);
+    await close.tap();
+    await expect(catalogue).toBeHidden();
+    await add.tap();
+    await table.tap();
+    await expect(page.getByTestId("mobile-planner-sheet")).toBeVisible();
+
+    // Read actual floor triangles and project interior samples through the live
+    // camera. This chooses a visible floor point without moving the camera,
+    // seeding placed objects, forcing input or closing any planner panel.
+    const visibleFloorPoint = async (): Promise<{ x: number; y: number } | null> => page.evaluate(() => {
+      const runtime = window.__venPerf;
+      if (runtime === undefined) return null;
+      const floor = runtime.scene.getObjectByName("planner-interaction-floor") as Mesh | undefined;
+      if (floor === undefined) return null;
+      const positions = floor.geometry.getAttribute("position");
+      const indices = floor.geometry.getIndex();
+      const count = indices?.count ?? positions.count;
+      const bounds = runtime.gl.domElement.getBoundingClientRect();
+      const obstructions = Array.from(document.querySelectorAll(".generated-furniture-proxy-badge, .room-resolve-caption, .mobile-planner-utilities, [data-testid=mobile-planner-sheet], [data-testid=mobile-planner-topbar], .client-event-dock, [data-testid=planner-toolbar]"))
+        .filter((element) => {
+          const style = getComputedStyle(element);
+          return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0;
+        }).map((element) => element.getBoundingClientRect());
+      for (let offset = 0; offset + 2 < count; offset += 3) {
+        for (let a = 1; a < 8; a += 1) {
+          for (let b = 1; b < 8 - a; b += 1) {
+            const weights = [a / 8, b / 8, 1 - (a + b) / 8];
+            const point = runtime.camera.position.clone().set(0, 0, 0);
+            for (let corner = 0; corner < 3; corner += 1) {
+              const index = indices?.getX(offset + corner) ?? offset + corner;
+              const weight = weights[corner] ?? 0;
+              point.x += positions.getX(index) * weight;
+              point.y += positions.getY(index) * weight;
+              point.z += positions.getZ(index) * weight;
+            }
+            point.applyMatrix4(floor.matrixWorld).project(runtime.camera);
+            const x = bounds.x + (point.x + 1) * bounds.width / 2;
+            const y = bounds.y + (1 - point.y) * bounds.height / 2;
+            // A touch needs useful clear space, not a one-pixel gap between overlays.
+            const offsets = [-22, 0, 22];
+            const clearTouchArea = offsets.every((dx) => offsets.every((dy) => (
+              document.elementFromPoint(x + dx, y + dy) === runtime.gl.domElement
+            )));
+            const visuallyClear = obstructions.every((box) => (
+              x + 22 <= box.left || x - 22 >= box.right || y + 22 <= box.top || y - 22 >= box.bottom
+            ));
+            if (point.z >= -1 && point.z <= 1 && clearTouchArea && visuallyClear) return { x, y };
+          }
+        }
+      }
+      return null;
+    });
+    await testInfo.attach("small-phone-placement-geometry", {
+      body: JSON.stringify(await page.evaluate(() => {
+        const runtime = window.__venPerf;
+        const floor = runtime?.scene.getObjectByName("planner-interaction-floor") as Mesh | undefined;
+        return {
+          runtimePresent: runtime !== undefined,
+          floorPresent: floor !== undefined,
+          positionCount: floor?.geometry.getAttribute("position").count,
+          camera: runtime?.camera.position.toArray(),
+          surfaces: Array.from(document.querySelectorAll("canvas, .cockpit-stage, .client-event-dock, [data-testid=mobile-planner-sheet], [role=status]")).map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return {
+              tag: element.tagName, name: element.getAttribute("aria-label"), className: element.className,
+              text: element.tagName === "CANVAS" ? "" : element.textContent?.slice(0, 100),
+              bounds: { x, y, width, height },
+            };
+          }),
+        };
+      }), null, 2),
+      contentType: "application/json",
+    });
+    await expect.poll(visibleFloorPoint, { message: "the planner chrome leaves a clear 44px floor target available for touch placement" }).not.toBeNull();
+    const point = await visibleFloorPoint();
+    expect(point).not.toBeNull();
+    if (point === null) throw new Error("No visible floor point");
+    await testInfo.attach("small-phone-clear-floor", { body: JSON.stringify({ point, touchTargetSizePx: 44 }), contentType: "application/json" });
+    await testInfo.attach("small-phone-before-touch", { body: await page.screenshot(), contentType: "image/png" });
+    await page.touchscreen.tap(point.x, point.y);
+    const chairs = page.getByRole("dialog");
+    await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
+    await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
+    await expect(chairs).toBeHidden();
+    await page.getByRole("button", { name: "Send to Events Team" }).tap();
+    await expect.poll(() => savedObjects.length).toBe(2);
+    expect(savedObjects.every((object) => object.assetDefinitionId === TABLE_ASSET_ID)).toBe(true);
+    expect(savedObjects.some((object) => object.id === MOCK_OBJECT.id)).toBe(true);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await testInfo.attach("small-phone-placed-table", { body: await page.screenshot(), contentType: "image/png" });
   });
 });

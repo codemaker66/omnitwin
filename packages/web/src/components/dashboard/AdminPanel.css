@@ -8,7 +8,7 @@
 .admin-panel-section,
 .admin-panel-state,
 .admin-panel-modal {
-  border: 1px solid rgba(201, 169, 106, 0.26);
+  border: 1px solid rgba(201, 138, 91, 0.26);
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015)),
     rgba(9, 14, 16, 0.94);
@@ -30,8 +30,9 @@
 .admin-panel-modal h3 {
   margin: 0;
   color: #f7e9c9;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--house-serif);
   letter-spacing: 0;
+  line-height: 1.2;
 }
 
 .admin-panel-header h2 {
@@ -51,7 +52,7 @@
   margin: 0 0 7px;
   color: #68d8d2;
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -69,10 +70,10 @@
   justify-content: center;
   gap: 8px;
   border-radius: 8px;
-  border: 1px solid rgba(201, 169, 106, 0.34);
+  border: 1px solid rgba(201, 138, 91, 0.34);
   padding: 9px 14px;
   font-size: 0.86rem;
-  font-weight: 800;
+  font-weight: 700;
   color: #f7e9c9;
   background: rgba(255, 255, 255, 0.04);
   cursor: pointer;
@@ -81,7 +82,6 @@
 
 @media (hover: hover) and (pointer: fine) {
   .admin-panel-button:hover:not(:disabled) {
-    transform: translateY(-1px);
     border-color: rgba(104, 216, 210, 0.66);
     background: rgba(104, 216, 210, 0.1);
   }
@@ -99,24 +99,24 @@
 }
 
 .admin-panel-button--primary {
-  border-color: rgba(201, 169, 106, 0.62);
+  border-color: rgba(201, 138, 91, 0.62);
   color: #14100a;
-  background-color: #d5a550;
-  background-image: linear-gradient(135deg, #f1c978, #b98a35);
-  box-shadow: 0 10px 28px rgba(201, 169, 106, 0.16);
+  background-color: #c98a5b;
+  background-image: linear-gradient(135deg, #dca475, #c98a5b);
+  box-shadow: 0 10px 28px rgba(201, 138, 91, 0.16);
 }
 
 .admin-panel-button--primary:hover:not(:disabled) {
   border-color: rgba(255, 224, 154, 0.82);
   color: #14100a;
-  background-color: #d5a550;
-  background-image: linear-gradient(135deg, #f8d88a, #c7943e);
+  background-color: #c98a5b;
+  background-image: linear-gradient(135deg, #dca475, #c98a5b);
 }
 
 .admin-panel-button--primary:disabled {
   color: rgba(255, 247, 232, 0.72);
-  background: rgba(215, 181, 109, 0.16);
-  border-color: rgba(215, 181, 109, 0.28);
+  background: rgba(201, 138, 91, 0.16);
+  border-color: rgba(201, 138, 91, 0.28);
   box-shadow: none;
 }
 
@@ -144,12 +144,12 @@
   padding: 0;
   color: #68d8d2;
   background: transparent;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .admin-panel-link:hover {
-  color: #f1c978;
+  color: #dca475;
 }
 
 .admin-panel-metrics,
@@ -176,9 +176,9 @@
 
 .admin-panel-metrics span {
   display: block;
-  color: #f1c978;
+  color: #dca475;
   font-size: 1.15rem;
-  font-weight: 900;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -265,6 +265,22 @@
   background: rgba(255, 181, 82, 0.09);
 }
 
+/* A deleted pricing rule, offered back. Quiet: it is a way back, not an alarm. */
+.admin-panel-undo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(244, 239, 228, 0.86);
+  line-height: 1.5;
+}
+
 .admin-panel-table-wrap {
   overflow-x: auto;
 }
@@ -298,7 +314,7 @@
   border-radius: 999px;
   padding: 2px 9px;
   font-size: 0.72rem;
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .admin-panel-chip--ready {
@@ -333,8 +349,9 @@
 
 .admin-panel-venue-name {
   color: #f7e9c9;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--house-serif);
   font-size: 1.22rem;
+  line-height: 1.2;
 }
 
 .admin-panel-venue-meta,
@@ -346,7 +363,7 @@
   align-self: end;
   color: #68d8d2;
   font-size: 0.78rem;
-  font-weight: 900;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.09em;
 }
@@ -370,7 +387,7 @@
   padding: 22px;
   background:
     radial-gradient(circle at 50% 38%, rgba(104, 216, 210, 0.08), transparent 34%),
-    radial-gradient(circle at 78% 16%, rgba(201, 169, 106, 0.1), transparent 28%),
+    radial-gradient(circle at 78% 16%, rgba(201, 138, 91, 0.1), transparent 28%),
     rgba(0, 0, 0, 0.82);
   contain: paint;
 }
@@ -421,7 +438,7 @@
   gap: 7px;
   color: #f7e9c9;
   font-size: 0.78rem;
-  font-weight: 900;
+  font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -430,10 +447,71 @@
   grid-column: 1 / -1;
 }
 
+/* The time of day a pricing rule is for: two clocks side by side, then a
+   line that says what empty means, or what is holding the save. */
+.admin-panel-fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.admin-panel-fieldset legend {
+  padding: 0;
+  margin-bottom: 7px;
+  color: #f7e9c9;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.admin-panel-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.admin-panel-field input[type="time"] {
+  color-scheme: dark;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chromium's clock icon inside a time input is a tab stop of its own, and
+   while it holds focus the input no longer matches :focus, so nothing shows
+   the keyboard where it is. The clock is typed, so the icon goes. */
+.admin-panel-field input[type="time"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+.admin-panel-field-note {
+  margin: 0;
+  color: rgba(244, 239, 228, 0.72);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.admin-panel-field-note--hold {
+  color: #ffd89a;
+}
+
+.admin-panel-hours {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-panel-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .admin-panel-field input,
 .admin-panel-field select {
   min-height: 44px;
-  border: 1px solid rgba(201, 169, 106, 0.32);
+  border: 1px solid rgba(201, 138, 91, 0.32);
   border-radius: 8px;
   padding: 0 12px;
   color: #f4efe4;
@@ -454,8 +532,8 @@
 .admin-panel-button:focus-visible,
 .admin-panel-link:focus-visible,
 .admin-panel-venue-card:focus-visible {
-  outline: 2px solid rgba(104, 216, 210, 0.92);
-  outline-offset: 3px;
+  outline: var(--vv-focus-ring);
+  outline-offset: var(--vv-focus-ring-offset);
 }
 
 .admin-panel-slug-preview {
@@ -465,7 +543,7 @@
   color: #68d8d2;
   background: rgba(104, 216, 210, 0.08);
   font-size: 0.86rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .admin-panel-modal-footer {
@@ -485,7 +563,8 @@
     flex-direction: column;
   }
 
-  .admin-panel-metrics {
+  .admin-panel-metrics,
+  .admin-panel-field-row {
     grid-template-columns: 1fr;
   }
 

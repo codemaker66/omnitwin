@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
+  ProposalCommentAuthorTypeSchema,
   ProposalLayoutSnapshotSchema,
+  ProposalNextVersionSchema,
   ProposalStatusSchema,
   ProposalVersionPayloadSchema,
   QuoteSnapshotSchema,
   type CreateQuote,
+  type ProposalNextVersion,
   type ProposalVersionPayload,
 } from "@omnitwin/types";
 import { api } from "./client.js";
@@ -35,6 +38,9 @@ export const PublicProposalSchema = z.object({
     authorName: z.string().nullable(),
     body: z.string(),
     createdAt: z.string(),
+    /** Who wrote it, as the venue recorded it: never read from a name, which
+     *  the client types. */
+    from: z.enum(["venue", "client"]),
   })).optional(),
   packages: z.array(z.object({
     label: z.string(),
@@ -43,13 +49,36 @@ export const PublicProposalSchema = z.object({
     status: z.string(),
   })).optional(),
   layoutSnapshot: ProposalLayoutSnapshotSchema.nullable().optional(),
+  /** The event it is for, as the venue holds it (roadmap X1). Empty from an
+   *  API before it, so the page never breaks against one a deploy behind. */
+  facts: z.object({
+    eventDate: z.string().nullable(),
+    guestCount: z.number().int().nullable(),
+    occasion: z.string().nullable(),
+    roomName: z.string().nullable(),
+    roomSlug: z.string().nullable(),
+  }).default({ eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null }),
+  /** Who accepted it (the name they gave, if any) and when. */
+  accepted: z.object({ by: z.string().nullable(), at: z.string() }).nullable().default(null),
+  /** The venue, for its own room photographs and the printed address. */
+  venueSlug: z.string().nullable().default(null),
+  venueAddress: z.string().nullable().default(null),
+  /** When the version shown was saved. */
+  preparedAt: z.string().nullable().default(null),
+  /** The venue team's preview only: the version the client's link shows,
+   *  and whether that link still opens. */
+  sentVersion: z.number().int().positive().nullable().default(null),
+  linkOpen: z.boolean().default(true),
 });
 
 export type PublicProposal = z.infer<typeof PublicProposalSchema>;
+/** The proposal as the API sends it, before the defaults above fill it. */
+export type PublicProposalPayload = z.input<typeof PublicProposalSchema>;
 
 export type ProposalResponseAction = "accept" | "request_changes";
 
-const RespondResultSchema = z.object({ status: ProposalStatusSchema });
+/** `already`: someone had accepted this very version before this answer. */
+const RespondResultSchema = z.object({ status: ProposalStatusSchema, already: z.boolean().optional() });
 export type ProposalRespondResult = z.infer<typeof RespondResultSchema>;
 
 export async function getPublicProposal(shareCode: string): Promise<PublicProposal> {
@@ -60,14 +89,17 @@ export async function getProposalShare(token: string): Promise<PublicProposal> {
   return api.get(`/proposal-share/${encodeURIComponent(token)}`, PublicProposalSchema);
 }
 
+/** An answer names the version the client read, so one made on a page older
+ *  than the version now sent is refused (409 PROPOSAL_VERSION_CHANGED). */
 export async function respondToProposal(
   shareCode: string,
   action: ProposalResponseAction,
   note?: string,
+  version?: number,
 ): Promise<ProposalRespondResult> {
   return api.post(
     `/public/proposals/${encodeURIComponent(shareCode)}/respond`,
-    { action, note: note ?? null },
+    { action, note: note ?? null, ...(version === undefined ? {} : { version }) },
     true,
     RespondResultSchema,
   );
@@ -75,7 +107,13 @@ export async function respondToProposal(
 
 export async function commentOnProposalShare(
   token: string,
-  input: { readonly body: string; readonly kind?: "comment" | "request_changes"; readonly authorName?: string | null; readonly authorEmail?: string | null },
+  input: {
+    readonly body: string;
+    readonly kind?: "comment" | "request_changes";
+    readonly authorName?: string | null;
+    readonly authorEmail?: string | null;
+    readonly version?: number;
+  },
 ): Promise<{ kind: string; authorName: string | null; body: string; createdAt: string }> {
   const CommentSchema = z.object({
     kind: z.string(),
@@ -88,7 +126,7 @@ export async function commentOnProposalShare(
 
 export async function approveProposalShare(
   token: string,
-  input: { readonly body?: string; readonly authorName?: string | null; readonly authorEmail?: string | null } = {},
+  input: { readonly body?: string; readonly authorName?: string | null; readonly authorEmail?: string | null; readonly version?: number } = {},
 ): Promise<ProposalRespondResult> {
   return api.post(`/proposal-share/${encodeURIComponent(token)}/approve`, input, true, RespondResultSchema);
 }
@@ -133,13 +171,13 @@ export const ProposalHistoryEntrySchema = z.object({
 
 export type ProposalHistoryEntry = z.infer<typeof ProposalHistoryEntrySchema>;
 
-// Conversation thread (T-427 phase 6). `authorType` is derived server-side
-// from the structural share-token link: "client" for share-link posts,
-// "staff" for venue-team replies.
+// Conversation thread (T-427 phase 6). `authorType` is recorded when the
+// comment is written: "client" for posts through the share link, "staff"
+// for venue-team replies.
 export const ProposalCommentRowSchema = z.object({
   id: z.string(),
   kind: z.string(),
-  authorType: z.string(),
+  authorType: ProposalCommentAuthorTypeSchema,
   authorName: z.string().nullable(),
   body: z.string(),
   isClientVisible: z.boolean(),
@@ -206,18 +244,113 @@ export interface CreateProposalInput {
   readonly configurationId?: string | null;
 }
 
+export async function listProposals(status?: string): Promise<StaffProposal[]> {
+  const params = status !== undefined ? `?status=${encodeURIComponent(status)}` : "";
+  return api.get(`/proposals${params}`, z.array(StaffProposalSchema));
+}
+
+/** One page of GET /proposals, newest first, with how many there are in all.
+ *  `listProposals` keeps only the first page (the API's default 20), which
+ *  is how the staff list silently stopped at twenty. */
+export interface ProposalPage {
+  readonly rows: readonly StaffProposal[];
+  readonly total: number;
+}
+
+const ProposalPageSchema = z.object({
+  data: z.array(StaffProposalSchema),
+  // An API without paging metadata sent everything it had in one answer.
+  meta: z.object({ total: z.number().int().nonnegative() }).optional(),
+}).transform(({ data, meta }): ProposalPage => ({ rows: data, total: meta?.total ?? data.length }));
+
+/** A proposal as the Proposals desk shows it (roadmap X1): who it is for,
+ *  their event's date, guests and occasion from its deal or enquiry, and what
+ *  its latest version comes to. Defaulted for an API from before them. */
+export const DeskProposalSchema = StaffProposalSchema.extend({
+  dealTitle: z.string().nullable().default(null),
+  clientName: z.string().nullable().default(null),
+  eventDate: z.string().nullable().default(null),
+  guestCount: z.number().int().nullable().default(null),
+  eventType: z.string().nullable().default(null),
+  latestTotalMinor: z.number().int().nullable().default(null),
+  latestCurrency: z.string().nullable().default(null),
+  /** When a link to it was last opened since it was last sent; the team's
+   *  previews never count, and anyone the link reaches does. */
+  linkOpenedAt: z.string().nullable().default(null),
+  /** The version the client's link shows, once sent. */
+  sentVersion: z.number().int().positive().nullable().default(null),
+  /** When it was last sent (a send before each was stamped kept the first's). */
+  lastSentAt: z.string().nullable().default(null),
+  /** Whether it has a link that records being opened; the older share code
+   *  records nothing. */
+  hasLink: z.boolean().default(true),
+  /** Whether the client's link still opens. */
+  linkOpen: z.boolean().default(true),
+  /** The room of the layout it carries, or null once that layout or room is
+   *  removed. Absent from an API from before it, so nothing is claimed. */
+  layoutRoomName: z.string().nullable().optional(),
+  /** Whether that layout is the client's own, from their enquiry. */
+  layoutFromEnquiry: z.boolean().optional(),
+  /** Their enquiry's own layout and its room while it is live, whether or not
+   *  the proposal carries it: what staff may put back once left out (A10). */
+  enquiryLayoutId: z.string().nullable().optional(),
+  enquiryLayoutRoomName: z.string().nullable().optional(),
+});
+
+export type DeskProposal = z.infer<typeof DeskProposalSchema>;
+
+/** A new link, with the proposal as its row on the desk now reads. */
 const ShareTokenResultSchema = z.object({
   token: z.string(),
   shareUrl: z.string(),
   tokenPrefix: z.string(),
-  proposal: StaffProposalSchema,
+  proposal: DeskProposalSchema,
 });
 
 export type ShareTokenResult = z.infer<typeof ShareTokenResultSchema>;
 
-export async function listProposals(status?: string): Promise<StaffProposal[]> {
-  const params = status !== undefined ? `?status=${encodeURIComponent(status)}` : "";
-  return api.get(`/proposals${params}`, z.array(StaffProposalSchema));
+/** The desk's groups, in the order a booker works them. */
+export const PROPOSAL_DESK_GROUPS = ["waiting", "drafts", "with_client", "accepted", "closed"] as const;
+export type ProposalDeskGroup = (typeof PROPOSAL_DESK_GROUPS)[number];
+
+export interface ProposalDeskPage {
+  readonly rows: readonly DeskProposal[];
+  /** How many there are in the group asked for (or in all). */
+  readonly total: number;
+  /** Every status's count over the whole list, never the page. */
+  readonly statusCounts: Readonly<Record<string, number>>;
+}
+
+const ProposalDeskPageSchema = z.object({
+  data: z.array(DeskProposalSchema),
+  meta: z.object({ total: z.number().int().nonnegative() }),
+  statusCounts: z.record(z.string(), z.number().int().nonnegative()),
+}).transform(({ data, meta, statusCounts }): ProposalDeskPage => ({ rows: data, total: meta.total, statusCounts }));
+
+export async function listProposalDesk(query: { readonly limit: number; readonly offset: number; readonly group?: ProposalDeskGroup }): Promise<ProposalDeskPage> {
+  const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
+  if (query.group !== undefined) params.set("group", query.group);
+  return api.getEnvelope(`/proposals/desk?${params.toString()}`, ProposalDeskPageSchema);
+}
+
+/** The proposal exactly as its client reads it, for the venue team. Never
+ *  counted as the link being opened. */
+export async function getProposalPreview(id: string): Promise<PublicProposal> {
+  return api.get(`/proposals/${encodeURIComponent(id)}/preview`, PublicProposalSchema);
+}
+
+/** One proposal with the same facts as its row on the desk. */
+export async function getDeskProposal(id: string): Promise<DeskProposal> {
+  return api.get(`/proposals/${id}`, DeskProposalSchema);
+}
+
+export async function listProposalPage(
+  query: { readonly limit: number; readonly offset: number; readonly status?: string },
+  signal?: AbortSignal,
+): Promise<ProposalPage> {
+  const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
+  if (query.status !== undefined) params.set("status", query.status);
+  return api.getEnvelope(`/proposals?${params.toString()}`, ProposalPageSchema, signal);
 }
 
 export async function getProposal(id: string): Promise<StaffProposal> {
@@ -232,12 +365,24 @@ export async function updateProposalTitle(id: string, title: string): Promise<St
   return api.patch(`/proposals/${id}`, { title }, StaffProposalSchema);
 }
 
-export async function transitionProposal(id: string, status: string, note?: string): Promise<StaffProposal> {
-  return api.post(`/proposals/${id}/transition`, { status, note: note ?? null }, undefined, StaffProposalSchema);
+/** Leaves the layout out of the versions saved from now (A10), with null, or
+ *  puts the client's own back by naming it: the server takes a layout only if
+ *  it is still the one on their enquiry, and only while the proposal stands
+ *  where the screen showed it. */
+export async function changeProposalLayout(id: string, configurationId: string | null, expectedStatus: string): Promise<StaffProposal> {
+  return api.patch(`/proposals/${id}`, { configurationId, expectedStatus }, StaffProposalSchema);
 }
 
-export async function createProposalShareToken(id: string): Promise<ShareTokenResult> {
-  return api.post(`/proposals/${id}/share-token`, {}, undefined, ShareTokenResultSchema);
+/** Moves it, answering with its row as the desk now reads it: the figure that
+ *  stands and whether the client's link opens change with the move. */
+export async function transitionProposal(id: string, status: string, note?: string): Promise<DeskProposal> {
+  return api.post(`/proposals/${id}/transition`, { status, note: note ?? null }, undefined, DeskProposalSchema);
+}
+
+/** Sends the version the booker confirmed; a newer one saved meanwhile is
+ *  refused (409 PROPOSAL_VERSION_CHANGED) rather than sent unseen. */
+export async function createProposalShareToken(id: string, version?: number): Promise<ShareTokenResult> {
+  return api.post(`/proposals/${id}/share-token`, version === undefined ? {} : { version }, undefined, ShareTokenResultSchema);
 }
 
 export async function getProposalHistory(id: string): Promise<ProposalHistoryEntry[]> {
@@ -252,11 +397,27 @@ export async function postProposalComment(id: string, body: string): Promise<Pro
   return api.post(`/proposals/${id}/comments`, { body }, undefined, ProposalCommentRowSchema);
 }
 
+/** `basedOn` is the version the words were written from; the API then refuses
+ *  the save (PROPOSAL_VERSION_CHANGED) if another was saved meanwhile.
+ *  `basis` is the check the composer showed (getProposalNextVersion); the API
+ *  refuses the save (REVISION_CONFLICT) if it would now take anything else. */
 export async function createProposalVersion(
   id: string,
   payload: ProposalVersionPayload,
+  basedOn?: number,
+  basis?: string,
 ): Promise<StaffProposalVersion> {
-  return api.post(`/proposals/${id}/versions`, payload, undefined, StaffProposalVersionSchema);
+  const query = new URLSearchParams();
+  if (basedOn !== undefined) query.set("basedOn", String(basedOn));
+  if (basis !== undefined) query.set("basis", basis);
+  const search = query.toString() === "" ? "" : `?${query.toString()}`;
+  return api.post(`/proposals/${id}/versions${search}`, payload, undefined, StaffProposalVersionSchema);
+}
+
+/** What a version saved now would take that the latest does not show its
+ *  client: the layout's drawing and the event's facts (the composer's check). */
+export async function getProposalNextVersion(id: string): Promise<ProposalNextVersion> {
+  return api.get(`/proposals/${id}/versions/next`, ProposalNextVersionSchema);
 }
 
 export async function getLatestProposalVersion(id: string): Promise<StaffProposalVersion> {
@@ -265,4 +426,9 @@ export async function getLatestProposalVersion(id: string): Promise<StaffProposa
 
 export async function createQuote(input: CreateQuote): Promise<StaffQuoteWithItems> {
   return api.post("/quotes", input, undefined, StaffQuoteWithItemsSchema);
+}
+
+/** Removes a draft quote (a version that did not save leaves none behind). */
+export async function deleteQuote(id: string): Promise<void> {
+  return api.delete(`/quotes/${id}`);
 }

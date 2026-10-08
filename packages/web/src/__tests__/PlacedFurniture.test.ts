@@ -18,7 +18,7 @@
 // those (see #11/#12/#13/#14).
 //
 // It is NOT the pattern for render DECISIONS. Those are exported pure
-// predicates — shouldUseLeanPlannerFurniture, visibleConstraintViolationIds,
+// predicates — shouldLimitPlannerFurnitureOverlays, visibleConstraintViolationIds,
 // plannerFurnitureRenderPartition, shouldRenderIndividualFurnitureModel — and
 // are executed for real in placed-furniture-lean-rules.test.ts and
 // PlacedFurniture.generated-proxy.test.ts. Assertions in this file should pin
@@ -82,15 +82,14 @@ describe("PlacedFurniture (#15) — memoization tripwire", () => {
     expect(codeOnly).toContain("cameraEnabled={hasCameraReference}");
   });
 
-  it("renders labels as large camera-facing nameplates instead of tiny object strips", async () => {
+  it("raises one camera-facing plate, for the primary selection and never during a marquee", async () => {
     const { codeOnly } = await readSource(SRC);
     expect(codeOnly).toContain("groupRef.current.lookAt(camera.position)");
-    expect(codeOnly).toContain("Math.max(7.2");
-    expect(codeOnly).toContain("Math.max(4.8");
-    expect(codeOnly).toContain("rotateOffset(tableOffset");
-    expect(codeOnly).toContain("grouped seats");
-    expect(codeOnly).toContain("Camera point of view active");
-    expect(codeOnly).toContain("item-nameplate-anchor-dot");
+    // Wiring only: the rule is executed in placed-furniture-lean-rules.test.ts
+    // and the rendered plates in PlacedFurniture.nameplates.test.tsx.
+    expect(codeOnly).toMatch(/primaryNameplateId\(\s*selectedIds,\s*placedItems\s*\)/);
+    expect(codeOnly).toContain("useSelectionStore((s) => s.marqueeActive)");
+    expect(codeOnly).toContain("nameplatePlaneSize(texture.image.width, texture.image.height)");
   });
 
   it("renders table dressing layers over placed tables", async () => {
@@ -109,38 +108,21 @@ describe("PlacedFurniture (#15) — memoization tripwire", () => {
     expect(codeOnly).not.toContain("placed.clothed && catalogueItem.category === \"table\"");
   });
 
-  it("does not animate persisted clothed tables on initial scene load", async () => {
+  it("drapes only the cloths newlyClothedIds names, starting from no previous layout", async () => {
     const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain("useRef<ReadonlyMap<string, string> | null>(null)");
-    expect(codeOnly).toContain("prev !== null && prev.get(item.id) !== key");
-    expect(codeOnly).toContain("if (prev !== null && newlyClothed !== null)");
+    // Wiring only: which ids drape (first load, save, undo, layout switch) is
+    // executed in lib/__tests__/newly-clothed.test.ts.
+    expect(codeOnly).toContain("useRef<readonly PlacedItem[] | null>(null)");
+    expect(codeOnly).toContain("newlyClothedIds(prevItemsRef.current, placedItems)");
+    expect(codeOnly).toContain("prevItemsRef.current = placedItems");
   });
 
-  it("uses a lean instanced furniture layer for mobile and tablet planner canvases", async () => {
+  it("keeps compact/motion annotation budgeting separate from model and dressing fidelity", async () => {
     const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain("shouldUseLeanPlannerFurniture");
-    expect(codeOnly).toContain("LEAN_PLANNER_FURNITURE_MIN_VIEWPORT_WIDTH");
-    expect(codeOnly).toContain("function LeanFurnitureLayer");
-    // Wiring only — the decisions themselves are unit-tested against the
-    // exported predicates in placed-furniture-lean-rules.test.ts. The lean
-    // layer must receive the PARTITIONED list: `placedItems` would redraw the
-    // inspected hierarchy that plannerFurnitureRenderPartition just excluded.
-    expect(codeOnly).toMatch(/<LeanFurnitureLayer\s+items=\{leanItems\}/);
+    expect(codeOnly).toContain("shouldLimitPlannerFurnitureOverlays");
+    expect(codeOnly).toContain("renderNamePlate={canRenderNameplate(placed.id)}");
     expect(codeOnly).toMatch(/renderModel=\{\s*shouldRenderIndividualFurnitureModel\(/);
-  });
-
-  it("keeps the lean mobile/tablet furniture path on unlit materials", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain("new MeshBasicMaterial");
-    expect(codeOnly).not.toContain("new MeshStandardMaterial");
-  });
-
-  it("limits lean mobile/tablet detail layers and nameplates to focused items", async () => {
-    const { codeOnly } = await readSource(SRC);
-    expect(codeOnly).toContain("canRenderLeanItemDetail");
-    expect(codeOnly).toContain("!useLeanFurniture || selectedIds.has(placedId) || cameraReferenceItemIds.has(placedId)");
-    expect(codeOnly).toContain("renderDetailLayers={canRenderLeanItemDetail(placed.id)}");
-    expect(codeOnly).toContain("renderNamePlate={canRenderLeanItemDetail(placed.id)}");
+    // Mount/width/motion behavior is exercised by PlacedFurniture.fidelity.test.tsx.
   });
 
   it("caps mobile/tablet constraint warning skins while preserving selected warnings first", async () => {
@@ -150,8 +132,8 @@ describe("PlacedFurniture (#15) — memoization tripwire", () => {
     expect(codeOnly).toContain("renderedConstraintViolationIds");
     // Wiring, not logic: the lean sweep must be scoped to the selection. That
     // is a perf invariant no unit test of the pure helper can see, because it
-    // lives in which arguments the call site passes (49ms vs 0.07ms at 800
-    // items). The cap arithmetic itself is covered in the lean-rules spec.
+    // lives in which arguments the call site passes (the whole layout vs the
+    // selected items). The cap arithmetic itself is covered in the lean-rules spec.
     expect(codeOnly).toMatch(/leanSweepCandidates\(\s*placedItems,\s*selectedIds/);
     expect(codeOnly).toContain("selectedIds");
     expect(codeOnly).toContain("hasConstraintViolation={renderedConstraintViolationIds.has(placed.id)}");

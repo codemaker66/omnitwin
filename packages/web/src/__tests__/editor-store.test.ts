@@ -1,17 +1,18 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { RENDER_SCALE } from "../constants/scale.js";
+import { deriveEditorSaveStatus } from "../lib/editor-save-status.js";
 
 // ---------------------------------------------------------------------------
 // Editor store tests — mock API modules
 // ---------------------------------------------------------------------------
 
+vi.mock("../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
 vi.mock("../api/configurations.js", () => ({
   getPublicConfig: vi.fn(),
   getConfig: vi.fn(),
   createPublicConfig: vi.fn(),
   publicBatchSave: vi.fn(),
   authBatchSave: vi.fn(),
-  parseRevisionConflict: vi.fn(() => null),
   claimConfig: vi.fn(),
   submitGuestEnquiry: vi.fn(),
 }));
@@ -32,8 +33,11 @@ vi.mock("../api/action-log.js", () => ({
 }));
 
 const configMock = vi.mocked(await import("../api/configurations.js"));
+const conflictApi = vi.mocked(await import("../api/configuration-conflict.js"));
+const spacesMock = vi.mocked(await import("../api/spaces.js"));
 
 const { useEditorStore, editorToBatch } = await import("../stores/editor-store.js");
+const { useCockpitStore } = await import("../stores/cockpit-store.js");
 const { getCatalogueItemBySlug } = await import("../lib/catalogue.js");
 const { anonymousPlannerDraftKey } = await import("../lib/anonymous-planner-draft.js");
 
@@ -64,9 +68,58 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   useEditorStore.getState().reset();
+  useCockpitStore.getState().reset();
+});
+
+describe("guest target configuration lifecycle", () => {
+  it("preserves the target through same-config reload and clears it only after a different config commits", async () => {
+    configMock.getPublicConfig.mockResolvedValue(mockConfig);
+    await useEditorStore.getState().loadConfiguration(mockConfig.id);
+    useCockpitStore.getState().setPlannedGuestCount(144);
+    await useEditorStore.getState().loadConfiguration(mockConfig.id);
+    expect(useCockpitStore.getState().plannedGuestCount).toBe(144);
+    configMock.getPublicConfig.mockRejectedValueOnce(new Error("load failed"));
+    await useEditorStore.getState().loadConfiguration("unavailable");
+    expect(useCockpitStore.getState().plannedGuestCount).toBe(144);
+    configMock.getPublicConfig.mockResolvedValue({ ...mockConfig, id: "different-config" });
+    await useEditorStore.getState().loadConfiguration("different-config");
+    expect(useCockpitStore.getState().plannedGuestCount).toBeNull();
+  });
+
+  it("clears only the guest target on successful new draft and explicit editor reset", async () => {
+    useCockpitStore.getState().setPlannedGuestCount(144);
+    useCockpitStore.getState().setLayerMode("splat");
+    configMock.createPublicConfig.mockRejectedValueOnce(new Error("create failed"));
+    await expect(useEditorStore.getState().createPublicConfig("s-1")).rejects.toThrow("create failed");
+    expect(useCockpitStore.getState().plannedGuestCount).toBe(144);
+    configMock.createPublicConfig.mockResolvedValue(mockConfig);
+    await useEditorStore.getState().createPublicConfig("s-1");
+    expect(useCockpitStore.getState().plannedGuestCount).toBeNull();
+    expect(useCockpitStore.getState().layerMode).toBe("splat");
+    useEditorStore.getState().reset();
+    useCockpitStore.getState().setPlannedGuestCount(50);
+    useEditorStore.getState().reset();
+    expect(useCockpitStore.getState().plannedGuestCount).toBeNull();
+    expect(useCockpitStore.getState().layerMode).toBe("splat");
+  });
 });
 
 describe("loadConfiguration", () => {
+  it("loads the server save time without claiming that an old layout was saved now", async () => {
+    const updatedAt = "2026-09-04T10:30:00.000Z";
+    configMock.getPublicConfig.mockResolvedValue({ ...mockConfig, updatedAt });
+    await useEditorStore.getState().loadConfiguration("cfg-1");
+    expect(useEditorStore.getState().lastSavedAt?.toISOString()).toBe(updatedAt);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+  });
+
+  it("does not borrow a previous configuration's save time when a legacy response has none", async () => {
+    useEditorStore.setState({ lastSavedAt: new Date("2026-09-04T10:30:00.000Z") });
+    configMock.getPublicConfig.mockResolvedValue(mockConfig);
+    await useEditorStore.getState().loadConfiguration("cfg-1");
+    expect(useEditorStore.getState().lastSavedAt).toBeNull();
+  });
+
   it("populates state from API", async () => {
     configMock.getPublicConfig.mockResolvedValue(mockConfig);
 
@@ -86,7 +139,8 @@ describe("loadConfiguration", () => {
   });
 
   it("restores unsaved anonymous public-preview draft over stale server objects", async () => {
-    configMock.getPublicConfig.mockResolvedValue(mockConfig);
+    const updatedAt = "2026-09-04T10:30:00.000Z";
+    configMock.getPublicConfig.mockResolvedValue({ ...mockConfig, updatedAt });
     const localDraftObject = {
       id: "local-draft-1",
       assetDefinitionId: ROUND_TABLE_ID,
@@ -118,6 +172,8 @@ describe("loadConfiguration", () => {
     const s = useEditorStore.getState();
     expect(s.objects).toEqual([localDraftObject]);
     expect(s.isDirty).toBe(true);
+    expect(s.lastSavedAt?.toISOString()).toBe(updatedAt);
+    expect(deriveEditorSaveStatus(s)).toBe("unsaved");
   });
 
   it("rejects an anonymous draft based on an older server revision", async () => {
@@ -200,6 +256,44 @@ describe("loadConfiguration", () => {
 
     expect(configMock.getConfig).toHaveBeenCalledWith("cfg-1");
     expect(configMock.getPublicConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadSpace", () => {
+  const space = {
+    id: "s-1", venueId: "v-1", name: "Grand Hall", slug: "grand-hall",
+    widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [],
+  };
+
+  it("records a failed room read so nothing waits on it for ever, and clears it on the next read", async () => {
+    useEditorStore.setState({ spaceId: "s-1", venueId: "v-1", space: null });
+    spacesMock.getSpace.mockRejectedValueOnce(new Error("offline"));
+    await useEditorStore.getState().loadSpace("v-1", "s-1");
+    expect(useEditorStore.getState().space).toBeNull();
+    expect(useEditorStore.getState().spaceLoadFailed).toBe(true);
+
+    let resolve: (value: typeof space) => void = () => undefined;
+    spacesMock.getSpace.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    const retry = useEditorStore.getState().loadSpace("v-1", "s-1");
+    // A new read is in flight: the failure no longer stands.
+    expect(useEditorStore.getState().spaceLoadFailed).toBe(false);
+    resolve(space);
+    await retry;
+    expect(useEditorStore.getState().space?.slug).toBe("grand-hall");
+    expect(useEditorStore.getState().spaceLoadFailed).toBe(false);
+  });
+
+  it("ignores a failed read for a room that is no longer open", async () => {
+    useEditorStore.setState({ spaceId: "s-2", venueId: "v-1", space: null });
+    spacesMock.getSpace.mockRejectedValueOnce(new Error("offline"));
+    await useEditorStore.getState().loadSpace("v-1", "s-1");
+    expect(useEditorStore.getState().spaceLoadFailed).toBe(false);
+  });
+
+  it("starts each editor session with no failed read", () => {
+    useEditorStore.setState({ spaceLoadFailed: true });
+    useEditorStore.getState().reset();
+    expect(useEditorStore.getState().spaceLoadFailed).toBe(false);
   });
 });
 
@@ -543,8 +637,10 @@ describe("saveToServer", () => {
       expectedRevision: 1,
       currentRevision: 2,
       message: "Layout changed on the server. Reload before saving again.",
+      changedBy: null,
+      changedAt: null,
     };
-    configMock.parseRevisionConflict.mockReturnValueOnce(conflict);
+    conflictApi.parseRevisionConflict.mockReturnValueOnce(conflict);
     configMock.publicBatchSave.mockRejectedValue(new Error("stale"));
 
     useEditorStore.setState({ configId: "cfg-1", configRevision: 1, isDirty: true, isPublicPreview: true });
@@ -558,7 +654,11 @@ describe("saveToServer", () => {
     expect(useEditorStore.getState().isDirty).toBe(true);
     expect(useEditorStore.getState().objects).toEqual(localObjects);
     expect(useEditorStore.getState().configRevision).toBe(1);
-    expect(useEditorStore.getState().saveConflict).toEqual(conflict);
+    // The guest route's copy could not be read (the mock answers nothing),
+    // so the conflict stands with no summary of their change.
+    expect(configMock.getPublicConfig).toHaveBeenCalledWith("cfg-1");
+    expect(useEditorStore.getState().saveConflict).toEqual({ ...conflict, byYou: false, theirChange: null });
+    expect(useEditorStore.getState().saveErrorCode).toBe("REVISION_CONFLICT");
     expect(useEditorStore.getState().saveError).toContain("changed in another tab");
   });
 

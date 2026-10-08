@@ -5,6 +5,7 @@ import { usePlacementStore } from "../../../stores/placement-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useFurnitureInspectionStore } from "../../../stores/furniture-inspection-store.js";
 import { isSceneFurniturePlacement } from "../../../lib/table-dressing.js";
+import { drawsGeneratedProxy } from "../../FurnitureProxy.js";
 import {
   isGeneratedFurnitureSlug,
   type GeneratedFurnitureSlug,
@@ -28,7 +29,7 @@ export function selectedGeneratedFurniture(
   const placed = placedItems.find((candidate) => candidate.id === selectedId);
   if (placed === undefined || !isSceneFurniturePlacement(placed)) return null;
   const catalogueItem = getCatalogueItem(placed.catalogueItemId);
-  if (catalogueItem === undefined || !isGeneratedFurnitureSlug(catalogueItem.slug)) {
+  if (catalogueItem === undefined || !drawsGeneratedProxy(catalogueItem) || !isGeneratedFurnitureSlug(catalogueItem.slug)) {
     return null;
   }
   return { placed, catalogueItem, slug: catalogueItem.slug };
@@ -80,7 +81,6 @@ export function FurnitureInspectionDock({
       aria-label="Generated furniture inspection"
     >
       <header className="furniture-inspection__header">
-        <p className="furniture-inspection__eyebrow">Generated visual stand-in</p>
         <h2>{selection.catalogueItem.name}</h2>
         <p className="furniture-inspection__status">
           AI-generated proxy — presentation only
@@ -167,25 +167,12 @@ export function FurnitureInspectionDock({
   );
 }
 
-/** Persistent disclosure whenever a generated visual stand-in is in the plan. */
-export function GeneratedFurnitureProxyBadge(): ReactElement | null {
-  const placedItems = usePlacementStore((state) => state.placedItems);
-  const generatedCount = placedItems.reduce((count, placed) => {
-    if (!isSceneFurniturePlacement(placed)) return count;
-    const item = getCatalogueItem(placed.catalogueItemId);
-    return item !== undefined && isGeneratedFurnitureSlug(item.slug) ? count + 1 : count;
-  }, 0);
-
-  if (generatedCount === 0) return null;
-  const noun = generatedCount === 1 ? "proxy" : "proxies";
-  const standIn = generatedCount === 1 ? "stand-in" : "stand-ins";
-  return (
-    <p
-      className="generated-furniture-proxy-badge"
-      data-testid="generated-furniture-proxy-badge"
-      role="status"
-    >
-      AI-generated furniture {noun} · visual {standIn} · not measured
-    </p>
-  );
+/**
+ * The stand-in line ("AI-generated furniture proxy · visual stand-in · not
+ * measured") is retired: Blake decided on 26 Oct 2026 that nobody sees it, and
+ * that the furniture itself should carry accurate sizes (T-674, QoL F-15). It
+ * renders nothing until lane P's App.tsx stops mounting it.
+ */
+export function GeneratedFurnitureProxyBadge(): null {
+  return null;
 }

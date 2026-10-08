@@ -1,14 +1,23 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
-import { BadgeCheck, RotateCcw, Save, ShieldAlert } from "lucide-react";
+import { AI_USAGE_READ_ROLES, FORWARD_BOOK_RECORD_ROLES } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
 import type { VenueDetail } from "../../api/spaces.js";
+import { ApiError } from "../../api/client.js";
+import { administersVenue, diaryVenueOf, hasRole } from "../../lib/role-capabilities.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
+import { ActivityIndicator } from "../shared/Activity.js";
+import { AIUsageSettings } from "./ai-usage/AIUsageSettings.js";
+import { ChangeoverSettings } from "./changeovers/ChangeoverSettings.js";
+import { ForwardBookSettings } from "./forward-book/ForwardBookSettings.js";
+import { markInitials, markInk } from "./venue-mark.js";
 import "./VenueSettings.css";
 
 type LoadState = "loading" | "loaded" | "error";
 
-const DEFAULT_BRAND_COLOUR = "#c9a96a";
+const DEFAULT_BRAND_COLOUR = "#c98a5b";
+/** Who sets the venue's details, said to everyone else (canAdministerVenue). */
+const VENUE_DETAILS_SETTERS = "The venue's administrators, managers and office staff set these details.";
 const HEX_COLOUR_PATTERN = /^#[0-9a-fA-F]{6}$/u;
 
 function optionalText(value: string): string | null {
@@ -43,6 +52,18 @@ function venueFormChanged(
 
 export function VenueSettings(): ReactElement {
   const venueId = useAuthStore((state) => state.user?.venueId) ?? null;
+  const user = useAuthStore((state) => state.user);
+  // Which rooms' dates the public may read: shown to everyone who reads the
+  // Diary (the API's canReadDiary); recorded or cleared only by the venue's
+  // own admin or manager (canRecordForwardBook).
+  const readsDiary = user !== null && diaryVenueOf(user) !== null;
+  const recordsForwardBook = user !== null && user.venueId === venueId && hasRole(FORWARD_BOOK_RECORD_ROLES, user.role);
+  // What the venue's AI use has cost: money, so its own admin and manager
+  // read it (the API's canReadAIUsage, T-656).
+  const readsAIUsage = user !== null && user.venueId === venueId && hasRole(AI_USAGE_READ_ROLES, user.role);
+  // The venue's record and its changeover times: changed only by the venue's
+  // administrators (the API's canAdministerVenue), read by everyone else here.
+  const editsVenue = administersVenue(user, venueId);
   const addToast = useToastStore((state) => state.addToast);
 
   const [venue, setVenue] = useState<VenueDetail | null>(null);
@@ -106,6 +127,8 @@ export function VenueSettings(): ReactElement {
     address.trim().length > 0 &&
     brandColourIsValid &&
     logoUrlIsValid;
+  // The mark shows only a colour the venue could save: an unfinished code keeps the last good one.
+  const markColour = brandColourIsValid && brandColour.trim().length > 0 ? brandColour.trim() : DEFAULT_BRAND_COLOUR;
 
   const handleReset = (): void => {
     if (venue === null) return;
@@ -145,7 +168,9 @@ export function VenueSettings(): ReactElement {
       });
       addToast("Venue settings saved", "success");
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Venue settings could not be saved.";
+      const message = error instanceof ApiError && error.status === 403
+        ? `${VENUE_DETAILS_SETTERS} Nothing has changed.`
+        : error instanceof Error ? error.message : "Venue settings could not be saved.";
       setSaveError(message);
       addToast("Failed to save venue settings", "error");
     } finally {
@@ -155,11 +180,9 @@ export function VenueSettings(): ReactElement {
 
   if (loadState === "loading") {
     return (
-      <section className="venue-settings-shell" aria-labelledby="venue-settings-title">
-        <div className="venue-settings-state" role="status" aria-live="polite">
-          <p className="venue-settings-kicker">Venue record</p>
-          <h2 id="venue-settings-title">Loading venue settings</h2>
-          <p>Opening the current venue record and room manifest.</p>
+      <section className="venue-settings" aria-labelledby="venue-settings-title">
+        <div className="venue-settings__sheet venue-settings__state" data-register="ivory" role="status" aria-live="polite">
+          <h2 id="venue-settings-title"><ActivityIndicator size={24} /> Loading venue settings</h2>
         </div>
       </section>
     );
@@ -167,12 +190,10 @@ export function VenueSettings(): ReactElement {
 
   if (venueId === null) {
     return (
-      <section className="venue-settings-shell" aria-labelledby="venue-settings-title">
-        <div className="venue-settings-state" role="status">
-          <ShieldAlert size={24} aria-hidden="true" />
-          <p className="venue-settings-kicker">Venue record</p>
+      <section className="venue-settings" aria-labelledby="venue-settings-title">
+        <div className="venue-settings__sheet venue-settings__state" data-register="ivory" role="status">
           <h2 id="venue-settings-title">No venue assigned</h2>
-          <p>Ask an admin to attach your account to a venue before editing public room details.</p>
+          <p>Ask an admin to assign your account to a venue.</p>
         </div>
       </section>
     );
@@ -180,14 +201,11 @@ export function VenueSettings(): ReactElement {
 
   if (loadState === "error" || venue === null) {
     return (
-      <section className="venue-settings-shell" aria-labelledby="venue-settings-title">
-        <div className="venue-settings-state venue-settings-state--error" role="alert">
-          <ShieldAlert size={24} aria-hidden="true" />
-          <p className="venue-settings-kicker">Venue record</p>
-          <h2 id="venue-settings-title">Venue settings unavailable</h2>
+      <section className="venue-settings" aria-labelledby="venue-settings-title">
+        <div className="venue-settings__sheet venue-settings__state" data-register="ivory" role="alert">
+          <h2 id="venue-settings-title">Venue settings did not load</h2>
           <p>{loadError ?? "Venue settings could not be loaded."}</p>
-          <button type="button" className="venue-settings-button" onClick={() => { void loadVenue(); }}>
-            <RotateCcw size={16} aria-hidden="true" />
+          <button type="button" className="venue-settings__primary" onClick={() => { void loadVenue(); }}>
             Retry
           </button>
         </div>
@@ -196,140 +214,172 @@ export function VenueSettings(): ReactElement {
   }
 
   return (
-    <section className="venue-settings-shell" aria-labelledby="venue-settings-title">
-      <header className="venue-settings-header">
-        <div>
-          <p className="venue-settings-kicker">Venue record</p>
-          <h2 id="venue-settings-title">Venue Settings</h2>
-          <p>
-            These fields drive staff dashboards, public room previews, proposal shells, and hallkeeper handoff headers.
-          </p>
-        </div>
-        <div className="venue-settings-status" data-state={isDirty ? "dirty" : "clean"} role="status" aria-live="polite">
-          <BadgeCheck size={18} aria-hidden="true" />
-          {isDirty ? "Unsaved venue changes" : "Venue record in sync"}
-        </div>
-      </header>
+    <section className="venue-settings" aria-labelledby="venue-settings-title">
+      <div className="venue-settings__sheet" data-register="ivory">
+        <header className="venue-settings__head">
+          <div>
+            <h2 id="venue-settings-title">Venue settings</h2>
+            <p>The name and address people see across Venviewer.</p>
+          </div>
+          {editsVenue && (
+            <p className="venue-settings__status" data-state={isDirty ? "dirty" : "clean"} role="status" aria-live="polite">
+              {isDirty ? "Unsaved changes" : "Saved"}
+            </p>
+          )}
+        </header>
 
-      <div className="venue-settings-grid">
-        <form
-          className="venue-settings-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleSave();
-          }}
-        >
-          <label className="venue-settings-field" htmlFor="venue-settings-name">
-            <span>Venue Name</span>
-            <input
-              id="venue-settings-name"
-              type="text"
-              value={name}
-              onChange={(event) => { setName(event.target.value); }}
-              autoComplete="organization"
-              required
-            />
-          </label>
-
-          <label className="venue-settings-field" htmlFor="venue-settings-address">
-            <span>Address</span>
-            <input
-              id="venue-settings-address"
-              type="text"
-              value={address}
-              onChange={(event) => { setAddress(event.target.value); }}
-              autoComplete="street-address"
-              required
-            />
-          </label>
-
-          <div className="venue-settings-split">
-            <div className="venue-settings-field">
-              <span id="venue-settings-brand-colour-label">Brand Colour</span>
-              <div className="venue-settings-colour-row">
-                <input
-                  aria-label="Colour swatch"
-                  type="color"
-                  value={brandColourIsValid && brandColour.trim().length > 0 ? brandColour : DEFAULT_BRAND_COLOUR}
-                  onChange={(event) => { setBrandColour(event.target.value); }}
-                />
-                <input
-                  id="venue-settings-brand-colour"
-                  type="text"
-                  value={brandColour}
-                  onChange={(event) => { setBrandColour(event.target.value); }}
-                  placeholder={DEFAULT_BRAND_COLOUR}
-                  maxLength={7}
-                  aria-labelledby="venue-settings-brand-colour-label"
-                  aria-invalid={!brandColourIsValid}
-                />
-              </div>
-              {!brandColourIsValid ? <span className="venue-settings-error">Use a six-digit hex colour, for example #c9a96a.</span> : null}
+        <div className="venue-settings__grid">
+          {!editsVenue ? (
+            <div className="venue-settings__form">
+              <p>{VENUE_DETAILS_SETTERS}</p>
+              <dl className="venue-settings__meta">
+                <div>
+                  <dt>Venue name</dt>
+                  <dd>{venue.name}</dd>
+                </div>
+                <div>
+                  <dt>Address</dt>
+                  <dd>{venue.address}</dd>
+                </div>
+                <div>
+                  <dt>Brand colour</dt>
+                  <dd>{venue.brandColour ?? "Not set"}</dd>
+                </div>
+                <div>
+                  <dt>Logo link</dt>
+                  <dd>{venue.logoUrl ?? "Not set"}</dd>
+                </div>
+              </dl>
             </div>
-
-            <label className="venue-settings-field" htmlFor="venue-settings-logo-url">
-              <span>Logo URL</span>
+          ) : (
+          <form
+            className="venue-settings__form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleSave();
+            }}
+          >
+            <label className="venue-settings__field" htmlFor="venue-settings-name">
+              <span>Venue name</span>
               <input
-                id="venue-settings-logo-url"
-                type="url"
-                value={logoUrl}
-                onChange={(event) => { setLogoUrl(event.target.value); }}
-                placeholder="https://example.com/logo.png"
-                aria-invalid={!logoUrlIsValid}
+                id="venue-settings-name"
+                type="text"
+                value={name}
+                onChange={(event) => { setName(event.target.value); }}
+                autoComplete="organization"
+                required
               />
-              {!logoUrlIsValid ? <span className="venue-settings-error">Use a valid http or https URL.</span> : null}
             </label>
-          </div>
 
-          {saveError !== null ? <p className="venue-settings-alert" role="alert">{saveError}</p> : null}
+            <label className="venue-settings__field" htmlFor="venue-settings-address">
+              <span>Address</span>
+              <input
+                id="venue-settings-address"
+                type="text"
+                value={address}
+                onChange={(event) => { setAddress(event.target.value); }}
+                autoComplete="street-address"
+                required
+              />
+            </label>
 
-          <div className="venue-settings-actions">
-            <button
-              type="button"
-              className="venue-settings-button venue-settings-button--secondary"
-              disabled={!isDirty || saving}
-              onClick={handleReset}
-            >
-              <RotateCcw size={16} aria-hidden="true" />
-              Reset
-            </button>
-            <button type="submit" className="venue-settings-button" disabled={!canSave}>
-              <Save size={16} aria-hidden="true" />
-              {saving ? "Saving venue" : "Save Changes"}
-            </button>
-          </div>
-        </form>
+            <div className="venue-settings__split">
+              <div className="venue-settings__field">
+                <span id="venue-settings-brand-colour-label">Brand colour</span>
+                <div className="venue-settings__colour">
+                  <input
+                    aria-label="Pick a colour"
+                    type="color"
+                    value={markColour}
+                    onChange={(event) => { setBrandColour(event.target.value); }}
+                  />
+                  <input
+                    id="venue-settings-brand-colour"
+                    type="text"
+                    value={brandColour}
+                    onChange={(event) => { setBrandColour(event.target.value); }}
+                    placeholder={DEFAULT_BRAND_COLOUR}
+                    maxLength={7}
+                    aria-labelledby="venue-settings-brand-colour-label"
+                    aria-invalid={!brandColourIsValid}
+                    aria-describedby={brandColourIsValid ? undefined : "venue-settings-brand-colour-error"}
+                  />
+                </div>
+                {!brandColourIsValid ? (
+                  <span id="venue-settings-brand-colour-error" className="venue-settings__error">
+                    Use a six-digit colour code, like #c98a5b.
+                  </span>
+                ) : null}
+              </div>
 
-        <aside className="venue-settings-preview" aria-label="Venue record preview">
-          <div className="venue-settings-preview-card" style={{ borderColor: optionalText(brandColour) ?? DEFAULT_BRAND_COLOUR }}>
-            <div className="venue-settings-logo-preview" style={{ background: optionalText(brandColour) ?? DEFAULT_BRAND_COLOUR }}>
-              {logoUrl.trim().length > 0 && logoUrlIsValid ? (
-                <img src={logoUrl.trim()} alt="Venue logo preview" />
-              ) : (
-                <span>{name.trim().slice(0, 2).toUpperCase() || "VV"}</span>
-              )}
+              <label className="venue-settings__field" htmlFor="venue-settings-logo-url">
+                <span>Logo link</span>
+                <input
+                  id="venue-settings-logo-url"
+                  type="url"
+                  value={logoUrl}
+                  onChange={(event) => { setLogoUrl(event.target.value); }}
+                  aria-invalid={!logoUrlIsValid}
+                  aria-describedby={logoUrlIsValid ? undefined : "venue-settings-logo-url-error"}
+                />
+                {!logoUrlIsValid ? (
+                  <span id="venue-settings-logo-url-error" className="venue-settings__error">
+                    Use a full link, starting https://
+                  </span>
+                ) : null}
+              </label>
             </div>
-            <p className="venue-settings-kicker">Public identity preview</p>
-            <h3>{name.trim() || venue.name}</h3>
-            <p>{address.trim() || venue.address}</p>
-          </div>
 
-          <dl className="venue-settings-meta">
-            <div>
-              <dt>Slug</dt>
-              <dd>{venue.slug}</dd>
+            {saveError !== null ? <p className="venue-settings__alert" role="alert">{saveError}</p> : null}
+
+            <div className="venue-settings__actions">
+              <button
+                type="button"
+                className="venue-settings__quiet"
+                disabled={!isDirty || saving}
+                onClick={handleReset}
+              >
+                Undo changes
+              </button>
+              <button type="submit" className="venue-settings__primary" disabled={!canSave}>
+                {saving ? <ActivityIndicator size={16} /> : null}
+                {saving ? "Saving" : "Save changes"}
+              </button>
             </div>
-            <div>
-              <dt>Room records</dt>
-              <dd>{venue.spaces.length}</dd>
+          </form>
+          )}
+
+          <aside className="venue-settings__preview" aria-label="Preview">
+            <div className="venue-settings__card">
+              <p className="venue-settings__kicker">Preview</p>
+              <div className="venue-settings__mark" data-ink={markInk(markColour)} style={{ background: markColour }}>
+                {logoUrl.trim().length > 0 && logoUrlIsValid ? (
+                  <img src={logoUrl.trim()} alt="Venue logo preview" />
+                ) : (
+                  <span aria-hidden="true">{markInitials(name || venue.name)}</span>
+                )}
+              </div>
+              <h3>{name.trim() || venue.name}</h3>
+              <p>{address.trim() || venue.address}</p>
             </div>
-            <div>
-              <dt>Runtime exposure posture</dt>
-              <dd>Public copy remains evidence-gated.</dd>
-            </div>
-          </dl>
-        </aside>
+
+            <dl className="venue-settings__meta">
+              <div>
+                <dt>Name in web links</dt>
+                <dd>{venue.slug}</dd>
+              </div>
+              <div>
+                <dt>Rooms</dt>
+                <dd>{venue.spaces.length}</dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
       </div>
+
+      <ChangeoverSettings venueId={venueId} canEdit={editsVenue} />
+      {readsDiary && <ForwardBookSettings venueId={venueId} canRecord={recordsForwardBook} />}
+      {readsAIUsage && <AIUsageSettings venueId={venueId} />}
     </section>
   );
 }

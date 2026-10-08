@@ -1,5 +1,75 @@
 # Venviewer execution board
 
+## The living timetable — T-651 (goal 19), 8 October 2026
+
+[Goal 19](19-the-living-timetable.md) is active. Owner: the Fable 5.1 session Blake
+gave the goal block to on 8 October. Worktree `D:/claude/goal19-living-timetable/repo`,
+branch `claude/living-timetable`, cut from origin/master `01a779b8` (the goal file named
+`5eec476e`; three commits newer, none touching the timetable). The goal carried the id
+T-646, which origin/master had already allocated to the Startups application, so it is
+recorded as **T-651**; T-647 is taken on `origin/claude/t647-sky` and T-648 to T-650 are
+reserved by local worktrees.
+
+S0 re-verification corrected one premise: Ship Friday slice 10 (migration 0077,
+`services/requests.ts`, `routes/requests.ts`, the Day Board slab, `request.changed`
+frames and the "now" escalation sweep) shipped a staff-only requests model before this
+goal was written. Goal 19 therefore extends `requests` rather than `event_day_issues`;
+the goal file records the revision.
+
+Absorbed here so nothing has two owners: goal 04 (all slices); goal 05 S1, S2, S3 and S5;
+the Day Board plan's S3 to S5; plan 18's F-04, F-05, F-06 and F-08. Goal 05 S4, S6 and S7
+stay in goal 05.
+
+| Slice | Local | Committed | Merged | Deployed | Accepted |
+|---|---|---|---|---|---|
+| S0 Ground (ownership, people matrix, attention system, migration numbers) | 8 Oct | 8 Oct `a573129a` | 9 Oct 0586ab03 (PR #56) | 9 Oct: web on Vercel 02:35 UTC, API on Railway 02:37 (health/version reports 0586ab03), migration 0087 applied by Deploy run 37876171234 at 02:48 | — (the three-identity production check waits on human input 3 and Blake's eyes) |
+| S1 Contracts (types, migration 0087 (written as 0086), capabilities, services, routes, 115 tests) | 8 Oct | 8 Oct `3607b395` | 9 Oct 0586ab03 (PR #56) | 9 Oct, as S0 | — (as S0) |
+| S2 Transport (commands and events on the socket, cursor replay, the one clock, client poll) | 8 Oct | 8 Oct | 9 Oct 0586ab03 (PR #56) | 9 Oct, as S0 | — (as S0) |
+| S3 The board, rebuilt | 8–9 Oct: page, stylesheet and tests rebuilt; typecheck, lint and 182 unit tests green; e2e 4 of 4 and visual harness 28 of 28 against a warm dev server, screenshots read on office, wall and phone | 8–9 Oct 7a2b8de4, e5637090 (master merged, 0087), 69c2fbc3, 02074ee2 (gate admission) | 9 Oct 0586ab03 (PR #56) | 9 Oct, as S0; venviewer.com serves the rebuilt Day Board chunk | — (as S0) |
+| S4 Requests and conversations on the slot | 10 Oct, both halves: the three-identities e2e 4/4 on the live stack (ring 358 ms after send, one owner under a double accept, private note withheld, deleted plan closes the door); the board side and the client composer verified on a warm dev server (slot e2e 2/2, Day Board e2e 4/4, harness 40/40, screenshots read; unit, Postgres, typecheck and lint green) | 10 Oct: verification half 180edb5f (PR #62); build half 678c8ea9 on `claude/living-timetable-s4` with master merged, CI fix a7394630 (fixtures only) | 10 Oct: PR #62 (180edb5f) and PR #64 (ee931af0; CI 38054593473 green) | 10 Oct: API on Railway 13:27 UTC (deployment 6981524867; health/version reports ee931af0), web on Vercel 13:28 (6981544182); venviewer.com's DayBoardRoute chunk carries "Chime on arrivals" and "Client can read this", the ClientEventPage chunk "Ask for something"; unsigned `/venues/:id/handlers` answers 401; no migration | — (Blake's eyes on the card, the badge, the composer and the chime; the production three-identity check waits on human input 3) |
+| S5 Observations (facts beside the schedule: contracts, migration 0088, service and REST door, the `observation.record` command on the ledger, the hub's `observation.event`, the board derivation with overrun and changeover from what was seen, the offline queue's ordered drain) | 10 Oct: types 2432, API 61 (observations 6 of 6 on the disposable cluster), web 18 unit tests; API and web typecheck and lint green; the slab controls and the live refetch follow S4 on master | 10 Oct, branch `claude/living-timetable-s5`: c81c4629, d003f912, five master merges | 10 Oct 2e255070 (PR #67, CI green on 4df8a574); the slab controls 14 Oct 5ebe8688 (PR #74, CI run 38540064865 green on 5fbebea0 after two review rounds fixed on the branch) | 10 Oct: Railway deployment 6982765616 success 15:20:06 UTC, the first deployment to apply a pending migration (0088) through the pre-deploy migrator; Vercel 6982782522 success 15:18:32; health/version reports 2e255070. 14 Oct, PR #74: Vercel 7061650390 success 09:25:52 UTC, venviewer.com's `DayBoardRoute-DSClQif2.js` carries the seen section, the honest read state and the waiting-to-send line; Railway marked its deployment 7061618038 inactive (web and docs only), health/version stays 3f102c32 | — (Blake's eyes on the slab and the seen controls; the three-identity production check waits on his hallkeeper invitation) |
+| S6 The When, made fun and complete | 13–16 Oct: only the office inks; the client proposes a window as a hold (`PUT /events/:id/proposed-window`, ledger replay); the anonymised room day; typed natural entry; phase grips; confirm from the ribbon; migration 0089, pricing rules that state their time of day so an estimate pays the slot that holds it; browser-verified on the S6 stack as client and office | 16 Oct `52afc7da` (eight commits from `2a1aa436`) | 16 Oct `91f53a1f` (PR #92) | 16 Oct: API on Railway c7573d0e at 10:41 UTC, the pre-deploy migrator took 0089 (87 → 88); `/health/ready` 200 with 88 of 88, `/health/version` 91f53a1f; web on Vercel (`EditorPage-BqqoqQsP.js` carries the ribbon). Production holds no pricing rules, so the live line reads the no-slot note until the office enters rates | — (ribbons unverified live: no production sign-in available to the session) |
+| S7 Beyond the glass | built on `claude/living-timetable-s7-alerts` (0092; escalation by urgency and quiet hours, handover, presence by device, web push); two review rounds | 18 Oct | 18 Oct 574ab2ed (PR #127) | 18 Oct: Railway applied 0092 (ready 91 of 91); push off until the VAPID hand-back | — ([session](../docs/sessions/2026-10-18.md)) |
+| S8 Kiosk and phone hardening | built on `claude/living-timetable-s8-kiosk` (day boundary rollover, Wake Lock, one-pixel drift, fresh token on reconnect, print today, the bare wall, wall display note); one review round | 18 Oct | 18 Oct fdf3aeb0 (PR #128) | 18 Oct: entry bundle carries fdf3aeb0; the Day Board chunk and stylesheets checked live signed out | — ([session](../docs/sessions/2026-10-18.md)) |
+| S9 Delivery and the run | 18 Oct: the report [docs/reports/living-timetable-2026-10.md](../docs/reports/living-timetable-2026-10.md) and the rehearsal script [docs/operations/living-timetable-rehearsal.md](../docs/operations/living-timetable-rehearsal.md); no migration | branch `claude/living-timetable-s9-delivery` | — | — | waits on Blake: the three-identity walk and the run with Elaine (HUMAN.md 1), a hallkeeper on production (human input 3), the VAPID hand-back |
+
+Human inputs still open: the wall register (dark as decided, or all ivory); corrections
+to [the people matrix](../docs/operations/people-matrix.md); one real hallkeeper account
+on production for the three-identity check. Migration numbering confirmed against
+origin's journal: the next tag was `0086` (journal idx 84); renumbered to `0087` (idx 85) on 9 October 2026 after PR #58 merged `0086_venue_location`.
+
+Blake, 10 October 2026, by multiple choice: the wall stays dark (human input 1 answered); staff and admin only may ink a time, and escalation runs now 2 min, soon 5 min, routine 15 min with email quiet hours 22:00 to 07:00 (human input 2 on the two decisions asked); a hallkeeper identity on production follows by invitation (human input 3 in progress).
+
+## Browser release confidence — T-613, 15 September 2026
+
+[Goal17](17-browser-release-confidence.md) is active in **Build next-gen venue
+platform**, checkout `D:/claude/venviewer-browser-release-20260915`, branch
+`codex/browser-release-20260915`. Creation baseline `54ebfc61`; shipped dependency
+release `641f2667` is integrated with its pins preserved. Goal16's owner returned
+the serial T-601 release lane. Targeted product/fixture repairs are qualified in
+the [working report](../docs/reports/browser-release-confidence-2026-09-15.md);
+complete browser, performance, hosted and live gates remain open.
+
+**Current delivery policy — 7 September 2026:** the
+[build, ship and verify contract](../.claude/conventions/shipping-changes.md)
+applies to every active product lane. Owners coordinate release execution, and
+the originating task follows its tested change through deployment and live
+verification. The dated local-only results and release restrictions below are
+historical evidence, not a current instruction to stop or request permission again.
+
+## Intelligent venue platform — T-605, 2026-09-07
+
+[Goal 12](12-intelligent-venue-platform.md) is active in isolated
+`codex/intelligent-venue-platform-20260907`, starting at clean release `04ca4563`.
+The dependency and disposable migration baseline passes. The first transaction,
+retention and permission increment `3c5b0c9a` is locally qualified: API 2,902 passed
+(113 skipped), mandatory PostgreSQL 60 passed with no skips, lint/typecheck/build,
+audit and built-server HTTP/database/shutdown. Current master integration and
+release are coordinated with T-601. [Implementation and evidence](../docs/engineering/intelligent-platform.md)
+records the open event/decision/release journey and AI/ML/GPU/two-venue gates.
+Reconstruction/environment ownership and compute budgets remain separate; no
+paid model/compute work has occurred here.
+
 Started 2026-09-04 by Codex on Blake's instruction: “where are your ./goals you will run … can you start and orchestrate yourself?”
 
 The shared [goal deck](README.md) is the programme. This file records current ownership and verified progress so concurrent sessions can work without duplicating slices. The founder's latest instructions and [mandate 16](../docs/plan/16-SUBLIME-EXPERIENCE-AND-AUTONOMY-MANDATE-2026-09-04.md) govern where generated planning documents disagree. The existing supplied visual references are authorised interim targets; a generated brief or missing image-provider key does not block independent implementation.
@@ -28,8 +98,8 @@ This execution record does not claim that the platform, T-091, PSNR 50+, physica
 
 ## Evidence so far
 
-- [Visual study and critique](../docs/design/sublime-study-2026-09-04/study.md), with prompts and image provenance. Presence is the engineering team's recommended starting composition; it has not been selected for Blake. The studies use fictional sample data and are not captured-room fidelity evidence.
-- [Planner verification report](../docs/reports/t581-planner-delivery-verification-2026-09-04.md) records source commits, checks, loading tradeoffs, GPU diagnosis, image hashes, actual interactions and qualification limits.
+- Historical visual study and critique: `C:/Users/blake/omnitwin2/docs/design/sublime-study-2026-09-04/study.md`, retained in the shared checkout but not part of this release tree. It records prompts and image provenance. Its Presence proposal was a starting composition, not founder selection; the studies use fictional sample data and do not establish captured-room fidelity.
+- Historical planner verification: [`docs/reports/t581-planner-delivery-verification-2026-09-04.md`](../docs/reports/t581-planner-delivery-verification-2026-09-04.md) (on master since 17 October 2026). It records source commits, checks, loading tradeoffs, GPU diagnosis, image hashes, actual interactions and qualification limits.
 - Inventory: 200 owned chairs, 20 damaged and 190 committed yields 180 usable and a 10-chair shortage. Recording the real stock correction succeeds. Retries cannot overwrite newer stock; equal-version contradictory receipts are rejected. Database atomicity is a required next implementation, not a guarantee of the pure functions.
 - Production planner baseline, 20 Mbps: first geometry body 22,911 ms, final body 55,641 ms, 106.9 MB, 12 requests, zero page errors. Artifact: `D:/claude/ladder-sweep/codex-prod-before-20260904.json`. Byte arrival is not decoded or presented pixels.
 - Existing production demo smoke: four checks pass, Grand Hall timing fails at 20.5 s against the 15 s first-view threshold. Artifact: `D:/claude/demo-smoke/2026-09-04T22-22-44-841Z.json`. A subsequent separate walk diagnostic reports geometry decoded at 8,754 ms, zero page errors and complete loading. This establishes variability, not a diagnosed regression or a consistently passing gate. Artifact: `D:/claude/ladder-sweep/codex-walk-diagnostic-20260904.json`.

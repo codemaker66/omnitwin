@@ -1,14 +1,15 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Instances, Instance } from "@react-three/drei";
 import {
   type BufferGeometry,
+  DynamicDrawUsage,
   Group,
+  InstancedBufferAttribute,
+  InstancedMesh,
   Material,
   Matrix4,
   Mesh,
-  type InstancedMesh,
-  type Object3D,
+  Object3D,
 } from "three";
 import type { PlacedItem } from "../../lib/placement.js";
 import { getCatalogueItem } from "../../lib/catalogue.js";
@@ -16,6 +17,19 @@ import {
   FurnitureProxy,
   normalizedFurniturePresentationScale,
 } from "../FurnitureProxy.js";
+import { GltfFurnitureTemplateContext } from "../meshes/GltfFurnitureTemplateContext.js";
+import { isFloorShadeMaterial } from "../meshes/crafted/crafted-materials.js";
+import { drawnRotationY } from "../meshes/crafted/crafted-turn.js";
+import { isImportedFurnitureMaterial } from "../../lib/gltf-furniture-instance.js";
+import { furnitureMaterialParts } from "../../lib/gltf-furniture-parts.js";
+import { composeFurnitureMotion, furnitureMotionPose, subscribeFurnitureSettleFrames, type FurnitureMotionPose } from "../../lib/furniture-motion.js";
+import {
+  HIDDEN_MATRIX,
+  currentFurniturePresentation,
+  presentedPiece,
+  subscribeFurniturePresentation,
+  type PresentationFrame,
+} from "../../floor/presentation-channel.js";
 import {
   materialAppearanceSignature,
   mergePartsByMaterial,
@@ -32,19 +46,26 @@ import {
 // (dozens of identical chairs/tables), so we draw each model's *material group*
 // once for ALL items of that type via an InstancedMesh.
 //
-// How it preserves selection/drag with ZERO changes to SelectionSystem:
+// How it preserves selection/drag:
 //   - The instanced meshes render but are made non-pickable (raycast = noop).
 //   - Per-item selection/drag still keys off the invisible `furniture-{id}`
 //     pick proxy rendered by PlacedFurnitureItem (raycaster hits invisible
 //     meshes), so findFurnitureItemId resolves exactly as before.
+//   - The hidden templates sit at the origin, and three's Raycaster tests
+//     invisible objects too, so their root stops the Raycaster descending:
+//     clicking empty floor there must never pick a phantom template.
 //
 // Lifecycle: each unique variant (catalogue type — placed items carry no colour
 // or opacity overrides) is rendered once into a hidden template, harvested into
 // merged-by-material geometries + cloned materials, and instanced. The layer
 // owns its geometries/materials and disposes them when the variant set changes
-// or the layer unmounts. GLTF/imported models are excluded by the caller (they
-// load asynchronously and can't be harvested synchronously) and keep their
-// existing per-item rendering.
+// or the layer unmounts. Imported models first batch their procedural fallback,
+// then notify the layer when the GLTF template is ready for a fresh harvest.
+//
+// Editable planner furniture writes instance matrices directly (see
+// EditableVariantBatch): a drag re-renders one small component per variant and
+// rewrites only the items that moved, instead of reconciling one React child
+// and recomposing one matrix per item on every frame.
 // ---------------------------------------------------------------------------
 
 interface HarvestedVariant {
@@ -63,9 +84,21 @@ interface MaterialAppearance {
 interface MaterialShadows {
   readonly castShadow: boolean;
   readonly receiveShadow: boolean;
+  /**
+   * The layers the template meshes drew on (a mask): a shadow stand-in on the
+   * caster layer alone (hall-sun.ts) stays out of the view in its batch too.
+   */
+  readonly layers: number;
 }
 
 const noRaycast: Object3D["raycast"] = () => undefined;
+
+/**
+ * Returning `false` from `raycast` makes three's Raycaster skip the object's
+ * descendants (r186 `Raycaster.intersect`), including template meshes that an
+ * imported model adds after the last harvest.
+ */
+const skipSubtreeRaycast = (): boolean => false;
 
 /** Type guard via the `isMesh` flag — avoids `instanceof Mesh` widening material to `any`. */
 function isMesh(object: Object3D): object is Mesh {
@@ -120,49 +153,60 @@ export function collectMeshInstancesForHarvest(root: Object3D): HarvestMeshInsta
   return result;
 }
 
-/** Growth step for the instance matrix pool. See `instanceCapacityFor`. */
+/** Smallest instance matrix pool. See `instanceCapacityFor`. */
 export const INSTANCE_CAPACITY_STEP = 32;
 
 /**
- * Round an instance count up to the next capacity bucket.
+ * Round an instance count up to its pool capacity: the next power of two,
+ * and never below INSTANCE_CAPACITY_STEP.
  *
- * drei allocates `new Float32Array(limit * 16)` once per mount, so `limit`
- * must never be exceeded by the live count. Bucketing trades a little unused
- * buffer for stability: placing chairs 1..32 reuses one pool, and only the
- * 33rd forces a remount. Chairs are placed in tens, so the alternative —
- * keying on the exact count — would rebuild the pool on every single drop.
+ * A pool's matrix buffer is allocated once, and three's node renderer also
+ * sizes the instance-matrix binding it compiles from it, so the live count
+ * must never exceed the capacity; a larger pool means a new InstancedMesh.
+ * Doubling keeps that rare: placing chairs one by one replaces each pool
+ * log2(n) times, and removing items never does.
  */
 export function instanceCapacityFor(count: number): number {
-  if (!Number.isFinite(count) || count <= 0) return INSTANCE_CAPACITY_STEP;
-  return Math.ceil(count / INSTANCE_CAPACITY_STEP) * INSTANCE_CAPACITY_STEP;
+  let capacity = INSTANCE_CAPACITY_STEP;
+  if (!Number.isFinite(count)) return capacity;
+  while (capacity < count) capacity *= 2;
+  return capacity;
 }
 
 /** Harvest a rendered model template into merged-by-material geometries + cloned materials. */
-function harvestVariant(root: Object3D): HarvestedVariant {
+export function harvestVariant(root: Object3D): HarvestedVariant {
   const parts: ExtractedPart[] = [];
   const sourceMaterialByKey = new Map<string, Material>();
   const materialByKey = new Map<string, Material>();
   const appearanceByKey = new Map<string, MaterialAppearance>();
   const shadowsByKey = new Map<string, MaterialShadows>();
 
-  for (const { mesh, matrix } of collectMeshInstancesForHarvest(root)) {
-    const material = mesh.material;
-    if (Array.isArray(material)) continue; // composite procedural meshes are single-material
-    const key = materialAppearanceSignature(material);
-    if (!sourceMaterialByKey.has(key)) sourceMaterialByKey.set(key, material);
-    const shadows = shadowsByKey.get(key);
-    shadowsByKey.set(key, {
-      castShadow: (shadows?.castShadow ?? false) || mesh.castShadow,
-      receiveShadow: (shadows?.receiveShadow ?? false) || mesh.receiveShadow,
-    });
-    parts.push({
-      geometry: mesh.geometry,
-      materialKey: key,
-      matrix,
-    });
+  const temporaryParts: ReturnType<typeof furnitureMaterialParts>[] = [];
+  let groups: MergedMaterialGroup[];
+  try {
+    for (const { mesh, matrix } of collectMeshInstancesForHarvest(root)) {
+      const extracted = furnitureMaterialParts(mesh);
+      temporaryParts.push(extracted);
+      for (const { geometry, material } of extracted.parts) {
+        // Imported material identity preserves all maps/extensions, even unnamed
+        // textures. Procedural factories retain their cross-mesh semantic batching.
+        const key = isImportedFurnitureMaterial(material)
+          ? `gltf:${material.uuid}`
+          : materialAppearanceSignature(material);
+        if (!sourceMaterialByKey.has(key)) sourceMaterialByKey.set(key, material);
+        const shadows = shadowsByKey.get(key);
+        shadowsByKey.set(key, {
+          castShadow: (shadows?.castShadow ?? false) || mesh.castShadow,
+          receiveShadow: (shadows?.receiveShadow ?? false) || mesh.receiveShadow,
+          layers: (shadows?.layers ?? 0) | mesh.layers.mask,
+        });
+        parts.push({ geometry, materialKey: key, matrix });
+      }
+    }
+    groups = mergePartsByMaterial(parts);
+  } finally {
+    for (const extracted of temporaryParts) extracted.dispose();
   }
-
-  const groups = mergePartsByMaterial(parts);
   try {
     for (const [key, material] of sourceMaterialByKey) {
       materialByKey.set(key, material.clone());
@@ -180,7 +224,7 @@ function harvestVariant(root: Object3D): HarvestedVariant {
   }
 }
 
-function disposeVariant(variant: HarvestedVariant): void {
+export function disposeVariant(variant: HarvestedVariant): void {
   for (const group of variant.groups) group.geometry.dispose();
   for (const material of variant.materialByKey.values()) material.dispose();
 }
@@ -205,6 +249,318 @@ function applyHarvestedOpacity(
   }
 }
 
+/** One editable variant: shared instance buffers and a mesh per material group. */
+export interface EditableInstancePool {
+  readonly capacity: number;
+  readonly meshes: readonly InstancedMesh[];
+  readonly matrices: InstancedBufferAttribute;
+  /** The placed transform last composed into each slot: x, y, z, the drawn rotation (crafted-turn), scale. */
+  readonly written: Float64Array;
+  /** Items drawn at their live grid-settle offset, like their item groups. */
+  readonly settling: Set<string>;
+  /** Slot of each item id, for the items it was built from. */
+  readonly slots: { items: readonly PlacedItem[] | null; readonly byId: Map<string, number> };
+  /** Items drawn as a reveal presents them (floor/presentation-channel.ts), not as placed. */
+  readonly presented: Set<string>;
+  /**
+   * The batches that shade the floor under each foot (crafted-materials.ts).
+   * They share the pieces' transforms, so while a reveal moves or hides the
+   * pieces they are not drawn: a moving piece's shade belongs on the floor,
+   * where FurnitureContactShadows draws it as the reveal presents it.
+   */
+  readonly floorShades: readonly InstancedMesh[];
+}
+
+const WRITTEN_STRIDE = 5;
+const editableInstanceTransform = new Object3D();
+
+/**
+ * Create the InstancedMesh for every material group of a variant.
+ *
+ * The groups share one matrix buffer, so a moved item is composed and uploaded
+ * once rather than once per material. They also share one buffer of white
+ * per-instance colours: drei's Instances always attached one, and keeping it
+ * keeps the exact shader variant and therefore the exact pixels.
+ */
+export function createEditableInstancePool(
+  variant: HarvestedVariant,
+  capacity: number,
+): EditableInstancePool {
+  const matrices = new InstancedBufferAttribute(new Float32Array(capacity * 16), 16);
+  matrices.setUsage(DynamicDrawUsage);
+  const colors = new InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
+  const meshes: InstancedMesh[] = [];
+  for (const group of variant.groups) {
+    const material = variant.materialByKey.get(group.materialKey);
+    const shadows = variant.shadowsByKey.get(group.materialKey);
+    if (material === undefined || shadows === undefined) continue;
+    const mesh = new InstancedMesh(group.geometry, material, 0);
+    mesh.instanceMatrix = matrices;
+    mesh.instanceColor = colors;
+    // One batch holds items anywhere in the room. three computes an
+    // InstancedMesh's culling sphere once and never refreshes it as items
+    // move or arrive, which culled furniture that was on screen; culling a
+    // whole room-spanning batch would rarely skip any work, so it is off, as
+    // for timeline batches.
+    mesh.frustumCulled = false;
+    mesh.castShadow = shadows.castShadow;
+    mesh.receiveShadow = shadows.receiveShadow;
+    mesh.layers.mask = shadows.layers;
+    mesh.raycast = noRaycast;
+    meshes.push(mesh);
+  }
+  return {
+    capacity,
+    meshes,
+    matrices,
+    written: new Float64Array(capacity * WRITTEN_STRIDE).fill(Number.NaN),
+    settling: new Set(),
+    slots: { items: null, byId: new Map() },
+    presented: new Set(),
+    floorShades: meshes.filter((mesh) => !Array.isArray(mesh.material) && isFloorShadeMaterial(mesh.material)),
+  };
+}
+
+function editableInstanceScale(item: PlacedItem, itemScale: number): number {
+  return normalizedFurniturePresentationScale(item.scale) * itemScale;
+}
+
+const editableMotion = new Matrix4();
+
+/** Compose one slot: the placed transform, moved like its item group by its motion. */
+function composeEditableSlot(
+  pool: EditableInstancePool,
+  slot: number,
+  item: PlacedItem,
+  scale: number,
+  pose: FurnitureMotionPose | null,
+): void {
+  const rotationY = drawnRotationY(item);
+  editableInstanceTransform.position.set(item.x, item.y, item.z);
+  editableInstanceTransform.rotation.set(0, rotationY, 0);
+  editableInstanceTransform.scale.setScalar(scale);
+  editableInstanceTransform.updateMatrix();
+  if (pose !== null) {
+    // Settle offset, lean and squash about the piece's base, as its item group.
+    editableInstanceTransform.matrix.premultiply(composeFurnitureMotion(pose, item.x, item.y, item.z, editableMotion));
+  }
+  editableInstanceTransform.matrix.toArray(pool.matrices.array, slot * 16);
+  const written = slot * WRITTEN_STRIDE;
+  if (pose !== null) {
+    // No longer the placed transform: the next write recomposes it.
+    pool.written[written] = Number.NaN;
+    return;
+  }
+  pool.written[written] = item.x;
+  pool.written[written + 1] = item.y;
+  pool.written[written + 2] = item.z;
+  pool.written[written + 3] = rotationY;
+  pool.written[written + 4] = scale;
+}
+
+function uploadEditableSlots(pool: EditableInstancePool, first: number, last: number): void {
+  pool.matrices.addUpdateRange(first * 16, (last - first + 1) * 16);
+  pool.matrices.needsUpdate = true;
+}
+
+/**
+ * Draw `items` from the pool, composing only the slots whose position,
+ * rotation or scale changed since they were last written and uploading just
+ * that span. Returns whether anything drawn changed.
+ */
+export function writeEditableInstancePool(
+  pool: EditableInstancePool,
+  items: readonly PlacedItem[],
+  itemScale: number,
+): boolean {
+  // Never draw past the buffer: a count above capacity would silently drop
+  // (or garble) the extra items while they stayed selectable and saveable.
+  const count = Math.min(items.length, pool.capacity);
+  const { written } = pool;
+  let firstChanged = count;
+  let lastChanged = -1;
+  for (let index = 0; index < count; index += 1) {
+    const item = items[index];
+    if (item === undefined) continue;
+    const scale = editableInstanceScale(item, itemScale);
+    const slot = index * WRITTEN_STRIDE;
+    if (
+      written[slot] === item.x
+      && written[slot + 1] === item.y
+      && written[slot + 2] === item.z
+      && written[slot + 3] === drawnRotationY(item)
+      && written[slot + 4] === scale
+    ) {
+      continue;
+    }
+    composeEditableSlot(pool, index, item, scale, null);
+    firstChanged = Math.min(firstChanged, index);
+    lastChanged = index;
+  }
+  let changed = lastChanged >= 0;
+  if (changed) uploadEditableSlots(pool, firstChanged, lastChanged);
+  for (const mesh of pool.meshes) {
+    if (mesh.count === count) continue;
+    mesh.count = count;
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * Follow one frame of FurnitureMotion's grid settle: items with a live offset
+ * are drawn exactly where their item groups (linen, covers, labels) are
+ * drawn, and items whose settle ended return to their placed transform.
+ */
+export function drawEditableSettleFrame(
+  pool: EditableInstancePool,
+  items: readonly PlacedItem[],
+  itemScale: number,
+  live: readonly string[],
+): void {
+  if (live.length === 0 && pool.settling.size === 0) return;
+  if (pool.slots.items !== items) {
+    pool.slots.byId.clear();
+    const count = Math.min(items.length, pool.capacity);
+    for (let index = 0; index < count; index += 1) {
+      const item = items[index];
+      if (item !== undefined) pool.slots.byId.set(item.id, index);
+    }
+    pool.slots.items = items;
+  }
+  let first = pool.capacity;
+  let last = -1;
+  const draw = (id: string, pose: FurnitureMotionPose | null): void => {
+    const slot = pool.slots.byId.get(id);
+    const item = slot === undefined ? undefined : items[slot];
+    if (slot === undefined || item === undefined) return;
+    composeEditableSlot(pool, slot, item, editableInstanceScale(item, itemScale), pose);
+    first = Math.min(first, slot);
+    last = Math.max(last, slot);
+  };
+  const liveIds = new Set(live);
+  for (const id of pool.settling) {
+    if (liveIds.has(id)) continue;
+    pool.settling.delete(id);
+    draw(id, null);
+  }
+  for (const id of live) {
+    const pose = furnitureMotionPose(id);
+    if (pose === null || !pool.slots.byId.has(id)) continue;
+    pool.settling.add(id);
+    draw(id, pose);
+  }
+  if (last >= 0) uploadEditableSlots(pool, first, last);
+}
+
+const presentedPlaced = new Matrix4();
+
+/**
+ * Follow a reveal's presentation frame (floor/presentation-channel.ts): each
+ * item it presents is drawn as delta · placed, or not at all, straight into
+ * the shared instance buffer, so the renderer's previous-instance matrices
+ * give every moving piece its own motion vectors. Items it no longer
+ * presents, and every item once it is released (null), are recomposed from
+ * their placed transforms exactly. The store is never written.
+ */
+export function drawEditablePresentation(
+  pool: EditableInstancePool,
+  items: readonly PlacedItem[],
+  itemScale: number,
+  frame: PresentationFrame | null,
+): boolean {
+  if (frame === null && pool.presented.size === 0) {
+    for (const mesh of pool.floorShades) mesh.visible = true;
+    return false;
+  }
+  const count = Math.min(items.length, pool.capacity);
+  let first = pool.capacity;
+  let last = -1;
+  let presenting = false;
+  for (let index = 0; index < count; index += 1) {
+    const item = items[index];
+    if (item === undefined) continue;
+    const shown = frame === null ? null : presentedPiece(frame, item.id);
+    if (shown !== null) presenting = true;
+    if (shown === null) {
+      if (!pool.presented.delete(item.id)) continue;
+      composeEditableSlot(pool, index, item, editableInstanceScale(item, itemScale), null);
+    } else {
+      if (shown === "hidden") {
+        HIDDEN_MATRIX.toArray(pool.matrices.array, index * 16);
+      } else {
+        editableInstanceTransform.position.set(item.x, item.y, item.z);
+        editableInstanceTransform.rotation.set(0, drawnRotationY(item), 0);
+        editableInstanceTransform.scale.setScalar(editableInstanceScale(item, itemScale));
+        editableInstanceTransform.updateMatrix();
+        presentedPlaced.multiplyMatrices(shown.delta, editableInstanceTransform.matrix).toArray(pool.matrices.array, index * 16);
+      }
+      // No longer the placed transform: the next placed write recomposes it.
+      pool.written[index * WRITTEN_STRIDE] = Number.NaN;
+      pool.presented.add(item.id);
+    }
+    first = Math.min(first, index);
+    last = index;
+  }
+  // Items gone from the list since they were presented are not drawn at all.
+  if (frame === null) pool.presented.clear();
+  for (const mesh of pool.floorShades) mesh.visible = !presenting;
+  if (last < 0) return false;
+  uploadEditableSlots(pool, first, last);
+  return true;
+}
+
+/** Release the pool's instance buffers and renderer state. The layer owns geometry and materials. */
+export function disposeEditableInstancePool(pool: EditableInstancePool): void {
+  for (const mesh of pool.meshes) mesh.dispose();
+}
+
+/**
+ * Editable planner furniture of one variant. A drag re-renders this component
+ * once, not a React child per item, and frames that change nothing do no
+ * instance work. The pool never shrinks while mounted and grows by doubling,
+ * so routine edits keep its meshes and their compiled pipelines.
+ */
+function EditableVariantBatch({
+  variant,
+  items,
+  itemScale,
+}: {
+  readonly variant: HarvestedVariant;
+  readonly items: readonly PlacedItem[];
+  readonly itemScale: number;
+}): React.ReactElement {
+  const invalidate = useThree((state) => state.invalidate);
+  const [heldCapacity, setHeldCapacity] = useState(() => instanceCapacityFor(items.length));
+  const capacity = Math.max(heldCapacity, instanceCapacityFor(items.length));
+  // Growth is adjusted during render so the larger pool is built in this pass.
+  if (capacity !== heldCapacity) setHeldCapacity(capacity);
+  const pool = useMemo(() => createEditableInstancePool(variant, capacity), [variant, capacity]);
+  const drawn = useRef({ items, itemScale });
+
+  useLayoutEffect(() => () => { disposeEditableInstancePool(pool); }, [pool]);
+
+  useLayoutEffect(() => {
+    drawn.current = { items, itemScale };
+    const wrote = writeEditableInstancePool(pool, items, itemScale);
+    // A pool built or rewritten while a reveal plays draws the reveal's frame at once.
+    const presented = drawEditablePresentation(pool, items, itemScale, currentFurniturePresentation());
+    if (wrote || presented) invalidate();
+  }, [invalidate, itemScale, items, pool]);
+
+  // Runs inside FurnitureMotion's frame, before that frame renders.
+  useLayoutEffect(() => subscribeFurnitureSettleFrames((live) => {
+    drawEditableSettleFrame(pool, drawn.current.items, drawn.current.itemScale, live);
+  }), [pool]);
+
+  // A reveal's frames, published before the frame renders (the publisher invalidates).
+  useLayoutEffect(() => subscribeFurniturePresentation((frame) => {
+    drawEditablePresentation(pool, drawn.current.items, drawn.current.itemScale, frame);
+  }), [pool]);
+
+  return <>{pool.meshes.map((mesh) => <primitive key={mesh.uuid} object={mesh} />)}</>;
+}
+
 function DirectInstanceBatch({
   geometry,
   material,
@@ -212,6 +568,7 @@ function DirectInstanceBatch({
   itemScale,
   castShadow,
   receiveShadow,
+  layers,
   setNonPickable,
 }: {
   readonly geometry: BufferGeometry;
@@ -220,6 +577,7 @@ function DirectInstanceBatch({
   readonly itemScale: number;
   readonly castShadow: boolean;
   readonly receiveShadow: boolean;
+  readonly layers: number;
   readonly setNonPickable: (mesh: InstancedMesh | null) => void;
 }): React.ReactElement {
   const meshRef = useRef<InstancedMesh | null>(null);
@@ -232,13 +590,18 @@ function DirectInstanceBatch({
 
   useLayoutEffect(() => {
     const mesh = meshRef.current;
+    if (mesh !== null) mesh.layers.mask = layers;
+  }, [layers]);
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
     if (mesh === null) return;
     mesh.count = items.length;
     for (let index = 0; index < items.length; index += 1) {
       const item = items[index];
       if (item === undefined) continue;
       matrixSource.position.set(item.x, item.y, item.z);
-      matrixSource.rotation.set(0, item.rotationY, 0);
+      matrixSource.rotation.set(0, drawnRotationY(item), 0);
       matrixSource.scale.setScalar(
         normalizedFurniturePresentationScale(item.scale) * itemScale,
       );
@@ -257,6 +620,7 @@ function DirectInstanceBatch({
       frustumCulled={false}
       castShadow={castShadow}
       receiveShadow={receiveShadow}
+      dispose={null}
     />
   );
 }
@@ -276,7 +640,10 @@ export function InstancedFurnitureLayer({
   readonly itemScale?: number;
   /** Optional imperative driver used by timeline crossfades without reconciling item trees. */
   readonly opacitySource?: () => number;
-  /** Timeline-only fast path: one raw InstancedMesh update instead of one React child per item. */
+  /**
+   * Timeline previews: an exactly sized InstancedMesh per material group,
+   * rebuilt with each frozen item set. Editable furniture uses pooled batches.
+   */
   readonly directInstances?: boolean;
   /** Catalogue IDs that must use the caller's per-item visible fallback. */
   readonly onFailedVariantIdsChange?: (ids: ReadonlySet<string>) => void;
@@ -304,8 +671,12 @@ export function InstancedFurnitureLayer({
   const templateRef = useRef<Group>(null);
   const lastDrivenOpacity = useRef<number | null>(null);
   const [harvested, setHarvested] = useState<ReadonlyMap<string, HarvestedVariant>>(new Map());
+  const [templateRevision, setTemplateRevision] = useState(0);
+  const handleTemplateReady = useCallback(() => {
+    setTemplateRevision((revision) => revision + 1);
+  }, []);
 
-  // Re-harvest only when the SET of variants changes (not on every drag). The
+  // Re-harvest when variants change or an asynchronous GLTF resolves, never on drag. The
   // cleanup disposes the geometries/materials this run created — it runs before
   // the next harvest or on unmount, never while the current generation is still
   // on screen.
@@ -335,7 +706,7 @@ export function InstancedFurnitureLayer({
       for (const variant of next.values()) disposeVariant(variant);
     };
     // variantSignature is the derived key for the variantOrder set read inside.
-  }, [variantSignature, invalidate, onFailedVariantIdsChange]);
+  }, [variantSignature, templateRevision, invalidate, onFailedVariantIdsChange]);
 
   const setNonPickable = useCallback((mesh: InstancedMesh | null) => {
     if (mesh !== null) mesh.raycast = noRaycast;
@@ -359,7 +730,8 @@ export function InstancedFurnitureLayer({
   return (
     <group name="instanced-furniture">
       {/* Hidden templates — one model per variant at the origin, harvested once. */}
-      <group ref={templateRef} visible={false}>
+      <GltfFurnitureTemplateContext.Provider value={handleTemplateReady}>
+      <group ref={templateRef} visible={false} raycast={skipSubtreeRaycast}>
         {variantOrder.map((key) => {
           const sampleItem = sampleByVariant.get(key);
           const catalogueItem =
@@ -372,6 +744,7 @@ export function InstancedFurnitureLayer({
           );
         })}
       </group>
+      </GltfFurnitureTemplateContext.Provider>
 
       {/* Visible instanced models — one InstancedMesh per variant per material group. */}
       {variantOrder.map((key) => {
@@ -380,53 +753,32 @@ export function InstancedFurnitureLayer({
         if (variant === undefined || variantItems === undefined || variantItems.length === 0) {
           return null;
         }
+        if (!directInstances) {
+          return (
+            <EditableVariantBatch
+              key={key}
+              variant={variant}
+              items={variantItems}
+              itemScale={itemScale}
+            />
+          );
+        }
         return variant.groups.map((group, groupIndex) => {
           const material = variant.materialByKey.get(group.materialKey);
           const shadows = variant.shadowsByKey.get(group.materialKey);
           if (material === undefined || shadows === undefined) return null;
-          if (directInstances) {
-            return (
-              <DirectInstanceBatch
-                key={`${key}-${String(groupIndex)}`}
-                geometry={group.geometry}
-                material={material}
-                items={variantItems}
-                itemScale={itemScale}
-                castShadow={shadows.castShadow}
-                receiveShadow={shadows.receiveShadow}
-                setNonPickable={setNonPickable}
-              />
-            );
-          }
-          // `limit` sizes drei's matrix buffer ONCE, inside a useState
-          // initialiser, but the mesh's `count` is recomputed from live props
-          // every frame. Passing the raw length means adding an item of a type
-          // already on screen grows count past the buffer, and the extra
-          // matrices are silently swallowed by typed-array semantics — the
-          // item vanishes while staying selectable and saveable. Bucketing the
-          // capacity and keying on it remounts the pool only when it genuinely
-          // has to grow, rather than on every placement.
-          const capacity = instanceCapacityFor(variantItems.length);
           return (
-            <Instances
-              key={`${key}-${String(groupIndex)}-cap${String(capacity)}`}
-              ref={setNonPickable}
-              limit={capacity}
-              range={variantItems.length}
+            <DirectInstanceBatch
+              key={`${key}-${String(groupIndex)}`}
               geometry={group.geometry}
               material={material}
+              items={variantItems}
+              itemScale={itemScale}
               castShadow={shadows.castShadow}
               receiveShadow={shadows.receiveShadow}
-            >
-              {variantItems.map((item) => (
-                <Instance
-                  key={item.id}
-                  position={[item.x, item.y, item.z]}
-                  rotation={[0, item.rotationY, 0]}
-                  scale={normalizedFurniturePresentationScale(item.scale) * itemScale}
-                />
-              ))}
-            </Instances>
+              layers={shadows.layers}
+              setNonPickable={setNonPickable}
+            />
           );
         });
       })}

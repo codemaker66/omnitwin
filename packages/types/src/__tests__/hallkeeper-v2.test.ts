@@ -8,6 +8,7 @@ import {
   PhaseSchema,
   TimingSchema,
   HallkeeperSheetV2Schema,
+  HallkeeperFloorPlanSchema,
 } from "../hallkeeper-v2.js";
 
 const SAMPLE_ROW = {
@@ -20,6 +21,32 @@ const SAMPLE_ROW = {
   notes: "",
   positions: [],
 } as const;
+
+describe("frozen floor plan geometry", () => {
+  const plan = { coordinateSpace: "real_m_v1", outline: [{ x: -2, z: -1 }, { x: 2, z: -1 }, { x: 2, z: 1 }], objects: [] };
+  it("retains real-metre outline without synthesizing furniture", () => {
+    expect(HallkeeperFloorPlanSchema.parse(plan)).toEqual(plan);
+  });
+  it("keeps a planner's table name and note on an object, and still reads plans frozen without them", () => {
+    const object = {
+      objectId: "11111111-1111-4111-8111-111111111111", assetDefinitionId: "22222222-2222-4222-8222-222222222222",
+      name: "6ft Round Table", category: "table", x: 0, z: 0, rotationY: 0, scale: 1, widthM: 1.83, depthM: 1.83,
+      collisionType: "cylinder",
+    } as const;
+    const named = { ...plan, objects: [{ ...object, label: "Table 5", note: "Peanut allergy, seat 4" }] };
+    expect(HallkeeperFloorPlanSchema.parse(named)).toEqual(named);
+    expect(HallkeeperFloorPlanSchema.parse({ ...plan, objects: [object] })).toEqual({ ...plan, objects: [object] });
+    expect(HallkeeperFloorPlanSchema.safeParse({ ...plan, objects: [{ ...object, label: "L".repeat(81) }] }).success).toBe(false);
+    expect(HallkeeperFloorPlanSchema.safeParse({ ...plan, objects: [{ ...object, note: "N".repeat(501) }] }).success).toBe(false);
+  });
+  it.each([
+    { ...plan, coordinateSpace: "legacy_render_v0" },
+    { ...plan, outline: [{ x: 0, z: 0 }, { x: 0, z: 1 }, { x: 0, z: 2 }] },
+    { ...plan, outline: [{ x: Infinity, z: 0 }, { x: 2, z: 1 }, { x: 0, z: 2 }] },
+  ])("rejects unsupported or degenerate geometry", (value) => {
+    expect(HallkeeperFloorPlanSchema.safeParse(value).success).toBe(false);
+  });
+});
 
 describe("ZoneSchema", () => {
   it("accepts all 7 declared zones", () => {
@@ -46,6 +73,14 @@ describe("ManifestRowV2Schema", () => {
     if (parsed.success) expect(parsed.data.notes).toBe("");
   });
 
+  it("keeps a row's notes whole however many pieces' notes it gathers (audit hallkeeper-ops-5)", () => {
+    // Eight tables' 500-character notes, as one row carries them: over 4,000 characters.
+    const notes = Array.from({ length: 8 }, (_, index) => `Table ${String(index + 1)} `.padEnd(500, "n")).join(" · ");
+    const parsed = ManifestRowV2Schema.safeParse({ ...SAMPLE_ROW, notes });
+    expect(parsed.error?.issues ?? []).toEqual([]);
+    expect(parsed.data?.notes).toBe(notes);
+  });
+
   it("rejects negative qty", () => {
     expect(ManifestRowV2Schema.safeParse({ ...SAMPLE_ROW, qty: -1 }).success).toBe(false);
   });
@@ -61,7 +96,7 @@ describe("ManifestRowV2Schema", () => {
 
 describe("RowPositionSchema", () => {
   const VALID = {
-    objectId: "00000000-0000-0000-0000-000000000001",
+    objectId: "00000000-0000-4000-8000-000000000001",
     x: 5.5,
     z: -3.2,
     rotationY: 1.5708,
@@ -93,9 +128,9 @@ describe("ManifestRowV2Schema — positions", () => {
       ...SAMPLE_ROW,
       qty: 3,
       positions: [
-        { objectId: "00000000-0000-0000-0000-00000000000a", x: 1, z: 2, rotationY: 0 },
-        { objectId: "00000000-0000-0000-0000-00000000000b", x: 3, z: 4, rotationY: 0 },
-        { objectId: "00000000-0000-0000-0000-00000000000c", x: 5, z: 6, rotationY: 0 },
+        { objectId: "00000000-0000-4000-8000-00000000000a", x: 1, z: 2, rotationY: 0 },
+        { objectId: "00000000-0000-4000-8000-00000000000b", x: 3, z: 4, rotationY: 0 },
+        { objectId: "00000000-0000-4000-8000-00000000000c", x: 5, z: 6, rotationY: 0 },
       ],
     });
     expect(parsed.success).toBe(true);
@@ -146,12 +181,26 @@ describe("TimingSchema", () => {
       bufferMinutes: -30,
     }).success).toBe(false);
   });
+
+  it("accepts a known hour with no set-up deadline", () => {
+    // The venue records no turnaround rule and the planner scheduled no
+    // earlier phase: the sheet says so rather than inventing a constant.
+    expect(TimingSchema.safeParse({
+      eventStart: "2026-06-15T18:00:00.000Z",
+      setupBy: null,
+      bufferMinutes: null,
+    }).success).toBe(true);
+  });
+
+  it("still rejects a missing field — nullable is not optional", () => {
+    expect(TimingSchema.safeParse({ eventStart: "2026-06-15T18:00:00.000Z" }).success).toBe(false);
+  });
 });
 
 describe("HallkeeperSheetV2Schema — full roundtrip", () => {
   const SAMPLE: unknown = {
     config: {
-      id: "00000000-0000-0000-0000-000000000001",
+      id: "00000000-0000-4000-8000-000000000001",
       name: "Anderson Reception",
       guestCount: 120,
       layoutStyle: "dinner-rounds",
@@ -225,6 +274,35 @@ describe("HallkeeperSheetV2Schema — full roundtrip", () => {
       },
     });
     expect(parsed.success).toBe(true);
+  });
+
+  // T-648: approved snapshots frozen before Martyn's Law readiness existed
+  // carry instructions with no protectedPremises key. They must still parse,
+  // and must not gain the key, or the approved sheet would change on re-read.
+  it("parses a pre-T-648 snapshot whose instructions have no protectedPremises key", () => {
+    const legacyInstructions = {
+      specialInstructions: "Fire exits must remain clear at all times.",
+      dayOfContact: { name: "Sarah Wright", role: "Planner", phone: "", email: "" },
+      phaseDeadlines: [],
+      accessNotes: "",
+      accessibility: null,
+      dietary: null,
+      doorSchedule: null,
+    };
+    const parsed = HallkeeperSheetV2Schema.safeParse({ ...(SAMPLE as Record<string, unknown>), instructions: legacyInstructions });
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.instructions).toEqual(legacyInstructions);
+    expect(parsed.data.instructions !== null && "protectedPremises" in parsed.data.instructions).toBe(false);
+  });
+
+  it("parses a snapshot that carries Martyn's Law entries", () => {
+    const parsed = HallkeeperSheetV2Schema.safeParse({
+      ...(SAMPLE as Record<string, unknown>),
+      instructions: { protectedPremises: { procedures: { evacuation: { briefed: true, note: "Plan v3" } } } },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.instructions?.protectedPremises?.procedures?.evacuation).toEqual({ briefed: true, note: "Plan v3" });
   });
 
   // ---- Pre-Phase-4c snapshot compatibility + jsonb guard contracts --

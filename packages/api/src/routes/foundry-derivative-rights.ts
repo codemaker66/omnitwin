@@ -81,7 +81,7 @@ export interface FoundryDerivativeRightsRoutesOptions {
 
 function validationError(
   reply: FastifyReply,
-  issues: readonly z.ZodIssue[],
+  issues: readonly z.core.$ZodIssue[],
 ): FastifyReply {
   return reply.status(400).send({
     error: "Request validation failed.",
@@ -153,7 +153,7 @@ export async function adminFoundryDerivativeRightsRoutes(
       ) {
         return validationError(reply, [
           {
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             path: ["evidenceBytesBase64"],
             message: "decoded evidence must contain between 1 byte and 4 MiB",
           },
@@ -178,7 +178,7 @@ export async function adminFoundryDerivativeRightsRoutes(
 
   server.get(
     "/evidence-artifacts/:custodyId/content",
-    platformAdmin,
+    { ...platformAdmin, compress: false },
     async (request, reply) => {
       const parsed = CustodyParamsSchema.safeParse(request.params);
       if (!parsed.success) return validationError(reply, parsed.error.issues);

@@ -3,18 +3,19 @@ import { VenueIdSchema } from "./venue.js";
 import { EnquiryIdSchema } from "./enquiry.js";
 import { UserIdSchema } from "./user.js";
 import { ProposalIdSchema, QuoteIdSchema, MinorUnitAmountSchema, findUnsupportedProposalClaim } from "./proposal.js";
+import { OpportunityLostToSchema } from "./competitor-watch.js";
 
 export const COMMERCIAL_SPINE_SCHEMA_VERSION = "venviewer.commercial-spine.v1";
 
-export const ClientAccountIdSchema = z.string().uuid();
-export const ContactIdSchema = z.string().uuid();
-export const OpportunityIdSchema = z.string().uuid();
-export const OpportunityStatusHistoryIdSchema = z.string().uuid();
-export const ActivityIdSchema = z.string().uuid();
-export const FollowUpTaskIdSchema = z.string().uuid();
-export const ProposalShareTokenIdSchema = z.string().uuid();
-export const ProposalCommentIdSchema = z.string().uuid();
-export const PackageSelectionIdSchema = z.string().uuid();
+export const ClientAccountIdSchema = z.uuid();
+export const ContactIdSchema = z.uuid();
+export const OpportunityIdSchema = z.uuid();
+export const OpportunityStatusHistoryIdSchema = z.uuid();
+export const ActivityIdSchema = z.uuid();
+export const FollowUpTaskIdSchema = z.uuid();
+export const ProposalShareTokenIdSchema = z.uuid();
+export const ProposalCommentIdSchema = z.uuid();
+export const PackageSelectionIdSchema = z.uuid();
 
 export type ClientAccountId = z.infer<typeof ClientAccountIdSchema>;
 export type ContactId = z.infer<typeof ContactIdSchema>;
@@ -67,6 +68,13 @@ export const PROPOSAL_COMMENT_KINDS = ["comment", "request_changes", "approval_n
 export const ProposalCommentKindSchema = z.enum(PROPOSAL_COMMENT_KINDS);
 export type ProposalCommentKind = z.infer<typeof ProposalCommentKindSchema>;
 
+/** Who wrote a proposal comment: the client, through their link, or the
+ *  venue team. Recorded when it is written (migration 0084), never read from
+ *  the link, which a deleted link would forget. */
+export const PROPOSAL_COMMENT_AUTHOR_TYPES = ["client", "staff"] as const;
+export const ProposalCommentAuthorTypeSchema = z.enum(PROPOSAL_COMMENT_AUTHOR_TYPES);
+export type ProposalCommentAuthorType = z.infer<typeof ProposalCommentAuthorTypeSchema>;
+
 export const PACKAGE_SELECTION_STATUSES = ["draft", "included", "removed", "superseded"] as const;
 export const PackageSelectionStatusSchema = z.enum(PACKAGE_SELECTION_STATUSES);
 export type PackageSelectionStatus = z.infer<typeof PackageSelectionStatusSchema>;
@@ -75,7 +83,7 @@ const SafeCommercialTextSchema = z.string().max(4000).superRefine((text, ctx) =>
   const claim = findUnsupportedProposalClaim(text);
   if (claim !== null) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: `Unsupported claim phrase "${claim}" is not allowed in commercial copy`,
     });
   }
@@ -85,7 +93,18 @@ const RequiredSafeCommercialTextSchema = SafeCommercialTextSchema.refine(
   "Text is required",
 );
 
-const IsoDateTimeSchema = z.string().datetime();
+// A client's own words (a question, a request for changes, a note with an
+// acceptance) reach the venue team as written, checked for length only. The
+// claim guard keeps the venue from promising what the platform cannot back;
+// a client asking "Is the Grand Hall guaranteed accessible?" promises nothing
+// (Blake, 29 September 2026).
+const ClientTextSchema = z.string().max(4000);
+const RequiredClientTextSchema = ClientTextSchema.refine(
+  (text) => text.trim().length > 0,
+  "Text is required",
+);
+
+const IsoDateTimeSchema = z.iso.datetime();
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const ClientAccountSchema = z.object({
@@ -107,7 +126,7 @@ export const ContactSchema = z.object({
   venueId: VenueIdSchema,
   clientAccountId: ClientAccountIdSchema.nullable(),
   name: z.string().trim().min(1).max(200),
-  email: z.string().trim().email().max(255),
+  email: z.string().trim().check(z.email()).max(255),
   phone: z.string().trim().max(50).nullable(),
   roleLabel: z.string().trim().max(120).nullable(),
   sourceEnquiryId: EnquiryIdSchema.nullable(),
@@ -184,6 +203,12 @@ export const ProposalShareTokenSchema = z.object({
   expiresAt: IsoDateTimeSchema.nullable(),
   revokedAt: IsoDateTimeSchema.nullable(),
   lastViewedAt: IsoDateTimeSchema.nullable(),
+  // Migration 0100: the link's first visit and how many visits it has had
+  // (PROPOSAL_VIEW_VISIT_GAP_MINUTES apart). Both null for a link opened
+  // before counting began, whose first visit is not known. Optional so a
+  // reader newer than the API still parses an older API's tokens.
+  firstViewedAt: IsoDateTimeSchema.nullable().optional(),
+  viewCount: z.number().int().nonnegative().nullable().optional(),
 });
 export type ProposalShareToken = z.infer<typeof ProposalShareTokenSchema>;
 
@@ -193,10 +218,17 @@ export const ProposalCommentSchema = z.object({
   shareTokenId: ProposalShareTokenIdSchema.nullable(),
   kind: ProposalCommentKindSchema,
   authorName: z.string().trim().max(200).nullable(),
-  authorEmail: z.string().trim().email().max(255).nullable(),
-  body: SafeCommercialTextSchema,
+  authorEmail: z.string().trim().check(z.email()).max(255).nullable(),
+  // The client's words as written, or the venue's, guarded when written
+  // (VenueReplyBodySchema).
+  body: ClientTextSchema,
   isClientVisible: z.boolean(),
+  authorType: ProposalCommentAuthorTypeSchema,
   createdAt: IsoDateTimeSchema,
+}).refine((comment) => comment.authorType === "client" || comment.shareTokenId === null, {
+  // A client's comment may lose its link; the venue's never had one.
+  message: "A venue reply carries no share link",
+  path: ["shareTokenId"],
 });
 export type ProposalComment = z.infer<typeof ProposalCommentSchema>;
 
@@ -234,8 +266,13 @@ export const CreateOpportunitySchema = z.object({
 export type CreateOpportunity = z.infer<typeof CreateOpportunitySchema>;
 
 export const UpdateOpportunitySchema = CreateOpportunitySchema.omit({ venueId: true }).partial().extend({
+  // zod 4 applies a default inside .partial(), so a patch that leaves the
+  // currency out would reset it to GBP; an unsent currency stays as stored.
+  currency: CreateOpportunitySchema.shape.currency.unwrap().optional(),
   stage: OpportunityStageSchema.optional(),
   note: SafeCommercialTextSchema.nullable().optional(),
+  /** Who won, given only when the deal is marked lost (the competitor watch). */
+  lostTo: OpportunityLostToSchema.optional(),
 });
 export type UpdateOpportunity = z.infer<typeof UpdateOpportunitySchema>;
 
@@ -257,13 +294,17 @@ export const UpdateFollowUpTaskSchema = z.object({
 });
 export type UpdateFollowUpTask = z.infer<typeof UpdateFollowUpTaskSchema>;
 
+/** What a client writes through their link, in their own words. */
 export const CreateProposalCommentSchema = z.object({
   authorName: z.string().trim().max(200).nullable().optional(),
-  authorEmail: z.string().trim().email().max(255).nullable().optional(),
-  body: RequiredSafeCommercialTextSchema,
+  authorEmail: z.string().trim().check(z.email()).max(255).nullable().optional(),
+  body: RequiredClientTextSchema,
   kind: ProposalCommentKindSchema.default("comment"),
 });
 export type CreateProposalComment = z.infer<typeof CreateProposalCommentSchema>;
+
+/** The venue team's reply to a client: claim-guarded, as every version is. */
+export const VenueReplyBodySchema = RequiredSafeCommercialTextSchema;
 
 export const CreatePackageSelectionSchema = z.object({
   opportunityId: OpportunityIdSchema.nullable().optional(),
@@ -280,6 +321,6 @@ export type CreatePackageSelection = z.infer<typeof CreatePackageSelectionSchema
 export const CrmPipelineSummarySchema = z.object({
   opportunities: z.array(OpportunitySchema),
   todayTasks: z.array(FollowUpTaskSchema),
-  stageCounts: z.record(z.number().int().nonnegative()),
+  stageCounts: z.record(z.string(), z.number().int().nonnegative()),
 });
 export type CrmPipelineSummary = z.infer<typeof CrmPipelineSummarySchema>;

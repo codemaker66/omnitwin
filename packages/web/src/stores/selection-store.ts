@@ -1,6 +1,15 @@
 import { create } from "zustand";
 import type { SnapGuide } from "../lib/snap-guide.js";
 
+function sameGuides(a: readonly SnapGuide[], b: readonly SnapGuide[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((guide, index) => {
+    const other = b[index];
+    return other !== undefined && guide.axis === other.axis && guide.kind === other.kind
+      && guide.coord === other.coord && guide.start === other.start && guide.end === other.end;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Selection store — manages selected furniture items
 // ---------------------------------------------------------------------------
@@ -66,7 +75,12 @@ export const useSelectionStore = create<SelectionState>()((set, get) => ({
   },
 
   selectMultiple: (ids: readonly string[]) => {
-    set({ selectedIds: new Set(ids) });
+    // The marquee calls this every animation frame; an unchanged selection
+    // must not notify every selection subscriber again.
+    const next = new Set(ids);
+    const current = get().selectedIds;
+    if (next.size === current.size && [...next].every((id) => current.has(id))) return;
+    set({ selectedIds: next });
   },
 
   clearSelection: () => {
@@ -106,6 +120,9 @@ export const useSelectionStore = create<SelectionState>()((set, get) => ({
   },
 
   setActiveGuides: (guides: readonly SnapGuide[]) => {
+    // Drags report guides every frame, usually the ones already drawn: keep them,
+    // so SnapGuides neither re-renders nor rebuilds its lines.
+    if (sameGuides(guides, get().activeGuides)) return;
     set({ activeGuides: guides });
   },
 }));

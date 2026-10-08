@@ -11,7 +11,7 @@ import type {
   OpsTask,
   RoomAssetStatus,
 } from "@omnitwin/types";
-import type { PublicProposal } from "../src/api/proposals.js";
+import type { PublicProposalPayload } from "../src/api/proposals.js";
 import type { Space, Venue, VenueDetail } from "../src/api/spaces.js";
 import type { SupplierSafePackView } from "../src/api/supplier-coordination.js";
 import {
@@ -43,10 +43,9 @@ const SAMPLE_MS = Number.parseInt(process.env.FRAME_BUDGET_SAMPLE_MS ?? "1200", 
 const TARGET_FRAME_MS = 16.7;
 const PASS_P95_MS = Number.parseFloat(process.env.FRAME_BUDGET_PASS_P95_MS ?? "18.5");
 const MAX_SUSTAINED_OVER_BUDGET = Number.parseInt(process.env.FRAME_BUDGET_MAX_SUSTAINED ?? "1", 10);
-const ARTIFACT_DIR = "C:/Users/blake/omnitwin2/artifacts/t469-operational-state-frame-visual-2026-06-19";
-const REPORT_PATH = `${ARTIFACT_DIR}/report.json`;
+const artifactDir = (): string => test.info().outputPath("operational-state");
 
-type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "executive" | "supplier";
+type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "manager" | "supplier";
 type OperationalViewportName = "desktop" | "tablet" | "mobile";
 
 interface PageProblems {
@@ -129,7 +128,7 @@ async function seedAuthenticatedUser(page: Page, role: SeedRole): Promise<void> 
       hallkeeper: "93",
       admin: "94",
       "platform-admin": "97",
-      executive: "95",
+      manager: "95",
       supplier: "96",
     };
     const isPlatformAdmin = seedRole === "platform-admin";
@@ -302,7 +301,7 @@ function roomAssetStatusFixtures(): readonly RoomAssetStatus[] {
   ];
 }
 
-function publicProposalFixture(): PublicProposal {
+function publicProposalFixture(): PublicProposalPayload {
   return {
     title: "Reception Room wedding proposal",
     status: "sent",
@@ -329,7 +328,7 @@ function publicProposalFixture(): PublicProposal {
     },
     version: 1,
     comments: [
-      { kind: "comment", authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW },
+      { kind: "comment", authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW, from: "venue" },
     ],
     packages: [
       { label: "Dinner package", quantity: 1, totalMinor: 125_000, status: "included" },
@@ -952,6 +951,7 @@ function onboardingSummaryFromCreate(result: CreateManagedOnboardingResult): Onb
     memberships: [result.ownerMembership, ...result.staffMemberships],
     projects: [result.project],
     entitlements: [result.entitlement],
+    invitations: [],
     auditEvents: [],
   };
 }
@@ -991,7 +991,16 @@ async function mockEventDayRoutes(page: Page): Promise<void> {
   await page.route(`${API}/events/${EVENT_ID}/change-feed**`, (route) => {
     void route.fulfill({ json: { data: [changeFeedFixture()] } });
   });
-  await page.route(`${API}/events/${EVENT_ID}/change-acknowledgements`, (route) => {
+  await page.route(`${API}/events/${EVENT_ID}/changes-awaiting-acknowledgement`, (route) => {
+    void route.fulfill({ json: { data: [changeFeedFixture()] } });
+  });
+  // The board reads the room's acknowledgements (none yet, as the API would
+  // answer); only the acknowledgement it tries to save fails.
+  await page.route(`${API}/events/${EVENT_ID}/change-acknowledgements**`, (route) => {
+    if (route.request().method() === "GET") {
+      void route.fulfill({ json: { data: [] } });
+      return;
+    }
     void route.fulfill({ status: 500, json: { error: "t469 change acknowledgement failure" } });
   });
   await page.route(`${API}/ops-tasks/${TASK_ID}/status`, (route) => {
@@ -1004,10 +1013,15 @@ async function mockEventDayRoutes(page: Page): Promise<void> {
 
 async function mockOnboardingRoutes(page: Page): Promise<void> {
   await page.route(`${API}/notifications**`, (route) => {
+    // The shell's nav chip reads /notifications/unread-count, as the API serves it.
+    if (new URL(route.request().url()).pathname === "/notifications/unread-count") {
+      void route.fulfill({ json: { data: { unread: 0 } } });
+      return;
+    }
     void route.fulfill({ json: { data: [] } });
   });
   await page.route(`${API}/enquiries**`, (route) => {
-    void route.fulfill({ json: { data: [] } });
+    void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0 } } });
   });
   await page.route(`${API}/venues/${VENUE_ID}`, (route) => {
     void route.fulfill({ json: { data: venueDetailFixture() } });
@@ -1025,10 +1039,15 @@ async function mockOnboardingRoutes(page: Page): Promise<void> {
 
 async function mockAdminRegistryRoutes(page: Page): Promise<void> {
   await page.route(`${API}/notifications**`, (route) => {
+    // The shell's nav chip reads /notifications/unread-count, as the API serves it.
+    if (new URL(route.request().url()).pathname === "/notifications/unread-count") {
+      void route.fulfill({ json: { data: { unread: 0 } } });
+      return;
+    }
     void route.fulfill({ json: { data: [] } });
   });
   await page.route(`${API}/enquiries**`, (route) => {
-    void route.fulfill({ json: { data: [] } });
+    void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0 } } });
   });
   await page.route(`${API}/venues`, (route) => {
     if (route.request().method() === "POST") {
@@ -1188,7 +1207,7 @@ async function recordFrameAndVisualState(
   viewport: OperationalViewportName,
   interaction: () => Promise<void>,
 ): Promise<void> {
-  const screenshotPath = `${ARTIFACT_DIR}/${viewport}-${name}.png`;
+  const screenshotPath = `${artifactDir()}/${viewport}-${name}.png`;
   await page.waitForTimeout(250);
   await assertNoRuntimeBreakage(page, problems);
   const screenshotBytes = await takeSmokeScreenshot(page, screenshotPath);
@@ -1266,11 +1285,12 @@ async function recordAccessibilityState(
   });
 }
 
-test.describe.configure({ mode: "serial" });
+// Cases own their pages and mocks; keep file order without failure cascades.
+test.describe.configure({ mode: "default" });
 
 test.afterAll(async () => {
-  await mkdir(dirname(REPORT_PATH), { recursive: true });
-  await writeFile(REPORT_PATH, `${JSON.stringify({
+  await mkdir(dirname(`${artifactDir()}/report.json`), { recursive: true });
+  await writeFile(`${artifactDir()}/report.json`, `${JSON.stringify({
     generatedAt: new Date().toISOString(),
     targetFrameMs: TARGET_FRAME_MS,
     passP95Ms: PASS_P95_MS,
@@ -1290,10 +1310,10 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
 
     await page.goto(`/supplier-share/${SUPPLIER_TOKEN}`);
     await expect(page.getByRole("heading", { name: "Florist coordination handoff" })).toBeVisible();
-    await page.getByLabel("Name").fill("Jordan Florist");
-    await page.getByLabel("Email").fill("jordan@petal.test");
-    await page.getByRole("button", { name: "Acknowledge handoff" }).click();
-    await expect(page.getByRole("alert")).toContainText("We could not send this supplier response");
+    // The page asks only for a name: the venue already holds the supplier's email.
+    await page.getByLabel("Your name").fill("Jordan Florist");
+    await page.getByRole("button", { name: "I've read it" }).click();
+    await expect(page.getByRole("alert")).toContainText("Your reply did not reach the venue");
     await recordAccessibilityState(page, problems, "supplier acknowledgement error", `/supplier-share/${SUPPLIER_TOKEN}`, "desktop", 16);
 
     await recordFrameAndVisualState(page, problems, "supplier-acknowledgement-error", "desktop", async () => {
@@ -1313,7 +1333,7 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     await expect(page.getByRole("heading", { name: "Reception Room wedding proposal" })).toBeVisible();
     await page.getByTestId("comment-input").fill("Could we keep the main-door route wider for older guests?");
     await page.getByTestId("comment-submit").click();
-    await expect(page.getByRole("alert")).toContainText("We couldn't post your comment");
+    await expect(page.getByRole("alert")).toContainText("Your message was not posted.");
     await page.evaluate(async () => {
       await document.fonts.ready;
       window.scrollTo(0, document.documentElement.scrollHeight);
@@ -1343,7 +1363,12 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     await expect(page.getByRole("heading", { name: "Wilson wedding" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Start Mission Control" })).toBeVisible();
     await page.getByRole("button", { name: "Acknowledge change" }).click();
-    await expect(page.getByText("Change acknowledgement could not be saved.")).toBeVisible();
+    const acknowledgementError = page.getByText("Change acknowledgement could not be saved.");
+    await expect(acknowledgementError).toBeVisible();
+    // Clicking the lower acknowledgement action can scroll the failure out of view.
+    // Frame the actual error, including the current dashboard shell, for this state.
+    await acknowledgementError.evaluate((element) => { element.scrollIntoView({ block: "center", behavior: "instant" }); });
+    await expect(acknowledgementError).toBeInViewport();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, "event-day mobile acknowledgement error should not horizontally overflow").toBeLessThanOrEqual(1);
@@ -1439,10 +1464,17 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
       firstResponseGate,
     });
 
-    const navigation = page.goto("/dev/assets/rooms");
-    await expect(page.getByText("Loading room runtime status.")).toBeVisible();
-    releaseFirstResponse();
-    await navigation;
+    try {
+      // Wait for this page's held request before timing the loading view; cold
+      // module startup belongs to navigation, not the five-second UI assertion.
+      await Promise.all([
+        page.waitForRequest(`${API}/admin/assets/rooms**`),
+        page.goto("/dev/assets/rooms", { waitUntil: "domcontentloaded" }),
+      ]);
+      await expect(page.getByText("Loading room runtime status.")).toBeVisible();
+    } finally {
+      releaseFirstResponse();
+    }
     await expect(page.getByRole("alert")).toContainText("Asset status unavailable.");
     await expect(page.getByRole("alert")).toContainText("t469 asset registry failure");
     await expect(page.getByRole("button", { name: "Retry asset registry" })).toBeVisible();
@@ -1465,8 +1497,10 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     await seedAuthenticatedUser(page, "planner");
 
     await page.goto("/dev/assets/rooms");
-    await expect(page.getByRole("heading", { name: "This workspace is not available to your role" })).toBeVisible();
-    await expect(page.getByText("You are signed in as planner.")).toBeVisible();
+    const denied = page.getByRole("main", { name: "Workspace access denied" });
+    await expect(denied.getByRole("heading", { level: 1, name: "Access needed", exact: true })).toBeVisible();
+    await expect(denied.getByRole("alert")).toContainText("Ask your venue admin to grant access.");
+    await expect(page.getByRole("heading", { name: "Trades Hall runtime rooms" })).toHaveCount(0);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, "asset registry mobile denied state should not horizontally overflow").toBeLessThanOrEqual(1);
@@ -1487,9 +1521,14 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
 
     await page.goto("/dashboard?view=onboarding");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: "Operator action board" })).toBeVisible();
-    await page.getByRole("button", { name: "Save project gate for Trades Hall deployment" }).click();
-    await expect(page.getByRole("alert")).toContainText("t469 project gate failure");
+    await expect(page.getByRole("heading", { name: "Clients & access", exact: true })).toBeVisible();
+    await page.locator("summary").filter({ hasText: /^Setup review and billing$/u }).click();
+    await expect(page.getByRole("heading", { name: "Setup review", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Save setup review for Trades Hall deployment" }).click();
+    const projectError = page.getByRole("alert");
+    await expect(projectError).toContainText("t469 project gate failure");
+    await projectError.evaluate((element) => { element.scrollIntoView({ block: "center", behavior: "instant" }); });
+    await expect(projectError).toBeInViewport();
 
     await recordFrameAndVisualState(page, problems, "onboarding-project-gate-error", "tablet", async () => {
       await page.mouse.move(690, 920);

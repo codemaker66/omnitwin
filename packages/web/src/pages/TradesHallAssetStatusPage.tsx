@@ -6,6 +6,7 @@ import { getAdminAssetRooms } from "../api/asset-status.js";
 import { containsUnsafePublicClaim } from "../lib/safe-public-copy.js";
 import "./TradesHallAssetStatusPage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
+import { ActivityStatus } from "../components/shared/Activity.js";
 
 type LoadState = "loading" | "loaded" | "error";
 
@@ -246,7 +247,6 @@ export function TradesHallAssetStatusPage(): ReactElement {
           <p className="asset-status-eyebrow">Internal asset registry</p>
           <h1>Trades Hall runtime rooms</h1>
           <p>
-            Room-level capture and runtime package state for P0 real asset intake.
             Missing packages are planning context only.
           </p>
         </div>
@@ -264,8 +264,8 @@ export function TradesHallAssetStatusPage(): ReactElement {
       )}
 
       {loadState === "loading" && (
-        <section className="asset-status-panel" aria-live="polite">
-          Loading room runtime status.
+        <section className="asset-status-panel">
+          <ActivityStatus variant="panel">Loading room runtime status.</ActivityStatus>
         </section>
       )}
 

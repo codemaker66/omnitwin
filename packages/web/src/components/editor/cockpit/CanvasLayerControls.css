@@ -11,7 +11,7 @@
   display: inline-flex;
   gap: 3px;
   padding: 4px;
-  border: 1px solid rgba(201, 168, 76, 0.28);
+  border: 1px solid rgba(201, 138, 91, 0.28);
   border-radius: 12px;
   background: rgba(12, 11, 10, 0.78);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -30,18 +30,18 @@
   color: rgba(246, 238, 220, 0.7);
   cursor: pointer;
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: 0.03em;
   transition: background 150ms ease, color 150ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
 }
-.cockpit-layer-btn:hover { color: #f3ddb0; background: rgba(201, 168, 76, 0.1); }
+.cockpit-layer-btn:hover { color: #f3ddb0; background: rgba(201, 138, 91, 0.1); }
 .cockpit-layer-btn:active { transform: scale(0.97); }
-.cockpit-layer-btn:focus-visible { outline: 2px solid rgba(226, 193, 93, 0.72); outline-offset: 2px; }
+.cockpit-layer-btn:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 .cockpit-layer-btn.is-active {
   color: #14110b;
-  background: linear-gradient(145deg, #e0c66c 0%, #c9a84c 44%, #9d7a23 100%);
+  background: linear-gradient(145deg, #dca475 0%, #c98a5b 44%, #7e4620 100%);
   border-color: rgba(255, 239, 177, 0.6);
-  box-shadow: 0 6px 16px rgba(201, 168, 76, 0.24);
+  box-shadow: 0 6px 16px rgba(201, 138, 91, 0.24);
 }
 
 /* Separates the render-layer choice from the camera-mode action beside it —
@@ -56,4 +56,73 @@
 .cockpit-layer-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.cockpit-layer-controls__notice {
+  margin: 4px 6px;
+  color: #d9d2c6;
+  font: 11px/1.4 "Inter", system-ui, sans-serif;
+  text-align: center;
+}
+
+/* Grand Hall: views, light and (where it may be shown) the captured room. */
+.hall-view-controls {
+  align-items: center;
+}
+.hall-view-controls__group {
+  display: inline-flex;
+  gap: 2px;
+}
+.reference-layer-controls .hall-view-controls__mood {
+  padding: 7px 9px;
+}
+
+/* A phone's View sheet: views over lights as two aligned rows of thumb-sized
+   tiles, each icon above its name so "Candlelight" fits a narrow phone. */
+.hall-view-sheet {
+  min-width: 0;
+  padding: 2px 2px 8px;
+}
+.hall-view-sheet .hall-view-controls {
+  display: grid;
+  gap: 4px;
+}
+.hall-view-sheet .hall-view-controls__group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.hall-view-sheet .cockpit-layer-controls__divider {
+  display: none;
+}
+.hall-view-sheet .hall-view-controls__group .cockpit-layer-btn {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 52px;
+  padding: 8px 4px;
+}
+.hall-view-sheet .hall-view-controls > .cockpit-layer-btn {
+  justify-content: center;
+  min-height: 44px;
+}
+
+/* Present, the sheet's last row (HallPresent.tsx): what it plays, or why it
+   can't, is written beneath it, since a touch screen shows no tooltip. */
+.hall-view-present {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(245, 240, 232, 0.14);
+}
+.hall-view-present__button {
+  justify-content: center;
+  min-height: 44px;
+}
+.hall-view-present__line {
+  margin: 0 6px;
+  color: rgba(246, 238, 220, 0.7);
+  font: 11px/1.4 "Inter", system-ui, sans-serif;
+  text-align: center;
 }

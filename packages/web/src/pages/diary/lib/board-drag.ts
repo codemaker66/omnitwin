@@ -63,6 +63,9 @@ export interface DragEnv {
   readonly laneOrder: readonly string[];
   readonly inksByLane: ReadonlyMap<string, readonly InkSpan[]>;
   readonly isInk: boolean;
+  /** A viewing (migration 0100) under a confirmed booking is warned in its
+   *  own words: it is never confirmed, so "cannot be confirmed" is untrue. */
+  readonly isViewing?: boolean;
 }
 
 export interface MovePatch {
@@ -96,12 +99,18 @@ export function ghostValidity(
       if (env.isInk) {
         return {
           kind: "blocked",
-          reason: `Overlaps "${ink.title}" — two inked bookings cannot share a room.`,
+          reason: `Overlaps "${ink.title}" — two confirmed bookings cannot share a room.`,
+        };
+      }
+      if (env.isViewing === true) {
+        return {
+          kind: "warning",
+          reason: `Falls during "${ink.title}" — the room is in use then. Choose another time, or let the guest know.`,
         };
       }
       return {
         kind: "warning",
-        reason: `Lands under "${ink.title}" — a pencil here cannot convert while that ink stands.`,
+        reason: `Lands under "${ink.title}" — a provisional hold here cannot be confirmed while that booking stands.`,
       };
     }
   }
@@ -122,12 +131,32 @@ export function beginDrag(context: DragContext): DragState {
   };
 }
 
+function sameValidity(a: GhostValidity, b: GhostValidity): boolean {
+  if (a.kind !== b.kind) return false;
+  return a.kind === "ok" || (b.kind !== "ok" && a.reason === b.reason);
+}
+
 function withGhost(state: DragState, rect: GhostRect, env: DragEnv): DragState {
   if (state.phase === "idle") return state;
+  const validity = ghostValidity(rect, env, state.context.blockId);
+  // Same snapped slot, same verdict: hand back the SAME state so React bails
+  // out instead of re-rendering the board for every pointermove inside one
+  // quarter-hour. Validity is still re-checked against the current env, so a
+  // refresh mid-drag updates the verdict on the next move as before.
+  const { ghost } = state;
+  if (
+    state.phase === "dragging" &&
+    ghost.spaceId === rect.spaceId &&
+    ghost.startMs === rect.startMs &&
+    ghost.endMs === rect.endMs &&
+    sameValidity(ghost.validity, validity)
+  ) {
+    return state;
+  }
   return {
     phase: "dragging",
     context: state.context,
-    ghost: { ...rect, validity: ghostValidity(rect, env, state.context.blockId) },
+    ghost: { ...rect, validity },
   };
 }
 
@@ -232,7 +261,7 @@ export function announceDrag(state: DragState): string {
   const validity =
     ghost.validity.kind === "ok" ? "The slot is clear." : ghost.validity.reason;
   if (state.phase === "confirming") {
-    return `Confirm moving the inked booking ${context.title} to ${window}. ${validity} Press Enter to confirm or Escape to cancel.`;
+    return `Move the confirmed booking ${context.title} to ${window}? ${validity} Press Enter to move it or Escape to cancel.`;
   }
   return `${context.title}, ${window}. ${validity} Arrow keys move, Enter drops, Escape cancels.`;
 }

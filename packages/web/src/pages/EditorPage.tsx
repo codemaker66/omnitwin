@@ -1,47 +1,65 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { EvidenceChip } from "../components/evidence/EvidenceChip.js";
-import { useEditorStore } from "../stores/editor-store.js";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { ActivityIndicator } from "../components/shared/Activity.js";
+import { closeLayout, handOffPublicConfiguration, prefetchPlannerSpace, saveBeforeLayoutChange, useEditorStore } from "../stores/editor-store.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
+import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { SaveSendPanel } from "../components/editor/SaveSendPanel.js";
 import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js";
+import { EventLinkedPlannerBootstrap } from "../components/editor/EventLinkedPlannerBootstrap.js";
 import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.js";
+import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
+import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
+import { EventKindPicker } from "../components/editor/event-kind/EventKindPicker.js";
 import { ObjectNotePanel } from "../components/editor/ObjectNotePanel.js";
 import { EventDetailsPanel } from "../components/editor/EventDetailsPanel.js";
 import { TruthModeIndicator } from "../components/truth/TruthModeIndicator.js";
 import { FloatingWidgetFrame } from "../components/shared/FloatingWidgetFrame.js";
 import { BlueprintPage } from "./BlueprintPage.js";
 import {
-  buildProceduralTruthSummary,
+  buildPlannerTruthSummary,
   isTruthModeUiEnabled,
 } from "../lib/truth-mode-summary.js";
-import { getPublicConfig } from "../api/configurations.js";
+import { getConfig, getPublicConfig, type Configuration } from "../api/configurations.js";
+import { claimTrackedDraft } from "../lib/planner-claim.js";
+import { layoutClaimedEventKind } from "../lib/event-kind-record.js";
+import { usePlannerDraftClaim } from "../hooks/use-planner-draft-claim.js";
 import { useIsCoarsePointer, useIsNarrowViewport } from "../hooks/use-media-query.js";
-import { useUndoRedoShortcuts } from "../hooks/use-undo-redo-shortcuts.js";
+import { prefetchPlannerVenue } from "../hooks/use-planner-venue-identity.js";
+import { usePlannerToolKeys } from "../lib/planner-keymap.js";
+import { plannerChromeRequested, setMountedPlannerChrome } from "../lib/planner-chrome-flag.js";
 import { registerReplayBridge } from "../lib/action-log-replay-bridge.js";
 import {
   resolvePlannerVenue,
   type PlannerVenueAccessUser,
 } from "../lib/planner-venue-resolution.js";
 import * as spacesApi from "../api/spaces.js";
+import { recordPlannerArrivalChoice } from "../lib/planner-room-arrival.js";
+import { roomSwitchFrom, takeRoomSwitchApproval } from "../lib/planner-room-switch.js";
+import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
+import "../components/editor/MobilePlannerChrome.css";
 
-// CARD A1 (G1a): the Reception Room owns the default /plan experience — it is
-// the one room with a built runtime package (splat), so first-visit planners
-// land in captured reality rather than a procedural-only hall. Venues seeded
-// without it degrade through the legacy default, then the first space.
-const DEFAULT_SPACE_SLUG = "reception-room";
-const LEGACY_DEFAULT_SPACE_SLUG = "grand-hall";
+// The Grand Hall owns the default /plan experience (Blake, 26 Oct 2026,
+// superseding CARD A1's Reception Room): the drawn hall, the Grand Assembly and
+// the card dock live there. Venues seeded without it fall back to the Reception
+// Room, then the first space.
+const DEFAULT_SPACE_SLUG = "grand-hall";
+const FALLBACK_SPACE_SLUG = "reception-room";
 const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
 const MAX_REUSABLE_CONFIG_PROBES = 5;
+/** How long an empty plan of one's own is offered again before a fresh one. */
+const OWN_EMPTY_PLAN_REUSE_MS = 7 * 24 * 60 * 60_000;
 
 interface TrackedPlannerConfig {
   readonly configId: string;
   readonly createdAt: string;
+  /** Present on drafts this browser created since migration 0102. */
+  readonly claimSecret?: unknown;
 }
 
 type PlannerBootstrapBlocker =
@@ -52,7 +70,7 @@ type PlannerBootstrapBlocker =
 
 interface PlannerBootstrapBlockerCopy {
   readonly title: string;
-  readonly body: string;
+  readonly body: string | null;
   readonly action: string;
 }
 
@@ -61,25 +79,25 @@ function plannerBootstrapBlockerCopy(blocker: PlannerBootstrapBlocker): PlannerB
     case "empty":
       return {
         title: "No venues are available",
-        body: "The planner cannot start because there are no active venues to open.",
+        body: null,
         action: "Retry",
       };
     case "not_found":
       return {
         title: "Venue not found",
-        body: `The planner link names "${blocker.requestedSlug}", but that venue is not available.`,
+        body: `"${blocker.requestedSlug}" is unavailable.`,
         action: "Open main planner",
       };
     case "forbidden":
       return {
         title: "Planner unavailable for this venue",
-        body: `Your account is not attached to ${blocker.venueName}. Open your venue planner or ask an admin to update access.`,
+        body: `Ask an administrator for access to ${blocker.venueName}.`,
         action: "Open main planner",
       };
     case "network":
       return {
         title: "Couldn\u2019t open the planner",
-        body: "The server didn\u2019t respond in time. This is usually temporary; try again in a few seconds.",
+        body: null,
         action: "Retry",
       };
   }
@@ -92,7 +110,14 @@ function isTrackedPlannerConfig(value: unknown): value is TrackedPlannerConfig {
     && typeof candidate["createdAt"] === "string";
 }
 
-function readReusableConfigCandidates(): readonly string[] {
+interface ReuseCandidate {
+  readonly configId: string;
+  /** This browser holds the draft's claim secret: an unclaimed draft of its own. */
+  readonly claimable: boolean;
+}
+
+/** The drafts this browser made, newest first. */
+function readReuseCandidates(): readonly ReuseCandidate[] {
   if (typeof window === "undefined") return [];
   let raw: string | null;
   try {
@@ -114,20 +139,69 @@ function readReusableConfigCandidates(): readonly string[] {
     .filter(isTrackedPlannerConfig)
     .slice(-MAX_REUSABLE_CONFIG_PROBES)
     .reverse()
-    .map((entry) => entry.configId);
+    .map((entry) => ({ configId: entry.configId, claimable: typeof entry.claimSecret === "string" }));
 }
 
-async function findReusablePublicConfigId(spaceId: string): Promise<string | null> {
-  const candidates = readReusableConfigCandidates();
-  for (const configId of candidates) {
-    try {
-      const config = await getPublicConfig(configId);
-      if (config.isPublicPreview && config.spaceId === spaceId) return config.id;
-    } catch {
-      // Ignore stale, claimed, or unreachable local entries.
-    }
+/** A draft the bootstrap can open instead of making another: a public draft
+ *  (claimed first when a signed-in person opens it), or an empty plan the
+ *  signed-in person already owns. */
+type ReusableDraft =
+  | { readonly kind: "public"; readonly config: Configuration }
+  | { readonly kind: "own"; readonly config: Configuration };
+
+/**
+ * Look up every tracked draft at once. A lookup needs only the local list,
+ * not the venue or room it must match, so the bootstrap starts them all
+ * beside those requests instead of one after another at the end.
+ *
+ * A signed-in person's claimed drafts are private, so the public read cannot
+ * see them; those are read as theirs (planner-qol A-X3). Without that, every
+ * visit to /plan made and claimed another empty plan, filling their list.
+ */
+function probeReusableDrafts(signal: AbortSignal, signedIn: boolean): readonly Promise<ReusableDraft | null>[] {
+  return readReuseCandidates().map((candidate) =>
+    // Ignore stale, unreachable or someone else's entries.
+    signedIn && !candidate.claimable
+      ? getConfig(candidate.configId).then((config): ReusableDraft => ({ kind: "own", config })).catch(() => null)
+      : getPublicConfig(candidate.configId, signal).then((config): ReusableDraft => ({ kind: "public", config })).catch(() => null));
+}
+
+/** The newest tracked draft that may open for this room and person: answers
+ *  are read in the list's order. An owned plan is offered again only while it
+ *  is empty and recent; one with pieces stays in the person's list. */
+async function findReusableDraft(
+  probes: readonly Promise<ReusableDraft | null>[],
+  spaceId: string,
+  viewerId: string | null,
+  isCurrent: () => boolean,
+): Promise<ReusableDraft | null> {
+  for (const probe of probes) {
+    if (!isCurrent()) return null;
+    const draft = await probe;
+    if (!isCurrent()) return null;
+    if (draft === null || draft.config.spaceId !== spaceId) continue;
+    if (draft.kind === "public" && draft.config.isPublicPreview) return draft;
+    if (draft.kind === "own" && isOwnEmptyRecentPlan(draft.config, viewerId)) return draft;
   }
   return null;
+}
+
+function isOwnEmptyRecentPlan(config: Configuration, viewerId: string | null): boolean {
+  if (viewerId === null || config.userId !== viewerId || config.isPublicPreview) return false;
+  if ((config.objects ?? []).length > 0 || config.updatedAt === undefined) return false;
+  return Date.now() - Date.parse(config.updatedAt) < OWN_EMPTY_PLAN_REUSE_MS;
+}
+
+/** Makes a draft this browser created the signed-in person's own, with the
+ *  claim secret it was given (release audit, batch C). False, with the draft
+ *  left a public draft, when this browser holds no secret for it or the claim
+ *  is refused or does not arrive. */
+async function claimOwnDraft(configId: string): Promise<boolean> {
+  try {
+    return await claimTrackedDraft(configId) === "claimed";
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +219,11 @@ export function EditorPage(): React.ReactElement {
   const urlConfigId = params.configId ?? params.code;
   const routeVenueSlug = params.venueSlug;
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const requestedEventId = searchParams.get("eventId");
+  const carriedSearch = searchParams.toString();
+  // "Start a new plan" asks for a fresh plan, never a reused one (A-X3).
+  const startNew = searchParams.get("new") === "1";
   const navigate = useNavigate();
   const storeConfigId = useEditorStore((s) => s.configId);
   const isLoading = useEditorStore((s) => s.isLoading);
@@ -152,6 +231,7 @@ export function EditorPage(): React.ReactElement {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const authLoading = useAuthStore((s) => s.isLoading);
   const authRole = useAuthStore((s) => s.user?.role ?? null);
+  const authUserId = useAuthStore((s) => s.user?.id ?? null);
   const authVenueId = useAuthStore((s) => s.user?.venueId ?? null);
   const [autoCreateBlocker, setAutoCreateBlocker] = useState<PlannerBootstrapBlocker | null>(null);
   // Name of the space the bootstrap has ACTUALLY resolved (from the venue's
@@ -167,6 +247,15 @@ export function EditorPage(): React.ReactElement {
   const requestedConfigIsPending = urlConfigId !== undefined
     && urlConfigId !== storeConfigId
     && error === null;
+  const bootstrapContextKey = JSON.stringify([urlConfigId, routeVenueSlug, carriedSearch,
+    authLoading, isAuthenticated, authUserId, authRole, authVenueId]);
+  const bootstrapContext = useRef(bootstrapContextKey);
+  const bootstrapMounted = useRef(false);
+  useLayoutEffect(() => { bootstrapContext.current = bootstrapContextKey; }, [bootstrapContextKey]);
+  useEffect(() => {
+    bootstrapMounted.current = true;
+    return () => { bootstrapMounted.current = false; };
+  }, []);
 
   // Load config from URL on mount. The first load uses the current
   // isAuthenticated value (false before Clerk resolves). For public configs
@@ -180,6 +269,62 @@ export function EditorPage(): React.ReactElement {
     }
   }, [urlConfigId, storeConfigId, isAuthenticated]);
 
+  // A signed-in person's own draft, open at its address, becomes theirs. The
+  // page asks, not only the sign-in dialog: signing in sends the person back
+  // here or remounts this page inside Clerk's provider, and either way the
+  // dialog is gone before the account is known (audit web-auth-routing-2).
+  // A plan still being started below is claimed there, before it has an address.
+  usePlannerDraftClaim(urlConfigId !== undefined && urlConfigId === storeConfigId);
+
+  // A guest plan opened before the sign-in resolved was read the public way,
+  // without its notes, and saves that way. Once the person is known, the store
+  // reads it again through the signed-in routes if those answer them, and only
+  // when nothing waits to be saved (delta review of #388, B2).
+  const openReadWithoutNotes = useEditorStore((s) => s.isPublicPreview && !s.notesIncluded);
+  const nothingWaitsToSave = useEditorStore((s) => !s.isDirty && !s.isSaving && s.saveConflict === null);
+  useEffect(() => {
+    if (!isAuthenticated || storeConfigId === null || !openReadWithoutNotes || !nothingWaitsToSave) return;
+    void useEditorStore.getState().readAgainForSignedInRoutes();
+  }, [isAuthenticated, authUserId, authRole, authVenueId, storeConfigId, openReadWithoutNotes, nothingWaitsToSave]);
+
+  // The slate's room switch (QoL D-X3) leaves this page on /plan?space=<room>
+  // with the layout it left still open, and the bootstrap below opens a room
+  // only when none is. Closing exactly that layout lets the bootstrap open the
+  // room; the note about anything left behind survives. The slate settled the
+  // layout's work before navigating; arriving at that entry any other way
+  // (Back, then Forward) gives the work its chance first, and a layout whose
+  // work could be neither saved nor kept stays open.
+  const roomSwitch = roomSwitchFrom(location.state);
+  const leavingLayout = roomSwitch?.leavingLayout ?? null;
+  const roomSwitchApproval = roomSwitch?.approval ?? "";
+  useEffect(() => {
+    if (urlConfigId !== undefined || requestedEventId !== null) return;
+    if (leavingLayout === null || storeConfigId !== leavingLayout) return;
+    if (takeRoomSwitchApproval({ leavingLayout, approval: roomSwitchApproval })) {
+      closeLayout();
+      return;
+    }
+    let cancelled = false;
+    void saveBeforeLayoutChange().then((outcome) => {
+      if (cancelled || useEditorStore.getState().configId !== leavingLayout) return;
+      switch (outcome) {
+        // A refused clear's sentence, like kept work, goes in the note the room shows.
+        case "saved":
+        case "clear-refused":
+        case "kept":
+          closeLayout();
+          return;
+        case "not-kept":
+          return;
+        default: {
+          const exhausted: never = outcome;
+          throw new Error(`Unhandled layout change outcome ${String(exhausted)}`);
+        }
+      }
+    });
+    return () => { cancelled = true; };
+  }, [leavingLayout, roomSwitchApproval, requestedEventId, storeConfigId, urlConfigId]);
+
   // DEV-only session-replay bridge (G4 slice 4, the __venPerf pattern):
   // window.__venReplay() replays the open config's audit trail and diffs
   // the reconstruction against the live document. Never in production.
@@ -192,21 +337,36 @@ export function EditorPage(): React.ReactElement {
   // configId anywhere. `/plan` keeps the single-tenant shortcut by choosing the
   // first active venue; `/v/:venueSlug/plan` is explicit and fail-closed.
   useEffect(() => {
-    if (urlConfigId !== undefined || storeConfigId !== null) return;
-    if (routeVenueSlug !== undefined && authLoading) return;
+    if (urlConfigId !== undefined || storeConfigId !== null || requestedEventId !== null) return;
+    if (authLoading) return;
     const bootstrapKey = [
       routeVenueSlug ?? "",
       wantedSpaceSlug,
       isAuthenticated ? authRole ?? "" : "anonymous",
       authVenueId ?? "",
+      authUserId ?? "",
     ].join("|");
     if (autoCreateAttemptedFor.current === bootstrapKey) return;
     autoCreateAttemptedFor.current = bootstrapKey;
+    let cancelled = false;
+    const ownsRoute = (): boolean => bootstrapMounted.current && bootstrapContext.current === bootstrapContextKey
+      && !useAuthStore.getState().isLoading
+      && useAuthStore.getState().user?.id === (authUserId ?? undefined)
+      && (useAuthStore.getState().user?.role ?? null) === authRole
+      && (useAuthStore.getState().user?.venueId ?? null) === authVenueId
+      && useAuthStore.getState().isAuthenticated === isAuthenticated;
+    const isCurrent = (): boolean => !cancelled && ownsRoute();
+    // Draft lookups this bootstrap no longer needs are cancelled, not left running.
+    const draftLookups = new AbortController();
     setAutoCreateBlocker(null);
     setOpeningRoomName(null);
     void (async () => {
       try {
-        const venues = await spacesApi.listVenues();
+        // The venue lookup leads the critical path, so it is requested first.
+        const venuesRequest = spacesApi.listVenues();
+        const reusableDrafts = startNew ? [] : probeReusableDrafts(draftLookups.signal, isAuthenticated);
+        const venues = await venuesRequest;
+        if (!isCurrent()) return;
         const venueResolution = resolvePlannerVenue(venues, routeVenueSlug, venueAccessUser);
         if (venueResolution.status !== "resolved") {
           const blocker: PlannerBootstrapBlocker =
@@ -223,42 +383,91 @@ export function EditorPage(): React.ReactElement {
           return;
         }
 
+        // The planner header reads this venue once the room opens; start it now.
+        prefetchPlannerVenue(venueResolution.venue.id);
         const spaces = await spacesApi.listSpaces(venueResolution.venue.id);
+        if (!isCurrent()) return;
         const space =
           spaces.find((s) => s.slug === wantedSpaceSlug)
           ?? spaces.find((s) => s.slug === DEFAULT_SPACE_SLUG)
-          ?? spaces.find((s) => s.slug === LEGACY_DEFAULT_SPACE_SLUG)
+          ?? spaces.find((s) => s.slug === FALLBACK_SPACE_SLUG)
           ?? spaces[0];
         if (space === undefined) { setAutoCreateBlocker({ kind: "empty" }); return; }
         setOpeningRoomName(space.name);
-        // The rest of the query rides along: a booking arrives as
-        // /plan?eventId=…&space=…, and the ribbon and Run of Show bind from
-        // that eventId on the plan's own route.
-        const carried = searchParams.toString();
+        // Whichever draft opens, it opens in this room; start the room read now.
+        prefetchPlannerSpace(space.venueId, space.id);
+        // Preserve generic planner options on the canonical draft route.
+        // Event-linked entry is resolved separately above.
+        const carriedParams = new URLSearchParams(carriedSearch);
+        carriedParams.delete("new");
+        const carried = carriedParams.toString();
         const search = carried.length === 0 ? "" : `?${carried}`;
-        const reusableConfigId = await findReusablePublicConfigId(space.id);
-        if (reusableConfigId !== null) {
-          void navigate({ pathname: `/plan/${reusableConfigId}`, search }, { replace: true });
+        const reusable = await findReusableDraft(reusableDrafts, space.id, isAuthenticated ? authUserId : null, isCurrent);
+        if (!isCurrent()) return;
+        if (reusable !== null) {
+          const reusableConfig = reusable.config;
+          // A guest's page loads it through the public endpoint just read.
+          if (!isAuthenticated) handOffPublicConfiguration(reusableConfig);
+          // A signed-in person's page reads and saves through the authenticated
+          // routes, which refuse a plan nobody owns to anyone off the venue
+          // floor, so a public draft becomes theirs before it opens. An empty
+          // plan of their own simply opens.
+          else if (reusable.kind === "public") await claimOwnDraft(reusableConfig.id);
+          if (!isCurrent()) return;
+          void navigate({ pathname: `/plan/${reusableConfig.id}`, search }, { replace: true });
           return;
         }
-        const newConfigId = await useEditorStore.getState().createPublicConfig(space.id);
+        const newConfigId = await useEditorStore.getState().createPublicConfig(space.id, isCurrent);
+        // The same for a new plan: created through the public route, it is
+        // claimed at once, so it saves to the person's account and is never
+        // left ownerless for the preview sweep. A failed claim leaves it a
+        // public draft, exactly as before. Committing the draft has already
+        // cleaned up this effect, so the guard is the same route and account
+        // (ownsRoute), as for the navigation below.
+        if (isAuthenticated && ownsRoute() && await claimOwnDraft(newConfigId)
+          && ownsRoute() && useEditorStore.getState().configId === newConfigId) {
+          useEditorStore.setState({ isPublicPreview: false });
+          // The event's answer, given while it was a guest's draft, now belongs with the layout (T-674).
+          layoutClaimedEventKind(newConfigId);
+        }
+        // Committing this draft changes storeConfigId and cleans up the effect.
+        // That self-settlement may still navigate, but only for the same route,
+        // account and exact created document; superseding contexts cannot.
+        if (!ownsRoute() || useEditorStore.getState().configId !== newConfigId) return;
         void navigate({ pathname: `/plan/${newConfigId}`, search }, { replace: true });
       } catch {
-        setAutoCreateBlocker({ kind: "network" });
+        if (isCurrent()) setAutoCreateBlocker({ kind: "network" });
+      } finally {
+        draftLookups.abort();
       }
     })();
+    return () => {
+      cancelled = true;
+      draftLookups.abort();
+      if (autoCreateAttemptedFor.current === bootstrapKey) autoCreateAttemptedFor.current = null;
+    };
   }, [
     authLoading,
     authRole,
+    authUserId,
     authVenueId,
+    bootstrapContextKey,
+    carriedSearch,
     isAuthenticated,
     navigate,
     routeVenueSlug,
+    requestedEventId,
+    startNew,
     storeConfigId,
     urlConfigId,
     venueAccessUser,
     wantedSpaceSlug,
   ]);
+
+  if (urlConfigId === undefined && requestedEventId !== null) {
+    return <EventLinkedPlannerBootstrap eventId={requestedEventId} venueSlug={routeVenueSlug}
+      spaceSlug={searchParams.get("space")} carriedSearch={carriedSearch} />;
+  }
 
   // Auto-create failed → show a minimal retry screen instead of the
   // legacy SpacePicker splash. The SpacePicker was the old entry flow
@@ -270,12 +479,8 @@ export function EditorPage(): React.ReactElement {
     return (
       <div className="vv-route-state">
         <section className="vv-state-panel" role={autoCreateBlocker.kind === "network" ? "alert" : "status"}>
-          <p className="vv-state-kicker">Planner start</p>
           <h1>{copy.title}</h1>
-          <p>{copy.body}</p>
-          {/* Wave A closure: canonical chip grammar — the workspace is absent,
-              which is exactly what Missing (dashed outline) claims. */}
-          <EvidenceChip state="missing" detail="planning workspace not opened yet" />
+          {copy.body !== null && <p>{copy.body}</p>}
           <div className="vv-state-actions">
             <button
               type="button"
@@ -304,9 +509,8 @@ export function EditorPage(): React.ReactElement {
     return (
       <div className="vv-route-state">
         <section className="vv-state-panel" role="status" aria-live="polite">
-          <p className="vv-state-kicker">Planner start</p>
+          <ActivityIndicator size={64} />
           <h1>{openingRoomName !== null ? `Opening the ${openingRoomName} planner` : "Opening the planner"}</h1>
-          <p>Preparing a recoverable planning draft with room context and review-state controls.</p>
         </section>
       </div>
     );
@@ -317,9 +521,8 @@ export function EditorPage(): React.ReactElement {
     return (
       <div className="vv-route-state">
         <section className="vv-state-panel" role="status" aria-live="polite">
-          <p className="vv-state-kicker">Planner layout</p>
+          <ActivityIndicator size={64} />
           <h1>Loading the saved layout</h1>
-          <p>Furniture, notes, venue context, and review controls are being restored.</p>
         </section>
       </div>
     );
@@ -330,7 +533,6 @@ export function EditorPage(): React.ReactElement {
     return (
       <div className="vv-route-state">
         <section className="vv-state-panel" role="alert">
-          <p className="vv-state-kicker">Planner layout</p>
           <h1>Layout could not be loaded</h1>
           <p>{error}</p>
           <div className="vv-state-actions">
@@ -348,9 +550,63 @@ export function EditorPage(): React.ReactElement {
   }
 
   return (
-    <PlannerCommsLayer />
+    <PlannerChrome />
   );
 }
+
+/**
+ * The planner in today's chrome or the new one (T-671), never both: the new
+ * chrome is behind `?chrome=v2`, remembered on this device, until slice 21.
+ * Either way the planner's keys (A, M, D, V, undo and redo, and the tools'
+ * Escapes) are the keymap's, on the one keyboard owner.
+ */
+function PlannerChrome(): React.ReactElement {
+  usePlannerToolKeys();
+  const location = useLocation();
+  const chrome = useMemo(() => plannerChromeRequested(location.search), [location.search]);
+  // The scene asks which chrome is mounted, and this is the one answer: the address and the device's memory can say
+  // something else by the time of a click (another tab's flag), and what is on screen has not changed.
+  useLayoutEffect(() => {
+    setMountedPlannerChrome(chrome);
+    return () => { setMountedPlannerChrome(null); };
+  }, [chrome]);
+  if (chrome === "v1") return <PlannerCommsLayer />;
+  return (
+    <Suspense
+      fallback={(
+        <div className="vv-route-state">
+          <section className="vv-state-panel" role="status" aria-live="polite">
+            <ActivityIndicator size={64} />
+            <h1>Opening the planner</h1>
+          </section>
+        </div>
+      )}
+    >
+      <PlannerWorkContext.Provider value={NO_2D_VIEW}>
+        {chrome === "hud" ? <PlannerHud /> : <PlannerChromeV2 />}
+      </PlannerWorkContext.Provider>
+    </Suspense>
+  );
+}
+
+/**
+ * The new chrome's layout, with no 2D view of it yet.
+ * TODO(#219): once lane C wires Plan's Drawing, pass its in-place switch
+ * (PlanDrawingSwitch) here so the cards offer "Continue in the drawing".
+ */
+const NO_2D_VIEW: PlannerWork = { continueIn2d: null };
+
+/** The HUD (13 Nov 2026: the hall as one picture, and one shelf), loaded only behind `?chrome=hud`. */
+const PlannerHud = lazy(async () => {
+  const module = await import("../components/planner-hud/PlannerHud.js");
+  return { default: module.PlannerHud };
+});
+
+/** The new chrome (T-671), loaded only behind its flag. */
+const PlannerChromeV2 = lazy(async () => {
+  const module = await import("../components/planner-chrome/PlannerChromeV2.js");
+  return { default: module.PlannerChromeV2 };
+});
 
 /**
  * Groups the 3D editor with the planner-authored comms layer:
@@ -365,7 +621,6 @@ export function EditorPage(): React.ReactElement {
  * re-render on every UI state flip.
  */
 function PlannerCommsLayer(): React.ReactElement {
-  useUndoRedoShortcuts();
   const [eventDetailsOpen, setEventDetailsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"3d" | "2d">("3d");
   const [searchParams] = useSearchParams();
@@ -376,6 +631,9 @@ function PlannerCommsLayer(): React.ReactElement {
   const saveError = useEditorStore((s) => s.saveError);
   const saveConflict = useEditorStore((s) => s.saveConflict);
   const placedObjectCount = useEditorStore((s) => s.objects.length);
+  const truthSpaceId = useEditorStore((s) => s.space?.id ?? null);
+  const sceneSource = useCockpitStore((s) => s.sceneSource);
+  const truthLayerMode = useCockpitStore((s) => s.layerMode);
   const authState = useAuthStore((s) => s.isAuthenticated);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const timelinePreviewMode = useLayoutTimelinePreviewStore((state) => state.mode);
@@ -383,12 +641,13 @@ function PlannerCommsLayer(): React.ReactElement {
   const timelinePreviewObjectCount = useLayoutTimelinePreviewStore((state) => state.currentItems.length);
   const truthModeEnabled = isTruthModeUiEnabled(searchParams, import.meta.env.DEV);
   const truthSummary = useMemo(
-    () => buildProceduralTruthSummary({
+    () => buildPlannerTruthSummary({
       surface: viewMode === "3d" ? "planner_3d" : "planner_2d",
       placedObjectCount,
       measuredRuntimeAssetsLoaded: false,
+      configId, spaceId: truthSpaceId, layerMode: truthLayerMode, sceneSource,
     }),
-    [placedObjectCount, viewMode],
+    [configId, placedObjectCount, sceneSource, truthLayerMode, truthSpaceId, viewMode],
   );
   // The Event Details panel writes to the auth-only PATCH endpoint. Showing
   // it on unclaimed public-preview configs would 401 on every save and
@@ -396,17 +655,35 @@ function PlannerCommsLayer(): React.ReactElement {
   // the config is claimed; the panel itself renders a sign-in hint if it
   // ever opens in that state (defense-in-depth).
   const canEditEventDetails = configId !== null && !isPublicPreview;
+  const hasLinkedEvent = (searchParams.get("eventId")?.trim().length ?? 0) > 0;
   const mobile = isNarrow || isTouch;
   const showStandaloneTruthIndicator = !timelinePreviewActive
     && truthModeEnabled
     && (mobile || viewMode !== "3d");
   const changeViewMode = useCallback((nextMode: "3d" | "2d"): void => {
     if (timelinePreviewActive && nextMode === "2d") return;
+    recordPlannerArrivalChoice();
     setViewMode(nextMode);
   }, [timelinePreviewActive]);
+  // A 3D view that cannot draw continues in this layout's 2D view, in place.
+  const plannerWork = useMemo<PlannerWork>(() => ({
+    continueIn2d: timelinePreviewActive ? null : () => { changeViewMode("2d"); },
+  }), [changeViewMode, timelinePreviewActive]);
   return (
     <>
       <EditorBridge />
+      {/* Live co-editing v1: presence and other people's live changes. */}
+      <LayoutLiveLayer mobile={mobile} />
+      {/* T-615: the planner had no <main> and no skip link. The landmark does
+          NOT go on this shell: a <main> ancestor strips the implicit
+          `banner` role off the room header and `contentinfo` off the event
+          schedule dock (HTML only grants those to a <header>/<footer> with no
+          sectioning ancestor), which silently removes two landmarks to add
+          one. It goes on the scene itself — PlannerCockpit's stage in 3D,
+          BlueprintFromStore's body in 2D — where the header and the dock stay
+          outside it. Exactly one of those two is mounted at a time, so
+          #main-content is unique. */}
+      <a className="vv-skip-link" href="#main-content">Skip to the room</a>
       <div
         data-testid="planner-3d-shell"
         data-planner-config-id={configId ?? undefined}
@@ -429,7 +706,9 @@ function PlannerCommsLayer(): React.ReactElement {
         }}
       >
         {viewMode === "3d" ? (
-          <PlannerCockpit mobile={mobile} />
+          <PlannerWorkContext.Provider value={plannerWork}>
+            <PlannerCockpit mobile={mobile} hasLinkedEvent={hasLinkedEvent} />
+          </PlannerWorkContext.Provider>
         ) : (
           <BlueprintPage source="editor-store" />
         )}
@@ -444,35 +723,42 @@ function PlannerCommsLayer(): React.ReactElement {
           previewLocked={timelinePreviewActive}
         />
       )}
+      {/* "What are you planning?" on a new layout's first open (T-674). Beside the 3D and 2D views, not in
+          either, so the room's name opens it in both; it portals itself into the top layer. */}
+      <EventKindPicker eventLinked={hasLinkedEvent} />
+      <div className={mobile ? "mobile-planner-utilities" : undefined}>
+      {mobile && showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} embedded />}
       {canEditEventDetails && viewMode === "3d" && !timelinePreviewActive && (
         <button
           type="button"
           onClick={() => { setEventDetailsOpen(true); }}
+          className={!mobile ? "reference-event-details" : undefined}
           style={{
-            position: "fixed",
+            position: mobile ? "static" : "fixed",
             top: mobile ? "calc(env(safe-area-inset-top) + 84px)" : 16,
             right: 16,
             zIndex: 30,
             padding: "8px 14px", borderRadius: 8,
             background: "rgba(20,19,17,0.85)",
             backdropFilter: "blur(8px)",
-            border: "1px solid rgba(201,168,76,0.35)",
-            color: "#c9a84c", fontSize: 12, fontWeight: 600,
+            border: "1px solid rgba(201, 138, 91,0.35)",
+            color: "#c98a5b", fontSize: 12, fontWeight: 600,
             cursor: "pointer", fontFamily: "'Inter', system-ui, sans-serif",
             letterSpacing: "0.04em",
           }}
         >
-          ★ EVENT DETAILS
+          Event details
         </button>
       )}
+      </div>
       <EventDetailsPanel open={eventDetailsOpen} onClose={() => { setEventDetailsOpen(false); }} />
-      <ObjectNotePanel />
-      <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} />
+      <ObjectNotePanel embedded={viewMode === "3d" && !mobile} mobile={mobile} viewMode={viewMode} />
+      <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
-      {showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} />}
+      {!mobile && showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} />}
       {saveError !== null ? (
         <SaveErrorToast message={saveError} isAuthenticated={authState} conflict={saveConflict} />
-      ) : null}
+      ) : <PlannerLeavingNotes />}
     </>
   );
 }
@@ -490,8 +776,9 @@ export function SaveErrorToast({
   message: string;
   isAuthenticated: boolean;
   conflict: { readonly expectedRevision: number; readonly currentRevision: number } | null;
-}): React.ReactElement {
+}): React.ReactElement | null {
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
+  const [putAway, setPutAway] = useState(false);
   const retry = (): void => {
     if (isLayoutTimelineMutationLocked()) return;
     useEditorStore.getState().clearSaveError();
@@ -501,10 +788,41 @@ export function SaveErrorToast({
     if (isLayoutTimelineMutationLocked()) return;
     void useEditorStore.getState().reloadAfterConflict(isAuthenticated);
   };
-  const dismiss = (): void => { useEditorStore.getState().clearSaveError(); };
-  const body = conflict === null
-    ? `Couldn't save — ${message}. Your layout is safe; we'll try again.`
+  // A save refused because it would change a note this browser is not shown
+  // (409 NOTE_HELD), or leave out a piece holding one (409 HELD_PIECE_OMITTED):
+  // the API's own words, as they come, before them the piece when the planner
+  // can tell which (lib/guest-plan-notes). Retrying sends the same save to the
+  // same refusal, so it is not offered.
+  const refusedForHeldNote = useEditorStore((s) => refusedOverHeldNote(s.saveErrorCode));
+  // Dismissing such a refusal puts this notice away and nothing more. The
+  // refusal still stands, so the header, toolbox and slate go on saying it:
+  // cleared, they would read "Save layout" and "Saving" with nothing in flight
+  // and the same save sure to be refused. The next save starts it afresh (the
+  // page mounts this notice per failure). A refused clear of a note, which
+  // stands until it is dismissed, goes for good: nothing the person does can
+  // make that clear, and the save line then says where saving stands (ruling
+  // R1(b) on #388). Any other failure is cleared, and a refused clear's
+  // notice beneath it comes back.
+  const dismiss = (): void => {
+    const editor = useEditorStore.getState();
+    if (!refusedForHeldNote) {
+      editor.clearSaveError();
+      return;
+    }
+    editor.dismissRefusedClears();
+    setPutAway(true);
+  };
+  const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
+  const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
+  const failure = conflict === null
+    // Honest about where the changes are (T-635 N5, item 9): nothing keeps
+    // them outside this tab, and the next attempt is Retry or the next change
+    // (EditorBridge's autosave), not a timer. It used to say "Your layout is
+    // safe; we'll try again."
+    ? `Couldn't save — ${message}. Your changes are held in this tab until they save: press Retry, or your next change will try again.`
     : `Couldn't save — ${message} Server revision ${String(conflict.currentRevision)} is newer than this tab's revision ${String(conflict.expectedRevision)}.`;
+  const body = refusedForHeldNote ? heldNoteRefusal : failure;
+  if (putAway && refusedForHeldNote) return null;
   return (
     <div
       role="status"
@@ -514,7 +832,7 @@ export function SaveErrorToast({
         bottom: "calc(var(--toolbox-bottom, 0px) + 16px)",
         zIndex: 40,
         background: "rgba(20,19,17,0.95)",
-        border: "1px solid rgba(201,168,76,0.5)",
+        border: "1px solid rgba(201, 138, 91,0.5)",
         borderRadius: 8,
         padding: "12px 16px",
         display: "flex", alignItems: "center", gap: 12,
@@ -526,7 +844,7 @@ export function SaveErrorToast({
     >
       <span style={{ color: "#e88", fontSize: 15 }}>⚠</span>
       <span style={{ flex: 1 }}>{body}</span>
-      {conflict === null ? (
+      {conflict === null && refusedForHeldNote ? null : conflict === null ? (
         <button
           type="button"
           onClick={retry}
@@ -534,7 +852,7 @@ export function SaveErrorToast({
           title={timelinePreviewActive ? "Exit the room timeline preview before retrying this save." : undefined}
           style={{
             padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c9a84c", color: "#141311", border: "none",
+            background: "#c98a5b", color: "#141311", border: "none",
             borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
             opacity: timelinePreviewActive ? 0.6 : 1,
           }}
@@ -549,7 +867,7 @@ export function SaveErrorToast({
           title={timelinePreviewActive ? "Exit the room timeline preview before reloading this layout." : undefined}
           style={{
             padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c9a84c", color: "#141311", border: "none",
+            background: "#c98a5b", color: "#141311", border: "none",
             borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
             opacity: timelinePreviewActive ? 0.6 : 1,
           }}
@@ -610,8 +928,8 @@ function ViewModeToggle({
           borderRadius: 6,
           cursor: disabled ? "default" : "pointer",
           opacity: disabled ? 0.52 : 1,
-          background: active ? "#c9a84c" : "transparent",
-          color: active ? "#141311" : "#c9a84c",
+          background: active ? "#c98a5b" : "transparent",
+          color: active ? "#141311" : "#c98a5b",
           fontFamily: "'Inter', system-ui, sans-serif",
         }}
       >
@@ -619,6 +937,7 @@ function ViewModeToggle({
       </button>
     );
   };
+  if (!isMobile && mode === "3d") return <div className="reference-view-switch" role="group" aria-label="View mode">{btn("3D", "3d")}{btn("2D", "2d")}</div>;
   return (
     <FloatingWidgetFrame
       id="planner-view-mode"

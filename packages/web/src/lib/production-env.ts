@@ -28,6 +28,21 @@ export function resolveWebClerkPublishableKey(
   return candidates.find((value) => value.startsWith("pk_live_")) ?? candidates[0];
 }
 
+/**
+ * The release a build reports to Sentry: an explicit VITE_SENTRY_RELEASE or
+ * SENTRY_RELEASE wins, otherwise the commit Vercel is building. Vercel cannot
+ * interpolate one variable into another, so a hand-set release would name the
+ * wrong commit after the next deploy. The browser SDK and the source-map
+ * upload read this one value, so uploaded maps match the events they decode.
+ */
+export function resolveSentryRelease(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  return trimmedEnv(env["VITE_SENTRY_RELEASE"])
+    ?? trimmedEnv(env["SENTRY_RELEASE"])
+    ?? trimmedEnv(env["VERCEL_GIT_COMMIT_SHA"]);
+}
+
 export function getSentrySourceMapUploadConfig(
   env: Record<string, string | undefined>,
 ): SentrySourceMapUploadConfig | null {
@@ -49,8 +64,31 @@ export function getSentrySourceMapUploadConfig(
     authToken,
     org,
     project,
-    release: trimmedEnv(env["VITE_SENTRY_RELEASE"]) ?? trimmedEnv(env["SENTRY_RELEASE"]),
+    release: resolveSentryRelease(env),
   };
+}
+
+/**
+ * The public R2 base that holds captured room assets, as
+ * `splats/<venue>/<room>/<file>`. It is a public bucket URL, not a secret.
+ *
+ * Preview deployments read it directly. Production cannot: under the founder
+ * hold `vercel.json` redirects the app's own `/splats` path to the
+ * work-in-progress page, and the bucket's CORS policy admits `*.vercel.app`
+ * origins (packages/api/src/scripts/configure-splat-cors.ts).
+ */
+export const PREVIEW_SPLAT_BASE_URL = "https://pub-2bf1ea54c4c642d3b19067b97c55dc5d.r2.dev/splats";
+
+/**
+ * Where a build fetches captured room assets. An explicit, non-blank
+ * VITE_SPLAT_BASE_URL always wins; a Vercel preview build defaults to the
+ * public bucket; every other build keeps "" (the app's own `/splats`, served
+ * from SPLAT_STAGING_ROOT in development).
+ */
+export function resolveBuildSplatBaseUrl(env: Readonly<Record<string, string | undefined>>): string {
+  const explicit = env["VITE_SPLAT_BASE_URL"]?.trim() ?? "";
+  if (explicit.length > 0) return explicit;
+  return env["VERCEL_ENV"] === "preview" ? PREVIEW_SPLAT_BASE_URL : "";
 }
 
 export function assertRequiredProductionEnv(

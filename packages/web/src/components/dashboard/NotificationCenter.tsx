@@ -1,211 +1,291 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CheckCheck, ExternalLink, RefreshCw } from "lucide-react";
-import type { Notification } from "@omnitwin/types";
+import { Bell, ChevronDown, RefreshCw } from "lucide-react";
+import { promotedHoldFromActionPath, type Notification } from "@omnitwin/types";
 import { listNotifications, markNotificationRead } from "../../api/notifications.js";
+import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
+import { useAuthStore } from "../../stores/auth-store.js";
+import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { PromotionDraft } from "./PromotionDraft.js";
+import { PushAlertsToggle } from "../requests/PushAlertsToggle.js";
+import "./NotificationCenter.css";
+
+// The notifications block inside the dashboard's More popover. It reads the
+// register it sits in (--reg-*, styles/workspace.css): ink on the ivory
+// popover, where it used to paint its own near-black panel.
+
+/** The newest unread, which is what fits the popover. */
+const NOTIFICATION_PAGE = 12;
 
 type LoadState =
   | { readonly kind: "loading" }
-  | { readonly kind: "ready"; readonly notifications: readonly Notification[] }
+  | {
+      readonly kind: "ready";
+      readonly notifications: readonly Notification[];
+      readonly refreshing: boolean;
+      /** A reload failed, so the list on screen is the one from before. */
+      readonly refreshFailed: boolean;
+    }
   | { readonly kind: "error" };
 
-const shellStyle: CSSProperties = {
-  position: "relative",
+/** Every tone carries a word; the dot beside it is never the only signal. */
+const SEVERITY_WORDS: Readonly<Record<Notification["severity"], string>> = {
+  urgent: "Urgent",
+  attention: "Needs attention",
+  info: "Update",
 };
 
-const triggerStyle: CSSProperties = {
-  alignItems: "center",
-  background: "rgba(143,216,210,0.1)",
-  border: "1px solid rgba(143,216,210,0.28)",
-  borderRadius: 8,
-  color: "#eaf9f6",
-  cursor: "pointer",
-  display: "inline-flex",
-  gap: 8,
-  fontWeight: 850,
-  minHeight: 38,
-  padding: "0 12px",
-};
-
-const badgeStyle: CSSProperties = {
-  alignItems: "center",
-  background: "#d7b56d",
-  borderRadius: 999,
-  color: "#15110c",
-  display: "inline-flex",
-  fontSize: 11,
-  fontWeight: 900,
-  justifyContent: "center",
-  minWidth: 22,
-  padding: "3px 7px",
-};
-
-const panelStyle: CSSProperties = {
-  background: "linear-gradient(180deg, rgba(15,23,24,0.98), rgba(8,10,10,0.98))",
-  border: "1px solid rgba(215,181,109,0.3)",
-  borderRadius: 8,
-  boxShadow: "0 24px 70px rgba(0,0,0,0.42)",
-  color: "var(--house-text-1, #f6f1e8)",
-  minWidth: 340,
-  padding: 12,
-  position: "absolute",
-  right: 0,
-  top: 46,
-  width: "min(420px, calc(100vw - 32px))",
-  zIndex: 80,
-};
-
-const iconButtonStyle: CSSProperties = {
-  alignItems: "center",
-  background: "rgba(255,255,255,0.08)",
-  border: "1px solid rgba(255,255,255,0.12)",
-  borderRadius: 8,
-  color: "var(--house-text-1, #f6f1e8)",
-  cursor: "pointer",
-  display: "inline-flex",
-  height: 34,
-  justifyContent: "center",
-  width: 34,
-};
-
-function notificationTone(notification: Notification): CSSProperties {
-  if (notification.severity === "urgent") return { color: "#ff9b82" };
-  if (notification.severity === "attention") return { color: "#d7b56d" };
-  return { color: "#8fd8d2" };
+export interface NotificationCenterProps {
+  /**
+   * The one unread number. The dashboard shell owns it, reads it from
+   * GET /notifications/unread-count and shows it on the nav row's chip; this
+   * panel says the same number in words rather than showing a second chip.
+   * Null while it is not known, so the panel never states a count it has not
+   * read.
+   */
+  readonly unreadCount: number | null;
+  /** Called when something here changed what is unread. */
+  readonly onUnreadChanged: () => void;
+  /**
+   * Whether the list is showing. The shell owns it, so the bell on the nav
+   * row opens the popover with the list already showing, and More opens it on
+   * its links.
+   */
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
 }
 
-export function NotificationCenter(): ReactElement {
+export function NotificationCenter({
+  unreadCount, onUnreadChanged, expanded, onExpandedChange,
+}: NotificationCenterProps): ReactElement {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const panelId = useId();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  const load = (): void => {
-    setState({ kind: "loading" });
-    void listNotifications("unread", 12)
-      .then((notifications) => { setState({ kind: "ready", notifications }); })
-      .catch(() => { setState({ kind: "error" }); });
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [failedIds, setFailedIds] = useState<ReadonlySet<string>>(() => new Set());
+  // Notifications whose drafted email is open in place (a promoted hold's).
+  const [openDrafts, setOpenDrafts] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleDraft = (id: string): void => {
+    setOpenDrafts((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
   };
+  const listens = useAuthStore((store) => listensForFloorRequests(store.user));
+  const venueId = useAuthStore((store) => store.user?.venueId ?? null);
+  // Only the newest request may write the list: an older answer landing late
+  // would put back what a newer one had already replaced.
+  const latestLoad = useRef(0);
+  // Read here, so a list asked for before the read landed cannot bring it back.
+  const readIds = useRef(new Set<string>());
+
+  // A reload keeps the list on screen while it asks again; only a first load,
+  // or one after a failure, has nothing to show but the working state.
+  const load = useCallback((): void => {
+    latestLoad.current += 1;
+    const request = latestLoad.current;
+    setState((prev) => prev.kind === "ready" ? { ...prev, refreshing: true } : { kind: "loading" });
+    void listNotifications("unread", NOTIFICATION_PAGE)
+      .then((notifications) => {
+        if (request !== latestLoad.current) return;
+        setState({
+          kind: "ready",
+          notifications: notifications.filter((item) => !readIds.current.has(item.id)),
+          refreshing: false,
+          refreshFailed: false,
+        });
+      })
+      .catch(() => {
+        if (request !== latestLoad.current) return;
+        setState((prev) => prev.kind === "ready"
+          ? { ...prev, refreshing: false, refreshFailed: true }
+          : { kind: "error" });
+      });
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+  }, [load]);
+
+  // Opening the list asks again, so what it shows is current rather than
+  // whatever was true when the dashboard loaded.
+  const wasExpanded = useRef(expanded);
+  useEffect(() => {
+    if (expanded && !wasExpanded.current) load();
+    wasExpanded.current = expanded;
+  }, [expanded, load]);
+
+  // Something landing in the inbox, a request from the floor included,
+  // refreshes the list without anybody reloading the page. Only people the
+  // channel can carry something to open it.
+  useEffect(() => {
+    if (!listens) return;
+    return subscribeRequestsLive((event) => {
+      if (event.kind === "notification" || event.kind === "reconnected") load();
+    });
+  }, [listens, load]);
 
   const notifications = state.kind === "ready" ? state.notifications : [];
-  const unreadCount = notifications.filter((notification) => notification.readAt === null).length;
   const summary = useMemo(() => {
     if (state.kind === "loading") return "Loading notifications";
     if (state.kind === "error") return "Notifications unavailable";
+    if (unreadCount === null) return "Notifications";
     if (unreadCount === 0) return "No unread notifications";
     return `${String(unreadCount)} unread notification${unreadCount === 1 ? "" : "s"}`;
   }, [state.kind, unreadCount]);
 
   const markRead = (notification: Notification): void => {
-    setBusyId(notification.id);
-    void markNotificationRead(notification.id)
-      .then((updated) => {
+    const { id } = notification;
+    setBusyIds((prev) => new Set(prev).add(id));
+    setFailedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    void markNotificationRead(id)
+      .then(() => {
+        readIds.current.add(id);
+        onUnreadChanged();
         setState((prev) => prev.kind === "ready"
-          ? {
-              kind: "ready",
-              notifications: prev.notifications
-                .map((item) => item.id === updated.id ? updated : item)
-                .filter((item) => item.readAt === null),
-            }
+          ? { ...prev, notifications: prev.notifications.filter((item) => item.id !== id) }
           : prev);
       })
-      .finally(() => { setBusyId(null); });
+      .catch(() => {
+        // Said beside the notification it belongs to; the notification stays
+        // unread and in the list, so trying again is the same button.
+        setFailedIds((prev) => new Set(prev).add(id));
+      })
+      .finally(() => {
+        setBusyIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      });
   };
 
   const viewNotification = (notification: Notification): void => {
     markRead(notification);
     if (notification.actionPath !== null) {
       void navigate(notification.actionPath);
-      setOpen(false);
+      onExpandedChange(false);
     }
   };
 
   return (
-    <div style={shellStyle}>
+    <div className="vv-notifications">
       <button
         type="button"
-        style={triggerStyle}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => { setOpen((value) => !value); }}
+        className="vv-notifications-trigger"
+        aria-expanded={expanded}
+        aria-controls={expanded ? panelId : undefined}
+        onClick={() => { onExpandedChange(!expanded); }}
       >
-        <Bell aria-hidden="true" size={16} />
-        <span>{summary}</span>
-        {unreadCount > 0 && <span style={badgeStyle}>{unreadCount}</span>}
+        {state.kind === "loading" ? <ActivityIndicator size={16} /> : <Bell aria-hidden="true" size={16} />}
+        <span className="vv-notifications-summary">{summary}</span>
+        <ChevronDown aria-hidden="true" size={16} className="vv-notifications-chevron" />
       </button>
 
-      {open && (
-        <section style={panelStyle} aria-label="Notifications">
-          <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 12 }}>
-            <div>
-              <h2 style={{ fontFamily: "Georgia, 'Times New Roman', serif", fontSize: 20, margin: 0 }}>Change feed</h2>
-              <p style={{ color: "rgba(246,241,232,0.62)", fontSize: 12, fontWeight: 750, margin: "3px 0 0" }}>
-                Live plan, proposal, and ops notifications.
-              </p>
-            </div>
-            <button type="button" style={iconButtonStyle} aria-label="Refresh notifications" onClick={load}>
-              <RefreshCw aria-hidden="true" size={16} />
+      {expanded && (
+        <section id={panelId} className="vv-notifications-panel" aria-label="Notifications">
+          <div className="vv-notifications-bar">
+            <p className="vv-notifications-order">Unread, newest first</p>
+            {/* Each name starts with the words on the button, then says what it
+                acts on, so a spoken command and a screen reader agree. */}
+            <button
+              type="button"
+              className="vv-notifications-button"
+              aria-label="Refresh notifications"
+              aria-busy={state.kind === "ready" && state.refreshing}
+              onClick={load}
+            >
+              {state.kind === "ready" && state.refreshing
+                ? <ActivityIndicator size={14} />
+                : <RefreshCw aria-hidden="true" size={14} />}
+              Refresh
             </button>
           </div>
 
+          {/* Goal 19 S7: this device can be told beyond the screen. Only a
+              venue person has somewhere to be told about. */}
+          {venueId !== null && <PushAlertsToggle venueId={venueId} deviceKind="desk" />}
+
           {state.kind === "loading" && (
-            <p style={{ color: "#c9d2cc", margin: "18px 0" }}>Loading the latest operational changes.</p>
+            <ActivityStatus className="vv-notifications-note">Loading notifications…</ActivityStatus>
           )}
           {state.kind === "error" && (
-            <p style={{ color: "#ffbc9d", margin: "18px 0" }}>Notifications could not be loaded.</p>
+            <p className="vv-notifications-note vv-notifications-note--alert">Notifications could not be loaded.</p>
+          )}
+          {state.kind === "ready" && state.refreshFailed && (
+            <p className="vv-notifications-note vv-notifications-note--alert">Could not refresh; this list may be out of date.</p>
           )}
           {state.kind === "ready" && notifications.length === 0 && (
-            <p style={{ color: "#c9d2cc", margin: "18px 0" }}>No unread changes for this workspace.</p>
+            <p className="vv-notifications-note">Nothing waiting on you.</p>
           )}
-          {state.kind === "ready" && notifications.length > 0 && (
-            <div style={{ display: "grid", gap: 8 }}>
-              {notifications.map((notification) => (
-                <article
-                  key={notification.id}
-                  style={{
-                    background: "rgba(255,255,255,0.055)",
-                    border: "1px solid rgba(255,255,255,0.1)",
-                    borderRadius: 8,
-                    padding: 12,
-                  }}
-                >
-                  <div style={{ alignItems: "start", display: "grid", gap: 10, gridTemplateColumns: "minmax(0, 1fr) auto auto" }}>
-                    <div>
-                      <p style={{ ...notificationTone(notification), fontSize: 12, fontWeight: 900, margin: "0 0 4px", textTransform: "uppercase" }}>
-                        {notification.severity}
-                      </p>
-                      <h3 style={{ fontSize: 14, margin: 0 }}>{notification.title}</h3>
-                      <p style={{ color: "rgba(246,241,232,0.68)", fontSize: 13, lineHeight: 1.42, margin: "5px 0 0" }}>
-                        {notification.body}
-                      </p>
-                    </div>
-                    {notification.actionPath !== null && (
+          {notifications.length > 0 && (
+            <ul className="vv-notifications-list">
+              {notifications.map((notification) => {
+                const busy = busyIds.has(notification.id);
+                const promotedHold = promotedHoldFromActionPath(notification.actionPath);
+                const draftOpen = promotedHold !== null && openDrafts.has(notification.id);
+                const draftPanelId = `${panelId}-draft-${notification.id}`;
+                return (
+                  <li key={notification.id} className="vv-notification" data-severity={notification.severity}>
+                    <p className="vv-notification-tone">
+                      <span className="vv-notification-dot" aria-hidden="true" />
+                      {SEVERITY_WORDS[notification.severity]}
+                    </p>
+                    <h3 className="vv-notification-title">{notification.title}</h3>
+                    <p className="vv-notification-body">{notification.body}</p>
+                    <div className="vv-notification-actions">
+                      {promotedHold !== null && (
+                        <button
+                          type="button"
+                          className="vv-notifications-button"
+                          aria-expanded={draftOpen}
+                          aria-controls={draftOpen ? draftPanelId : undefined}
+                          aria-label={`${draftOpen ? "Close the draft" : "Read the draft"}: ${notification.title}`}
+                          onClick={() => { toggleDraft(notification.id); }}
+                        >
+                          {draftOpen ? "Close the draft" : "Read the draft"}
+                        </button>
+                      )}
+                      {notification.actionPath !== null && (
+                        <button
+                          type="button"
+                          className="vv-notifications-button"
+                          aria-label={`View: ${notification.title}`}
+                          onClick={() => { viewNotification(notification); }}
+                        >
+                          View
+                        </button>
+                      )}
                       <button
                         type="button"
-                        style={iconButtonStyle}
-                        aria-label={`View ${notification.title}`}
-                        onClick={() => { viewNotification(notification); }}
+                        className="vv-notifications-button"
+                        aria-label={`Mark read: ${notification.title}`}
+                        disabled={busy}
+                        aria-busy={busy}
+                        onClick={() => { markRead(notification); }}
                       >
-                        <ExternalLink aria-hidden="true" size={15} />
+                        {busy && <ActivityIndicator size={14} />}
+                        Mark read
                       </button>
+                    </div>
+                    {draftOpen && (
+                      <div id={draftPanelId}>
+                        <PromotionDraft bookingId={promotedHold} />
+                      </div>
                     )}
-                    <button
-                      type="button"
-                      style={iconButtonStyle}
-                      aria-label={`Mark ${notification.title} read`}
-                      disabled={busyId === notification.id}
-                      onClick={() => { markRead(notification); }}
-                    >
-                      <CheckCheck aria-hidden="true" size={15} />
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
+                    {failedIds.has(notification.id) && (
+                      <p className="vv-notification-failed" role="alert">Could not mark this read. Try again.</p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
       )}

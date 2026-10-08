@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import {
+  COCKPIT_MODES,
   COCKPIT_OVERLAY_KEYS,
   type CockpitLayerMode,
   type CockpitMode,
@@ -7,6 +8,7 @@ import {
 } from "../lib/cockpit-modes.js";
 import { CAPTURED_LAYER_FALLBACK_STATUS } from "../lib/runtime-package-resolution.js";
 import type { RoomResolvePhase } from "../lib/room-resolve-model.js";
+import type { PlannerSceneSourceEvidence } from "../lib/truth-mode-summary.js";
 
 type OverlayVisibility = Record<CockpitOverlayKey, boolean>;
 
@@ -27,6 +29,8 @@ const DEFAULT_RUNTIME_ASSET_STATUS = CAPTURED_LAYER_FALLBACK_STATUS;
 export interface CockpitBeam {
   readonly anchor: readonly [number, number, number];
   readonly label: string;
+  /** False when another surface owns the accessible disclosure; defaults to true. */
+  readonly showLabel?: boolean;
   readonly tone: "review" | "info";
 }
 
@@ -53,13 +57,27 @@ const DEFAULT_ROOM_RESOLVE: CockpitRoomResolve = {
   totalChunks: 0,
 };
 
+/** Every lens, in rail order: what a viewer may open until the cockpit says otherwise. */
+const ALL_MODES: readonly CockpitMode[] = COCKPIT_MODES.map((mode) => mode.id);
+
+function sameModes(a: readonly CockpitMode[], b: readonly CockpitMode[]): boolean {
+  return a.length === b.length && a.every((mode, index) => mode === b[index]);
+}
+
 interface CockpitState {
   readonly activeMode: CockpitMode;
+  /**
+   * The lenses this viewer's rail offers (Blake's decision 5, lib/cockpit-
+   * lenses.ts). PlannerCockpit keeps it to the viewer's rail; with the
+   * decision's keys off that is all eleven, as before.
+   */
+  readonly offeredModes: readonly CockpitMode[];
   readonly layerMode: CockpitLayerMode;
   readonly overlayVisibility: OverlayVisibility;
   readonly selectedPhaseId: string | null;
   readonly runtimeAssetStatus: string;
   readonly roomResolve: CockpitRoomResolve;
+  readonly sceneSource: PlannerSceneSourceEvidence | null;
   readonly layersOpen: boolean;
   readonly beam: CockpitBeam | null;
   readonly focusRequest: CockpitFocusRequest | null;
@@ -68,7 +86,10 @@ interface CockpitState {
   readonly plannedGuestCount: number | null;
   /** Arrival-window minutes for the Flow lens scenario (phase duration). */
   readonly flowArrivalMinutes: number;
+  /** Opens a lens. A lens the viewer's rail does not offer is refused, whoever asks. */
   readonly setMode: (mode: CockpitMode) => void;
+  /** Sets the offered lenses; an active lens no longer offered goes back to Design. */
+  readonly offerModes: (modes: readonly CockpitMode[]) => void;
   readonly setLayerMode: (mode: CockpitLayerMode) => void;
   readonly toggleOverlay: (key: CockpitOverlayKey) => void;
   readonly setOverlay: (key: CockpitOverlayKey, visible: boolean) => void;
@@ -77,6 +98,8 @@ interface CockpitState {
   readonly setFlowArrivalMinutes: (minutes: number) => void;
   readonly setRuntimeAssetStatus: (status: string) => void;
   readonly setRoomResolve: (resolve: CockpitRoomResolve) => void;
+  readonly setSceneSource: (source: PlannerSceneSourceEvidence) => void;
+  readonly clearSceneSource: (owner: PlannerSceneSourceEvidence) => void;
   readonly toggleLayers: () => void;
   readonly setLayersOpen: (open: boolean) => void;
   readonly setBeam: (beam: CockpitBeam | null) => void;
@@ -98,11 +121,13 @@ interface CockpitState {
 
 export const useCockpitStore = create<CockpitState>((set) => ({
   activeMode: "design",
+  offeredModes: ALL_MODES,
   layerMode: "hybrid",
   overlayVisibility: allOverlaysOn(),
   selectedPhaseId: null,
   runtimeAssetStatus: DEFAULT_RUNTIME_ASSET_STATUS,
   roomResolve: DEFAULT_ROOM_RESOLVE,
+  sceneSource: null,
   layersOpen: false,
   beam: null,
   focusRequest: null,
@@ -110,7 +135,14 @@ export const useCockpitStore = create<CockpitState>((set) => ({
   walkMode: false,
   plannedGuestCount: null,
   flowArrivalMinutes: 30,
-  setMode: (mode) => { set({ activeMode: mode }); },
+  setMode: (mode) => { set((state) => (state.offeredModes.includes(mode) ? { activeMode: mode } : state)); },
+  offerModes: (modes) => {
+    set((state) => (
+      sameModes(state.offeredModes, modes)
+        ? state
+        : { offeredModes: modes, activeMode: modes.includes(state.activeMode) ? state.activeMode : "design" }
+    ));
+  },
   setLayerMode: (mode) => { set({ layerMode: mode }); },
   toggleOverlay: (key) => {
     set((state) => ({
@@ -127,6 +159,8 @@ export const useCockpitStore = create<CockpitState>((set) => ({
   setFlowArrivalMinutes: (minutes) => { set({ flowArrivalMinutes: minutes }); },
   setRuntimeAssetStatus: (status) => { set({ runtimeAssetStatus: status }); },
   setWalkMode: (active) => { set({ walkMode: active }); },
+  setSceneSource: (source) => { set({ sceneSource: source }); },
+  clearSceneSource: (owner) => { set((state) => state.sceneSource === owner ? { sceneSource: null } : state); },
   setRoomResolve: (resolve) => {
     set((state) => (
       state.roomResolve.phase === resolve.phase
@@ -150,11 +184,13 @@ export const useCockpitStore = create<CockpitState>((set) => ({
   reset: () => {
     set({
       activeMode: "design",
+      offeredModes: ALL_MODES,
       layerMode: "hybrid",
       overlayVisibility: allOverlaysOn(),
       selectedPhaseId: null,
       runtimeAssetStatus: DEFAULT_RUNTIME_ASSET_STATUS,
       roomResolve: DEFAULT_ROOM_RESOLVE,
+      sceneSource: null,
       walkMode: false,
       layersOpen: false,
       beam: null,

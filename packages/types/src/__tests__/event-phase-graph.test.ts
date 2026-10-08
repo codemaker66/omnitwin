@@ -4,10 +4,13 @@ import {
   CreateEventSchema,
   CreateLayoutVariantSchema,
   DEFAULT_EVENT_PHASE_TEMPLATE,
+  EVENT_PHASE_TEMPLATE_KEYS,
   EVENT_STATUSES,
   EventPhaseGraphSchema,
+  EventSchema,
   PhaseLayoutSnapshotSchema,
   UpdateEventPhaseSchema,
+  UpdateEventSchema,
   defaultEventPhaseInputs,
 } from "../event-phase-graph.js";
 
@@ -34,7 +37,27 @@ describe("event phase graph contracts", () => {
       "executed",
       "closed",
       "cancelled",
+      "lost",
     ]);
+  });
+
+  it("pins the eight template keys; the When ribbon's setup handle has none (goal 19 S6)", () => {
+    // event_phases carries a CHECK constraint on template_key, so a new key is
+    // a migration. The ribbon writes setup as a key-less phase named "Setup"
+    // and keys doors and clear-down to arrival and breakdown.
+    expect(EVENT_PHASE_TEMPLATE_KEYS).toEqual([
+      "arrival",
+      "ceremony",
+      "room-flip",
+      "dinner",
+      "speeches",
+      "bar-queue",
+      "dancing",
+      "breakdown",
+    ]);
+    expect(CreateEventPhaseSchema.safeParse({ templateKey: "setup", spaceId: SPACE_ID, name: "Setup", startsAt: NOW, durationMinutes: 60 }).success).toBe(false);
+    expect(CreateEventPhaseSchema.safeParse({ templateKey: null, spaceId: SPACE_ID, name: "Setup", startsAt: NOW, durationMinutes: 60 }).success).toBe(true);
+    expect(DEFAULT_EVENT_PHASE_TEMPLATE).toHaveLength(8);
   });
 
   it("creates the requested default phase template", () => {
@@ -77,6 +100,25 @@ describe("event phase graph contracts", () => {
     });
     expect(parsed.status).toBe("draft");
     expect(parsed.guestCount).toBe(0);
+  });
+
+  it("reads an event stored with no name, and never writes one (the event-name ruling)", () => {
+    const stored = {
+      id: EVENT_ID, venueId: VENUE_ID, createdBy: null, name: "", eventType: "wedding", status: "draft",
+      startsAt: NOW, endsAt: null, guestCount: 0, clientName: null, notes: null, createdAt: NOW, updatedAt: NOW,
+    };
+    expect(EventSchema.parse(stored).name).toBe("");
+    expect(EventSchema.parse({ ...stored, name: "   " }).name).toBe("");
+    expect(EventSchema.safeParse({ ...stored, name: "x".repeat(201) }).success).toBe(false);
+    // Staff give it a name; nobody gives it an empty or blank one.
+    expect(CreateEventSchema.safeParse({ venueId: VENUE_ID, name: "Smith wedding" }).success).toBe(true);
+    expect(UpdateEventSchema.safeParse({ name: "Smith wedding" }).success).toBe(true);
+    for (const name of ["", "   "]) {
+      for (const result of [CreateEventSchema.safeParse({ venueId: VENUE_ID, name }), UpdateEventSchema.safeParse({ name })]) {
+        expect(result.success, JSON.stringify(name)).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path.join(".")), JSON.stringify(name)).toEqual(["name"]);
+      }
+    }
   });
 
   it("keeps layout variants linked to configurations without implying approval", () => {

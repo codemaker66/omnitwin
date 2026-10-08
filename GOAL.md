@@ -1,6 +1,82 @@
-# GOAL — read this first, every session (written 2026-09-04 10:30 BST by the Fable session, for the next model)
+# GOAL — founder direction and dated operational evidence
+
+Operating-policy update, 2026-09-06: follow `AGENTS.md` for autonomy, proportionate verification and reporting. The current user request determines the task; the ladder below guides open-ended product work. Old prompt counts, named-worker instructions, mandatory handoff templates and fixed session boundaries do not limit execution. Preserve the latest founder amendments, release coordination, source protections and spending limits; apply the current delivery contract to older freeze language. Historical measurements and commands below require current-state verification before reuse.
 
 Blake's words, verbatim, are the brief. Everything else here is state, priority and traps so you do not re-derive them.
+
+## Latest founder direction — 22 October 2026: everything finished by Saturday 31 October (T-672)
+
+Blake, verbatim: "Our goal is to complete this project by the 31st of october, that includes all final checks, iterations, and reviews, completely finished. Your role is to make that happen with all of our goals and ambitions achieved."
+
+After an assessment that named the done-when lines at risk (PSNR 50, the BG3 import, 60 fps on physical devices, a real event), he chose **every goal as written**, on top of the 16 October invite-only pilot. He also decided: the splats must reach the standard ("you should be able to work out a way"), alongside the Grand Hall room planner redesign; "do ultimate research so you don't need to do as many splat trains, ask me for money when you have found a winning formula" (no new paid training before then); hold-reminder emails, AI drafting and finger drag on phones are switched on for real use; Stripe deposits and e-signing are built in test mode; the "Project status assessment" session leads the programme, Session orchestration keeps the merge queue and the GPU, Codex keeps Goal 21. A done-when that measurement does not meet stays open with its number; it is never reworded to pass. Plan, lanes, calendar and Blake's inputs: [plan 19](docs/plan/19-EVERYTHING-BY-31-OCTOBER-2026-10-22.md). This supersedes the 16 October section's "AI drafting stays off".
+
+## Previous founder direction — 16 October 2026: launch shape, a Trades Hall invite-only pilot first
+
+Blake chose the completion audit's recommended launch shape: a limited pilot with Trades Hall. Accounts are by invitation only; the public front door and enquiries stay open. Outside users wait until the pilot's gates close: error tracking and an uptime monitor (T-060), a restore drill, branch protection, honest public claims (T-661), legal copy that matches the product, Clerk polish (T-660), venue admins inviting their own staff, one real event run end to end, and his acceptance. AI drafting stays off (T-650). The full plan 18 public gate is not re-issued. Status: [the task list](docs/state/tasks.md) and the [17 October log](docs/sessions/2026-10-17.md).
+
+## Latest operational constraint — 13 October 2026 (T-655; validated 16 October): the splat training environment has moved
+
+Blake, verbatim: "Upgrrade the splat and pytorch to the latest and inform our repo we are doing so, multiple sessions may need that info. Try PPISP."
+
+**The environment for new splat training** ([D-016a](docs/architecture/adr/D-016a.md), accepted for the environment 16 October):
+- PyTorch 2.14.1+cu132 and torchvision 0.29.1+cu132, the official cu132 wheels. 580-series RunPod drivers run them under CUDA minor-version compatibility; validated on 580.126.09, so the cu130 fallback was not needed.
+- gsplat built from GitHub `main` @ `512d366b`. gsplat has no release after 1.5.3. It is built with `BUILD_3DGUT=0`, so 3DGUT needs a separate build.
+- NVIDIA PPISP v1.3.0, behind an opt-in trainer flag.
+- Every CUDA extension compiled by nvcc 13.2.86 (CUDA 13.2 Update 2). NVIDIA's 13.2 Update 2 fixes a compiler bug present since CUDA 12.8 that can leave stale or corrupted register values in kernels with nested divergence, and PyTorch 2.14.1 moved only its cu132 builds onto it. Do not train with extensions built by nvcc 12.8 to 13.2 Update 1.
+
+**Validation and trial (16 October):**
+- The environment was validated on a RunPod H100: gsplat and PPISP were built by nvcc 13.2.86, PPISP's 235 tests passed, and the env check passed.
+- The new environment is equivalent to the old one: −0.013 ± 0.079 dB on the held-out headline.
+- PPISP's trial is inconclusive at one seed, so `--ppisp` stays opt-in. Its raw render is 0.23 dB below the control's, so a PPISP-trained splat cannot ship unless the viewer applies its correction.
+
+**Images and old recipes:**
+- No trainer image exists for this environment yet. Its pins wait in draft [#94](https://github.com/codemaker66/omnitwin/pull/94) until the image is built and smoke-tested. Until then, new-environment pods follow the runbook's plain-image path (`infra/runpod/RUNBOOK.md`).
+- `infra/runpod/Dockerfile` and the pod template still describe `omnitwin/trainer:1.5.3-cu124` (gsplat 1.5.3, PyTorch 2.4.1, CUDA 12.4). Old recipes stay reproducible on that image; the panorama floor lane keeps its paired 60k arms there. Compare results across the two environments only as such.
+
+D-016's rule stands: splat training runs on RunPod, never on the local PC. Status: T-655 in [the task list](docs/state/tasks.md) and the session logs of [13 October](docs/sessions/2026-10-13.md) and [16 October](docs/sessions/2026-10-16.md).
+
+## Latest founder direction — 28 September 2026 (T-639)
+
+Blake asked for the visual layer to be rethought from first principles: the Grand Hall splat is "very poor quality ... especially the floor", it "loads very slowly and feels janky", and the planner must become "the most next-gen, useful, cinematic, beautiful and performant venue planning tool", photoreal "so it looks like the real hall, with the real furniture", and a joy for everyone connected to an event. He gave full permission to use or ignore any of our data and to reverse engineer XGRIDS and Matterport.
+
+The [Real Hall design](docs/superpowers/specs/2026-09-28-the-real-hall-design.md) (design page with proofs: https://claude.ai/artifact/SuxsBiZPpu2WcCBBLDGfXq) draws each surface as what it is: the floor as its own photographs on the measured plane, splats only for ornament, furniture lit by the room's daytime station photographs, a photograph-first opening and a splat pool that never freezes the page. Blake's decisions on 28 September: build it, starting with the first slice; one site day to photograph and measure the real furniture, with Claude modelling every piece; judge on private preview links while the venue-site splat hold stays. T-639 owns it; the 26 September direction (T-635) continues alongside.
+
+## Previous founder direction — 26 September 2026
+
+After judging the Enquiries desk "much cleaner … inviting", Blake asked that the design preferences from that session be reflected across every aspect of the app, and that this be hard-baked, verbatim:
+
+> we want people to feel good about themselves and work because the tools they are using are so beautiful and intuitive and streamline their work flow and makes them feel good to complete tasks, it must look highly polished and professional while being a joy to work and navigate and go through, so all information is easily communicated to them in a visually satisfying way -- this is the supreme key element we must achieve, perhaps game design or psychology will help us, please do deep thinking and research on how to best achieve this, it must look luxurious and well planned, custom designed for veteran venue bookers and sales executives of venues, must look and also feel like intelligent design choices were made. it is absolutely imperative that people feel proud to use our platform because it feels so polished and complete, they are energised by it, and feel good and uplifted using it simply because it is so easy to use and visually inviting and relaxing and encouraging, i say encouraging meaning only design wise, colour wise, no need for heavy handed encouraging words as that is belittling, we want pure production value that makes everyone's life easier and make people feel great using our platform, we must never daunt any user or client by making things look like hard work, this philosophy will steer all of our design choices to think as deeply as possible on how to ensure we do not tire or frustrate our users who may use the platform 8 hours a day every day, we want them to tell their colleagues and friends of our platform of how much of a joy it is to use. we want industry veterans of 50 years who are stuck with salesforce and cvent to move to our platform because we offer everything these companies offer, and we also offer everything they wish those companies offered, we are essentially a dream app for every professional connected to events and venue ecosystems, all the little problem areas that people don't bother to create a solution to -- we will solve all of that because our core philosophy is to "MAKE EVERYONE'S LIFE EASIER".
+
+He also asked for questions and for the platform to be thought through from first principles and built from the ground up. The [product experience brief](.claude/conventions/product-experience.md) carries this as the supreme principle ahead of every other design preference. The programme to apply it across the platform is T-635.
+
+## Current execution — 15 September 2026
+
+Blake said “create a ./goal and run it”. [Goal17](goals/17-browser-release-confidence.md),
+T-613, is active in **Build next-gen venue platform**. Restore the complete browser
+release gate, repair reproduced product defects and preserve coverage, visual
+quality and current authority boundaries. The isolated candidate now includes the
+shipped `641f2667` dependency release; T-601 coordinates its following serial delivery.
+The [working report](docs/reports/browser-release-confidence-2026-09-15.md) records
+targeted passes and the still-open complete-suite, performance and live gates.
+This bounded goal does not close broader design or physical-device requirements.
+
+## Previous founder direction — 2026-09-07
+
+**Standing delivery amendment — 7 September 2026:** Blake said, “we build something we ship it.” Requested product work includes verification, coordinated integration, deployment and checking the changed live flow, without a second request to ship. The [shared delivery contract](.claude/conventions/shipping-changes.md) governs all active tasks. T-601 and other release owners coordinate safe serial releases; sending them a commit does not complete the originating task. Earlier blanket freezes, Tuesday-only releases and local-only ownership clauses below are superseded by this amendment. Retain historical evidence, quality checks, source/data protections and spending limits; newer explicit user holds apply only to their stated scope.
+
+Goal 12 is active under T-605: implement the integrated intelligent venue platform in an isolated worktree based on release `04ca4563`. [Its contract](goals/12-intelligent-venue-platform.md) defines the complete commercial/spatial/operations journey, measured AI/ML/GPU and two-venue gates. [Current implementation evidence](docs/engineering/intelligent-platform.md) distinguishes the first transaction/retention prerequisites from that unfinished outcome. Carry qualified increments through coordinated integration, deployment and live verification under the standing build-and-ship instruction. Preserve T-601/T-603 release/Diary, T-596/T-590 reconstruction and T-597 environment work; their compute allowances remain separately owned. Recheck current ownership before integration or spend.
+
+Blake rejected the still-live dark Diary and selected the light workspace and airy timetable references in the 7 September attachment. T-603 now replaces that Diary and retains precise booking controls; it is included in T-601's single authorized demo release. The earlier full-UI-overhaul claim was incorrect: locally implemented, verified, live and aesthetically accepted are different states. The reference images remain private because they contain illustrative personal data. [The scoped design review](design-qa.md) records the actual render, behavior and remaining density limits. Wider sublime acceptance and physical-device targets remain open.
+
+The founder also requested the supplied furniture batch to be imported and live. [T-602's verified handoff](docs/reports/furniture-batch-import-2026-09-07.md) adds twelve identities and upgrades five existing presentations without changing physical stock or saved layouts. Model dimensions marked approximate are not measured venue evidence. Release coordination remains T-601; reconstruction work has separate ownership and does not replace the verified room asset without qualification.
+
+Blake now asks for inventory and the completed project work to be live and ready for the Monday 7 September Trades Hall demo. The parent release coordinator owns production preparation and publication. This newer request supersedes the older freeze only for the reviewed demo release; it does not authorize unrelated production changes, publication of retained private source documents or new paid compute. Prepared, verified, deployed and accepted remain distinct states.
+
+For T-600, Blake selected the [ivory, forest-green and copper inventory composition](docs/design/references/venviewer-selected-inventory-2026-09-06.png) and requested it as the new style. The [product experience brief](.claude/conventions/product-experience.md) preserves that selection and the continuing beauty/Burke requirement. Real stock corrections, reservations, shortage evidence and admin-approved internal remedy requests are integrated into the private demo candidate. Generated illustrations and reference quantities remain presentation-only; retained equipment source intake is not imported by this release.
+
+The current combined demo base is `fffae64d`, the documentation follow-up to `b0477037`, preserving T-596's reference viewer, immutable manual-plan evidence, event-linked layouts, frozen room/camera behavior, hallkeeper footprints and T-599's security/correctness work. [Its recorded qualification](docs/reports/t596-final-combined-demo-2026-09-06.md) remains dated evidence. The [release integration report](docs/reports/trades-hall-demo-release-integration-2026-09-06.md) identifies the new inventory and packaging delta and its remaining combined checks. The active viewer coordinator still owns the forthcoming Capture-placement/coach follow-up; integrate its tested commit separately.
+
+Codex continues to coordinate the all-source Grand Hall reconstruction; Claude retains its active court ownership. Joint calibration, architectural fidelity, photographic PSNR 50+, furnished-scene 60 fps on the declared devices, fast loading and founder sublime acceptance remain required and open. Optional panorama reflections remain an opt-in, unaccepted experiment. Do not reinterpret historical measurements below as completed physical-device or production qualification. Existing source protections and spend caps remain in force.
 
 ## 0. The /goal block (paste into /goal)
 
@@ -50,17 +126,17 @@ Designed by the Fable session on 2026-09-04 for the Opus worker; every card ther
 
 DONE before the ladder (2026-09-04): T-578 the datum (ab244e1c); T-579 the coarse-first ladder (09a74df0, first view 20.9 s → 8.0 s at 20 Mbps); settled supersampling; the wheel scaled by its delta; the poller stopping on completion; a failed tile no longer discards the room (T-582); CI green on 76fa83d0.
 
-THE FREEZE: no push to master from Saturday 2026-09-05 18:00 BST to Monday 2026-09-07 18:00 BST; no `railway up` without Blake. MONEY: the pod only for a card that names it, stopped every session, $60 across the ladder and $25 a training run without asking. ESCALATE rather than guess: production inside the freeze, spend beyond the caps, a registration that will not converge, a candidate the court says is worse, anything touching the production database, an input not where the card says.
+HISTORICAL FREEZE (superseded by the 7 September standing delivery amendment): no push to master from Saturday 2026-09-05 18:00 BST to Monday 2026-09-07 18:00 BST; no `railway up` without Blake. MONEY: the pod only for a card that names it, stopped every session, $60 across the ladder and $25 a training run without asking. ESCALATE rather than guess: production inside the freeze, spend beyond the caps, a registration that will not converge, a candidate the court says is worse, anything touching the production database, an input not where the card says.
 
 ## 4. Rules that are not optional
 
-- Read CLAUDE.md and .claude/AI_INTEGRITY_RULES.md; the S+ bar; the Handoff Protocol; the Blake Clause.
-- Test first (a failing test, then the code); typecheck + tests + lint before any commit; commit with an explicit pathspec always; never stage everything.
-- Measure before claiming: the harness and Playwright from packages/web (a script outside the package cannot resolve @playwright/test; import it by absolute file URL). The embedded Browser pane cannot stream splats (.claude/gotchas/browser-pane-splat-streaming.md).
-- Never edit packages/web source while an e2e or harness run is in progress. Windows-green is not Linux-green. CI's audit job is red and gates nothing. CI's E2E job also never finishes: it is killed by its own 30-minute timeout, verified 2026-09-04 on several commits including a docs-only one (T-583), so it looks like pushes cancelling each other but is not. What must pass is Lint, Typecheck, Build and Test — check those four by name rather than the run's overall conclusion, which the audit job makes red regardless.
+- Read AGENTS.md for the ambitious quality bar, evidence requirements, judgment and reporting. Flag material contradictions; resolve routine choices and follow an already-authorized override without requesting it again.
+- Use existing tests and add regression coverage for changed behavior; reproduce bugs before fixing where practical. Run applicable checks per CLAUDE.md, including documentation-only verification where appropriate. Commit with an explicit pathspec always; never stage everything.
+- Measure before claiming: run repository harnesses and Playwright from packages/web; scratch scripts elsewhere need an explicit package import. Diagnose the current browser and capture rather than assuming tool limitations from historical failures; see [browser instrumentation](.claude/gotchas/browser-pane-splat-streaming.md).
+- Never edit packages/web source while an e2e or harness run is in progress. Windows-green is not Linux-green. Inspect the applicable CI jobs and their actual failures, including audit and E2E; do not ignore a failed gate. Audit failures and repeated E2E 30-minute timeouts were observed on 2026-09-04 (T-583), not permanent exemptions. Current commands and prerequisites are in [the engineering map](docs/engineering/README.md).
 - Secrets only in C:\Users\blake\deploy-secrets and packages/api/.env; never print them. Rotate the R2 token after the Trades Hall trip.
-- Generated/bulk files go under D:\claude\<task>\, never C: (37 GB free).
-- Spark, not drei's Splat; Three >= 0.180; Fastify; Drizzle; Zustand; Vitest; Zod; pnpm. PATH needs C:\Users\blake\AppData\Roaming\npm for pnpm.
-- Windows: Python wants C:/ paths; tsc needs NODE_OPTIONS=--max-old-space-size=8192; many repo files are CRLF (patch with line-ending-safe anchors).
-- Write less to Blake: lead with the answer, plain prose, no heavy formatting, long only when earned. Every session appends docs/sessions/YYYY-MM-DD.md and updates docs/state/tasks.md (T-577 is the latest row; T-576 is the Monday demo).
+- Generated/bulk files go under D:\claude\<task>\; check available capacity before large work.
+- Blake's 18 September instruction replaces Spark with native Three.js Gaussian splats. Preserve pinned addon/React/R3F compatibility, the native canvas lifecycle, decoder cancellation and global sorting; see [the renderer note](docs/engineering/native-splats.md). Read manifests and the lockfile for the React/R3F, Fastify, Drizzle, Zustand, Vitest, Zod and pnpm versions. If pnpm is missing from PATH, check C:\Users\blake\AppData\Roaming\npm. Historical Spark measurements above remain dated evidence, not the current renderer instruction.
+- On Windows, use Python-compatible paths and line-ending-safe edits. Use the package scripts and measured [V8 memory guidance](.claude/gotchas/windows-v8-heap.md) when checks need a larger heap.
+- Write less to Blake: lead with the answer, plain prose, no heavy formatting, long only when earned. Record meaningful work and decisions in docs/sessions/YYYY-MM-DD.md and maintain relevant rows per the shepherd protocol in docs/state/tasks.md; find current task IDs there rather than relying on a frozen latest number here.
 - Memory: C:\Users\blake\.claude\projects\C--Users-blake-omnitwin2\memory\ (MEMORY.md is the index; project_completion_programme.md, project_beauty_asset_map.md, project_xgrids_splat_ingest.md, project_xbag_colmap_bridge.md carry the Foundry and asset facts).

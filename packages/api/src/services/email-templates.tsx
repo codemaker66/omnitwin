@@ -9,11 +9,17 @@ import {
   Html,
   Link,
   Preview,
-  Row,
   Section,
   Text,
 } from "@react-email/components";
 import { render } from "@react-email/render";
+import {
+  WORKSPACE_COLOURS,
+  WORKSPACE_FONTS,
+  rotaDayMonthYear,
+  rotaWeekdayName,
+  type EnquirySource,
+} from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Email templates — react-email JSX
@@ -41,136 +47,188 @@ import { render } from "@react-email/render";
 // Brand + shared styles
 // ---------------------------------------------------------------------------
 
-const BRAND_NAVY = "#1a1a2e";
-const BRAND_BLUE = "#3b82f6";
-const BRAND_BG = "#f5f5f0";
-const INK = "#333";
-const INK_MUTED = "#999";
-const INK_SOFT = "#555";
+// The House register (WORKSPACE_COLOURS, the values the web declares as
+// --house-*): an ivory sheet on the pale sage plane, forest ink, a forest
+// button with its own light ink, and the Newsreader serif for what is said
+// (Georgia where a mail client has no web fonts). These replaced a navy, blue
+// and grey palette whose muted ink (#999) measured 2.6:1 on its own ground.
+//
+// Client email text holds 7:1 (goals/01). Every text colour below is chosen
+// from EMAIL_TEXT_PAIRS, which the email tests audit pair by pair; the
+// tests also refuse any colour in the rendered HTML that is not a House
+// value. Status never rides on colour alone: each callout carries its word.
+const HOUSE = WORKSPACE_COLOURS;
+
+/** Where each email text colour sits, and the contrast it must hold. The
+ *  shared letterheads (Layout, VenueLayout) are read by clients, so they hold
+ *  7:1. The hold reminder goes only to the member of staff who owns the hold
+ *  and keeps the workspace's own AA inks. */
+export const EMAIL_TEXT_PAIRS: readonly {
+  readonly use: string;
+  readonly text: string;
+  readonly ground: string;
+  readonly floor: 7 | 4.5;
+}[] = [
+  { use: "wordmark and headings", text: HOUSE["ink-1"], ground: HOUSE.overlay, floor: 7 },
+  { use: "letterhead caption", text: HOUSE.forest, ground: HOUSE.overlay, floor: 7 },
+  { use: "headings and body text", text: HOUSE["ink-1"], ground: HOUSE.sheet, floor: 7 },
+  { use: "fact labels, footer and links", text: HOUSE.forest, ground: HOUSE.sheet, floor: 7 },
+  { use: "quoted message", text: HOUSE["ink-1"], ground: HOUSE.paper, floor: 7 },
+  { use: "button", text: HOUSE["forest-ink-1"], ground: HOUSE.forest, floor: 7 },
+  { use: "secondary button", text: HOUSE["ink-1"], ground: HOUSE.sheet, floor: 7 },
+  { use: "refusal callout label", text: HOUSE["brick-strong"], ground: HOUSE["brick-wash"], floor: 7 },
+  { use: "refusal callout body", text: HOUSE["ink-1"], ground: HOUSE["brick-wash"], floor: 7 },
+  { use: "changes callout", text: HOUSE["ink-1"], ground: HOUSE["amber-wash"], floor: 7 },
+  { use: "settled callout", text: HOUSE["ink-1"], ground: HOUSE["sage-wash"], floor: 7 },
+  { use: "neutral callout", text: HOUSE["ink-1"], ground: HOUSE.paper, floor: 7 },
+  { use: "hold reminder body (staff only)", text: HOUSE["ink-2"], ground: HOUSE.sheet, floor: 4.5 },
+  { use: "hold reminder labels and footer (staff only)", text: HOUSE["ink-3"], ground: HOUSE.sheet, floor: 4.5 },
+  { use: "hold reminder caption (staff only)", text: HOUSE["ink-3"], ground: HOUSE.overlay, floor: 4.5 },
+  { use: "hold reminder status chip (staff only)", text: HOUSE["amber-chip"], ground: HOUSE["amber-wash"], floor: 4.5 },
+];
 
 const cardStyle: CSSProperties = {
   maxWidth: 600,
   width: "100%",
-  background: "#fff",
-  borderRadius: 8,
+  margin: "0 auto",
+  background: HOUSE.sheet,
+  border: `1px solid ${HOUSE.rule}`,
+  borderRadius: 10,
   overflow: "hidden",
-  margin: "20px auto",
-  boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
 };
 
 const bodyStyle: CSSProperties = {
   margin: 0,
-  padding: 0,
-  background: BRAND_BG,
-  fontFamily: "'Helvetica Neue', Arial, sans-serif",
+  padding: "24px 12px",
+  background: HOUSE["ground-plane"],
+  fontFamily: WORKSPACE_FONTS.sans,
 };
 
 const headerBarStyle: CSSProperties = {
-  background: BRAND_NAVY,
-  padding: "20px 24px",
+  background: HOUSE.overlay,
+  borderBottom: `1px solid ${HOUSE.rule}`,
+  padding: "16px 24px",
 };
 
 const brandWordmarkStyle: CSSProperties = {
-  color: "#fff",
-  fontSize: 20,
-  fontWeight: 700,
-  letterSpacing: "-0.5px",
   margin: 0,
   display: "inline",
+  fontFamily: WORKSPACE_FONTS.serif,
+  fontSize: 18,
+  letterSpacing: "0.08em",
+  color: HOUSE["ink-1"],
 };
 
 const brandCaptionStyle: CSSProperties = {
-  color: "rgba(255,255,255,0.6)",
-  fontSize: 13,
   margin: "0 0 0 12px",
   display: "inline",
+  fontSize: 13,
+  color: HOUSE.forest,
 };
 
 const mainSectionStyle: CSSProperties = {
-  padding: 24,
+  padding: "24px 24px 8px",
 };
 
 const footerStyle: CSSProperties = {
-  padding: "16px 24px",
-  borderTop: "1px solid #eee",
-  fontSize: 11,
-  color: INK_MUTED,
+  padding: "14px 24px",
+  borderTop: `1px solid ${HOUSE.rule}`,
+  fontSize: 12,
+  lineHeight: 1.5,
+  color: HOUSE.forest,
 };
 
-const h2Style = (color: string = BRAND_NAVY): CSSProperties => ({
-  margin: "0 0 16px",
-  fontSize: 18,
-  fontWeight: 700,
-  color,
+/** Headings say what happened in words; none is coloured to say it instead. */
+const h2Style = (): CSSProperties => ({
+  margin: "0 0 14px",
+  fontFamily: WORKSPACE_FONTS.serif,
+  fontSize: 24,
+  fontWeight: 500,
+  lineHeight: 1.25,
+  color: HOUSE["ink-1"],
 });
 
 const paragraphStyle: CSSProperties = {
-  fontSize: 14,
-  color: INK,
-  lineHeight: 1.5,
+  fontSize: 15,
+  color: HOUSE["ink-1"],
+  lineHeight: 1.55,
   margin: "0 0 12px",
 };
 
+const linkStyle: CSSProperties = {
+  color: HOUSE.forest,
+  textDecoration: "underline",
+};
+
 const buttonStyle: CSSProperties = {
-  padding: "10px 20px",
-  background: BRAND_BLUE,
-  color: "#fff",
+  padding: "12px 20px",
+  background: HOUSE.forest,
+  color: HOUSE["forest-ink-1"],
   textDecoration: "none",
-  borderRadius: 6,
+  borderRadius: 8,
   fontSize: 14,
   fontWeight: 600,
 };
 
 const buttonSecondaryStyle: CSSProperties = {
-  padding: "10px 20px",
-  background: "#fff",
-  color: BRAND_NAVY,
+  padding: "11px 20px",
+  background: HOUSE.sheet,
+  color: HOUSE["ink-1"],
   textDecoration: "none",
-  borderRadius: 6,
+  borderRadius: 8,
   fontSize: 14,
   fontWeight: 600,
-  border: "1px solid #e5e7eb",
+  border: `1px solid ${HOUSE.edge}`,
   marginLeft: 8,
 };
 
 const metaTableStyle: CSSProperties = {
   width: "100%",
-  marginTop: 12,
+  margin: "8px 0 12px",
 };
 
 const metaLabelStyle: CSSProperties = {
-  padding: "4px 0",
-  color: INK_MUTED,
+  padding: "6px 12px 6px 0",
+  color: HOUSE.forest,
   fontSize: 13,
   width: 120,
   verticalAlign: "top",
 };
 
 const metaValueStyle: CSSProperties = {
-  padding: "4px 0",
-  fontSize: 13,
-  color: INK,
+  padding: "6px 0",
+  fontSize: 14,
+  color: HOUSE["ink-1"],
+};
+
+/** react-email's Hr draws its own grey (#eaeaea) unless the edge is named. */
+const ruleStyle: CSSProperties = {
+  marginTop: 24,
+  borderTop: `1px solid ${HOUSE.rule}`,
+  borderColor: HOUSE.rule,
 };
 
 type CalloutTone = "critical" | "warning" | "success" | "neutral";
 
+/** A note from a person, on its tone's wash. The label is the meaning; the
+ *  wash and the edge only repeat it. Brick is kept for a refusal. */
 function noteCallout(
   tone: CalloutTone,
   label: string,
   body: string,
 ): ReactElement {
   const palette: Record<CalloutTone, { background: string; border: string; heading: string }> = {
-    critical: { background: "#fef2f2", border: "#ef4444", heading: "#a02020" },
-    warning:  { background: "#fffbeb", border: "#d97706", heading: "#8c5a00" },
-    success:  { background: "#f0fdf4", border: "#059669", heading: "#065f2b" },
-    neutral:  { background: "#f9f9f6", border: "#d0c8b0", heading: INK_SOFT },
+    critical: { background: HOUSE["brick-wash"], border: HOUSE["brick-dot"], heading: HOUSE["brick-strong"] },
+    warning:  { background: HOUSE["amber-wash"], border: HOUSE["amber-mark"], heading: HOUSE["ink-1"] },
+    success:  { background: HOUSE["sage-wash"], border: HOUSE["sage-dot"], heading: HOUSE["ink-1"] },
+    neutral:  { background: HOUSE.paper, border: HOUSE["rule-strong"], heading: HOUSE["ink-1"] },
   };
   const p = palette[tone];
   return (
     <Section
       style={{
         margin: "16px 0",
-        padding: 12,
+        padding: "12px 14px",
         background: p.background,
         borderRadius: 6,
         borderLeft: `3px solid ${p.border}`,
@@ -179,7 +237,7 @@ function noteCallout(
       <Text style={{ margin: 0, fontSize: 13, color: p.heading, fontWeight: 700 }}>
         {label}
       </Text>
-      <Text style={{ margin: "4px 0 0", fontSize: 13, color: INK }}>{body}</Text>
+      <Text style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"] }}>{body}</Text>
     </Section>
   );
 }
@@ -216,7 +274,12 @@ function Layout({ label, preview, children }: LayoutProps): ReactElement {
 }
 
 // ---------------------------------------------------------------------------
-// Meta row — skips falsy values so conditional fields don't render empty
+// Meta row — skips falsy values so conditional fields don't render empty.
+//
+// A bare <tr>, as HouseFact is: react-email's <Row> renders a whole <table>,
+// and a table inside the facts table's <tbody> is invalid HTML that a browser
+// repairs by closing the surrounding tables early. That pushed every
+// paragraph after the facts, and the footer, out of the sheet.
 // ---------------------------------------------------------------------------
 
 function MetaRow({
@@ -228,10 +291,10 @@ function MetaRow({
 }): ReactElement | null {
   if (value === null || value === undefined || value === "") return null;
   return (
-    <Row>
+    <tr>
       <td style={metaLabelStyle}>{label}</td>
       <td style={metaValueStyle}>{value}</td>
-    </Row>
+    </tr>
   );
 }
 
@@ -239,8 +302,23 @@ function MetaRow({
 // newEnquiryNotification — sent to hallkeeper
 // ---------------------------------------------------------------------------
 
+/** How the events team is told where an enquiry came from. */
+const ENQUIRY_SOURCE_WORDS: Readonly<Record<EnquirySource, string>> = {
+  website: "The website",
+  walkthrough: "The walkthrough",
+  planner: "The planner",
+  phone: "A telephone call",
+  email: "An email",
+  listing: "A listing site's enquiry form",
+  assistant: "An AI assistant",
+};
+
 export interface NewEnquiryData {
-  readonly spaceName: string;
+  /** The room the guest chose; null when they named none, so the room the
+   *  enquiry is filed under is never presented as their choice. */
+  readonly roomName: string | null;
+  /** How it reached the venue; null where that is not known. */
+  readonly source: EnquirySource | null;
   readonly eventType: string | null;
   readonly contactName: string;
   readonly contactEmail: string;
@@ -253,7 +331,7 @@ export interface NewEnquiryData {
 
 export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
   return (
-    <Layout label="New Enquiry" preview={`New enquiry for ${props.spaceName}`}>
+    <Layout label="New Enquiry" preview={props.roomName === null ? "New enquiry" : `New enquiry for ${props.roomName}`}>
       <Heading style={h2Style()}>New Enquiry Received</Heading>
       <Section>
         <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
@@ -261,7 +339,8 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             <MetaRow label="Contact" value={props.contactName} />
             <MetaRow label="Email" value={props.contactEmail} />
             <MetaRow label="Phone" value={props.contactPhone} />
-            <MetaRow label="Space" value={props.spaceName} />
+            <MetaRow label="Room" value={props.roomName ?? "Not chosen"} />
+            <MetaRow label="From" value={props.source === null ? null : ENQUIRY_SOURCE_WORDS[props.source]} />
             <MetaRow label="Event type" value={props.eventType} />
             <MetaRow label="Date" value={props.eventDate} />
             <MetaRow
@@ -276,11 +355,12 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
           style={{
             marginTop: 16,
             padding: 12,
-            background: "#f9f9f6",
+            background: HOUSE.paper,
             borderRadius: 6,
+            borderLeft: `3px solid ${HOUSE["rule-strong"]}`,
           }}
         >
-          <Text style={{ fontSize: 13, color: INK_SOFT, margin: 0 }}>{props.message}</Text>
+          <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{props.message}</Text>
         </Section>
       )}
       <Section style={{ marginTop: 20 }}>
@@ -295,43 +375,262 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
 export async function newEnquiryNotification(
   data: NewEnquiryData,
 ): Promise<{ subject: string; html: string }> {
-  const subject = data.eventType !== null
-    ? `New enquiry for ${data.spaceName} — ${data.eventType}`
-    : `New enquiry for ${data.spaceName}`;
+  const about = data.roomName === null ? "New enquiry" : `New enquiry for ${data.roomName}`;
+  const subject = data.eventType !== null ? `${about} — ${data.eventType}` : about;
   const html = await render(<NewEnquiryEmail {...data} />);
   return { subject, html };
 }
 
 // ---------------------------------------------------------------------------
-// enquiryApproved — sent to planner/guest
+// enquiryAcknowledgement — sent to the ORGANISER, the moment they enquire
+//
+// Until this template existed, a guest who sent an enquiry through the public
+// site got a 201 and silence: the only mail raised went to the venue's
+// hallkeepers. This is the venue's own reply, in the venue's voice — the
+// wordmark, the sign-off and the From address are the venue's, not the
+// platform's (EMAIL_FROM carries the venue's name; EMAIL_REPLY_TO carries the
+// monitored inbox the organiser's reply should land in).
+//
+// Deliberately no unsubscribe link: this is a one-off transactional reply to
+// a message the organiser has just sent, not marketing they can be enrolled in.
 // ---------------------------------------------------------------------------
+
+/** An en-GB long date: "Friday 2 October 2026". The input is the stored
+ *  calendar date (YYYY-MM-DD) with no time zone, so it is read and formatted
+ *  in UTC — a British organiser must never be shown the day before the date
+ *  they typed. An unparseable value passes through verbatim rather than
+ *  rendering as "Invalid Date". */
+export function formatEnGbDate(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(isoDate)) return isoDate;
+  const parsed = new Date(`${isoDate}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(parsed);
+}
+
+/** The venue's own letterhead. Same tested primitives as `Layout`, but the
+ *  venue's name leads and the footer is the venue's sign-off — a client
+ *  reading this should see their venue writing to them. */
+function VenueLayout({
+  venueName,
+  label,
+  preview,
+  children,
+}: {
+  readonly venueName: string;
+  readonly label: string;
+  readonly preview: string;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <Html lang="en-GB">
+      <Head />
+      <Preview>{preview}</Preview>
+      <Body style={bodyStyle}>
+        <Container style={cardStyle}>
+          <Section style={headerBarStyle}>
+            <Text style={brandWordmarkStyle}>{venueName}</Text>
+            <Text style={brandCaptionStyle}>{label}</Text>
+          </Section>
+          <Section style={mainSectionStyle}>{children}</Section>
+          {/* One string, so the sentence is one text node in the HTML. */}
+          <Section style={footerStyle}>{`Sent by the events team at ${venueName}.`}</Section>
+        </Container>
+      </Body>
+    </Html>
+  );
+}
+
+export interface EnquiryAcknowledgementData {
+  readonly venueName: string;
+  /** The room the guest chose; null when they named none, so the reply never
+   *  tells them they asked for the room the enquiry is filed under. */
+  readonly roomName: string | null;
+  /** The organiser's own name, as they gave it, or null when they gave none.
+   *  Greeted by only when it reads as a name (greetingFor). */
+  readonly organiserName: string | null;
+  readonly eventType: string | null;
+  /** Stored calendar date, YYYY-MM-DD. */
+  readonly eventDate: string | null;
+  readonly guestCount: number | null;
+  /** The monitored address a reply reaches. Rendered as well as set as the
+   *  Reply-To header, so the organiser can see where their reply goes. */
+  readonly replyToEmail: string | null;
+}
+
+/**
+ * A name the acknowledgement greets by (Blake, 12 November 2026, "Name if it
+ * looks real"): at most 60 characters, all of them letters and their marks,
+ * spaces, hyphens, straight or curly apostrophes and full stops, a letter
+ * among them. The reply goes in the venue's name to an address nobody has
+ * confirmed, so a "name" holding digits, '@', '/' or ':' (a phone number, an
+ * address, a link) is never repeated to it.
+ */
+const GREETABLE_NAME = /^(?=[^\p{L}]*\p{L})[\p{L}\p{M} '’.-]{1,60}$/u;
+
+/**
+ * A full stop that joins two words, as in a web address: letters, a hyphen
+ * and a full stop are enough to write one ("th-deposit.example"), and mail
+ * programs make a link of it. A name's own stops end a word ("Dr. Grant",
+ * "Jr.") or follow an initial ("J.R.R. Tolkien"). So a stop followed by
+ * anything but the end, a space, a hyphen, or one initial with its own stop
+ * means the name is not repeated; "Dr.Smith" is greeted "Hello," for it.
+ */
+const JOINING_STOP = /\.(?!$|[ -]|\p{L}\p{M}*\.)/u;
+
+function greetingFor(name: string | null): string {
+  return name !== null && GREETABLE_NAME.test(name) && !JOINING_STOP.test(name) ? `Dear ${name},` : "Hello,";
+}
+
+export function EnquiryAcknowledgementEmail(props: EnquiryAcknowledgementData): ReactElement {
+  const formattedDate = props.eventDate === null ? null : formatEnGbDate(props.eventDate);
+  const replyTo = props.replyToEmail;
+  return (
+    <VenueLayout
+      venueName={props.venueName}
+      label="Your enquiry"
+      preview={`${props.venueName} has your enquiry`}
+    >
+      <Heading style={h2Style()}>Thank you — we have your enquiry</Heading>
+      <Text style={paragraphStyle}>{greetingFor(props.organiserName)}</Text>
+      <Text style={paragraphStyle}>
+        Thank you for thinking of {props.venueName}. Your enquiry
+        {props.roomName === null ? null : <>{" about "}<strong>{props.roomName}</strong></>}
+        {/* No reply time is promised: the venue has not said what it keeps to
+            (questionnaire Q28, roadmap A6), and the email speaks for it. */}
+        {" is with our events team, and one of us will come back to you personally."}
+      </Text>
+      <Text style={paragraphStyle}>Here is what you told us:</Text>
+      <Section>
+        <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
+          <tbody>
+            <MetaRow label="Room" value={props.roomName} />
+            <MetaRow label="Occasion" value={props.eventType} />
+            <MetaRow label="Date" value={formattedDate} />
+            <MetaRow
+              label="Guests"
+              value={props.guestCount === null ? null : String(props.guestCount)}
+            />
+          </tbody>
+        </table>
+      </Section>
+      <Text style={paragraphStyle}>
+        If anything above is wrong, or you would like to add to it, simply reply
+        to this message
+        {replyTo !== null && replyTo !== "" ? (
+          <>
+            {" — it reaches us at "}
+            <Link href={`mailto:${replyTo}`} style={linkStyle}>{replyTo}</Link>
+          </>
+        ) : null}
+        .
+      </Text>
+      <Text style={paragraphStyle}>
+        Nothing is held or confirmed yet; we will talk you through dates, rooms
+        and costs before anything is agreed.
+      </Text>
+      <Text style={{ ...paragraphStyle, marginTop: 20 }}>
+        With best wishes,
+        <br />
+        The events team, {props.venueName}
+      </Text>
+    </VenueLayout>
+  );
+}
+
+export async function enquiryAcknowledgement(
+  data: EnquiryAcknowledgementData,
+): Promise<{ subject: string; html: string }> {
+  const subject = `We have your enquiry — ${data.venueName}`;
+  const html = await render(<EnquiryAcknowledgementEmail {...data} />);
+  return { subject, html };
+}
+
+// ---------------------------------------------------------------------------
+// enquiryApproved — sent to planner/guest
+//
+// Plain and factual: no praise and no exclamation marks. The date is said as
+// a person says it ("Friday 14 May 2027"), never as the stored ISO date.
+// ---------------------------------------------------------------------------
+
+/** A stored calendar date (YYYY-MM-DD, no time zone) in the house long form:
+ *  "Friday 14 May 2027", with no comma (formatEnGbDate keeps Intl's comma for
+ *  the acknowledgement). Read as a calendar date, so no zone can move it to
+ *  the day before. Null for anything that is not a real calendar date: the
+ *  approval email is rendered after the decision has committed, so a bad date
+ *  is left out rather than failing the request or printing nonsense. */
+export function formatCalendarDay(isoDate: string | null): string | null {
+  if (isoDate === null) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(isoDate);
+  if (match === null) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  // Date.UTC rolls an impossible day over (31 April becomes 1 May) and
+  // reads years below 100 as 19xx; either way the parts no longer match.
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  return `${rotaWeekdayName(isoDate)} ${rotaDayMonthYear(isoDate)}`;
+}
+
+/** "the Grand Hall": a room's name with its article, unless it has one. */
+function theRoom(roomName: string): string {
+  return /^the\s/iu.test(roomName) ? roomName : `the ${roomName}`;
+}
+
+/** "for the Saloon" when the guest chose the room, else "at Trades Hall". */
+function enquiryPlace(data: { readonly roomName: string | null; readonly venueName: string }): string {
+  return data.roomName === null ? `at ${data.venueName}` : `for ${theRoom(data.roomName)}`;
+}
 
 export interface EnquiryApprovedData {
   readonly venueName: string;
-  readonly spaceName: string;
+  /** The room the guest chose; null when they named none. */
+  readonly roomName: string | null;
+  /** Stored calendar date, YYYY-MM-DD. */
   readonly eventDate: string | null;
   readonly configUrl: string | null;
 }
 
+/** "Thank you for your enquiry for the Grand Hall at Trades Hall Glasgow on
+ *  Friday 14 May 2027. We have reviewed it and would like to take it further
+ *  with you." The room only when the guest chose one, the date only when
+ *  there is a real one. */
+function approvalSentence(data: EnquiryApprovedData): string {
+  const place = data.roomName === null
+    ? `at ${data.venueName}`
+    : `for ${theRoom(data.roomName)} at ${data.venueName}`;
+  const day = formatCalendarDay(data.eventDate);
+  return `Thank you for your enquiry ${place}${day === null ? "" : ` on ${day}`}. We have reviewed it and would like to take it further with you.`;
+}
+
+/** The venue saying yes to an enquiry checks no availability and holds no
+ *  date: only the Diary holds or confirms one. So this email never says
+ *  "approved", which a guest reads as booked, nor anything that reads as a
+ *  promise of the room on the day, and it says plainly that it books nothing —
+ *  a sentence true whether the Diary holds nothing, a provisional hold or a
+ *  confirmed booking made for this enquiry. */
 export function EnquiryApprovedEmail(props: EnquiryApprovedData): ReactElement {
   return (
-    <Layout
-      label="Approved"
-      preview={`Your enquiry for ${props.spaceName} has been approved`}
+    <VenueLayout
+      venueName={props.venueName}
+      label="Your enquiry"
+      preview={`We have reviewed your enquiry ${enquiryPlace(props)}`}
     >
-      <Heading style={h2Style("#059669")}>Enquiry Approved</Heading>
+      <Heading style={h2Style()}>Your enquiry</Heading>
+      {/* The sentence as a single string, so the HTML carries it as one text
+          node rather than fragments separated by React's comment markers. */}
+      <Text style={paragraphStyle}>{approvalSentence(props)}</Text>
       <Text style={paragraphStyle}>
-        Great news! Your enquiry for <strong>{props.spaceName}</strong> at{" "}
-        <strong>{props.venueName}</strong>
-        {props.eventDate !== null ? (
-          <>
-            {" "}on <strong>{props.eventDate}</strong>
-          </>
-        ) : null}{" "}
-        has been approved.
+        This email does not book or hold a date. A date is booked only when we confirm it to you in writing.
       </Text>
       <Text style={paragraphStyle}>
-        The events team will be in touch shortly to confirm final details and arrangements.
+        The events team will be in touch shortly to talk through dates, numbers and what happens next.
       </Text>
       {props.configUrl !== null && (
         <Section style={{ marginTop: 16 }}>
@@ -340,14 +639,14 @@ export function EnquiryApprovedEmail(props: EnquiryApprovedData): ReactElement {
           </Button>
         </Section>
       )}
-    </Layout>
+    </VenueLayout>
   );
 }
 
 export async function enquiryApproved(
   data: EnquiryApprovedData,
 ): Promise<{ subject: string; html: string }> {
-  const subject = `Your enquiry for ${data.spaceName} has been approved`;
+  const subject = `Your enquiry ${enquiryPlace(data)}: next steps`;
   const html = await render(<EnquiryApprovedEmail {...data} />);
   return { subject, html };
 }
@@ -358,39 +657,48 @@ export async function enquiryApproved(
 
 export interface EnquiryRejectedData {
   readonly venueName: string;
-  readonly spaceName: string;
+  /** The room the guest chose; null when they named none. */
+  readonly roomName: string | null;
   readonly eventDate: string | null;
   readonly note: string | null;
 }
 
 export function EnquiryRejectedEmail(props: EnquiryRejectedData): ReactElement {
+  // Said as a person says it, like the approval; a value that is not a real
+  // calendar date is left out rather than printed raw.
+  const day = formatCalendarDay(props.eventDate);
   return (
-    <Layout label="Update" preview={`Update on your enquiry for ${props.spaceName}`}>
-      <Heading style={h2Style()}>Enquiry Update</Heading>
+    <VenueLayout
+      venueName={props.venueName}
+      label="Your enquiry"
+      preview={`Update on your enquiry ${enquiryPlace(props)}`}
+    >
+      <Heading style={h2Style()}>About your enquiry</Heading>
       <Text style={paragraphStyle}>
-        Thank you for your interest in <strong>{props.spaceName}</strong> at{" "}
+        Thank you for your interest in{" "}
+        {props.roomName === null ? null : <><strong>{props.roomName}</strong> at </>}
         <strong>{props.venueName}</strong>
-        {props.eventDate !== null ? (
+        {day !== null ? (
           <>
-            {" "}on <strong>{props.eventDate}</strong>
+            {" "}on <strong>{day}</strong>
           </>
         ) : null}
-        . Unfortunately, we&apos;re unable to accommodate this particular request at this time.
+        . We are not able to take this booking as requested.
       </Text>
       {props.note !== null && props.note !== "" &&
         noteCallout("critical", "Note from the events team", props.note)}
       <Text style={paragraphStyle}>
-        We&apos;d love to help you find an alternative — please don&apos;t hesitate to try
-        different dates or explore our other spaces.
+        If another date or another of our rooms would suit, reply to this message
+        and the events team will look at the alternatives with you.
       </Text>
-    </Layout>
+    </VenueLayout>
   );
 }
 
 export async function enquiryRejected(
   data: EnquiryRejectedData,
 ): Promise<{ subject: string; html: string }> {
-  const subject = `Update on your enquiry for ${data.spaceName}`;
+  const subject = `Update on your enquiry ${enquiryPlace(data)}`;
   const html = await render(<EnquiryRejectedEmail {...data} />);
   return { subject, html };
 }
@@ -457,8 +765,8 @@ export function ConfigSubmittedEmail(props: ConfigSubmittedData): ReactElement {
           Open Review
         </Button>
       </Section>
-      <Text style={{ fontSize: 12, color: INK_MUTED, marginTop: 24 }}>
-        Approving will freeze the layout snapshot and notify the hallkeeper.
+      <Text style={{ fontSize: 13, color: HOUSE.forest, marginTop: 24 }}>
+        Approving locks this version of the layout and tells the hallkeeper.
       </Text>
     </Layout>
   );
@@ -488,7 +796,7 @@ export function ConfigApprovedEmail(props: ConfigApprovedData): ReactElement {
       label="Approved"
       preview={`Your layout for ${props.eventName} has been approved`}
     >
-      <Heading style={h2Style("#059669")}>Layout Approved</Heading>
+      <Heading style={h2Style()}>Layout Approved</Heading>
       <Text style={paragraphStyle}>
         <strong>{props.approvedByName}</strong> has approved your layout for{" "}
         <strong>{props.eventName}</strong>.
@@ -635,7 +943,7 @@ export function HallkeeperNotifiedEmail(props: HallkeeperNotifiedData): ReactEle
           Open Hallkeeper Sheet
         </Button>
       </Section>
-      <Hr style={{ marginTop: 24, borderColor: "#eee" }} />
+      <Hr style={ruleStyle} />
     </Layout>
   );
 }
@@ -649,19 +957,37 @@ export async function hallkeeperNotified(
 }
 
 // ---------------------------------------------------------------------------
-// holdDecisionReminder — sent to the hold's owner at T-7 / T-3 / T-1
-// before the decision date (Diary hold hygiene, T-527). Claim-safe copy:
-// planning support, human decision — the email never asserts an outcome.
+// holdDecisionReminder — sent to the member of staff who owns a provisional
+// booking, 7, 3 and 1 days before its decision date (Diary hold hygiene,
+// T-527; wording and House styling T-619). Never sent to the client.
+//
+// Blake's hold words only: "Provisional", "1st option", "2nd option",
+// "Joint 1st", "Confirmed". The internal vocabulary (pencil, ink, prospect,
+// ladder position, "hold decision", "Joint hold") never reaches a person.
+// Plain and factual: no praise, no exclamation marks. It says what the owner
+// can do and what has NOT happened — nothing in the Diary changed and the
+// client was not emailed — because an email that implies an action was
+// taken on someone's behalf is worse than no email.
+//
+// Styled in the House workspace register (WORKSPACE_COLOURS, the values the
+// web declares as --house-*): an ivory sheet, ink text, an amber status chip
+// ("pending elsewhere"), a forest button with its own light ink, and a serif
+// heading with a Georgia fallback for mail clients (design system §5.3).
 // ---------------------------------------------------------------------------
 
 export interface HoldDecisionReminderData {
   readonly holdTitle: string;
   readonly spaceName: string;
-  /** The hold owner's display name; null renders without a salutation. */
+  /** The hold owner's display name; null or empty renders without a salutation. */
   readonly ownerName: string | null;
-  /** en-GB long form, e.g. "Monday, 27 July 2026". */
+  /** The date the provisional booking holds, e.g. "Saturday 14 November 2026". */
+  readonly holdDate: string;
+  /** The decision date, e.g. "Friday 2 October 2026". */
   readonly decisionDate: string;
-  readonly daysBefore: number;
+  /** Whole venue-local days from the day this is sent to the decision date:
+   *  0 is today, 1 tomorrow. Worded from the calendar, not the schedule
+   *  stage, because a daily run can deliver a T-1 reminder on the day. */
+  readonly daysUntilDecision: number;
   readonly rank: number | null;
   readonly jointFlag: boolean;
   readonly diaryUrl: string;
@@ -681,55 +1007,329 @@ function ordinalRank(rank: number): string {
   return `${String(rank)}${suffix}`;
 }
 
-export function HoldDecisionReminderEmail(props: HoldDecisionReminderData): ReactElement {
-  const dayWord = props.daysBefore === 1 ? "day" : "days";
+/** The hold's standing in Blake's words: "Provisional · 1st option",
+ *  "Provisional · Joint 1st", or plain "Provisional" when no option is set. */
+export function provisionalStatus(rank: number | null, jointFlag: boolean): string {
+  if (rank === null) return "Provisional";
+  if (rank === 1 && jointFlag) return "Provisional · Joint 1st";
+  return `Provisional · ${ordinalRank(rank)} option`;
+}
+
+/** "today", "tomorrow" or "in 7 days". */
+export function decisionWhen(daysUntilDecision: number): string {
+  if (daysUntilDecision <= 0) return "today";
+  if (daysUntilDecision === 1) return "tomorrow";
+  return `in ${String(daysUntilDecision)} days`;
+}
+
+const houseBodyStyle: CSSProperties = {
+  margin: 0,
+  padding: "24px 12px",
+  background: HOUSE["ground-plane"],
+  fontFamily: WORKSPACE_FONTS.sans,
+};
+
+const houseSheetStyle: CSSProperties = {
+  maxWidth: 560,
+  width: "100%",
+  margin: "0 auto",
+  background: HOUSE.sheet,
+  border: `1px solid ${HOUSE.rule}`,
+  borderRadius: 10,
+  overflow: "hidden",
+};
+
+const houseBandStyle: CSSProperties = {
+  background: HOUSE.overlay,
+  borderBottom: `1px solid ${HOUSE.rule}`,
+  padding: "16px 24px",
+};
+
+const houseWordmarkStyle: CSSProperties = {
+  margin: 0,
+  display: "inline",
+  fontFamily: WORKSPACE_FONTS.serif,
+  fontSize: 18,
+  letterSpacing: "0.08em",
+  color: HOUSE["ink-1"],
+};
+
+const houseCaptionStyle: CSSProperties = {
+  margin: "0 0 0 12px",
+  display: "inline",
+  fontSize: 13,
+  color: HOUSE["ink-3"],
+};
+
+const houseHeadingStyle: CSSProperties = {
+  margin: "0 0 12px",
+  fontFamily: WORKSPACE_FONTS.serif,
+  fontSize: 24,
+  fontWeight: 500,
+  lineHeight: 1.25,
+  color: HOUSE["ink-1"],
+};
+
+const houseTextStyle: CSSProperties = {
+  margin: "0 0 12px",
+  fontSize: 14,
+  lineHeight: 1.55,
+  color: HOUSE["ink-2"],
+};
+
+const houseFactLabelStyle: CSSProperties = {
+  padding: "6px 12px 6px 0",
+  width: 120,
+  verticalAlign: "top",
+  fontSize: 13,
+  color: HOUSE["ink-3"],
+};
+
+const houseFactValueStyle: CSSProperties = {
+  padding: "6px 0",
+  fontSize: 14,
+  color: HOUSE["ink-1"],
+};
+
+const houseChipStyle: CSSProperties = {
+  display: "inline-block",
+  padding: "2px 8px",
+  borderRadius: 999,
+  background: HOUSE["amber-wash"],
+  color: HOUSE["amber-chip"],
+  fontSize: 13,
+};
+
+const houseButtonStyle: CSSProperties = {
+  padding: "12px 20px",
+  background: HOUSE.forest,
+  color: HOUSE["forest-ink-1"],
+  textDecoration: "none",
+  borderRadius: 8,
+  fontSize: 14,
+  fontWeight: 600,
+};
+
+const houseFooterStyle: CSSProperties = {
+  padding: "14px 24px",
+  borderTop: `1px solid ${HOUSE.rule}`,
+  fontSize: 12,
+  lineHeight: 1.5,
+  color: HOUSE["ink-3"],
+};
+
+/** One row of the facts table: a bare <tr>. react-email's <Row> renders a
+ *  whole <table>, and a table inside a <tbody> is invalid HTML that a
+ *  browser repairs by closing the surrounding tables early — which pushed
+ *  the closing text and button out of the sheet's padding and the footer out
+ *  of the sheet. */
+function HouseFact({ label, children }: { readonly label: string; readonly children: ReactNode }): ReactElement {
   return (
-    <Layout
-      label="Diary reminder"
-      preview={`${String(props.daysBefore)} ${dayWord} to the decision date for ${props.holdTitle}`}
-    >
-      <Heading style={h2Style()}>
-        {String(props.daysBefore)} {dayWord} to a hold decision
-      </Heading>
-      {props.ownerName !== null && props.ownerName !== "" && (
-        <Text style={{ fontSize: 13, color: INK_SOFT, margin: "0 0 8px" }}>
-          Hi {props.ownerName},
-        </Text>
-      )}
-      <Section>
-        <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
-          <tbody>
-            <MetaRow label="Hold" value={props.holdTitle} />
-            <MetaRow label="Room" value={props.spaceName} />
-            <MetaRow label="Decision date" value={props.decisionDate} />
-            <MetaRow
-              label="Position"
-              value={props.rank === null ? null : `${ordinalRank(props.rank)} option`}
-            />
-            <MetaRow label="Joint hold" value={props.jointFlag ? "Yes" : null} />
-          </tbody>
-        </table>
-      </Section>
-      <Text style={{ fontSize: 13, color: INK_SOFT, marginTop: 16 }}>
-        This hold reaches its decision date in {String(props.daysBefore)} {dayWord}.
-        Confirm it, release it, or move the decision date — the choice stays with
-        you and the client; this is a planning nudge, nothing has changed on the
-        board.
-      </Text>
-      <Section style={{ marginTop: 20 }}>
-        <Button href={props.diaryUrl} style={buttonStyle}>
-          Open the Diary
-        </Button>
-      </Section>
-    </Layout>
+    <tr>
+      <td style={houseFactLabelStyle}>{label}</td>
+      <td style={houseFactValueStyle}>{children}</td>
+    </tr>
+  );
+}
+
+export function HoldDecisionReminderEmail(props: HoldDecisionReminderData): ReactElement {
+  const when = decisionWhen(props.daysUntilDecision);
+  const name = props.ownerName?.trim() ?? "";
+  return (
+    <Html lang="en-GB">
+      <Head />
+      <Preview>{`${props.holdTitle}, ${props.spaceName}: decision date ${when}.`}</Preview>
+      <Body style={houseBodyStyle}>
+        <Container style={houseSheetStyle}>
+          <Section style={houseBandStyle}>
+            <Text style={houseWordmarkStyle}>VENVIEWER</Text>
+            <Text style={houseCaptionStyle}>The Diary</Text>
+          </Section>
+          <Section style={{ padding: "24px 24px 8px" }}>
+            {/* Whole sentences as single strings, so the HTML carries each
+                one as a single text node rather than fragments separated by
+                React's comment markers. */}
+            {name === "" ? null : <Text style={houseTextStyle}>{`Hi ${name},`}</Text>}
+            <Heading style={houseHeadingStyle}>{`Decision date ${when}`}</Heading>
+            <Text style={houseTextStyle}>
+              {`A provisional booking you own reaches its decision date ${when}.`}
+            </Text>
+            <table cellPadding={0} cellSpacing={0} style={{ width: "100%", margin: "8px 0 16px" }}>
+              <tbody>
+                <HouseFact label="Booking">{props.holdTitle}</HouseFact>
+                <HouseFact label="Room">{props.spaceName}</HouseFact>
+                <HouseFact label="Date">{props.holdDate}</HouseFact>
+                <HouseFact label="Status">
+                  <span style={houseChipStyle}>{provisionalStatus(props.rank, props.jointFlag)}</span>
+                </HouseFact>
+                <HouseFact label="Decision date">{props.decisionDate}</HouseFact>
+              </tbody>
+            </table>
+            <Text style={houseTextStyle}>
+              Confirm it, release it, or agree a new decision date with the client.
+              Nothing in the Diary has changed, and the client has not been emailed.
+            </Text>
+            <Section style={{ margin: "20px 0 16px" }}>
+              <Button href={props.diaryUrl} style={houseButtonStyle}>
+                Open the Diary
+              </Button>
+            </Section>
+          </Section>
+          <Section style={houseFooterStyle}>
+            You receive this because you own this provisional booking in the Diary.
+            Reminders go 7, 3 and 1 days before a decision date.
+          </Section>
+        </Container>
+      </Body>
+    </Html>
   );
 }
 
 export async function holdDecisionReminder(
   data: HoldDecisionReminderData,
 ): Promise<{ subject: string; html: string }> {
-  const dayWord = data.daysBefore === 1 ? "day" : "days";
-  const subject = `${String(data.daysBefore)} ${dayWord} to decide — ${data.holdTitle} (${data.spaceName})`;
+  const subject = `Decision date ${decisionWhen(data.daysUntilDecision)} — ${data.holdTitle}, ${data.spaceName}`;
   const html = await render(<HoldDecisionReminderEmail {...data} />);
+  return { subject, html };
+}
+
+// ---------------------------------------------------------------------------
+// requestEscalation — sent to the venue administrator when a request marked
+// "now" has been sitting unanswered for longer than the venue's own window
+// (Ship Friday slice 10). The window is read from venue_settings, never from
+// a constant, so this email follows whatever the venue has decided.
+//
+// Claim-safe copy: it reports what was asked and how long it has waited. It
+// asserts nothing about safety, staffing or what anyone ought to do next.
+// ---------------------------------------------------------------------------
+
+export interface RequestEscalationData {
+  /** The administrator's display name; null renders without a salutation. */
+  readonly adminName: string | null;
+  readonly kindLabel: string;
+  readonly quantity: number | null;
+  readonly roomName: string;
+  readonly requestedByName: string;
+  readonly detail: string | null;
+  readonly waitingMinutes: number;
+  readonly dayBoardUrl: string;
+  /** Why it is still waiting (goal 19 S7): nobody took it, or it was handed
+   *  to a relief who has not taken it. Absent means unowned. */
+  readonly reason?: "unowned" | "handover";
+  readonly handoverToName?: string | null;
+}
+
+export function RequestEscalationEmail(props: RequestEscalationData): ReactElement {
+  const minuteWord = props.waitingMinutes === 1 ? "minute" : "minutes";
+  const asked = props.quantity === null
+    ? props.kindLabel
+    : `${props.kindLabel} × ${String(props.quantity)}`;
+  const why = props.reason === "handover"
+    ? `It was handed to ${props.handoverToName ?? "a colleague"}, who has not taken it yet.`
+    : "Nobody has picked this up yet.";
+  return (
+    <Layout
+      label="Still waiting"
+      preview={`${asked} in ${props.roomName} — waiting ${String(props.waitingMinutes)} ${minuteWord}`}
+    >
+      <Heading style={h2Style()}>A request is still waiting</Heading>
+      {props.adminName !== null && props.adminName !== "" && (
+        <Text style={{ ...paragraphStyle, margin: "0 0 8px" }}>
+          Hi {props.adminName},
+        </Text>
+      )}
+      <Text style={paragraphStyle}>
+        {why}
+      </Text>
+      <Section>
+        <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
+          <tbody>
+            <MetaRow label="Asked for" value={asked} />
+            <MetaRow label="Room" value={props.roomName} />
+            <MetaRow label="Asked by" value={props.requestedByName} />
+            <MetaRow label="Waiting" value={`${String(props.waitingMinutes)} ${minuteWord}`} />
+            <MetaRow label="Note" value={props.detail} />
+          </tbody>
+        </table>
+      </Section>
+      <Section style={{ marginTop: 20 }}>
+        <Button href={props.dayBoardUrl} style={buttonStyle}>
+          Open the Day Board
+        </Button>
+      </Section>
+      <Hr style={ruleStyle} />
+    </Layout>
+  );
+}
+
+export async function requestEscalation(
+  data: RequestEscalationData,
+): Promise<{ subject: string; html: string }> {
+  const asked = data.quantity === null
+    ? data.kindLabel
+    : `${data.kindLabel} × ${String(data.quantity)}`;
+  const subject = `Still waiting — ${asked} in ${data.roomName}`;
+  const html = await render(<RequestEscalationEmail {...data} />);
+  return { subject, html };
+}
+
+// ---------------------------------------------------------------------------
+// venueTeamInvitation — a venue administrator gave this address access to the
+// venue (the Team tab, Plan 19 L1). Read by someone who has no account yet, so
+// it says who invited them, what the access opens, the one rule that makes it
+// work (sign up with exactly this address) and that ignoring it changes
+// nothing. Client letterhead, 7:1 throughout.
+// ---------------------------------------------------------------------------
+
+export interface VenueTeamInvitationData {
+  readonly venueName: string;
+  /** The administrator's name; null reads as the venue's team. */
+  readonly inviterName: string | null;
+  readonly email: string;
+  readonly roleLabel: string;
+  readonly roleSummary: string;
+  /** The venue-local day the grant lapses, e.g. "Tuesday 24 November 2026". */
+  readonly openUntil: string;
+  readonly signUpUrl: string;
+}
+
+export function VenueTeamInvitationEmail(props: VenueTeamInvitationData): ReactElement {
+  const inviter = props.inviterName ?? `The team at ${props.venueName}`;
+  return (
+    <Layout label="Team invitation" preview={`${inviter} gave you ${props.roleLabel} access to ${props.venueName}`}>
+      <Heading style={h2Style()}>Your access to {props.venueName}</Heading>
+      <Text style={paragraphStyle}>
+        {inviter} has given you {props.roleLabel} access to {props.venueName} on Venviewer.
+      </Text>
+      <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
+        <tbody>
+          <MetaRow label="Access" value={`${props.roleLabel}: ${props.roleSummary}`} />
+          <MetaRow label="Sign up as" value={props.email} />
+          <MetaRow label="Open until" value={props.openUntil} />
+        </tbody>
+      </table>
+      <Text style={paragraphStyle}>
+        Create your account with exactly this email address, then confirm it from the
+        message that follows. Your access connects the moment you sign in.
+      </Text>
+      <Section style={{ marginTop: 20 }}>
+        <Button href={props.signUpUrl} style={buttonStyle}>
+          Create your account
+        </Button>
+      </Section>
+      <Text style={{ ...paragraphStyle, marginTop: 20 }}>
+        Not expecting this? You can ignore it: nothing happens unless someone signs up
+        with this address.
+      </Text>
+      <Hr style={ruleStyle} />
+    </Layout>
+  );
+}
+
+export async function venueTeamInvitation(
+  data: VenueTeamInvitationData,
+): Promise<{ subject: string; html: string }> {
+  const subject = `Your access to ${data.venueName} on Venviewer`;
+  const html = await render(<VenueTeamInvitationEmail {...data} />);
   return { subject, html };
 }

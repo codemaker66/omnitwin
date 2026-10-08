@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import {
   Armchair,
   Camera,
@@ -17,23 +17,28 @@ import {
   Ungroup,
   Utensils,
 } from "lucide-react";
-import { getCatalogueItem, getCatalogueItemBySlug } from "../../lib/catalogue.js";
-import { buildShowcaseTour } from "../../lib/camera-tour.js";
-import { canRedo, canUndo, redoLabel, undoLabel, type EditorHistory } from "../../lib/editor-history.js";
+import { getCatalogueItem } from "../../lib/catalogue.js";
+import { useAutoFillRequestStore } from "../../stores/auto-fill-request-store.js";
+import { pressPlannerPresent, presentName, usePlannerPresent } from "./planner-present.js";
+import { canRedo, canUndo, redoLabel, undoLabel } from "../../lib/editor-history.js";
 import { dispatchPlannerToolbarCommand } from "../../lib/planner-toolbar-events.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { useEditorStore, type EditorObject } from "../../stores/editor-store.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { useMarkupStore } from "../../stores/markup-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
-import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import {
   canApplyTableLinenToItem,
   isDiningTableItem,
 } from "../../lib/furniture-semantics.js";
 import { sceneFurniturePlacements } from "../../lib/table-dressing.js";
+import { countLabel } from "../../lib/count-label.js";
+import { canLayOut } from "../../lib/auto-fill.js";
+import { plannerFeatureEnabled } from "../../lib/planner-features.js";
+import { layOutStyleFor } from "../../lib/event-kind-record.js";
+import { usePlannerEventStore } from "../../stores/planner-event-store.js";
 
 interface CommandAction {
   readonly id: string;
@@ -41,15 +46,14 @@ interface CommandAction {
   readonly ariaLabel: string;
   readonly tone?: "primary" | "danger";
   readonly icon: ReactNode;
-  readonly onClick: () => void;
+  readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   readonly disabled?: boolean;
 }
 
 interface CommandDeckCopy {
-  readonly kicker: string;
   readonly title: string;
   readonly detail: string;
-  readonly metric: string;
+  readonly metric: string | null;
 }
 
 function selectedCopy(
@@ -61,27 +65,24 @@ function selectedCopy(
   if (selectedCount === 1 && tableCount === 1) {
     const canDress = linenTargetCount === 1;
     return {
-      kicker: "Selection",
       title: "Table selected",
       detail: canDress
-        ? "Dress it, move it, or group it with nearby furniture without opening another panel."
-        : "Move it or group it with nearby furniture without adding a second cloth.",
-      metric: canDress ? "Table controls ready" : "Intrinsic linen",
+        ? "Dress, move or group this table."
+        : "Move or group this table. Cloth included.",
+      metric: null,
     };
   }
   if (selectedCount === 1 && chairCount === 1) {
     return {
-      kicker: "Selection",
       title: "Seat selected",
-      detail: "Drag to move, right-click to name the seat, or turn it into a saved POV.",
-      metric: "Seat planning",
+      detail: "Drag to move; right-click for seat options.",
+      metric: null,
     };
   }
   return {
-    kicker: "Selection",
-    title: `${selectedCount.toLocaleString("en-GB")} items selected`,
-    detail: "Move as one, group for layout integrity, or remove the set in one command.",
-    metric: selectedCount > 1 ? "Batch edit" : "Ready",
+    title: `${countLabel(selectedCount, "item")} selected`,
+    detail: "Move, group or delete the selection.",
+    metric: null,
   };
 }
 
@@ -95,6 +96,7 @@ function makeButton(action: CommandAction): React.ReactElement {
       className={`planner-command-deck__button planner-command-deck__button--${action.tone ?? "default"}`}
       onClick={action.onClick}
       disabled={action.disabled === true}
+      title={action.disabled === true ? action.ariaLabel : undefined}
     >
       {action.icon}
       <span>{action.label}</span>
@@ -108,9 +110,14 @@ function makeButton(action: CommandAction): React.ReactElement {
  * recorded entry label ("Undo Move 3 items") so screen readers announce
  * exactly what will be reverted.
  */
-function historyActions(history: EditorHistory<EditorObject>): readonly CommandAction[] {
-  const undoEntry = undoLabel(history);
-  const redoEntry = redoLabel(history);
+interface HistoryState {
+  readonly undoEntry: string | null;
+  readonly redoEntry: string | null;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+}
+
+function historyActions({ undoEntry, redoEntry, canUndo: undoAvailable, canRedo: redoAvailable }: HistoryState): readonly CommandAction[] {
   return [
     {
       id: "undo",
@@ -118,7 +125,7 @@ function historyActions(history: EditorHistory<EditorObject>): readonly CommandA
       ariaLabel: undoEntry === null ? "Undo" : `Undo ${undoEntry}`,
       icon: <Undo2 size={16} aria-hidden="true" />,
       onClick: () => { useEditorStore.getState().undo(); },
-      disabled: !canUndo(history),
+      disabled: !undoAvailable,
     },
     {
       id: "redo",
@@ -126,16 +133,17 @@ function historyActions(history: EditorHistory<EditorObject>): readonly CommandA
       ariaLabel: redoEntry === null ? "Redo" : `Redo ${redoEntry}`,
       icon: <Redo2 size={16} aria-hidden="true" />,
       onClick: () => { useEditorStore.getState().redo(); },
-      disabled: !canRedo(history),
+      disabled: !redoAvailable,
     },
   ];
 }
 
-export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.ReactElement {
+export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = false }: { readonly compact?: boolean }): React.ReactElement {
   const catalogueSelectedId = useCatalogueStore((s) => s.selectedItemId);
   const drawerOpen = useCatalogueStore((s) => s.drawerOpen);
   const markupActive = useMarkupStore((s) => s.active);
   const markupStrokeCount = useMarkupStore((s) => s.strokes.length);
+  const hasClearedDrawing = useMarkupStore((s) => s.clearedStrokes !== null);
   const activeReferenceId = useBookmarkStore((s) => s.activeReferenceId);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const allPlacedItems = usePlacementStore((s) => s.placedItems);
@@ -144,8 +152,19 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
     [allPlacedItems],
   );
   const snapEnabled = usePlacementStore((s) => s.snapEnabled);
-  const history = useEditorStore((s) => s.history);
+  // Labels and flags, not the history object: every drag frame records one.
+  const undoEntry = useEditorStore((s) => undoLabel(s.history));
+  const redoEntry = useEditorStore((s) => redoLabel(s.history));
+  const undoAvailable = useEditorStore((s) => canUndo(s.history));
+  const redoAvailable = useEditorStore((s) => canRedo(s.history));
+  const history = useMemo<HistoryState>(
+    () => ({ undoEntry, redoEntry, canUndo: undoAvailable, canRedo: redoAvailable }),
+    [undoEntry, redoEntry, undoAvailable, redoAvailable],
+  );
   const plannedGuestCount = useCockpitStore((s) => s.plannedGuestCount);
+  // Lay out starts with the event's shape: rows of seats for a corporate event, round tables otherwise (T-674).
+  const layOutStyle = usePlannerEventStore((s) => layOutStyleFor(s.eventKind));
+  const present = usePlannerPresent();
 
   const selectedItems = useMemo(
     () => placedItems.filter((item) => selectedIds.has(item.id)),
@@ -193,9 +212,8 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
     if (markupActive) {
       return {
         copy: {
-          kicker: "Laser diagram",
           title: "Draw planning notes on the floor",
-          detail: "Gold strokes stay local to this layout and avoid moving furniture while you sketch.",
+          detail: "Drawings stay in this layout.",
           metric: `${markupStrokeCount.toLocaleString("en-GB")} stroke${markupStrokeCount === 1 ? "" : "s"}`,
         },
         actions: [
@@ -210,15 +228,15 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
           {
             id: "undo-stroke",
             label: "Undo stroke",
-            ariaLabel: "Undo last laser stroke",
+            ariaLabel: "Undo the last line drawn",
             icon: <Ungroup size={16} aria-hidden="true" />,
             onClick: () => { useMarkupStore.getState().undoStroke(); },
-            disabled: markupStrokeCount === 0,
+            disabled: markupStrokeCount === 0 && !hasClearedDrawing,
           },
           {
             id: "clear-drawing",
             label: "Clear",
-            ariaLabel: "Clear laser diagram",
+            ariaLabel: "Clear the drawing",
             tone: "danger",
             icon: <Trash2 size={16} aria-hidden="true" />,
             onClick: () => { useMarkupStore.getState().clearStrokes(); },
@@ -234,7 +252,6 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
         : "Move over the floor, then click to place.";
       return {
         copy: {
-          kicker: "Placing",
           title: selectedCatalogue.name,
           detail: `${chairHint} Rotate with R before release.`,
           metric: snapEnabled ? "Grid + smart guides on" : "Free placement",
@@ -264,9 +281,8 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
     if (activeReferenceId !== null) {
       return {
         copy: {
-          kicker: "Human POV",
           title: "Looking through a saved viewpoint",
-          detail: "Right-drag turns like a person standing in the room. Press Escape to return to planning.",
+          detail: "Right-drag to look. Escape to return.",
           metric: "First-person camera",
         },
         actions: [
@@ -354,8 +370,8 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
       },
       {
         id: "draw",
-        label: "Laser",
-        ariaLabel: "Start floor drawing",
+        label: "Draw",
+        ariaLabel: "Draw on the floor",
         icon: <PenLine size={16} aria-hidden="true" />,
         onClick: () => { dispatchPlannerToolbarCommand("open-markup"); },
       },
@@ -373,47 +389,60 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
       ...historyActions(history),
       {
         id: "showcase",
-        label: "Showcase",
-        ariaLabel: "Play a cinematic fly-through of the room",
+        label: "Present",
+        ariaLabel: presentName(present),
         icon: <Clapperboard size={16} aria-hidden="true" />,
-        onClick: () => {
-          const dimensions = useRoomDimensionsStore.getState().dimensions;
-          useBookmarkStore.getState().startTour(buildShowcaseTour(dimensions));
-        },
+        disabled: present.kind === "unavailable",
+        // A click from the keys (Enter or Space) has no pointer behind it: detail 0.
+        onClick: (event) => { pressPlannerPresent(event.detail === 0); },
       },
     ];
 
-    // Offer a one-click banquet fill only on a blank floor, so it can never
-    // overwrite work in progress. When a guest count is set (Guests lens), lay
-    // out just enough comfortable-aisle round tables for that many guests — a
-    // planner wants a layout FOR their headcount, not the room packed wall to
-    // wall. With no count, fill the whole room. Undo-safe; tune from there.
-    if (placedItems.length === 0) {
-      const forGuests = plannedGuestCount !== null && plannedGuestCount > 0 ? plannedGuestCount : 0;
+    // Offer a banquet fill on a blank floor; with Fill over the layout (Q-10),
+    // on any floor as "Lay out", since it re-plans the rounds and keeps
+    // everything else (canLayOut). It asks "How many guests?" first, in the
+    // Guests lens, beside the venue's published figure, and says what it will
+    // place before it places it (redteam fix-first 15). Undo-safe.
+    const layOutOver = placedItems.length > 0 && canLayOut("dinner-rounds", false, plannerFeatureEnabled("fillKeepOuts"));
+    if (layOutOver) {
       emptyActions.splice(1, 0, {
-        id: "auto-fill",
-        label: forGuests > 0 ? `Auto-fill ${forGuests.toLocaleString("en-GB")}` : "Auto-fill",
-        ariaLabel: forGuests > 0
-          ? `Auto-fill a banquet layout for ${String(forGuests)} guests`
-          : "Auto-fill the room with banquet tables",
+        id: "lay-out",
+        label: "Lay out",
+        ariaLabel: "Lay out banquet rounds, keeping everything else on the floor",
         icon: <LayoutGrid size={16} aria-hidden="true" />,
         onClick: () => {
-          const table = getCatalogueItemBySlug("round-table-6ft");
-          if (table === undefined) return;
-          usePlacementStore.getState().autoArrangeBanquet(table.id, forGuests, 8);
+          useAutoFillRequestStore.getState().request("dinner-rounds");
+          useCockpitStore.getState().setMode("guests");
+        },
+      });
+    }
+    if (placedItems.length === 0) {
+      const forGuests = plannedGuestCount !== null && plannedGuestCount > 0 ? plannedGuestCount : 0;
+      const what = layOutStyle === "theatre" ? "rows of seats" : "tables and seats";
+      emptyActions.splice(1, 0, {
+        id: "auto-fill",
+        label: "Lay out",
+        ariaLabel: forGuests > 0
+          ? `Lay out ${what} for ${countLabel(forGuests, "guest")}`
+          : `Lay out ${what} for your guests`,
+        icon: <LayoutGrid size={16} aria-hidden="true" />,
+        onClick: () => {
+          useAutoFillRequestStore.getState().request(layOutStyle);
+          useCockpitStore.getState().setMode("guests");
         },
       });
     }
 
     return {
       copy: {
-        kicker: "Command deck",
-        title: "Build the room from the floor",
+        title: "Arrange the room",
         detail: placedItems.length === 0
           ? (plannedGuestCount !== null && plannedGuestCount > 0
-            ? `Auto-fill a banquet layout for ${plannedGuestCount.toLocaleString("en-GB")} guests in one click, open furniture, or sketch with Laser Diagram.`
-            : "Auto-fill a comfortable banquet grid in one click, open furniture, or sketch with Laser Diagram.")
-          : "Open furniture, drag rows of chairs, right-click a seat for POV, or sketch with Laser Diagram.",
+            ? `Lay out for ${countLabel(plannedGuestCount, "guest")}, or add furniture.`
+            : "Lay out for your guests, or add furniture.")
+          : layOutOver
+          ? "Lay out the rounds again, add furniture or draw setup notes."
+          : "Add furniture or draw setup notes.",
         metric: placedItems.length === 0
           ? "No furniture placed"
           : `${placedItems.length.toLocaleString("en-GB")} placed item${placedItems.length === 1 ? "" : "s"}`,
@@ -426,11 +455,14 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
     drawerOpen,
     diningTableCount,
     history,
+    hasClearedDrawing,
     markupActive,
     markupStrokeCount,
+    layOutStyle,
     linenTableCount,
     placedItems.length,
     plannedGuestCount,
+    present,
     selectedCatalogue,
     selectedCount,
     selectedIdSet,
@@ -444,19 +476,18 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck(): React.Reac
 
   return (
     <section
-      className="planner-command-deck"
+      className={`planner-command-deck${compact ? " is-reference-compact" : ""}`}
       data-testid="planner-command-deck"
       aria-label="Planner command deck"
     >
       <div className="planner-command-deck__glow" aria-hidden="true" />
       <div className="planner-command-deck__copy">
-        <p className="planner-command-deck__kicker">{state.copy.kicker}</p>
         <h2 className="planner-command-deck__title">{state.copy.title}</h2>
         <p className="planner-command-deck__detail">{state.copy.detail}</p>
       </div>
-      <div className="planner-command-deck__meta">
+      {state.copy.metric !== null && <div className="planner-command-deck__meta">
         <span>{state.copy.metric}</span>
-      </div>
+      </div>}
       <div className="planner-command-deck__actions">
         {state.actions.map(makeButton)}
       </div>

@@ -16,14 +16,14 @@
     "@omnitwin/types": "workspace:*",
     "draco3dgltf": "1.5.7",
     "meshoptimizer": "1.2.0",
-    "sharp": "0.35.3",
-    "zod": "3.24.2"
+    "sharp": "0.35.5",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/draco3dgltf": "1.4.3",
-    "@types/node": "25.5.0",
+    "@types/node": "22.20.1",
     "tsx": "4.20.6",
     "typescript": "5.7.3",
-    "vitest": "4.1.8"
+    "vitest": "4.1.12"
   }
 }

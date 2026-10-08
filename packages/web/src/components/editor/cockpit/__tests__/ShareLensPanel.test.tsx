@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import * as configurationApi from "../../../../api/configurations.js";
 
 // Mock only the proposal API calls; everything else (stores, model) is real so
 // this exercises the genuine layout→draft→chain path.
@@ -8,6 +9,12 @@ const mocks = vi.hoisted(() => ({
   createProposalVersion: vi.fn(),
   transitionProposal: vi.fn(),
   createProposalShareToken: vi.fn(),
+  listPlanViewLinks: vi.fn(),
+}));
+// A visitor's view-only links list the plan's working links; no network here.
+vi.mock("../../../../api/plan-view.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/plan-view.js")>(),
+  listPlanViewLinks: mocks.listPlanViewLinks,
 }));
 vi.mock("../../../../api/proposals.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../api/proposals.js")>();
@@ -26,6 +33,11 @@ import { useCockpitStore } from "../../../../stores/cockpit-store.js";
 import { useShareStore } from "../../../../stores/share-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
+import { useRoomDimensionsStore } from "../../../../stores/room-dimensions-store.js";
+import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../../../../lib/catalogue.js";
+import { createTableGroup } from "../../../../lib/table-group.js";
+import { seatingCountsFromPlacedItems } from "../../../../lib/seating-counts.js";
+import type { PlacedItem } from "../../../../lib/placement.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -38,29 +50,128 @@ beforeEach(() => {
   mocks.createProposalVersion.mockReset();
   mocks.transitionProposal.mockReset();
   mocks.createProposalShareToken.mockReset();
+  mocks.listPlanViewLinks.mockReset();
+  mocks.listPlanViewLinks.mockResolvedValue([]);
   usePlacementStore.setState({ placedItems: [] });
   useCockpitStore.getState().reset();
   useShareStore.getState().reset();
-  useEditorStore.setState({ configId: null });
+  useEditorStore.getState().reset();
   useAuthStore.getState().logout();
 });
 
-afterEach(() => { cleanup(); });
+afterEach(() => {
+  cleanup();
+  // The batch-save spies; the proposal mocks are reset before each test.
+  vi.restoreAllMocks();
+});
 
 describe("ShareLensPanel", () => {
   it("renders a client-safe preview built from the live layout", () => {
+    signInStaff();
     useCockpitStore.getState().setPlannedGuestCount(120);
     render(<ShareLensPanel />);
     expect(screen.getByTestId("share-lens-panel")).toBeTruthy();
     expect(screen.getByText("Share this plan")).toBeTruthy();
-    expect(screen.getByTestId("share-layout-summary").textContent).toContain("120");
+    // Nothing is placed: the guest count is never stated as seating.
+    expect(screen.getByTestId("share-layout-summary").textContent).toBe("An open-plan layout, ready to dress.");
+    expect(screen.getByTestId("share-effective-title").textContent).toContain("Event plan for 120 guests");
     expect(screen.getByText(/safety, occupancy, or compliance/i)).toBeTruthy();
   });
 
-  it("blocks share creation until staff sign-in", () => {
+  it("states what is placed and the seat shortfall, with a way forward", () => {
+    // The venue's own share (a visitor sees what is placed, below).
+    signInStaff();
+    const round = CATALOGUE_ITEMS.find((c) => c.category === "table" && c.tableShape === "round");
+    const chair = CATALOGUE_ITEMS.find((c) => c.category === "chair");
+    if (round === undefined || chair === undefined) throw new Error("catalogue fixture missing");
+    const place = (id: string, n: number, prefix: string): PlacedItem[] => Array.from({ length: n }, (_u, index) => ({
+      id: `${prefix}-${String(index)}`, catalogueItemId: id, x: 0, y: 0, z: 0, rotationY: 0,
+      clothed: false, clothStyle: null, tableSetting: null, groupId: null,
+    }));
+    usePlacementStore.setState({ placedItems: [...place(round.id, 8, "round"), ...place(chair.id, 64, "chair")] });
+    useCockpitStore.getState().setPlannedGuestCount(220);
     render(<ShareLensPanel />);
-    expect(screen.getByTestId("share-precondition").textContent).toMatch(/sign in as venue staff/i);
+    expect(screen.getByTestId("share-layout-summary").textContent).toBe("8 round tables · 64 chairs · 156 seats short of 220 guests");
+    expect(screen.getByTestId("share-seating-short").textContent).toBe(
+      "Place 156 more chairs or lower the guest count before you share this plan. The events team can advise on the layout.",
+    );
+    expect(screen.getByTestId("share-lens-panel").textContent).not.toMatch(/seating for 220/i);
+  });
+
+  it("tells a visitor only what is placed, never seating taken from the guest count", () => {
+    // Integration check, 17 Oct 2026: "Seating for 220 across 8 round tables"
+    // headed the visitor's Share lens with 64 chairs placed.
+    useCockpitStore.getState().setPlannedGuestCount(220);
+    useEditorStore.setState({ space: {
+      id: "s1", venueId: "v1", name: "Grand Hall", slug: "grand-hall",
+      widthM: "21", lengthM: "10", heightM: "7",
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10 }, { x: 0, y: 10 }],
+    } });
+    render(<ShareLensPanel />);
+    const panel = screen.getByTestId("share-lens-panel");
+    expect(panel.textContent).not.toMatch(/220|Seating for/u);
+    expect(screen.queryByTestId("share-layout-summary")).toBeNull();
+    expect(screen.getByText("Placed in the Grand Hall")).toBeTruthy();
+  });
+
+  it("gives an anonymous organiser a way to send the plan, never a staff sign-in", () => {
+    render(<ShareLensPanel />);
+    const panel = screen.getByTestId("share-lens-panel");
+    expect(panel.textContent).not.toMatch(/sign in as venue staff/iu);
+    expect(screen.queryByTestId("share-precondition")).toBeNull();
+    // The proposal chain stays staff-only.
     expect(screen.queryByTestId("share-create")).toBeNull();
+    expect(screen.queryByTestId("share-title")).toBeNull();
+    expect(screen.queryByTestId("share-message")).toBeNull();
+    expect(screen.getByTestId("visitor-share-explainer").textContent)
+      .toMatch(/no prices, and says it was drawn by a visitor and not reviewed by the venue/u);
+    // Not saved yet: say what happens next instead of offering a dead button.
+    expect(screen.getByTestId("visitor-pdf-unavailable").textContent)
+      .toBe("Your plan saves as you work. Once it has saved, it can be sent as a PDF.");
+    expect(screen.getByTestId("visitor-share-venue").textContent).toMatch(/Send to Events Team/u);
+  });
+
+  it("offers a saved guest plan as a PDF, with its consequence stated", () => {
+    useEditorStore.setState({ configId: CONFIG_ID, isPublicPreview: true });
+    useEditorStore.getState().addObject("test-chair", 0, 0, 0);
+    render(<ShareLensPanel />);
+    expect(screen.getByTestId("visitor-pdf-prepare").textContent).toBe("Prepare the PDF");
+    expect(screen.getByTestId("visitor-pdf-consequence").textContent).toMatch(/Nothing is emailed/u);
+    expect(screen.queryByTestId("share-create")).toBeNull();
+  });
+
+  it("asks for furniture before a PDF of an empty saved plan", () => {
+    useEditorStore.setState({ configId: CONFIG_ID, isPublicPreview: true, objects: [] });
+    render(<ShareLensPanel />);
+    expect(screen.getByTestId("visitor-pdf-unavailable").textContent).toBe("Place some furniture first; the PDF shows your layout.");
+    expect(screen.queryByTestId("visitor-pdf-prepare")).toBeNull();
+  });
+
+  it("offers a view-only link beside the PDF, its consequences stated before it is made", async () => {
+    useEditorStore.setState({ configId: CONFIG_ID, isPublicPreview: true });
+    useEditorStore.getState().addObject("test-chair", 0, 0, 0);
+    render(<ShareLensPanel />);
+    expect(screen.getByTestId("visitor-link-make").textContent).toBe("Copy a view-only link");
+    expect(screen.getByTestId("visitor-link-consequence").textContent).toMatch(/without prices, and cannot change it/u);
+    expect(screen.getByTestId("visitor-link-retention").textContent)
+      .toBe("It works for 30 days unless you stop it, and the plan is kept while it works.");
+    await waitFor(() => { expect(mocks.listPlanViewLinks).toHaveBeenCalledWith(CONFIG_ID, expect.any(AbortSignal)); });
+  });
+
+  it("asks for a saved plan before a link, as it does before a PDF", () => {
+    render(<ShareLensPanel />);
+    expect(screen.getByTestId("visitor-link-unavailable").textContent)
+      .toBe("Once your plan has saved, it can be sent as a view-only link.");
+    expect(screen.queryByTestId("visitor-link-make")).toBeNull();
+    expect(mocks.listPlanViewLinks).not.toHaveBeenCalled();
+  });
+
+  it("keeps the proposal chain for a signed-in account's own (claimed) plan", () => {
+    useAuthStore.getState().setUser({ id: "u2", email: "client@example.test", role: "client", platformRole: "none", venueId: null, name: "Client" });
+    useEditorStore.setState({ configId: CONFIG_ID, isPublicPreview: false });
+    render(<ShareLensPanel />);
+    expect(screen.queryByTestId("visitor-pdf")).toBeNull();
+    expect(screen.getByTestId("share-precondition")).toBeTruthy();
   });
 
   it("asks to save the layout when signed in without a saved configuration", () => {
@@ -88,6 +199,64 @@ describe("ShareLensPanel", () => {
     expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "sent");
     expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p1");
     expect(useShareStore.getState().lastShareUrl).toContain("/proposal-share/tok");
+    // Opening the client's own link would count as the client opening it;
+    // the panel offers the preview instead, which stamps nothing.
+    expect(screen.queryByTestId("share-open")).toBeNull();
+    const preview = screen.getByTestId("share-preview");
+    expect(preview.getAttribute("href")).toBe("/proposal-preview/p1");
+    expect(preview.getAttribute("target")).toBe("_blank");
+    expect(preview.getAttribute("rel")).toContain("noopener");
+    expect(preview.getAttribute("href")).not.toContain("/proposal-share/");
+    // Nothing was emailed, so nothing says "sent"; and another link is
+    // another proposal, which the panel says before it is pressed.
+    expect(screen.getByTestId("share-result").textContent).toContain("Link ready. Not emailed; copy it into your message.");
+    expect(screen.getByTestId("share-result").textContent).not.toMatch(/sent/iu);
+    expect(screen.getByTestId("share-another-hint").textContent).toBe("Another link starts a new proposal. This one stays in Proposals.");
+  });
+
+  // web-lib-state-2: the server draws the version's layout from the layout as
+  // saved, and its words come from the live layout, so the changes the 3 s
+  // autosave is still waiting to send go first, as on every other send path.
+  it("saves the layout's waiting changes before the proposal is frozen and sent", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID, configRevision: 1, isPublicPreview: false, isDirty: true });
+    let landSave: ((saved: { objects: []; revision: number }) => void) | undefined;
+    const save = vi.spyOn(configurationApi, "authBatchSave").mockImplementation(
+      () => new Promise((resolve) => { landSave = resolve; }),
+    );
+    mocks.createProposal.mockResolvedValue({ id: "p1", title: "Event plan" });
+    mocks.createProposalVersion.mockResolvedValue({});
+    mocks.transitionProposal.mockResolvedValue({});
+    mocks.createProposalShareToken.mockResolvedValue({ token: "tok", shareUrl: "/proposal-share/tok", tokenPrefix: "tok", proposal: {} });
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+
+    await waitFor(() => { expect(save).toHaveBeenCalledTimes(1); });
+    expect(save).toHaveBeenCalledWith(CONFIG_ID, [], 1);
+    expect(mocks.createProposal).not.toHaveBeenCalled();
+    await act(async () => { landSave?.({ objects: [], revision: 2 }); await Promise.resolve(); });
+
+    await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+    expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().isDirty).toBe(false);
+  });
+
+  it("freezes and sends nothing when the layout's waiting changes cannot be saved", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID, configRevision: 1, isPublicPreview: false, isDirty: true });
+    const save = vi.spyOn(configurationApi, "authBatchSave").mockRejectedValue(new Error("Save refused"));
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+
+    await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(mocks.createProposal).not.toHaveBeenCalled();
+    expect(mocks.createProposalVersion).not.toHaveBeenCalled();
+    expect(mocks.transitionProposal).not.toHaveBeenCalled();
+    expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
+    expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
   it("shows a friendly error and does not break when the API fails", async () => {
@@ -101,5 +270,33 @@ describe("ShareLensPanel", () => {
     await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
     expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
     expect(screen.queryByTestId("share-url")).toBeNull();
+  });
+
+  it("says how many seats the plan is short and offers one tap to add them", () => {
+    const round = getCatalogueItemBySlug("round-table-6ft-white");
+    if (round === undefined) throw new Error("no 6 ft round");
+    useRoomDimensionsStore.setState({ dimensions: { width: 21, length: 10.5, height: 7 } });
+    const positions = [-6.435, -2.145, 2.145, 6.435].flatMap((x) => [[x, -2.145], [x, 2.145]] as const);
+    usePlacementStore.setState({ placedItems: positions.flatMap(([x, z]) => [...createTableGroup(round.id, x, z, 0, 8)]) });
+    useCockpitStore.getState().setPlannedGuestCount(80);
+    // The shortfall belongs to the staff lens; a visitor's states only what is placed.
+    signInStaff();
+
+    render(<ShareLensPanel />);
+    // The Share summary states the shortfall once; the fix itself adds no second statement.
+    expect(screen.getByTestId("share-layout-summary").textContent).toContain("16 seats short of 80 guests");
+    expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
+    fireEvent.click(screen.getByTestId("share-seat-fix-action"));
+    expect(seatingCountsFromPlacedItems(usePlacementStore.getState().placedItems).chairs).toBe(80);
+    expect(screen.getByTestId("share-seat-fix-done").textContent).toBe("Added 16 chairs at 8 tables.");
+    expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
+  });
+
+  it("offers no seat fix when every guest has a seat", () => {
+    useCockpitStore.getState().setPlannedGuestCount(120);
+    signInStaff();
+    render(<ShareLensPanel />);
+    expect(screen.queryByTestId("share-seat-fix-action")).toBeNull();
+    expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
   });
 });

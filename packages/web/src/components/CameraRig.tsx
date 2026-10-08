@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useCallback, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useCallback, useState } from "react";
 import { useThree, useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { Euler, Vector3 } from "three";
+import { Euler, PerspectiveCamera, Vector3 } from "three";
+import { captureFallbackCameraGoal } from "../lib/capture-fallback-camera.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { SpaceDimensions } from "@omnitwin/types";
 import { useBookmarkStore } from "../stores/bookmark-store.js";
@@ -12,12 +13,14 @@ import { useMarkupStore } from "../stores/markup-store.js";
 import { useMeasurementStore } from "../stores/measurement-store.js";
 import { useSelectionStore } from "../stores/selection-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
+import { touchOwnsFinger, useTouchGestureStore } from "../stores/touch-gesture-store.js";
 import { sampleTransition } from "../lib/camera-animation.js";
 import { sampleCameraTour } from "../lib/camera-tour.js";
+import { applyCameraTourPose } from "../lib/camera-tour-controls.js";
+import { finishPlannerShowcaseTour, plannerShowcaseStillCurrent } from "../lib/planner-showcase.js";
 import {
   HUMAN_POV_TARGET_DISTANCE_M,
   computeHumanPovLookAngles,
-  isHumanPovExitKey,
   isHumanPovPointerButton,
   type HumanPovLookAngles,
 } from "../lib/human-pov-camera.js";
@@ -27,7 +30,6 @@ import {
   MAX_POLAR_ANGLE,
   MIN_POLAR_ANGLE,
   PAN_KEYS,
-  PAN_SPEED,
   ZOOM_FRICTION,
   ZOOM_IMPULSE,
   ZOOM_VELOCITY_THRESHOLD,
@@ -35,11 +37,15 @@ import {
   computeDefaultCameraPosition,
   computeDistanceLimits,
   computeKeyboardPanDirection,
+  computeKeyboardPanStep,
   computePanBounds,
+  computeZoomFrameScale,
   isCameraKeyboardInputLocked,
   isCameraKeyboardPanSuspendedByPlannerState,
+  zoomWhileFingersDown,
   type CameraKeyboardPlannerState,
 } from "../lib/camera-rig.js";
+import { useEscapeLayer, usePlannerKeyBindings } from "../lib/planner-keys.js";
 
 export {
   DAMPING_FACTOR,
@@ -89,14 +95,6 @@ function isCameraKeyboardPanSuspended(): boolean {
   return isCameraKeyboardPanSuspendedByPlannerState(readCameraKeyboardPlannerState());
 }
 
-function onKeyUp(event: KeyboardEvent): void {
-  keyboardKeys.delete(event.code);
-}
-
-function onBlur(): void {
-  keyboardKeys.clear();
-}
-
 // ---------------------------------------------------------------------------
 // Props
 // ---------------------------------------------------------------------------
@@ -104,6 +102,18 @@ function onBlur(): void {
 export interface CameraRigProps {
   readonly dimensions: SpaceDimensions;
   readonly smoothControls?: boolean;
+  /** A frozen timeline camera owns the canvas without changing the live rig. */
+  readonly suspended?: boolean;
+  /** Non-null only for terminal room-content failure, scoped to plan/source. */
+  readonly captureUnavailableKey?: string | null;
+  /**
+   * A room's own opening framing on landscape screens (the Grand Hall's
+   * three-quarter view). Must be a stable object. Portrait keeps the generic
+   * interior angle.
+   */
+  readonly defaultPose?: { readonly position: readonly [number, number, number]; readonly target: readonly [number, number, number] } | null;
+  /** Told each time the opening framing is applied: true when it was `defaultPose`. */
+  readonly onOpeningPose?: (usedDefaultPose: boolean) => void;
 }
 
 interface PlannerCameraPose {
@@ -135,9 +145,19 @@ interface HumanPovDragState {
  * Pan speed scales with zoom distance (closer = slower, further = faster).
  * Camera target is clamped to room bounds with a small margin.
  */
-export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps): React.ReactElement {
+export function CameraRig({ dimensions, smoothControls = true, suspended = false, captureUnavailableKey = null, defaultPose = null, onOpeningPose }: CameraRigProps): React.ReactElement {
   const { camera, gl, invalidate, size } = useThree();
+  const suspendedRef = useRef(suspended);
+  suspendedRef.current = suspended;
+  const previouslySuspended = useRef(suspended);
+  const pendingCaptureRecovery = useRef<{ readonly key: string; flowOverWalk: boolean } | null>(null);
+  const recoverCapture = useRef<() => void>(() => {});
+  const [recoveryLimit, setRecoveryLimit] = useState<{ readonly key: string; readonly distance: number } | null>(null);
+  const recoveryActive = captureUnavailableKey !== null && recoveryLimit?.key === captureUnavailableKey;
   const controlsRef = useRef<OrbitControlsImpl>(null);
+  const tourNeedsFirstFrame = useRef(true);
+  /** The glide whose clock has started (keyed by its stable start pose). */
+  const transitionClockOwner = useRef<readonly number[] | null>(null);
   const humanPovActiveRef = useRef(false);
   const humanPovRestorePoseRef = useRef<PlannerCameraPose | null>(null);
   const humanPovDragRef = useRef<HumanPovDragState | null>(null);
@@ -145,12 +165,6 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
   const humanPovEuler = useRef(new Euler(0, 0, 0, "YXZ"));
   const humanPovForward = useRef(new Vector3());
 
-  // Touch devices (iPad, iPhone) don't have a scroll wheel — the custom
-  // inertial-wheel zoom below is desktop-only. Enabling OrbitControls' own
-  // zoom on coarse-pointer devices wires pinch-to-zoom through the same
-  // control surface used by orbit/pan, so two-finger gestures work out of
-  // the box. Desktop wheel remains owned by the custom inertial handler.
-  const isTouchDevice = useIsTouchDevice();
 
   // Parents may select a new immutable snapshot object at a timeline midpoint
   // even when its numeric room envelope is unchanged. Stabilise the bounds so
@@ -161,25 +175,59 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     height: dimensions.height,
   }), [dimensions.height, dimensions.length, dimensions.width]);
 
-  const limits = computeDistanceLimits(stableDimensions);
+  const ordinaryLimits = computeDistanceLimits(stableDimensions);
+  const limits = { ...ordinaryLimits, maxDistance: recoveryActive
+    ? Math.max(ordinaryLimits.maxDistance, recoveryLimit.distance) : ordinaryLimits.maxDistance };
   const bounds = computePanBounds(stableDimensions);
 
-  // Aspect-aware camera pose: portrait phones (aspect < 1.2) get a 3/4
-  // elevated "dollhouse" hero shot outside the room; landscape/desktop
-  // keep the existing interior eye-level pose. useThree().size re-renders
-  // on resize, so this effect re-fires when the user rotates their phone.
+  // Ordinary poses remain aspect-aware: portrait uses the captured interior
+  // angle; landscape uses the elevated planning composition. Terminal capture
+  // failure has a separate one-shot overview and must not reset on resize.
   const aspect = size.width / Math.max(size.height, 1);
+  const openingPose = aspect >= 1.2 ? defaultPose : null;
+  const onOpeningPoseRef = useRef(onOpeningPose);
+  onOpeningPoseRef.current = onOpeningPose;
   const target = useMemo(
-    () => computeCameraTarget(stableDimensions, aspect),
-    [stableDimensions, aspect],
+    () => openingPose?.target ?? computeCameraTarget(stableDimensions, aspect),
+    [openingPose, stableDimensions, aspect],
   );
+  /** The arrival the opening pose was applied for, and where that left the camera. */
+  const opened = useRef<{ readonly dimensions: SpaceDimensions; readonly pose: CameraRigProps["defaultPose"]; readonly position: Vector3 } | null>(null);
+  /** The view as of the camera's last change: what a resize keeps once the camera has left the opening pose. */
+  const heldTarget = useRef<Vector3 | null>(null);
   useEffect(() => {
-    if (humanPovActiveRef.current || walkActiveRef.current) return;
-    const [x, y, z] = computeDefaultCameraPosition(stableDimensions, aspect);
+    if (suspendedRef.current || previouslySuspended.current || captureUnavailableKey !== null) return;
+    if (humanPovActiveRef.current || walkActiveRef.current || useBookmarkStore.getState().tour !== null) return;
+    const controls = controlsRef.current;
+    const last = opened.current;
+    // A resize (window, browser zoom, rotation, devtools) is no new arrival:
+    // once the camera has left the pose it opened on (a hand, a glide, a tour),
+    // it keeps its view (A-04). R3F may have set the orbit target anew at a
+    // portrait-landscape crossing; the view's own target is put back.
+    if (last !== null && last.dimensions === stableDimensions && last.pose === defaultPose
+      && camera.position.distanceToSquared(last.position) > 1e-8) {
+      const held = heldTarget.current;
+      if (controls !== null && held !== null && !controls.target.equals(held)) {
+        controls.target.copy(held);
+        controls.update();
+        invalidate();
+      }
+      return;
+    }
+    const [x, y, z] = openingPose?.position ?? computeDefaultCameraPosition(stableDimensions, aspect);
     camera.position.set(x, y, z);
     camera.lookAt(target[0], target[1], target[2]);
+    if (controls !== null) {
+      controls.target.set(target[0], target[1], target[2]);
+      controls.update();
+      (heldTarget.current ??= new Vector3()).copy(controls.target);
+    }
+    opened.current = { dimensions: stableDimensions, pose: defaultPose, position: camera.position.clone() };
+    // A glide under way still owns where the camera ends up.
+    if (useBookmarkStore.getState().transition === null) onOpeningPoseRef.current?.(openingPose !== null);
     invalidate();
-  }, [camera, stableDimensions, target, aspect, invalidate]);
+  }, [camera, stableDimensions, target, aspect, invalidate, captureUnavailableKey, openingPose, defaultPose]);
+  useEffect(() => { previouslySuspended.current = suspended; }, [suspended]);
 
   // Keyboard input — single keydown handler tracks state AND wakes demand-mode frame loop.
   // Uses stable ref to invalidate so the effect runs only once (mount/unmount).
@@ -263,6 +311,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
   const walkRestorePoseRef = useRef<{ position: Vector3; target: Vector3 } | null>(null);
 
   const applyWalkMode = useCallback((walk: boolean): void => {
+    if (suspendedRef.current) return;
     if (walk === walkActiveRef.current) return;
     const controls = controlsRef.current;
     if (walk && humanPovActiveRef.current) leaveHumanPovMode(false);
@@ -281,30 +330,52 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
       return;
     }
     if (controls !== null) {
-      controls.enabled = true;
+      // A tour is already the next owner when PlannerScene yields Walk.
+      // Restoring the old orbit pose here flashes it before the first frame.
+      const tourOwnsCamera = useBookmarkStore.getState().tour !== null;
+      controls.enabled = !tourOwnsCamera;
       const pose = walkRestorePoseRef.current;
-      if (pose !== null) {
+      if (!tourOwnsCamera && pose !== null) {
         camera.position.copy(pose.position);
         controls.target.copy(pose.target);
         controls.update();
       }
     }
     walkRestorePoseRef.current = null;
+    recoverCapture.current();
     invalidate();
   }, [camera, invalidate, leaveHumanPovMode]);
 
   useEffect(() => {
     applyWalkMode(useCockpitStore.getState().walkMode);
-    const unsubscribe = useCockpitStore.subscribe((state) => { applyWalkMode(state.walkMode); });
+    const unsubscribe = useCockpitStore.subscribe((state, previous) => {
+      // A new lens choice after failure is fresh user intent, including leaving
+      // and re-entering Flow while a frozen preview delays the handoff.
+      if (state.activeMode !== previous.activeMode && pendingCaptureRecovery.current !== null) {
+        pendingCaptureRecovery.current.flowOverWalk = false;
+      }
+      applyWalkMode(state.walkMode);
+    });
     return () => {
       unsubscribe();
+      pendingCaptureRecovery.current = null;
       // Unmounting mid-walk must not leave the store claiming a mode that no
       // longer has a camera behind it.
       applyWalkMode(false);
     };
   }, [applyWalkMode]);
 
+  // Capture failure or explicit room state can change the live owner while
+  // preview holds the camera. Reconcile after preview's layout-effect restore.
   useEffect(() => {
+    if (!suspended) applyWalkMode(useCockpitStore.getState().walkMode);
+  }, [suspended, applyWalkMode]);
+
+  useEffect(() => {
+    if (useBookmarkStore.getState().tour !== null) {
+      if (controlsRef.current !== null) controlsRef.current.enabled = false;
+      invalidateRef.current();
+    }
     return useBookmarkStore.subscribe((state, previousState) => {
       if (
         state.pendingNavigationId !== null &&
@@ -312,73 +383,64 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
       ) {
         invalidateRef.current();
       }
-      // Wake the demand-mode frame loop when a cinematic tour begins.
-      if (state.tour !== null && previousState.tour === null) {
+      // A demand-loop delta includes idle time before playback began. The
+      // first rendered tour frame establishes its own clock; a new path or
+      // an explicit rewind also starts a fresh first-frame boundary.
+      if (state.tour === null) tourNeedsFirstFrame.current = true;
+      if (state.tour !== null && (previousState.tour === null
+        || state.tour.legs !== previousState.tour.legs
+        || state.tour.elapsedSec < previousState.tour.elapsedSec)) {
+        tourNeedsFirstFrame.current = true;
+        if (controlsRef.current !== null) controlsRef.current.enabled = false;
+        keyboardKeys.clear();
         invalidateRef.current();
       }
     });
   }, []);
 
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
+  // Keys (T-671 slice 5), through the planner's one keyboard owner. The
+  // arrows pan the orbit camera while nothing is selected (with a selection
+  // they nudge it, and in Walk they walk); W A S D no longer pan.
+  usePlannerKeyBindings([{
+    keys: [...PAN_KEYS].map((code) => ({ code })),
+    repeat: true,
+    when: () => !suspendedRef.current && !useCockpitStore.getState().walkMode && !isCameraKeyboardPanSuspended(),
+    run: (event) => {
+      keyboardKeys.add(event.code);
+      invalidateRef.current();
+    },
+    release: (event) => {
+      if (event === null) keyboardKeys.clear();
+      else keyboardKeys.delete(event.code);
+    },
+  }]);
+  useEffect(() => () => { keyboardKeys.clear(); }, []);
+
+  // Esc on the camera's own moves, each before anything else steps back: it
+  // stops Present and hands control straight back; it stops a bookmark move
+  // where it is (a camera move must never lock input behind an animation);
+  // and it leaves the person's-eye view, restoring the planner's pose.
+  useEscapeLayer("operation", {
+    open: () => {
+      if (suspendedRef.current) return false;
       const store = useBookmarkStore.getState();
-
-      // Escape cancels a cinematic tour and hands control straight back.
-      if (event.code === "Escape" && store.tour !== null) {
-        event.preventDefault();
-        store.clearTour();
-        invalidateRef.current();
-        return;
-      }
-
-      // Escape also cancels an in-flight bookmark transition: the camera
-      // stops at its current (presentation) pose and control returns
-      // instantly — a camera move must never lock input behind a
-      // non-interruptible animation. Reference (POV) transitions keep the
-      // exit-key path below, which also restores the saved planner pose.
-      if (event.code === "Escape" && store.transition !== null && store.activeReferenceId === null) {
-        event.preventDefault();
+      return store.tour !== null
+        || (store.transition !== null && store.activeReferenceId === null)
+        || humanPovActiveRef.current || humanPovRestorePoseRef.current !== null || store.activeReferenceId !== null;
+    },
+    onEscape: () => {
+      const store = useBookmarkStore.getState();
+      if (store.tour !== null) {
+        finishPlannerShowcaseTour(store.tour);
+      } else if (store.transition !== null && store.activeReferenceId === null) {
         useBookmarkStore.setState({ transition: null, pendingNavigationId: null });
-        invalidateRef.current();
-        return;
-      }
-
-      const canExitHumanPov =
-        humanPovActiveRef.current ||
-        humanPovRestorePoseRef.current !== null ||
-        store.activeReferenceId !== null;
-
-      if (isHumanPovExitKey(event.code) && canExitHumanPov) {
-        event.preventDefault();
-        event.stopPropagation();
-        useBookmarkStore.setState({
-          pendingNavigationId: null,
-          transition: null,
-        });
+      } else {
+        useBookmarkStore.setState({ pendingNavigationId: null, transition: null });
         leaveHumanPovMode(true);
-        return;
       }
-
-      if (PAN_KEYS.has(event.code)) {
-        if (isCameraKeyboardInputLocked(event.target) || isCameraKeyboardPanSuspended()) {
-          keyboardKeys.delete(event.code);
-          return;
-        }
-        keyboardKeys.add(event.code);
-        invalidateRef.current();
-      }
-    }
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-      keyboardKeys.clear();
-    };
-  }, [leaveHumanPovMode]);
+      invalidateRef.current();
+    },
+  });
 
   // Reusable vectors to avoid per-frame allocation
   const panDelta = useRef(new Vector3());
@@ -401,11 +463,26 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
   }, []);
 
   const markCameraInteractionActive = useCallback((): void => {
+    if (suspendedRef.current) return;
+    // A finger the touch arbiter holds may yet place, lift or tap: it is the
+    // camera's only once the arbiter says orbit or pinch (below).
+    if (touchOwnsFinger(useTouchGestureStore.getState().mode)) return;
     clearCameraInteractionTimer();
     useCockpitStore.getState().setCameraInteractionActive(true);
   }, [clearCameraInteractionTimer]);
 
+  // The touch arbiter (SelectionSystem.tsx) holds the orbit while a finger may
+  // yet place, lift or tap, and hands it over when the finger turns out to be
+  // looking round. The orbit took the touch's start as usual, so once it may
+  // rotate again it catches up from where the finger landed.
+  useEffect(() => useTouchGestureStore.subscribe((state, previous) => {
+    const controls = controlsRef.current;
+    if (controls !== null && state.cameraHeld !== previous.cameraHeld) controls.enableRotate = !state.cameraHeld;
+    if ((state.mode === "orbit" || state.mode === "two") && state.mode !== previous.mode) markCameraInteractionActive();
+  }), [markCameraInteractionActive]);
+
   const markCameraInteractionSettling = useCallback((): void => {
+    if (suspendedRef.current) return;
     clearCameraInteractionTimer();
     cameraInteractionClearTimer.current = window.setTimeout(() => {
       cameraInteractionClearTimer.current = null;
@@ -414,6 +491,9 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
   }, [clearCameraInteractionTimer]);
 
   const onControlsChange = useCallback(() => {
+    if (suspendedRef.current) return;
+    const controls = controlsRef.current;
+    if (controls !== null) (heldTarget.current ??= new Vector3()).copy(controls.target);
     dampingFrames.current = smoothControls ? DAMPING_SETTLE_FRAMES : 0;
     invalidate();
   }, [invalidate, smoothControls]);
@@ -426,6 +506,81 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
   // Custom inertial zoom — scroll ticks add velocity, friction decays it
   const zoomVelocity = useRef(0);
 
+  // Restoring Walk runs synchronously inside the capture handoff below.
+  // Keep this callback current without changing
+  // applyWalkMode's identity (which would tear down its saved-pose ownership).
+  recoverCapture.current = () => {
+    const pending = pendingCaptureRecovery.current;
+    if (pending === null || pending.key !== captureUnavailableKey || suspendedRef.current) return;
+    const bookmarks = useBookmarkStore.getState();
+    if (humanPovActiveRef.current || bookmarks.activeReferenceId !== null
+      || bookmarks.tour !== null || bookmarks.transition !== null || bookmarks.pendingNavigationId !== null
+      || useCockpitStore.getState().layerMode === "mesh"
+      || (useCockpitStore.getState().activeMode === "flow" && !pending.flowOverWalk)) {
+      pendingCaptureRecovery.current = null;
+      return;
+    }
+    if (walkActiveRef.current || useCockpitStore.getState().walkMode) return;
+    const controls = controlsRef.current;
+    if (controls === null || !(camera instanceof PerspectiveCamera)) return;
+    pendingCaptureRecovery.current = null;
+    const goal = captureFallbackCameraGoal(stableDimensions, camera.position.toArray(),
+      controls.target.toArray(), aspect, camera.getEffectiveFOV());
+    const maxDistance = Math.max(ordinaryLimits.maxDistance, goal.distance * 1.05);
+    keyboardKeys.clear();
+    zoomVelocity.current = 0;
+    dampingFrames.current = 0;
+    // Drain old OrbitControls damping before applying the new pose.
+    const damping = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+    controls.maxDistance = maxDistance;
+    controls.target.fromArray(goal.target);
+    camera.position.fromArray(goal.position);
+    camera.far = Math.max(camera.far, goal.distance + Math.hypot(stableDimensions.width, stableDimensions.length, stableDimensions.height));
+    camera.updateProjectionMatrix();
+    controls.update();
+    controls.enableDamping = damping;
+    setRecoveryLimit({ key: pending.key, distance: maxDistance });
+    invalidate();
+  };
+  useLayoutEffect(() => {
+    const cockpit = useCockpitStore.getState();
+    pendingCaptureRecovery.current = captureUnavailableKey === null ? null : {
+      key: captureUnavailableKey,
+      // Flow selected over Interior has no orbit goal to preserve.
+      flowOverWalk: cockpit.walkMode && cockpit.activeMode === "flow",
+    };
+    // Canvas commits through a separate reconciler: a PlannerScene effect can
+    // run before this layout effect. Record the old owner here before yielding
+    // Interior, so Flow over Interior cannot be mistaken for a new orbit choice.
+    if (captureUnavailableKey !== null && cockpit.walkMode) cockpit.setWalkMode(false);
+  }, [captureUnavailableKey]);
+  // Also covers failure in orbit and failure received during a frozen preview;
+  // preview restores its camera in layout effects before this handoff runs.
+  useEffect(() => { recoverCapture.current(); }, [captureUnavailableKey, suspended]);
+
+  useLayoutEffect(() => {
+    if (!suspended) return;
+    const controls = controlsRef.current;
+    if (controls !== null) controls.enabled = false;
+    keyboardKeys.clear();
+    humanPovDragRef.current = null;
+    zoomVelocity.current = 0;
+    dampingFrames.current = 0;
+    clearCameraInteractionTimer();
+    useCockpitStore.getState().setCameraInteractionActive(false);
+    const clearPendingCamera = (): void => {
+      const state = useBookmarkStore.getState();
+      if (state.tour !== null || state.transition !== null || state.pendingNavigationId !== null) {
+        useBookmarkStore.setState({ tour: null, transition: null, pendingNavigationId: null });
+      }
+    };
+    clearPendingCamera();
+    // Late async navigation cannot queue a live-camera replay behind preview.
+    return useBookmarkStore.subscribe(clearPendingCamera);
+  }, [suspended, clearCameraInteractionTimer]);
+
   // Use ref for invalidate to avoid re-registering wheel listener every render.
   // invalidate is a new function from useThree() each render, but its behavior
   // is stable, so capturing via ref prevents event listener thrashing.
@@ -437,6 +592,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
 
     function onWheel(event: WheelEvent): void {
       event.preventDefault();
+      if (suspendedRef.current) return;
       if (humanPovActiveRef.current || walkActiveRef.current) return;
       const raw = event.deltaY;
       const delta = Math.sign(raw) * Math.min(Math.abs(raw), 150);
@@ -454,6 +610,41 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     };
   }, [camera, gl]);
 
+  // A wheel, or any press on the room (a button or a finger), during a plain
+  // view glide stops it where it is and hands the camera over: nobody waits
+  // with a hand on the mouse, and a click lands on what was aimed at, never on
+  // something still gliding past. It must happen at the press: OrbitControls
+  // only follows a gesture it saw begin, so a takeover delayed to a drag's
+  // first move or a second finger would lose the drag or read a pinch as a
+  // turn. A tour, a flight into a saved viewpoint and a suspended rig keep the
+  // camera. Heard on the window's capture, so the controls are on again before
+  // the same wheel or press reaches them.
+  useEffect(() => {
+    const canvas = gl.domElement;
+    function takeOver(event: Event): void {
+      if (event.target !== canvas) return;
+      const store = useBookmarkStore.getState();
+      if (suspendedRef.current || store.transition === null || store.tour !== null || store.activeReferenceId !== null) return;
+      store.clearTransition();
+      if (controlsRef.current !== null) controlsRef.current.enabled = true;
+      invalidateWheelRef.current();
+    }
+    window.addEventListener("wheel", takeOver, { capture: true, passive: true });
+    window.addEventListener("pointerdown", takeOver, { capture: true });
+    return () => {
+      window.removeEventListener("wheel", takeOver, { capture: true });
+      window.removeEventListener("pointerdown", takeOver, { capture: true });
+    };
+  }, [gl]);
+
+  // OrbitControls' zoom is the two-finger pinch's dolly, on only while a finger
+  // is down; every wheel and trackpad has the inertial zoom above (on a
+  // touch-first device both used to zoom one wheel turn).
+  useEffect(() => zoomWhileFingersDown(window, (on) => {
+    const controls = controlsRef.current;
+    if (controls !== null) controls.enableZoom = on;
+  }), []);
+
   useEffect(() => {
     const canvas = gl.domElement;
 
@@ -462,6 +653,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     }
 
     function onPointerDown(event: PointerEvent): void {
+      if (suspendedRef.current) return;
       if (!humanPovActiveRef.current || !isHumanPovPointerButton(event.button)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -480,6 +672,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     }
 
     function onPointerMove(event: PointerEvent): void {
+      if (suspendedRef.current) return;
       const drag = humanPovDragRef.current;
       if (!humanPovActiveRef.current || drag === null || drag.pointerId !== event.pointerId) return;
       event.preventDefault();
@@ -493,6 +686,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     }
 
     function onPointerUp(event: PointerEvent): void {
+      if (suspendedRef.current) return;
       const drag = humanPovDragRef.current;
       if (drag === null || drag.pointerId !== event.pointerId) return;
       event.preventDefault();
@@ -527,6 +721,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
   useFrame((_state, frameDelta) => {
     const controls = controlsRef.current;
     if (controls === null) return;
+    if (suspendedRef.current) { controls.enabled = false; return; }
 
     const store = useBookmarkStore.getState();
 
@@ -535,16 +730,20 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     // a bookmark transition). It samples the eased multi-keyframe path each
     // frame and hands control back when the tour completes.
     if (store.tour !== null) {
-      controls.enabled = false;
+      if (!plannerShowcaseStillCurrent(store.tour)) {
+        finishPlannerShowcaseTour(store.tour);
+        invalidate();
+        return;
+      }
       const { position, target, done } = sampleCameraTour(store.tour);
-      camera.position.set(position[0], position[1], position[2]);
-      controls.target.set(target[0], target[1], target[2]);
-      controls.update();
+      applyCameraTourPose(camera, controls, { position, target });
       if (done) {
-        store.clearTour();
-        controls.enabled = true;
+        finishPlannerShowcaseTour(store.tour);
+        controls.enabled = !useCockpitStore.getState().walkMode;
       } else {
-        store.updateTour(frameDelta);
+        const playbackDelta = tourNeedsFirstFrame.current ? 0 : frameDelta;
+        tourNeedsFirstFrame.current = false;
+        store.updateTour(playbackDelta);
         invalidate();
       }
       return;
@@ -593,16 +792,30 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     controls.target.set(interpTarget[0], interpTarget[1], interpTarget[2]);
     controls.update();
 
+    // A finished glide hands the camera on: into the saved viewpoint it flew
+    // to, or back to the orbit.
+    const arrive = (): void => {
+      if (store.activeReferenceId !== null) enterHumanPovMode();
+      else controls.enabled = true;
+    };
     if (done) {
-      const shouldEnterHumanPov = store.activeReferenceId !== null;
       store.clearTransition();
-      if (shouldEnterHumanPov) {
-        enterHumanPovMode();
-      } else {
-        controls.enabled = true;
-      }
+      arrive();
     } else {
-      store.updateTransition(frameDelta);
+      const active = store.transition;
+      // A glide started outside a frame (a view button, say) first draws after
+      // the demand loop's idle gap; that gap is not time spent gliding.
+      const firstFrame = transitionClockOwner.current !== active.fromPosition;
+      transitionClockOwner.current = active.fromPosition;
+      if (!store.updateTransition(firstFrame ? 0 : frameDelta)) {
+        // The step that completes the glide ends it in the store, so this
+        // frame lands it: a long frame (a slow device, a shader compiling)
+        // must not leave the camera wherever the last drawn frame put it.
+        camera.position.set(active.toPosition[0], active.toPosition[1], active.toPosition[2]);
+        controls.target.set(active.toTarget[0], active.toTarget[1], active.toTarget[2]);
+        controls.update();
+        arrive();
+      }
       invalidate();
     }
   });
@@ -611,6 +824,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
   useFrame((_state, delta) => {
     const controls = controlsRef.current;
     if (controls === null) return;
+    if (suspendedRef.current) { controls.enabled = false; return; }
 
     // Skip normal camera controls while a bookmark transition is active.
     // Drop banked/coasting zoom velocity while something else owns the
@@ -629,11 +843,14 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
       return;
     }
 
-    // Keep rendering while damping settles after orbit/pan
+    // Keep rendering while damping settles after orbit/pan. An update that
+    // still moves the camera fires "change", which re-arms these frames and
+    // asks for the next one; an update that moves nothing lets the loop rest
+    // (a pose set in code leaves nothing to damp, and on a software-rendered
+    // device each needless frame costs a quarter of a second).
     if (smoothControls && dampingFrames.current > 0) {
       dampingFrames.current--;
       controls.update();
-      invalidate();
     }
 
     // Inertial zoom — apply velocity then decay via friction
@@ -642,7 +859,8 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
       const dir = zoomDir.current;
       dir.subVectors(camera.position, controls.target).normalize();
 
-      const move = zoomVelocity.current * delta * 60; // Normalize to ~60fps feel
+      // ~60 fps feel, capped so an idle demand-render frame cannot lurch.
+      const move = zoomVelocity.current * computeZoomFrameScale(delta);
       camera.position.addScaledVector(dir, move);
 
       // Clamp distance to limits
@@ -679,7 +897,7 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
     const distance = camera.position.distanceTo(controls.target);
     const referenceDistance = (limits.minDistance + limits.maxDistance) / 2;
     const speedScale = distance / referenceDistance;
-    const speed = PAN_SPEED * speedScale * delta;
+    const speed = computeKeyboardPanStep(delta, speedScale);
 
     // Apply pan in camera-relative XZ plane
     // Get camera's forward direction projected onto XZ plane
@@ -712,44 +930,25 @@ export function CameraRig({ dimensions, smoothControls = true }: CameraRigProps)
       ref={controlsRef}
       makeDefault
       regress={false}
+      enabled={suspended ? false : undefined}
       enableDamping={smoothControls}
       dampingFactor={DAMPING_FACTOR}
-      enableZoom={isTouchDevice}
+      enableZoom={false}
       minPolarAngle={MIN_POLAR_ANGLE}
       maxPolarAngle={MAX_POLAR_ANGLE}
       minDistance={limits.minDistance}
       maxDistance={limits.maxDistance}
-      target={[target[0], target[1], target[2]]}
+      target={suspended || recoveryActive ? undefined : [target[0], target[1], target[2]]}
       enableRotate
       enablePan
       mouseButtons={{
         LEFT: -1 as number, // Disabled — reserved for object selection
         MIDDLE: 2, // THREE.MOUSE.PAN
-        RIGHT: (smoothControls ? 0 : -1) as number, // THREE.MOUSE.ROTATE (desktop orbit)
+        RIGHT: 0 as number, // THREE.MOUSE.ROTATE: a mouse's right-drag looks around at every width
       }}
       onStart={markCameraInteractionActive}
       onChange={onControlsChange}
       onEnd={markCameraInteractionSettling}
     />
   );
-}
-
-/**
- * Detect coarse-pointer (touch) devices at mount + on media-query change.
- * Used to selectively enable OrbitControls' built-in pinch-zoom on iPad
- * and iPhone without disturbing the desktop wheel-zoom handler.
- */
-function useIsTouchDevice(): boolean {
-  const [isTouch, setIsTouch] = useState<boolean>(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-    return window.matchMedia("(pointer: coarse)").matches;
-  });
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
-    const mq = window.matchMedia("(pointer: coarse)");
-    const handler = (e: MediaQueryListEvent): void => { setIsTouch(e.matches); };
-    mq.addEventListener("change", handler);
-    return () => { mq.removeEventListener("change", handler); };
-  }, []);
-  return isTouch;
 }

@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { unnamedControlsInPage, type ControlNameIssue } from "../../src/test/in-page-controls.js";
 
 export type AccessibilityViewportName = "desktop" | "tablet" | "mobile";
 
@@ -20,11 +21,7 @@ export interface LandmarkAudit {
   readonly navNames: readonly string[];
 }
 
-export interface ControlNameIssue {
-  readonly selector: string;
-  readonly tagName: string;
-  readonly role: string | null;
-}
+export type { ControlNameIssue };
 
 export interface FocusIssue {
   readonly step: number;
@@ -72,6 +69,20 @@ export interface AccessibilityAuditOptions {
   readonly viewport?: AccessibilityViewport;
   readonly requireSingleNamedMain?: boolean;
   readonly maxFocusSteps?: number;
+  /**
+   * "standard" (the default) is WCAG AA: 4.5:1 for body text and 3:1 for
+   * large text. "client" is the bar goals/01 sets for what clients, couples
+   * and suppliers read: 7:1 for body text and 4.5:1 for large text (WCAG AAA
+   * 1.4.6). Large means 24 px, or 18.66 px at weight 700, as before.
+   */
+  readonly contrastTarget?: ContrastTarget;
+}
+
+export type ContrastTarget = "standard" | "client";
+
+/** The two contrast floors for a target: body text and large text. */
+export function contrastThresholds(target: ContrastTarget): { readonly body: number; readonly large: number } {
+  return target === "client" ? { body: 7, large: 4.5 } : { body: 4.5, large: 3 };
 }
 
 export function watchPageProblems(page: Page): AccessibilityPageProblems {
@@ -134,85 +145,8 @@ async function collectLandmarkAudit(page: Page): Promise<LandmarkAudit> {
 }
 
 async function collectUnnamedControls(page: Page): Promise<ControlNameIssue[]> {
-  return page.evaluate(() => {
-    const selector = [
-      "button",
-      "a[href]",
-      "input:not([type='hidden'])",
-      "select",
-      "textarea",
-      "summary",
-      "[role='button']",
-      "[role='tab']",
-      "[tabindex]:not([tabindex='-1'])",
-    ].join(",");
-
-    function isVisible(element: Element): boolean {
-      const rect = element.getBoundingClientRect();
-      const style = window.getComputedStyle(element);
-      return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
-    }
-
-    function selectorFor(element: Element): string {
-      const id = element.id.length > 0 ? `#${element.id}` : "";
-      const testId = element.getAttribute("data-testid");
-      const testIdPart = testId !== null && testId.trim().length > 0 ? `[data-testid="${testId.trim()}"]` : "";
-      const ariaLabel = element.getAttribute("aria-label");
-      const ariaPart = ariaLabel !== null && ariaLabel.trim().length > 0 ? `[aria-label="${ariaLabel.trim().slice(0, 60)}"]` : "";
-      const role = element.getAttribute("role");
-      const rolePart = role !== null && role.trim().length > 0 ? `[role="${role.trim()}"]` : "";
-      const className = element.classList.length > 0 ? `.${Array.from(element.classList).slice(0, 2).join(".")}` : "";
-      const text = (element.textContent ?? "").replace(/\s+/gu, " ").trim().slice(0, 60);
-      const textPart = text.length > 0 ? ` text="${text}"` : "";
-      return `${element.tagName.toLowerCase()}${id}${testIdPart}${ariaPart}${rolePart}${className}${textPart}`;
-    }
-
-    function labelText(element: Element): string {
-      if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) {
-        return "";
-      }
-      return Array.from(element.labels ?? [])
-        .map((label) => label.textContent?.trim() ?? "")
-        .filter((text) => text.length > 0)
-        .join(" ");
-    }
-
-    function accessibleName(element: Element): string {
-      const ariaLabel = element.getAttribute("aria-label");
-      if (ariaLabel !== null && ariaLabel.trim().length > 0) return ariaLabel.trim();
-
-      const labelledBy = element.getAttribute("aria-labelledby");
-      if (labelledBy !== null && labelledBy.trim().length > 0) {
-        const named = labelledBy
-          .split(/\s+/u)
-          .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
-          .filter((part) => part.length > 0)
-          .join(" ");
-        if (named.trim().length > 0) return named.trim();
-      }
-
-      const label = labelText(element);
-      if (label.length > 0) return label;
-
-      if (element instanceof HTMLInputElement && (element.type === "button" || element.type === "submit" || element.type === "reset")) {
-        return element.value.trim();
-      }
-
-      const title = element.getAttribute("title");
-      if (title !== null && title.trim().length > 0) return title.trim();
-
-      return element.textContent?.trim() ?? "";
-    }
-
-    return Array.from(document.querySelectorAll(selector))
-      .filter((element) => isVisible(element) && !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true")
-      .filter((element) => accessibleName(element).length === 0)
-      .map((element) => ({
-        selector: selectorFor(element),
-        tagName: element.tagName.toLowerCase(),
-        role: element.getAttribute("role"),
-      }));
-  });
+  // The reader runs in the page and is unit-tested where it lives.
+  return page.evaluate(unnamedControlsInPage);
 }
 
 async function collectFocusIssues(page: Page, maxFocusSteps: number): Promise<FocusIssue[]> {
@@ -432,8 +366,11 @@ async function collectMotionOffenders(page: Page): Promise<MotionOffender[]> {
   });
 }
 
-async function collectContrastOffenders(page: Page): Promise<ContrastOffender[]> {
-  return page.evaluate(() => {
+async function collectContrastOffenders(
+  page: Page,
+  thresholds: { readonly body: number; readonly large: number },
+): Promise<ContrastOffender[]> {
+  return page.evaluate(({ body: bodyThreshold, large: largeThreshold }) => {
     interface Rgba {
       readonly r: number;
       readonly g: number;
@@ -607,10 +544,29 @@ async function collectContrastOffenders(page: Page): Promise<ContrastOffender[]>
       };
     }
 
+    /** A ground painted by a pseudo-element that covers its whole element
+     *  (`position: absolute; inset: 0`), as the desks paint their ivory sheet
+     *  and copper stage plane, so a shaped edge can be clipped. */
+    function coveringPseudoGround(element: Element): Rgba[] {
+      const grounds: Rgba[] = [];
+      for (const pseudo of ["::after", "::before"] as const) {
+        const style = window.getComputedStyle(element, pseudo);
+        if (style.content === "none" || style.content === "normal") continue;
+        if (style.position !== "absolute" && style.position !== "fixed") continue;
+        if ([style.top, style.right, style.bottom, style.left].some((edge) => edge !== "0px")) continue;
+        const color = parseCssColor(style.backgroundColor);
+        if (color !== null && color.a > 0) grounds.push(color);
+      }
+      return grounds;
+    }
+
     function effectiveBackground(element: Element): Rgba {
       const layers: Rgba[] = [];
       let current: Element | null = element;
       while (current !== null) {
+        // Innermost first: a covering pseudo-element paints above its own
+        // element's background, so it is pushed before it.
+        layers.push(...coveringPseudoGround(current));
         const style = window.getComputedStyle(current);
         const color = parseCssColor(style.backgroundColor);
         if (color !== null && color.a > 0) {
@@ -672,7 +628,7 @@ async function collectContrastOffenders(page: Page): Promise<ContrastOffender[]>
         const blendedForeground = blend(foreground, background);
         const fontSize = Number.parseFloat(style.fontSize);
         const fontWeight = Number.parseInt(style.fontWeight, 10);
-        const threshold = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700) ? 3 : 4.5;
+        const threshold = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700) ? largeThreshold : bodyThreshold;
         const ratio = contrastRatio(blendedForeground, background);
         return {
           selector: selectorFor(element),
@@ -685,7 +641,7 @@ async function collectContrastOffenders(page: Page): Promise<ContrastOffender[]>
       })
       .filter((item): item is ContrastOffender => item !== null && item.ratio + 0.05 < item.threshold)
       .slice(0, 50);
-  });
+  }, thresholds);
 }
 
 export async function collectAccessibilityAudit(page: Page, options: AccessibilityAuditOptions): Promise<AccessibilityAuditResult> {
@@ -693,7 +649,10 @@ export async function collectAccessibilityAudit(page: Page, options: Accessibili
   const unnamedControls = await collectUnnamedControls(page);
   const focusIssues = await collectFocusIssues(page, options.maxFocusSteps ?? 18);
   const motionOffenders = await collectMotionOffenders(page);
-  const contrastOffenders = await collectContrastOffenders(page);
+  const contrastOffenders = await collectContrastOffenders(
+    page,
+    contrastThresholds(options.contrastTarget ?? "standard"),
+  );
 
   return {
     name: options.name,

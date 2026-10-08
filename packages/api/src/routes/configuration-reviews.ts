@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyBaseLogger } from "fastify";
+import type { FastifyInstance, FastifyBaseLogger, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, isNull, asc, desc, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.js";
@@ -14,9 +14,9 @@ import {
   CONFIGURATION_REVIEW_STATUSES,
   type ConfigurationReviewStatus,
 } from "@omnitwin/types";
-import { canTransition } from "../state-machines/config-review.js";
-import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { canAccessResource } from "../utils/query.js";
+import { canTransition, isVenueReviewRole, VENUE_REVIEW_ROLES } from "../state-machines/config-review.js";
+import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
+import { canAccessResource, canManageVenue } from "../utils/query.js";
 import { sendEmailAsync } from "../services/email.js";
 import {
   configApproved,
@@ -37,9 +37,10 @@ import {
   SnapshotConflictError,
   SnapshotNotFoundError,
 } from "../services/sheet-snapshot.js";
-import { schedulePrerender } from "../services/pdf-prerender.js";
+import { pendingReviewFacts } from "../services/pending-review-facts.js";
+import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
-import type { Env } from "../env.js";
+import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { emit as emitEvent } from "../observability/event-bus.js";
 import {
   endReviewSession,
@@ -51,7 +52,7 @@ import {
 // Configuration review routes — the approval workflow on top of
 // /configurations/:id. Mounted under prefix `/configurations`.
 //
-//   POST /:id/review/submit                 planner submits for approval
+//   POST /:id/review/submit                 planner submits (or submits again) for approval
 //   POST /:id/review/start-review           staff claims the review
 //   POST /:id/review/approve                staff approves
 //   POST /:id/review/reject                 staff rejects (note required)
@@ -67,12 +68,22 @@ import {
 // request-changes / start-review / archive) additionally gate on the
 // state machine's role-aware canTransition — the route layer performs
 // the HTTP-specific permission check, the state machine decides
-// structural + role legality.
+// structural + role legality, for the role the user holds at the
+// layout's venue (reviewRole).
 // ---------------------------------------------------------------------------
 
-const ConfigIdParam = z.object({ configId: z.string().uuid() });
+/** The role a user takes in a layout's review: their own on the venue's
+ *  floor, and otherwise its planner's. canAccessResource admits only the
+ *  venue's floor and the layout's owner, and anyone may plan in a venue's room
+ *  (another venue's team, sales, a caterer), so whoever is not on this venue's
+ *  floor is the owner: they submit and withdraw it, and the venue reviews it. */
+function reviewRole(user: JwtUser, venueId: string): string {
+  return canManageVenue(user, venueId) ? user.role : "client";
+}
+
+const ConfigIdParam = z.object({ configId: z.uuid() });
 const VersionParam = z.object({
-  configId: z.string().uuid(),
+  configId: z.uuid(),
   version: z.coerce.number().int().positive(),
 });
 
@@ -80,8 +91,18 @@ const OptionalNoteBody = z.object({
   note: z.string().max(2000).optional(),
 });
 
+const ReviewNotificationBody = OptionalNoteBody.extend({ notifyTeam: z.boolean().default(true) });
+
+/** The submitted version the reviewer read. Sent with a decision, it must
+ *  still be the latest when the decision lands: a layout sent back and
+ *  submitted again meanwhile is never decided on the version before it. */
+const judgedSnapshotId = z.uuid().optional();
+
+const ApproveBody = ReviewNotificationBody.extend({ snapshotId: judgedSnapshotId });
+
 const RequiredNoteBody = z.object({
   note: z.string().trim().min(1, "note is required").max(2000),
+  snapshotId: judgedSnapshotId,
 });
 
 // ---------------------------------------------------------------------------
@@ -95,23 +116,29 @@ interface ConfigLookup {
   readonly spaceId: string;
   readonly reviewStatus: ConfigurationReviewStatus;
   readonly name: string;
+  readonly isPublicPreview: boolean;
+  readonly visibility: string;
 }
 
 async function loadConfig(
   db: Database,
   configId: string,
+  lock = false,
 ): Promise<ConfigLookup | null> {
-  const [row] = await db.select({
+  const query = db.select({
     id: configurations.id,
     userId: configurations.userId,
     venueId: configurations.venueId,
     spaceId: configurations.spaceId,
     reviewStatus: configurations.reviewStatus,
     name: configurations.name,
+    isPublicPreview: configurations.isPublicPreview,
+    visibility: configurations.visibility,
   })
     .from(configurations)
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
     .limit(1);
+  const [row] = lock ? await query.for("update") : await query;
   if (row === undefined) return null;
   return {
     id: row.id,
@@ -120,6 +147,8 @@ async function loadConfig(
     spaceId: row.spaceId,
     reviewStatus: row.reviewStatus as ConfigurationReviewStatus,
     name: row.name,
+    isPublicPreview: row.isPublicPreview,
+    visibility: row.visibility,
   };
 }
 
@@ -145,7 +174,8 @@ interface ReviewEmailContext {
   readonly venueName: string;
   readonly spaceName: string;
   readonly planner: ReviewEmailRecipient | null;
-  readonly staff: readonly ReviewEmailRecipient[];
+  /** Everyone at the venue who can decide a review (VENUE_REVIEW_ROLES). */
+  readonly reviewers: readonly ReviewEmailRecipient[];
   readonly hallkeepers: readonly ReviewEmailRecipient[];
   readonly actor: ReviewEmailRecipient;
   /**
@@ -174,7 +204,7 @@ async function loadReviewEmailContext(
   actor: { id: string; email: string; role: string },
 ): Promise<ReviewEmailContext> {
   const [
-    venueRows, spaceRows, plannerRows, staffRows, hallkeeperRows, actorRows, enquiryRows,
+    venueRows, spaceRows, plannerRows, reviewerRows, hallkeeperRows, actorRows, enquiryRows,
   ] = await Promise.all([
     db.select({ name: venues.name }).from(venues).where(eq(venues.id, config.venueId)).limit(1),
     db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, config.spaceId)).limit(1),
@@ -182,9 +212,11 @@ async function loadReviewEmailContext(
       ? Promise.resolve([])
       : db.select({ id: users.id, email: users.email, name: users.name })
           .from(users).where(eq(users.id, config.userId)).limit(1),
+    // The same roles that may decide a review and browse its queue: read from
+    // the one definition, so a role is never given the job without the email.
     db.select({ id: users.id, email: users.email, name: users.name })
       .from(users)
-      .where(and(eq(users.venueId, config.venueId), eq(users.role, "staff"))),
+      .where(and(eq(users.venueId, config.venueId), inArray(users.role, [...VENUE_REVIEW_ROLES]))),
     db.select({ id: users.id, email: users.email, name: users.name })
       .from(users)
       .where(and(eq(users.venueId, config.venueId), eq(users.role, "hallkeeper"))),
@@ -211,7 +243,7 @@ async function loadReviewEmailContext(
         displayName: displayNameForUser(plannerRows[0]),
       };
 
-  const staff: ReviewEmailRecipient[] = staffRows.map((r) => ({
+  const reviewers: ReviewEmailRecipient[] = reviewerRows.map((r) => ({
     id: r.id,
     email: r.email,
     displayName: displayNameForUser(r),
@@ -236,7 +268,7 @@ async function loadReviewEmailContext(
   const eventDate = rawDate === null ? null : formatEventDate(rawDate);
 
   return {
-    venueName, spaceName, planner, staff, hallkeepers,
+    venueName, spaceName, planner, reviewers, hallkeepers,
     actor: actorRecipient, eventDate,
   };
 }
@@ -298,9 +330,30 @@ function fireEmail(
 // route. After the state-machine + access checks, we:
 //
 //   1. UPDATE configurations.review_status (+ any extraColumns the
-//      route supplies, e.g. submittedAt)
+//      route supplies, e.g. submittedAt), only while the review still
+//      holds the state the move was judged from
 //   2. INSERT a row into configuration_review_history
+//
+// A move that is not recorded writes nothing, and its route answers with
+// sendNotMoved before any email of its own.
 // ---------------------------------------------------------------------------
+
+/** How a review move ended: recorded, with its history row's id; refused
+ *  because another move left the state it was judged from, or a newer
+ *  version was submitted after the one judged; or rolled back whole by
+ *  PostgreSQL for a lock conflict, to be tried again. */
+type TransitionOutcome =
+  | { readonly kind: "moved"; readonly historyId: string }
+  | { readonly kind: "moved_on" }
+  | { readonly kind: "superseded" }
+  | { readonly kind: "retry" };
+
+class SupersededDecisionError extends Error {
+  constructor() {
+    super("A newer version was submitted after the one judged");
+    this.name = "SupersededDecisionError";
+  }
+}
 
 interface ExecuteTransitionInput {
   readonly db: Database;
@@ -309,9 +362,12 @@ interface ExecuteTransitionInput {
   readonly changedBy: string | null;
   readonly note: string | null;
   readonly extraColumns?: Partial<typeof configurations.$inferInsert>;
+  readonly deferCounter?: boolean;
+  /** The snapshot the decision was judged on, when the client sent one. */
+  readonly judgedSnapshotId?: string;
 }
 
-async function executeTransition(input: ExecuteTransitionInput): Promise<void> {
+async function executeTransition(input: ExecuteTransitionInput): Promise<TransitionOutcome> {
   // CONSISTENCY BOUNDARY: the state change and its audit-history row
   // must commit atomically. Before this transaction, a failure of
   // the history insert would leave the state advanced but with NO
@@ -320,33 +376,107 @@ async function executeTransition(input: ExecuteTransitionInput): Promise<void> {
   //
   // The block is short and does not span network I/O beyond the
   // two writes — safe for Postgres default isolation (READ COMMITTED).
-  await input.db.transaction(async (tx) => {
-    await tx.update(configurations)
-      .set({
-        reviewStatus: input.toStatus,
-        reviewNote: input.note,
-        updatedAt: new Date(),
-        ...input.extraColumns,
-      })
-      .where(eq(configurations.id, input.config.id));
+  //
+  // The UPDATE is a compare-and-set on the state the route judged the
+  // move from (read without a lock): when another move changed the review
+  // first, READ COMMITTED checks the committed row again before writing it,
+  // and this UPDATE matches nothing. Without the state in the WHERE clause,
+  // a reject would have overwritten an approval whose emails were already
+  // on their way. An approve locks the row before its first write takes
+  // migration 0058's global lock, which this UPDATE takes before the row,
+  // so the two can deadlock: PostgreSQL rolls one back whole, and that one
+  // is asked to try again.
+  let outcome: TransitionOutcome;
+  try {
+    outcome = await input.db.transaction(async (tx): Promise<TransitionOutcome> => {
+      const updated = await tx.update(configurations)
+        .set({
+          reviewStatus: input.toStatus,
+          reviewNote: input.note,
+          updatedAt: new Date(),
+          ...input.extraColumns,
+        })
+        .where(and(
+          eq(configurations.id, input.config.id),
+          eq(configurations.reviewStatus, input.config.reviewStatus),
+          isNull(configurations.deletedAt),
+        ))
+        .returning({ id: configurations.id });
+      if (updated.length === 0) return { kind: "moved_on" };
+      // Read under the row this UPDATE now holds: a submit locks the row
+      // before it adds a version, so none lands between here and commit.
+      if (input.judgedSnapshotId !== undefined
+        && (await getLatestSnapshot(tx, input.config.id))?.id !== input.judgedSnapshotId) {
+        throw new SupersededDecisionError();
+      }
 
-    await appendReviewHistory(tx, {
-      configurationId: input.config.id,
-      fromStatus: input.config.reviewStatus,
-      toStatus: input.toStatus,
-      changedBy: input.changedBy,
-      note: input.note,
+      const historyId = await appendReviewHistory(tx, {
+        configurationId: input.config.id,
+        fromStatus: input.config.reviewStatus,
+        toStatus: input.toStatus,
+        changedBy: input.changedBy,
+        note: input.note,
+      });
+      return { kind: "moved", historyId };
     });
-  });
+  } catch (err) {
+    if (err instanceof SupersededDecisionError) return { kind: "superseded" };
+    if (lockConflictOf(err) !== null) return { kind: "retry" };
+    throw err;
+  }
+  if (outcome.kind !== "moved") return outcome;
 
   // Business-level observability. Post-commit so we never emit a
   // counter for a transition that was rolled back by the transaction.
   // Labels are low-cardinality (8×8 possible combinations, bounded by
   // the state machine) so Prometheus won't time-series-explode.
-  incrementCounter("configuration_review_transition_total", {
+  if (input.deferCounter !== true) incrementCounter("configuration_review_transition_total", {
     from: input.config.reviewStatus,
     to: input.toStatus,
   });
+  return outcome;
+}
+
+/**
+ * The answer to a move that another reached first: where the review now
+ * stands, as the same 409 a move judged from that state gets, so the desk
+ * says the review changed and that this decision was not recorded. A
+ * decision judged on a version since replaced gets SNAPSHOT_CONFLICT, the
+ * approve's own answer when the version changes under it.
+ */
+async function sendReviewMoved(
+  db: Database,
+  reply: FastifyReply,
+  configId: string,
+  why: "moved_on" | "superseded" = "moved_on",
+): Promise<FastifyReply> {
+  const now = await loadConfig(db, configId);
+  if (now === null) {
+    return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+  }
+  return reply.status(409).send(why === "superseded"
+    ? {
+      error: "A newer version was submitted after the one read here. Read it before deciding.",
+      code: "SNAPSHOT_CONFLICT",
+      currentStatus: now.reviewStatus,
+    }
+    : {
+      error: `The review moved to '${now.reviewStatus}' before this change was saved`,
+      code: "INVALID_TRANSITION",
+      currentStatus: now.reviewStatus,
+    });
+}
+
+/** The answer to a move executeTransition did not record. */
+function sendNotMoved(
+  db: Database,
+  reply: FastifyReply,
+  configId: string,
+  outcome: Exclude<TransitionOutcome, { readonly kind: "moved" }>,
+): Promise<FastifyReply> | FastifyReply {
+  if (outcome.kind !== "retry") return sendReviewMoved(db, reply, configId, outcome.kind);
+  reply.log.warn({ event: "configuration_reviews.move.retry", configId }, "review move met a lock conflict");
+  return reply.status(409).send(RETRY_ANSWER);
 }
 
 // ---------------------------------------------------------------------------
@@ -355,24 +485,28 @@ async function executeTransition(input: ExecuteTransitionInput): Promise<void> {
 
 interface ReviewRoutesOpts {
   readonly db: Database;
-  readonly env: Env;
 }
 
 export async function configurationReviewRoutes(
   server: FastifyInstance,
   opts: ReviewRoutesOpts,
 ): Promise<void> {
-  const { db, env } = opts;
+  const { db } = opts;
 
   const frontendUrl = process.env["FRONTEND_URL"] ?? null;
 
   // -------------------------------------------------------------------------
   // POST /:configId/review/submit — planner submits for approval
   //
-  // Idempotent: if the layout is identical to the latest snapshot the
-  // call returns 200 with { created: false }, leaving review_status
-  // untouched. Otherwise a new snapshot is created and review_status
-  // advances to "submitted".
+  // From a draft: idempotent. If the layout is identical to the latest
+  // snapshot the call returns 200 with { created: false }, leaving
+  // review_status untouched. Otherwise a new snapshot is created and
+  // review_status advances to "submitted".
+  //
+  // From changes_requested, rejected or withdrawn the planner is sending
+  // the layout back to the venue, so it always advances to "submitted":
+  // with a new snapshot when they changed it, or with the latest (the
+  // one the venue sent back, never approved) when they did not.
   // -------------------------------------------------------------------------
 
   server.post("/:configId/review/submit", { preHandler: [authenticate] }, async (request, reply) => {
@@ -381,7 +515,7 @@ export async function configurationReviewRoutes(
       return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
     }
 
-    const body = OptionalNoteBody.safeParse(request.body ?? {});
+    const body = ReviewNotificationBody.safeParse(request.body ?? {});
     if (!body.success) {
       return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
     }
@@ -395,7 +529,7 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    if (!canTransition(config.reviewStatus, "submitted", request.user.role)) {
+    if (!canTransition(config.reviewStatus, "submitted", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
         error: `Cannot submit from state '${config.reviewStatus}'`,
         code: "INVALID_TRANSITION",
@@ -407,15 +541,38 @@ export async function configurationReviewRoutes(
 
     let snapshot;
     let created: boolean;
+    let submittedAt: Date | null;
     try {
-      const result = await createSnapshot(db, {
-        configId: config.id,
-        createdBy: request.user.id,
-        baseUrl,
+      const result = await db.transaction(async tx => {
+        const current = await loadConfig(tx, config.id, true);
+        if (current === null) throw new ConfigurationNotFoundError(config.id);
+        if (current.reviewStatus !== config.reviewStatus) throw new SnapshotConflictError(config.id);
+        const scope = body.data.notifyTeam ? null : await internalDemoReviewScope(tx, current, request.user, true);
+        if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();
+        const result = await createSnapshot(tx, { configId: config.id, createdBy: request.user.id, baseUrl });
+        // A draft identical to its latest snapshot stays as it is; a layout
+        // the venue sent back, or its planner withdrew, goes back to them.
+        if (!result.created && current.reviewStatus === "draft") return { ...result, submittedAt: null };
+        const note = body.data.note?.trim();
+        const at = new Date();
+        const moved = await executeTransition({ db: tx, config: current, toStatus: "submitted",
+          changedBy: request.user.id,
+          note: note !== undefined && note.length > 0 ? note : null,
+          extraColumns: { submittedAt: at }, deferCounter: true });
+        // Holding the row, only a lock conflict at this write can stop it:
+        // say so as a conflict, which rolls the new snapshot back with it.
+        if (moved.kind !== "moved") throw new SnapshotConflictError(config.id);
+        if (scope !== null) await recordSuppressedReviewNotifications(tx, {
+          configurationId: config.id, snapshotId: result.snapshot.id,
+          actorUserId: request.user.id, eventIds: scope, transition: "submitted",
+        });
+        return { ...result, submittedAt: at };
       });
       snapshot = result.snapshot;
       created = result.created;
+      submittedAt = result.submittedAt;
     } catch (err) {
+      if (err instanceof InternalDemoReviewForbiddenError) return reply.status(403).send({ error: err.message, code: "INTERNAL_DEMO_REVIEW_REQUIRED" });
       if (err instanceof ConfigurationNotFoundError) {
         return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
       }
@@ -429,34 +586,45 @@ export async function configurationReviewRoutes(
           code: "SNAPSHOT_CONFLICT",
         });
       }
+      // A deadlock with a write that took migration 0058's global lock before
+      // this submit's snapshot needed it: nothing was submitted.
+      const pgCode = lockConflictOf(err);
+      if (pgCode !== null) {
+        request.log.warn({ event: "configuration_reviews.submit.retry", configId: config.id, pgCode }, "submit met a lock conflict");
+        return reply.status(409).send(RETRY_ANSWER);
+      }
       throw err;
     }
 
-    if (!created) {
-      return { data: { created: false, snapshot, reviewStatus: config.reviewStatus } };
+    if (submittedAt === null) {
+      return { data: { created: false, snapshot, reviewStatus: config.reviewStatus, notificationPolicy: "not_sent_no_change" } };
     }
 
-    const note = body.data.note?.trim();
-    await executeTransition({
-      db,
-      config,
-      toStatus: "submitted",
-      changedBy: request.user.id,
-      note: note !== undefined && note.length > 0 ? note : null,
-      extraColumns: { submittedAt: new Date() },
-    });
+    incrementCounter("configuration_review_transition_total", { from: config.reviewStatus, to: "submitted" });
 
-    // Notify venue staff — one email per staff member, idempotent per
-    // (snapshot, recipient) so a retried submit doesn't double-send.
+    // Notify the venue: one email to each person who can decide the review
+    // (staff, managers and admins), idempotent per (submission, recipient)
+    // so a retried submit doesn't double-send. A
+    // layout sent again unchanged keeps its snapshot, so the submission's
+    // own time tells the second sending from the first.
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
+    if (body.data.notifyTeam) {
     const ctx = await loadReviewEmailContext(db, config, request.user);
-    const reviewUrl = `${baseFeUrl}/dashboard/reviews/${config.id}`;
-    for (const recipient of ctx.staff) {
+    // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
+    // fell through to the router's catch-all, so every "Open Review" button in
+    // every submission email led nowhere. `?view=` is the dashboard's real
+    // view vocabulary (DashboardPage reads it from the query string) and
+    // `config=` selects the submission to open.
+    const reviewUrl = `${baseFeUrl}/dashboard?view=reviews&config=${config.id}`;
+    for (const recipient of ctx.reviewers) {
+      // Whoever submitted it is not told of their own submission: a venue
+      // admin or manager sending a layout in is now on this list too.
+      if (recipient.id === ctx.actor.id) continue;
       fireEmail(
         db,
         request.log,
         recipient.email,
-        `config-submitted:${snapshot.id}:${recipient.id}`,
+        `config-submitted:${snapshot.id}:${String(submittedAt.getTime())}:${recipient.id}`,
         configSubmitted({
           eventName: config.name,
           venueName: ctx.venueName,
@@ -468,7 +636,9 @@ export async function configurationReviewRoutes(
       );
     }
 
-    return { data: { created: true, snapshot, reviewStatus: "submitted" as const } };
+    }
+    return { data: { created, snapshot, reviewStatus: "submitted" as const,
+      notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
   });
 
   // -------------------------------------------------------------------------
@@ -490,7 +660,7 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    if (!canTransition(config.reviewStatus, "under_review", request.user.role)) {
+    if (!canTransition(config.reviewStatus, "under_review", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
         error: `Cannot start review from state '${config.reviewStatus}'`,
         code: "INVALID_TRANSITION",
@@ -498,13 +668,14 @@ export async function configurationReviewRoutes(
       });
     }
 
-    await executeTransition({
+    const moved = await executeTransition({
       db,
       config,
       toStatus: "under_review",
       changedBy: request.user.id,
       note: null,
     });
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
 
     return { data: { reviewStatus: "under_review" as const } };
   });
@@ -521,7 +692,7 @@ export async function configurationReviewRoutes(
       return reply.status(400).send({ error: "Invalid config ID", code: "VALIDATION_ERROR" });
     }
 
-    const body = OptionalNoteBody.safeParse(request.body ?? {});
+    const body = ApproveBody.safeParse(request.body ?? {});
     if (!body.success) {
       return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
     }
@@ -535,7 +706,7 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    if (!canTransition(config.reviewStatus, "approved", request.user.role)) {
+    if (!canTransition(config.reviewStatus, "approved", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
         error: `Cannot approve from state '${config.reviewStatus}'`,
         code: "INVALID_TRANSITION",
@@ -550,42 +721,53 @@ export async function configurationReviewRoutes(
         code: "NO_SNAPSHOT",
       });
     }
+    // The transaction below holds this version as the latest to commit.
+    if (body.data.snapshotId !== undefined && body.data.snapshotId !== latest.id) {
+      return sendReviewMoved(db, reply, config.id, "superseded");
+    }
 
+    const note = body.data.note?.trim();
+    const trimmedNote = note !== undefined && note.length > 0 ? note : null;
     let approved;
     try {
-      approved = await approveSnapshot(db, latest.id, request.user.id);
+      approved = await db.transaction(async tx => {
+        const current = await loadConfig(tx, config.id, true);
+        if (current === null || current.reviewStatus !== config.reviewStatus) throw new SnapshotConflictError(config.id);
+        const scope = body.data.notifyTeam ? null : await internalDemoReviewScope(tx, current, request.user, true);
+        if (!body.data.notifyTeam && scope === null) throw new InternalDemoReviewForbiddenError();
+        const stillLatest = await getLatestSnapshot(tx, config.id);
+        if (stillLatest?.id !== latest.id) throw new SnapshotConflictError(config.id);
+        const result = await approveSnapshot(tx, latest.id, request.user.id);
+        await appendReviewHistory(tx, { configurationId: config.id, fromStatus: current.reviewStatus,
+          toStatus: "approved", changedBy: request.user.id, note: trimmedNote });
+        if (scope !== null) await recordSuppressedReviewNotifications(tx, {
+          configurationId: config.id, snapshotId: result.id, actorUserId: request.user.id,
+          eventIds: scope, transition: "approved",
+        });
+        return result;
+      });
     } catch (err) {
+      if (err instanceof InternalDemoReviewForbiddenError) return reply.status(403).send({ error: err.message, code: "INTERNAL_DEMO_REVIEW_REQUIRED" });
+      if (err instanceof SnapshotConflictError) return reply.status(409).send({ error: "The review changed. Refresh before approving.", code: "SNAPSHOT_CONFLICT" });
       if (err instanceof SnapshotNotFoundError) {
         return reply.status(404).send({ error: "Snapshot not found", code: "SNAPSHOT_NOT_FOUND" });
       }
       if (err instanceof SnapshotAlreadyApprovedError) {
         return reply.status(409).send({ error: "Snapshot already approved", code: "SNAPSHOT_ALREADY_APPROVED" });
       }
+      // A deadlock with a move that took migration 0058's global lock before
+      // this approve's first write needed it: nothing was approved.
+      if (lockConflictOf(err) !== null) {
+        request.log.warn({ event: "configuration_reviews.approve.retry", configId: config.id }, "approve met a lock conflict");
+        return reply.status(409).send(RETRY_ANSWER);
+      }
       throw err;
     }
 
-    // Fire-and-forget PDF pre-render. Uploads the rendered PDF to R2
-    // under a content-hashed key and sets `snapshot.pdfUrl`, so the
-    // /hallkeeper/:configId/sheet route can redirect to a CDN URL
-    // instead of rendering on-demand. Failures log and fall back to
-    // on-demand — no error path blocks the approval response.
-    schedulePrerender(db, env, request.log, {
-      snapshotId: approved.id,
-      configId: config.id,
-      version: approved.version,
-      sourceHash: approved.sourceHash,
-      payload: approved.payload,
-    });
-
-    const note = body.data.note?.trim();
-    const trimmedNote = note !== undefined && note.length > 0 ? note : null;
-    await appendReviewHistory(db, {
-      configurationId: config.id,
-      fromStatus: config.reviewStatus,
-      toStatus: "approved",
-      changedBy: request.user.id,
-      note: trimmedNote,
-    });
+    // No PDF is rendered or stored here. The sheet can carry allergy and
+    // access notes, so it is served only by the signed-in
+    // /hallkeeper/:configId/sheet route, rendered per request; nothing is
+    // written to a bucket and `snapshot.pdfUrl` is never set.
 
     // Notify planner + every hallkeeper on duty at the venue. The two
     // emails are intentionally distinct: planner's CTA is planner / sheet
@@ -614,7 +796,7 @@ export async function configurationReviewRoutes(
       payload: approved.payload,
     });
 
-    if (ctx.planner !== null) {
+    if (body.data.notifyTeam && ctx.planner !== null) {
       fireEmail(
         db,
         request.log,
@@ -634,7 +816,7 @@ export async function configurationReviewRoutes(
       );
     }
 
-    for (const hk of ctx.hallkeepers) {
+    for (const hk of body.data.notifyTeam ? ctx.hallkeepers : []) {
       fireEmail(
         db,
         request.log,
@@ -651,7 +833,8 @@ export async function configurationReviewRoutes(
       );
     }
 
-    return { data: { reviewStatus: "approved" as const, snapshot: approved } };
+    return { data: { reviewStatus: "approved" as const, snapshot: approved,
+      notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
   });
 
   // -------------------------------------------------------------------------
@@ -682,7 +865,7 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    if (!canTransition(config.reviewStatus, "rejected", request.user.role)) {
+    if (!canTransition(config.reviewStatus, "rejected", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
         error: `Cannot reject from state '${config.reviewStatus}'`,
         code: "INVALID_TRANSITION",
@@ -690,15 +873,19 @@ export async function configurationReviewRoutes(
       });
     }
 
-    await executeTransition({
+    const moved = await executeTransition({
       db,
       config,
       toStatus: "rejected",
       changedBy: request.user.id,
       note: body.data.note,
+      judgedSnapshotId: body.data.snapshotId,
     });
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
 
-    // Notify planner with the reviewer's note so they know why.
+    // Notify planner with the reviewer's note so they know why. Keyed by this
+    // decision: a layout sent back unchanged keeps its version, and the
+    // venue's next answer on it is a new email, not a repeat of this one.
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
     const ctx = await loadReviewEmailContext(db, config, request.user);
     const latest = await getLatestSnapshot(db, config.id);
@@ -708,7 +895,7 @@ export async function configurationReviewRoutes(
         db,
         request.log,
         ctx.planner.email,
-        `config-rejected:${config.id}:v${String(snapshotVersion)}:${ctx.planner.id}`,
+        `config-rejected:${moved.historyId}:${ctx.planner.id}`,
         configRejected({
           eventName: config.name,
           venueName: ctx.venueName,
@@ -752,7 +939,7 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    if (!canTransition(config.reviewStatus, "changes_requested", request.user.role)) {
+    if (!canTransition(config.reviewStatus, "changes_requested", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
         error: `Cannot request changes from state '${config.reviewStatus}'`,
         code: "INVALID_TRANSITION",
@@ -760,15 +947,18 @@ export async function configurationReviewRoutes(
       });
     }
 
-    await executeTransition({
+    const moved = await executeTransition({
       db,
       config,
       toStatus: "changes_requested",
       changedBy: request.user.id,
       note: body.data.note,
+      judgedSnapshotId: body.data.snapshotId,
     });
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
 
-    // Notify planner with the list of requested changes.
+    // Notify planner with the list of requested changes, keyed by this
+    // decision as the rejection's email is.
     const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
     const ctx = await loadReviewEmailContext(db, config, request.user);
     const latest = await getLatestSnapshot(db, config.id);
@@ -778,7 +968,7 @@ export async function configurationReviewRoutes(
         db,
         request.log,
         ctx.planner.email,
-        `config-changes-requested:${config.id}:v${String(snapshotVersion)}:${ctx.planner.id}`,
+        `config-changes-requested:${moved.historyId}:${ctx.planner.id}`,
         configChangesRequested({
           eventName: config.name,
           venueName: ctx.venueName,
@@ -818,7 +1008,7 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    if (!canTransition(config.reviewStatus, "withdrawn", request.user.role)) {
+    if (!canTransition(config.reviewStatus, "withdrawn", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
         error: `Cannot withdraw from state '${config.reviewStatus}'`,
         code: "INVALID_TRANSITION",
@@ -827,13 +1017,14 @@ export async function configurationReviewRoutes(
     }
 
     const note = body.data.note?.trim();
-    await executeTransition({
+    const moved = await executeTransition({
       db,
       config,
       toStatus: "withdrawn",
       changedBy: request.user.id,
       note: note !== undefined && note.length > 0 ? note : null,
     });
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
 
     return { data: { reviewStatus: "withdrawn" as const } };
   });
@@ -857,7 +1048,7 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    if (!canTransition(config.reviewStatus, "archived", request.user.role)) {
+    if (!canTransition(config.reviewStatus, "archived", reviewRole(request.user, config.venueId))) {
       return reply.status(409).send({
         error: `Cannot archive from state '${config.reviewStatus}'`,
         code: "INVALID_TRANSITION",
@@ -865,13 +1056,14 @@ export async function configurationReviewRoutes(
       });
     }
 
-    await executeTransition({
+    const moved = await executeTransition({
       db,
       config,
       toStatus: "archived",
       changedBy: request.user.id,
       note: null,
     });
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
 
     return { data: { reviewStatus: "archived" as const } };
   });
@@ -953,7 +1145,7 @@ export async function configurationReviewRoutes(
     const available: ConfigurationReviewStatus[] = [];
     for (const target of CONFIGURATION_REVIEW_STATUSES) {
       if (target === config.reviewStatus) continue;
-      if (canTransition(config.reviewStatus, target, request.user.role)) {
+      if (canTransition(config.reviewStatus, target, reviewRole(request.user, config.venueId))) {
         available.push(target);
       }
     }
@@ -963,6 +1155,7 @@ export async function configurationReviewRoutes(
         configurationId: config.id,
         currentStatus: config.reviewStatus,
         availableTransitions: available,
+        internalDemoReviewEligible: await internalDemoReviewScope(db, config, request.user) !== null,
       },
     };
   });
@@ -971,10 +1164,15 @@ export async function configurationReviewRoutes(
   // GET /reviews/pending — venue-scoped list of reviews awaiting action
   //
   // Role-scoped results:
-  //   - admin:  all pending reviews across all venues
-  //   - staff:  pending reviews for their venue (submitted, under_review,
-  //             changes_requested)
+  //   - platform admin: all pending reviews across all venues
+  //   - the venue review roles (state-machines/config-review.ts
+  //     VENUE_REVIEW_ROLES — staff, manager, admin): pending reviews for
+  //     their venue (submitted, under_review, changes_requested)
   //   - other:  403 — only approvers can browse the pending queue
+  //
+  // The gate is the transition table's own role set, not a copy of it. When
+  // the widening to manager was made in the state machine alone, a manager
+  // could approve or archive a review it was not allowed to list.
   //
   // "pending" intentionally includes `changes_requested` because from the
   // approver's perspective, a config the planner has revised needs re-review.
@@ -985,7 +1183,7 @@ export async function configurationReviewRoutes(
   server.get("/reviews/pending", { preHandler: [authenticate] }, async (request, reply) => {
     const user = request.user;
     const platformAdmin = isPlatformAdmin(user);
-    if (!platformAdmin && user.role !== "admin" && user.role !== "staff") {
+    if (!platformAdmin && !isVenueReviewRole(user.role)) {
       return reply.status(403).send({
         error: "Only approvers can list pending reviews",
         code: "FORBIDDEN",
@@ -1039,6 +1237,10 @@ export async function configurationReviewRoutes(
             ))
             .orderBy(asc(configurations.submittedAt));
 
+    // The desk's row facts: room, planner, event date, and who moved each
+    // review into its stage, and when.
+    const facts = await pendingReviewFacts(db, scopedRows);
+
     return {
       data: {
         entries: scopedRows.map((r) => ({
@@ -1051,6 +1253,7 @@ export async function configurationReviewRoutes(
           submittedAt: r.submittedAt === null ? null : r.submittedAt.toISOString(),
           updatedAt: r.updatedAt.toISOString(),
           guestCount: r.guestCount,
+          ...facts.get(r.id),
         })),
       },
     };
@@ -1133,7 +1336,6 @@ export async function configurationReviewRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    const role = request.user.role;
     const isOwner = config.userId === request.user.id;
 
     // Drafts are the planner's private workspace. A prior submit-then-
@@ -1149,7 +1351,9 @@ export async function configurationReviewRoutes(
       return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
     }
 
-    const snapshot = role === "staff" || role === "admin" || isPlatformAdmin(request.user)
+    // The latest, submitted or not, is for whoever reviews it at this venue
+    // (a manager decides reviews too); everyone else sees what was approved.
+    const snapshot = isVenueReviewRole(reviewRole(request.user, config.venueId)) || isPlatformAdmin(request.user)
       ? await getLatestSnapshot(db, config.id)
       : await getLatestApprovedSnapshot(db, config.id);
 

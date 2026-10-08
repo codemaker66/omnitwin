@@ -12,7 +12,7 @@ import {
   EventMissionReplaySchema,
   EventMissionTimelineQuerySchema,
   EventMissionTimelineSchema,
-  EventPlanAudienceRoleSchema,
+  toEventPlanAudienceRole,
   StartEventMissionInputSchema,
   TransitionEventMissionInputSchema,
   TransitionEventMissionPhaseInputSchema,
@@ -47,14 +47,14 @@ import {
   updateEventMissionIncident,
   type EventMissionActor,
 } from "../services/event-mission-control.js";
-import { canAccessResource, canManageVenue } from "../utils/query.js";
+import { canAccessInternalEvent, canManageVenue } from "../utils/query.js";
 
-const EventParamSchema = z.object({ eventId: z.string().uuid() }).strict();
-const MissionParamSchema = z.object({ missionId: z.string().uuid() }).strict();
-const PhaseParamSchema = z.object({ missionId: z.string().uuid(), missionPhaseId: z.string().uuid() }).strict();
-const TaskParamSchema = z.object({ missionId: z.string().uuid(), missionTaskId: z.string().uuid() }).strict();
-const IncidentParamSchema = z.object({ missionId: z.string().uuid(), incidentId: z.string().uuid() }).strict();
-const PresenceParamSchema = z.object({ missionId: z.string().uuid(), sessionId: z.string().uuid() }).strict();
+const EventParamSchema = z.object({ eventId: z.uuid() }).strict();
+const MissionParamSchema = z.object({ missionId: z.uuid() }).strict();
+const PhaseParamSchema = z.object({ missionId: z.uuid(), missionPhaseId: z.uuid() }).strict();
+const TaskParamSchema = z.object({ missionId: z.uuid(), missionTaskId: z.uuid() }).strict();
+const IncidentParamSchema = z.object({ missionId: z.uuid(), incidentId: z.uuid() }).strict();
+const PresenceParamSchema = z.object({ missionId: z.uuid(), sessionId: z.uuid() }).strict();
 
 type EventRow = typeof events.$inferSelect;
 type MissionRow = typeof eventMissions.$inferSelect;
@@ -66,7 +66,7 @@ function validationError(reply: FastifyReply, details: unknown): FastifyReply {
 function actorForRequest(request: FastifyRequest): EventMissionActor {
   return {
     userId: request.user.id,
-    role: EventPlanAudienceRoleSchema.parse(request.user.role),
+    role: toEventPlanAudienceRole(request.user.role),
     label: request.user.email,
   };
 }
@@ -87,7 +87,7 @@ async function requireEventRead(
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
     return null;
   }
-  if (!canAccessResource(request.user, event.createdBy, event.venueId)) {
+  if (!canAccessInternalEvent(request.user, event.venueId)) {
     void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
     return null;
   }
@@ -127,7 +127,7 @@ async function requireMissionRead(
     void reply.status(404).send({ error: "Mission not found", code: "NOT_FOUND" });
     return null;
   }
-  if (!canAccessResource(request.user, scope.event.createdBy, scope.mission.venueId)) {
+  if (!canAccessInternalEvent(request.user, scope.mission.venueId)) {
     void reply.status(404).send({ error: "Mission not found", code: "NOT_FOUND" });
     return null;
   }

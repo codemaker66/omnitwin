@@ -4,7 +4,6 @@ import {
   FOOTER_PHONE_DISPLAY,
   FOOTER_PHONE_HREF,
   HALL_LIT_YEARS,
-  enquiryMailtoHref,
 } from "../landing/rite-copy.js";
 
 // -----------------------------------------------------------------------------
@@ -27,35 +26,25 @@ export const FRESH_HEADLINE_KINETIC = "lit";
 export const FRESH_HEADLINE_AFTER = `for ${String(HALL_LIT_YEARS)} years.`;
 
 export const FRESH_LEDE =
-  "Robert Adam's guild hall on Glassford Street — home of Glasgow's trades since 1791, and still the room the city celebrates in. Dinners beneath the dome, ceremonies in candlelight, conferences with two centuries of good company.";
+  "Weddings, dinners and conferences in Robert Adam's Glasgow hall.";
 
 export const FRESH_CTA_DATES = "Ask about a date";
 export const FRESH_CTA_ROOMS = "See the rooms";
-export const FRESH_CTA_TOUR = "Walk the building";
+export const FRESH_CTA_TOUR = "Panorama tour";
 
 /** The whole-building walkthrough — the Twin, at its memorable alias.
  *  149 viewpoints is a capture fact (the scan's own sweep count). */
 export const FRESH_TOUR_HREF = "/tour";
 
-/** Whether the whole-building walkthrough is actually reachable.
- *
- *  FALSE since 2026-08-15. `/tour` loads its scene from `public/twin/`, which is
- *  552 MB and gitignored, so it is never in the Vercel build. The SPA rewrite
- *  answers the missing manifest with index.html and a 200, so the fetch looks
- *  like it SUCCEEDED and only fails when the HTML is parsed as JSON — which is
- *  why this shipped: every layer reported success. Two live CTAs pointed at it.
- *
- *  To turn it back on: publish the twin bundle to R2, set VITE_TWIN_ASSET_BASE
- *  on Vercel, confirm the manifest returns application/json, then flip this to
- *  true. Do not flip it first. */
-// Annotated `boolean`, not inferred `false`: the literal type would make every
-// use statically dead and trip no-unnecessary-condition, which would push the
-// next person to delete the branches rather than flip the flag.
-export const FRESH_TOUR_ENABLED: boolean = false;
-export const FRESH_TOUR_TITLE = "Then walk the whole building";
-export const FRESH_TOUR_LINE =
-  "The full hall in the same capture — 149 viewpoints across every floor, room to room, with dollhouse and plan views.";
-export const FRESH_TOUR_CTA = "Open the walkthrough";
+/** The panorama tour was verified rendering on production on 2026-09-19.
+ *  Production uses its configured asset source; the missing local default
+ *  bundle does not establish live availability. Blake chose on 16 October
+ *  2026 to name what is there: the tour is called the panorama tour, plainly,
+ *  and the 3D room is not mentioned while the founder hold stands. */
+export const FRESH_TOUR_ENABLED: boolean = true;
+export const FRESH_TOUR_TITLE = "Panorama tour";
+export const FRESH_TOUR_LINE = "Captured panoramas of the whole building.";
+export const FRESH_TOUR_CTA = "Open the panorama tour";
 /** The door's ground: the walkthrough's own dollhouse view — product
  *  output, not photography, so the no-repeat photo law is untouched. */
 export const FRESH_TOUR_GROUND = "/images/venue/tour-door-1800.webp";
@@ -65,8 +54,7 @@ export const FRESH_TOUR_GROUND_SIZES = "(max-width: 980px) calc(100vw - 32px), 9
 export const FRESH_TOUR_GROUND_ALT =
   "Trades Hall opened as a captured model — rooms and the spiral stair seen from above in the walkthrough's dollhouse view, viewpoints dotted across the floors";
 export const FRESH_TWIN_BASE = "/venues/trades-hall/twin";
-export const FRESH_DOSSIER_TWIN_CTA = "See this room in the walkthrough";
-export const FRESH_DOSSIER_WALK_CTA = "Step into this room on this page";
+export const FRESH_DOSSIER_TWIN_CTA = "See this room in the panorama tour";
 
 /** Section kickers — the page's running heads: small letterspaced marks
  *  above each heading. Written sentence case; CSS sets them uppercase. */
@@ -77,9 +65,11 @@ export const FRESH_KICKER_ENQUIRE = "The first word";
 export const FRESH_KICKER_HERITAGE = "The story";
 export const FRESH_KICKER_CONTACT = "The people";
 
-export const FRESH_ROOMS_TITLE = "Six rooms, one house";
+// The rooms with published capacities, not every room in the house (the front
+// door shows eight): the title names no count it cannot stand behind.
+export const FRESH_ROOMS_TITLE = "Rooms of one house";
 export const FRESH_ROOMS_LEDE =
-  "Every room is photographed as it is. Capacities are the venue's own published figures.";
+  "Venue-published capacities.";
 
 export interface FreshRoom {
   readonly slug: "grand-hall" | "saloon" | "reception-room" | "robert-adam-room";
@@ -98,9 +88,6 @@ export interface FreshRoom {
   /** Walkthrough deep link (?node/look query) — hero framing for this room,
    *  validated against this photography before shipping. */
   readonly twinLook?: string;
-  /** True when this room also lives on the page itself (the splat embed) —
-   *  its dossier offers the in-page doorway alongside the walkthrough. */
-  readonly inPageWalk?: boolean;
 }
 
 /** Responsive delivery: pre-encoded webp rungs live in
@@ -138,7 +125,7 @@ export const FRESH_ROOMS: readonly FreshRoom[] = [
   {
     slug: "grand-hall",
     name: "The Grand Hall",
-    line: "Dinner beneath the dome, the silk frieze of the trades above you.",
+    line: "Dinner beneath the dome.",
     image: tradesHallVenueImages.grandHall,
     alt: "The Grand Hall dressed and candlelit beneath the dome",
     width: 1535,
@@ -149,7 +136,7 @@ export const FRESH_ROOMS: readonly FreshRoom[] = [
   {
     slug: "saloon",
     name: "The Saloon",
-    line: "Panelled walls and stained glass — made for speeches and toasts.",
+    line: "Panelled walls and stained glass.",
     image: tradesHallVenueImages.saloon,
     alt: "The Saloon, stained-glass windows above panelled walls",
     width: 1535,
@@ -160,9 +147,8 @@ export const FRESH_ROOMS: readonly FreshRoom[] = [
   {
     slug: "reception-room",
     name: "The Reception Room",
-    line: "Where an evening at Trades Hall begins.",
+    line: "Ceremonies and receptions.",
     twinLook: "node=scan_126&look=scan_126%2C-20%2C4%2C75",
-    inPageWalk: true,
     image: tradesHallVenueImages.receptionRoom,
     alt: "The Reception Room dressed for a ceremony, candles along the aisle",
     width: 1536,
@@ -172,7 +158,7 @@ export const FRESH_ROOMS: readonly FreshRoom[] = [
   {
     slug: "robert-adam-room",
     name: "The Robert Adam Room",
-    line: "The architect's own room, at its most intimate scale.",
+    line: "An intimate ceremony room.",
     image: tradesHallVenueImages.robertAdamRoom,
     alt: "A bride mid-aisle at a ceremony in the Robert Adam Room",
     width: 1122,
@@ -197,23 +183,23 @@ export const FRESH_MOTTO = "Union is strength";
 export const FRESH_MOTTO_ATTR = "The motto of the Trades House of Glasgow";
 
 export const FRESH_GALLERIES_NOTE =
-  "The North and South Galleries seat forty each — quieter rooms for planning meetings, drinks, and green-room use.";
+  "North and South Galleries: 40 seats each.";
 
-export const FRESH_RATES_TITLE = "Weddings, plainly priced";
+export const FRESH_RATES_TITLE = "Wedding hire";
 export const FRESH_RATES_NOTE =
-  "Rates below are for exclusive wedding use of the hall. For dinners, conferences, and everything else, ask — every event is quoted on its shape.";
+  "Exclusive wedding hire. Contact the team for other events.";
 
 /** The Enquiry Composer — the page answers with published fit, then writes
- *  the email. Sentences it composes live in enquiry-fit.ts, swept there. */
+ *  the enquiry and posts it. Sentences it composes live in enquiry-fit.ts,
+ *  swept there. */
 export const FRESH_ENQUIRY_TITLE = "Ask about a date";
 export const FRESH_ENQUIRY_LEDE =
-  "Tell the page your occasion and it will tell you the room, from the venue's own figures — then send the enquiry, or call.";
+  "Choose an occasion and guest count to find a room.";
 export const FRESH_ENQUIRY_EVENT_LABEL = "The occasion";
 export const FRESH_ENQUIRY_GUESTS_LABEL = "Guests";
-export const FRESH_ENQUIRY_DATE_LABEL = "The date, if you have one";
+export const FRESH_ENQUIRY_DATE_LABEL = "Date (optional)";
 export const FRESH_ENQUIRY_GUESTS_PROMPT =
-  "Tell us how many you are, and the rooms will sort themselves.";
-export const FRESH_ENQUIRY_SEND = "Open in your email app";
+  "Enter a guest count to see suitable rooms.";
 export const FRESH_ENQUIRY_COPY_ACTION = "Copy the enquiry";
 export const FRESH_ENQUIRY_COPIED = "Copied";
 export const FRESH_ENQUIRY_OR_CALL = "or call";
@@ -225,48 +211,53 @@ export const FRESH_ENQUIRY_OR_CALL = "or call";
  *  needs to reply. */
 export const FRESH_ENQUIRY_NAME_LABEL = "Your name";
 export const FRESH_ENQUIRY_EMAIL_LABEL = "Your email";
-export const FRESH_ENQUIRY_PHONE_LABEL = "Your phone, if you would like a call";
+export const FRESH_ENQUIRY_PHONE_LABEL = "Phone";
 export const FRESH_ENQUIRY_OPTIONAL = "optional";
 
 export const FRESH_ENQUIRY_SUBMIT = "Send enquiry";
 export const FRESH_ENQUIRY_SENDING = "Sending…";
-export const FRESH_ENQUIRY_EMAIL_REQUIRED = "Add an email address and the team can write back.";
-export const FRESH_ENQUIRY_EMAIL_INVALID = "That email address does not look right.";
-export const FRESH_ENQUIRY_SENT_TITLE = "Your enquiry is with the team";
+export const FRESH_ENQUIRY_EMAIL_REQUIRED = "Enter your email address.";
+export const FRESH_ENQUIRY_EMAIL_INVALID = "Enter a valid email address.";
+
+/**
+ * Why Send holds the date, in the owner's words (FreshEnquiry's
+ * eventDateRefusal names which). Blake chose on 13 November 2026 that the
+ * forms refuse a date before today, and on 14 November these three
+ * sentences, word for word: a date before the guest's own today; a year
+ * past the last the API takes (a doubled key gives 20277), "Four digits";
+ * and a day the calendar does not have (30 February), "From the calendar".
+ */
+export const FRESH_ENQUIRY_DATE_BEFORE_TODAY = "Choose a date from today onwards.";
+export const FRESH_ENQUIRY_DATE_AFTER_LAST = "Choose a year with four digits.";
+export const FRESH_ENQUIRY_DATE_NOT_A_DATE = "Choose a date from the calendar.";
+
+export const FRESH_ENQUIRY_SENT_TITLE = "Enquiry sent";
 export const FRESH_ENQUIRY_SENT_LINE =
-  "Someone at Trades Hall will read it and reply by email. If it is urgent, the phone is quicker.";
+  "The events team will reply by email.";
+/** T-616: this used to read "Try your email app or call the hall." The email
+ *  app was the mailto the composer no longer offers, so half the instruction
+ *  pointed nowhere. The phone number sits on screen beside this line and is
+ *  the fallback that actually reaches a person. */
 export const FRESH_ENQUIRY_ERROR =
-  "That did not send — the fault is ours, not yours. Send it from your own email app instead, or call the hall.";
+  "Enquiry not sent. Try again, or call the hall.";
+
+/** Prefix for the Craft the Discover Your Craft quiz drew, carried into the
+ *  message so an introduction request does not reach the team looking like an
+ *  ordinary wedding enquiry. The quiz used to put this in a mailto body. */
+export const FRESH_ENQUIRY_CRAFT_PREFIX = "From the Discover Your Craft quiz, my Craft was";
 
 /** Shown at the point of collection, as UK GDPR transparency requires. */
 export const FRESH_ENQUIRY_PRIVACY_NOTE =
-  "Your details go to Trades Hall so they can answer this enquiry, and are not used for anything else.";
+  "Your details go to Trades Hall so they can answer this enquiry, and are kept as a record of it.";
 export const FRESH_ENQUIRY_PRIVACY_LINK = "How we handle your data";
 export const FRESH_ENQUIRY_PRIVACY_HREF = "/privacy";
 
-/** Walk the room — the poster-first capture embed. The poster is a render
- *  of the captured scene (never one of the venue photographs, so the
- *  no-repeat law holds); the room itself loads only when invited. */
-export const FRESH_WALK_TITLE = "Walk the room";
+/** The section that used to announce the unavailable 3D room. While the
+ *  founder hold stands it offers what exists instead — the panorama tour and
+ *  the room photographs above — and no 3D room is mentioned or pictured. */
+export const FRESH_WALK_TITLE = "Look around";
 export const FRESH_WALK_LEDE =
-  "The Reception Room, captured — rendered live in your browser, not a photograph. Step in, look around from where the scanner stood, and move a table with your own hands.";
-export const FRESH_WALK_CHIP = "This is not a photograph.";
-export const FRESH_WALK_WAKE = "Step in";
-export const FRESH_WALK_SIZE_NOTE =
-  "Loads the captured room — about 60 MB, best on wifi.";
-export const FRESH_WALK_LOADING = "The room is arriving";
-export const FRESH_WALK_HINT =
-  "Drag to look around · drag the gold table to move it · arrow keys nudge · Esc steps out";
-export const FRESH_WALK_FAILED =
-  "The captured room couldn't open in this browser — the photographs above still tell the truth.";
-export const FRESH_WALK_NOTE =
-  "The same capture drives Venviewer, the planning tool beneath this page.";
-export const FRESH_WALK_POSTER = "/images/venue/walk-poster-1120.webp";
-export const FRESH_WALK_POSTER_SRCSET =
-  "/images/venue/walk-poster-560.webp 560w, /images/venue/walk-poster-1120.webp 1120w";
-export const FRESH_WALK_POSTER_SIZES = "(max-width: 980px) calc(100vw - 32px), 900px";
-export const FRESH_WALK_POSTER_ALT =
-  "The Reception Room as a captured scene, rendered by Venviewer — not a photograph";
+  "Explore the building in captured panoramas, or see the venue's photographs of each room above.";
 
 /** The room dossiers — each card opens into the room's own page-within-
  *  the-page: published dimensions, and every capacity drawn to count. */
@@ -277,7 +268,7 @@ export const FRESH_DOSSIER_DRAWN_NOTE = "drawn to count";
 
 export const FRESH_HERITAGE_TITLE = "The house of the trades";
 export const FRESH_HERITAGE_BODY =
-  "Trades Hall was designed by Robert Adam and has served as the meeting place of the Trades House of Glasgow — the city's fourteen incorporated crafts — since 1791. It is the oldest building in Glasgow still used for its original purpose. When you celebrate here, you are keeping its diary going.";
+  "Designed by Robert Adam in 1791, Trades Hall has been home to Glasgow's fourteen incorporated crafts since it opened in 1794.";
 
 export const FRESH_CONTACT_TITLE = "Speak with the events team";
 export const FRESH_CONTACT_TEL_LABEL = "Telephone";
@@ -286,7 +277,6 @@ export const FRESH_CONTACT_VISIT_LABEL = "Visit";
 export const FRESH_CONTACT_PHONE_DISPLAY = FOOTER_PHONE_DISPLAY;
 export const FRESH_CONTACT_PHONE_HREF = FOOTER_PHONE_HREF;
 export const FRESH_CONTACT_EMAIL = FOOTER_EMAIL;
-export const freshEnquiryHref = (): string => enquiryMailtoHref();
 
 export const FRESH_ADDRESS = "85 Glassford Street, Glasgow G1 1UH";
 export const FRESH_MAPS_HREF = "https://maps.google.com/?q=Trades+Hall+of+Glasgow,+85+Glassford+Street,+Glasgow+G1+1UH";
@@ -331,7 +321,6 @@ export function allFreshCopy(): readonly string[] {
     FRESH_TOUR_CTA,
     FRESH_TOUR_GROUND_ALT,
     FRESH_DOSSIER_TWIN_CTA,
-    FRESH_DOSSIER_WALK_CTA,
     FRESH_KICKER_ROOMS,
     FRESH_KICKER_WALK,
     FRESH_KICKER_RATES,
@@ -355,7 +344,6 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_GUESTS_LABEL,
     FRESH_ENQUIRY_DATE_LABEL,
     FRESH_ENQUIRY_GUESTS_PROMPT,
-    FRESH_ENQUIRY_SEND,
     FRESH_ENQUIRY_COPY_ACTION,
     FRESH_ENQUIRY_COPIED,
     FRESH_ENQUIRY_OR_CALL,
@@ -367,9 +355,13 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_SENDING,
     FRESH_ENQUIRY_EMAIL_REQUIRED,
     FRESH_ENQUIRY_EMAIL_INVALID,
+    FRESH_ENQUIRY_DATE_BEFORE_TODAY,
+    FRESH_ENQUIRY_DATE_AFTER_LAST,
+    FRESH_ENQUIRY_DATE_NOT_A_DATE,
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
     FRESH_ENQUIRY_ERROR,
+    FRESH_ENQUIRY_CRAFT_PREFIX,
     FRESH_ENQUIRY_PRIVACY_NOTE,
     FRESH_ENQUIRY_PRIVACY_LINK,
     FRESH_DOSSIER_OPEN,
@@ -378,14 +370,6 @@ export function allFreshCopy(): readonly string[] {
     FRESH_DOSSIER_DRAWN_NOTE,
     FRESH_WALK_TITLE,
     FRESH_WALK_LEDE,
-    FRESH_WALK_CHIP,
-    FRESH_WALK_WAKE,
-    FRESH_WALK_SIZE_NOTE,
-    FRESH_WALK_LOADING,
-    FRESH_WALK_HINT,
-    FRESH_WALK_FAILED,
-    FRESH_WALK_NOTE,
-    FRESH_WALK_POSTER_ALT,
     FRESH_HERITAGE_TITLE,
     FRESH_HERITAGE_BODY,
     FRESH_CONTACT_TITLE,

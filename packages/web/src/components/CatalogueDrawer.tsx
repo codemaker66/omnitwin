@@ -10,6 +10,7 @@ import {
 } from "../lib/catalogue.js";
 import type { CatalogueItem } from "../lib/catalogue.js";
 import { isSceneFurniturePlacement } from "../lib/table-dressing.js";
+import { FurnitureCataloguePreview } from "./shared/FurnitureCataloguePreview.js";
 
 // ---------------------------------------------------------------------------
 // TFT-style bottom shop bar — full-width panel along the bottom
@@ -137,7 +138,7 @@ const cardNameStyle: React.CSSProperties = {
 };
 
 const cardDimStyle: React.CSSProperties = {
-  fontSize: 9,
+  fontSize: 11,
   fontFamily: "'SF Mono', 'Consolas', monospace",
   color: "rgba(140, 165, 200, 0.7)",
   textAlign: "center",
@@ -145,7 +146,7 @@ const cardDimStyle: React.CSSProperties = {
 };
 
 const dragHintStyle: React.CSSProperties = {
-  fontSize: 9,
+  fontSize: 11,
   color: "rgba(140, 165, 200, 0.35)",
   textAlign: "center",
   padding: "0 16px 6px",
@@ -196,7 +197,7 @@ const trashZoneHover: React.CSSProperties = {
 };
 
 const trashLabelStyle: React.CSSProperties = {
-  fontSize: 10,
+  fontSize: 11,
   fontWeight: 600,
   color: "rgba(255, 140, 140, 0.6)",
   letterSpacing: 0.4,
@@ -254,7 +255,7 @@ function ShopCard({
   readonly item: CatalogueItem;
   readonly onDragStart: (id: string) => void;
 }): React.ReactElement {
-  const dims = `${item.width.toFixed(1)} × ${item.depth.toFixed(1)} × ${item.height.toFixed(1)}m`;
+  const dims = `${item.dimensionStatus === "approximate" ? "Approx. " : ""}${item.width.toFixed(1)} × ${item.depth.toFixed(1)} × ${item.height.toFixed(1)}m`;
 
   return (
     <div
@@ -269,20 +270,18 @@ function ShopCard({
         const el = e.currentTarget;
         el.style.borderColor = "rgba(100, 160, 255, 0.5)";
         el.style.boxShadow = cardHoverEffect;
-        el.style.transform = "translateY(-2px)";
       }}
       onPointerLeave={(e) => {
         const el = e.currentTarget;
         el.style.borderColor = "rgba(80, 120, 180, 0.2)";
         el.style.boxShadow = "none";
-        el.style.transform = "none";
       }}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onDragStart(item.id); }}
     >
       <div style={previewContainerStyle} title={item.name}>
-        <ItemPreviewIcon item={item} />
+        <FurnitureCataloguePreview item={item} size={48} fallback={<ItemPreviewIcon item={item} />} />
       </div>
       <span style={cardNameStyle}>{item.name}</span>
       <span style={cardDimStyle}>{dims}</span>

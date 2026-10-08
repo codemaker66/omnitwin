@@ -7,8 +7,11 @@ import type { PricingRule } from "../../api/pricing.js";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
+import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { PolygonEditor } from "./PolygonEditor.js";
+import { clockFace, describeWindow, readWindowDraft, ruleSaveError, WINDOW_COPY } from "./pricing-rule-window.js";
 import "./AdminPanel.css";
+import { useLatestRequest } from "../../hooks/use-latest-request.js";
 
 const MIN_POLYGON_POINTS = 3;
 
@@ -43,16 +46,55 @@ function labelize(value: string): string {
   return value.replace(/_/g, " ");
 }
 
+function counted(count: number, noun: string): string {
+  return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** The rule form is open for a new rule, or on a rule being changed. */
+type RuleForm = { readonly mode: "create" } | { readonly mode: "edit"; readonly rule: PricingRule };
+
+/** What the rule form's inputs say, as strings, for the dirty check. */
+interface RuleFormFields {
+  readonly name: string;
+  readonly type: PricingRule["type"];
+  readonly amount: string;
+  readonly spaceId: string;
+  readonly from: string;
+  readonly until: string;
+}
+
+const EMPTY_RULE_FIELDS: RuleFormFields = { name: "", type: "flat_rate", amount: "", spaceId: "", from: "", until: "" };
+
+function ruleFormButtonLabel(form: RuleForm, saving: boolean): string {
+  if (form.mode === "edit") return saving ? "Saving Changes" : "Save Changes";
+  return saving ? "Creating Rule" : "Create Rule";
+}
+
+/** A rule as the form shows it: Postgres's "HH:MM:SS" on the clock face. */
+function ruleFormFieldsOf(rule: PricingRule): RuleFormFields {
+  return {
+    name: rule.name,
+    type: rule.type,
+    amount: rule.amount,
+    spaceId: rule.spaceId ?? "",
+    from: rule.appliesFrom === null || rule.appliesFrom === undefined ? "" : clockFace(rule.appliesFrom),
+    until: rule.appliesUntil === null || rule.appliesUntil === undefined ? "" : clockFace(rule.appliesUntil),
+  };
+}
+
 interface FormModalProps {
   readonly title: string;
-  readonly description: string;
+  readonly description?: string;
   readonly onClose: () => void;
+  /** Something is entered: a click beside the form then leaves it open.
+   *  Cancel and Escape still close it on purpose. */
+  readonly dirty?: boolean;
   readonly children: ReactNode;
   readonly footer: ReactNode;
   readonly wide?: boolean;
 }
 
-function FormModal({ title, description, onClose, children, footer, wide = false }: FormModalProps): ReactElement {
+function FormModal({ title, description, onClose, dirty = false, children, footer, wide = false }: FormModalProps): ReactElement {
   const trapRef = useFocusTrap<HTMLDivElement>();
   const titleId = `${slugify(title)}-modal-title`;
   const descriptionId = `${slugify(title)}-modal-description`;
@@ -63,9 +105,9 @@ function FormModal({ title, description, onClose, children, footer, wide = false
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      aria-describedby={descriptionId}
+      aria-describedby={description === undefined ? undefined : descriptionId}
       tabIndex={-1}
-      onClick={onClose}
+      onClick={() => { if (!dirty) onClose(); }}
       onKeyDown={(event) => {
         if (event.key === "Escape") onClose();
       }}
@@ -78,9 +120,8 @@ function FormModal({ title, description, onClose, children, footer, wide = false
         }}
       >
         <header className="admin-panel-modal-header">
-          <p className="admin-panel-kicker">Admin record</p>
           <h3 id={titleId}>{title}</h3>
-          <p id={descriptionId}>{description}</p>
+          {description !== undefined ? <p id={descriptionId}>{description}</p> : null}
         </header>
         <div className="admin-panel-form-grid">{children}</div>
         <footer className="admin-panel-modal-footer">{footer}</footer>
@@ -93,20 +134,29 @@ interface TextFieldProps {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  /** Whether the clock or number is only partly typed (the browser's
+   *  `badInput`): its value reads as empty while it is. Told on every change
+   *  and on blur, since an empty value that stays empty raises no change. */
+  readonly onPartial?: (partial: boolean) => void;
   readonly placeholder?: string;
-  readonly type?: "text" | "number";
+  readonly type?: "text" | "number" | "time";
   readonly step?: string;
   readonly min?: string;
+  readonly describedBy?: string;
+  readonly invalid?: boolean;
 }
 
 function TextField({
   label,
   value,
   onChange,
+  onPartial,
   placeholder,
   type = "text",
   step,
   min,
+  describedBy,
+  invalid = false,
 }: TextFieldProps): ReactElement {
   return (
     <label className="admin-panel-field">
@@ -117,8 +167,14 @@ function TextField({
         placeholder={placeholder}
         step={step}
         min={min}
+        aria-describedby={describedBy}
+        aria-invalid={invalid ? true : undefined}
         onChange={(event) => {
           onChange(event.target.value);
+          onPartial?.(event.target.validity.badInput);
+        }}
+        onBlur={(event) => {
+          onPartial?.(event.target.validity.badInput);
         }}
       />
     </label>
@@ -150,17 +206,17 @@ function SelectField({ label, value, onChange, children }: SelectFieldProps): Re
 
 interface StatusPanelProps {
   readonly title: string;
-  readonly body: string;
+  readonly body?: string;
+  readonly active?: boolean;
   readonly actionLabel?: string;
   readonly onAction?: () => void;
 }
 
-function StatusPanel({ title, body, actionLabel, onAction }: StatusPanelProps): ReactElement {
+function StatusPanel({ title, body, active = false, actionLabel, onAction }: StatusPanelProps): ReactElement {
   return (
     <section className="admin-panel-state" role={onAction === undefined ? "status" : "alert"}>
-      <p className="admin-panel-kicker">Admin registry</p>
-      <h2>{title}</h2>
-      <p>{body}</p>
+      <h2>{active && <ActivityIndicator size={28} />} {title}</h2>
+      {body !== undefined ? <p>{body}</p> : null}
       {actionLabel !== undefined && onAction !== undefined ? (
         <button type="button" className="admin-panel-button admin-panel-button--primary" onClick={onAction}>
           {actionLabel}
@@ -200,16 +256,35 @@ export function AdminPanel(): ReactElement {
   const [editSpaceOutline, setEditSpaceOutline] = useState<readonly FloorPlanPoint[]>([]);
   const [deletingSpaceId, setDeletingSpaceId] = useState<string | null>(null);
   const [deletingSpace, setDeletingSpace] = useState(false);
+  // A deleted room that can be brought back: the one just deleted, or the
+  // one whose address a new room asked for.
+  const [deletedSpace, setDeletedSpace] = useState<{ readonly id: string; readonly name: string; readonly venueId: string } | null>(null);
+  const [slugHolder, setSlugHolder] = useState<{ readonly id: string; readonly name: string } | null>(null);
+  const [restoringSpace, setRestoringSpace] = useState(false);
 
   const [pricingRules, setPricingRules] = useState<PricingRule[]>([]);
+  const [pricingRequests, setPricingRequests] = useState(0);
   const [pricingError, setPricingError] = useState<string | null>(null);
-  const [showCreateRule, setShowCreateRule] = useState(false);
-  const [creatingRule, setCreatingRule] = useState(false);
+  // The rule form: open for a new rule, open on a rule being changed, or shut.
+  const [ruleForm, setRuleForm] = useState<RuleForm | null>(null);
+  const [savingRule, setSavingRule] = useState(false);
   const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null);
+  // The rule just deleted, offered back until the next delete or venue.
+  const [deletedRule, setDeletedRule] = useState<PricingRule | null>(null);
+  const [restoringRule, setRestoringRule] = useState(false);
   const [ruleName, setRuleName] = useState("");
   const [ruleType, setRuleType] = useState<PricingRule["type"]>("flat_rate");
   const [ruleAmount, setRuleAmount] = useState("");
   const [ruleSpaceId, setRuleSpaceId] = useState("");
+  // The time of day the rule is for, "HH:MM" each or both empty for any time.
+  const [ruleFrom, setRuleFrom] = useState("");
+  const [ruleUntil, setRuleUntil] = useState("");
+  // A clock only partly typed reads as empty; the save waits for it.
+  const [ruleFromPartial, setRuleFromPartial] = useState(false);
+  const [ruleUntilPartial, setRuleUntilPartial] = useState(false);
+  // What the form said when it opened, so a stray click only closes an
+  // untouched form.
+  const [ruleFormOpened, setRuleFormOpened] = useState<RuleFormFields>(EMPTY_RULE_FIELDS);
 
   const generatedVenueSlug = useMemo(() => slugify(venueName), [venueName]);
   const createVenueDisabled = creatingVenue || venueName.trim() === "" || venueAddress.trim() === "";
@@ -221,7 +296,20 @@ export function AdminPanel(): ReactElement {
     editSpaceName.trim() === "" ||
     editSpaceHeight.trim() === "" ||
     editSpaceOutline.length < MIN_POLYGON_POINTS;
-  const createRuleDisabled = creatingRule || ruleName.trim() === "" || ruleAmount.trim() === "";
+  const ruleWindow = readWindowDraft({ from: ruleFrom, until: ruleUntil });
+  const ruleWindowNote = ruleFromPartial || ruleUntilPartial
+    ? WINDOW_COPY.clockNeeded
+    : ruleWindow.kind === "half" || ruleWindow.kind === "invalid" ? ruleWindow.message : null;
+  const ruleFormFields: RuleFormFields = { name: ruleName, type: ruleType, amount: ruleAmount, spaceId: ruleSpaceId, from: ruleFrom, until: ruleUntil };
+  const ruleFormDirty = (Object.keys(ruleFormFields) as (keyof RuleFormFields)[]).some((key) => ruleFormFields[key] !== ruleFormOpened[key]);
+  const saveRuleDisabled = savingRule || ruleName.trim() === "" || ruleAmount.trim() === "" || ruleWindowNote !== null
+    || (ruleForm?.mode === "edit" && !ruleFormDirty);
+  // A rule's room may have left the venue since; it is named so the office
+  // can keep it or move the rule, instead of reading as venue-wide.
+  const ruleRoomMissing = ruleForm?.mode === "edit" && ruleFormOpened.spaceId !== ""
+    && selectedVenue?.spaces.every((space) => space.id !== ruleFormOpened.spaceId) === true;
+  const venueMutationPending = creatingSpace || updatingSpace || deletingSpace || restoringSpace
+    || deletingVenue || savingRule || deletingRuleId !== null || restoringRule;
 
   const loadVenues = useCallback((): void => {
     setLoading(true);
@@ -239,40 +327,53 @@ export function AdminPanel(): ReactElement {
       });
   }, []);
 
+  const pricingRequest = useLatestRequest();
+  const venueRequest = useLatestRequest();
   const loadPricingRules = useCallback((venueId: string): void => {
+    const ownsRequest = pricingRequest.begin();
     setPricingError(null);
+    setPricingRequests(1);
     void pricingApi.listPricingRules(venueId)
       .then((rules) => {
+        if (!ownsRequest()) return;
         setPricingRules(rules);
       })
       .catch((error: unknown) => {
+        if (!ownsRequest()) return;
         setPricingError(actionError(error, "Pricing rules could not be loaded."));
-      });
-  }, []);
+      })
+      .finally(() => { if (ownsRequest()) setPricingRequests(0); });
+  }, [pricingRequest]);
 
   useEffect(() => {
     loadVenues();
   }, [loadVenues]);
 
   const handleSelectVenue = useCallback((venueId: string): void => {
+    const ownsRequest = venueRequest.begin();
+    pricingRequest.invalidate();
+    setPricingRequests(0);
     setVenueDetailError(null);
     setLoadingVenueId(venueId);
     setPricingRules([]);
     setPricingError(null);
+    setDeletedRule(null);
     void spacesApi.getVenue(venueId)
       .then((venue) => {
+        if (!ownsRequest()) return;
         setSelectedVenue(venue);
         loadPricingRules(venue.id);
       })
       .catch((error: unknown) => {
+        if (!ownsRequest()) return;
         const message = actionError(error, "Failed to load venue");
         setVenueDetailError(message);
         addToast(message, "error");
       })
       .finally(() => {
-        setLoadingVenueId(null);
+        if (ownsRequest()) setLoadingVenueId(null);
       });
-  }, [addToast, loadPricingRules]);
+  }, [addToast, loadPricingRules, pricingRequest, venueRequest]);
 
   const handleCreateVenue = async (): Promise<void> => {
     if (createVenueDisabled) return;
@@ -317,9 +418,32 @@ export function AdminPanel(): ReactElement {
       setSpaceOutline([]);
       handleSelectVenue(selectedVenue.id);
     } catch (error: unknown) {
+      setSlugHolder(spacesApi.deletedRoomHoldingSlug(error));
       addToast(actionError(error, "Failed to create space"), "error");
     } finally {
       setCreatingSpace(false);
+    }
+  };
+
+  const handleRestoreSpace = async (room: { readonly id: string; readonly name: string }): Promise<void> => {
+    if (selectedVenue === null || restoringSpace) return;
+    setRestoringSpace(true);
+    try {
+      await spacesApi.restoreSpace(selectedVenue.id, room.id);
+      addToast(`"${room.name}" is back`, "success");
+      setDeletedSpace(null);
+      if (slugHolder?.id === room.id) {
+        setSlugHolder(null);
+        setShowCreateSpace(false);
+        setSpaceName("");
+        setSpaceHeight("");
+        setSpaceOutline([]);
+      }
+      handleSelectVenue(selectedVenue.id);
+    } catch (error: unknown) {
+      addToast(actionError(error, "Could not bring the space back. It is still deleted."), "error");
+    } finally {
+      setRestoringSpace(false);
     }
   };
 
@@ -328,6 +452,12 @@ export function AdminPanel(): ReactElement {
     setDeletingVenue(true);
     try {
       await spacesApi.deleteVenue(selectedVenue.id);
+      venueRequest.invalidate();
+      pricingRequest.invalidate();
+      setLoadingVenueId(null);
+      setPricingRequests(0);
+      setPricingRules([]);
+      setPricingError(null);
       addToast("Venue deleted", "success");
       setSelectedVenue(null);
       setShowDeleteVenue(false);
@@ -377,6 +507,7 @@ export function AdminPanel(): ReactElement {
     try {
       await spacesApi.deleteSpace(selectedVenue.id, spaceId);
       addToast("Space deleted", "success");
+      setDeletedSpace({ id: spaceId, name: selectedVenue.spaces.find((space) => space.id === spaceId)?.name ?? "the space", venueId: selectedVenue.id });
       setDeletingSpaceId(null);
       handleSelectVenue(selectedVenue.id);
     } catch (error: unknown) {
@@ -386,40 +517,86 @@ export function AdminPanel(): ReactElement {
     }
   };
 
-  const handleCreateRule = async (): Promise<void> => {
-    if (selectedVenue === null || createRuleDisabled) return;
+  const openRuleForm = (form: RuleForm): void => {
+    const fields = form.mode === "edit" ? ruleFormFieldsOf(form.rule) : EMPTY_RULE_FIELDS;
+    setRuleName(fields.name);
+    setRuleType(fields.type);
+    setRuleAmount(fields.amount);
+    setRuleSpaceId(fields.spaceId);
+    setRuleFrom(fields.from);
+    setRuleUntil(fields.until);
+    setRuleFromPartial(false);
+    setRuleUntilPartial(false);
+    setRuleFormOpened(fields);
+    setRuleForm(form);
+  };
+
+  const closeRuleForm = (): void => {
+    setRuleForm(null);
+    setRuleName("");
+    setRuleType("flat_rate");
+    setRuleAmount("");
+    setRuleSpaceId("");
+    setRuleFrom("");
+    setRuleUntil("");
+    setRuleFromPartial(false);
+    setRuleUntilPartial(false);
+    setRuleFormOpened(EMPTY_RULE_FIELDS);
+  };
+
+  const handleSaveRule = async (): Promise<void> => {
+    if (selectedVenue === null || ruleForm === null || saveRuleDisabled) return;
     const amount = Number.parseFloat(ruleAmount);
     if (!Number.isFinite(amount) || amount < 0) {
       addToast("Amount must be a non-negative number", "error");
       return;
     }
-    setCreatingRule(true);
+    // Both times or neither, as the API insists; the button is held while
+    // the form says otherwise, so this only guards the type.
+    if (ruleWindow.kind !== "any" && ruleWindow.kind !== "set") return;
+    const body = {
+      name: ruleName.trim(),
+      type: ruleType,
+      amount,
+      spaceId: ruleSpaceId !== "" ? ruleSpaceId : null,
+      appliesFrom: ruleWindow.appliesFrom,
+      appliesUntil: ruleWindow.appliesUntil,
+    };
+    setSavingRule(true);
     try {
-      await pricingApi.createPricingRule(selectedVenue.id, {
-        name: ruleName.trim(),
-        type: ruleType,
-        amount,
-        spaceId: ruleSpaceId !== "" ? ruleSpaceId : null,
-      });
-      addToast("Pricing rule created", "success");
-      setShowCreateRule(false);
-      setRuleName("");
-      setRuleAmount("");
-      setRuleSpaceId("");
+      if (ruleForm.mode === "edit") {
+        // Only what changed goes: a field left as it was is not re-sent,
+        // so a rule whose room has since left the venue can still be renamed.
+        const opened = ruleFormOpened;
+        const windowChanged = ruleFrom !== opened.from || ruleUntil !== opened.until;
+        const change: pricingApi.UpdatePricingRuleInput = {
+          ...(ruleName !== opened.name ? { name: body.name } : {}),
+          ...(ruleType !== opened.type ? { type: body.type } : {}),
+          ...(ruleAmount !== opened.amount ? { amount: body.amount } : {}),
+          ...(ruleSpaceId !== opened.spaceId ? { spaceId: body.spaceId } : {}),
+          ...(windowChanged ? { appliesFrom: body.appliesFrom, appliesUntil: body.appliesUntil } : {}),
+        };
+        await pricingApi.updatePricingRule(selectedVenue.id, ruleForm.rule.id, change);
+        addToast("Pricing rule saved", "success");
+      } else {
+        await pricingApi.createPricingRule(selectedVenue.id, body);
+        addToast("Pricing rule created", "success");
+      }
+      closeRuleForm();
       loadPricingRules(selectedVenue.id);
     } catch (error: unknown) {
-      addToast(actionError(error, "Failed to create pricing rule"), "error");
+      addToast(ruleSaveError(error, ruleForm.mode === "edit" ? "Failed to save pricing rule" : "Failed to create pricing rule"), "error");
     } finally {
-      setCreatingRule(false);
+      setSavingRule(false);
     }
   };
 
-  const handleDeleteRule = async (ruleId: string): Promise<void> => {
+  const handleDeleteRule = async (rule: PricingRule): Promise<void> => {
     if (selectedVenue === null || deletingRuleId !== null) return;
-    setDeletingRuleId(ruleId);
+    setDeletingRuleId(rule.id);
     try {
-      await pricingApi.deletePricingRule(selectedVenue.id, ruleId);
-      addToast("Pricing rule deleted", "success");
+      await pricingApi.deletePricingRule(selectedVenue.id, rule.id);
+      setDeletedRule(rule);
       loadPricingRules(selectedVenue.id);
     } catch (error: unknown) {
       addToast(actionError(error, "Failed to delete pricing rule"), "error");
@@ -428,8 +605,23 @@ export function AdminPanel(): ReactElement {
     }
   };
 
+  const handleRestoreRule = async (): Promise<void> => {
+    if (selectedVenue === null || deletedRule === null || restoringRule) return;
+    setRestoringRule(true);
+    try {
+      await pricingApi.restorePricingRule(selectedVenue.id, deletedRule.id, deletedRule.isActive);
+      addToast(`Pricing rule "${deletedRule.name}" is back`, "success");
+      setDeletedRule(null);
+      loadPricingRules(selectedVenue.id);
+    } catch (error: unknown) {
+      addToast(actionError(error, "Could not bring the pricing rule back. It is still deleted."), "error");
+    } finally {
+      setRestoringRule(false);
+    }
+  };
+
   if (loading) {
-    return <StatusPanel title="Loading venues" body="Venue, room, and pricing registry records are loading." />;
+    return <StatusPanel active title="Loading venues" />;
   }
 
   if (loadError !== null) {
@@ -449,7 +641,12 @@ export function AdminPanel(): ReactElement {
         <button
           type="button"
           className="admin-panel-link"
+          disabled={venueMutationPending}
           onClick={() => {
+            venueRequest.invalidate();
+            pricingRequest.invalidate();
+            setLoadingVenueId(null);
+            setPricingRequests(0);
             setSelectedVenue(null);
           }}
         >
@@ -458,7 +655,6 @@ export function AdminPanel(): ReactElement {
 
         <header className="admin-panel-header">
           <div>
-            <p className="admin-panel-kicker">Admin venue record</p>
             <h2 id="admin-panel-venue-title">{selectedVenue.name}</h2>
             <p>{selectedVenue.address}</p>
           </div>
@@ -472,6 +668,8 @@ export function AdminPanel(): ReactElement {
             Delete Venue
           </button>
         </header>
+
+        {loadingVenueId === selectedVenue.id && <ActivityStatus>Refreshing venue details…</ActivityStatus>}
 
         <div className="admin-panel-metrics" aria-label="Venue registry summary">
           <article>
@@ -491,7 +689,6 @@ export function AdminPanel(): ReactElement {
         <section className="admin-panel-section" aria-labelledby="admin-panel-spaces-title">
           <div className="admin-panel-section-header">
             <div>
-              <p className="admin-panel-kicker">Room registry</p>
               <h3 id="admin-panel-spaces-title">Spaces</h3>
             </div>
             <button
@@ -504,6 +701,24 @@ export function AdminPanel(): ReactElement {
               New Space
             </button>
           </div>
+
+          {deletedSpace !== null && deletedSpace.venueId === selectedVenue.id && (
+            <div className="admin-panel-undo" role="status">
+              <span>Deleted &ldquo;{deletedSpace.name}&rdquo;.</span>
+              <button
+                type="button"
+                className="admin-panel-button admin-panel-button--secondary"
+                disabled={restoringSpace}
+                aria-busy={restoringSpace}
+                aria-label={`Undo: bring back ${deletedSpace.name}`}
+                onClick={() => {
+                  void handleRestoreSpace(deletedSpace);
+                }}
+              >
+                {restoringSpace && <ActivityIndicator size={16} />} Undo
+              </button>
+            </div>
+          )}
 
           {selectedVenue.spaces.length === 0 ? (
             <div className="admin-panel-empty">No spaces yet. Create one before layout planning, pricing, or loadout work can be trusted.</div>
@@ -547,14 +762,13 @@ export function AdminPanel(): ReactElement {
         <section className="admin-panel-section" aria-labelledby="admin-panel-pricing-title">
           <div className="admin-panel-section-header">
             <div>
-              <p className="admin-panel-kicker">Commercial registry</p>
               <h3 id="admin-panel-pricing-title">Room Hire Pricing</h3>
             </div>
             <button
               type="button"
               className="admin-panel-button admin-panel-button--primary"
               onClick={() => {
-                setShowCreateRule(true);
+                openRuleForm({ mode: "create" });
               }}
             >
               New Rule
@@ -576,8 +790,26 @@ export function AdminPanel(): ReactElement {
             </div>
           ) : null}
 
+          {deletedRule !== null && (
+            <div className="admin-panel-undo" role="status">
+              <span>Deleted &ldquo;{deletedRule.name}&rdquo;.</span>
+              <button
+                type="button"
+                className="admin-panel-button admin-panel-button--secondary"
+                disabled={restoringRule}
+                aria-busy={restoringRule}
+                aria-label={`Undo: bring back ${deletedRule.name}`}
+                onClick={() => {
+                  void handleRestoreRule();
+                }}
+              >
+                {restoringRule && <ActivityIndicator size={16} />} Undo
+              </button>
+            </div>
+          )}
+          {pricingRequests > 0 && <ActivityStatus>Loading pricing rules…</ActivityStatus>}
           {pricingRules.length === 0 ? (
-            <div className="admin-panel-empty">No pricing rules configured.</div>
+            pricingRequests === 0 && <div className="admin-panel-empty">No pricing rules configured.</div>
           ) : (
             <div className="admin-panel-table-wrap">
               <table className="admin-panel-table">
@@ -586,6 +818,7 @@ export function AdminPanel(): ReactElement {
                     <th>Rule</th>
                     <th>Amount</th>
                     <th>Type</th>
+                    <th>Hours</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
@@ -596,22 +829,35 @@ export function AdminPanel(): ReactElement {
                       <td>{rule.name}</td>
                       <td>{formatCurrency(rule.amount)}</td>
                       <td>{labelize(rule.type)}</td>
+                      <td className="admin-panel-hours">{describeWindow(rule)}</td>
                       <td>
                         <span className={`admin-panel-chip ${rule.isActive ? "admin-panel-chip--ready" : "admin-panel-chip--blocked"}`}>
                           {rule.isActive ? "Active" : "Inactive"}
                         </span>
                       </td>
-                      <td>
+                      <td className="admin-panel-row-actions">
+                        <button
+                          type="button"
+                          className="admin-panel-button admin-panel-button--secondary"
+                          aria-label={`Edit pricing rule ${rule.name}`}
+                          disabled={venueMutationPending}
+                          onClick={() => {
+                            openRuleForm({ mode: "edit", rule });
+                          }}
+                        >
+                          Edit
+                        </button>
                         <button
                           type="button"
                           className="admin-panel-button admin-panel-button--danger-subtle"
                           aria-label={`Delete pricing rule ${rule.name}`}
                           disabled={deletingRuleId !== null}
+                          aria-busy={deletingRuleId === rule.id}
                           onClick={() => {
-                            void handleDeleteRule(rule.id);
+                            void handleDeleteRule(rule);
                           }}
                         >
-                          {deletingRuleId === rule.id ? "Deleting" : "Delete"}
+                          {deletingRuleId === rule.id && <ActivityIndicator size={16} />} {deletingRuleId === rule.id ? "Deleting" : "Delete"}
                         </button>
                       </td>
                     </tr>
@@ -625,12 +871,14 @@ export function AdminPanel(): ReactElement {
         {showCreateSpace ? (
           <FormModal
             title="New Space"
-            description="Create a room record with planning geometry. The polygon must describe a real floor outline before the space can be saved."
+            description="Use the room’s actual floor outline."
             wide
+            dirty={spaceName !== "" || spaceHeight !== "" || spaceOutline.length > 0}
             onClose={() => {
               if (creatingSpace) return;
               setShowCreateSpace(false);
               setSpaceOutline([]);
+              setSlugHolder(null);
             }}
             footer={(
               <>
@@ -641,6 +889,7 @@ export function AdminPanel(): ReactElement {
                   onClick={() => {
                     setShowCreateSpace(false);
                     setSpaceOutline([]);
+                    setSlugHolder(null);
                   }}
                 >
                   Cancel
@@ -653,12 +902,29 @@ export function AdminPanel(): ReactElement {
                     void handleCreateSpace();
                   }}
                 >
-                  {creatingSpace ? "Creating Space" : "Create Space"}
+                  {creatingSpace && <ActivityIndicator size={18} />} {creatingSpace ? "Creating Space" : "Create Space"}
                 </button>
               </>
             )}
           >
-            <TextField label="Space Name" value={spaceName} onChange={setSpaceName} placeholder="Grand Hall" />
+            <TextField label="Space Name" value={spaceName} onChange={(name) => { setSpaceName(name); setSlugHolder(null); }} placeholder="Grand Hall" />
+            {slugHolder !== null && (
+              <div className="admin-panel-undo" role="status">
+                <span>&ldquo;{slugHolder.name}&rdquo; was deleted and still has this name. Bring it back as it was, or choose another name.</span>
+                <button
+                  type="button"
+                  className="admin-panel-button admin-panel-button--secondary"
+                  disabled={restoringSpace}
+                  aria-busy={restoringSpace}
+                  aria-label={`Bring back ${slugHolder.name}`}
+                  onClick={() => {
+                    void handleRestoreSpace(slugHolder);
+                  }}
+                >
+                  {restoringSpace && <ActivityIndicator size={16} />} Bring it back
+                </button>
+              </div>
+            )}
             <div className="admin-panel-field admin-panel-field--wide">
               <span>Floor plan</span>
               <PolygonEditor value={spaceOutline} onChange={setSpaceOutline} disabled={creatingSpace} />
@@ -667,34 +933,32 @@ export function AdminPanel(): ReactElement {
           </FormModal>
         ) : null}
 
-        {showCreateRule ? (
+        {ruleForm !== null ? (
           <FormModal
-            title="New Pricing Rule"
-            description="Create an auditable room-hire rule. Proposal pricing can only be trusted when the underlying rule is explicit."
+            title={ruleForm.mode === "edit" ? "Edit Pricing Rule" : "New Pricing Rule"}
+            dirty={ruleFormDirty}
             onClose={() => {
-              if (!creatingRule) setShowCreateRule(false);
+              if (!savingRule) closeRuleForm();
             }}
             footer={(
               <>
                 <button
                   type="button"
                   className="admin-panel-button admin-panel-button--secondary"
-                  disabled={creatingRule}
-                  onClick={() => {
-                    setShowCreateRule(false);
-                  }}
+                  disabled={savingRule}
+                  onClick={closeRuleForm}
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   className="admin-panel-button admin-panel-button--primary"
-                  disabled={createRuleDisabled}
+                  disabled={saveRuleDisabled}
                   onClick={() => {
-                    void handleCreateRule();
+                    void handleSaveRule();
                   }}
                 >
-                  {creatingRule ? "Creating Rule" : "Create Rule"}
+                  {savingRule && <ActivityIndicator size={18} />} {ruleFormButtonLabel(ruleForm, savingRule)}
                 </button>
               </>
             )}
@@ -702,6 +966,7 @@ export function AdminPanel(): ReactElement {
             <TextField label="Rule Name" value={ruleName} onChange={setRuleName} placeholder="Grand Hall Half Day" />
             <SelectField label="Space (optional)" value={ruleSpaceId} onChange={setRuleSpaceId}>
               <option value="">Venue-wide</option>
+              {ruleRoomMissing ? <option value={ruleFormOpened.spaceId}>Room no longer listed (as entered)</option> : null}
               {selectedVenue.spaces.map((space) => (
                 <option key={space.id} value={space.id}>{space.name}</option>
               ))}
@@ -716,17 +981,54 @@ export function AdminPanel(): ReactElement {
               <option value="flat_rate">Flat Rate</option>
               <option value="per_hour">Per Hour</option>
               <option value="per_head">Per Head</option>
-              <option value="tiered">Tiered</option>
+              {/* No Tiered for a new rule: tiers cannot be entered here, and a
+                  tiered rule without them prices at nothing
+                  (services/price-calculator.ts). A tiered rule being changed
+                  keeps its type. */}
+              {ruleForm.mode === "edit" && ruleForm.rule.type === "tiered" ? <option value="tiered">Tiered (as entered)</option> : null}
             </SelectField>
             <TextField label="Amount (GBP)" value={ruleAmount} onChange={setRuleAmount} type="number" step="0.01" min="0" placeholder="500" />
+            <fieldset className="admin-panel-fieldset">
+              <legend>Time of day</legend>
+              <div className="admin-panel-field-row">
+                <TextField
+                  label="Applies from"
+                  value={ruleFrom}
+                  type="time"
+                  describedBy="pricing-rule-window-note"
+                  invalid={ruleWindowNote !== null}
+                  onChange={setRuleFrom}
+                  onPartial={setRuleFromPartial}
+                />
+                <TextField
+                  label="Applies until"
+                  value={ruleUntil}
+                  type="time"
+                  describedBy="pricing-rule-window-note"
+                  invalid={ruleWindowNote !== null}
+                  onChange={setRuleUntil}
+                  onPartial={setRuleUntilPartial}
+                />
+              </div>
+              {/* One live region, always mounted, so a change of words is
+                  read out; the inputs point at it. */}
+              <p
+                id="pricing-rule-window-note"
+                role="status"
+                className={`admin-panel-field-note${ruleWindowNote !== null ? " admin-panel-field-note--hold" : ""}`}
+              >
+                {ruleWindowNote ?? WINDOW_COPY.hint}
+              </p>
+            </fieldset>
           </FormModal>
         ) : null}
 
         {showDeleteVenue ? (
           <ConfirmModal
             title="Delete Venue"
-            message={`Delete "${selectedVenue.name}"? Spaces, pricing rules, configurations, and linked loadout references will be permanently removed.`}
+            message={`Delete "${selectedVenue.name}"? It stops showing in Venviewer. Its ${counted(selectedVenue.spaces.length, "space")}, ${counted(pricingRules.length, "pricing rule")} and saved layouts are kept, not erased.`}
             confirmLabel={deletingVenue ? "Deleting" : "Delete"}
+            inFlight={deletingVenue}
             onConfirm={() => {
               void handleDeleteVenue();
             }}
@@ -739,8 +1041,9 @@ export function AdminPanel(): ReactElement {
         {deletingSpaceId !== null ? (
           <ConfirmModal
             title="Delete Space"
-            message="Delete this space? Associated configurations and loadouts will be removed."
+            message={`Delete "${selectedVenue.spaces.find((space) => space.id === deletingSpaceId)?.name ?? "this space"}"? It stops showing in Venviewer, and its past bookings leave the Diary with it. Its saved layouts and loadouts are kept, not erased, and it can be brought back. A space with bookings still to come cannot be deleted.`}
             confirmLabel={deletingSpace ? "Deleting" : "Delete"}
+            inFlight={deletingSpace}
             onConfirm={() => {
               void handleDeleteSpace(deletingSpaceId);
             }}
@@ -753,8 +1056,10 @@ export function AdminPanel(): ReactElement {
         {editingSpace !== null ? (
           <FormModal
             title="Edit Space"
-            description="Update the authoritative room record. Geometry changes should only be saved when they match the reviewed floor-plan source."
+            description="Match geometry to the reviewed floor plan."
             wide
+            dirty={editSpaceName !== editingSpace.name || editSpaceHeight !== editingSpace.heightM
+              || !polygonsEqual(editSpaceOutline, editingSpace.floorPlanOutline)}
             onClose={() => {
               if (!updatingSpace) setEditingSpace(null);
             }}
@@ -778,7 +1083,7 @@ export function AdminPanel(): ReactElement {
                     void handleEditSpace();
                   }}
                 >
-                  {updatingSpace ? "Saving Changes" : "Save Changes"}
+                  {updatingSpace && <ActivityIndicator size={18} />} {updatingSpace ? "Saving Changes" : "Save Changes"}
                 </button>
               </>
             )}
@@ -801,7 +1106,6 @@ export function AdminPanel(): ReactElement {
         <div>
           <p className="admin-panel-kicker">Platform admin</p>
           <h2 id="admin-panel-title">Venue Registry</h2>
-          <p>Authoritative venue records, room geometry, and room-hire pricing.</p>
         </div>
         <button
           type="button"
@@ -838,7 +1142,7 @@ export function AdminPanel(): ReactElement {
               <span className="admin-panel-venue-meta">{venue.address}</span>
               <span className="admin-panel-venue-slug">/{venue.slug}</span>
               <span className="admin-panel-venue-action">
-                {loadingVenueId === venue.id ? "Loading" : "Open venue"}
+                {loadingVenueId === venue.id && <ActivityIndicator size={18} />} {loadingVenueId === venue.id ? "Loading" : "Open venue"}
               </span>
             </button>
           ))}
@@ -848,7 +1152,7 @@ export function AdminPanel(): ReactElement {
       {showCreateVenue ? (
         <FormModal
           title="New Venue"
-          description="Create the venue record that rooms, runtime packages, proposals, and staff access will attach to."
+          dirty={venueName !== "" || venueAddress !== ""}
           onClose={() => {
             if (!creatingVenue) setShowCreateVenue(false);
           }}
@@ -872,7 +1176,7 @@ export function AdminPanel(): ReactElement {
                   void handleCreateVenue();
                 }}
               >
-                {creatingVenue ? "Creating Venue" : "Create Venue"}
+                {creatingVenue && <ActivityIndicator size={18} />} {creatingVenue ? "Creating Venue" : "Create Venue"}
               </button>
             </>
           )}

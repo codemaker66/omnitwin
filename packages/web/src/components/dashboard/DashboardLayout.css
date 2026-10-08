@@ -1,226 +1,195 @@
-.dashboard-layout-sidebar {
+.dashboard-layout-header {
+  --workspace-ink: #122b25;
+  --workspace-paper: #f2edda;
+  --workspace-rule: #bfc4b2;
   position: sticky;
   top: 0;
   z-index: 40;
-  display: flex;
-  width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  color: #fff7e8;
-  background: linear-gradient(180deg, var(--house-bg-0, #090807) 0%, #17120d 100%);
-  border-bottom: 1px solid rgba(215, 181, 109, 0.22);
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.24);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(20px, 3vw, 48px);
+  min-height: 80px;
+  padding: 0 clamp(20px, 2vw, 34px);
+  border-bottom: 1px solid #c9cdbd;
+  background: var(--workspace-paper);
+  color: var(--workspace-ink);
   font-family: Inter, sans-serif;
-  scrollbar-width: thin;
 }
-
-.dashboard-layout-brand {
-  flex: 0 0 174px;
-  padding: 16px 18px;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-}
-
+.dashboard-layout-identity { display: flex; align-items: center; min-width: 0; gap: clamp(16px, 2vw, 32px); }
 .dashboard-layout-brand-name {
-  color: #fff2dc;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.55rem;
-  font-weight: 650;
-  letter-spacing: 0;
-  white-space: nowrap;
+  flex: 0 0 auto; color: inherit; font-family: var(--house-serif);
+  font-size: clamp(1.35rem, 1.75vw, 1.75rem); font-weight: 400; line-height: 1;
+  letter-spacing: 0.02em; text-transform: uppercase; text-decoration: none;
 }
-
-.dashboard-layout-brand-kicker {
-  margin-top: 4px;
-  color: rgba(246, 241, 232, 0.56);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.dashboard-layout-nav-item {
-  flex: 0 0 auto;
-  min-width: 132px;
-  min-height: 72px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  padding: 12px 14px;
-  color: rgba(246, 241, 232, 0.68);
-  background: transparent;
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 650;
-  text-align: left;
-  cursor: pointer;
-  transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
-}
-
-.dashboard-layout-nav-link {
-  align-items: center;
-  display: flex;
-  text-decoration: none;
-}
-
-.dashboard-layout-nav-item:hover,
-.dashboard-layout-nav-item:focus-visible {
-  color: #fff7e8;
-  background: rgba(215, 181, 109, 0.1);
-}
-
-.dashboard-layout-nav-item:focus-visible,
-.dashboard-layout-signout:focus-visible {
-  outline: 2px solid rgba(104, 216, 210, 0.9);
-  outline-offset: -3px;
-}
-
-.dashboard-layout-nav-item--active {
-  color: #fff7e8;
-  background: rgba(215, 181, 109, 0.16);
-  border-bottom-color: #d7b56d;
-  font-weight: 800;
-}
-
-.dashboard-layout-spacer {
-  display: none;
-}
-
-.dashboard-layout-account {
-  flex: 0 0 auto;
-  min-width: 190px;
-  padding: 16px 18px;
-  color: rgba(246, 241, 232, 0.58);
-  font-size: 0.75rem;
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.dashboard-layout-signout {
-  display: block;
-  min-height: 32px;
-  margin-top: 8px;
-  border: 0;
-  padding: 0;
-  color: #d7b56d;
-  background: transparent;
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.dashboard-layout-main {
-  min-height: 100vh;
-  background:
-    radial-gradient(circle at 72% 0%, rgba(143, 216, 210, 0.12), transparent 30%),
-    linear-gradient(180deg, #101617 0%, #070807 100%);
-  font-family: Inter, sans-serif;
-}
-
-.dashboard-layout-topbar {
-  display: flex;
-  min-height: 62px;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 14px;
-  padding: 12px 16px;
-  background: rgba(6, 8, 8, 0.92);
-  border-bottom: 1px solid rgba(215, 181, 109, 0.22);
-  box-shadow: 0 14px 42px rgba(0, 0, 0, 0.24);
-}
-
+.dashboard-layout-venue { display: grid; min-width: 0; gap: 3px; padding-left: clamp(16px, 2vw, 28px); border-left: 1px solid var(--workspace-rule); }
 .dashboard-layout-title {
-  min-width: 0;
-  margin: 0;
-  color: #fff7e8;
-  font-size: clamp(1.08rem, 6vw, 1.45rem);
-  font-weight: 800;
-  letter-spacing: 0;
-  line-height: 1.05;
-  overflow-wrap: anywhere;
+  max-width: 18ch; margin: 0; overflow: hidden; color: inherit; font-size: 1rem;
+  font-weight: 550; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap;
 }
-
-.dashboard-layout-topbar-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
+.dashboard-layout-venue .vv-activity-status { color: var(--workspace-ink); font-size: 0.75rem; }
+.dashboard-layout-navigation { display: flex; align-items: center; gap: clamp(8px, 1.3vw, 24px); min-width: 0; }
+.dashboard-layout-nav-item {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 56px; padding: 12px 10px 10px; border: 0; border-bottom: 2px solid transparent;
+  border-radius: 0; background: transparent; color: inherit; font: inherit; font-size: 1rem;
+  font-weight: 450; white-space: nowrap; text-decoration: none; cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
-
-.dashboard-layout-content {
-  padding: 16px;
+.dashboard-layout-nav-item:hover { background: #e7e5d5; }
+.dashboard-layout-nav-item--active { border-bottom-color: var(--workspace-ink); font-weight: 650; }
+.dashboard-layout-disclosure { position: relative; }
+.dashboard-layout-more { display: flex; align-items: center; gap: 2px; }
+.dashboard-layout-unread { gap: 5px; padding-right: 6px; padding-left: 6px; }
+.dashboard-layout-unread-count {
+  display: inline-grid; place-items: center; min-width: 22px; padding: 2px 6px;
+  border-radius: 999px; background: #8c5a22; color: #fdf7ea;
+  font-size: 0.78rem; font-weight: 650; line-height: 1.3;
 }
-
-@media (min-width: 760px) {
-  .dashboard-layout-content {
-    padding: 24px;
-  }
-
-  .dashboard-layout-topbar {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .dashboard-layout-topbar-actions {
-    flex-wrap: nowrap;
-  }
+.dashboard-layout-tools { display: flex; align-items: center; justify-self: end; gap: clamp(10px, 1.2vw, 18px); min-width: 0; }
+.dashboard-layout-account { min-width: 0; }
+/* Find (T-635): reads as the header's search field on a wide screen. */
+.dashboard-layout-find {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px 0 12px;
+  border: 1px solid var(--workspace-rule); border-radius: 4px; background: #faf8f1; color: inherit;
+  font: inherit; font-size: 0.95rem; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease;
 }
-
-@media (min-width: 900px) {
-  .dashboard-layout-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    flex-direction: column;
-    width: 220px;
-    overflow: visible;
-    border-right: 1px solid rgba(215, 181, 109, 0.22);
-    border-bottom: 0;
-    box-shadow: 18px 0 60px rgba(0, 0, 0, 0.22);
+.dashboard-layout-find:hover { background: #eeeadb; border-color: #a9b19c; }
+.dashboard-layout-find-label { min-width: 7ch; text-align: left; color: #415b50; }
+.dashboard-layout-find-key {
+  padding: 1px 6px; border: 1px solid var(--workspace-rule); border-radius: 3px; background: var(--workspace-paper);
+  color: #415b50; font: inherit; font-size: 0.75rem; line-height: 1.5; white-space: nowrap;
+}
+.dashboard-layout-account-button {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 0 4px 4px;
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.dashboard-layout-avatar {
+  display: grid; flex: 0 0 42px; place-items: center; width: 42px; height: 42px;
+  border: 1px solid var(--workspace-ink); border-radius: 50%; font-size: 0.95rem;
+}
+.dashboard-layout-account-name { display: grid; gap: 2px; min-width: 0; }
+.dashboard-layout-account-name strong {
+  max-width: 17ch; overflow: hidden; font-size: 0.98rem; font-weight: 550;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dashboard-layout-account-name > span { font-size: 0.76rem; color: #415b50; }
+.dashboard-layout-popover {
+  box-sizing: border-box;
+  position: absolute; right: 0; top: calc(100% + 12px); z-index: 80;
+  width: min(350px, calc(100vw - 32px)); max-height: calc(100dvh - 120px);
+  overflow-y: auto; overscroll-behavior: contain; padding: 18px; border: 1px solid #b8c1ae;
+  border-radius: 4px; background: #f7f3e6; box-shadow: 0 14px 36px #18372a24; color: var(--workspace-ink);
+}
+.dashboard-layout-popover[hidden] { display: none; }
+.dashboard-layout-menu-label {
+  margin: 0 0 10px; color: #54675c; font-size: 0.72rem; font-weight: 600; line-height: 1.4;
+  letter-spacing: 0.07em; text-transform: uppercase;
+}
+.dashboard-layout-more-links { display: grid; gap: 2px; }
+.dashboard-layout-menu-link, .dashboard-layout-signout {
+  display: flex; align-items: center; min-height: 44px; width: 100%; padding: 10px 12px;
+  border: 0; border-radius: 2px; background: transparent; color: inherit; font: inherit;
+  font-size: 0.9rem; text-align: left; text-decoration: none; cursor: pointer;
+}
+.dashboard-layout-menu-link:hover, .dashboard-layout-signout:hover { background: #e7e9d9; }
+.dashboard-layout-menu-link--active, .dashboard-layout-menu-link[aria-current="page"] { background: #dce3d1; font-weight: 600; }
+.dashboard-layout-account-panel { width: min(310px, calc(100vw - 32px)); }
+.dashboard-layout-account-email { margin: 0 0 14px; font-size: 0.92rem; overflow-wrap: anywhere; }
+.dashboard-layout-signout { border-top: 1px solid #d3d8c7; }
+/* NotificationCenter reads the header's ivory register (--reg-*), so it needs
+   no overrides here. */
+.dashboard-layout-notifications { margin-top: 14px; padding-top: 16px; border-top: 1px solid #d3d8c7; }
+.dashboard-layout-main { min-height: calc(100dvh - 80px); background: #132b25; font-family: Inter, sans-serif; }
+.dashboard-layout-content { padding: 24px; }
+/* The wall display: the page is the whole screen (goal 19 S8). */
+.dashboard-layout-content--bare { padding: 0; min-height: 100dvh; background: #132b25; }
+/* The skip link and a change of view put focus on the workspace itself. The
+   whole page is what changed, so it wears no ring (the browser's thin black
+   one otherwise framed the entire workspace); the next Tab lands on the
+   view's first control, which shows the copper ring as every control does. */
+.dashboard-layout-content:focus { outline: none; }
+.dashboard-layout-main--inventory { background: #7f9182; }
+.dashboard-layout-main--inventory .dashboard-layout-content { padding: 0; }
+.dashboard-layout-main--diary { background: #f6f4eb; color: #183d32; }
+.dashboard-layout-main--diary .dashboard-layout-content { padding: 0; }
+/* The desks (Enquiries, Pending reviews, Clients) sit full-bleed on sage. */
+.dashboard-layout-main--desk { background: #819087; }
+.dashboard-layout-main--desk .dashboard-layout-content { padding: 0; }
+/* The Rota paints its own ivory sheet on the same sage ground (T-637). */
+.dashboard-layout-main--rota { background: var(--house-ground); }
+.dashboard-layout-main--rota .dashboard-layout-content { padding: 0; }
+.dashboard-layout-skip {
+  position: fixed; z-index: 200; top: 8px; left: 12px; transform: translateY(-180%);
+  padding: 12px 16px; background: #f7f3e6; color: #123829; border: 1px solid #123829; text-decoration: none;
+}
+.dashboard-layout-skip:focus { transform: translateY(0); }
+/* Widths below were measured on an admin's full row (Plan, Diary, Hallkeeper,
+   Rota, Inventory, the unread bell, More), the longest any role has, so no
+   width overflows the nav. Find reads as a search field only from 1536 px;
+   below that it is its magnifier, as on a phone. */
+@media (max-width: 1535px) {
+  .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
+  .dashboard-layout-find-label, .dashboard-layout-find-key { display: none; }
+}
+/* The compact row (no account name, tighter gaps). From 1150 px the full row
+   with the bell already overflowed at 1151-1200 px; from 1365 px it fits. */
+@media (max-width: 1365px) {
+  .dashboard-layout-header { gap: 20px; }
+  .dashboard-layout-identity { gap: 16px; }
+  .dashboard-layout-venue { padding-left: 16px; }
+  .dashboard-layout-title { max-width: 13ch; }
+  .dashboard-layout-account-name { display: none; }
+  .dashboard-layout-navigation { justify-content: center; gap: 8px; }
+}
+/* A 1024 px tablet keeps the one row: the items draw in a little rather than
+   overflow (the full row was 16-46 px short between 961 and 1024 px). */
+@media (max-width: 1100px) {
+  .dashboard-layout-header { gap: 12px; }
+  .dashboard-layout-navigation { gap: 4px; }
+  .dashboard-layout-nav-item { padding-right: 6px; padding-left: 6px; }
+}
+@media (max-width: 1000px) {
+  .dashboard-layout-nav-item { padding-right: 4px; padding-left: 4px; }
+}
+@media (max-width: 960px) {
+  .dashboard-layout-header {
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "identity account" "navigation navigation";
+    gap: 0 12px; padding: 12px 16px 0;
   }
-
-  .dashboard-layout-brand {
-    flex: 0 0 auto;
-    padding: 20px 20px 24px;
-    border-right: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  .dashboard-layout-identity { grid-area: identity; flex-wrap: wrap; gap: 6px 12px; }
+  .dashboard-layout-brand-name { font-size: 1.35rem; }
+  .dashboard-layout-venue { border-left: 0; padding: 0; }
+  .dashboard-layout-title { max-width: 24ch; font-size: 0.8rem; }
+  .dashboard-layout-tools { grid-area: account; align-self: start; gap: 8px; }
+  /* On a phone Find is its magnifier alone, a 44 px target beside the account. */
+  .dashboard-layout-find { justify-content: center; width: 44px; padding: 0; }
+  .dashboard-layout-find-label, .dashboard-layout-find-key { display: none; }
+  .dashboard-layout-account-button { gap: 7px; min-height: 44px; }
+  .dashboard-layout-avatar { width: 36px; height: 36px; flex-basis: 36px; font-size: 0.85rem; }
+  /* The phone row carries up to five destinations, the unread chip and More.
+     Without wrapping, the chip pushed More past the right edge at 390px — the
+     one control that holds the rest of the workspace. */
+  .dashboard-layout-navigation { grid-area: navigation; flex-wrap: wrap; justify-content: space-between; gap: 2px; margin-top: 8px; }
+  .dashboard-layout-nav-item { min-height: 48px; padding: 10px 9px; font-size: 0.9rem; }
+  /* The wrapped row can put More at its left edge, where a menu anchored to
+     its trigger's right edge opened mostly off-screen. Below 960px both menus
+     anchor to the sticky header instead: a sheet under it, inset like the
+     page, and never taller than the screen left below the header (100% here
+     is the header's own height). */
+  .dashboard-layout-disclosure { position: static; }
+  .dashboard-layout-popover,
+  .dashboard-layout-account-panel {
+    top: calc(100% + 8px); right: 16px; left: 16px; width: auto;
+    max-height: calc(100dvh - 100% - 24px);
   }
-
-  .dashboard-layout-nav-item {
-    display: block;
-    width: 100%;
-    min-width: 0;
-    min-height: 44px;
-    border-bottom: 0;
-    border-left: 3px solid transparent;
-    padding: 12px 20px;
-  }
-
-  .dashboard-layout-nav-item--active {
-    border-left-color: #d7b56d;
-  }
-
-  .dashboard-layout-spacer {
-    display: block;
-    flex: 1;
-  }
-
-  .dashboard-layout-account {
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    border-left: 0;
-    padding: 16px 20px;
-  }
-
-  .dashboard-layout-main {
-    margin-left: 220px;
-  }
-
-  .dashboard-layout-topbar {
-    padding: 0 24px;
-  }
-
-  .dashboard-layout-title {
-    font-size: 1.25rem;
-  }
+  .dashboard-layout-content { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .dashboard-layout-nav-item, .dashboard-layout-find { transition: none; } }
+/* Paper carries the page's own work, never the app around it. */
+@media print {
+  .dashboard-layout-skip,
+  .dashboard-layout-header { display: none !important; }
+  .dashboard-layout-main { background: none; min-height: 0; }
+  .dashboard-layout-content { padding: 0; }
 }

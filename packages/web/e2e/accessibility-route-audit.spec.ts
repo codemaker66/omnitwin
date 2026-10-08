@@ -3,10 +3,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   Notification,
-  PublicRoomRuntimeVisual,
   VenueDashboardAnalytics,
 } from "@omnitwin/types";
-import type { PublicProposal } from "../src/api/proposals.js";
+import type { PublicProposalPayload } from "../src/api/proposals.js";
 import type { SupplierSafePackView } from "../src/api/supplier-coordination.js";
 import {
   collectAccessibilityAudit,
@@ -14,6 +13,7 @@ import {
   watchPageProblems,
   type AccessibilityAuditResult,
   type AccessibilityViewport,
+  type ContrastTarget,
 } from "./support/accessibility-audit.js";
 
 const API = "http://localhost:3001";
@@ -25,18 +25,21 @@ const NOTIFICATION_ID = "00000000-0000-4000-8000-000000004009";
 const PROPOSAL_TOKEN = "t469-accessibility-proposal";
 const SUPPLIER_TOKEN = "t469-accessibility-supplier";
 const HASH = "b".repeat(64);
-const ARTIFACT_DIR = "C:/Users/blake/omnitwin2/artifacts/t469-accessibility-route-audit-2026-06-20";
-const REPORT_PATH = `${ARTIFACT_DIR}/report.json`;
 
-test.describe.configure({ mode: "serial" });
+// Fresh fixtures per case; a failure must not skip other routes or viewports.
+test.describe.configure({ mode: "default" });
 
-type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "executive" | "supplier";
+type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "manager" | "supplier";
 
 interface RouteSpec {
   readonly routeName: string;
   readonly path: string;
   readonly readyText: string | RegExp;
+  readonly readyRole?: "heading";
   readonly seedRole?: SeedRole;
+  /** "client" holds body text to 7:1 (goals/01): every page a client, couple
+   *  or supplier reads. Staff tools stay at the AA floor. */
+  readonly contrastTarget?: ContrastTarget;
   readonly mockRoutes: (page: Page) => Promise<void>;
 }
 
@@ -56,7 +59,7 @@ async function seedAuthenticatedUser(page: Page, role: SeedRole): Promise<void> 
       hallkeeper: "93",
       admin: "94",
       "platform-admin": "97",
-      executive: "95",
+      manager: "95",
       supplier: "96",
     };
     const isPlatformAdmin = seedRole === "platform-admin";
@@ -140,7 +143,7 @@ function analyticsFixture(): VenueDashboardAnalytics {
   };
 }
 
-function publicProposalFixture(): PublicProposal {
+function publicProposalFixture(): PublicProposalPayload {
   return {
     title: "Reception Room wedding proposal",
     status: "sent",
@@ -167,7 +170,7 @@ function publicProposalFixture(): PublicProposal {
     },
     version: 1,
     comments: [
-      { kind: "comment", authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW },
+      { kind: "comment", authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW, from: "venue" },
     ],
     packages: [
       { label: "Dinner package", quantity: 1, totalMinor: 125_000, status: "included" },
@@ -224,18 +227,6 @@ function supplierPackFixture(): SupplierSafePackView {
   };
 }
 
-function publicRoomVisualFixture(): PublicRoomRuntimeVisual {
-  return {
-    venueSlug: "trades-hall",
-    roomSlug: "reception-room",
-    runtimeVisualAvailable: false,
-    visualUrl: null,
-    visualLabel: "Runtime asset staged internally",
-    safeCopy: "Runtime asset loaded, not yet verified/signed.",
-    humanReviewRequired: true,
-  };
-}
-
 async function mockDashboardRoutes(page: Page): Promise<void> {
   await page.route(`${API}/venues/${VENUE_ID}`, (route) => {
     void route.fulfill({
@@ -255,6 +246,11 @@ async function mockDashboardRoutes(page: Page): Promise<void> {
   await page.route(`${API}/notifications**`, (route) => {
     if (route.request().method() === "PATCH") {
       void route.fulfill({ json: { data: notificationFixture(NOW) } });
+      return;
+    }
+    // The shell's nav chip reads /notifications/unread-count, as the API serves it.
+    if (new URL(route.request().url()).pathname === "/notifications/unread-count") {
+      void route.fulfill({ json: { data: { unread: 1 } } });
       return;
     }
     void route.fulfill({ json: { data: [notificationFixture()] } });
@@ -281,6 +277,11 @@ async function mockDashboardErrorRoutes(page: Page): Promise<void> {
     });
   });
   await page.route(`${API}/notifications**`, (route) => {
+    // The shell's nav chip reads /notifications/unread-count, as the API serves it.
+    if (new URL(route.request().url()).pathname === "/notifications/unread-count") {
+      void route.fulfill({ json: { data: { unread: 0 } } });
+      return;
+    }
     void route.fulfill({ json: { data: [] } });
   });
   await page.route(`${API}/analytics/venue-dashboard**`, (route) => {
@@ -333,12 +334,6 @@ async function mockSupplierUnavailableRoutes(page: Page): Promise<void> {
   });
 }
 
-async function mockPublicRoomRoutes(page: Page): Promise<void> {
-  await page.route(`${API}/assets/runtime-packages/public-room-visual**`, (route) => {
-    void route.fulfill({ json: { data: publicRoomVisualFixture() } });
-  });
-}
-
 function mockNoRoutes(_page: Page): Promise<void> {
   return Promise.resolve();
 }
@@ -353,7 +348,10 @@ async function runRouteAudit(page: Page, spec: RouteSpec, viewport: Accessibilit
   }
 
   await page.goto(spec.path);
-  await expect(page.getByText(spec.readyText).first()).toBeVisible({ timeout: 15_000 });
+  const ready = spec.readyRole === "heading"
+    ? page.getByRole("heading", { name: spec.readyText, exact: true })
+    : page.getByText(spec.readyText).first();
+  await expect(ready).toBeVisible({ timeout: 15_000 });
   await page.waitForLoadState("networkidle").catch(() => undefined);
 
   const result = await collectAccessibilityAudit(page, {
@@ -362,6 +360,7 @@ async function runRouteAudit(page: Page, spec: RouteSpec, viewport: Accessibilit
     problems,
     viewport,
     maxFocusSteps: viewport.name === "mobile" ? 14 : 18,
+    contrastTarget: spec.contrastTarget ?? "standard",
   });
   auditResults.push(result);
   expectAccessibilityAuditClean(result);
@@ -371,73 +370,97 @@ async function runRouteAudit(page: Page, spec: RouteSpec, viewport: Accessibilit
 
 const routeSpecs: readonly RouteSpec[] = [
   {
-    routeName: "public landing (fresh)",
+    routeName: "public rooms home",
+    contrastTarget: "client",
     path: "/",
-    readyText: "Six rooms, one house",
+    readyText: "Grand Hall",
+    readyRole: "heading",
     mockRoutes: mockNoRoutes,
   },
   {
+    // T-616: the Rite left its public address (Blake, 26 September 2026) and
+    // /landing now forwards to the front door, which is what a stale link
+    // reaches and what this audits. The name is kept: it names the address.
     routeName: "the rite (previous landing)",
+    contrastTarget: "client",
     path: "/landing",
-    // Derived the same way as THRESHOLD_LINE in rite-copy.ts — the count
-    // ages with the calendar instead of rotting in a fixture.
-    readyText: `There is a hall in Glasgow that has been lit for ${String(new Date().getFullYear() - 1791)} years.`,
+    readyText: "Grand Hall",
+    readyRole: "heading",
     mockRoutes: mockNoRoutes,
   },
   {
+    // Admin-only until billing exists (Blake, 26 September 2026), so the
+    // audit reads it as an admin does. The name is kept: it names the page.
     routeName: "public pricing",
     path: "/pricing",
-    readyText: "Start your 14-day free trial",
+    // The trial CTA is gone by design (no billing exists to honour it); the
+    // page's own heading is what says it is ready.
+    readyText: "Pricing",
+    readyRole: "heading",
+    seedRole: "admin",
     mockRoutes: mockNoRoutes,
   },
   {
     routeName: "dashboard executive analytics",
     path: "/dashboard?view=analytics",
-    readyText: "Commercial planning dashboard",
-    seedRole: "executive",
+    readyText: "Executive analytics",
+    readyRole: "heading",
+    seedRole: "manager",
     mockRoutes: mockDashboardRoutes,
   },
   {
     routeName: "dashboard analytics error",
     path: "/dashboard?view=analytics",
     readyText: "Analytics unavailable",
-    seedRole: "executive",
+    seedRole: "manager",
     mockRoutes: mockDashboardErrorRoutes,
   },
   {
     routeName: "proposal share",
+    contrastTarget: "client",
     path: `/proposal-share/${PROPOSAL_TOKEN}`,
     readyText: "Reception Room wedding proposal",
     mockRoutes: mockProposalRoutes,
   },
   {
     routeName: "proposal share unavailable",
+    contrastTarget: "client",
     path: `/proposal-share/${PROPOSAL_TOKEN}-missing`,
     readyText: "This proposal link isn't available",
     mockRoutes: mockProposalUnavailableRoutes,
   },
   {
     routeName: "supplier portal",
+    contrastTarget: "client",
     path: `/supplier-share/${SUPPLIER_TOKEN}`,
     readyText: "Florist coordination handoff",
     mockRoutes: mockSupplierRoutes,
   },
   {
     routeName: "supplier portal unavailable",
+    contrastTarget: "client",
     path: `/supplier-share/${SUPPLIER_TOKEN}-missing`,
-    readyText: "This supplier link is not available",
+    readyText: "This link no longer opens",
     mockRoutes: mockSupplierUnavailableRoutes,
   },
   {
+    // T-616 retired the room showcase: its address forwards to the front
+    // door, whose rail and capacity table now carry the Reception Room.
     routeName: "public Reception Room",
+    contrastTarget: "client",
     path: "/venues/trades-hall/rooms/reception-room",
-    readyText: "Reception Room",
-    mockRoutes: mockPublicRoomRoutes,
+    readyText: "Grand Hall",
+    readyRole: "heading",
+    mockRoutes: mockNoRoutes,
   },
   {
+    // A room address that does not exist meets the designed not-found page
+    // (T-616) rather than silently becoming the homepage.
     routeName: "public room unavailable",
-    path: "/venues/trades-hall/rooms/not-a-room",
-    readyText: "Room preview unavailable",
+    contrastTarget: "client",
+    path: "/rooms/not-a-room",
+    readyText: "There is no page at this address",
+    readyRole: "heading",
     mockRoutes: mockNoRoutes,
   },
 ];
@@ -451,9 +474,10 @@ for (const viewport of accessibilityViewports) {
 }
 
 test.afterAll(async () => {
-  await mkdir(dirname(REPORT_PATH), { recursive: true });
+  const reportPath = test.info().outputPath("accessibility-route-audit.json");
+  await mkdir(dirname(reportPath), { recursive: true });
   await writeFile(
-    REPORT_PATH,
+    reportPath,
     `${JSON.stringify({
       generatedAt: new Date().toISOString(),
       routeStateCount: routeSpecs.length,
@@ -463,4 +487,8 @@ test.afterAll(async () => {
     }, null, 2)}\n`,
     "utf8",
   );
+  await test.info().attach("accessibility-route-audit", {
+    path: reportPath,
+    contentType: "application/json",
+  });
 });

@@ -1,14 +1,10 @@
 import { useEffect } from "react";
 import { useThree } from "@react-three/fiber";
-import {
-  SplatEdit,
-  SplatEditRgbaBlendMode,
-  SplatEditSdf,
-  SplatEditSdfType,
-} from "@sparkjsdev/spark";
+import { createNativeRoomClip } from "../../lib/native-splat-merge.js";
+import { nativeSplatScene } from "../../lib/native-splat-scene.js";
 
 // ---------------------------------------------------------------------------
-// Clip a captured room to its own measured box.
+// Apply an explicitly qualified room-containment box.
 //
 // A handheld capture contains far more than the room: the corridor walked in
 // from, the stair, sometimes a whole other storey. Standing inside the room
@@ -16,22 +12,23 @@ import {
 // as an object — pull the camera out and you are looking at a smear of
 // building with a room somewhere inside it.
 //
-// So instead of avoiding the outside, remove it. Spark can multiply a splat's
-// alpha by an SDF region, so an inverted box over the measured room erases
-// everything beyond the walls. The camera is then free to pull back into a
-// dollhouse view, and what it frames is only ever this room.
+// This primitive multiplies splat alpha by a box SDF for an explicit cutaway.
+// Its caller must independently establish that the box contains every surface
+// to retain. A generated bundle's extent can come from the scanner's walk
+// (tools/xgrids-lcc2/src/cli.ts), which lies inside the walls and is only suitable
+// for camera movement bounds. Applying that extent here can erase the walls.
 //
-// The edit is added to the scene rather than to a mesh: the room's box is
-// known in scene space (the generated transform centres every room on the
-// origin with its floor at y = 0), and one edit then covers every tile at once.
+// The box is in scene space, centred in x/z with its floor at y = 0. One edit
+// covers every tile at once. Public interior walks do not apply this primitive.
 // ---------------------------------------------------------------------------
 
 export interface RoomClipBoxProps {
-  /** Room extent in scene axes: width, height, depth, in metres. */
+  /** Independently qualified containment extent: width, height, depth, in metres.
+   * Scanner-walk or camera-movement bounds are not suitable containment bounds. */
   readonly extentM: readonly [number, number, number];
   /**
-   * Grown slightly past the measured walls so the clip does not shave the
-   * wall surface itself, which is the part people actually look at.
+   * Padding beyond the qualified containment box. Padding cannot turn a
+   * scanner-walk extent into a verified architectural boundary.
    */
   readonly marginM?: number;
   /** Feathering on the cut, in metres, so the boundary is not a razor edge. */
@@ -57,40 +54,13 @@ export function RoomClipBox({
   const invalidate = useThree((state) => state.invalidate);
 
   useEffect(() => {
-    const [width, fullHeight, depth] = extentM;
-    if (!(width > 0 && fullHeight > 0 && depth > 0)) return;
-    const height = fullHeight * Math.min(Math.max(keepHeightFraction, 0.1), 1);
-
-    // invert: the region acted on is everything OUTSIDE the box.
-    // opacity 0 with MULTIPLY: alpha there becomes zero, so it is gone.
-    const sdf = new SplatEditSdf({
-      type: SplatEditSdfType.BOX,
-      invert: true,
-      opacity: 0,
-    });
-    // Sit the box on the floor and let its top land at the kept height, so
-    // trimming the ceiling never lifts the floor with it.
-    const halfHeight = height / 2;
-    sdf.position.set(0, halfHeight, 0);
-    sdf.scale.set(
-      width / 2 + marginM,
-      halfHeight + (keepHeightFraction >= 1 ? marginM : 0),
-      depth / 2 + marginM,
-    );
-
-    const edit = new SplatEdit({
-      name: "room-clip",
-      rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY,
-      softEdge: softEdgeM,
-      sdfs: [sdf],
-    });
-    edit.add(sdf);
-    scene.add(edit);
+    const owner = {};
+    const runtime = nativeSplatScene(scene);
+    runtime.setClip(owner, createNativeRoomClip(extentM, marginM, softEdgeM, keepHeightFraction));
     invalidate();
 
     return () => {
-      scene.remove(edit);
-      edit.remove(sdf);
+      runtime.clearClip(owner);
       invalidate();
     };
   }, [extentM, marginM, softEdgeM, keepHeightFraction, scene, invalidate]);

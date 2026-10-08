@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DealLostToSchema, type OpportunityLostTo } from "@omnitwin/types";
 import { api } from "./client.js";
 import { StaffProposalSchema } from "./proposals.js";
 
@@ -82,7 +83,7 @@ const ContactSchema = z.object({
   venueId: z.string(),
   clientAccountId: z.string().nullable(),
   name: z.string(),
-  email: z.string(),
+  email: z.string().nullable(),
   phone: z.string().nullable(),
   roleLabel: z.string().nullable(),
   sourceEnquiryId: z.string().nullable(),
@@ -91,13 +92,57 @@ const ContactSchema = z.object({
   deletedAt: z.string().nullable(),
 });
 
+/** A deal as the pipeline lists it: with who it is with, where the API says. */
+export const PipelineOpportunitySchema = OpportunitySchema.extend({
+  contactName: z.string().nullable().default(null),
+});
+
+export type PipelineOpportunity = z.infer<typeof PipelineOpportunitySchema>;
+
+/** An open follow-up as the pipeline lists it, with the deal it is for. */
+export const PipelineTaskSchema = FollowUpTaskSchema.extend({
+  opportunityTitle: z.string().nullable().default(null),
+});
+
+export type PipelineTask = z.infer<typeof PipelineTaskSchema>;
+
 const PipelineSchema = z.object({
-  opportunities: z.array(OpportunitySchema),
-  todayTasks: z.array(FollowUpTaskSchema),
-  stageCounts: z.record(z.number().int()),
+  opportunities: z.array(PipelineOpportunitySchema),
+  todayTasks: z.array(PipelineTaskSchema),
+  stageCounts: z.record(z.string(), z.number().int()),
+  // What each stage's deals are estimated at, and how many open deals have a
+  // step due today or already past it, over the whole pipeline (roadmap X1).
+  // Optional, as below, for a web build briefly ahead of the API.
+  stageValues: z.record(z.string(), z.number().int()).optional(),
+  due: z.object({ overdue: z.number().int(), today: z.number().int() }).optional(),
+  // Served by the API, never summed from `opportunities` here: that array is
+  // one PAGE of the board, and a page total is not a pipeline total. It is
+  // the same figure Executive Analytics shows, so the two agree by
+  // construction (packages/api/src/services/commercial-pipeline.ts).
+  //
+  // Optional so a web build that is briefly ahead of the deployed API does
+  // not fail the whole board on a missing field. The view shows no figure at
+  // all in that case rather than a confident zero — hiding an unknown beats
+  // printing a wrong one.
+  pipelineValueMinor: z.number().int().optional(),
+  currency: z.string().optional(),
+  // What makes the board's paging honest. `stageCounts` spans the WHOLE
+  // pipeline, so without the unpaged total the header reads "qualified 312"
+  // above fifty cards and offers no way to reach the rest. Optional for the
+  // same reason as the fields above: a web build briefly ahead of the API
+  // renders without paging controls rather than failing to load.
+  page: z.object({
+    total: z.number().int(),
+    limit: z.number().int(),
+    offset: z.number().int(),
+    taskTotal: z.number().int(),
+    taskLimit: z.number().int(),
+    taskOffset: z.number().int(),
+  }).optional(),
 });
 
 export type PipelineSummary = z.infer<typeof PipelineSchema>;
+export type PipelinePage = NonNullable<PipelineSummary["page"]>;
 
 const OpportunityCreateResultSchema = z.object({
   opportunity: OpportunitySchema,
@@ -116,11 +161,54 @@ const FromEnquiryResultSchema = z.object({
 
 export type FromEnquiryResult = z.infer<typeof FromEnquiryResultSchema>;
 
+export const StageMoveSchema = z.object({
+  id: z.string(),
+  fromStage: z.string(),
+  toStage: z.string(),
+  note: z.string().nullable(),
+  changedByName: z.string().nullable(),
+  createdAt: z.string(),
+  /** Who won, on a move to lost where it was said (the competitor watch);
+   *  absent from an API from before it. */
+  lostTo: DealLostToSchema.nullable().optional(),
+});
+
+export type StageMove = z.infer<typeof StageMoveSchema>;
+
+export const DealContactSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  accountName: z.string().nullable(),
+});
+
+export type DealContact = z.infer<typeof DealContactSchema>;
+
+/** The deal's newest live quote: what its value can be filled from. */
+export const DealQuoteSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.string(),
+  currency: z.string(),
+  totalMinor: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+
+export type DealQuote = z.infer<typeof DealQuoteSchema>;
+
 const OpportunityDetailSchema = z.object({
   opportunity: OpportunitySchema,
   activities: z.array(ActivitySchema),
   tasks: z.array(FollowUpTaskSchema),
   proposals: z.array(StaffProposalSchema),
+  // Every move between stages with who made it and why, who the deal is
+  // with, the room the guest asked for (null where they named none) and the
+  // newest live quote. Defaulted for an API from before them.
+  history: z.array(StageMoveSchema).default([]),
+  contact: DealContactSchema.nullable().default(null),
+  room: z.string().nullable().default(null),
+  latestQuote: DealQuoteSchema.nullable().default(null),
 });
 
 export type OpportunityDetail = z.infer<typeof OpportunityDetailSchema>;
@@ -140,8 +228,27 @@ export async function createOpportunityFromEnquiry(enquiryId: string): Promise<F
   return api.post(`/crm/from-enquiry/${enquiryId}`, {}, undefined, FromEnquiryResultSchema);
 }
 
-export async function getPipeline(): Promise<PipelineSummary> {
-  return api.get("/crm/pipeline", PipelineSchema);
+export interface PipelineQuery {
+  readonly limit?: number;
+  readonly offset?: number;
+  /** "due": open deals by when their next step is due, then won and lost;
+   *  archived deals left out (the pipeline desk's order). */
+  readonly order?: "recent" | "due";
+  readonly stage?: OpportunityStage;
+}
+
+export async function getPipeline(query: PipelineQuery = {}): Promise<PipelineSummary> {
+  const params = new URLSearchParams();
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  // `offset` only appears once it says something the server does not already
+  // assume, so an ordinary first load stays byte-identical to the request
+  // this client has always made — including for the e2e route mocks that
+  // stand in for the API and match an exact path.
+  if (query.offset !== undefined && query.offset > 0) params.set("offset", String(query.offset));
+  if (query.order !== undefined && query.order !== "recent") params.set("order", query.order);
+  if (query.stage !== undefined) params.set("stage", query.stage);
+  const search = params.toString();
+  return api.get(search === "" ? "/crm/pipeline" : `/crm/pipeline?${search}`, PipelineSchema);
 }
 
 export async function listOpportunities(stage?: string): Promise<Opportunity[]> {
@@ -157,7 +264,12 @@ export async function getOpportunity(id: string): Promise<OpportunityDetail> {
   return api.get(`/opportunities/${id}`, OpportunityDetailSchema);
 }
 
-export async function updateOpportunity(id: string, input: Partial<CreateOpportunityInput> & { readonly stage?: string; readonly note?: string | null }): Promise<Opportunity> {
+export async function updateOpportunity(id: string, input: Partial<CreateOpportunityInput> & {
+  readonly stage?: string;
+  readonly note?: string | null;
+  /** Who won, said only as the deal is marked lost. */
+  readonly lostTo?: OpportunityLostTo;
+}): Promise<Opportunity> {
   return api.patch(`/opportunities/${id}`, input, OpportunitySchema);
 }
 

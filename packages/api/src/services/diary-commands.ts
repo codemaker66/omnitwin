@@ -12,9 +12,11 @@ import {
   updateBookingCore,
   type BookingDbConn,
   type BookingMutationResult,
+  DIARY_WRITE_ROLES,
   type BookingRow,
   type MutationActor,
 } from "./booking-mutations.js";
+import type { PromotionNotice } from "./hold-promotion.js";
 
 // ---------------------------------------------------------------------------
 // Diary command dispatch (T-537; Canon §9): "Mutations = commands validated
@@ -61,6 +63,12 @@ export interface CommandRecord {
 export interface DiaryChangedDescriptor {
   readonly kind: "booking.created" | "booking.updated" | "booking.transitioned";
   readonly bookingId: string;
+  /** The booking's venue, whose boards hear of the change: a connection is its
+   *  user's own venue's, and a platform admin may change another venue's. */
+  readonly venueId: string;
+  /** Present when a transition made a hold 1st option: the in-app notices
+   *  it wrote, for the transport to announce after commit. */
+  readonly notices?: readonly PromotionNotice[];
 }
 
 export interface DiaryCommandExecution {
@@ -100,7 +108,12 @@ class CoreDenySignal extends Error {
   }
 }
 
-const DIARY_COMMAND_WRITE_ROLES: ReadonlySet<string> = new Set(["staff", "admin"]);
+// The third diary write set. It must equal DIARY_WRITE_ROLES in
+// booking-mutations.ts: the REST surface and this command channel ink the same
+// diary, so a role admitted by one and refused by the other can see a slot
+// change on the live read channel and be unable to make one.
+// booking.test.ts drift-guards the two against each other.
+export const DIARY_COMMAND_WRITE_ROLES: ReadonlySet<string> = DIARY_WRITE_ROLES;
 
 function rejectedAck(
   command: DiaryCommand,
@@ -210,7 +223,14 @@ export async function executeDiaryCommand(
                   promotedToFirst: [...fresh.resequence.promotedToFirst],
                 },
         },
-        changed: { kind: fresh.changeKind, bookingId: fresh.booking.id },
+        changed: {
+          kind: fresh.changeKind,
+          bookingId: fresh.booking.id,
+          venueId: fresh.booking.venueId,
+          ...(fresh.promotionNotices !== undefined && fresh.promotionNotices.length > 0
+            ? { notices: fresh.promotionNotices }
+            : {}),
+        },
       };
     }
     return {

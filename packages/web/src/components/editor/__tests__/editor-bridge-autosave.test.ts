@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { useEditorStore } from "../../../stores/editor-store.js";
-import { flushAutoSave, scheduleAutoSave } from "../EditorBridge.js";
+import { useEditorStore, type EditorObject } from "../../../stores/editor-store.js";
+import { flushAutoSave, scheduleAutoSave, watchReconnectAutosave } from "../EditorBridge.js";
 
 // ---------------------------------------------------------------------------
 // The autosave contract, tested by behaviour rather than by source text.
@@ -44,6 +44,126 @@ beforeEach(() => {
     configRevision: 1,
     isDirty: false,
     isSaving: false,
+    isOnline: true,
+    saveConflict: null,
+  });
+});
+
+describe("offline and back", () => {
+  it("does not spend the autosave tick on a save that can only fail offline", async () => {
+    const saveToServer = vi.fn(() => Promise.resolve(true));
+    setStore({ isDirty: true, isOnline: false, saveToServer });
+    scheduleAutoSave(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(saveToServer).not.toHaveBeenCalled();
+  });
+
+  it("saves again when the browser comes back online with unsaved work", async () => {
+    const saveToServer = vi.fn(() => Promise.resolve(true));
+    setStore({ isDirty: true, isOnline: false, saveToServer });
+    const stop = watchReconnectAutosave(() => true);
+    try {
+      setStore({ isOnline: true });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(saveToServer).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(saveToServer).toHaveBeenCalledTimes(1);
+      expect(saveToServer).toHaveBeenCalledWith(true);
+    } finally {
+      stop();
+    }
+  });
+
+  it("leaves a conflict for the person to decide, and has nothing to send when nothing is unsaved", async () => {
+    const saveToServer = vi.fn(() => Promise.resolve(true));
+    const stop = watchReconnectAutosave(() => true);
+    try {
+      setStore({ isDirty: true, isOnline: false, saveToServer, saveConflict: {
+        expectedRevision: 1, currentRevision: 2, message: "changed",
+        changedBy: null, changedAt: null, byYou: false, theirChange: null,
+      } });
+      setStore({ isOnline: true });
+      setStore({ isOnline: false, saveConflict: null, isDirty: false });
+      setStore({ isOnline: true });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saveToServer).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+});
+
+describe("a conflict waiting for the person's choice", () => {
+  it("spends no autosave tick on it, however many edits follow, and saves again once it is settled", async () => {
+    const saveToServer = vi.fn(() => Promise.resolve(true));
+    setStore({ isDirty: true, saveToServer, saveConflict: {
+      expectedRevision: 1, currentRevision: 2, message: "changed",
+      changedBy: null, changedAt: null, byYou: false, theirChange: null,
+    } });
+    for (let edit = 0; edit < 3; edit += 1) {
+      scheduleAutoSave(false);
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    expect(saveToServer).not.toHaveBeenCalled();
+
+    setStore({ saveConflict: null });
+    scheduleAutoSave(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(saveToServer).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Delta review of #388, D5. A save the API refused because the person's words
+// stand over a note this browser is not shown (409 NOTE_HELD) is refused again
+// until those words come off. Each edit used to send it anyway: a request per
+// edit, the refusal raised each time, and a guest's save allowance spent on it.
+describe("a save refused because the person's words stand over a note this browser is not shown", () => {
+  const REFUSAL = "A note on this plan cannot be changed from here, and this save tried to change it. Clear the note you wrote on that piece.";
+
+  function piece(id: string, notes: string, noteHeld?: true): EditorObject {
+    return {
+      id, assetDefinitionId: "banquet-chair", positionX: 0, positionY: 0, positionZ: 0, rotationX: 0, rotationY: 0, rotationZ: 0,
+      scale: 1, sortOrder: 0, clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null,
+      notes, ...(noteHeld === true ? { noteHeld } : {}),
+    };
+  }
+
+  afterEach(() => {
+    setStore({ objects: [], baseObjects: [], saveError: null, saveErrorCode: null, isPublicPreview: false, notesIncluded: false });
+  });
+
+  it("spends no autosave tick while those words stand, however many edits follow, and saves once they are off", async () => {
+    const saveToServer = vi.fn(() => Promise.resolve(true));
+    setStore({
+      isDirty: true, saveToServer, isPublicPreview: true, notesIncluded: false,
+      baseObjects: [piece("t3", "", true), piece("t4", "")],
+      objects: [piece("t3", "TEST ONLY typed over"), piece("t4", "")],
+      saveError: REFUSAL, saveErrorCode: "NOTE_HELD",
+    });
+    for (let edit = 0; edit < 3; edit += 1) {
+      scheduleAutoSave(false);
+      await vi.advanceTimersByTimeAsync(3000);
+    }
+    expect(saveToServer).not.toHaveBeenCalled();
+
+    // Their words come off the piece: the save can land now, and goes at the next tick.
+    setStore({ objects: [piece("t3", ""), piece("t4", "")] });
+    scheduleAutoSave(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(saveToServer).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on saving after such a refusal that no words of theirs explain", async () => {
+    const saveToServer = vi.fn(() => Promise.resolve(true));
+    setStore({
+      isDirty: true, saveToServer, isPublicPreview: true, notesIncluded: false,
+      baseObjects: [piece("t3", "", true), piece("t4", "")],
+      objects: [piece("t3", ""), piece("t4", "")],
+      saveError: REFUSAL, saveErrorCode: "NOTE_HELD",
+    });
+    scheduleAutoSave(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(saveToServer).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -84,6 +204,20 @@ describe("scheduleAutoSave coalesces instead of dropping the tick", () => {
 });
 
 describe("flushAutoSave reports only what is true", () => {
+  it.each([false, true])("does not flush another session after its awaited save is superseded (return to original ID: %s)", async (returnToOriginal) => {
+    setStore({ isSaving: true });
+    const flushing = flushAutoSave();
+    useEditorStore.getState().reset();
+    const nextSave = vi.fn(() => Promise.resolve(true));
+    setStore({ configId: "B", isDirty: true, isSaving: false, saveToServer: nextSave });
+    if (returnToOriginal) {
+      useEditorStore.getState().reset();
+      setStore({ configId: "cfg-autosave", isDirty: true, isSaving: false });
+    }
+    await expect(flushing).resolves.toBe(false);
+    expect(nextSave).not.toHaveBeenCalled();
+  });
+
   it("waits for an in-flight save and then pushes what is still dirty", async () => {
     const saveToServer = vi.fn(() => Promise.resolve(true));
     setStore({ isDirty: true, isSaving: true, saveToServer });

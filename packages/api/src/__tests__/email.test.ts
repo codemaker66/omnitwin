@@ -1,19 +1,34 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import Fastify from "fastify";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { apiLoggerOptions } from "../observability/health-redaction.js";
+import type { EmailLogger } from "../services/email.js";
 import {
   newEnquiryNotification,
   enquiryApproved,
   enquiryRejected,
+  formatCalendarDay,
 } from "../services/email-templates.js";
 
 // ---------------------------------------------------------------------------
 // Email template tests
 // ---------------------------------------------------------------------------
 
+/** The words a reader sees: styles, tags and react-email's comment markers
+ *  stripped (the hold-reminders precedent). */
+function visibleText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gu, " ")
+    .replace(/<[^>]+>/gu, " ")
+    .replace(/&nbsp;/gu, " ")
+    .replace(/\s+/gu, " ");
+}
+
 describe("newEnquiryNotification", () => {
   const baseData = {
-    spaceName: "Grand Hall",
+    roomName: "Grand Hall",
+    source: "planner",
     eventType: "Wedding",
     contactName: "Jane Smith",
     contactEmail: "jane@example.com",
@@ -67,40 +82,136 @@ describe("newEnquiryNotification", () => {
     const { html } = await newEnquiryNotification({ ...baseData, message: null });
     expect(html).not.toContain("reception here");
   });
+
+  it("says no room was chosen, and where the enquiry came from, when the guest named none", async () => {
+    const { subject, html } = await newEnquiryNotification({ ...baseData, roomName: null, source: "walkthrough" });
+    expect(subject).toBe("New enquiry — Wedding");
+    expect(html).toContain("Not chosen");
+    expect(html).toContain("The walkthrough");
+    expect(html).not.toContain("Grand Hall");
+  });
+
+  it("leaves the source out where it is not known", async () => {
+    const { html } = await newEnquiryNotification({ ...baseData, source: null });
+    expect(html).not.toContain("The planner");
+    expect(html).toContain("Grand Hall");
+  });
 });
 
 describe("enquiryApproved", () => {
   const baseData = {
     venueName: "Trades Hall Glasgow",
-    spaceName: "Grand Hall",
+    roomName: "Grand Hall",
     eventDate: "2026-06-15",
     configUrl: "http://localhost:5173/plan/config-123",
   } as const;
 
-  it("includes space name in subject", async () => {
+  it("names the room, with its article, in the subject", async () => {
     const { subject } = await enquiryApproved(baseData);
-    expect(subject).toContain("Grand Hall");
-    expect(subject).toContain("approved");
+    expect(subject).toBe("Your enquiry for the Grand Hall: next steps");
   });
 
-  it("includes venue name in body", async () => {
+  it("says the venue's answer in one paragraph: the room, the venue and the day as a person says it", async () => {
     const { html } = await enquiryApproved(baseData);
-    expect(html).toContain("Trades Hall Glasgow");
+    expect(html).toContain(
+      "Thank you for your enquiry for the Grand Hall at Trades Hall Glasgow on Monday 15 June 2026. We have reviewed it and would like to take it further with you.",
+    );
+    // Never the stored ISO date.
+    expect(html).not.toContain("2026-06-15");
   });
 
-  it("includes event date in body", async () => {
-    const { html } = await enquiryApproved(baseData);
-    expect(html).toContain("2026-06-15");
+  it("words 14 May 2027 as the Friday it is, with no comma after the day", async () => {
+    const { html } = await enquiryApproved({ ...baseData, eventDate: "2027-05-14" });
+    expect(html).toContain(
+      "Thank you for your enquiry for the Grand Hall at Trades Hall Glasgow on Friday 14 May 2027. We have reviewed it and would like to take it further with you.",
+    );
+    expect(visibleText(html)).not.toContain("Friday,");
+  });
+
+  it("does not double an article the room's name already has", async () => {
+    const { subject, html } = await enquiryApproved({ ...baseData, roomName: "The Saloon" });
+    expect(subject).toBe("Your enquiry for The Saloon: next steps");
+    expect(html).toContain("Thank you for your enquiry for The Saloon at Trades Hall Glasgow on Monday 15 June 2026. We have reviewed it and would like to take it further with you.");
+    expect(html).not.toContain("the The Saloon");
+  });
+
+  // Saying yes to an enquiry holds nothing: a date is held or confirmed only
+  // in the Diary. The email once said "has been approved", which a guest reads
+  // as "booked", while the date stayed free for anyone else.
+  it("never reads as a booking: no 'approved', no date held or confirmed, and says plainly that it is not one", async () => {
+    for (const data of [baseData, { ...baseData, roomName: null, eventDate: null, configUrl: null }]) {
+      const { subject, html } = await enquiryApproved(data);
+      const text = `${subject} ${visibleText(html)}`;
+      expect(text).not.toMatch(/approv/iu);
+      // A claim, not the denial below: "your date is booked", "has been confirmed".
+      expect(text).not.toMatch(/\byour (?:date|booking|room|event)\b[^.:]*\b(?:is|has been)\s+(?:now\s+)?(?:booked|confirmed|reserved|held|secured)\b/iu);
+      expect(text).not.toMatch(/\b(?:has been|is now)\s+(?:booked|confirmed|reserved|held|secured)\b/iu);
+      // True whatever the Diary holds: no date, a provisional hold or a
+      // confirmed booking already made for this enquiry.
+      expect(visibleText(html)).toContain("This email does not book or hold a date. A date is booked only when we confirm it to you in writing.");
+      // "Go ahead" read as a promise of the room on the date; approval checks no availability.
+      expect(text).not.toMatch(/go ahead/iu);
+    }
   });
 
   it("includes config link", async () => {
     const { html } = await enquiryApproved(baseData);
     expect(html).toContain("plan/config-123");
+    expect(html).toContain("View Your Layout");
   });
 
   it("handles null configUrl", async () => {
     const { html } = await enquiryApproved({ ...baseData, configUrl: null });
     expect(html).not.toContain("View Your Layout");
+  });
+
+  it("names the venue, not a room, for a guest who chose none", async () => {
+    const { subject, html } = await enquiryApproved({ ...baseData, roomName: null, configUrl: null });
+    expect(subject).toBe("Your enquiry at Trades Hall Glasgow: next steps");
+    expect(html).toContain("Thank you for your enquiry at Trades Hall Glasgow on Monday 15 June 2026. We have reviewed it and would like to take it further with you.");
+    expect(html).not.toContain("Grand Hall");
+  });
+
+  it("leaves the day out when there is none, or none that is a real date, and still renders", async () => {
+    for (const eventDate of [null, "", "not-a-date", "15/06/2026", "2027-02-29", "2027-13-01"]) {
+      const { html } = await enquiryApproved({ ...baseData, eventDate });
+      expect(html, String(eventDate)).toContain("Thank you for your enquiry for the Grand Hall at Trades Hall Glasgow. We have reviewed it and would like to take it further with you.");
+      if (eventDate !== null && eventDate !== "") expect(html, eventDate).not.toContain(eventDate);
+    }
+    const { html } = await enquiryApproved({ ...baseData, roomName: null, eventDate: null });
+    expect(html).toContain("Thank you for your enquiry at Trades Hall Glasgow. We have reviewed it and would like to take it further with you.");
+  });
+
+  it("is plain: a sentence-case heading, no praise and no exclamation marks", async () => {
+    for (const data of [baseData, { ...baseData, roomName: null, eventDate: null, configUrl: null }]) {
+      const { subject, html } = await enquiryApproved(data);
+      const text = `${subject} ${visibleText(html)}`;
+      expect(html).toMatch(/<h\d[^>]*>Your enquiry<\/h\d>/u);
+      expect(text).not.toContain("Your Enquiry");
+      expect(text).not.toContain("!");
+      for (const praise of [/great/iu, /congrat/iu, /delighted/iu, /pleased/iu, /amazing/iu, /awesome/iu]) {
+        expect(text).not.toMatch(praise);
+      }
+    }
+  });
+});
+
+describe("formatCalendarDay", () => {
+  it("says a stored calendar date as a person does, with no comma and no zone", () => {
+    expect(formatCalendarDay("2027-05-14")).toBe("Friday 14 May 2027");
+    expect(formatCalendarDay("2026-06-15")).toBe("Monday 15 June 2026");
+    // The first of the year never slips to the day before.
+    expect(formatCalendarDay("2026-01-01")).toBe("Thursday 1 January 2026");
+    expect(formatCalendarDay("2024-02-29")).toBe("Thursday 29 February 2024");
+  });
+
+  it("gives nothing, and never throws, for anything that is not a real calendar date", () => {
+    for (const value of [
+      null, "", "not-a-date", "2027-5-14", " 2027-05-14", "2027-05-14T00:00:00.000Z", "14/05/2027",
+      "2027-02-29", "2027-04-31", "2027-13-01", "2027-00-10", "2027-05-00", "0099-05-14",
+    ]) {
+      expect(formatCalendarDay(value), String(value)).toBeNull();
+    }
   });
 });
 
@@ -116,20 +227,23 @@ describe("email preview URLs", () => {
 
     expect(combined).toContain("/plan/");
     expect(combined).not.toContain("/editor/");
+    // The approval sample passes the stored calendar date, as the route does,
+    // so the preview shows the email's own wording of it.
+    expect(sources[0]).toMatch(/eventDate: "\d{4}-\d{2}-\d{2}"/u);
   });
 });
 
 describe("enquiryRejected", () => {
   const baseData = {
     venueName: "Trades Hall Glasgow",
-    spaceName: "Grand Hall",
+    roomName: "Grand Hall",
     eventDate: "2026-06-15",
     note: "Space is booked for that date",
   } as const;
 
-  it("includes space name in subject", async () => {
+  it("names the room, with its article, in the subject", async () => {
     const { subject } = await enquiryRejected(baseData);
-    expect(subject).toContain("Grand Hall");
+    expect(subject).toBe("Update on your enquiry for the Grand Hall");
   });
 
   it("includes note when provided", async () => {
@@ -146,6 +260,12 @@ describe("enquiryRejected", () => {
   it("includes venue name", async () => {
     const { html } = await enquiryRejected(baseData);
     expect(html).toContain("Trades Hall Glasgow");
+  });
+
+  it("names the venue, not a room, for a guest who chose none", async () => {
+    const { subject, html } = await enquiryRejected({ ...baseData, roomName: null });
+    expect(subject).toBe("Update on your enquiry at Trades Hall Glasgow");
+    expect(html).not.toContain("Grand Hall");
   });
 });
 
@@ -169,12 +289,18 @@ interface FakeRow {
   sentAt: Date | null;
 }
 
+/** An UPDATE awaited directly, or finished with `.returning()`: the only
+ *  UPDATE ... RETURNING in email.ts reclaims a row whose send failed. */
+interface FakeUpdate extends PromiseLike<void> {
+  returning: (_: unknown) => Promise<{ id: string }[]>;
+}
+
 interface FakeDb {
   rows: FakeRow[];
   insert: (_: unknown) => { values: (v: Partial<FakeRow>) => Promise<void> };
   update: (_: unknown) => {
     set: (patch: Partial<FakeRow>) => {
-      where: (_: unknown) => Promise<void>;
+      where: (_: unknown) => FakeUpdate;
     };
   };
 }
@@ -212,20 +338,32 @@ function makeFakeDb(): FakeDb & { __lastUpdateKey: string | null } {
     }),
     update: (_table: unknown) => ({
       set: (patch: Partial<FakeRow>) => ({
-        where: (_cond: unknown): Promise<void> => {
-          // The only WHERE in email.ts is eq(emailSends.idempotencyKey, ...).
+        where: (_cond: unknown): FakeUpdate => {
+          // Every WHERE in email.ts keys on eq(emailSends.idempotencyKey, ...).
           // We pick the most-recent row — all the tests operate on a
           // single idempotency key at a time, so this is sufficient.
           const target = rows[rows.length - 1];
-          if (target !== undefined) {
+          const apply = (): void => {
+            if (target === undefined) return;
             if (patch.status !== undefined) target.status = patch.status;
             if (patch.providerMessageId !== undefined) target.providerMessageId = patch.providerMessageId;
             if (patch.lastError !== undefined) target.lastError = patch.lastError;
             if (patch.attemptCount !== undefined) target.attemptCount = patch.attemptCount;
             if (patch.sentAt !== undefined) target.sentAt = patch.sentAt;
             lastUpdateKey = target.idempotencyKey;
-          }
-          return Promise.resolve();
+          };
+          return {
+            then: (onFulfilled, onRejected) => {
+              apply();
+              return Promise.resolve().then(onFulfilled, onRejected);
+            },
+            // The reclaim's WHERE also requires status = 'failed'.
+            returning: (_columns: unknown) => {
+              if (target?.status !== "failed") return Promise.resolve([]);
+              apply();
+              return Promise.resolve([{ id: target.idempotencyKey }]);
+            },
+          };
         },
       }),
     }),
@@ -316,6 +454,40 @@ describe("sendEmail — retry behaviour", () => {
     __resetResendClientForTests();
   });
 
+  it("a replay of a send that failed tries the provider again", async () => {
+    // A permanent refusal first (no retries within the call), then success.
+    resendSendMock
+      .mockResolvedValueOnce({ error: { statusCode: 422, message: "Invalid recipient" } })
+      .mockResolvedValueOnce({ data: { id: "msg-replayed" }, error: null });
+    const db = makeFakeDb();
+    const logger = makeCaptureLogger();
+    const opts = { db: db as never, idempotencyKey: "hold-reminder:b1:2026-10-03:t-3", logger };
+
+    expect(await sendEmail(basePayload, opts)).toBe(false);
+    expect(db.rows[0]?.status).toBe("failed");
+    expect(await sendEmail(basePayload, opts)).toBe(true);
+
+    expect(db.rows).toHaveLength(1);
+    expect(db.rows[0]).toMatchObject({ status: "sent", providerMessageId: "msg-replayed" });
+    expect(resendSendMock).toHaveBeenCalledTimes(2);
+    expect(logger.logs.some((l) => l.obj["event"] === "email.retry_after_failure")).toBe(true);
+  });
+
+  it("a replay of an email that was sent stays a no-op", async () => {
+    resendSendMock.mockResolvedValueOnce({ data: { id: "msg-once" }, error: null });
+    const db = makeFakeDb();
+    const logger = makeCaptureLogger();
+    const opts = { db: db as never, idempotencyKey: "hold-reminder:b2:2026-10-03:t-1", logger };
+
+    expect(await sendEmail(basePayload, opts)).toBe(true);
+    expect(await sendEmail(basePayload, opts)).toBe(true);
+
+    expect(resendSendMock).toHaveBeenCalledTimes(1);
+    expect(db.rows[0]).toMatchObject({ status: "sent", providerMessageId: "msg-once" });
+    expect(logger.logs.some((l) => l.obj["event"] === "email.dedup_skip")).toBe(true);
+    expect(logger.logs.some((l) => l.obj["event"] === "email.retry_after_failure")).toBe(false);
+  });
+
   it("retries transient failures and succeeds on a later attempt", async () => {
     // First two attempts return a 500; third succeeds.
     resendSendMock
@@ -383,6 +555,69 @@ describe("sendEmail — retry behaviour", () => {
     expect(db.rows[0]?.lastError).toContain("ECONNRESET");
   });
 
+  // notify-jobs-3: the provider accepted the email; only recording it failed.
+  // A database error carries no HTTP status, so it used to be taken for a
+  // network failure of the provider and the email was sent again.
+  function failingWhenRecording(status: "sent" | "failed"): ReturnType<typeof makeFakeDb> {
+    const db = makeFakeDb();
+    const update = db.update;
+    db.update = (table: unknown) => {
+      const chain = update(table);
+      return {
+        set: (patch: Partial<FakeRow>) => {
+          if (patch.status !== status) return chain.set(patch);
+          const failing: FakeUpdate = {
+            then: (onFulfilled, onRejected) => Promise.reject(
+              Object.assign(new Error("Connection terminated unexpectedly"), { code: "08006" }),
+            ).then(onFulfilled, onRejected),
+            returning: () => Promise.resolve([]),
+          };
+          return { where: () => failing };
+        },
+      };
+    };
+    return db;
+  }
+
+  it("sends once when the provider accepts but recording it as sent fails", async () => {
+    resendSendMock.mockResolvedValue({ data: { id: "msg-delivered" }, error: null });
+    const db = failingWhenRecording("sent");
+    const logger = makeCaptureLogger();
+
+    const ok = await sendEmail(basePayload, {
+      db: db as never,
+      idempotencyKey: "enquiry-approved:db-blip",
+      logger,
+      sleep: () => Promise.resolve(),
+    });
+
+    expect(resendSendMock).toHaveBeenCalledTimes(1);
+    expect(ok).toBe(true);
+    // The row is left pending for someone to reconcile, never marked failed:
+    // a failed row is one a replay would send again.
+    expect(db.rows[0]?.status).toBe("pending");
+    const unrecorded = logger.logs.find((l) => l.obj["event"] === "email.sent_unrecorded");
+    expect(unrecorded?.level).toBe("error");
+    expect(unrecorded?.obj["providerMessageId"]).toBe("msg-delivered");
+  });
+
+  it("asks the provider once when it refuses and recording the refusal fails", async () => {
+    resendSendMock.mockResolvedValue({ error: { statusCode: 422, message: "Invalid recipient" } });
+    const db = failingWhenRecording("failed");
+    const logger = makeCaptureLogger();
+
+    const ok = await sendEmail(basePayload, {
+      db: db as never,
+      idempotencyKey: "enquiry-approved:refused-db-blip",
+      logger,
+      sleep: () => Promise.resolve(),
+    });
+
+    expect(ok).toBe(false);
+    expect(resendSendMock).toHaveBeenCalledTimes(1);
+    expect(logger.logs.some((l) => l.obj["event"] === "email.failure_unrecorded")).toBe(true);
+  });
+
   it("retries a 429 rate-limit (transient) but not a 401 (permanent)", async () => {
     resendSendMock.mockResolvedValueOnce({ error: { statusCode: 429, message: "rate limited" } });
     resendSendMock.mockResolvedValueOnce({ data: { id: "msg-rl" }, error: null });
@@ -418,7 +653,7 @@ describe("sendEmail — structured logging shape", () => {
     __resetResendClientForTests();
   });
 
-  it("every log record includes event, idempotencyKey, and recipient", async () => {
+  it("every log record includes event and idempotencyKey, never the recipient", async () => {
     resendSendMock.mockResolvedValueOnce({ data: { id: "msg-1" }, error: null });
     const db = makeFakeDb();
     const logger = makeCaptureLogger();
@@ -432,7 +667,8 @@ describe("sendEmail — structured logging shape", () => {
     for (const entry of logger.logs) {
       expect(entry.obj).toHaveProperty("event");
       expect(entry.obj).toHaveProperty("idempotencyKey", "k-log-shape");
-      expect(entry.obj).toHaveProperty("recipient", "carol@example.com");
+      expect(entry.obj).not.toHaveProperty("recipient");
+      expect(JSON.stringify(entry)).not.toContain("carol@example.com");
     }
   });
 
@@ -446,5 +682,126 @@ describe("sendEmail — structured logging shape", () => {
     expect(sent).toBeDefined();
     expect(sent?.level).toBe("info");
     expect(sent?.obj["providerMessageId"]).toBe("msg-xyz");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The recipient's address never reaches the API's logs. Every path through
+// sendEmail runs against the API's own production logger configuration
+// (serializers and hooks), writing to a captured stream; the finished lines
+// must not hold the address, its local part or its domain. The address is the
+// audit row's (`email_sends.recipient`), keyed by the idempotencyKey a log
+// line does carry.
+// ---------------------------------------------------------------------------
+
+describe("sendEmail — the recipient's address stays out of the API log", () => {
+  const ADDRESS = "carol.hartley@hartley-family.example";
+  const payload = { to: ADDRESS, subject: "Your enquiry", html: "<p>Hello</p>" };
+  const noWait = (): Promise<void> => Promise.resolve();
+
+  function apiLogger(): { lines: string[]; log: EmailLogger; close: () => Promise<void> } {
+    const options = apiLoggerOptions("production");
+    if (options === false) throw new Error("production logs");
+    const lines: string[] = [];
+    const server = Fastify({ logger: { ...options, stream: { write: (line: string) => { lines.push(line); } } } });
+    return { lines, log: server.log, close: () => server.close() };
+  }
+
+  function expectNoAddress(lines: readonly string[]): void {
+    const text = lines.join("");
+    expect(text).not.toContain(ADDRESS);
+    expect(text).not.toContain("carol.hartley");
+    expect(text).not.toContain("hartley-family");
+    for (const line of lines) expect(JSON.parse(line)).not.toHaveProperty("recipient");
+  }
+
+  function eventsOf(lines: readonly string[]): string[] {
+    return lines.map((line) => String((JSON.parse(line) as { event?: unknown }).event));
+  }
+
+  beforeEach(() => {
+    resendSendMock.mockReset();
+    delete process.env["EMAIL_FROM"];
+    __resetResendClientForTests();
+  });
+
+  afterEach(() => {
+    delete process.env["RESEND_API_KEY"];
+    __resetResendClientForTests();
+  });
+
+  it("with no provider configured (dev mode)", async () => {
+    delete process.env["RESEND_API_KEY"];
+    const logger = apiLogger();
+    expect(await sendEmail(payload, { db: makeFakeDb() as never, idempotencyKey: "enquiry-acknowledged:e1", logger: logger.log })).toBe(true);
+    await logger.close();
+
+    expect(eventsOf(logger.lines)).toEqual(["email.dev_mode_skip"]);
+    expectNoAddress(logger.lines);
+  });
+
+  it("on a send, from the platform's default sender, and on its replay", async () => {
+    process.env["RESEND_API_KEY"] = "re_test_key";
+    resendSendMock.mockResolvedValueOnce({ data: { id: "msg-1" }, error: null });
+    const db = makeFakeDb();
+    const logger = apiLogger();
+    const options = { db: db as never, idempotencyKey: "enquiry-acknowledged:e2", logger: logger.log };
+    expect(await sendEmail(payload, options)).toBe(true);
+    expect(await sendEmail(payload, options)).toBe(true);
+    await logger.close();
+
+    expect(eventsOf(logger.lines)).toEqual(["email.default_sender", "email.sent", "email.dedup_skip"]);
+    expectNoAddress(logger.lines);
+    // The audit row still says who it went to.
+    expect(db.rows[0]?.recipient).toBe(ADDRESS);
+  });
+
+  it("when the provider refuses the address and quotes it, and on the replay that follows", async () => {
+    process.env["RESEND_API_KEY"] = "re_test_key";
+    resendSendMock
+      .mockResolvedValueOnce({ error: { statusCode: 422, message: `Invalid \`to\` field: ${ADDRESS} is not deliverable` } })
+      .mockResolvedValueOnce({ data: { id: "msg-2" }, error: null });
+    const db = makeFakeDb();
+    const logger = apiLogger();
+    const options = { db: db as never, idempotencyKey: "hold-reminder:b1:2026-10-03:t-3", logger: logger.log, sleep: noWait };
+    expect(await sendEmail(payload, options)).toBe(false);
+    expect(await sendEmail(payload, options)).toBe(true);
+    await logger.close();
+
+    expect(eventsOf(logger.lines)).toEqual([
+      "email.default_sender", "email.send_attempt_failed", "email.send_failed",
+      "email.retry_after_failure", "email.default_sender", "email.sent",
+    ]);
+    expectNoAddress(logger.lines);
+    expect(logger.lines.join("")).toContain("[email address] is not deliverable");
+  });
+
+  it("when the network fails on every attempt with the address in the error", async () => {
+    process.env["RESEND_API_KEY"] = "re_test_key";
+    process.env["EMAIL_FROM"] = "Trades Hall Glasgow <events@venue.example>";
+    resendSendMock.mockRejectedValue(new Error(`socket hang up while sending to ${ADDRESS}`));
+    const logger = apiLogger();
+    expect(await sendEmail(payload, { db: makeFakeDb() as never, idempotencyKey: "venue-team-invitation:i1", logger: logger.log, sleep: noWait })).toBe(false);
+    await logger.close();
+
+    expect(eventsOf(logger.lines)).toEqual([...Array<string>(5).fill("email.send_exception"), "email.send_failed"]);
+    expectNoAddress(logger.lines);
+  });
+
+  it("when the audit row cannot be written and the database quotes its parameters", async () => {
+    process.env["RESEND_API_KEY"] = "re_test_key";
+    const failingDb = {
+      insert: () => ({
+        values: () => Promise.reject(new Error(
+          `Failed query: insert into "email_sends" ("idempotency_key", "recipient") values ($1, $2)\nparams: k,${ADDRESS}`,
+        )),
+      }),
+    };
+    const logger = apiLogger();
+    expect(await sendEmail(payload, { db: failingDb as never, idempotencyKey: "request-escalation:r1:a1", logger: logger.log })).toBe(false);
+    await logger.close();
+
+    expect(eventsOf(logger.lines)).toEqual(["email.audit_insert_failed"]);
+    expectNoAddress(logger.lines);
   });
 });

@@ -19,10 +19,10 @@ function signToken(payload: { id: string; email: string; role: string; venueId: 
   return JSON.stringify(payload);
 }
 
-const VENUE_ID = "00000000-0000-0000-0000-000000000001";
-const SPACE_ID = "00000000-0000-0000-0000-000000000010";
-const CONFIG_ID = "00000000-0000-0000-0000-000000000020";
-const ENQUIRY_ID = "00000000-0000-0000-0000-000000000030";
+const VENUE_ID = "00000000-0000-4000-8000-000000000001";
+const SPACE_ID = "00000000-0000-4000-8000-000000000010";
+const CONFIG_ID = "00000000-0000-4000-8000-000000000020";
+const ENQUIRY_ID = "00000000-0000-4000-8000-000000000030";
 const clientToken = (): string => signToken({ id: "u1", email: "client@test.com", role: "client", venueId: null });
 const adminToken = (): string => signToken({ id: "u3", email: "admin@test.com", role: "admin", venueId: VENUE_ID });
 
@@ -73,6 +73,28 @@ describe("GET /enquiries", () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it("accepts the Diary tray query exactly as the web client encodes it", async () => {
+    const query = new URLSearchParams({ states: "submitted,under_review", order: "created_desc", venueId: VENUE_ID, limit: "51" });
+    const res = await server.inject({
+      method: "GET",
+      url: `/enquiries?${query.toString()}`,
+      headers: { authorization: `Bearer ${adminToken()}` },
+    });
+    expect(res.statusCode).not.toBe(400);
+  });
+
+  it.each(["states=submitted,bogus", "status=draft&states=submitted", "order=newest", "venueId=venue-1"])(
+    "rejects an invalid list query: %s",
+    async (query) => {
+      const res = await server.inject({
+        method: "GET",
+        url: `/enquiries?${query}`,
+        headers: { authorization: `Bearer ${adminToken()}` },
+      });
+      expect(res.statusCode).toBe(400);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------

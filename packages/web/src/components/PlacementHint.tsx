@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getCatalogueItem } from "../lib/catalogue.js";
+import { ghostSetInHand, judgesCard } from "../lib/setup-cards.js";
 import { useCatalogueStore } from "../stores/catalogue-store.js";
 import { usePlacementStore } from "../stores/placement-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
@@ -24,6 +25,11 @@ const DEFAULT_PLACEMENT: FloatingWidgetPlacement = {
 };
 
 const AVOID_SELECTORS = [
+  ".reference-left-dock",
+  ".reference-inspector-dock",
+  ".reference-viewer > .cockpit-panel",
+  ".reference-viewer > .cockpit-truth",
+  ".cockpit-preview-lock",
   ".planner-status-header",
   ".cockpit-layer-controls",
   "[data-testid='planner-toolbar']",
@@ -37,7 +43,7 @@ const AVOID_SELECTORS = [
   "[data-testid='cockpit-bottom']",
 ] as const;
 
-const GOLD = "#c9a84c";
+const GOLD = "#c98a5b";
 const CYAN = "#62d7df";
 const AMBER = "#f0a33a";
 
@@ -74,15 +80,6 @@ const statusStyle: React.CSSProperties = {
   minWidth: 0,
 };
 
-const eyebrowStyle: React.CSSProperties = {
-  color: GOLD,
-  fontSize: 10,
-  fontWeight: 820,
-  letterSpacing: "0.14em",
-  lineHeight: 1,
-  textTransform: "uppercase",
-};
-
 const titleStyle: React.CSSProperties = {
   overflow: "hidden",
   color: "#fff7e8",
@@ -109,7 +106,7 @@ const invalidReasonStyle: React.CSSProperties = {
   background: "rgba(240, 163, 58, 0.1)",
   color: "#ffd49a",
   fontSize: 12,
-  fontWeight: 760,
+  fontWeight: 600,
   letterSpacing: 0,
   lineHeight: 1.25,
   padding: "8px 10px",
@@ -148,7 +145,7 @@ function keycapStyle(accent: string): React.CSSProperties {
     background: `${accent}1f`,
     color: accent,
     fontSize: 11,
-    fontWeight: 840,
+    fontWeight: 700,
     lineHeight: "19px",
     padding: "0 7px",
   };
@@ -170,6 +167,11 @@ const dismissButtonStyle: React.CSSProperties = {
 export function PlacementHint(): React.ReactElement | null {
   const selectedItemId = useCatalogueStore((state) => state.selectedItemId);
   const ghostInvalidReason = usePlacementStore((state) => state.ghostInvalidReason);
+  // The truthful ghost judges the set in hand and says why beside it (GhostSet's chip): the coach does not repeat it.
+  const ghostSaysWhy = useCatalogueStore((state) => {
+    const set = state.cardParams === null ? null : ghostSetInHand(state.cardParams);
+    return set !== null && judgesCard(set);
+  });
   const snapEnabled = usePlacementStore((state) => state.snapEnabled);
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   const isTouch = useIsCoarsePointer();
@@ -192,7 +194,7 @@ export function PlacementHint(): React.ReactElement | null {
       reasonTimerRef.current = null;
     }
 
-    if (suppressedForViewport || !isActive || ghostInvalidReason === null) {
+    if (suppressedForViewport || !isActive || ghostInvalidReason === null || ghostSaysWhy) {
       setShownReason(null);
       return undefined;
     }
@@ -209,7 +211,7 @@ export function PlacementHint(): React.ReactElement | null {
         reasonTimerRef.current = null;
       }
     };
-  }, [ghostInvalidReason, isActive, suppressedForViewport]);
+  }, [ghostInvalidReason, ghostSaysWhy, isActive, suppressedForViewport]);
 
   if (suppressedForViewport || !isActive) return null;
 
@@ -222,7 +224,7 @@ export function PlacementHint(): React.ReactElement | null {
   };
 
   const itemName = selectedItem?.name ?? "selected item";
-  const snapCopy = snapEnabled ? "Grid snap is on" : "Free placement is on";
+  const snapCopy = snapEnabled ? "Grid snap on" : "Free placement";
 
   return (
     <FloatingWidgetFrame
@@ -239,10 +241,9 @@ export function PlacementHint(): React.ReactElement | null {
     >
       <div data-testid="placement-hint" style={coachBodyStyle}>
         <div style={statusStyle}>
-          <div style={eyebrowStyle}>Placing now</div>
           <div style={titleStyle}>{itemName}</div>
           <div style={detailStyle}>
-            Click a valid floor point. {snapCopy}; use the Snap button when you need freehand placement.
+            {snapCopy}. Click the floor to place.
           </div>
         </div>
 

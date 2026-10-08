@@ -8,35 +8,33 @@ import {
   standaloneFurnitureMeshUrl,
 } from "../FurnitureProxy.js";
 import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../../lib/catalogue.js";
+import { CRAFTED_FURNITURE_SLUGS, CRAFTED_PREVIEW_VERSION } from "../../lib/crafted-furniture.js";
 
 // Every real catalogue slug and the mesh it must render as. Asserted against
 // CATALOGUE_ITEMS (not fixtures) because the dispatch bug this pins was
 // invisible to fixture-based tests: it only appeared once `id` held a real
 // UUID v5 rather than a slug-shaped string.
-const EXPECTED_MESH_BY_SLUG: Readonly<Record<string, FurnitureMeshKind>> = {
-  "round-table-6ft": "generated",
-  "trestle-6ft": "generated",
-  "banquet-chair": "generated",
-  "platform": "generated",
-  "bar-counter": "generated",
-  "dancefloor-panel": "generated",
-  "trestle-4ft": "generated",
-  "poseur-table": "generated",
-  "poseur-table-black": "generated",
-  "poseur-table-white": "generated",
-  "platform-narrow": "generated",
-  "projector-screen": "generated",
-  "projector": "generated",
-  "laptop": "generated",
-  "microphone": "generated",
-  "mic-stand": "generated",
-  "lectern": "generated",
-  "black-table-cloth": "applicator",
-  "white-table-cloth": "applicator",
-  "dinner-place-setting": "applicator",
-};
+const EXPECTED_MESH_BY_SLUG: Readonly<Record<string, FurnitureMeshKind>> = Object.fromEntries(
+  CATALOGUE_ITEMS.map((item) => [
+    item.slug,
+    // Since T-675 every piece is drawn crafted; the table dressings stay
+    // tools that dress a table and draw nothing of their own.
+    item.slug === "black-table-cloth" || item.slug === "white-table-cloth" || item.slug === "dinner-place-setting" ? "applicator" : "crafted",
+  ]),
+);
 
 describe("furniture mesh dispatch", () => {
+  it("draws every supplied design as its crafted model, downloading no GLB", () => {
+    const supplied = CATALOGUE_ITEMS.filter((item) => item.meshUrl !== null);
+    expect(supplied).toHaveLength(20);
+    for (const item of supplied) expect(CRAFTED_FURNITURE_SLUGS, item.slug).toContain(item.slug);
+    for (const item of supplied) {
+      expect(resolveFurnitureMeshKind(item), item.slug).toBe("crafted");
+      expect(standaloneFurnitureMeshUrl(item), item.slug).toBeNull();
+      // The picker shows the crafted render, not the supplied model's.
+      expect(item.thumbnailUrl, item.slug).toBe(`/models/furniture/${item.slug}/${CRAFTED_PREVIEW_VERSION}/preview.webp`);
+    }
+  });
   it("routes every canonical catalogue item to its intended mesh", () => {
     for (const item of CATALOGUE_ITEMS) {
       const expected = EXPECTED_MESH_BY_SLUG[item.slug];
@@ -52,14 +50,14 @@ describe("furniture mesh dispatch", () => {
       .toEqual(Object.keys(EXPECTED_MESH_BY_SLUG).sort());
   });
 
-  it("routes every poseur variant through its exact generated proxy", () => {
+  it("routes every poseur variant by its slug, never as a round table", () => {
     // The regression: `id.startsWith("poseur-table")` is always false because
     // id is a UUID v5, so all three poseurs fell through to the round-table
     // branch via tableShape === "round".
     const expectations: ReadonlyArray<readonly [string, FurnitureMeshKind]> = [
-      ["poseur-table", "generated"],
-      ["poseur-table-black", "generated"],
-      ["poseur-table-white", "generated"],
+      ["poseur-table", "crafted"],
+      ["poseur-table-black", "crafted"],
+      ["poseur-table-white", "crafted"],
     ];
     for (const [slug, expected] of expectations) {
       const item = getCatalogueItemBySlug(slug);
@@ -73,11 +71,11 @@ describe("furniture mesh dispatch", () => {
 
   it("never dispatches on the UUID id — AV items are not all projectors", () => {
     const avExpectations: ReadonlyArray<readonly [string, FurnitureMeshKind]> = [
-      ["projector-screen", "generated"],
-      ["laptop", "generated"],
-      ["microphone", "generated"],
-      ["mic-stand", "generated"],
-      ["projector", "generated"],
+      ["projector-screen", "crafted"],
+      ["laptop", "crafted"],
+      ["microphone", "crafted"],
+      ["mic-stand", "crafted"],
+      ["projector", "crafted"],
     ];
     for (const [slug, expected] of avExpectations) {
       const item = getCatalogueItemBySlug(slug);
@@ -105,15 +103,20 @@ describe("furniture mesh dispatch", () => {
 
   it("blocks an applicator GLB escape even when malformed metadata supplies a mesh URL", () => {
     const cloth = getCatalogueItemBySlug("black-table-cloth");
+    const lectern = getCatalogueItemBySlug("lectern");
     const platform = getCatalogueItemBySlug("platform");
     expect(cloth).toBeDefined();
+    expect(lectern).toBeDefined();
     expect(platform).toBeDefined();
-    if (cloth === undefined || platform === undefined) return;
+    if (cloth === undefined || lectern === undefined || platform === undefined) return;
 
     expect(standaloneFurnitureMeshUrl({ ...cloth, meshUrl: "/unexpected-cloth.glb" }))
       .toBeNull();
+    // A crafted piece draws in code whatever its catalogue row supplies.
+    expect(standaloneFurnitureMeshUrl({ ...lectern, meshUrl: "/lectern.glb" }))
+      .toBeNull();
     expect(standaloneFurnitureMeshUrl({ ...platform, meshUrl: "/platform.glb" }))
-      .toBe("/platform.glb");
+      .toBeNull();
   });
 });
 

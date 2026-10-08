@@ -1,286 +1,2201 @@
 /* ---------------------------------------------------------------------------
-   The Day Board (Day Board S1) — Ink & Gilt, tuned for a wall tablet.
+   The Day Board (goal 19 S3) in the desks' register (Blake's concept C, 10
+   November 2026): the ivory sheet on the sage ground, the copper plane of
+   the day's counts, the forest panel beside it, the Newsreader serif for what
+   is read and Inter for what is done. The Enquiries desk set the frame
+   (components/dashboard/enquiries/EnquiriesDesk.css); the board fills it
+   with rooms.
 
-   Colour discipline: text is ALWAYS paper-on-ink (AA everywhere; the board
-   deliberately commits to its own dark look and paints its background
-   explicitly). Tone lives in the dot, the border and the ring, never under
-   the text — which is also what keeps every state legible for colour-blind
-   hallkeepers: the words carry the meaning, the colour only underlines it.
+   Colour discipline (D3 law 8): text is never tinted by state. Tone lives in
+   the dot, the icon, a room's edge, a verb's wash, the bar and the ring, and
+   the words carry the meaning on their own, which is also what keeps every
+   state legible for a colour-blind hallkeeper. Every state colour is a
+   `--lt-*` token from docs/design/living-timetable/attention-system.md, the
+   ramp Blake spoke (green, then orange, then red for live); the `--db-*`
+   names are the legend's aliases, audited pairwise in
+   src/__tests__/house-tokens.test.ts.
 
-   Motion discipline: transform/opacity keyframes only. Every animated
-   element takes `animation-delay: var(--dayboard-epoch)` — one shared
-   origin set once per mount — so all pulses of a cadence breathe together.
-   All cadences (4s / 3s / 2s / 1.5s) divide 60s, so one epoch locks every
-   family. prefers-reduced-motion stops the pulses; the countdown text in
-   each chip already says everything the motion says.
+   Motion discipline (D3 laws 1, 2, 5, 6): the only animations are the
+   breaths this file declares, on opacity and transform, each phase-locked
+   to the 60-second epoch through the --lt-epoch-phase-ms its element
+   sampled when the breath began. They stop under [data-frozen="true"]
+   (the socket down, offline or stale) and under reduced motion.
 --------------------------------------------------------------------------- */
 
 .dayboard {
-  --db-ink: #221c14;
-  --db-ink-raised: #2b241b;
-  --db-paper: #efe7d6;
-  --db-paper-dim: rgba(239, 231, 214, 0.66);
-  --db-line: rgba(246, 241, 232, 0.12);
-  --db-gilt: #c9a961;
-  --db-green: #4f9d69;
-  --db-amber: #d99a2b;
-  --db-amber-deep: #c9761d;
-  --db-live: #8f2f2a;
-  --db-red: #c23b2e;
-  --db-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* --- the attention system's paper register: the ivory sheet ------------ */
+  --lt-ground: var(--house-sheet);
+  --lt-raised: var(--house-paper);
+  /* The recessed fill the requests may stand on: the register's own, where
+     the urgent copper words still clear 4.5:1. */
+  --lt-sunk: var(--hk-ivory-sunk, #eeeee2);
+  --lt-line: var(--house-rule);
+  --lt-ink: var(--house-ink-1);
+  --lt-ink-dim: var(--house-ink-2);
+  --lt-hairline: var(--hk-forest, #385542);
+  --lt-green: #3f8a57;
+  /* The house's status amber, by its token and only its token: the register
+     bans gold-family literals, and the status amber is the one it keeps. */
+  --lt-amber: var(--house-amber-mark);
+  --lt-amber-deep: #b5581a;
+  --lt-live: var(--vv-oxblood, #8e3a2c);
+  --lt-sage: var(--hk-sage, #a9c3a4);
+  --lt-sage-ink: var(--house-sage-text);
+  --lt-faded: var(--house-slate-dot);
+  --lt-red: var(--hk-alert, #c2503e);
+  --lt-ring: var(--house-copper-text);
+  --lt-urgent-label: var(--house-brick-text);
+  --lt-stale-band: var(--house-slate-wash);
+  --lt-stale-text: var(--house-slate-text);
+  --lt-gilt: var(--house-copper-text);
+  --lt-focus: var(--house-ink-1);
+
+  /* --- cadence and amplitude ---------------------------------------------- */
+  --lt-breath-organisers: 4s;
+  --lt-breath-guests: 3s;
+  --lt-breath-imminent: 2s;
+  --lt-breath-live: 4s;
+  --lt-breath-attention: 4s;
+  --lt-pulse-urgent: 1.5s;
+  --lt-arrival: 200ms;
+  --lt-live-amplitude: 0.12;
+  --lt-dot-amplitude: 0.35;
+  /* Every breathing element sets its own, sampled when its breath began. */
+  --lt-epoch-phase-ms: 0;
+
+  /* --- the legend's aliases: one entry, one value ------------------------- */
+  --db-quiet: var(--lt-hairline);
+  --db-green: var(--lt-green);
+  --db-amber: var(--lt-amber);
+  --db-amber-deep: var(--lt-amber-deep);
+  --db-live: var(--lt-live);
+  --db-sage: var(--lt-sage-ink);
+  --db-faded: var(--lt-faded);
+  --db-red: var(--lt-red);
+
+  /* --- geometry ----------------------------------------------------------- */
+  --db-photo: 96px;
+  --db-gutter: 16px;
+  --db-ease-out: var(--house-ease-out);
 
   min-height: 100%;
-  padding: 20px 24px 28px;
-  background: var(--db-ink);
-  color: var(--db-paper);
+  color: var(--lt-ink);
+  font-family: var(--house-sans);
+  font-size: 15px;
+  line-height: 1.45;
 }
 
-.dayboard-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
+/* Each tone, as the slab, the room's edge and the bar read it. */
+.dayboard-tone-quiet, .dayboard-room[data-tone="quiet"], .dayboard-seg[data-tone="quiet"] { --db-tone: var(--db-quiet); }
+.dayboard-tone-green, .dayboard-room[data-tone="green"], .dayboard-seg[data-tone="green"] { --db-tone: var(--db-green); }
+.dayboard-tone-amber, .dayboard-room[data-tone="amber"], .dayboard-seg[data-tone="amber"] { --db-tone: var(--db-amber); }
+.dayboard-tone-amber-deep, .dayboard-room[data-tone="amber-deep"], .dayboard-seg[data-tone="amber-deep"] { --db-tone: var(--db-amber-deep); }
+.dayboard-tone-live, .dayboard-room[data-tone="live"], .dayboard-seg[data-tone="live"] { --db-tone: var(--db-live); }
+.dayboard-tone-sage, .dayboard-room[data-tone="sage"], .dayboard-seg[data-tone="sage"] { --db-tone: var(--db-sage); }
+.dayboard-tone-faded, .dayboard-room[data-tone="faded"], .dayboard-seg[data-tone="faded"] { --db-tone: var(--db-faded); }
+.dayboard-tone-red, .dayboard-room[data-tone="red"], .dayboard-seg[data-tone="red"] { --db-tone: var(--db-red); }
+
+/* Said to assistive tech; never drawn. */
+.dayboard-announcer,
+.dayboard-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
-.dayboard-title {
-  font-size: 1.4rem;
-  letter-spacing: 0.01em;
-  margin: 0;
-}
+/* --- the desk: the sage ground, the sheet and the panel -------------------- */
 
-.dayboard-subtitle {
-  margin: 2px 0 0;
-  color: var(--db-paper-dim);
-  font-size: 0.9rem;
-}
-
-.dayboard-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.82rem;
-  color: var(--db-paper-dim);
-}
-
-.dayboard-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--db-paper-dim);
-}
-
-.dayboard-live-dot.is-connected {
-  background: var(--db-green);
-}
-
-.dayboard-notice {
-  border: 1px solid var(--db-line);
-  border-radius: 10px;
-  padding: 14px 16px;
-  margin-bottom: 16px;
-  color: var(--db-paper-dim);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-/* --- lanes ---------------------------------------------------------------- */
-
-.dayboard-lanes {
+.dayboard-desk {
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) clamp(400px, 34vw, 540px);
   align-items: start;
+  gap: 24px;
+  box-sizing: border-box;
+  min-height: calc(100dvh - 80px);
+  padding: 24px;
+  background: var(--house-ground);
 }
 
-.dayboard-lane {
-  background: var(--db-ink-raised);
-  border: 1px solid var(--db-line);
-  border-radius: 12px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
+.dayboard-desk.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A pale plane behind the sheet's top corner, as on every desk. */
+.dayboard-desk::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto auto 0;
+  width: min(62%, 900px);
+  height: 300px;
+  background: var(--house-ground-plane);
+  clip-path: polygon(0 0, 100% 0, 84% 100%, 0 72%);
+  pointer-events: none;
+}
+
+/* The sheet carries its own ivory, so every word on it is measured against
+   what is really behind it; its tilted right edge is the ground showing
+   through the lower corner. */
+.dayboard-sheet {
+  --db-pad-left: clamp(24px, 3.4vw, 56px);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+  padding: 34px clamp(28px, 3.2vw, 52px) 48px var(--db-pad-left);
+  background: var(--lt-ground);
+}
+
+.dayboard-sheet::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  background: var(--house-ground);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  pointer-events: none;
+}
+
+/* --- the head: the day, the title, the sentence ----------------------------- */
+
+.dayboard-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
-.dayboard-lane-title {
-  margin: 0 0 2px;
-  font-size: 0.82rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--db-gilt);
-}
-
-.dayboard-lane-empty {
-  margin: 0;
-  color: var(--db-paper-dim);
-  font-size: 0.85rem;
-}
-
-/* --- slot cards ----------------------------------------------------------- */
-
-.dayboard-slot {
-  --db-tone: var(--db-paper-dim);
-  border: 1px solid var(--db-line);
-  border-left: 3px solid var(--db-tone);
-  border-radius: 10px;
-  padding: 10px 12px 12px;
-  background: var(--db-ink);
-}
-
-.dayboard-tone-green { --db-tone: var(--db-green); }
-.dayboard-tone-amber { --db-tone: var(--db-amber); }
-.dayboard-tone-amber-deep { --db-tone: var(--db-amber-deep); }
-.dayboard-tone-live { --db-tone: var(--db-live); }
-.dayboard-tone-red { --db-tone: var(--db-red); }
-
-.dayboard-tone-faded {
-  opacity: 0.55;
-}
-
-.dayboard-slot-head {
+.dayboard-headline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 8px 20px;
 }
 
-.dayboard-slot-time {
-  font-variant-numeric: tabular-nums;
-  font-size: 0.82rem;
-  color: var(--db-paper-dim);
-}
-
-.dayboard-slot-title {
-  margin: 6px 0 2px;
-  font-size: 1rem;
-  line-height: 1.25;
-}
-
-.dayboard-slot-meta {
+.dayboard-greeting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6em;
   margin: 0;
-  font-size: 0.8rem;
-  color: var(--db-paper-dim);
-}
-
-.dayboard-slot-state {
-  letter-spacing: 0.04em;
+  color: var(--house-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  font-size: 0.72rem;
 }
 
-.dayboard-slot-alert {
-  margin: 8px 0 0;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--db-red);
-  color: var(--db-paper);
-  font-size: 0.82rem;
+.dayboard-titleline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 24px;
 }
 
-.dayboard-slot-warning {
-  margin: 8px 0 0;
-  color: var(--db-amber);
-  font-size: 0.8rem;
+.dayboard-title {
+  margin: 2px 0 0;
+  font: 400 clamp(38px, 3.6vw, 54px)/1.04 var(--house-serif);
+  letter-spacing: -0.022em;
 }
 
-/* --- chips: the pulse lives HERE, on the dot, never under text ------------ */
+.dayboard-summary {
+  max-width: 62ch;
+  margin: 6px 0 0;
+  color: var(--house-ink-2);
+  font: 400 19px/1.5 var(--house-serif);
+  text-wrap: pretty;
+}
 
-.dayboard-chip {
-  --db-chip-tone: var(--db-paper-dim);
+.dayboard-summary strong {
+  color: var(--lt-ink);
+  font-weight: 500;
+}
+
+.dayboard-summary strong[data-tone="risk"] { color: var(--house-brick-text); }
+.dayboard-summary strong[data-tone="copper"] { color: var(--house-copper-text); }
+
+/* How fresh the day is, quietly, on the greeting's line. */
+.dayboard-status {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  padding: 3px 10px 3px 7px;
-  border: 1px solid var(--db-line);
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--db-paper);
-  white-space: nowrap;
+  gap: 6px 10px;
+  color: var(--house-ink-2);
+  font-size: 13px;
 }
 
-.dayboard-chip-green { --db-chip-tone: var(--db-green); }
-.dayboard-chip-amber { --db-chip-tone: var(--db-amber); }
-.dayboard-chip-amber-deep { --db-chip-tone: var(--db-amber-deep); }
-.dayboard-chip-live { --db-chip-tone: var(--db-gilt); }
-.dayboard-chip-red { --db-chip-tone: var(--db-red); }
-.dayboard-chip-quiet,
-.dayboard-chip-faded { --db-chip-tone: var(--db-paper-dim); }
-
-.dayboard-chip-dot {
-  position: relative;
+.dayboard-live-dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--db-chip-tone);
+  background: var(--lt-faded);
+}
+
+.dayboard-live-dot.is-connected {
+  background: var(--house-sage-dot);
+  box-shadow: 0 0 0 3px #5d896333;
+}
+
+.dayboard-corrected,
+.dayboard-presence {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--house-slate-wash);
+  color: var(--house-slate-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ← Today → and the day itself: one quiet control on the title's line. */
+.dayboard-days {
+  display: inline-flex;
+  align-items: stretch;
   flex: none;
 }
 
-/* The expanding ring that gives the pulse its life — pure transform/opacity
-   on a tiny element, so sixty of them cost nothing. */
-.dayboard-chip-dot::after {
+.dayboard-days > button,
+.dayboard-day-field input {
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  border: 1px solid var(--house-edge);
+  background: var(--house-paper);
+  color: var(--lt-ink);
+  font: 500 14px/1 var(--house-sans);
+}
+
+.dayboard-days > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) var(--house-ease-out);
+}
+
+.dayboard-days > button + button {
+  border-left-width: 0;
+}
+
+.dayboard-days > button:first-child { border-radius: 3px 0 0 3px; }
+.dayboard-days > button:nth-child(3) { border-radius: 0 3px 3px 0; }
+.dayboard-days > button[aria-pressed="true"] { font-weight: 600; box-shadow: inset 0 -3px 0 var(--lt-ink); }
+.dayboard-days > button:active { transform: translateY(1px); }
+
+.dayboard-day-field {
+  display: inline-flex;
+  margin-left: 10px;
+}
+
+.dayboard-day-field input {
+  padding: 0 10px;
+  border-radius: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dayboard-days > button:hover,
+  .dayboard-tools > :is(button, a):hover,
+  .dayboard-tools .vv-chime-toggle:hover { background: var(--house-sheet-hover); }
+}
+
+/* --- this hallkeeper's next action ------------------------------------------ */
+
+.dayboard-next {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 0;
+  padding: 6px 16px;
+  border-left: 3px solid var(--lt-hairline);
+  background: var(--lt-raised);
+  color: var(--lt-ink);
+}
+
+.dayboard-next > svg {
+  flex: none;
+  color: var(--lt-hairline);
+}
+
+.dayboard-next-request { border-left-color: var(--lt-ring); }
+.dayboard-next-request > svg { color: var(--lt-ring); }
+.dayboard-next[data-urgent="true"] { border-left-color: var(--lt-urgent-label); }
+.dayboard-next[data-urgent="true"] > svg { color: var(--lt-urgent-label); }
+
+.dayboard-next-line {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 400 19px/1.35 var(--house-serif);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.dayboard-next-line {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--house-rule-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+}
+
+button.dayboard-next-line:hover { text-decoration-color: currentColor; }
+
+/* --- the copper plane: the day in counts, each count a filter --------------- */
+
+/* The plane carries its own copper, so every count is measured against what
+   is really behind it; the tilt is cut from its own box. */
+.dayboard-plane {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 26px 0 4px calc(-1 * var(--db-pad-left) - 12px);
+  padding: 12px 14px 10px calc(var(--db-pad-left) + 12px);
+  background: var(--house-plane);
+  clip-path: polygon(0 7%, 100% 0, calc(100% - 10px) 100%, 6px 100%);
+}
+
+.dayboard-stage {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  min-height: 84px;
+  margin: 0;
+  padding: 10px 10px 12px 16px;
+  border: 0;
+  border-left: 1px solid #b9906f88;
+  background: transparent;
+  color: var(--house-plane-ink);
+  font: inherit;
+  text-align: left;
+}
+
+button.dayboard-stage {
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) var(--house-ease-out);
+}
+
+button.dayboard-stage:hover { background: var(--house-plane-hover); }
+
+.dayboard-stage:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.dayboard-stage b {
+  color: var(--house-ink-1);
+  font-size: clamp(30px, 2.6vw, 42px);
+  font-weight: 300;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dayboard-stage b[data-alert="true"] { color: var(--house-plane-attention); }
+
+.dayboard-stage > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  line-height: 1.25;
+}
+
+/* What a count covers that its filter cannot show ("1 not on today's
+   bookings"), under its label in the plane's own ink. */
+.dayboard-stage-note {
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.dayboard-stage[aria-pressed="true"] > span {
+  color: var(--house-ink-1);
+  font-weight: 600;
+}
+
+.dayboard-stage[aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  inset: -3px;
+  right: 10px;
+  bottom: 2px;
+  left: 16px;
+  height: 3px;
+  background: var(--house-ink-1);
+}
+
+.dayboard-stage:first-child[aria-pressed="true"]::after { left: 0; }
+
+.dayboard-stage-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  border: 1.5px solid var(--db-chip-tone);
-  opacity: 0;
-  transform: scale(0.6);
 }
 
-@keyframes dayboard-pulse-ring {
-  0% { opacity: 0.9; transform: scale(0.6); }
-  70% { opacity: 0; transform: scale(1.9); }
-  100% { opacity: 0; transform: scale(1.9); }
+/* On the copper only the plane's own dots clear 3:1. */
+.dayboard-stage-dot[data-focus="risk"] { background: var(--house-plane-attention); }
+.dayboard-stage-dot[data-focus="waiting"] { background: var(--house-plane-dot-new); }
+.dayboard-stage-dot[data-focus="live"] { background: var(--lt-live); }
+.dayboard-stage-dot[data-focus="setup"] { background: var(--house-plane-dot-review); }
+.dayboard-stage-dot[data-focus="ahead"] { background: var(--lt-hairline); }
+.dayboard-stage-dot[data-focus="all"] { display: none; }
+
+/* --- the tools: rooms, the Diary, the wall, print, sound and alerts --------- */
+
+.dayboard-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 10px;
+  margin: 28px 0 0;
 }
 
-@keyframes dayboard-breathe {
-  0%, 100% { opacity: 0.55; }
-  50% { opacity: 1; }
+.dayboard-tools > button,
+.dayboard-tools > a,
+.dayboard-tools .vv-chime-toggle,
+.dayboard-room-field select {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--house-edge);
+  border-radius: 3px;
+  background: var(--house-paper);
+  color: var(--lt-ink);
+  font: 500 14px/1.2 var(--house-sans);
+  text-decoration: none;
+  cursor: pointer;
 }
 
-[data-motion="pulse-4s"] .dayboard-chip-dot::after {
-  animation: dayboard-pulse-ring 4s var(--db-ease-out) infinite;
-  animation-delay: var(--dayboard-epoch, 0s);
+.dayboard-room-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--house-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-[data-motion="pulse-3s"] .dayboard-chip-dot::after {
-  animation: dayboard-pulse-ring 3s var(--db-ease-out) infinite;
-  animation-delay: var(--dayboard-epoch, 0s);
+.dayboard-room-field select {
+  min-width: 11em;
+  min-height: 44px;
+  text-transform: none;
+  letter-spacing: 0;
 }
 
-[data-motion="pulse-2s"] .dayboard-chip-dot::after {
-  animation: dayboard-pulse-ring 2s var(--db-ease-out) infinite;
-  animation-delay: var(--dayboard-epoch, 0s);
+/* --- notices ---------------------------------------------------------------- */
+
+.dayboard-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border-left: 3px solid var(--house-rule-strong);
+  background: var(--lt-raised);
+  color: var(--house-ink-2);
 }
 
-[data-motion="pulse-fast"] .dayboard-chip-dot::after {
-  animation: dayboard-pulse-ring 1.5s var(--db-ease-out) infinite;
-  animation-delay: var(--dayboard-epoch, 0s);
+.dayboard-notice p { margin: 0; }
+.dayboard-notice[role="alert"] { border-left-color: var(--lt-red); color: var(--lt-ink); }
+
+.dayboard-sheet > .vv-activity-status { margin-top: 18px; }
+
+.dayboard-button,
+.dayboard-refresh {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--house-edge);
+  border-radius: 3px;
+  background: var(--house-paper);
+  color: var(--lt-ink);
+  font: 500 13.5px/1.2 var(--house-sans);
+  cursor: pointer;
 }
 
-[data-motion="breathe-4s"] .dayboard-chip-dot {
-  animation: dayboard-breathe 4s ease-in-out infinite;
-  animation-delay: var(--dayboard-epoch, 0s);
+/* The stale band (D3, D10): across the top of everything, the one thing
+   that outranks every state. */
+.dayboard-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 24px;
+  background: var(--lt-stale-band);
+  color: var(--lt-stale-text);
+  font-size: 14px;
+  font-weight: 600;
 }
 
-/* Reduced motion: the pulses stop; the words were already doing the work. */
-@media (prefers-reduced-motion: reduce) {
-  .dayboard *,
-  .dayboard *::after {
-    animation: none !important;
+.dayboard-stale .dayboard-refresh { margin-left: auto; }
+
+/* --- the rooms --------------------------------------------------------------- */
+
+/* "Six rooms in use", then the hours across every room's bar, aligned with
+   the bars by the same columns the rows use. */
+.dayboard-rooms-head {
+  display: grid;
+  grid-template-columns: var(--db-photo) minmax(0, 1fr);
+  column-gap: 20px;
+  align-items: end;
+  margin: 28px 0 0 calc(-1 * var(--db-gutter));
+  padding-left: var(--db-gutter);
+}
+
+.dayboard-rooms-line {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 8px;
+}
+
+.dayboard-showing {
+  margin: 0;
+  color: var(--house-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.dayboard-scale {
+  grid-column: 2;
+  position: relative;
+  height: 46px;
+}
+
+.dayboard-scale-track {
+  position: absolute;
+  inset: 0 12px 0 12px;
+}
+
+.dayboard-tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 5px;
+  background: var(--house-rule-strong);
+}
+
+.dayboard-tick.is-major {
+  height: 9px;
+  background: var(--house-ink-3);
+}
+
+.dayboard-tick-label {
+  position: absolute;
+  bottom: 12px;
+  left: 0;
+  transform: translateX(-50%);
+  color: var(--house-ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.dayboard-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+}
+
+/* The plaque names the present; its line runs through the ticks only, so
+   it never strikes through an hour's label. */
+.dayboard-now::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  height: 11px;
+  background: var(--house-copper-text);
+}
+
+.dayboard-now-plaque {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--house-copper-text);
+  color: #fff8f0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* Near the ends the plaque leans inward, its line still on the present. */
+.dayboard-now[data-edge="end"] .dayboard-now-plaque { transform: translateX(calc(-100% + 8px)); }
+.dayboard-now[data-edge="start"] .dayboard-now-plaque { transform: translateX(-8px); }
+
+.dayboard-now-time {
+  margin-left: 5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dayboard-rooms {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dayboard-room-item + .dayboard-room-item {
+  border-top: 1px solid var(--lt-line);
+}
+
+.dayboard-room {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--db-photo) minmax(0, 1fr);
+  column-gap: 20px;
+  align-items: start;
+  margin-left: calc(-1 * var(--db-gutter));
+  padding: 16px 0 16px var(--db-gutter);
+}
+
+/* The room's edge: its lead's tone, red while something it shows is at risk. */
+.dayboard-room::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--db-tone, transparent);
+}
+
+.dayboard-room[data-tone="quiet"]::before,
+.dayboard-room[data-tone="faded"]::before { opacity: 0.55; }
+
+.dayboard-room-photo {
+  box-sizing: border-box;
+  width: var(--db-photo);
+  height: calc(var(--db-photo) * 0.75);
+  border: 1px solid var(--house-rule-strong);
+  border-radius: 3px;
+  background: var(--house-sheet-selected);
+  object-fit: cover;
+}
+
+.dayboard-room-photo.is-blank {
+  display: grid;
+  place-items: center;
+  color: var(--house-ink-3);
+  font: 400 30px/1 var(--house-serif);
+}
+
+.dayboard-room-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.dayboard-room-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+
+.dayboard-room-name {
+  margin: 0;
+  font: 400 24px/1.15 var(--house-serif);
+  letter-spacing: -0.01em;
+}
+
+.dayboard-room-count {
+  margin: 0;
+  color: var(--house-ink-2);
+  font-size: 12.5px;
+}
+
+/* --- a room's day in words: earlier, the lead, next and later --------------- */
+
+/* A labelled line: "Earlier", "Next", "Later" in a column of their own, the
+   slots beside them. */
+.dayboard-line {
+  display: grid;
+  grid-template-columns: 4.6em minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 8px;
+  margin: 0;
+  color: var(--house-ink-2);
+  font-size: 13.5px;
+}
+
+.dayboard-line-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  min-width: 0;
+}
+
+.dayboard-line.is-free {
+  display: block;
+  padding: 6px 0;
+  font-style: italic;
+  font-family: var(--house-serif);
+  font-size: 16px;
+}
+
+.dayboard-line-label {
+  color: var(--house-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.dayboard-slab {
+  position: relative;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--lt-ink);
+  font: inherit;
+  text-align: left;
+}
+
+button.dayboard-slab {
+  cursor: pointer;
+  transition: background-color var(--house-motion-hover) var(--house-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.dayboard-slab:hover { background: var(--house-sheet-hover); }
+}
+
+button.dayboard-slab:active { transform: translateY(1px); }
+
+.dayboard-slab:focus-visible {
+  outline: var(--vv-focus-ring, 2px solid var(--lt-focus));
+  outline-offset: -2px;
+}
+
+.dayboard-slab.is-selected {
+  background: var(--house-sheet-selected);
+  box-shadow: inset 3px 0 0 var(--lt-ink);
+}
+
+/* A finished slot keeps its words at full ink; only its tone fades. */
+.dayboard-slab.dayboard-tone-faded { opacity: 1; }
+
+/* The lead: what the room is doing, or will do first. */
+.dayboard-slab.is-lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+  width: 100%;
+  margin: 0 0 0 -10px;
+  padding: 7px 10px 8px;
+}
+
+.dayboard-slab-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.dayboard-verb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.dayboard-verb > svg {
+  flex: none;
+  color: var(--db-tone, var(--lt-ink-dim));
+}
+
+/* The lead's and the next's verb on a wash of their own tone: a tag the eye
+   can run down the rooms by, its words in ink. */
+.is-lead .dayboard-verb,
+.is-next .dayboard-verb {
+  padding: 3px 10px 3px 8px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--db-tone, var(--lt-hairline)) 12%, var(--lt-ground));
+}
+
+.dayboard-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--db-tone, var(--lt-hairline));
+}
+
+.is-lead .dayboard-slab-title {
+  font: 400 21px/1.2 var(--house-serif);
+  letter-spacing: -0.005em;
+}
+
+.dayboard-slab-time,
+.dayboard-slab-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  color: var(--house-ink-2);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dayboard-linked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dayboard-gap-words.is-short {
+  color: var(--lt-ink);
+  font-weight: 600;
+}
+
+.dayboard-gap-words.is-short::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 2px;
+  margin: 0 6px 3px 0;
+  background: var(--lt-red);
+  vertical-align: middle;
+}
+
+.dayboard-slab-seen {
+  color: var(--house-ink-2);
+  font-size: 13px;
+}
+
+.dayboard-slab-seen::before {
+  content: "Seen · ";
+  color: var(--house-ink-3);
+}
+
+/* Why a slot is at risk, in its own words. */
+.dayboard-slab-why {
+  max-width: 64ch;
+  padding-left: 10px;
+  border-left: 2px solid var(--db-tone, var(--lt-red));
+  color: var(--lt-ink);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+/* Next: the verb's tag, the title and any ring on one line; its turn-round
+   under it. */
+.dayboard-slab.is-next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+  justify-items: start;
+  gap: 3px;
+  margin: 0 0 0 -4px;
+  padding: 4px;
+}
+
+.is-next .dayboard-slab-head { gap: 4px 12px; }
+.is-next .dayboard-slab-notes { font-size: 13px; }
+
+.is-next .dayboard-slab-title {
+  font: 400 16.5px/1.25 var(--house-serif);
+}
+
+/* Earlier and later: compact, the title then its verb. */
+.dayboard-slab.is-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  padding: 3px 6px;
+  color: var(--lt-ink);
+  font-size: 13.5px;
+}
+
+.dayboard-line-items > .dayboard-slab { min-width: 0; max-width: 100%; }
+
+.is-line .dayboard-slab-title { font-weight: 500; }
+
+.is-line .dayboard-verb {
+  color: var(--house-ink-2);
+  font-weight: 500;
+}
+
+.is-line .dayboard-verb > svg { width: 12px; height: 12px; }
+
+/* A slot named in passing that is short of its turn-round, or at risk, keeps
+   why on a line of its own under its title. */
+.is-line .dayboard-slab-why { flex: 1 0 100%; margin: 2px 0 0; }
+
+/* A finished or later slot that is not breathing needs no dot: its icon
+   and words say it. */
+.is-line[data-motion="none"] .dayboard-dot { display: none; }
+
+/* On a touch screen every slot is a finger's height (44 px), however few
+   its words. */
+@media (pointer: coarse) {
+  button.dayboard-slab.is-line,
+  button.dayboard-slab.is-next {
+    min-height: 44px;
+    align-content: center;
+    align-items: center;
   }
 }
 
-/* --- legend ---------------------------------------------------------------- */
+/* --- the bar: the room's whole day, with the present marked ----------------- */
+
+.dayboard-bar {
+  position: relative;
+  display: block;
+  height: 14px;
+  margin: 8px 12px 2px;
+  border-radius: 2px;
+  background: var(--house-sheet-selected);
+}
+
+.dayboard-bar-slot { display: contents; }
+
+.dayboard-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  min-width: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  box-shadow: inset -1px 0 0 var(--lt-ground);
+}
+
+.dayboard-seg > span { flex: none; height: 100%; }
+.dayboard-seg-setup { background: color-mix(in srgb, var(--db-tone) 38%, var(--lt-ground)); }
+.dayboard-seg-live { background: var(--db-tone); }
+.dayboard-seg-clear { background: color-mix(in srgb, var(--lt-sage-ink) 30%, var(--lt-ground)); }
+
+/* What has finished stays on the bar as a pale block; a hold is drawn as an
+   outline, not yet the room's; the open slot is ringed in ink. */
+.dayboard-seg[data-tone="faded"] .dayboard-seg-live { background: color-mix(in srgb, var(--lt-faded) 55%, var(--lt-ground)); }
+/* A booking that runs for days (an exhibition) is the room's background,
+   not its moment: its days are drawn quietly. */
+.dayboard-seg[data-days="true"] .dayboard-seg-live { background: color-mix(in srgb, var(--db-tone) 40%, var(--lt-ground)); }
+.dayboard-seg[data-kind="hold"] > .dayboard-seg-live {
+  background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--db-tone) 45%, transparent) 4px 6px);
+  box-shadow: inset 0 0 0 1.5px var(--db-tone);
+}
+.dayboard-seg[data-selected="true"] { outline: 2px solid var(--lt-ink); outline-offset: 1px; }
+
+.dayboard-bar-gap {
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--lt-red);
+}
+
+.dayboard-bar-now {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--house-copper-text);
+}
+
+/* --- the copper ring --------------------------------------------------------- */
+
+.dayboard-ring {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 10px 2px 7px;
+  border: 2px solid var(--lt-ring);
+  border-radius: 14px;
+  background: var(--lt-raised);
+  color: var(--lt-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.dayboard-ring svg {
+  flex: none;
+  color: var(--lt-ring);
+}
+
+/* Words never cut short: a narrow row wraps them. */
+.dayboard-ring-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dayboard-ring[data-level="urgent"] .dayboard-ring-words {
+  color: var(--lt-urgent-label);
+}
+
+.dayboard-ring[data-level="owned"] {
+  border-color: var(--lt-sage-ink);
+}
+
+.dayboard-ring[data-level="owned"] svg { color: var(--lt-sage-ink); }
+
+/* The halo that breathes: a second copper line outside the ring, so the
+   words inside keep their full ink (law 8) while the attention moves. */
+.dayboard-ring::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 2px solid var(--lt-ring);
+  border-radius: 18px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* --- the breaths (D3): opacity and transform only, phase-locked ------------- */
+
+@keyframes lt-dot-breath {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: calc(1 - var(--lt-dot-amplitude)); transform: scale(0.84); }
+}
+
+@keyframes lt-live-breath {
+  0%, 100% { opacity: 0; }
+  50% { opacity: var(--lt-live-amplitude); }
+}
+
+@keyframes lt-halo-breath {
+  0%, 100% { opacity: 0; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.04); }
+}
+
+@keyframes lt-halo-pulse {
+  0%, 100% { opacity: 0.2; transform: scale(1); }
+  50% { opacity: 0.9; transform: scale(1.08); }
+}
+
+@keyframes lt-arrive {
+  0% { transform: scale(1.25); opacity: 0.4; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.dayboard-slab[data-motion="breath-4s"] .dayboard-dot {
+  animation: lt-dot-breath var(--lt-breath-organisers) ease-in-out infinite;
+  animation-delay: calc(-1ms * var(--lt-epoch-phase-ms));
+}
+
+.dayboard-slab[data-motion="breath-3s"] .dayboard-dot {
+  animation: lt-dot-breath var(--lt-breath-guests) ease-in-out infinite;
+  animation-delay: calc(-1ms * var(--lt-epoch-phase-ms));
+}
+
+.dayboard-slab[data-motion="breath-2s"] .dayboard-dot {
+  animation: lt-dot-breath var(--lt-breath-imminent) ease-in-out infinite;
+  animation-delay: calc(-1ms * var(--lt-epoch-phase-ms));
+}
+
+.dayboard-slab[data-motion="live-breath"] .dayboard-dot {
+  animation: lt-dot-breath var(--lt-breath-live) ease-in-out infinite;
+  animation-delay: calc(-1ms * var(--lt-epoch-phase-ms));
+}
+
+/* The live slot's own breath: a glow in the live colour from its left edge,
+   never past --lt-live-amplitude, the room's heartbeat and the proof the
+   board is live. */
+.dayboard-slab[data-motion="live-breath"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--lt-live), transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+  animation: lt-live-breath var(--lt-breath-live) ease-in-out infinite;
+  animation-delay: calc(-1ms * var(--lt-epoch-phase-ms));
+}
+
+.dayboard-ring[data-level="attention"]::after {
+  animation: lt-halo-breath var(--lt-breath-attention) ease-in-out infinite;
+  animation-delay: calc(-1ms * var(--lt-epoch-phase-ms));
+}
+
+.dayboard-ring[data-level="urgent"]::after {
+  animation: lt-halo-pulse var(--lt-pulse-urgent) ease-in-out infinite;
+  animation-delay: calc(-1ms * var(--lt-epoch-phase-ms));
+}
+
+/* One arrival stamp on the ring itself; the ring remounts on a new arrival. */
+.dayboard-ring[data-arrived="true"] {
+  animation: lt-arrive var(--lt-arrival) var(--db-ease-out) 1;
+}
+
+/* The socket down, offline or stale: every breath stops; the words still
+   stand (D3 law 6). */
+.dayboard[data-frozen="true"] .dayboard-dot,
+.dayboard[data-frozen="true"] .dayboard-slab::after,
+.dayboard[data-frozen="true"] .dayboard-ring,
+.dayboard[data-frozen="true"] .dayboard-ring::after {
+  animation: none;
+}
+
+/* Reduced motion: not even the arrival stamp; the words were already doing
+   the work. */
+@media (prefers-reduced-motion: reduce) {
+  .dayboard *,
+  .dayboard *::after,
+  .dayboard *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* --- the requests nobody has ------------------------------------------------- */
+
+.dayboard-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.dayboard-rail-eyebrow {
+  margin: 0;
+  color: var(--house-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.dayboard-rail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  font: 400 30px/1.12 var(--house-serif);
+  letter-spacing: -0.01em;
+}
+
+.dayboard-rail-urgent {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--house-brick-wash);
+  color: var(--house-brick-chip);
+  font: 600 12.5px/1.4 var(--house-sans);
+  letter-spacing: 0;
+}
+
+.dayboard-rail-note {
+  margin: 0;
+  color: var(--house-ink-2);
+  font-size: 13.5px;
+}
+
+.dayboard-rail-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dayboard-rail-list li + li { border-top: 1px solid var(--lt-line); }
+
+.dayboard-rail-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  margin: 0;
+  padding: 12px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--lt-ink);
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+button.dayboard-rail-item { cursor: pointer; }
+button.dayboard-rail-item:disabled { cursor: default; }
+
+@media (hover: hover) and (pointer: fine) {
+  button.dayboard-rail-item:not(:disabled):hover { background: var(--house-sheet-hover); }
+}
+
+.dayboard-rail-item > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--lt-ring);
+}
+
+.dayboard-rail-item[data-urgency="now"] > svg { color: var(--lt-urgent-label); }
+
+.dayboard-rail-flag {
+  margin-right: 6px;
+  color: var(--lt-urgent-label);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dayboard-rail-more {
+  justify-self: start;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 14px;
+  border: 1px solid var(--house-edge);
+  border-radius: 3px;
+  background: var(--house-paper);
+  color: var(--lt-ink);
+  font: 500 14px/1.2 var(--house-sans);
+  cursor: pointer;
+}
+
+/* On the narrow sheet the requests sit between the plane and the rooms. */
+.dayboard-sheet > .dayboard-rail {
+  margin: 22px 0 0;
+  padding: 18px 20px 12px;
+  background: var(--lt-raised);
+}
+
+/* --- the forest panel -------------------------------------------------------- */
+
+/* Under the staff header (80px) with the desk's own margin, the height of
+   the screen, as the Enquiries panel stands; what it holds scrolls inside
+   while the frame stays put. */
+.dayboard-panel {
+  position: sticky;
+  top: 104px;
+  isolation: isolate;
+  box-sizing: border-box;
+  height: calc(100dvh - 128px);
+  overflow: hidden;
+  background: var(--house-forest);
+  color: var(--house-forest-ink-1);
+}
+
+.dayboard-panel::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 14px;
+  border: 1px solid var(--house-frame-line);
+  transform: skewX(-1.5deg);
+  pointer-events: none;
+}
+
+.dayboard-panel-body {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--house-forest-rule) transparent;
+}
+
+.dayboard-panel-body > .dayboard-rail {
+  padding: 34px clamp(28px, 2.8vw, 44px) 32px;
+}
+
+/* Beside the sheet the panel draws the frame; the slot need not. */
+.dayboard-panel .dayboard-detail::before { display: none; }
+
+.dayboard-panel .dayboard-rail-eyebrow { color: var(--house-forest-ink-3); }
+.dayboard-panel .dayboard-rail-note { color: var(--house-forest-ink-2); }
+.dayboard-panel .dayboard-rail-list li + li { border-top-color: var(--house-forest-rule); }
+.dayboard-panel .dayboard-rail-item { color: var(--house-forest-ink-1); }
+.dayboard-panel .dayboard-rail-item > svg { color: var(--house-copper-lit); }
+.dayboard-panel .dayboard-rail-item[data-urgency="now"] > svg,
+.dayboard-panel .dayboard-rail-flag { color: var(--house-brick-lit); }
+.dayboard-panel .dayboard-rail-urgent { background: #5a2a20; color: var(--house-brick-lit); }
+
+@media (hover: hover) and (pointer: fine) {
+  .dayboard-panel button.dayboard-rail-item:not(:disabled):hover { background: #ffffff0d; }
+}
+
+/* --- the open slot: the forest decision panel -------------------------------- */
+
+.dayboard-detail {
+  --db-panel-pad: clamp(24px, 2.6vw, 40px);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  /* The skewed frame leans past the edge on a tall slot; it is clipped there. */
+  overflow: clip;
+  padding: 0 var(--db-panel-pad) 32px;
+  background: var(--house-forest);
+  color: var(--house-forest-ink-1);
+}
+
+/* The skewed inner frame every decision panel wears. */
+.dayboard-detail::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 14px;
+  border: 1px solid var(--house-frame-line);
+  transform: skewX(-1.5deg);
+  pointer-events: none;
+}
+
+.dayboard-detail-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 0 12px;
+}
+
+.dayboard-detail-room {
+  margin: 0;
+  color: var(--house-forest-ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.dayboard-detail-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--house-forest-ink-1);
+  font: 500 13.5px/1 var(--house-sans);
+  cursor: pointer;
+}
+
+.dayboard-detail-photo {
+  position: relative;
+  height: clamp(128px, 18vh, 196px);
+  margin: 0 calc(-1 * var(--db-panel-pad)) 18px;
+  overflow: hidden;
+  background: var(--house-forest-deep);
+}
+
+.dayboard-detail-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dayboard-detail-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, #26433726 0%, #26433700 30%, #264337cc 78%, var(--house-forest) 100%),
+    linear-gradient(90deg, #2643372e, #26433700 40%);
+}
+
+.dayboard-detail-title {
+  margin: 0;
+  font: 400 clamp(26px, 2.3vw, 34px)/1.12 var(--house-serif);
+  letter-spacing: -0.01em;
+}
+
+.dayboard-detail-status {
+  margin: 12px 0 0;
+}
+
+.dayboard-detail-verb {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px 4px 10px;
+  border-radius: 999px;
+  background: #ffffff14;
+  color: var(--house-forest-ink-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* On forest the tone's dot and icon take the lit side of the ramp. */
+.dayboard-detail { --db-tone-lit: var(--house-forest-ink-2); }
+.dayboard-detail.dayboard-tone-green { --db-tone-lit: var(--house-sage-lit); }
+.dayboard-detail.dayboard-tone-amber,
+.dayboard-detail.dayboard-tone-amber-deep { --db-tone-lit: var(--house-amber-lit); }
+.dayboard-detail.dayboard-tone-live,
+.dayboard-detail.dayboard-tone-red { --db-tone-lit: var(--house-brick-lit); }
+.dayboard-detail.dayboard-tone-sage { --db-tone-lit: var(--house-sage-lit); }
+.dayboard-detail-verb .dayboard-dot { background: var(--db-tone-lit); }
+.dayboard-detail-verb > svg { color: var(--db-tone-lit); }
+
+.dayboard-slot-meta {
+  margin: 10px 0 0;
+  color: var(--house-forest-ink-2);
+  font-size: 14px;
+}
+
+.dayboard-slot-alert,
+.dayboard-slot-warning {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--house-brick-lit);
+  background: #ffffff0a;
+  color: var(--house-forest-ink-1);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.dayboard-slot-warning { border-left-color: var(--house-amber-lit); }
+
+.dayboard-detail-section {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--house-forest-rule);
+}
+
+.dayboard-detail-heading {
+  margin: 0 0 10px;
+  color: var(--house-forest-ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* What the room was seen doing (S5), and the next fact to record. */
+.dayboard-seen:focus { outline: none; }
+.dayboard-seen:focus-visible { outline: 2px solid var(--house-cream); outline-offset: 4px; }
+
+.dayboard-seen-latest {
+  margin: 0;
+  font: 400 19px/1.35 var(--house-serif);
+}
+
+.dayboard-seen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.dayboard-seen-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 1px solid var(--house-forest-edge);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--house-forest-ink-1);
+  font: 500 15px/1 var(--house-sans);
+  cursor: pointer;
+  transition: background-color var(--house-motion-press) var(--house-ease-out), transform var(--house-motion-press) var(--house-ease-out);
+}
+
+.dayboard-seen-button.is-primary {
+  border-color: var(--house-cream);
+  background: var(--house-cream);
+  color: var(--house-ink-1);
+  font-weight: 600;
+}
+
+.dayboard-seen-button:active:not(:disabled) { transform: translateY(1px); }
+.dayboard-seen-button:disabled { opacity: 0.55; cursor: default; }
+
+@media (hover: hover) and (pointer: fine) {
+  .dayboard-seen-button:not(:disabled):hover { background: #ffffff12; }
+  .dayboard-seen-button.is-primary:not(:disabled):hover { background: var(--house-cream-hover); }
+}
+
+.dayboard-seen-pending,
+.dayboard-seen-status {
+  margin: 10px 0 0;
+  color: var(--house-forest-ink-2);
+  font-size: 13.5px;
+}
+
+.dayboard-seen-status:empty { display: none; }
+
+/* --- the setup sheet, the event, the phases --------------------------------- */
+
+.dayboard-slot-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.dayboard-open-sheet {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: fit-content;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 9px 18px;
+  border-radius: 3px;
+  background: var(--house-cream);
+  color: var(--house-ink-1);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.dayboard-open-sheet:hover { background: var(--house-cream-hover); }
+
+.dayboard-slot-sheet-layout {
+  color: var(--house-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dayboard-slot-progress {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: var(--house-forest-ink-2);
+  font-size: 13.5px;
+}
+
+.dayboard-slot-progress-words {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dayboard-slot-progress-bar {
+  display: block;
+  max-width: 260px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--house-forest-rule);
+}
+
+.dayboard-slot-progress-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--house-cream);
+}
+
+.dayboard-slot-progress.is-complete { color: var(--house-sage-lit); font-weight: 600; }
+.dayboard-slot-progress.is-complete .dayboard-slot-progress-bar > span { background: var(--house-sage-lit); }
+
+.dayboard-slot-sheet-note {
+  margin: 0;
+  color: var(--house-forest-ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.dayboard-sheet-choices {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dayboard-open-event {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--house-forest-ink-1);
+  font-size: 14.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--house-forest-edge);
+  text-underline-offset: 4px;
+}
+
+.dayboard-phases {
+  display: grid;
+  gap: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dayboard-phases li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--house-forest-rule);
+  font-size: 14px;
+}
+
+.dayboard-phases strong { font-weight: 500; }
+.dayboard-phases span { color: var(--house-forest-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Lane 9's requests, drawn for paper: an ivory slip laid on the forest. An
+   empty region costs nothing. */
+.dayboard-slot-requests {
+  margin-top: 22px;
+  padding: 16px 18px;
+  border-radius: 2px;
+  background: var(--house-sheet);
+  color: var(--house-ink-1);
+  box-shadow: 0 10px 24px #0b1a1440;
+}
+
+.dayboard-slot-requests:empty { display: none; }
+
+/* The detail under its room, on the narrow sheet and the phone. */
+.dayboard-detail-frame {
+  margin: 0 0 22px;
+}
+
+.dayboard-sheet .dayboard-detail-frame .dayboard-detail {
+  margin: 0 calc(-1 * clamp(28px, 3.2vw, 52px)) 0 calc(-1 * var(--db-pad-left));
+}
+
+/* --- the legend, the free rooms, the print note ------------------------------ */
+
+.dayboard-free {
+  margin: 18px 0 0;
+  color: var(--house-ink-2);
+  font-size: 14px;
+}
+
+.dayboard-free span {
+  color: var(--lt-ink);
+  font-weight: 600;
+}
 
 .dayboard-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid var(--db-line);
+  gap: 8px 10px;
+  margin-top: 30px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lt-line);
+}
+
+.dayboard-chip {
+  --db-chip-tone: var(--lt-ink-dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: var(--lt-raised);
+  color: var(--lt-ink);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dayboard-chip-quiet { --db-chip-tone: var(--db-quiet); }
+.dayboard-chip-green { --db-chip-tone: var(--db-green); }
+.dayboard-chip-amber { --db-chip-tone: var(--db-amber); }
+.dayboard-chip-amber-deep { --db-chip-tone: var(--db-amber-deep); }
+.dayboard-chip-live { --db-chip-tone: var(--db-live); }
+.dayboard-chip-sage { --db-chip-tone: var(--db-sage); }
+.dayboard-chip-faded { --db-chip-tone: var(--db-faded); }
+.dayboard-chip-red { --db-chip-tone: var(--db-red); }
+
+.dayboard-chip-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--db-chip-tone);
+}
+
+.dayboard-chip svg { color: var(--db-chip-tone); }
+
+/* The second channel: the ring and the band, in copper and slate. */
+.dayboard-chip-ring {
+  --db-chip-tone: var(--lt-ring);
+  background: var(--lt-raised);
+  box-shadow: inset 0 0 0 1.5px var(--lt-ring);
+}
+
+.dayboard-chip-ring-urgent { --db-chip-tone: var(--lt-urgent-label); }
+.dayboard-chip-ring-owned { --db-chip-tone: var(--lt-sage-ink); box-shadow: inset 0 0 0 1.5px var(--lt-sage-ink); }
+
+.dayboard-chip-ring-stale {
+  --db-chip-tone: var(--lt-stale-text);
+  box-shadow: none;
+  background: var(--lt-stale-band);
+  /* The band's own words on the band's own grey. */
+  color: var(--lt-stale-text);
+}
+
+/* When the display dies, the day prints (goal 19 S8 item 13). On screen the
+   note is silent. */
+.dayboard-print-note {
+  display: none;
+}
+
+/* --- a narrower desk: one column, the requests above the rooms -------------- */
+
+@media (max-width: 1179px) {
+  .dayboard-desk { min-height: 0; }
+}
+
+/* --- the phone: the rooms in one column, a thumb's width -------------------- */
+
+@media (max-width: 760px) {
+  .dayboard { --db-photo: 64px; --db-gutter: 12px; }
+  .dayboard-desk { padding: 0; }
+  .dayboard-desk::before,
+  .dayboard-sheet::after { display: none; }
+  .dayboard-sheet { --db-pad-left: 18px; padding: 22px 18px 40px; }
+  .dayboard-stale { padding: 10px 18px; }
+  .dayboard-title { font-size: 40px; }
+  .dayboard-summary { font-size: 17px; }
+  .dayboard-titleline { align-items: stretch; }
+  .dayboard-days { flex-wrap: wrap; width: 100%; }
+  .dayboard-days > button { flex: 1 1 0; }
+  .dayboard-day-field { flex: 1 0 100%; margin: 8px 0 0; }
+  .dayboard-day-field input { width: 100%; }
+  .dayboard-next-line { font-size: 17px; }
+  /* This hallkeeper's next action at the top, always (D7): it stays in
+     view while the rooms scroll under it. */
+  .dayboard[data-layout="phone"] .dayboard-next {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    box-shadow: 0 4px 14px #50422914;
+  }
+  .dayboard-plane {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 20px -18px 4px;
+    padding: 8px 18px 6px;
+  }
+  .dayboard-plane { clip-path: polygon(0 3%, 100% 0, 100% 100%, 0 100%); }
+  .dayboard-stage { min-height: 70px; padding: 8px 8px 8px 12px; }
+  .dayboard-stage:nth-child(4) { padding-left: 0; border-left: 0; }
+  .dayboard-stage:nth-child(n + 4) { border-top: 1px solid #b9906f88; }
+  .dayboard-stage:nth-child(4)[aria-pressed="true"]::after { left: 0; }
+  .dayboard-stage b { font-size: 30px; }
+  .dayboard-stage > span { font-size: 12.5px; }
+  .dayboard-sheet > .dayboard-rail { margin: 18px -18px 0; padding: 16px 18px 10px; }
+  .dayboard-rail-title { font-size: 26px; }
+  .dayboard-room { column-gap: 14px; padding: 16px 0 16px var(--db-gutter); }
+  .dayboard-rooms-head { column-gap: 14px; }
+  .dayboard-room-name { font-size: 21px; }
+  .is-lead .dayboard-slab-title { font-size: 19px; }
+  .dayboard-line-label { min-width: 0; }
+  .dayboard-bar { margin-right: 6px; margin-left: 6px; }
+  .dayboard-scale-track { right: 6px; left: 6px; }
+  .dayboard-sheet .dayboard-detail-frame .dayboard-detail { margin: 0 -18px; }
+  .dayboard-detail { --db-panel-pad: 18px; }
+  /* A phone is too narrow for the leaning frame: it would cross the words. */
+  .dayboard-detail::before { display: none; }
+}
+
+/* --- the wall: the rooms on paper in a forest frame (D11, S8) ---------------
+   The whole screen and never more: nobody scrolls a wall. Type is set by the
+   screen's height, so six rooms fit on a 720-line television as on 1080. */
+
+.dayboard-wall {
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--house-forest-deep);
+}
+
+.dayboard[data-register="wall"] {
+  /* Burn-in drift (S8): a position the board moves one pixel a minute, never a motion. */
+  translate: var(--lt-drift-x, 0) var(--lt-drift-y, 0);
+  /* The rooms are paper, as Blake chose them for the wall: the attention
+     system reads them on ivory there too. */
+  --lt-ground: var(--house-sheet);
+  --lt-raised: var(--house-paper);
+  --lt-sunk: var(--hk-ivory-sunk, #eeeee2);
+  --lt-line: var(--house-rule);
+  --lt-ink: var(--house-ink-1);
+  --lt-ink-dim: var(--house-ink-2);
+  --db-photo: clamp(60px, 9vh, 112px);
+  --db-gutter: 0px;
+  --db-wall-x: clamp(24px, 2.6vw, 52px);
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.4vh, 18px);
+  height: 100dvh;
+  overflow: hidden;
+  padding: clamp(18px, 3vh, 36px) var(--db-wall-x) clamp(14px, 2.2vh, 26px);
+  color: var(--house-forest-ink-1);
+  font-size: clamp(14px, 1.6vh, 17px);
+}
+
+/* The frame every forest surface wears, at the scale of a room. */
+.dayboard[data-register="wall"]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 12px;
+  border: 1px solid #75948240;
+  transform: skewX(-0.6deg);
+  pointer-events: none;
+}
+
+.dayboard[data-register="wall"] > * { flex: none; }
+.dayboard[data-register="wall"] .dayboard-stale { border-radius: 2px; }
+
+.dayboard-wall-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 30px;
+}
+
+.dayboard[data-register="wall"] .dayboard-greeting { color: var(--house-forest-ink-3); font-size: clamp(12px, 1.4vh, 15px); }
+
+.dayboard[data-register="wall"] .dayboard-title {
+  margin-top: 4px;
+  font-size: clamp(32px, 4.6vh, 54px);
+}
+
+.dayboard-wall-clock {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  text-align: right;
+}
+
+.dayboard-wall-clock b {
+  font-size: clamp(40px, 6vh, 72px);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dayboard[data-register="wall"] .dayboard-status { color: var(--house-forest-ink-2); font-size: clamp(13px, 1.4vh, 15px); }
+.dayboard[data-register="wall"] .dayboard-corrected,
+.dayboard[data-register="wall"] .dayboard-presence { background: #ffffff14; color: var(--house-forest-ink-2); }
+
+/* The plane and the next action share one band across the frame. */
+.dayboard-wall-plane {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: center;
+  margin: 0 calc(-1 * var(--db-wall-x));
+  padding: clamp(4px, 0.8vh, 10px) var(--db-wall-x);
+  background: var(--house-plane);
+  color: var(--house-ink-1);
+  clip-path: polygon(0 6%, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+
+.dayboard-wall-plane:empty { display: none; }
+
+.dayboard[data-register="wall"] .dayboard-plane {
+  margin: 0;
+  padding: 0;
+  clip-path: none;
+}
+.dayboard[data-register="wall"] .dayboard-plane:only-child { grid-column: 1 / -1; }
+.dayboard[data-register="wall"] .dayboard-stage { min-height: 0; padding-top: 2px; padding-bottom: 2px; }
+/* The wall's counts filter nothing, so they never contradict a filter: the
+   note stays in their spoken words and gives its height to the rooms. */
+.dayboard[data-register="wall"] .dayboard-stage-note { display: none; }
+.dayboard[data-register="wall"] .dayboard-stage b { font-size: clamp(28px, 4vh, 46px); }
+.dayboard[data-register="wall"] .dayboard-stage > span { font-size: clamp(13px, 1.4vh, 16px); }
+
+.dayboard[data-register="wall"] .dayboard-next {
+  margin: 0;
+  padding: 4px 0 4px 22px;
+  border-left: 1px solid #b9906f88;
+  background: transparent;
+  color: var(--house-ink-1);
+}
+
+.dayboard[data-register="wall"] .dayboard-next > svg { color: var(--house-plane-attention); }
+.dayboard[data-register="wall"] .dayboard-next-line { min-height: 0; font-size: clamp(19px, 2.5vh, 30px); line-height: 1.2; }
+
+/* Six rooms at once: two columns of paper cards that share what is left of
+   the screen. Seven or more take three columns. */
+.dayboard[data-register="wall"] .dayboard-rooms {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: clamp(8px, 1.2vh, 14px) clamp(14px, 1.2vw, 24px);
+  min-height: 0;
+  margin: 0;
+}
+
+.dayboard[data-register="wall"] .dayboard-rooms[data-count="many"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.dayboard[data-register="wall"] .dayboard-room-item {
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: var(--house-sheet);
+  color: var(--house-ink-1);
+}
+
+.dayboard[data-register="wall"] .dayboard-room {
+  box-sizing: border-box;
+  height: 100%;
+  column-gap: clamp(12px, 1vw, 18px);
+  margin: 0;
+  padding: clamp(8px, 1.4vh, 16px) 16px clamp(8px, 1.2vh, 14px) 18px;
+}
+
+.dayboard[data-register="wall"] .dayboard-room::before { top: 0; bottom: 0; width: 5px; border-radius: 0; }
+.dayboard[data-register="wall"] .dayboard-room-main { gap: clamp(2px, 0.4vh, 5px); }
+.dayboard[data-register="wall"] .dayboard-room-name { font-size: clamp(20px, 2.7vh, 31px); }
+.dayboard[data-register="wall"] .dayboard-room-count { font-size: clamp(12px, 1.3vh, 15px); }
+.dayboard[data-register="wall"] .dayboard-verb { font-size: clamp(13px, 1.5vh, 16px); }
+.dayboard[data-register="wall"] .dayboard-slab.is-lead { margin: 0; padding: 2px 0; gap: 3px; }
+.dayboard[data-register="wall"] .is-lead .dayboard-slab-title { font-size: clamp(17px, 2.2vh, 26px); }
+.dayboard[data-register="wall"] .is-next .dayboard-slab-title { font-size: clamp(15px, 1.8vh, 20px); }
+.dayboard[data-register="wall"] .dayboard-slab.is-next { padding: 0 4px; }
+.dayboard[data-register="wall"] :is(.dayboard-slab-time, .dayboard-slab-notes, .dayboard-slab-why, .dayboard-line, .dayboard-line-label) {
+  font-size: clamp(12.5px, 1.45vh, 15.5px);
+}
+.dayboard[data-register="wall"] .dayboard-ring { font-size: clamp(12px, 1.35vh, 15px); padding-top: 1px; padding-bottom: 1px; }
+.dayboard[data-register="wall"] .dayboard-bar { height: clamp(10px, 1.4vh, 16px); margin: clamp(4px, 0.9vh, 10px) 0 2px; }
+
+.dayboard[data-register="wall"] .dayboard-free {
+  margin: 0;
+  color: var(--house-forest-ink-2);
+  font-size: clamp(13px, 1.4vh, 16px);
+}
+
+.dayboard[data-register="wall"] .dayboard-free span { color: var(--house-forest-ink-1); }
+
+/* The legend along the frame's foot. */
+.dayboard[data-register="wall"] .dayboard-legend {
+  margin: 0;
+  padding: 8px 0 0;
+  border-top-color: var(--house-forest-rule);
+}
+
+.dayboard[data-register="wall"] .dayboard-chip { font-size: clamp(12px, 1.25vh, 14px); }
+
+/* A short screen keeps its height for the rooms' words. Every slot says its
+   state in words and an icon, so it spares the legend, the photographs, the
+   reason a changeover is at risk and the ring on what comes next (the plane
+   counts every request and the next action names the first), all of which
+   the office view and the phone give in full. */
+@media (max-height: 820px) {
+  .dayboard[data-register="wall"] :is(.dayboard-legend, .dayboard-slab-why, .dayboard-room-photo, .is-next .dayboard-ring) { display: none; }
+  .dayboard[data-register="wall"] .dayboard-room { grid-template-columns: minmax(0, 1fr); }
+  /* Seven rooms or more on a short screen: each keeps what it is doing and
+     its day's bar; what comes next is a step away on the office view. */
+  .dayboard[data-register="wall"] .dayboard-rooms[data-count="many"] .dayboard-line.is-next { display: none; }
+}
+.dayboard[data-register="wall"] .dayboard-notice { margin: 0; }
+
+/* How fresh the day is and the way back to the office view, quiet, on one
+   line under the clock. */
+.dayboard-wall-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 14px;
+}
+
+.dayboard-wall-foot {
+  margin: 0;
+}
+
+.dayboard[data-register="wall"] .dayboard-wall-foot .dayboard-refresh {
+  border-color: var(--house-forest-edge);
+  background: transparent;
+  color: var(--house-forest-ink-1);
+}
+
+/* --- paper: when the display dies, the day prints ---------------------------- */
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .dayboard,
+  .dayboard[data-register="wall"] {
+    --lt-ground: #fff;
+    --lt-raised: #fff;
+    --lt-sunk: #fff;
+    --lt-line: #000;
+    translate: 0 0;
+    color: #000;
+    background: #fff;
+  }
+
+  /* The wall is held to one screen; paper takes as many pages as it needs. */
+  .dayboard-wall,
+  .dayboard[data-register="wall"],
+  .dayboard[data-register="wall"] .dayboard-rooms,
+  .dayboard[data-register="wall"] .dayboard-room-item {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .dayboard-wall-plane { clip-path: none; background: #fff; }
+
+  .dayboard-desk,
+  .dayboard-sheet {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    background: #fff;
+  }
+
+  .dayboard-desk::before,
+  .dayboard-sheet::after {
+    display: none;
+  }
+
+  .dayboard-print-note {
+    display: block;
+    margin: 0 0 8px;
+    font-size: 11px;
+    color: #000;
+  }
+
+  .dayboard-tools,
+  .dayboard-print,
+  .dayboard-room-field,
+  .dayboard-days,
+  .dayboard-status,
+  .dayboard-ring,
+  .dayboard-rail,
+  .dayboard-panel,
+  .dayboard-next,
+  .dayboard-plane,
+  .dayboard-scale,
+  .dayboard-bar,
+  .dayboard-room-photo,
+  .dayboard-legend,
+  .dayboard-wall-foot,
+  .dayboard-detail-frame,
+  .dayboard-announcer {
+    display: none !important;
+  }
+
+  /* Every word in black: a printer's grey is not the screen's. */
+  .dayboard,
+  .dayboard * {
+    color: #000 !important;
+  }
+
+  .dayboard-title { font-size: 22pt; }
+  .dayboard-summary { font-size: 11pt; }
+
+  /* The stale band prints: a sheet from an offline board must say so. */
+  .dayboard-stale {
+    color: #000;
+    background: #fff;
+    border: 1px solid #000;
+  }
+
+  .dayboard-rooms-head { display: block; margin: 12px 0 0; padding: 0; }
+  .dayboard-room-item { break-inside: avoid; border-top: 1px solid #000; }
+
+  .dayboard-room {
+    display: block;
+    margin: 0;
+    padding: 6px 0 8px;
+  }
+
+  .dayboard-room::before { display: none; }
+
+  .dayboard-room-main { gap: 2px; }
+
+  /* Every slot a plain black-on-white line: what, when and where it stands. */
+  .dayboard-slab,
+  .dayboard-slab.is-lead,
+  .dayboard-slab.is-next,
+  .dayboard-slab.is-line {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    color: #000;
+    background: none !important;
+    box-shadow: none !important;
+    animation: none !important;
+  }
+
+  .dayboard-slab::after { display: none; }
+
+  .is-lead .dayboard-verb,
+  .is-next .dayboard-verb { padding: 0; background: none; }
+
+  .dayboard-line,
+  .dayboard-slab-time,
+  .dayboard-slab-notes,
+  .dayboard-slab-why,
+  .dayboard-slab-seen,
+  .dayboard-room-count,
+  .dayboard-line-label,
+  .dayboard-free {
+    color: #000;
+  }
+
+  .is-lead .dayboard-slab-head,
+  .is-lead .dayboard-slab-time,
+  .is-lead .dayboard-slab-notes,
+  .is-lead .dayboard-slab-why {
+    display: flex;
+    margin: 2px 0 0;
+  }
 }

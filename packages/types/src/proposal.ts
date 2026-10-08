@@ -32,16 +32,16 @@ import {
 // IDs — UUID v4
 // ---------------------------------------------------------------------------
 
-export const ProposalIdSchema = z.string().uuid();
+export const ProposalIdSchema = z.uuid();
 export type ProposalId = z.infer<typeof ProposalIdSchema>;
 
-export const ProposalVersionIdSchema = z.string().uuid();
+export const ProposalVersionIdSchema = z.uuid();
 export type ProposalVersionId = z.infer<typeof ProposalVersionIdSchema>;
 
-export const QuoteIdSchema = z.string().uuid();
+export const QuoteIdSchema = z.uuid();
 export type QuoteId = z.infer<typeof QuoteIdSchema>;
 
-export const QuoteLineItemIdSchema = z.string().uuid();
+export const QuoteLineItemIdSchema = z.uuid();
 export type QuoteLineItemId = z.infer<typeof QuoteLineItemIdSchema>;
 
 // ---------------------------------------------------------------------------
@@ -59,6 +59,18 @@ export const MinorUnitAmountSchema = z
   .max(MAX_MINOR_UNIT_AMOUNT, `Amount must be at most ${String(MAX_MINOR_UNIT_AMOUNT)} minor units`);
 
 export type MinorUnitAmount = z.infer<typeof MinorUnitAmountSchema>;
+
+/**
+ * A total of many amounts, such as a venue's pipeline or an event's revenue
+ * scenarios. Each amount is capped by MinorUnitAmountSchema, but their sum is
+ * not: a venue with more than £1,000,000 of quotes must still get a total. It
+ * is bounded only by exact integer arithmetic.
+ */
+export const AggregateMinorUnitAmountSchema = z
+  .number()
+  .int("Money must be an integer count of minor units (pence)")
+  .nonnegative("Money must not be negative")
+  .max(Number.MAX_SAFE_INTEGER, "Total exceeds exact integer precision");
 
 // ---------------------------------------------------------------------------
 // Proposal status — matches the role-gated lifecycle the phase-2 routes will
@@ -178,7 +190,8 @@ export function findUnsupportedProposalClaim(text: string): string | null {
 const MAX_TITLE_LENGTH = 200;
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 500;
-const MAX_CLIENT_MESSAGE_LENGTH = 4000;
+/** The longest message to a client a proposal version holds. */
+export const MAX_CLIENT_MESSAGE_LENGTH = 4000;
 const MAX_CAPACITY_NOTE_LENGTH = 500;
 const MAX_NOTES_LENGTH = 2000;
 
@@ -213,7 +226,7 @@ function lineTotalIsExact(
 ): void {
   if (item.lineTotalMinor !== item.unitAmountMinor * item.quantity) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["lineTotalMinor"],
       message: "lineTotalMinor must equal unitAmountMinor × quantity exactly",
     });
@@ -231,7 +244,7 @@ export type QuoteLineItem = z.infer<typeof QuoteLineItemSchema>;
 export const QuoteSchema = z.object({
   id: QuoteIdSchema,
   venueId: VenueIdSchema,
-  opportunityId: z.string().uuid().nullable(),
+  opportunityId: z.uuid().nullable(),
   proposalId: ProposalIdSchema.nullable(),
   enquiryId: EnquiryIdSchema.nullable(),
   spaceId: SpaceIdSchema.nullable(),
@@ -244,9 +257,9 @@ export const QuoteSchema = z.object({
   supersededByQuoteId: QuoteIdSchema.nullable(),
   notes: z.string().max(MAX_NOTES_LENGTH).nullable(),
   createdBy: UserIdSchema.nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-  deletedAt: z.string().datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  deletedAt: z.iso.datetime().nullable(),
 });
 
 export type Quote = z.infer<typeof QuoteSchema>;
@@ -261,7 +274,7 @@ export const QuoteWithLineItemsSchema = QuoteSchema.extend({
   }
   if (quote.subtotalMinor !== sum) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["subtotalMinor"],
       message: "subtotalMinor must equal the exact sum of line item totals",
     });
@@ -286,7 +299,7 @@ export type CreateQuoteLineItem = z.infer<typeof CreateQuoteLineItemSchema>;
 
 export const CreateQuoteSchema = z.object({
   venueId: VenueIdSchema,
-  opportunityId: z.string().uuid().nullable().optional(),
+  opportunityId: z.uuid().nullable().optional(),
   proposalId: ProposalIdSchema.nullable().optional(),
   enquiryId: EnquiryIdSchema.nullable().optional(),
   spaceId: SpaceIdSchema.nullable().optional(),
@@ -334,7 +347,7 @@ export const QuoteSnapshotSchema = z
     }
     if (snapshot.subtotalMinor !== sum) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["subtotalMinor"],
         message: "subtotalMinor must equal the exact sum of line item totals",
       });
@@ -366,21 +379,36 @@ export const ProposalLayoutItemSchema = z.object({
   shape: ProposalLayoutItemShapeSchema,
   kind: ProposalLayoutItemKindSchema,
   /** Footprint centre relative to the room origin (0 ≤ xM ≤ roomWidthM). */
-  xM: z.number().finite().nonnegative(),
+  xM: z.number().nonnegative(),
   /** Footprint centre relative to the room origin (0 ≤ zM ≤ roomLengthM). */
-  zM: z.number().finite().nonnegative(),
-  widthM: z.number().finite().positive(),
-  depthM: z.number().finite().positive(),
-  rotationDeg: z.number().finite(),
+  zM: z.number().nonnegative(),
+  widthM: z.number().positive(),
+  depthM: z.number().positive(),
+  rotationDeg: z.number(),
 });
 export type ProposalLayoutItem = z.infer<typeof ProposalLayoutItemSchema>;
 
 export const ProposalLayoutSnapshotSchema = z.object({
-  roomWidthM: z.number().finite().positive(),
-  roomLengthM: z.number().finite().positive(),
+  roomWidthM: z.number().positive(),
+  roomLengthM: z.number().positive(),
   items: z.array(ProposalLayoutItemSchema).max(MAX_PROPOSAL_LAYOUT_ITEMS),
 });
 export type ProposalLayoutSnapshot = z.infer<typeof ProposalLayoutSnapshotSchema>;
+
+/**
+ * The event a proposal is for (roadmap X1): its date, how many are coming,
+ * the occasion and the room, as the venue held them when the version was
+ * saved. Frozen with each version, so a later change to the deal never
+ * rewrites what a client was sent or accepted.
+ */
+export const ProposalFactsSchema = z.object({
+  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
+  guestCount: z.number().int().nonnegative().nullable(),
+  occasion: z.string().max(200).nullable(),
+  roomName: z.string().max(200).nullable(),
+  roomSlug: z.string().max(200).nullable(),
+});
+export type ProposalFacts = z.infer<typeof ProposalFactsSchema>;
 
 export const ProposalVersionPayloadSchema = z
   .object({
@@ -395,6 +423,8 @@ export const ProposalVersionPayloadSchema = z
     layoutSummary: z.string().max(1000).nullable().optional(),
     packageSummary: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
     layoutSnapshot: ProposalLayoutSnapshotSchema.nullable().optional(),
+    /** Filled by the server when the version is saved; never by a client. */
+    facts: ProposalFactsSchema.nullable().optional(),
   })
   .superRefine((payload, ctx) => {
     const guarded: ReadonlyArray<readonly [string, string | null]> = [
@@ -409,7 +439,7 @@ export const ProposalVersionPayloadSchema = z
       const claim = findUnsupportedProposalClaim(text);
       if (claim !== null) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: [field],
           message: `Unsupported claim phrase "${claim}" is not allowed in client-facing proposal text`,
         });
@@ -426,6 +456,35 @@ export function proposalVersionPayloadDigest(payload: ProposalVersionPayload): s
 }
 
 // ---------------------------------------------------------------------------
+// What the next version would take (roadmap X1, the composer's check). A save
+// takes the layout's drawing and the event's facts as they stand, not as the
+// version it starts from had them; this says, before the save, whether they
+// differ. `basis` names exactly what was checked, and a save sent with it is
+// refused if what it would take has changed since. No prices and no ids.
+// ---------------------------------------------------------------------------
+
+/** The drawing the next version's page would show, against the one the
+ *  version it starts from shows: neither has one, the same drawing, a
+ *  different one, one where there was none, or none where there was one. */
+export const PROPOSAL_NEXT_LAYOUT_CHANGES = ["none", "same", "changed", "added", "removed"] as const;
+export const ProposalNextLayoutChangeSchema = z.enum(PROPOSAL_NEXT_LAYOUT_CHANGES);
+export type ProposalNextLayoutChange = z.infer<typeof ProposalNextLayoutChangeSchema>;
+
+export const ProposalNextVersionSchema = z.object({
+  /** The version compared against: the proposal's latest when checked. */
+  basedOn: z.number().int().positive(),
+  layout: ProposalNextLayoutChangeSchema,
+  facts: z.object({
+    /** As `basedOn` froze them; null for a version from before facts were
+     *  kept, whose page reads them as they are now. */
+    saved: ProposalFactsSchema.nullable(),
+    now: ProposalFactsSchema,
+  }).strict(),
+  basis: Sha256HexSchema,
+}).strict();
+export type ProposalNextVersion = z.infer<typeof ProposalNextVersionSchema>;
+
+// ---------------------------------------------------------------------------
 // Proposal — venue-scoped, soft-deleted, share-linked via the house nanoid
 // shortcode. `currentVersion` is 0 until the first version snapshot exists.
 // ---------------------------------------------------------------------------
@@ -433,25 +492,25 @@ export function proposalVersionPayloadDigest(payload: ProposalVersionPayload): s
 export const ProposalSchema = z.object({
   id: ProposalIdSchema,
   venueId: VenueIdSchema,
-  opportunityId: z.string().uuid().nullable(),
+  opportunityId: z.uuid().nullable(),
   enquiryId: EnquiryIdSchema.nullable(),
   configurationId: ConfigurationIdSchema.nullable(),
   title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
   status: ProposalStatusSchema,
   currentVersion: z.number().int().nonnegative(),
   shareCode: ShortCodeSchema.nullable(),
-  sentAt: z.string().datetime().nullable(),
+  sentAt: z.iso.datetime().nullable(),
   createdBy: UserIdSchema.nullable(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-  deletedAt: z.string().datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  deletedAt: z.iso.datetime().nullable(),
 });
 
 export type Proposal = z.infer<typeof ProposalSchema>;
 
 export const CreateProposalSchema = z.object({
   venueId: VenueIdSchema,
-  opportunityId: z.string().uuid().nullable().optional(),
+  opportunityId: z.uuid().nullable().optional(),
   enquiryId: EnquiryIdSchema.nullable().optional(),
   configurationId: ConfigurationIdSchema.nullable().optional(),
   title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
@@ -472,7 +531,7 @@ export const ProposalVersionSchema = z.object({
   payload: ProposalVersionPayloadSchema,
   sourceHash: Sha256HexSchema,
   createdBy: UserIdSchema.nullable(),
-  createdAt: z.string().datetime(),
+  createdAt: z.iso.datetime(),
 });
 
 export type ProposalVersion = z.infer<typeof ProposalVersionSchema>;
@@ -483,7 +542,7 @@ export type ProposalVersion = z.infer<typeof ProposalVersionSchema>;
 // three the same way.
 // ---------------------------------------------------------------------------
 
-export const ProposalStatusHistoryEntryIdSchema = z.string().uuid();
+export const ProposalStatusHistoryEntryIdSchema = z.uuid();
 export type ProposalStatusHistoryEntryId = z.infer<typeof ProposalStatusHistoryEntryIdSchema>;
 
 export const ProposalStatusHistoryEntrySchema = z.object({
@@ -493,7 +552,7 @@ export const ProposalStatusHistoryEntrySchema = z.object({
   toStatus: ProposalStatusSchema,
   changedBy: UserIdSchema.nullable(),
   note: z.string().max(MAX_NOTES_LENGTH).nullable(),
-  createdAt: z.string().datetime(),
+  createdAt: z.iso.datetime(),
 });
 
 export type ProposalStatusHistoryEntry = z.infer<typeof ProposalStatusHistoryEntrySchema>;

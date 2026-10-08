@@ -2,7 +2,7 @@
 // Price calculator — pure functions, no DB access
 // ---------------------------------------------------------------------------
 
-import type { PricingType, LineItem, Modifier } from "@omnitwin/types";
+import { standingRates, type PricingType, type LineItem, type Modifier } from "@omnitwin/types";
 import {
   poundsToMinor,
   minorToMajor,
@@ -29,6 +29,10 @@ export interface PricingRuleInput {
   readonly validTo: string | null;
   readonly isActive: boolean;
   readonly spaceId: string | null;
+  /** The time of day the rule is for, "HH:MM", both or neither (0089). An
+   *  until not after its from runs past midnight. Null applies at any time. */
+  readonly appliesFrom: string | null;
+  readonly appliesUntil: string | null;
 }
 
 /** Input for price calculation. */
@@ -100,6 +104,82 @@ function isRuleForSpace(rule: PricingRuleInput, spaceId: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Windows (goal 19 S6). A rule that states its time of day applies only when
+// the requested span lies inside it. Where several windowed rules for the
+// SAME room (the same spaceId) and the SAME way of charging (the same type)
+// hold the span, they are the price sheet's alternatives for one booking
+// ("Half Day" inside "Full Day"), so only the narrowest applies. Rules of
+// other rooms, venue-wide rules, rules with no window and rules charged
+// another way are not alternatives of it and are judged on their own: a
+// drinks package at £10 a head from 19:00 to 21:00 is charged as well as the
+// evening's room hire, never instead of it (release audit dash-ops-1). A span
+// no window holds earns no slot line: the sheet has no slot for it.
+// ---------------------------------------------------------------------------
+
+const MINUTES_PER_DAY = 24 * 60;
+
+function minutesOfDay(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  return h * 60 + m;
+}
+
+interface RuleWindow {
+  readonly fromMinute: number;
+  /** Past 1440 when the window runs past midnight. */
+  readonly untilMinute: number;
+}
+
+/** The rule's window in minutes of its day, or null when it states none. */
+export function ruleWindow(rule: Pick<PricingRuleInput, "appliesFrom" | "appliesUntil">): RuleWindow | null {
+  if (rule.appliesFrom === null || rule.appliesUntil === null) return null;
+  const fromMinute = minutesOfDay(rule.appliesFrom);
+  const until = minutesOfDay(rule.appliesUntil);
+  return { fromMinute, untilMinute: until > fromMinute ? until : until + MINUTES_PER_DAY };
+}
+
+/** Whether [startTime, endTime) of one day lies inside the window. A span in
+ *  the small hours ("00:00"–"00:30") sits inside a past-midnight window
+ *  ("19:00"–"00:30") as that window's second day. */
+export function windowHolds(window: RuleWindow, startTime: string, endTime: string): boolean {
+  const start = minutesOfDay(startTime);
+  const end = minutesOfDay(endTime);
+  if (end <= start) return false;
+  if (start >= window.fromMinute && end <= window.untilMinute) return true;
+  const crossesMidnight = window.untilMinute > MINUTES_PER_DAY;
+  return crossesMidnight && start + MINUTES_PER_DAY >= window.fromMinute && end + MINUTES_PER_DAY <= window.untilMinute;
+}
+
+/** Which windowed rules are alternatives of one another: one room (or the
+ *  whole venue), one way of charging. */
+function alternativesKey(rule: Pick<PricingRuleInput, "spaceId" | "type">): string {
+  return `${rule.spaceId ?? "*"}|${rule.type}`;
+}
+
+/** The rules that apply to the span: every rule without a window, and for
+ *  each room and way of charging the narrowest window that holds the span. */
+export function applicableRules(
+  rules: readonly PricingRuleInput[],
+  startTime: string,
+  endTime: string,
+): readonly PricingRuleInput[] {
+  const narrowest = new Map<string, number>();
+  for (const rule of rules) {
+    const window = ruleWindow(rule);
+    if (window === null || !windowHolds(window, startTime, endTime)) continue;
+    const span = window.untilMinute - window.fromMinute;
+    const key = alternativesKey(rule);
+    const best = narrowest.get(key);
+    if (best === undefined || span < best) narrowest.set(key, span);
+  }
+  return rules.filter((rule) => {
+    const window = ruleWindow(rule);
+    if (window === null) return true;
+    if (!windowHolds(window, startTime, endTime)) return false;
+    return window.untilMinute - window.fromMinute === narrowest.get(alternativesKey(rule));
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main calculator
 // ---------------------------------------------------------------------------
 
@@ -121,9 +201,11 @@ export function calculatePrice(input: PriceCalculationInput): PriceResult {
   const modifierMap = new Map<string, number>();
   const currency = rules[0]?.currency ?? "GBP";
 
-  for (const rule of rules) {
-    if (!isRuleValidForDate(rule, eventDate)) continue;
-    if (!isRuleForSpace(rule, spaceId)) continue;
+  const inScope = rules.filter((rule) => isRuleValidForDate(rule, eventDate) && isRuleForSpace(rule, spaceId));
+  // A rate for particular dates takes the place of the everyday rate for the
+  // same room, time and way of charging on those dates (@omnitwin/types
+  // standingRates), so a dated rate is charged instead of, not as well as.
+  for (const rule of standingRates(applicableRules(inScope, startTime, endTime))) {
 
     let amountMinor: Minor = 0;
     let description = "";

@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { OpsHandoffPage } from "../pages/OpsHandoffPage.js";
+import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import type { OpsHandoffPackBundle } from "@omnitwin/types";
 
 // These pages now wear the app shell (DashboardLayout), which renders a Clerk
@@ -18,6 +21,12 @@ vi.mock("../api/spaces.js", () => ({
 
 vi.mock("../components/dashboard/NotificationCenter.js", () => ({
   NotificationCenter: () => null,
+}));
+// The shell reads the unread count for the nav chip; this suite does not
+// exercise notifications, so the edge is stubbed like the rest of them.
+vi.mock("../api/notifications.js", () => ({
+  listNotifications: () => Promise.resolve([]),
+  getUnreadNotificationCount: () => Promise.resolve(0),
 }));
 
 
@@ -272,7 +281,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  useAuthStore.getState().setUser(null);
 });
+
+function signedInAs(role: string, venueId: string | null): void {
+  const user: AuthUser = { id: "user-1", email: `${role}@example.test`, name: "Fixture person", role, platformRole: "none", venueId };
+  useAuthStore.getState().setUser(user);
+}
 
 describe("OpsHandoffPage", () => {
   it("renders the handoff dashboard sections", async () => {
@@ -290,6 +305,14 @@ describe("OpsHandoffPage", () => {
     expect(screen.getByText("BEO internal operations handoff from approved planning data.")).toBeTruthy();
   });
 
+  it("gives the compile time on the venue's clock, and names it for a device on another", async () => {
+    // 09:00 UTC is 10:00 in Glasgow in June; this device reads UTC.
+    mockGetOpsHandoffPack.mockResolvedValue(fixtureBundle());
+    renderPage();
+
+    expect(await screen.findByText("12 Jun 2026, 10:00 UK time")).toBeTruthy();
+  });
+
   it("prints the pack for export", async () => {
     mockGetOpsHandoffPack.mockResolvedValue(fixtureBundle());
     const print = vi.fn();
@@ -301,6 +324,58 @@ describe("OpsHandoffPage", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Print / export" }));
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("styles the provenance disclosure on the element it actually renders", async () => {
+    // The digests fold into a <ul>. A rule written for a <pre> matched nothing,
+    // so the lines rendered at body size with no wrapping rule, and a
+    // 64-character hash could push a 390px page wide once the disclosure was
+    // opened. Both halves are asserted: the markup, and the selector over it.
+    const bundle = fixtureBundle();
+    mockGetOpsHandoffPack.mockResolvedValue({
+      ...bundle,
+      beoDocument: {
+        ...bundle.beoDocument,
+        body: `Approved planning data.\nSnapshot hash: ${HASH}`,
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText("Provenance (hashes and digests)")).toBeTruthy();
+    const items = document.querySelectorAll(".ops-handoff-provenance li");
+    expect(items.length).toBeGreaterThan(0);
+    expect(items[0]?.textContent).toContain(HASH);
+    expect(document.querySelector(".ops-handoff-provenance pre")).toBeNull();
+
+    const css = readFileSync(resolve("src/pages/OpsHandoffPage.css"), "utf8");
+    expect(css).toMatch(/\.ops-handoff-provenance li \{/u);
+    expect(css).not.toMatch(/\.ops-handoff-provenance pre/u);
+  });
+
+  // T-656: the AI draft is the venue team's tool, charged to their venue's AI
+  // allowance; POST /ai/drafts refuses anyone else, so no one else is offered it.
+  it.each([["staff"], ["hallkeeper"], ["manager"], ["admin"]])("offers the AI BEO draft to the venue's %s", async (role) => {
+    signedInAs(role, "venue-1");
+    mockGetOpsHandoffPack.mockResolvedValue(fixtureBundle());
+    renderPage();
+
+    expect(await screen.findByRole("region", { name: "AI BEO / supplier draft" })).toBeTruthy();
+  });
+
+  it.each([
+    ["the planner who owns the configuration", "planner", null],
+    ["a planner at the venue", "planner", "venue-1"],
+    ["a client", "client", "venue-1"],
+    ["a staff account not yet connected to a venue", "staff", null],
+  ] as const)("shows %s the pack without the AI draft", async (_, role, venueId) => {
+    signedInAs(role, venueId);
+    mockGetOpsHandoffPack.mockResolvedValue(fixtureBundle());
+    renderPage();
+
+    expect(await screen.findByText("Ops handoff pack")).toBeTruthy();
+    expect(screen.getByText("BEO internal operations handoff from approved planning data.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "AI BEO / supplier draft" })).toBeNull();
+    expect(document.querySelector(".ops-handoff-ai-draft")).toBeNull();
   });
 
   it("shows a retryable error state", async () => {

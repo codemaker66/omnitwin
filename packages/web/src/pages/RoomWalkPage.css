@@ -5,7 +5,7 @@
   --ink: #14100c;
   --stone: #f2ecdf;
   --stone-dim: #b5aa97;
-  --brass: #d8a64c;
+  --brass: #c98a5b; /* T-615: copper. Name kept — Lane 3 owns this file. */
 
   position: relative;
   min-height: 100vh;
@@ -60,6 +60,48 @@
 
 .walk__dot { margin: 0 0.5em; color: var(--brass); }
 
+.walk__navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+  margin-left: auto;
+  font-family: var(--fr-ui, "Geist", system-ui, sans-serif);
+  font-size: 0.82rem;
+}
+
+.walk__navigation a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--stone);
+  text-decoration: none;
+}
+
+.walk__navigation a:hover { text-decoration: underline; }
+.walk__navigation a:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: var(--vv-focus-ring-offset);
+  border-radius: 4px;
+}
+
+.walk__navigation .walk__plan {
+  padding: 0.45rem 0.85rem;
+  border: 1px solid #c9b8a4;
+  border-radius: 6px;
+  background: #f2ecdf;
+  color: #163b32;
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .walk__navigation {
+    flex-basis: 100%;
+    margin-left: 0;
+    gap: 0.25rem 0.8rem;
+  }
+}
+
 .walk__loading {
   position: absolute;
   left: 50%;
@@ -74,6 +116,11 @@
   font-size: 0.74rem;
   font-variant-numeric: tabular-nums;
   color: var(--stone-dim);
+  /* The pill sits low and centre, exactly where a visitor taps the floor in
+   * front of them on a phone (measured 16 Sep 2026 with CDP touch at 390x844:
+   * a tap at (195, 760) reached the pill, not the canvas). It reports; it
+   * does not take input. */
+  pointer-events: none;
 }
 
 .walk__foot {

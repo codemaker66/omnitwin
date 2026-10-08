@@ -56,18 +56,27 @@ async function readDiaryMigration(): Promise<string> {
 describe("diary schema contract", () => {
   it("keeps migration 0050 table columns identical to the Drizzle diary schema", async () => {
     const sql = await readDiaryMigration();
-    // bookings gained enquiry_id via the additive 0051 ALTER (Slice 3) —
-    // physical column order is 0050's CREATE followed by 0051's addition.
+    // bookings gained enquiry_id via the additive 0051 ALTER (Slice 3),
+    // fixture_source via 0073's seed marker and lost_reason via 0100 (the
+    // enquiry funnel) — physical column order is 0050's CREATE followed by
+    // each additive ALTER in migration order.
     expect(drizzleColumnNames(bookings)).toEqual([
       ...extractCreatedTableColumns(sql, getTableName(bookings)),
       "enquiry_id",
+      "fixture_source",
+      "lost_reason",
     ]);
-    for (const table of [bookingStatusHistory, turnaroundRules]) {
-      const tableName = getTableName(table);
-      expect(extractCreatedTableColumns(sql, tableName), tableName).toEqual(
-        drizzleColumnNames(table),
-      );
-    }
+    // turnaround_rules gained confirmed_at and updated_by via 0076's ALTER
+    // (T-637: staff set the rules), after 0050's CREATE.
+    expect(drizzleColumnNames(turnaroundRules)).toEqual([
+      ...extractCreatedTableColumns(sql, getTableName(turnaroundRules)),
+      "confirmed_at",
+      "updated_by",
+    ]);
+    const statusHistoryName = getTableName(bookingStatusHistory);
+    expect(extractCreatedTableColumns(sql, statusHistoryName), statusHistoryName).toEqual(
+      drizzleColumnNames(bookingStatusHistory),
+    );
   });
 
   it("migration 0051 adds the enquiry provenance link additively (T-496)", async () => {

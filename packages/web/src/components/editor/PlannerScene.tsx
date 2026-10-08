@@ -1,110 +1,142 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactElement } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { NativeCanvas as Canvas } from "../scene/NativeCanvas.js";
+import { CaptureToneMapping } from "../scene/CaptureToneMapping.js";
+import { PlannerRenderPipeline } from "../scene/PlannerRenderPipeline.js";
+import { nativeFrameComposer, nativeFramePrecompile } from "../../lib/native-frame-composer.js";
+import { requestNativePrecompile } from "../../lib/native-precompile.js";
+import { governedRender, profilePixelRatio, readRenderDeviceContext, selectRenderProfile } from "../../lib/render-quality.js";
+import { gpuProbeSettled, probeGpu, subscribeGpuProbe } from "../../lib/gpu-class.js";
+import { RenderGovernor } from "../scene/RenderGovernor.js";
+import { useRenderGovernorStore } from "../../stores/render-governor-store.js";
 import type { SpaceDimensions } from "@omnitwin/types";
 import { GRAND_HALL_RENDER_DIMENSIONS, scaleForRendering } from "../../constants/scale.js";
 import { PlannerCanvasBoundary } from "../PlannerCanvasBoundary.js";
-import type { AdaptiveResolutionOptions } from "../AdaptiveResolution.js";
 import { CameraRig } from "../CameraRig.js";
 import { InteriorCamera } from "../rooms/InteriorCamera.js";
 import { roomSplatBundle, walkPoseForBundle } from "../../data/room-splat-bundles.js";
+import { deviceDayGovernorOff } from "../../data/device-day-splat-bundles.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { GrandHallRoom } from "../GrandHallRoom.js";
+import { RoomLighting } from "../RoomLighting.js";
+import { FurnitureLightingExperiment } from "./FurnitureLightingExperiment.js";
+import { resolveFurnitureLightingExperiment } from "../../lib/furniture-lighting-experiment.js";
+import { FurnitureReflectionExperiment } from "./FurnitureReflectionExperiment.js";
+import { resolveFurnitureReflectionExperiment } from "../../lib/furniture-reflection-experiment.js";
+import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { RoomMesh } from "./RoomMesh.js";
+import { FrozenLayoutRoom } from "./FrozenLayoutRoom.js";
+import { FrozenLayoutPreviewCamera } from "./FrozenLayoutPreviewCamera.js";
+import { retainFrozenLayoutRoomModel, type FrozenLayoutRoomModel } from "../../lib/frozen-layout-room.js";
 import { SectionPlane } from "../SectionPlane.js";
 import { InvalidateOnToggle, AutoWallSelector } from "../WallTogglePanel.js";
 import { XrayToggle } from "../XrayToggle.js";
 import { MeasurementTool } from "../MeasurementTool.js";
 import { TapeMeasure } from "../TapeMeasure.js";
 import { PlacementGhost } from "../PlacementGhost.js";
+import { WarmPieceInHand } from "../WarmPlacedVariants.js";
+import { PlannerInteractionFloor } from "./PlannerInteractionFloor.js";
 import { DiagramLabels } from "../DiagramLabels.js";
 import { PlacedFurniture } from "../PlacedFurniture.js";
+import { FurnitureContactShadows } from "./FurnitureContactShadows.js";
+import { TableCandles } from "./TableCandles.js";
+import { PipelineRetention, PlannerWarmup } from "./PlannerWarmup.js";
 import { SelectionSystem } from "../SelectionSystem.js";
 import { MarqueeSelect } from "../MarqueeSelect.js";
 import { SnapGuides } from "../SnapGuides.js";
 import { CirculationOverlay } from "../CirculationOverlay.js";
 import { ClearanceRings } from "./ClearanceRings.js";
+import { DoorClearSpaceLayer } from "./DoorClearSpaceLayer.js";
 import { FurnitureMotion } from "./FurnitureMotion.js";
 import { MarkupLayer } from "../MarkupLayer.js";
 import { SceneProvider } from "../SceneProvider.js";
 import { PerfMonitor } from "../PerfMonitor.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
+import { useBookmarkStore } from "../../stores/bookmark-store.js";
+import { hasPlannerBookmarkCamera, plannerArrivalKey, plannerArrivalPolicy, plannerInteriorOwnsCamera, plannerInteriorSpawn, plannerKeyboardNavigationEnabled } from "../../lib/planner-room-arrival.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useToolStore } from "../../stores/tool-store.js";
+import { useCatalogueStore } from "../../stores/catalogue-store.js";
+import { plannerFeatureEnabled } from "../../lib/planner-features.js";
+import { useMarkupStore } from "../../stores/markup-store.js";
+import { useMeasurementStore } from "../../stores/measurement-store.js";
+import { useGuidelineStore } from "../../stores/guideline-store.js";
 import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { computeBoundingBox, resolveRoomGeometry } from "../../data/room-geometries.js";
 import { useChunkArrivals } from "../../hooks/use-chunk-arrivals.js";
 import { useRoomRuntimeSplat } from "../../hooks/use-room-runtime-splat.js";
 import { shouldRenderPlannerMotionOverlays } from "../../lib/planner-render-policy.js";
-import { inkTargetOpacity, roomResolvePhase } from "../../lib/room-resolve-model.js";
+import { captureAvailability, inkTargetOpacity, roomResolvePhase } from "../../lib/room-resolve-model.js";
+import { PlannerArrival } from "./PlannerArrival.js";
 import { CockpitSplatLayer } from "./CockpitSplatLayer.js";
+import { StageFloor } from "../stage/StageFloor.js";
 import { InkArchitectureLayer } from "./InkArchitectureLayer.js";
 import { CockpitSceneOverlays } from "./CockpitSceneOverlays.js";
 import { CockpitEvidenceBeam } from "./CockpitEvidenceBeam.js";
 import { CockpitCameraFocus } from "./CockpitCameraFocus.js";
 import { CockpitPlanningCamera } from "./CockpitPlanningCamera.js";
+import { readNativePlannerPixelRatio, serverPlannerPixelRatio, subscribeNativePlannerPixelRatio } from "../../lib/planner-resolution-policy.js";
+import { GrandHallModel } from "../grand-hall/GrandHallModel.js";
+import { HallViewDirector, HALL_VIEW_POSES, HALL_WALK } from "../grand-hall/HallViewDirector.js";
+import { HALL_HEIGHT } from "../grand-hall/hall-spec.js";
+import { HallLightRig } from "../grand-hall/HallLightRig.js";
+import { HallSky } from "../grand-hall/HallSky.js";
+import { HallSunLight } from "../grand-hall/HallSunLight.js";
+import { hallSettingRequested, hallSkyRequested } from "../../lib/hall-sky-access.js";
+import { HallContext } from "../grand-hall/HallContext.js";
+import { HallOpeningHour } from "../grand-hall/HallOpeningHour.js";
+import { useHallViewStore } from "../../stores/hall-view-store.js";
+import { useModelledGrandHall } from "../grand-hall/hall-space.js";
+import { usePlannerSurveyedRoom } from "../surveyed-room/use-planner-surveyed-room.js";
+import { assemblyMode } from "../../floor/assembly/flag.js";
+import { hasSeenLayout, useAssemblyRecall } from "../../floor/assembly/recall.js";
+import { AssemblyReplay } from "../../floor/assembly/AssemblyReplay.js";
+
+// The Grand Assembly (goal 03, S6; floor/assembly/flag.ts): loaded only where it
+// may play, and fetched as soon as it may.
+const loadGrandAssembly = () => import("../../floor/assembly/GrandAssembly.js");
+const GrandAssembly = lazy(loadGrandAssembly);
+
+// The planner HUD's parts of this scene (the stage's hold on the camera, the line round what is chosen): one module,
+// fetched only where a screen has asked for them, so the planner without the HUD downloads none of it.
+type HudScene = typeof import("../planner-hud/hud-scene.js");
+const loadHudScene = (): Promise<HudScene> => import("../planner-hud/hud-scene.js");
 
 /**
  * Computes render dimensions from room geometry polygon data.
  * Falls back to Grand Hall dimensions if no space is loaded.
  */
-export const LEAN_PLANNER_DPR_MAX_VIEWPORT_WIDTH = 1099;
-export const PHONE_PLANNER_DPR = 0.75;
-export const TABLET_PLANNER_DPR = 0.75;
-export const DESKTOP_PLANNER_DPR = 0.75;
-export const PLANNER_CANVAS_PERFORMANCE = {
-  min: 0.25,
-  debounce: 180,
-} as const;
+// Which graphics draw the planner decides a desktop's profile (lib/gpu-class.ts).
+// Asked as the planner's code arrives, so the answer is usually in while the
+// layout and the room are still loading; the canvas waits for it (400 ms at
+// most), as a profile changed after the first frame would compile it twice.
+void probeGpu();
+
+const COMPACT_PLANNER_MAX_VIEWPORT_WIDTH = 1099;
 const CAMERA_INTERACTION_SETTLE_MS = 420;
+/** The planner camera's vertical field of view, degrees: what the canvas is made with, and what a room's opening view is fitted to. */
+const PLANNER_CAMERA_FOV = 55;
 
 export interface PlannerCanvasGlOptions {
   readonly antialias: boolean;
   readonly powerPreference: "high-performance";
-  /** Dev-only capture aid; see plannerCanvasGlForViewportWidth. */
-  readonly preserveDrawingBuffer: boolean;
 }
 
-export function plannerCanvasDprForViewportWidth(viewportWidth: number): [number, number] {
-  if (viewportWidth > 480 && viewportWidth <= LEAN_PLANNER_DPR_MAX_VIEWPORT_WIDTH) {
-    return [TABLET_PLANNER_DPR, TABLET_PLANNER_DPR];
-  }
-  return viewportWidth <= LEAN_PLANNER_DPR_MAX_VIEWPORT_WIDTH
-    ? [PHONE_PLANNER_DPR, PHONE_PLANNER_DPR]
-    : [DESKTOP_PLANNER_DPR, DESKTOP_PLANNER_DPR];
-}
-
-export function plannerCanvasGlForViewportWidth(viewportWidth: number): PlannerCanvasGlOptions {
+export function plannerCanvasGlOptions(): PlannerCanvasGlOptions {
   return {
-    antialias: viewportWidth > LEAN_PLANNER_DPR_MAX_VIEWPORT_WIDTH,
+    antialias: true,
     powerPreference: "high-performance",
-    // Dev-only capture aid (?capture=1): keep the drawing buffer so evidence
-    // harnesses can read the canvas back with toDataURL. A settled demand-loop
-    // splat canvas gives the compositor no frames, and page.screenshot waits
-    // on one forever — in-page readback is the only capture path that returns
-    // (see .claude/gotchas/splat-camera-and-capture.md). Never on in
-    // production: the preserved buffer costs a fullscreen copy per frame.
-    preserveDrawingBuffer:
-      import.meta.env.DEV && new URLSearchParams(window.location.search).has("capture"),
-  };
-}
-
-export function plannerAdaptiveResolutionForViewportWidth(viewportWidth: number): AdaptiveResolutionOptions {
-  const [minDpr, maxDpr] = plannerCanvasDprForViewportWidth(viewportWidth);
-  return {
-    enabled: false,
-    minDpr,
-    maxDpr,
   };
 }
 
 export function shouldUseSmoothPlannerControls(viewportWidth: number): boolean {
-  return viewportWidth > LEAN_PLANNER_DPR_MAX_VIEWPORT_WIDTH;
+  return viewportWidth > COMPACT_PLANNER_MAX_VIEWPORT_WIDTH;
 }
 
 export function shouldRenderPlannerSceneOverlays(viewportWidth: number): boolean {
-  return viewportWidth > LEAN_PLANNER_DPR_MAX_VIEWPORT_WIDTH;
+  return viewportWidth > COMPACT_PLANNER_MAX_VIEWPORT_WIDTH;
 }
 
 function readViewportWidth(): number {
@@ -142,24 +174,28 @@ declare global {
 }
 
 function isCameraNavigationPointer(event: PointerEvent<HTMLDivElement>): boolean {
-  return event.pointerType === "touch" || event.button === 1 || event.button === 2;
+  // With the touch arbiter a finger is the camera's only once it orbits or
+  // pinches, which CameraRig marks; a finger placing or lifting is not.
+  if (event.pointerType === "touch") return !plannerFeatureEnabled("touchArbiter");
+  return event.button === 1 || event.button === 2;
 }
 
-function PlannerMotionOverlayLayers({
-  renderSceneOverlays,
-}: {
-  readonly renderSceneOverlays: boolean;
-}): ReactElement | null {
+function plannerTouchLookEnabled(): boolean {
+  return !useMarkupStore.getState().active && useCatalogueStore.getState().selectedItemId === null
+    && !useMeasurementStore.getState().active && !useGuidelineStore.getState().active;
+}
+
+function PlannerMotionOverlayLayers(): ReactElement | null {
   const cameraInteractionActive = useCockpitStore((state) => state.cameraInteractionActive);
   if (!shouldRenderPlannerMotionOverlays(cameraInteractionActive)) return null;
 
   return (
     <>
-      {renderSceneOverlays && <CockpitSceneOverlays />}
       <CockpitEvidenceBeam />
       <SnapGuides />
       <CirculationOverlay />
       <ClearanceRings />
+      <DoorClearSpaceLayer />
       <MarqueeSelect />
       <MarkupLayer />
       <DiagramLabels />
@@ -176,26 +212,44 @@ function PlannerScenePrecompiler({
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera);
   const invalidate = useThree((state) => state.invalidate);
+  const previous = useRef<{
+    signature: string; gl: typeof gl; scene: typeof scene; camera: typeof camera; composed: boolean;
+  } | null>(null);
+  const generation = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
+  useEffect(() => { invalidate(); }, [camera, gl, invalidate, scene, signature]);
+  // Under a composer the scene draws into its pass's own targets: the
+  // composer compiles them, queued ahead of the frames that would draw them
+  // (lib/native-precompile.ts, F-01). A frame-loop compile below would come
+  // on the very frame that draws, synchronously, too late. The composer is
+  // read when the job runs: one replaced while it waited compiles its own.
+  useLayoutEffect(() => {
+    if (nativeFramePrecompile(gl) === null) return;
+    void requestNativePrecompile(gl, (signal) => nativeFramePrecompile(gl)?.(signal) ?? Promise.resolve());
+  }, [camera, gl, scene, signature]);
+  useEffect(() => () => {
+    generation.current++;
+    previous.current = null;
+  }, []);
 
-    const warmScenePrograms = async (): Promise<void> => {
-      invalidate();
-      try {
-        await gl.compileAsync(scene, camera);
-      } catch {
-        gl.compile(scene, camera);
-      }
-      if (!cancelled) invalidate();
-    };
-
-    void warmScenePrograms();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [camera, gl, invalidate, scene, signature]);
+  // Mounted after the camera owners: InteriorCamera applies its spawn in
+  // useFrame, so compiling from a mount effect warms the wrong view/frustum.
+  // This zero-priority subscriber leaves R3F's demand render loop in control.
+  useFrame(() => {
+    const composed = nativeFrameComposer(gl) !== null;
+    const last = previous.current;
+    if (last?.signature === signature && last.gl === gl && last.scene === scene && last.camera === camera
+      && last.composed === composed) return;
+    previous.current = { signature, gl, scene, camera, composed };
+    // Shaders compile per render target. A composer draws the scene into its
+    // own pass, so a compile for the canvas would build nothing it draws.
+    if (composed) return;
+    const request = ++generation.current;
+    const completed = (): void => { if (generation.current === request) invalidate(); };
+    // Compilation is a warmup. NativeCanvas surfaces actual draw failures;
+    // a rejected warmup still permits the next ordinary draw to retry.
+    void gl.compileAsync(scene, camera).then(completed, completed);
+  });
 
   return null;
 }
@@ -217,32 +271,6 @@ function useRoomDimensions(): SpaceDimensions {
   }, [space]);
 }
 
-/**
- * Trades resolution for smoothness while the camera is being driven.
- *
- * Spark re-sorts every gaussian whenever the camera moves, so with a captured
- * room mounted the expensive frames are exactly the ones during orbit, pan and
- * wheel zoom. Motion hides softness; stillness is when detail gets looked at —
- * so drop to `motionDpr` while the cockpit reports camera interaction and
- * restore `settledDpr` when it stops. Walk mode manages its own budget in
- * InteriorCamera, and a mesh-only scene is cheap enough not to bother.
- */
-function PlannerAdaptiveResolution({ active }: { readonly active: boolean }): null {
-  const gl = useThree((state) => state.gl);
-  const invalidate = useThree((state) => state.invalidate);
-  useEffect(() => {
-    gl.setPixelRatio(active ? PLANNER_MOTION_DPR : PLANNER_SETTLED_DPR);
-    invalidate();
-    return () => {
-      gl.setPixelRatio(PLANNER_SETTLED_DPR);
-    };
-  }, [gl, invalidate, active]);
-  return null;
-}
-
-const PLANNER_SETTLED_DPR = 0.75;
-const PLANNER_MOTION_DPR = 0.5;
-
 /** How long after the last wheel tick the camera counts as still driving —
  *  long enough to cover the rig's inertial zoom coast. */
 const WHEEL_INTERACTION_SETTLE_MS = 450;
@@ -252,12 +280,49 @@ const WHEEL_INTERACTION_SETTLE_MS = 450;
  * system (room geometry, furniture, selection, markup, circulation, camera).
  * Extracted from App so the planner cockpit can host it in its stage cell.
  */
-export function PlannerScene(): ReactElement {
+export function PlannerScene({ inCanvas }: {
+  /**
+   * Mounted inside the canvas beside the editing systems: the new chrome's
+   * screen anchors (its caption follows its piece), handed in by its
+   * RoomStage so today's planner never loads them (T-671 slice 11′).
+   */
+  readonly inCanvas?: ReactNode;
+}): ReactElement {
   const space = useEditorStore((s) => s.space);
+  const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
+  const previewRuntime = useLayoutTimelinePreviewStore((state) => state.activeVenueRuntime);
+  const frozenRoomRef = useRef<FrozenLayoutRoomModel | null>(null);
+  const frozenRoom = useMemo(() => {
+    frozenRoomRef.current = retainFrozenLayoutRoomModel(frozenRoomRef.current, timelinePreviewActive ? previewRuntime : null);
+    return frozenRoomRef.current;
+  }, [previewRuntime, timelinePreviewActive]);
   const dimensions = useRoomDimensions();
+  const configId = useEditorStore((s) => s.configId);
+  const arrivalKey = plannerArrivalKey(configId, space?.id ?? null);
+  // The Grand Assembly plays a saved layout the first time it opens on a device
+  // (flag.ts: `?assembly=accio` every time, `?assembly=off` never).
+  const assemblyPlayMode = useMemo(() => (typeof window === "undefined" ? "off" : assemblyMode(window.location.search)), []);
+  const assemblyAsked = assemblyPlayMode !== "off";
+  const layoutLoading = useEditorStore((s) => s.isLoading);
+  const layoutFurnished = useEditorStore((s) => s.objects.length > 0);
   const viewportWidth = usePlannerViewportWidth();
-  const canvasDpr = useMemo(() => plannerCanvasDprForViewportWidth(viewportWidth), [viewportWidth]);
-  const canvasGl = useMemo(() => plannerCanvasGlForViewportWidth(viewportWidth), [viewportWidth]);
+  const nativeDpr = useSyncExternalStore(subscribeNativePlannerPixelRatio, readNativePlannerPixelRatio, serverPlannerPixelRatio);
+  // One render profile per page (phone, tablet, desktop or office); phones and
+  // tablets draw within a pixel budget instead of their full native density.
+  // Chosen once the graphics probe has answered, before the canvas exists.
+  const gpuKnown = useSyncExternalStore(subscribeGpuProbe, gpuProbeSettled, () => true);
+  const renderProfile = useMemo(() => selectRenderProfile(readRenderDeviceContext(import.meta.env.DEV)), [gpuKnown]);
+  const profileDpr = profilePixelRatio(renderProfile, nativeDpr, viewportWidth, typeof window === "undefined" ? 900 : window.innerHeight);
+  // A device that cannot hold its frame rate gives up quality, a rung at a
+  // time, cheapest to lose first (lib/render-governor.ts); `?governor=off`
+  // measures without it in development, and with a device-day cut anywhere.
+  const governorGiven = useRenderGovernorStore((s) => s.given);
+  const governed = useMemo(() => governedRender(renderProfile, profileDpr, governorGiven), [renderProfile, profileDpr, governorGiven]);
+  const governorEnabled = renderProfile.name !== "off"
+    && !(import.meta.env.DEV && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("governor") === "off")
+    && !deviceDayGovernorOff();
+  const canvasDpr = governed.pixelRatio;
+  const canvasGl = useMemo(plannerCanvasGlOptions, []);
   const smoothCameraControls = shouldUseSmoothPlannerControls(viewportWidth);
   const renderSceneOverlays = shouldRenderPlannerSceneOverlays(viewportWidth);
   // Memoized like useRoomDimensions above: the generic floorPlanOutline path
@@ -269,37 +334,95 @@ export function PlannerScene(): ReactElement {
     [space],
   );
   const roomVariant = space?.name === "Grand Hall" ? "grand-hall" : "generic";
+  // The Grand Hall is drawn as the real room: generated architecture with its
+  // own light, moods and cutaway, instead of the generic procedural shell.
+  // Its capture, where one may be shown, appears only when asked for.
+  const realHall = useModelledGrandHall();
+  const hallMood = useHallViewStore((state) => state.mood);
+  // A planner screen that shows the hall as a stage says so (hall-stage.ts).
+  const hallStageAsked = useHallViewStore((state) => state.stage !== null);
+  // The opening framing is the hall's Room view on landscape screens; on
+  // portrait ones it is no named view.
+  const markHallOpeningPose = useCallback((framed: boolean) => {
+    useHallViewStore.getState().setActivePreset(framed ? "room" : null);
+  }, []);
 
-  // Mesh ↔ Splat ↔ Hybrid: the procedural room stays visible unless a measured
-  // splat is mounted AND the user has switched to pure Splat. The splat fades
-  // in over the mesh (Hybrid / first load) — the captured room melting in.
+  // Captured interior keeps the procedural shell out of the source image.
+  // Explicit Mesh/Hybrid choices and unavailable captures retain the shell.
   const layerMode = useCockpitStore((s) => s.layerMode);
-  const { splatUrls, transform, hasAsset, status: splatStatus, roomSlug } = useRoomRuntimeSplat();
+  // The drawn hall has no combined view: its capture shows on its own or not
+  // at all (HallViewControls), so a combined choice carried in from another
+  // room shows the drawn hall here.
+  const sceneLayerMode = realHall && layerMode === "hybrid" ? "mesh" : layerMode;
+  const { splatUrls, environmentUrls, transform, hasAsset, status: splatStatus, roomSlug, source: captureSource } = useRoomRuntimeSplat();
 
   // Walk mode — stand in the captured room at eye level. Available only when
   // the mounted capture carries walk data (where the scanner stood and how far
   // it went); a capture without it has no honest spawn point, so the toggle
   // stays off rather than guessing one.
   const walkMode = useCockpitStore((s) => s.walkMode);
-  const cameraInteractionActive = useCockpitStore((s) => s.cameraInteractionActive);
   const walkBundle = useMemo(
     () => (roomSlug !== null ? roomSplatBundle(roomSlug) : null),
     [roomSlug],
   );
+  // The drawn Grand Hall is walkable on its own, from its own arrival point.
+  const hallWalkData = useMemo(() => realHall ? {
+    spawn: { position: [...HALL_WALK.spawn.position] as [number, number, number], yaw: HALL_WALK.spawn.yaw, pitch: HALL_WALK.spawn.pitch },
+    bounds: { min: [...HALL_WALK.bounds.min] as [number, number, number], max: [...HALL_WALK.bounds.max] as [number, number, number] },
+    roomHeightM: HALL_HEIGHT,
+  } : null, [realHall]);
   const walkData = useMemo(() => {
-    // The scanner's path at a person's eye height, as the room walk does.
+    // Retain the captured walk bounds. The Grand Hall has an authored arrival
+    // within those bounds; other rooms keep the scanner-derived starting point.
     const pose = walkBundle === null ? null : walkPoseForBundle(walkBundle);
-    if (!hasAsset || pose === null) return null;
-    const { spawn, bounds: walkBounds } = pose;
+    if (!hasAsset || pose === null) return hallWalkData;
+    const { bounds: walkBounds } = pose;
     return {
-      spawn: { position: [...spawn.position] as [number, number, number], yaw: spawn.yaw },
+      spawn: plannerInteriorSpawn(roomSlug, pose),
       bounds: {
         min: [...walkBounds.min] as [number, number, number],
         max: [...walkBounds.max] as [number, number, number],
       },
       roomHeightM: walkBundle?.extentM[1],
     };
-  }, [hasAsset, walkBundle]);
+  }, [hasAsset, walkBundle, roomSlug, hallWalkData]);
+
+  useEffect(() => {
+    const initial = useCockpitStore.getState();
+    if (initial.walkMode || initial.layerMode !== "hybrid" || initial.activeMode !== "design"
+      || initial.focusRequest !== null || initial.cameraInteractionActive || hasPlannerBookmarkCamera()) {
+      plannerArrivalPolicy.choose(arrivalKey);
+    }
+    const unsubscribeCockpit = useCockpitStore.subscribe((state, previous) => {
+      if (state.walkMode !== previous.walkMode || state.layerMode !== previous.layerMode
+        || state.activeMode !== previous.activeMode
+        || state.focusRequest !== previous.focusRequest
+        || (state.cameraInteractionActive && !previous.cameraInteractionActive)) {
+        plannerArrivalPolicy.choose(arrivalKey);
+      }
+    });
+    const unsubscribeBookmarks = useBookmarkStore.subscribe(() => {
+      if (useLayoutTimelinePreviewStore.getState().mode !== "inactive") return;
+      if (!hasPlannerBookmarkCamera()) return;
+      plannerArrivalPolicy.choose(arrivalKey);
+      // Ordinary bookmarks and tours must exit the interior owner too, not
+      // only saved human POVs. The synchronous guard also covers this frame.
+      if (useCockpitStore.getState().walkMode) useCockpitStore.getState().setWalkMode(false);
+    });
+    return () => { unsubscribeCockpit(); unsubscribeBookmarks(); };
+  }, [arrivalKey]);
+
+  useEffect(() => {
+    if (timelinePreviewActive || layoutLoading) return;
+    // Where the Grand Assembly plays this opening (a furnished layout this device has not seen), the arrival is
+    // the Assembly in the drawn hall, not a walk in the capture: decided now, so nothing walks after the show.
+    if (assemblyAsked && layoutFurnished && configId !== null && (assemblyPlayMode === "always" || !hasSeenLayout(configId))) {
+      plannerArrivalPolicy.choose(arrivalKey);
+      return;
+    }
+    if (!plannerArrivalPolicy.claim(arrivalKey, roomSlug === "grand-hall" && hasAsset && walkData !== null)) return;
+    useCockpitStore.setState({ layerMode: "splat", walkMode: true });
+  }, [arrivalKey, assemblyAsked, assemblyPlayMode, configId, hasAsset, layoutFurnished, layoutLoading, roomSlug, timelinePreviewActive, walkData]);
   // If the room changes to one with no walk data, the mode cannot stand.
   useEffect(() => {
     if (walkMode && walkData === null) useCockpitStore.getState().setWalkMode(false);
@@ -350,26 +473,133 @@ export function PlannerScene(): ReactElement {
   // be attributed to one side or the other.
   const walkCameraDisabled = import.meta.env.DEV
     && new URLSearchParams(window.location.search).has("walkNoCam");
-  const meshVisible = !hasAsset || layerMode !== "splat";
-  const splatActive = hasAsset && layerMode !== "mesh";
 
   // CARD A2 — "the room resolves": count chunk arrivals, derive the resolve
   // phase, and publish it for the quiet caption + the stage's honesty
-  // attribute. The arrival set resets when the room's chunk list changes
-  // (the hook rebuilds the array each render, so key on its joined value).
-  const arrivals = useChunkArrivals(splatUrls.join("|"));
+  // attribute. Still-mounted URLs retain their draws; a recreated renderer
+  // must draw them again before progress can settle.
+  const [rendererGeneration, setRendererGeneration] = useState(0);
+  // A 3D view on its couldn't-start or stopped card: no arrival may open over
+  // it as if the room were still opening, whichever layout it opens for.
+  const [canvasUnavailable, setCanvasUnavailable] = useState(false);
+  const markCanvasUnavailable = useCallback(() => { setCanvasUnavailable(true); }, []);
+  const handleCanvasCreated = useCallback(() => {
+    setRendererGeneration((generation) => generation + 1);
+    setCanvasUnavailable(false);
+  }, []);
+  const arrivals = useChunkArrivals(splatUrls.join("|"), rendererGeneration);
   const totalChunks = splatUrls.length;
   const loadedChunks = Math.min(arrivals.loadedCount, totalChunks);
   const failedChunks = Math.min(arrivals.failedCount, totalChunks - loadedChunks);
-  const resolvePhase = roomResolvePhase({ splatStatus, hasAsset, totalChunks, loadedChunks, failedChunks });
+  const availability = captureAvailability({
+    urls: splatUrls, environmentUrls, loadedUrls: arrivals.loadedUrls, failedUrls: arrivals.failedUrls,
+  });
+  const captureFailed = totalChunks > 0 && availability === "unavailable";
+  const [enteredRooms, setEnteredRooms] = useState<ReadonlySet<string>>(() => new Set());
+  const enterRoom = useCallback(() => {
+    if (arrivalKey === null) return;
+    setEnteredRooms((previous) => previous.has(arrivalKey)
+      ? previous : new Set([...previous, arrivalKey]));
+  }, [arrivalKey]);
+  // Initial arrival only. A byte-decoded chunk is not yet a visible room.
+  // Once entered (or bypassed), later refinements never cover the workspace.
+  const showArrival = arrivalKey !== null && roomSlug === "grand-hall" && !timelinePreviewActive
+    && sceneLayerMode !== "mesh"
+    && !enteredRooms.has(arrivalKey) && !captureFailed && !canvasUnavailable
+    && (splatStatus === "loading" || hasAsset);
+  const meshVisible = !timelinePreviewActive && (!hasAsset || captureFailed || sceneLayerMode !== "splat");
+  const splatActive = !timelinePreviewActive && hasAsset && !captureFailed && sceneLayerMode !== "mesh";
+  // A capture carries its own camera response; the drawn hall and furniture
+  // take the planner's pipeline. A capture is on screen only once a chunk has
+  // drawn: switching the pipeline off for one still loading (or held, then
+  // failing) drew the first frames plainly and compiled every shader twice.
+  const captureDrawn = splatActive && loadedChunks > 0;
+  // The drawn hall stands in a dark room; everything else on parchment.
+  const hallDrawn = realHall && meshVisible;
+  // Another Trades Hall room drawn as surveyed, where this device asks for it. Only the seam is imported here
+  // (surveyed-room/use-planner-surveyed-room.ts): the code that loads and draws a room is fetched where a survey
+  // is asked for, and hands back the room's model and its opening view (the planner's own from far enough back
+  // to hold the room as surveyed). Both are null while it arrives or if it cannot, and the plain shell stays.
+  // Its photographs stand as the hall's do, and its pose is held while the survey is the room's, whichever
+  // layer shows, as the hall's is: one that came and went with the layer would open the camera afresh each time.
+  const surveyedRoom = usePlannerSurveyedRoom(space, !realHall, dimensions, PLANNER_CAMERA_FOV);
+  const photographed = hallDrawn || (surveyedRoom.model !== null && meshVisible);
+  // The real sun, moon and sky over the drawn hall, where this device asks for them.
+  const hallSkyAsked = useMemo(() => typeof window !== "undefined" && hallSkyRequested(window.location.search), []);
+  const skyLit = hallSkyAsked && hallDrawn && !timelinePreviewActive;
+  // The Grand Assembly: a saved layout that opens assembles itself in the drawn
+  // hall. While it plays it holds the camera through CameraRig's `suspended`.
+  // (The drawn hall is never shown under the timeline's frozen preview.)
+  const assemblyStage = assemblyAsked && hallDrawn && !walkMode;
+  const [assemblyCamera, setAssemblyCamera] = useState(false);
+  // The stage holds the live camera of the drawn hall (never drawn under the frozen preview), and not an assembling one.
+  const hallStage = hallStageAsked && hallDrawn && !assemblyCamera;
+  // The HUD's parts of the scene arrive as soon as a screen asks for either of them. Should the fetch fail, the room
+  // is left an ordinary orbit with the planner's other marks, and nothing else of it is disturbed.
+  const hudSceneAsked = hallStageAsked || plannerFeatureEnabled("chosenMark");
+  const [hudScene, setHudScene] = useState<HudScene | null>(null);
+  useEffect(() => {
+    if (!hudSceneAsked) return undefined;
+    let current = true;
+    void loadHudScene().then((parts) => { if (current) setHudScene(parts); }, () => undefined);
+    return () => { current = false; };
+  }, [hudSceneAsked]);
+  // A room known not to be the drawn Grand Hall lets a held layout go at once.
+  const assemblyElsewhere = space !== null && !realHall;
+  // The Assembly's code is fetched as soon as it may play here (the Grand Hall,
+  // or a room not yet known), so it is there by the time the hall is drawn.
+  const assemblyMayPlay = assemblyAsked && !assemblyElsewhere;
+  useEffect(() => {
+    if (assemblyMayPlay) void loadGrandAssembly().catch(() => undefined);
+  }, [assemblyMayPlay]);
+  // While the room is still unknown a held layout waits for it. Once the hall is drawn, the hold waits for the
+  // Assembly to be on its stage (recall.ts): its code arriving, and the 3D view building the hall, which can hold a
+  // slow device's page for seconds (T-742). A 3D view that could not start is no stage.
+  const assemblyComing = assemblyMayPlay && !walkMode && space === null;
+  useAssemblyRecall(assemblyAsked, assemblyStage && !canvasUnavailable, assemblyElsewhere, assemblyComing, assemblyPlayMode === "always");
+  const hallSetting = useMemo(() => (typeof window === "undefined" ? "none" : hallSettingRequested(window.location.search)), []);
+  // A capture that fails behind the drawn hall changes nothing on screen: the
+  // camera and a walk of the drawn hall carry on.
+  const captureInUse = !(realHall && sceneLayerMode === "mesh");
+  // Walking the drawn hall starts in the drawn hall, not at the capture's spot.
+  const interiorWalk = realHall && !splatActive ? hallWalkData : walkData;
+  const furnitureLighting = resolveFurnitureLightingExperiment({
+    search: typeof window === "undefined" ? "" : window.location.search,
+    development: import.meta.env.DEV,
+    roomSlug,
+    layerMode: sceneLayerMode,
+    splatActive,
+    timelinePreviewActive,
+  });
+  const furnitureReflections = resolveFurnitureReflectionExperiment({
+    search: typeof window === "undefined" ? "" : window.location.search,
+    development: import.meta.env.DEV,
+    roomSlug, captureSource, layerMode: sceneLayerMode, splatActive, timelinePreviewActive,
+  });
+  const resolvePhase = roomResolvePhase({ splatStatus, hasAsset: hasAsset && !captureFailed, totalChunks, loadedChunks, failedChunks, captureAvailability: availability });
+  // CameraRig owns the failure handoff so it records Interior before yielding it.
   useEffect(() => {
     useCockpitStore.getState().setRoomResolve({ phase: resolvePhase, loadedChunks, totalChunks });
   }, [loadedChunks, resolvePhase, totalChunks]);
-  // Ink recedes only where captured chunks actually arrived — it honestly
-  // persists over any region whose chunk failed.
+  // Aggregate progress controls global ink opacity; it cannot identify the
+  // physical regions missing from failed chunks. The caption reports failure.
   const inkOpacity = inkTargetOpacity({ splatActive, loadedChunks, totalChunks });
+  useEffect(() => {
+    const source = {
+      configId, spaceId: space?.id ?? null, layerMode: sceneLayerMode,
+      captureSource: hasAsset && splatActive ? captureSource : "none" as const,
+      loadedChunks: timelinePreviewActive ? 0 : loadedChunks,
+      totalChunks: timelinePreviewActive ? 0 : totalChunks,
+      proceduralGeometryVisible: timelinePreviewActive ? frozenRoom !== null : meshVisible || (roomGeometry !== null && inkOpacity > 0),
+    };
+    useCockpitStore.getState().setSceneSource(source);
+    // A previous canvas must not withdraw a newer canvas's evidence.
+    return () => { useCockpitStore.getState().clearSceneSource(source); };
+  }, [captureSource, configId, frozenRoom, hasAsset, inkOpacity, sceneLayerMode, loadedChunks, meshVisible, roomGeometry, space?.id, splatActive, timelinePreviewActive, totalChunks]);
   const cameraInteractionClearTimer = useRef<number | null>(null);
-  const sceneWarmupSignature = `${space?.id ?? "fallback-grand-hall"}:${roomVariant}:${layerMode}:${String(hasAsset)}`;
+  const sceneWarmupSignature = timelinePreviewActive
+    ? `frozen:${frozenRoom?.envelopeKey ?? "unavailable"}`
+    : `${space?.id ?? "fallback-grand-hall"}:${surveyedRoom.model !== null ? "surveyed" : roomVariant}:${sceneLayerMode}:${String(hasAsset)}:shell:${String(meshVisible)}`;
 
   const clearCameraInteractionTimer = useCallback((): void => {
     if (cameraInteractionClearTimer.current === null) return;
@@ -408,6 +638,16 @@ export function PlannerScene(): ReactElement {
     useCockpitStore.getState().setCameraInteractionActive(false);
   }, [clearCameraInteractionTimer]);
 
+  // Until the graphics probe answers (lib/gpu-class.ts): the host and the arrival, no canvas yet.
+  if (!gpuKnown) {
+    return (
+      <PlannerCanvasBoundary>
+        <div className="planner-scene-canvas-host" />
+        {showArrival && <PlannerArrival onEnter={enterRoom} />}
+      </PlannerCanvasBoundary>
+    );
+  }
+
   return (
     <PlannerCanvasBoundary>
       <div
@@ -418,29 +658,56 @@ export function PlannerScene(): ReactElement {
         onPointerCancelCapture={markCameraInteractionSettling}
         onPointerLeave={markCameraInteractionSettling}
       >
+        {hallSkyAsked && <HallOpeningHour />}
         <Canvas
+          onCreated={handleCanvasCreated}
+          onUnavailable={markCanvasUnavailable}
+          shadows={furnitureLighting === "panorama-shadow" || skyLit ? "percentage" : false}
           frameloop="demand"
           dpr={canvasDpr}
-          performance={PLANNER_CANVAS_PERFORMANCE}
           gl={canvasGl}
-          camera={{ fov: 55, near: 0.1, far: 200 }}
+          camera={{ fov: PLANNER_CAMERA_FOV, near: 0.1, far: 200 }}
           style={{ width: "100%", height: "100%" }}
         >
-          <color attach="background" args={["#eee9de"]} />
-          <fog attach="fog" args={["#efe9dc", 54, 138]} />
+          <color attach="background" args={[photographed ? "#120e0b" : "#eee9de"]} />
+          {!timelinePreviewActive && !photographed && <fog attach="fog" args={["#efe9dc", 54, 138]} />}
           <SceneProvider />
-          <PlannerScenePrecompiler signature={sceneWarmupSignature} />
-          <SectionPlane />
-          <InvalidateOnToggle />
-          {meshVisible && (roomGeometry !== null ? (
-            <RoomMesh geometry={roomGeometry} variant={roomVariant} />
+          <CaptureToneMapping captureShown={captureDrawn} photographedRoom={photographed} />
+          <PlannerRenderPipeline enabled={!captureDrawn} profile={governed.profile} sceneNormals={renderProfile.ambientOcclusion !== null} />
+          <RenderGovernor profile={renderProfile} baseRatio={profileDpr} enabled={governorEnabled} />
+          <PipelineRetention />
+          {furnitureReflections && <FurnitureReflectionExperiment />}
+          {!timelinePreviewActive && <SectionPlane />}
+          {!timelinePreviewActive && <InvalidateOnToggle />}
+          {/* Furniture needs scene lighting even when the captured layer hides
+              the procedural shell or camera motion selects its lean version.
+              The Grand Hall's rig stays mounted whichever way the hall shows. */}
+          {furnitureLighting !== "baseline" ? (
+            <FurnitureLightingExperiment shadows={furnitureLighting === "panorama-shadow"} />
+          ) : realHall ? (
+            <>
+              <HallLightRig mood={hallMood} standInEnvironment={!hallDrawn} />
+              {skyLit && <HallSky />}
+              {skyLit && <HallSunLight />}
+              {skyLit && hallSetting === "city" && <HallContext />}
+            </>
+          ) : (
+            <RoomLighting variant={!timelinePreviewActive && roomGeometry === null ? "grand-hall" : "polygon"} />
+          )}
+          {meshVisible && (realHall ? (
+            <GrandHallModel mood={hallMood} view={walkMode ? "walk" : "auto"} sunlit={skyLit} multisampled={governed.profile.sceneSamples > 0} stage={hallStage} />
+          ) : surveyedRoom.model !== null ? (
+            surveyedRoom.model
+          ) : roomGeometry !== null ? (
+            <RoomMesh geometry={roomGeometry} variant={roomVariant} includeLighting={false} />
           ) : (
             <>
               <AutoWallSelector />
-              <GrandHallRoom />
+              <GrandHallRoom includeLighting={false} />
             </>
           ))}
-          {roomGeometry !== null && (
+          {timelinePreviewActive && frozenRoom !== null && <FrozenLayoutRoom room={frozenRoom} />}
+          {!timelinePreviewActive && roomGeometry !== null && !photographed && (
             <InkArchitectureLayer
               polygon={roomGeometry.wallPolygon}
               ceilingHeightM={roomGeometry.ceilingHeight}
@@ -448,49 +715,93 @@ export function PlannerScene(): ReactElement {
             />
           )}
           {hasAsset && (
-            <CockpitSplatLayer
-              urls={splatUrls}
-              transform={transform}
-              active={splatActive}
-              onChunkLoaded={arrivals.markLoaded}
-              onChunkFailed={arrivals.markFailed}
+            // Keep decoded meshes and their renderer host, but hide the whole
+            // capture immediately when unavailable or previewing history:
+            // a dissolve must not leave a failed background over the fallback.
+            <group name="live-room-capture" visible={!timelinePreviewActive && !captureFailed}>
+              <CockpitSplatLayer
+                urls={splatUrls}
+                transform={transform}
+                active={splatActive}
+                onFirstFrame={loadedChunks + failedChunks === totalChunks && loadedChunks > 0 ? enterRoom : undefined}
+                minimumDrawnSources={loadedChunks}
+                onChunkLoaded={arrivals.markLoaded}
+                onChunkFailed={arrivals.markFailed}
+              />
+              {/* The floor-skin manifest is built for one particular staged
+                  capture's own frame. A registered package's transform is
+                  identity (it carries its own baked alignment instead), so
+                  drawing the capture-frame floor under THAT transform would
+                  stand it on edge. Only the staged capture it was built for
+                  may load or draw it. It shows in Capture mode only: Combined
+                  mode draws the model floor at y = 0, which the measured floor
+                  (−10 to +3.9 cm, tilted 0.22°) would fight, so Combined keeps
+                  the model floor over the capture's own floor. */}
+              <StageFloor
+                roomSlug={captureSource === "staged" ? roomSlug : null}
+                transform={transform}
+                active={splatActive && sceneLayerMode === "splat"}
+              />
+            </group>
+          )}
+          {!timelinePreviewActive && <>
+            <PlannerInteractionFloor geometry={roomGeometry} dimensions={dimensions} />
+            <CockpitCameraFocus />
+            <XrayToggle />
+            <MeasurementTool />
+            <TapeMeasure />
+            <PlacementGhost />
+            <WarmPieceInHand />
+            <SelectionSystem />
+            <FurnitureMotion />
+            <CockpitSceneOverlays renderGeometry={renderSceneOverlays} />
+            {inCanvas}
+            <PlannerMotionOverlayLayers />
+          </>}
+          <group name="planner-furniture-frame" position={timelinePreviewActive && frozenRoom !== null ? [...frozenRoom.furnitureOffset] : [0, 0, 0]}>
+            {!timelinePreviewActive && <FurnitureContactShadows />}
+            {!timelinePreviewActive && hudScene !== null && plannerFeatureEnabled("chosenMark") && <hudScene.ChosenMarks />}
+            {!timelinePreviewActive && hallDrawn && <TableCandles />}
+            <PlacedFurniture />
+          </group>
+          {realHall && !timelinePreviewActive && <HallViewDirector />}
+          <CockpitPlanningCamera suspended={timelinePreviewActive || assemblyCamera} />
+          <CameraRig dimensions={dimensions} smoothControls={smoothCameraControls} suspended={timelinePreviewActive || assemblyCamera}
+            defaultPose={realHall ? HALL_VIEW_POSES.room : surveyedRoom.opening}
+            onOpeningPose={realHall ? markHallOpeningPose : undefined}
+            captureUnavailableKey={captureFailed && captureInUse ? `${arrivalKey ?? "unassigned"}:${splatUrls.join("|")}` : null} />
+          {/* After the rig: it sets the lens and squares the camera up once the rig has moved it. */}
+          {hallStage && hudScene !== null && <hudScene.HallStage />}
+          {walkMode && interiorWalk !== null && !walkCameraDisabled && (!captureFailed || !captureInUse) && (
+            <InteriorCamera
+              key={`${roomSlug ?? "walk"}:${interiorWalk === hallWalkData ? "model" : "capture"}`}
+              spawn={interiorWalk.spawn}
+              bounds={interiorWalk.bounds}
+              roomHeightM={interiorWalk.roomHeightM}
+              inputPolicy="planner"
+              ownsCamera={plannerInteriorOwnsCamera}
+              touchLookEnabled={plannerTouchLookEnabled}
+              keyboardNavigationEnabled={plannerKeyboardNavigationEnabled}
+              reducedMotion={prefersReducedMotion()}
+              // Canvas owns native resolution from its first frame. Switching
+              // camera modes must not resize or restore an older drawing buffer.
+              managePixelRatio={false}
             />
           )}
-          <CockpitCameraFocus />
-          <CockpitPlanningCamera />
-          <XrayToggle />
-          <MeasurementTool />
-          <TapeMeasure />
-          <PlacedFurniture />
-          <PlacementGhost />
-          <SelectionSystem />
-          <FurnitureMotion />
-          <PlannerMotionOverlayLayers renderSceneOverlays={renderSceneOverlays} />
-          <PlannerAdaptiveResolution
-            active={cameraInteractionActive && splatActive && !walkMode}
-          />
-          <CameraRig dimensions={dimensions} smoothControls={smoothCameraControls} />
-          {walkMode && walkData !== null && !walkCameraDisabled && (
-            <InteriorCamera
-              key={roomSlug ?? "walk"}
-              spawn={walkData.spawn}
-              bounds={walkData.bounds}
-              roomHeightM={walkData.roomHeightM}
-              reducedMotion={prefersReducedMotion()}
-              // Walk holds the planner's own 0.75 budget on BOTH sides:
-              // raising resolution at walk entry means a drawing-buffer resize
-              // racing Spark's first walk frame, which intermittently wedges
-              // the GL thread on slow GPUs (observed as an evaluate-starving
-              // native hang; the store-driven bisect without the resize passed
-              // repeatedly). The /room walkthrough keeps its raise — its
-              // canvas is created at that size, so it never resizes mid-scene.
-              settledDpr={0.75}
-              motionDpr={0.75}
-            />
+          <FrozenLayoutPreviewCamera active={timelinePreviewActive} room={frozenRoom} />
+          {assemblyStage && (
+            <Suspense fallback={null}><GrandAssembly onCamera={setAssemblyCamera} /></Suspense>
           )}
           {import.meta.env.DEV && <PerfMonitor />}
+          {!timelinePreviewActive && <PlannerWarmup />}
+          {/* Re-register last when a camera owner mounts or the room shell changes. */}
+          <PlannerScenePrecompiler key={`${sceneWarmupSignature}:${String(walkMode)}`} signature={sceneWarmupSignature} />
         </Canvas>
+        {assemblyStage && <AssemblyReplay />}
       </div>
+      {/* The survey's loader, where one is asked for: beside the canvas, drawing nothing. */}
+      {surveyedRoom.loader}
+      {showArrival && <PlannerArrival onEnter={enterRoom} />}
     </PlannerCanvasBoundary>
   );
 }

@@ -30,10 +30,18 @@ import {
   reconstructionReleaseReviews,
   reconstructionReleases,
   reconstructionReviewEvidenceArtifacts,
+  venueInventoryStock,
+  venueInventoryReceipts,
+  inventoryReservationReleases,
+  inventoryRemedyRequests,
+  inventoryDecisionCommands,
 } from "../db/schema.js";
 import {
   compareMigrationJournals,
   coordinateMigrationApprovalSatisfied,
+  extractTargetTableNames,
+  extractTargetConstraintNames,
+  extractTargetIndexNames,
   parseCliOptions,
   writeReportAtomic,
 } from "../scripts/verify-migration-tail-readiness.js";
@@ -105,6 +113,9 @@ const EXPECTED_TAIL = [
   "0061_diary_commands",
   "0062_quiz_runs",
   "0063_phase_layout_snapshot_immutability",
+  "0064_manual_layout_evidence",
+  "0065_venue_inventory",
+  "0066_inventory_reservations",
 ] as const;
 
 function extractCreatedTableColumns(sql: string, tableName: string): string[] {
@@ -139,6 +150,56 @@ async function readMigration(tag: string): Promise<string> {
 }
 
 describe("migration tail rollout readiness", () => {
+  it("registers reservation decision tables and immutable history in migration 0066", async () => {
+    const sql = await readMigration("0066_inventory_reservations");
+    const migrations = [{ sql }];
+    const tables = [inventoryReservationReleases, inventoryRemedyRequests, inventoryDecisionCommands];
+    expect(extractTargetTableNames(migrations)).toEqual(tables.map((table) => getTableConfig(table).name).sort());
+    const checks = tables.flatMap((table) => getTableConfig(table).checks.map((constraint) => constraint.name));
+    const foreignKeys = getTableConfig(inventoryReservationReleases).foreignKeys.map((constraint) => constraint.getName());
+    expect(extractTargetConstraintNames(migrations)).toEqual([...checks, ...foreignKeys.filter((name) => name.startsWith("inventory_release_"))].sort());
+    expect(extractTargetIndexNames(migrations)).toEqual(["inventory_release_scope_revision", "inventory_remedy_venue"]);
+    expect(sql).toContain("BEFORE UPDATE OR DELETE ON inventory_reservation_releases");
+    expect(sql).toContain("BEFORE UPDATE OR DELETE ON inventory_decision_commands");
+    expect(sql).not.toContain("REFERENCES phase_layout_snapshots");
+  });
+  it("discovers inventory tables, checks and indexes from migration 0065's unquoted identifiers", async () => {
+    const migrations = [{ sql: await readMigration("0065_venue_inventory") }];
+    expect(extractTargetTableNames(migrations)).toEqual(["venue_inventory_receipts", "venue_inventory_stock"]);
+    const checks = [venueInventoryStock, venueInventoryReceipts].flatMap((table) =>
+      getTableConfig(table).checks.map((constraint) => constraint.name));
+    expect(extractTargetConstraintNames(migrations)).toEqual([...checks].sort());
+    expect(extractTargetIndexNames(migrations)).toEqual(["venue_inventory_receipts_revision_unique"]);
+  });
+
+  it("preserves quoted identifier case and folds unquoted identifier case like PostgreSQL", () => {
+    const migrations = [{ sql: 'CREATE TABLE "MixedCaseTable" (); CREATE TABLE Other_Table (); CREATE UNIQUE INDEX "MixedCaseIndex" ON "MixedCaseTable" (id); CREATE INDEX Other_Index ON Other_Table (id); ALTER TABLE Other_Table ADD CONSTRAINT Other_Check CHECK (true); ALTER TABLE "MixedCaseTable" ADD CONSTRAINT "MixedCaseCheck" CHECK (true);' }];
+    expect(extractTargetTableNames(migrations)).toEqual(["MixedCaseTable", "other_table"]);
+    expect(extractTargetIndexNames(migrations)).toEqual(["MixedCaseIndex", "other_index"]);
+    expect(extractTargetConstraintNames(migrations)).toEqual(["MixedCaseCheck", "other_check"]);
+  });
+
+  it("ignores existing migration comments and CREATE CONSTRAINT TRIGGER syntax", async () => {
+    const [indexSql, executionSql, immutabilitySql] = await Promise.all([
+      readMigration("0014_snapshot_approved_partial_index"),
+      readMigration("0053_foundry_execution_control"),
+      readMigration("0063_phase_layout_snapshot_immutability"),
+    ]);
+    expect(extractTargetIndexNames([{ sql: indexSql }])).toEqual(["config_sheet_snapshots_approved_idx"]);
+    expect(extractTargetConstraintNames([{ sql: executionSql }])).not.toContain("trigger");
+    expect(extractTargetConstraintNames([{ sql: immutabilitySql }])).toEqual(["configuration_layout_revisions_source_check"]);
+  });
+
+  it("ignores line/block comments while preserving comment markers inside quoted identifiers", () => {
+    const migrations = [{ sql: `-- CREATE TABLE false_table (); CONSTRAINT false_check CHECK (true);
+/* CREATE INDEX false_index ON false_table(id); CREATE TABLE "FalseQuoted" (); */
+CREATE TABLE "Inventory--stock" (id int CONSTRAINT "trigger" CHECK (id > 0));
+CREATE CONSTRAINT TRIGGER deferred_inventory AFTER INSERT ON "Inventory--stock" EXECUTE FUNCTION check_inventory();` }];
+    expect(extractTargetTableNames(migrations)).toEqual(["Inventory--stock"]);
+    expect(extractTargetConstraintNames(migrations)).toEqual(["trigger"]);
+    expect(extractTargetIndexNames(migrations)).toEqual([]);
+  });
+
   it("keeps every SQL migration journaled once with contiguous order and an increasing timestamp", async () => {
     const [journalText, drizzleFiles] = await Promise.all([
       readFile(resolve("drizzle/meta/_journal.json"), "utf8"),
@@ -159,7 +220,9 @@ describe("migration tail rollout readiness", () => {
     for (let index = 1; index < journal.entries.length; index += 1) {
       expect(journal.entries[index]?.when).toBeGreaterThan(journal.entries[index - 1]?.when ?? 0);
     }
-    expect(tags.slice(-EXPECTED_TAIL.length)).toEqual(EXPECTED_TAIL);
+    // This established rollout segment retains its original journal positions;
+    // later furniture registrations append without displacing its lineage.
+    expect(tags.slice(42, 42 + EXPECTED_TAIL.length)).toEqual(EXPECTED_TAIL);
   });
 
   it("keeps migration 0046 table columns identical to the Drizzle mission schema", async () => {
@@ -474,7 +537,13 @@ describe("migration tail rollout readiness", () => {
       "ops_tasks_handoff_id_unique",
     ]) expect(schema).toContain(relationalBoundary);
     expect(packageJson).toContain('"db:verify-tail": "tsx src/scripts/verify-migration-tail-readiness.ts"');
-    expect(deployWorkflow).toContain("db:verify-tail -- --deploy-gate");
+    const preflightCommand = deployWorkflow.match(/run:\s+pnpm --filter @omnitwin\/api db:verify-tail([^\r\n]*)/u);
+    expect(preflightCommand).not.toBeNull();
+    // pnpm forwards script arguments directly, including a literal `--` separator.
+    expect(parseCliOptions((preflightCommand?.[1] ?? "").trim().split(/\s+/u))).toEqual({
+      deployGate: true,
+      outPath: null,
+    });
     expect(deployWorkflow).toContain("vars.APPROVED_MIGRATION_0044_SHA256");
   });
 });

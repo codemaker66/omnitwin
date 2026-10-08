@@ -2,8 +2,10 @@ import { z } from "zod";
 import { ConfigurationIdSchema, LayoutStyleSchema } from "./configuration.js";
 import { SetupPhaseSchema } from "./hallkeeper-accessories.js";
 import { EventInstructionsSchema } from "./hallkeeper-instructions.js";
+import { GangwayReviewSchema } from "./gangway-review.js";
 import { TimezoneSchema, DEFAULT_VENUE_TIMEZONE } from "./venue.js";
 import { ZONES, ZoneSchema, type Zone } from "./zone.js";
+import { SheetPaperCheckSchema } from "./sheet-paper-check.js";
 
 // Re-export the Zone primitives so existing import paths through
 // hallkeeper-v2 (including the `index.ts` re-export block) continue to
@@ -51,7 +53,7 @@ export type { Zone };
 
 export const RowPositionSchema = z.object({
   /** Source placed-object UUID — lets the tablet link back to the 3D scene. */
-  objectId: z.string().uuid(),
+  objectId: z.uuid(),
   /** X in metres, floor-plan frame. */
   x: z.number(),
   /** Z in metres, floor-plan frame. */
@@ -83,16 +85,30 @@ export const ManifestRowV2Schema = z.object({
   isAccessory: z.boolean(),
   /**
    * Planner-authored notes from the union of placed-object `notes`
-   * fields that aggregate into this row. Empty string when no source
-   * placement carried a note.
+   * fields that aggregate into this row, joined with " · ". Empty string
+   * when no source placement carried a note.
+   *
+   * No length cap of its own: a row gathers every distinct note of its
+   * pieces (eight tables' notes, and the linen each table takes), so its
+   * length grows with the room. The bound is each piece's note (500, the
+   * planner's limit); the phone shows the row's notes in full and the paper
+   * carries them across pages. A fixed cap here made one detailed wedding
+   * fail the whole sheet and every submit (audit hallkeeper-ops-5).
    */
-  notes: z.string().max(2000).default(""),
+  notes: z.string().default(""),
   /**
    * Floor-plan coordinates for every placement that aggregates into
    * this row. Empty for accessory rows — accessories don't have their
    * own coordinates, they follow their parent's.
    */
   positions: z.array(RowPositionSchema).default([]),
+  /**
+   * The planner's names for the pieces in this row ("Table 1", "Table 2"),
+   * from placed_objects.metadata.displayLabel, so the crew sets the right
+   * linen at the right number. Absent on rows (and frozen sheets) that
+   * carry none; formatTableLabels prints them.
+   */
+  labels: z.array(z.string().min(1).max(80)).max(500).optional(),
 });
 
 export type ManifestRowV2 = z.infer<typeof ManifestRowV2Schema>;
@@ -114,16 +130,31 @@ export const PhaseSchema = z.object({
 export type Phase = z.infer<typeof PhaseSchema>;
 
 // ---------------------------------------------------------------------------
-// Timing — "setup must be complete by X, event starts Y"
+// Timing — "setup from X, guests in at Y". Read it through sheetTimes()
+// (sheet-brief.ts), which also gives Ready by: the planner's final-touches
+// time, else guests in (Blake, 18 November 2026).
 // ---------------------------------------------------------------------------
 
 export const TimingSchema = z.object({
-  /** ISO-8601 datetime the event is scheduled to begin. */
-  eventStart: z.string().datetime(),
-  /** ISO-8601 datetime setup must be complete. Default = eventStart - 90min. */
-  setupBy: z.string().datetime(),
-  /** Minutes between setupBy and eventStart for a "buffer" chip on the sheet. */
-  bufferMinutes: z.number().int().nonnegative(),
+  /** ISO-8601 datetime of the Diary booking's start: when guests come in, as the Day Board and the Diary read it. */
+  eventStart: z.iso.datetime(),
+  /**
+   * ISO-8601 datetime the setup window OPENS. The name is historical and stays
+   * because approved snapshots are frozen: this was printed as the finish line
+   * until 18 November 2026, but both of its sources start a window — the
+   * earliest room phase before the booking (the Day Board's setup start), or
+   * the booking start less the room's changeover time. It is never the time
+   * the room must be ready; that is sheetTimes().readyBy.
+   *
+   * Null when the venue has not recorded a changeover time for this room and
+   * the planner has scheduled no earlier phase. Null is the honest absence: a
+   * setup time invented from a constant is an hour a hallkeeper can act on and
+   * be wrong about. Widening from required to nullable is backward compatible;
+   * every stored snapshot still validates.
+   */
+  setupBy: z.iso.datetime().nullable(),
+  /** Real minutes between setupBy (setup opens) and eventStart (guests in); null whenever setupBy is. */
+  bufferMinutes: z.number().int().nonnegative().nullable(),
 });
 export type Timing = z.infer<typeof TimingSchema>;
 
@@ -143,7 +174,7 @@ export const SheetApprovalSchema = z.object({
   /** Snapshot version — starts at 1, increments on each new approval. */
   version: z.number().int().min(1),
   /** ISO-8601 datetime the approval was recorded. */
-  approvedAt: z.string().datetime(),
+  approvedAt: z.iso.datetime(),
   /** Display name of the approving staff user (email fallback). */
   approverName: z.string().min(1).max(200),
 });
@@ -152,6 +183,36 @@ export type SheetApproval = z.infer<typeof SheetApprovalSchema>;
 // ---------------------------------------------------------------------------
 // HallkeeperSheetV2 — full payload consumed by the web view / PDF renderer
 // ---------------------------------------------------------------------------
+
+/** Frozen, real-metre catalogue footprints. Every placed object is retained,
+ * including chairs folded into their table's operational manifest row. */
+export const HallkeeperFloorPlanSchema = z.object({
+  coordinateSpace: z.literal("real_m_v1"),
+  outline: z.array(z.object({ x: z.number(), z: z.number() })).min(3),
+  objects: z.array(z.object({
+    objectId: z.uuid(),
+    assetDefinitionId: z.uuid(),
+    name: z.string(),
+    category: z.string(),
+    x: z.number(),
+    z: z.number(),
+    rotationY: z.number(),
+    scale: z.number().positive(),
+    widthM: z.number().positive(),
+    depthM: z.number().positive(),
+    collisionType: z.enum(["box", "cylinder"]),
+    /** The planner's name for this piece ("Table 5"), printed on the plan.
+     *  Absent in plans frozen before 18 Oct 2026. */
+    label: z.string().min(1).max(80).optional(),
+    /** The planner's note on this piece, marked on the printed plan. */
+    note: z.string().min(1).max(500).optional(),
+  })),
+}).refine((plan) => {
+  const xs = plan.outline.map((point) => point.x);
+  const zs = plan.outline.map((point) => point.z);
+  return Math.max(...xs) > Math.min(...xs) && Math.max(...zs) > Math.min(...zs);
+}, "Floor plan outline must have positive width and depth");
+export type HallkeeperFloorPlan = z.infer<typeof HallkeeperFloorPlanSchema>;
 
 export const HallkeeperSheetV2Schema = z.object({
   config: z.object({
@@ -187,6 +248,14 @@ export const HallkeeperSheetV2Schema = z.object({
    * stub.
    */
   instructions: EventInstructionsSchema.nullable(),
+  /**
+   * The layout's gangway review as it stood when the sheet was assembled
+   * (configurations.metadata.gangwayReview, written by the planner): every
+   * pinch under the guidance, with the venue's decisions. Frozen with a
+   * submitted or approved snapshot, so the venue reviews what was sent.
+   * Null when the layout has none; absent from older snapshots.
+   */
+  gangwayReview: GangwayReviewSchema.nullable().optional(),
   phases: z.array(PhaseSchema),
   totals: z.object({
     /** One entry per distinct item name, summed across phases + zones. */
@@ -201,8 +270,10 @@ export const HallkeeperSheetV2Schema = z.object({
     totalItems: z.number().int().nonnegative(),
   }),
   diagramUrl: z.string().nullable(),
+  /** Absent in legacy snapshots; never reconstruct approved geometry from live rows. */
+  floorPlan: HallkeeperFloorPlanSchema.nullable().optional(),
   webViewUrl: z.string(),
-  generatedAt: z.string().datetime(),
+  generatedAt: z.iso.datetime(),
   /**
    * Approval audit metadata. Set when the configuration is `approved`
    * AND a sheet snapshot exists; null otherwise. Consumers render an
@@ -211,6 +282,47 @@ export const HallkeeperSheetV2Schema = z.object({
    * not carry the visual authority of an approval stamp.
    */
   approval: SheetApprovalSchema.nullable(),
+  /**
+   * How a printout of this sheet can be checked as current without signing
+   * in (sheet-paper-check.ts). Added when the sheet is served, never stored
+   * in a frozen snapshot; absent from snapshots and older servers.
+   */
+  paperCheck: SheetPaperCheckSchema.optional(),
 });
 
 export type HallkeeperSheetV2 = z.infer<typeof HallkeeperSheetV2Schema>;
+
+// ---------------------------------------------------------------------------
+// HallkeeperSheetSummary — the Day Board's one line about a sheet
+//
+// "Ready by 16:00 · 12 of 43 checked" on each room's slot, counted by the
+// server from the sheet's own rows and the shared check marks, so the board
+// and the sheet can never disagree. Checks left from rows a re-save removed
+// are not counted, as the sheet does not count them.
+// ---------------------------------------------------------------------------
+
+export const HallkeeperSheetSummarySchema = z.object({
+  configId: z.uuid(),
+  /** When the room must be ready (sheetTimes().readyBy: the planner's final-touches time, else guests in), or null when neither is known. */
+  readyBy: z.iso.datetime().nullable(),
+  /** When guests come in (the booking's start), or null when the sheet has no timing. */
+  eventStart: z.iso.datetime().nullable(),
+  /**
+   * When the setup window opens (sheetTimes().setupFrom), or null when no room
+   * phase or changeover time sets it. With Ready by, it tells the board when
+   * the window leaves no time to set the room (sheetIntervals). Sent only to a
+   * request that asks with `setupFrom=true`: older web code reads this schema
+   * strictly, so it must never meet the key. Absent from servers older than
+   * #454's first review round, too.
+   */
+  setupFrom: z.iso.datetime().nullable().optional(),
+  /** The sheet's rows. */
+  total: z.number().int().nonnegative(),
+  /** Of those rows, how many are checked. */
+  checked: z.number().int().nonnegative(),
+}).strict().refine((summary) => summary.checked <= summary.total, {
+  message: "A sheet cannot have more rows checked than it has.",
+  path: ["checked"],
+});
+
+export type HallkeeperSheetSummary = z.infer<typeof HallkeeperSheetSummarySchema>;

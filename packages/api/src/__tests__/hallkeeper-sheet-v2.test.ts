@@ -12,7 +12,7 @@ process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 // were inverted on 2026-04-10 as part of punch list #4.
 // ---------------------------------------------------------------------------
 
-const FAKE_CONFIG_ID = "00000000-0000-0000-0000-000000000001";
+const FAKE_CONFIG_ID = "00000000-0000-4000-8000-000000000001";
 
 function mockToken(payload: { id: string; email: string; role: string; venueId: string | null }): string {
   return JSON.stringify(payload);
@@ -52,6 +52,24 @@ describe("GET /hallkeeper/:configId/sheet", () => {
     });
     // With mock DB the handler eventually 404s or 500s — what matters
     // is that auth (401) and validation (400) are both passed.
+    expect(res.statusCode).not.toBe(401);
+    expect(res.statusCode).not.toBe(400);
+  });
+});
+
+describe("GET /hallkeeper/:configId/summary — the Day Board's line", () => {
+  it("returns 401 without authentication", async () => {
+    const res = await server.inject({ method: "GET", url: `/hallkeeper/${FAKE_CONFIG_ID}/summary` });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("returns 400 for an invalid config ID", async () => {
+    const res = await server.inject({ method: "GET", url: "/hallkeeper/not-a-uuid/summary", headers: adminAuth });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("passes the auth and validation gates for a signed-in request", async () => {
+    const res = await server.inject({ method: "GET", url: `/hallkeeper/${FAKE_CONFIG_ID}/summary`, headers: adminAuth });
     expect(res.statusCode).not.toBe(401);
     expect(res.statusCode).not.toBe(400);
   });

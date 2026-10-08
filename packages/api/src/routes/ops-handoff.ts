@@ -4,7 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { configurations, events } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
-import { canAccessResource } from "../utils/query.js";
+import { canAccessInternalEvent, canAccessResource } from "../utils/query.js";
 import {
   OpsHandoffApprovedSnapshotRequiredError,
   OpsHandoffBlockingReviewGateError,
@@ -16,10 +16,10 @@ import {
   getOpsHandoffPackBundle,
 } from "../services/ops-compiler.js";
 
-const IdParam = z.object({ id: z.string().uuid() });
-const ConfigParam = z.object({ configId: z.string().uuid() });
+const IdParam = z.object({ id: z.uuid() });
+const ConfigParam = z.object({ configId: z.uuid() });
 const CompileBody = z.object({
-  eventId: z.string().uuid().nullable().optional(),
+  eventId: z.uuid().nullable().optional(),
   clientNotes: z.string().trim().max(4000).nullable().optional(),
 }).strict();
 
@@ -48,7 +48,6 @@ async function eventAccessResponse(
   eventId: string,
 ): Promise<"missing" | "forbidden" | "ok"> {
   const [event] = await db.select({
-    createdBy: events.createdBy,
     venueId: events.venueId,
   })
     .from(events)
@@ -56,7 +55,7 @@ async function eventAccessResponse(
     .limit(1);
 
   if (event === undefined) return "missing";
-  return canAccessResource(user, event.createdBy, event.venueId) ? "ok" : "forbidden";
+  return canAccessInternalEvent(user, event.venueId) ? "ok" : "forbidden";
 }
 
 export async function opsHandoffRoutes(server: FastifyInstance, opts: { db: Database }): Promise<void> {
@@ -92,13 +91,17 @@ export async function opsHandoffRoutes(server: FastifyInstance, opts: { db: Data
     }
 
     try {
-      const bundle = await compileOpsHandoffPackFromConfiguration(db, {
+      // 200 when the event's newest pack already said this and is returned
+      // as it stands, with the floor's progress on it. `created` says which,
+      // for the planner's panel (T-695 review H6).
+      const { bundle, created } = await compileOpsHandoffPackFromConfiguration(db, {
         configId: params.data.configId,
         eventId,
         clientNotes: body.data.clientNotes ?? null,
         actorUserId: request.user.id,
+        logger: request.log,
       });
-      return reply.status(201).send({ data: bundle });
+      return reply.status(created ? 201 : 200).send({ data: bundle, created });
     } catch (err) {
       if (err instanceof OpsHandoffSourceNotFoundError) {
         return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
@@ -153,6 +156,16 @@ export async function opsHandoffRoutes(server: FastifyInstance, opts: { db: Data
     }
     if (access === "forbidden") {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+
+    if (bundle.pack.eventId !== null) {
+      const eventAccess = await eventAccessResponse(db, request.user, bundle.pack.eventId);
+      if (eventAccess === "missing") {
+        return reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });
+      }
+      if (eventAccess === "forbidden") {
+        return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+      }
     }
 
     return { data: bundle };

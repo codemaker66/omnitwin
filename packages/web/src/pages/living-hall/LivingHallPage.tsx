@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { ActivityStatus } from "../../components/shared/Activity.js";
 import { useReducedMotion } from "../landing/useReducedMotion.js";
 import {
   buildDressingProgram,
@@ -17,13 +18,13 @@ import {
   TRADES_HALL_WEDDING_PRICING,
   VENUE_TRUTH_PROVENANCE,
   formatPriceGBP,
-} from "../../lib/trades-hall-venue-truth.js";
+} from "@omnitwin/types";
 import { publicRoomSelectionCards } from "../../lib/trades-hall-room-showcase.js";
 import {
   FOOTER_EMAIL,
   FOOTER_PHONE_DISPLAY,
   FOOTER_PHONE_HREF,
-  enquiryMailtoHref,
+  enquiryComposerHref,
 } from "../landing/rite-copy.js";
 import {
   LH_ACTS,
@@ -36,7 +37,6 @@ import {
   LH_CTA_PLANNER_HREF,
   LH_CTA_PLANNER_LABEL,
   LH_CTA_TEAM_LABEL,
-  LH_ENQUIRY_DRAFT_NOTE,
   LH_ENQUIRE_LABEL,
   LH_EVENT_CHOICE_LEGEND,
   LH_EVENT_TYPES,
@@ -114,7 +114,7 @@ function DressingTick({ eventType }: { readonly eventType: DressingEventType }):
 }
 
 // The 3D layer ships in its own chunk: Tier C visitors (and scrapers) never
-// download Spark/three. The document below is complete without it.
+// download Three and the native splat addon. The document below is complete without it.
 const LivingHallScene = lazy(() =>
   import("./LivingHallScene.js").then((m) => ({ default: m.LivingHallScene })),
 );
@@ -134,6 +134,7 @@ export function LivingHallPage(): ReactElement {
   const [sandboxActive, setSandboxActive] = useState(false);
   const sandboxButtonRef = useRef<HTMLButtonElement | null>(null);
   const [sceneFailed, setSceneFailed] = useState(false);
+  const [sceneLoaded, setSceneLoaded] = useState(false);
 
   // The adaptive threshold: a visitor who has placed their table gets the
   // planner as the primary door; a skimmer gets the events team. Engagement
@@ -165,6 +166,7 @@ export function LivingHallPage(): ReactElement {
     setSandboxActive(false);
     setSceneFailed(true);
   }, []);
+  const handleSceneLoaded = useCallback(() => { setSceneLoaded(true); }, []);
 
   useEffect(() => {
     document.title = LH_META_TITLE;
@@ -180,8 +182,15 @@ export function LivingHallPage(): ReactElement {
             sandboxActive={sandboxActive}
             onSandboxExit={exitSandbox}
             onSceneFailed={handleSceneFailed}
+            onSceneLoaded={handleSceneLoaded}
           />
         </Suspense>
+      )}
+      {sceneActive && !sceneLoaded && (
+        <ActivityStatus style={{
+          position: "fixed", right: 20, bottom: 20, zIndex: 80, padding: "8px 16px",
+          borderRadius: 24, background: "rgba(20, 19, 17, 0.9)", color: "#f2ede3", pointerEvents: "none",
+        }}>Streaming the hall</ActivityStatus>
       )}
       <a className="lh-skip" href="#rooms-and-rates">
         {LH_SKIP_LABEL}
@@ -203,7 +212,7 @@ export function LivingHallPage(): ReactElement {
           <a href="#rooms-and-rates" className="lh-header-quiet">
             {LH_CHECK_DATE_LABEL}
           </a>
-          <a href={enquiryMailtoHref()} className="lh-header-cta">
+          <a href={enquiryComposerHref()} className="lh-header-cta">
             {LH_ENQUIRE_LABEL}
           </a>
         </div>
@@ -335,7 +344,7 @@ export function LivingHallPage(): ReactElement {
                   )}
                   <a
                     className="lh-cta-quiet"
-                    href={enquiryMailtoHref(undefined, engaged ? LH_ENQUIRY_DRAFT_NOTE : undefined)}
+                    href={enquiryComposerHref()}
                   >
                     {FOOTER_EMAIL}
                   </a>

@@ -1,24 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { isBookingEnquiry } from "@omnitwin/types";
 import type {
   CalendarBookingEntry,
   CalendarEntry,
   ConflictSeverity,
 } from "@omnitwin/types";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { DIARY_WRITE_ROLES, VENUE_ADMIN_ROLES, awaitsVenue, hasRole } from "../../lib/role-capabilities.js";
 import { ApiError } from "../../api/client.js";
 import { moveBooking } from "../../api/diary.js";
 import { BOARD_COPY } from "./board-copy.js";
 import {
-  formatWallTime,
+  dayColumns,
   snapMs,
   boardRange,
+  formatWallTime,
   rangeTitle,
   shiftRange,
+  msToWallInput,
   type BoardView,
 } from "./lib/board-time.js";
-import { filterBoardEntries, needsAction } from "./lib/board-layout.js";
+import { filterBoardEntries, needsAction, type LaneGap } from "./lib/board-layout.js";
+import { contestedHolds } from "./lib/lifecycle-ending.js";
+import { ladderPlace } from "./lib/ladder-place.js";
+import { parseGoToDate, saidWeekday } from "./lib/go-to-date.js";
+import { dayAnswer } from "./lib/day-answer.js";
 import type { CommitPayload, InkSpan } from "./lib/board-drag.js";
 import {
   popMove,
@@ -29,40 +38,81 @@ import {
 } from "./lib/undo-stack.js";
 import type { DrawerMode } from "./lib/drawer-form.js";
 import { markWelcomeSeen, shouldShowWelcome } from "./lib/welcome.js";
+import { holdScrollWhileLifted, keepTouchesHoldable, type ScrollHold } from "./lib/touch-scroll.js";
 import { useCalendar } from "./hooks/useCalendar.js";
 import { useBoardDrag } from "./hooks/useBoardDrag.js";
-import { useDiaryLive } from "./hooks/useDiaryLive.js";
-import { listEnquiries, type Enquiry } from "../../api/enquiries.js";
-import { BoardGrid } from "./components/BoardGrid.js";
+import { useDiaryLive, type DiaryLiveRefresh } from "./hooks/useDiaryLive.js";
+import { presenceLine } from "./lib/presence-line.js";
+import { getOperatingSettings } from "../../api/operating-settings.js";
+import { getEnquiry, listEnquiries, type Enquiry } from "../../api/enquiries.js";
+import { convertSourceOf, holdRefusal } from "./lib/enquiry-link.js";
+import { BoardGrid, type BoardCreate, type OpenGap } from "./components/BoardGrid.js";
+import { GapSheet } from "./components/GapSheet.js";
+import { BoardOverview } from "./components/BoardOverview.js";
+import { BoardAgenda } from "./components/BoardAgenda.js";
+import { useNarrowViewport } from "./hooks/useNarrowViewport.js";
+import { ActivityStatus } from "../../components/shared/Activity.js";
 import { BookingDrawer } from "./components/BookingDrawer.js";
 import { WelcomePanel } from "./components/WelcomePanel.js";
+import { ViewMenu } from "./components/ViewMenu.js";
 import {
-  type TrayEnquiry, ConflictRail, HoldingTray, InkConfirm, UndoToast } from "./components/BoardPanels.js";
-import { BoardPalette, type PaletteResult } from "./components/BoardPalette.js";
+  type TrayEnquiry, ConflictRail, ContestedDatesPanel, DecisionsDuePanel, HoldingTray, InkConfirm, UndoToast } from "./components/BoardPanels.js";
+import { findPaletteResults, type PaletteResult } from "./lib/board-palette.js";
+import { EnquiryDragGhost } from "./components/EnquiryDragGhost.js";
 import { DashboardLayout } from "../../components/dashboard/DashboardLayout.js";
+import type { FindSource } from "../../components/dashboard/find/find-model.js";
+import { eventDateLong } from "../../components/dashboard/enquiries/enquiry-desk-format.js";
+import { VenueNotConnected } from "../../components/dashboard/VenueNotConnected.js";
 import "./diary-board.css";
 
 // ---------------------------------------------------------------------------
 // The Diary Board (T-493; Canon §8/§9/§12/§18) — the multi-room timeline over
-// GET /calendar. Lanes, day/week/month zoom, venue-local now-line, pointer +
-// keyboard drag with a live-conflict ghost, ink-move confirmation, undo, the
-// conflict rail with honest checks, and the needs-attention tray.
+// GET /calendar. Lanes, day/week/fortnight zoom, venue-local now-line, pointer
+// + keyboard drag with a live-conflict ghost, ink-move confirmation, undo, the
+// venue-wide decisions list, the conflict rail with honest checks, and the
+// needs-attention tray.
 //
-// Staff/admin move bookings; hallkeeper reads (the API enforces the same
-// split server-side). URL carries ?view=&date= so board positions deep-link.
+// DIARY_WRITE_ROLES create and move bookings; the hallkeeper reads (the API
+// enforces the same split server-side). URL carries ?view=&date= so board
+// positions deep-link.
 // ---------------------------------------------------------------------------
 
-const PX_PER_HOUR: Record<BoardView, number> = { day: 96, week: 18, "2w": 9, month: 3 };
-// The toolbar offers the reference sheet's three zooms. Month stays in the
-// union and URL-reachable (?view=month, the m key) so old deep links keep
-// working — a deliberate compat decision, not an oversight.
+const PX_PER_HOUR: Record<BoardView, number> = { day: 96, week: 18, "2w": 9 };
+// The reference sheet's three zooms — the toolbar's, and now the URL's. The
+// month board is retired (T-619).
 const VIEWS: readonly BoardView[] = ["day", "week", "2w"];
+/** Each zoom's key, printed in its tooltip. */
+const VIEW_KEYS: Readonly<Record<BoardView, string>> = { day: "D", week: "W", "2w": "F" };
 const TOAST_MS = 7_000;
 const NOW_TICK_MS = 60_000;
+/** How long a finger rests on a slip before it lifts rather than scrolls —
+ *  the same rule as a block's lift in useBoardDrag. */
+const LONG_PRESS_MS = 400;
+/** Travel that proves a ripening press was a scroll after all. */
+const LONG_PRESS_SLOP_PX = 8;
 const SEVERITY_RANK: Record<ConflictSeverity, number> = { blocking: 3, warning: 2, info: 1 };
+// The tray asks for exactly the states it can pencil in, newest first, for
+// this board's venue. One row beyond the limit only reveals that more exist.
+const TRAY_ENQUIRY_STATES: readonly string[] = ["submitted", "under_review"];
+const TRAY_ENQUIRY_LIMIT = 50;
 
 function isBoardView(value: string | null): value is BoardView {
-  return value === "day" || value === "week" || value === "2w" || value === "month";
+  return value === "day" || value === "week" || value === "2w";
+}
+
+/** True when nothing holds focus, because the element that had it left the
+ *  page with a closed drawer or sheet. */
+function focusIsLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+/** The retired month board's deep links (`?view=month`) still sit in
+ *  bookmarks and older emails. They land on the week their date falls in —
+ *  a real range, not an error and not a URL that disagrees with the board. */
+function viewFromParam(value: string | null): BoardView {
+  if (isBoardView(value)) return value;
+  return "week";
 }
 
 function anchorFromParam(dateParam: string | null): number {
@@ -73,27 +123,75 @@ function anchorFromParam(dateParam: string | null): number {
   return Date.now();
 }
 
+/** An enquiry the desk linked here: being read, read and waiting for the
+ *  board's rooms, or refused with the reason said in the header. */
+type EnquiryLink =
+  | { readonly id: string; readonly status: "reading" }
+  | { readonly id: string; readonly status: "ready"; readonly enquiry: Enquiry }
+  | { readonly id: string; readonly status: "refused"; readonly message: string; readonly retry: boolean };
+
 interface ToastState {
   readonly key: number;
   readonly message: string;
   readonly showUndo: boolean;
 }
 
+interface GoToState {
+  readonly open: boolean;
+  readonly text: string;
+  /** The venue-local date the words named, "YYYY-MM-DD". */
+  readonly sought: string | null;
+  readonly unread: boolean;
+  /** Weekdays as getUTCDay numbers: the one said, and the date's own. */
+  readonly otherWeekday: { readonly said: number; readonly actual: number } | null;
+}
+
+const GO_TO_CLOSED: GoToState = { open: false, text: "", sought: null, unread: false, otherWeekday: null };
+/** No enquiries for Find to offer, one value so it never reads as a change. */
+const NO_ENQUIRIES: readonly Enquiry[] = [];
+
+/** A room's row in the overview or its lane in the timeline, where drawn. */
+function roomOnBoard(roomId: string): Element | null {
+  return document.querySelector(`[data-diary-room="${CSS.escape(roomId)}"], [data-diary-lane="${CSS.escape(roomId)}"]`);
+}
+
 export function DiaryBoardPage(): ReactElement {
   const user = useAuthStore((state) => state.user);
   const venueId = user?.venueId ?? null;
-  const writable = user?.role === "staff" || user?.role === "admin";
+  const writable = hasRole(DIARY_WRITE_ROLES, user?.role);
+  // Changeover times are the venue's administration (T-637): sales and the
+  // hallkeeper read them from a gap, and these roles change them.
+  const canEditChangeovers = hasRole(VENUE_ADMIN_ROLES, user?.role);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const viewParam = searchParams.get("view");
-  const view: BoardView = isBoardView(viewParam) ? viewParam : "week";
+  const view: BoardView = viewFromParam(viewParam);
   const anchorMs = anchorFromParam(searchParams.get("date"));
-  const range = useMemo(() => boardRange(anchorMs, view), [anchorMs, view]);
+  // A range depends only on the anchor's venue-local date. Without ?date=
+  // (the nav's plain /diary link) the anchor is Date.now(), a new instant
+  // every render, so the memo keys on that date rather than on anchorMs: one
+  // range object — and memoised boards beneath it — until the venue day
+  // actually changes.
+  const anchorDate = msToWallInput(anchorMs).slice(0, 10);
+  const range = useMemo(() => boardRange(anchorMs, view), [anchorDate, view]);
 
-  const { data, status, error, refetch } = useCalendar(venueId, range);
+  // Later first: the way a booker usually steps.
+  const neighbours = useMemo(() => [shiftRange(range, 1), shiftRange(range, -1)], [range]);
+  const { data, frame, status, error, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
+  // What the board stands on: this range's read, or while it is on its way,
+  // the venue's rooms, rules and decisions from the last range read. Only
+  // `data` speaks for this range's bookings and conflicts.
+  const shown = data ?? frame;
+  const rangePending = data === null && frame !== null && status === "loading";
+  const rangeFailed = data === null && frame !== null && status === "error";
+  const [timeline, setTimeline] = useState(false);
+  const showingOverview = view !== "day" && !timeline;
+  // On a phone the overview reads as an agenda, day by day (roadmap N3).
+  const narrow = useNarrowViewport();
 
   const [showExited, setShowExited] = useState(false);
   const [overrides, setOverrides] = useState<ReadonlyMap<string, MoveSnapshot>>(new Map());
+  const [pendingMoves, setPendingMoves] = useState(0);
   const [undoStack, setUndoStack] = useState<readonly UndoEntry[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -102,11 +200,58 @@ export function DiaryBoardPage(): ReactElement {
   // mount, never per prop change (review P1).
   const [drawer, setDrawer] = useState<{ mode: DrawerMode; nonce: number } | null>(null);
   const drawerNonceRef = useRef(0);
+  /** Where focus goes back to when the drawer closes and no board block can
+   *  take it — a booking opened from the decisions list may sit in a week the
+   *  board is not showing. */
+  const drawerReturnFocusRef = useRef<HTMLElement | null>(null);
+  // The changeover sheet for one gap (T-637). It and the booking drawer
+  // share the right-hand edge, so opening either closes the other.
+  const [gapSheet, setGapSheet] = useState<{ readonly room: { readonly id: string; readonly name: string }; readonly gap: LaneGap } | null>(null);
+  const gapReturnFocusRef = useRef<HTMLElement | null>(null);
+  // Focus goes back a frame after the drawer or sheet closes, once it has
+  // left the page. By then a newer open or close may have come, or someone may
+  // have moved on: a hand-back acts only while it is the latest and focus is
+  // still lost, so it never takes focus from where it has gone since.
+  const handBackRef = useRef(0);
+  const handBack = useCallback((give: () => void) => {
+    handBackRef.current += 1;
+    const ticket = handBackRef.current;
+    requestAnimationFrame(() => {
+      if (ticket === handBackRef.current && focusIsLost()) give();
+    });
+  }, []);
   const openDrawer = useCallback((mode: DrawerMode) => {
+    handBackRef.current += 1;
     drawerNonceRef.current += 1;
+    if (document.activeElement instanceof HTMLElement) drawerReturnFocusRef.current = document.activeElement;
+    setGapSheet(null);
     setDrawer({ mode, nonce: drawerNonceRef.current });
   }, []);
-  const [openEnquiries, setOpenEnquiries] = useState<readonly Enquiry[]>([]);
+  const openGap = useCallback<OpenGap>((room, gap, opener) => {
+    handBackRef.current += 1;
+    gapReturnFocusRef.current = opener;
+    setDrawer(null);
+    setGapSheet({ room, gap });
+  }, []);
+  const closeGap = useCallback(() => {
+    const opener = gapReturnFocusRef.current;
+    setGapSheet(null);
+    handBack(() => {
+      if (opener !== null && opener.isConnected) opener.focus({ preventScroll: true });
+    });
+  }, [handBack]);
+  const [enquiryState, setEnquiryState] = useState<{
+    readonly venueId: string | null;
+    readonly rows: readonly Enquiry[];
+    readonly more: boolean;
+    readonly status: "loading" | "ready" | "error";
+    readonly error: string | null;
+  }>({ venueId, rows: [], more: false, status: "loading", error: null });
+  const [enquiryRetry, setEnquiryRetry] = useState(0);
+  const openEnquiries = enquiryState.venueId === venueId ? enquiryState.rows : [];
+  const moreEnquiries = enquiryState.venueId === venueId && enquiryState.more;
+  const enquiriesLoading = enquiryState.venueId !== venueId || enquiryState.status === "loading";
+  const enquiryError = enquiryState.venueId === venueId ? enquiryState.error : null;
 
   // First-run welcome (T-520): greet each coordinator once per device; the
   // header's "How the Diary works" button re-opens it any time.
@@ -119,10 +264,14 @@ export function DiaryBoardPage(): ReactElement {
   // "greets again next visit", exactly as documented in lib/welcome.ts.
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const welcomeDismissedForRef = useRef<string | null>(null);
+  // Someone the Enquiries desk sent to hold a date is met by the hold's
+  // drawer, not the welcome, which waits for their next visit.
+  const arrivedForEnquiryRef = useRef(searchParams.get("enquiry") !== null);
   const userId = user?.id ?? null;
   useEffect(() => {
     if (userId === null || venueId === null) return;
     if (welcomeDismissedForRef.current === userId) return;
+    if (arrivedForEnquiryRef.current) return;
     if (shouldShowWelcome(userId)) setWelcomeOpen(true);
   }, [userId, venueId]);
   const dismissWelcome = useCallback(() => {
@@ -133,25 +282,73 @@ export function DiaryBoardPage(): ReactElement {
     setWelcomeOpen(false);
   }, [userId]);
 
-  const live = useDiaryLive(venueId !== null, refetch);
-
+  // A colleague's change can be an enquiry turned into a booking, so a live
+  // event, or a reconnect after a drop, reloads the tray along with the
+  // board (T-619). The socket's first hello reads the board again
+  // (hallkeeper-web-4) and the tray stays read once at load. The socket
+  // says Live once the board's own read is in.
+  const onLiveChange = useCallback((why: DiaryLiveRefresh): Promise<void> => {
+    if (why !== "joined") setEnquiryRetry((value) => value + 1);
+    return refetchAndWait();
+  }, [refetchAndWait]);
+  const live = useDiaryLive(venueId !== null, onLiveChange, { device: "desk" });
+  /** Presence minus yourself: "who else is on this board right now". */
+  const othersPresent = useMemo(
+    () => live.presence.filter((person) => person.userId !== userId),
+    [live.presence, userId],
+  );
+  // The venue's "now" window, for the line about the screens (S7). Read
+  // once per venue; a venue that has set none, or a read that fails, says
+  // only that no hallkeeper screen is on.
+  const [nowWindowSeconds, setNowWindowSeconds] = useState<number | null>(null);
   useEffect(() => {
     if (venueId === null) return;
     let cancelled = false;
-    listEnquiries()
-      .then((all) => {
-        if (cancelled) return;
-        setOpenEnquiries(
-          all.filter((enquiry) => enquiry.state === "submitted" || enquiry.state === "under_review"),
-        );
+    getOperatingSettings(venueId)
+      .then((settings) => { if (!cancelled) setNowWindowSeconds(settings?.escalationNowSeconds ?? null); })
+      .catch(() => { if (!cancelled) setNowWindowSeconds(null); });
+    return () => { cancelled = true; };
+  }, [venueId]);
+  const screensLine = useMemo(
+    () => presenceLine(live.presence, { nowWindowSeconds, selfUserId: userId }),
+    [live.presence, nowWindowSeconds, userId],
+  );
+
+  // The tray reloads when the venue changes or something can actually have
+  // changed an enquiry — Refresh, a drawer save, a colleague's live change
+  // (the `enquiryRetry` counter). Not on `data`, which changes on every pan,
+  // zoom and refetch: panning a week used to re-read the whole list (T-619).
+  useEffect(() => {
+    if (venueId === null) return;
+    // Aborted on a venue switch, a newer refresh or unmount, so an older
+    // response can never land in the tray.
+    const controller = new AbortController();
+    setEnquiryState((previous) => {
+      const sameVenue = previous.venueId === venueId;
+      return { venueId, rows: sameVenue ? previous.rows : [], more: sameVenue && previous.more,
+        status: "loading", error: null };
+    });
+    listEnquiries({ states: TRAY_ENQUIRY_STATES, order: "created_desc", venueId, limit: TRAY_ENQUIRY_LIMIT + 1 },
+      controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        // The server already filters by state; this also covers an API that
+        // predates the `states` parameter. An access request or Venviewer
+        // enquiry asks for no room, so there is nothing to place on a day.
+        const open = page.filter((enquiry) => TRAY_ENQUIRY_STATES.includes(enquiry.state)
+          && isBookingEnquiry(enquiry.eventType));
+        setEnquiryState({ venueId, status: "ready", error: null,
+          rows: open.slice(0, TRAY_ENQUIRY_LIMIT), more: page.length > TRAY_ENQUIRY_LIMIT });
       })
       .catch(() => {
-        // The tray degrades to pencils-only; the board itself is unaffected.
+        if (controller.signal.aborted) return;
+        setEnquiryState((previous) => ({ ...previous, status: "error",
+          error: "Enquiries could not be refreshed. Any previously loaded enquiries remain visible." }));
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [venueId, data]);
+  }, [venueId, enquiryRetry]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -163,8 +360,10 @@ export function DiaryBoardPage(): ReactElement {
   }, []);
 
   // Server truth arrived — optimistic overrides have served their purpose.
+  // Keep the same empty Map when there is nothing to clear: a fresh one would
+  // rebuild `entries` (and re-render the board) a second time per refetch.
   useEffect(() => {
-    setOverrides(new Map());
+    setOverrides((previous) => (previous.size === 0 ? previous : new Map()));
   }, [data]);
 
   useEffect(() => {
@@ -179,7 +378,7 @@ export function DiaryBoardPage(): ReactElement {
 
   const setRange = useCallback(
     (nextView: BoardView, nextAnchorMs: number) => {
-      const date = new Date(nextAnchorMs).toISOString().slice(0, 10);
+      const date = msToWallInput(nextAnchorMs).slice(0, 10);
       setSearchParams({ view: nextView, date }, { replace: true });
     },
     [setSearchParams],
@@ -203,7 +402,7 @@ export function DiaryBoardPage(): ReactElement {
     return map;
   }, [entries]);
 
-  const rooms = data?.rooms ?? [];
+  const rooms = shown?.rooms ?? [];
   const laneOrder = useMemo(() => rooms.map((room) => room.id), [rooms]);
 
   const inksByLane = useMemo(() => {
@@ -236,10 +435,111 @@ export function DiaryBoardPage(): ReactElement {
     return map;
   }, [data]);
 
-  const trayItems = useMemo(() => needsAction(entries, nowMs), [entries, nowMs]);
+  // With the venue-wide decisions list on the board, a passed decision date
+  // is its to show; an older API that sends no list keeps it here.
+  const decisionsListed = shown?.decisionsDue !== undefined;
+  // The same for next actions (roadmap N3): the venue-wide list carries them.
+  const nextActionsListed = shown?.nextActionsDue !== undefined;
+  const trayItems = useMemo(
+    () => needsAction(entries, nowMs, { decisions: !decisionsListed, nextActions: !nextActionsListed }),
+    [decisionsListed, entries, nextActionsListed, nowMs],
+  );
+
+  // The holds crossing the booking open in the drawer, so ending it can say
+  // who stands first after. The board has read them when the booking lies
+  // inside the range on screen; one opened from the decisions list in
+  // another week may have holds the board has not read.
+  const drawerBooking = drawer !== null && drawer.mode.kind === "edit" ? drawer.mode.booking : null;
+  const drawerContested = useMemo(
+    () => (drawerBooking === null ? [] : contestedHolds(entries, drawerBooking)),
+    [drawerBooking, entries],
+  );
+  const drawerLadderRead = drawerBooking !== null && data !== null
+    && Date.parse(drawerBooking.startsAt) >= range.fromMs && Date.parse(drawerBooking.endsAt) <= range.toMs;
+
+  // Where a new hold would stand on its ladder (roadmap N3), read only from
+  // a range the board has read whole: while one is on its way, nothing is
+  // suggested it cannot vouch for.
+  const placeOnLadder = useCallback(
+    (spaceId: string, startMs: number, endMs: number) =>
+      ladderPlace(data?.entries ?? [], data === null ? null : range, spaceId, startMs, endMs),
+    [data, range],
+  );
+
+  // Go to date (roadmap N3): the words typed, the day they named, whether
+  // they could be read, and a weekday said with them that the date does not
+  // fall on. The answer comes from the range's own read.
+  const [goTo, setGoTo] = useState<GoToState>(GO_TO_CLOSED);
+  const goToInputRef = useRef<HTMLInputElement | null>(null);
+  const goToButtonRef = useRef<HTMLButtonElement | null>(null);
+  const goToHintId = useId();
+  // Where focus returns when Go to date closes: the enquiry slip's date it
+  // was opened from, else the toolbar's button.
+  const goToReturnRef = useRef<HTMLElement | null>(null);
+  const openGoTo = useCallback(() => {
+    goToReturnRef.current = null;
+    setGoTo((previous) => ({ ...previous, open: true }));
+    requestAnimationFrame(() => { goToInputRef.current?.focus(); goToInputRef.current?.select(); });
+  }, []);
+  const closeGoTo = useCallback(() => {
+    const opener = goToReturnRef.current;
+    goToReturnRef.current = null;
+    setGoTo(GO_TO_CLOSED);
+    requestAnimationFrame(() => {
+      if (opener !== null && opener.isConnected) opener.focus();
+      else goToButtonRef.current?.focus();
+    });
+  }, []);
+  const soughtDay = useMemo(
+    () => (goTo.sought === null ? null : boardRange(Date.parse(`${goTo.sought}T12:00:00.000Z`), "day")),
+    [goTo.sought],
+  );
+  const soughtAnswer = useMemo(() => {
+    if (soughtDay === null || data === null || soughtDay.fromMs < range.fromMs || soughtDay.toMs > range.toMs) return null;
+    return {
+      day: rangeTitle(soughtDay),
+      // The same words the staff header's Find answers a date with.
+      rooms: dayAnswer(data.entries, data.rooms, { startMs: soughtDay.fromMs, endMs: soughtDay.toMs }, nowMs),
+    };
+  }, [data, nowMs, range.fromMs, range.toMs, soughtDay]);
+  // An enquiry slip's date (roadmap N3): the board goes there and Go to date
+  // answers for it, as if the booker had typed it. Focus moves to the field,
+  // which brings the answer into view, and returns to the slip on closing.
+  const showDateOnBoard = useCallback((sought: string, typed: string, from: HTMLElement) => {
+    goToReturnRef.current = from;
+    setGoTo({ open: true, text: typed, sought, unread: false, otherWeekday: null });
+    setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
+    requestAnimationFrame(() => { goToInputRef.current?.focus(); goToInputRef.current?.select(); });
+  }, [setRange, view]);
+  // A date found in the staff header's Find arrives as ?goto=YYYY-MM-DD: the
+  // board goes there and Go to date answers for it, as for an enquiry slip.
+  // The address then keeps the day without goto, so a reload or Back shows
+  // the day rather than asking again; anything but a real date is dropped.
+  const gotoParam = searchParams.get("goto");
+  useEffect(() => {
+    if (gotoParam === null) return;
+    const today = msToWallInput(Date.now()).slice(0, 10);
+    const sought = /^\d{4}-\d{2}-\d{2}$/u.test(gotoParam) ? parseGoToDate(gotoParam, today) : null;
+    if (sought === null) {
+      setSearchParams((previous) => {
+        const next = new URLSearchParams(previous);
+        next.delete("goto");
+        return next;
+      }, { replace: true });
+      return;
+    }
+    goToReturnRef.current = null;
+    setGoTo({ open: true, text: eventDateLong(sought) ?? sought, sought, unread: false, otherWeekday: null });
+    setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
+    requestAnimationFrame(() => { goToInputRef.current?.focus(); goToInputRef.current?.select(); });
+  }, [gotoParam, setRange, setSearchParams, view]);
+  const goToNote = goTo.unread
+    ? BOARD_COPY.goTo.notADate
+    : goTo.otherWeekday === null ? null : BOARD_COPY.goTo.otherWeekday(goTo.otherWeekday.actual, goTo.otherWeekday.said);
 
   const applyMove = useCallback(
     (bookingId: string, patch: MoveSnapshot, undoEntry: UndoEntry | null) => {
+      setPendingMoves((count) => count + 1);
       setOverrides((previous) => new Map(previous).set(bookingId, patch));
       moveBooking(bookingId, patch)
         .then(() => {
@@ -268,7 +568,8 @@ export function DiaryBoardPage(): ReactElement {
             showUndo: false,
           });
           if (raced) refetch();
-        });
+        })
+        .finally(() => { setPendingMoves((count) => count - 1); });
     },
     [refetch],
   );
@@ -321,107 +622,225 @@ export function DiaryBoardPage(): ReactElement {
     onOpenBlock: openBlock,
   });
 
+  // Create-in-context (T-619). "New booking" used to seed the first room and
+  // the range's first instant — on a week view, Monday in whichever room
+  // sorts first. It now seeds the day being looked at (today when today is
+  // on the board, else the range's first day); an empty overview square
+  // seeds its room and day, and a point on a lane its room and time.
+  const days = useMemo(() => dayColumns(range), [range]);
+  const seededColumn = days.find((day) => nowMs >= day.startMs && nowMs < day.endMs) ?? days[0];
+  const seededDayStartMs = seededColumn?.startMs ?? range.fromMs;
+  const seededDayLabel = seededColumn?.label ?? rangeTitle(range);
+
+  /** A DAY was chosen (the toolbar, an overview square, or the lane from
+   *  the keyboard): the drawer opens on it at the house's evening window. */
+  const openCreateOnDay = useCallback(
+    (spaceId: string, dayStartMs: number) => {
+      if (userId === null) return;
+      openDrawer({ kind: "create", spaceId, dayStartMs, ownerUserId: userId });
+    },
+    [openDrawer, userId],
+  );
+
+  /** An INSTANT was chosen (a point on a lane): the drawer opens at exactly
+   *  that time, keeping the default window's length. */
+  const openCreateAt = useCallback(
+    (spaceId: string, startMs: number) => {
+      if (userId === null) return;
+      openDrawer({ kind: "create", spaceId, dayStartMs: startMs, ownerUserId: userId, startMs });
+    },
+    [openDrawer, userId],
+  );
+
+  // One object per chosen day, so the memoised lanes keep equal props.
+  const boardCreate = useMemo<BoardCreate | undefined>(
+    () => (writable
+      ? { at: openCreateAt, onDay: openCreateOnDay, day: { startMs: seededDayStartMs, label: seededDayLabel } }
+      : undefined),
+    [openCreateAt, openCreateOnDay, seededDayLabel, seededDayStartMs, writable],
+  );
+
   const openCreateDrawer = useCallback(() => {
     const firstRoom = rooms[0];
-    if (user === null || firstRoom === undefined) return;
-    openDrawer({
-      kind: "create",
-      spaceId: firstRoom.id,
-      dayStartMs: range.fromMs,
-      ownerUserId: user.id,
-    });
-  }, [openDrawer, range.fromMs, rooms, user]);
+    if (firstRoom === undefined) return;
+    openCreateOnDay(firstRoom.id, seededDayStartMs);
+  }, [openCreateOnDay, rooms, seededDayStartMs]);
 
-  const openConvertDrawer = useCallback(
-    (enquiryId: string, drop?: { readonly spaceId: string; readonly startMs: number }) => {
-      const enquiry = openEnquiries.find((candidate) => candidate.id === enquiryId);
-      if (enquiry === undefined || user === null) return;
+  const openConvertFor = useCallback(
+    (enquiry: Enquiry, drop?: { readonly spaceId: string; readonly startMs: number }) => {
+      if (userId === null) return;
       openDrawer({
         kind: "convert",
-        enquiry: {
-          id: enquiry.id,
-          spaceId: enquiry.spaceId,
-          name: enquiry.name,
-          eventType: enquiry.eventType,
-          preferredDate: enquiry.preferredDate,
-        },
-        ownerUserId: user.id,
+        enquiry: convertSourceOf(enquiry),
+        ownerUserId: userId,
         ...(drop === undefined ? {} : { drop }),
       });
     },
-    [openDrawer, openEnquiries, user],
+    [openDrawer, userId],
+  );
+  const openConvertDrawer = useCallback(
+    (enquiryId: string, drop?: { readonly spaceId: string; readonly startMs: number }) => {
+      const enquiry = openEnquiries.find((candidate) => candidate.id === enquiryId);
+      if (enquiry !== undefined) openConvertFor(enquiry, drop);
+    },
+    [openConvertFor, openEnquiries],
   );
 
-  // --- the finding palette (C1, Ctrl/Cmd-K) -------------------------------
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteQuery, setPaletteQuery] = useState("");
-  const paletteResults = useMemo<readonly PaletteResult[]>(() => {
-    const query = paletteQuery.trim().toLowerCase();
-    if (query.length < 2 || data === null) return [];
-    const out: PaletteResult[] = [];
-    const roomName = (spaceId: string): string =>
-      data.rooms.find((room) => room.id === spaceId)?.name ?? "";
-    for (const room of data.rooms) {
-      if (room.name.toLowerCase().includes(query)) {
-        out.push({ kind: "room", id: room.id, label: room.name, detail: BOARD_COPY.palette.roomDetail });
-      }
-    }
-    for (const entry of data.entries) {
-      if (entry.entryType !== "booking") continue;
-      const hay = `${entry.title} ${entry.clientName ?? ""} ${entry.eventName ?? ""}`.toLowerCase();
-      if (hay.includes(query)) {
-        out.push({
-          kind: "booking",
-          id: entry.id,
-          label: entry.title,
-          detail: `${roomName(entry.spaceId)} · ${formatWallTime(Date.parse(entry.startsAt))}`,
-        });
-      }
-    }
-    for (const enquiry of openEnquiries) {
-      if (`${enquiry.name} ${enquiry.eventType ?? ""}`.toLowerCase().includes(query)) {
-        out.push({
-          kind: "enquiry",
-          id: enquiry.id,
-          label: enquiry.name,
-          detail: BOARD_COPY.palette.enquiryDetail,
-        });
-      }
-    }
-    return out.slice(0, 12);
-  }, [data, openEnquiries, paletteQuery]);
+  // An enquiry the Enquiries desk sent here to hold a date for (roadmap N6).
+  // The address forgets it at once, so a reload or Back never opens a second
+  // hold. The enquiry is read afresh, since the tray lists only the newest
+  // open ones, and its drawer opens once the board has its rooms.
+  const linkedEnquiryId = searchParams.get("enquiry");
+  const [enquiryLink, setEnquiryLink] = useState<EnquiryLink | null>(null);
+  useEffect(() => {
+    if (linkedEnquiryId === null || userId === null) return;
+    setEnquiryLink(writable ? { id: linkedEnquiryId, status: "reading" } : null);
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("enquiry");
+      return next;
+    }, { replace: true });
+  }, [linkedEnquiryId, setSearchParams, userId, writable]);
+  const readingEnquiryId = enquiryLink?.status === "reading" ? enquiryLink.id : null;
+  useEffect(() => {
+    if (readingEnquiryId === null || venueId === null) return;
+    const controller = new AbortController();
+    getEnquiry(readingEnquiryId, controller.signal)
+      .then((enquiry) => {
+        if (controller.signal.aborted) return;
+        const refusal = holdRefusal(enquiry, venueId);
+        setEnquiryLink(refusal === null
+          ? { id: readingEnquiryId, status: "ready", enquiry }
+          : { id: readingEnquiryId, status: "refused", message: refusal, retry: false });
+      })
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return;
+        const missing = caught instanceof ApiError && (caught.status === 404 || caught.status === 403);
+        setEnquiryLink({ id: readingEnquiryId, status: "refused", retry: !missing,
+          message: missing ? BOARD_COPY.enquiryLink.notFound : BOARD_COPY.enquiryLink.unread });
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [readingEnquiryId, venueId]);
+  const roomsKnown = shown !== null;
+  useEffect(() => {
+    if (enquiryLink?.status !== "ready" || !roomsKnown) return;
+    setEnquiryLink(null);
+    openConvertFor(enquiryLink.enquiry);
+  }, [enquiryLink, openConvertFor, roomsKnown]);
 
   // --- the unplaced clipboard's drag-on (C1) ------------------------------
   // A slip dragged from the tray follows the pointer as a paper chip; over a
   // room lane it announces the snapped pencil time, and release opens the
   // SAME convert drawer, prefilled — the drawer keeps every rule (hold
   // hygiene, kinds, validation). Escape or releasing off-lane cancels.
+  // The chip tracks the cursor itself (EnquiryDragGhost); page state holds
+  // only the drop target, so the board re-renders when the target changes,
+  // not on every pointermove.
   const [enquiryDrag, setEnquiryDrag] = useState<{
     readonly enquiryId: string;
     readonly name: string;
-    readonly x: number;
-    readonly y: number;
+    readonly originX: number;
+    readonly originY: number;
     readonly laneId: string | null;
     readonly startMs: number | null;
   } | null>(null);
 
+  // Lifting a slip (T-619). A pointerdown used to call preventDefault() and
+  // lift at once, which on a phone cancels the browser's scroll before it
+  // starts: every attempt to push the tray up picked a slip off it instead.
+  // A finger now scrolls and a deliberate long press lifts; a mouse, which
+  // has no scroll gesture to steal, still lifts on press. Text selection is
+  // suppressed in CSS. A non-passive touchmove listener, registered at
+  // pointerdown, holds the page still once the slip is lifted — a
+  // touch-action change at lift time cannot (lib/touch-scroll.ts). A press
+  // that stopped the tray gliding is the tray's, and lifts nothing.
+  const longPressRef = useRef<{ timer: number; x: number; y: number } | null>(null);
+  /** Synchronous mirror of "a slip is lifted": the touchmove listener fires
+   *  far more often than React renders and must read this instant's truth. */
+  const slipLiftedRef = useRef(false);
+  const slipScrollHoldRef = useRef<ScrollHold | null>(null);
+
+  const endSlipPress = useCallback(() => {
+    if (longPressRef.current !== null) {
+      window.clearTimeout(longPressRef.current.timer);
+      longPressRef.current = null;
+    }
+    slipScrollHoldRef.current?.release();
+    slipScrollHoldRef.current = null;
+  }, []);
+
+  // While slips can be lifted, every touch stays holdable from its first
+  // event, which WebKit decides at touchstart (lib/touch-scroll.ts).
+  useEffect(() => (writable ? keepTouchesHoldable() : undefined), [writable]);
+
+  const liftSlip = useCallback((enquiry: TrayEnquiry, x: number, y: number) => {
+    slipLiftedRef.current = true;
+    setEnquiryDrag({ enquiryId: enquiry.id, name: enquiry.name, originX: x, originY: y, laneId: null, startMs: null });
+  }, []);
+
   const beginEnquiryDrag = useCallback(
     (enquiry: TrayEnquiry, event: React.PointerEvent<HTMLElement>) => {
       if (!writable) return;
-      event.preventDefault();
-      setEnquiryDrag({
-        enquiryId: enquiry.id,
-        name: enquiry.name,
-        x: event.clientX,
-        y: event.clientY,
-        laneId: null,
-        startMs: null,
-      });
+      const { clientX, clientY } = event;
+      // Only a real finger or pen waits for the press to ripen; anything else
+      // (a mouse, or a synthetic event with no pointerType) lifts at once.
+      if (event.pointerType !== "touch" && event.pointerType !== "pen") {
+        liftSlip(enquiry, clientX, clientY);
+        return;
+      }
+      endSlipPress();
+      // Before the press ripens, deliberately: a listener added at the lift
+      // may never be consulted for a gesture already under way.
+      const scrollHold = holdScrollWhileLifted(() => slipLiftedRef.current);
+      slipScrollHoldRef.current = scrollHold;
+      longPressRef.current = {
+        x: clientX,
+        y: clientY,
+        timer: window.setTimeout(() => {
+          longPressRef.current = null;
+          // A press that landed on the tray still gliding from a flick only
+          // stopped it; the browser will not let the page hold that touch.
+          if (!scrollHold.holdable()) {
+            endSlipPress();
+            return;
+          }
+          liftSlip(enquiry, clientX, clientY);
+        }, LONG_PRESS_MS),
+      };
     },
-    [writable],
+    [endSlipPress, liftSlip, writable],
   );
 
+  /** A finger that travelled while the press was ripening was scrolling. */
+  const moveEnquiryPress = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    const press = longPressRef.current;
+    if (press === null) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP_PX) {
+      window.clearTimeout(press.timer);
+      longPressRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => endSlipPress, [endSlipPress]);
+
   const enquiryDragActive = enquiryDrag !== null;
+  // True is set synchronously in liftSlip, because the touchmove listener
+  // must not miss the instant of the lift; false can follow the render — one
+  // extra held touchmove after a drop costs nothing.
+  useEffect(() => {
+    slipLiftedRef.current = enquiryDragActive;
+    if (!enquiryDragActive) endSlipPress();
+  }, [enquiryDragActive, endSlipPress]);
+  const presentationKey = `${String(range.fromMs)}:${String(range.toMs)}:${showingOverview ? "overview" : "timeline"}`;
+  const dragPresentationRef = useRef(presentationKey);
+  useEffect(() => {
+    if (dragPresentationRef.current === presentationKey) return;
+    dragPresentationRef.current = presentationKey;
+    drag.cancel();
+    setEnquiryDrag(null);
+  }, [presentationKey, drag.cancel]);
   useEffect(() => {
     if (!enquiryDragActive) return;
     const HOUR = 3_600_000;
@@ -442,7 +861,9 @@ export function DiaryBoardPage(): ReactElement {
         startMs = Math.min(Math.max(snapped, range.fromMs), range.toMs - 15 * 60_000);
       }
       setEnquiryDrag((current) =>
-        current === null ? null : { ...current, x: event.clientX, y: event.clientY, laneId, startMs },
+        current === null || (current.laneId === laneId && current.startMs === startMs)
+          ? current
+          : { ...current, laneId, startMs },
       );
     };
     const onUp = (): void => {
@@ -476,6 +897,9 @@ export function DiaryBoardPage(): ReactElement {
       setDrawer(null);
       setToast({ key: Date.now(), message, showUndo: false });
       refetch();
+      // A save is the moment an enquiry's standing can have moved (a
+      // conversion, a lifecycle step), so the tray reloads here (T-619).
+      setEnquiryRetry((value) => value + 1);
     },
     [refetch],
   );
@@ -488,11 +912,23 @@ export function DiaryBoardPage(): ReactElement {
     applyMove(entry.bookingId, entry.before, null);
   }, [applyMove, undoStack]);
 
+  const cancelTimelineDrag = drag.cancel;
+  const showTimeline = useCallback((on: boolean) => {
+    cancelTimelineDrag();
+    setEnquiryDrag(null);
+    setTimeline(on);
+  }, [cancelTimelineDrag]);
+
+  const drawerOpen = drawer !== null;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return;
       const target = event.target;
-      // Skip only TEXT-entry surfaces — a focused checkbox still gets t/d/w/m.
+      // While a modal is over the board (the header's Find among them) no key
+      // reaches the board behind it, wherever focus is, even on the page itself.
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      // Text-entry surfaces own their keystrokes; a focused checkbox still
+      // gets t/d/w/f.
       if (target instanceof HTMLTextAreaElement) return;
       if (target instanceof HTMLElement && target.isContentEditable) return;
       if (
@@ -503,59 +939,139 @@ export function DiaryBoardPage(): ReactElement {
       ) {
         return;
       }
+      // A <select> owns its letters: "d" in the Room list is type-ahead, and
+      // taking it to re-range the board loses the keystroke (T-619).
+      if (target instanceof HTMLSelectElement) return;
+      // While the drawer is open it is the surface being worked on: single
+      // letters do not reach past it. Ctrl/Cmd-Z still does — undo is the
+      // board's history, which a drawer never writes to.
+      if (drawerOpen && !event.ctrlKey && !event.metaKey) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         undo();
         return;
       }
-      if ((event.ctrlKey || event.metaKey) && (event.key === "k" || event.key === "K")) {
-        event.preventDefault();
-        setPaletteOpen(true);
-        return;
-      }
+      // Ctrl/Cmd-K is the staff header's Find, which brings the board's own
+      // findings with it (findSource below).
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // A dialog over the board takes the letters; none reach behind it.
+      // Find's own field holds the keys while it is open (inputs return above).
+      if (welcomeOpen) return;
       if (drag.state.phase !== "idle") return;
       if (event.key === "t") setRange(view, Date.now());
       else if (event.key === "d") setRange("day", anchorMs);
       else if (event.key === "w") setRange("week", anchorMs);
       else if (event.key === "f") setRange("2w", anchorMs);
-      else if (event.key === "m") setRange("month", anchorMs);
+      else if (event.key === "[") setRange(view, shiftRange(range, -1).fromMs + 12 * 3_600_000);
+      else if (event.key === "]") setRange(view, shiftRange(range, 1).fromMs + 12 * 3_600_000);
+      else if (event.key === "g") {
+        // Held back, or the letter would land in the field it opens.
+        event.preventDefault();
+        openGoTo();
+      } else if (event.key === "o" && view !== "day") showTimeline(!timeline);
+      else if (event.key === "n" && writable) {
+        event.preventDefault();
+        openCreateDrawer();
+      } else if (event.key === "?") {
+        event.preventDefault();
+        setWelcomeOpen(true);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [anchorMs, drag.state.phase, setRange, undo, view]);
+  }, [anchorMs, drag.state.phase, drawerOpen, openCreateDrawer, openGoTo, range, setRange, showTimeline, timeline, undo, view, welcomeOpen, writable]);
 
-  const focusEntry = useCallback((entryId: string) => {
+  /** Scrolls a booking's block into view and focuses it; false when the
+   *  board is not showing it. */
+  const focusEntry = useCallback((entryId: string): boolean => {
     const element = document.getElementById(`diary-block-${entryId}`);
-    if (element === null) return;
+    if (element === null) return false;
     element.scrollIntoView({ block: "nearest", inline: "center" });
     element.focus({ preventScroll: true });
+    return true;
   }, []);
 
-  const pickPaletteResult = useCallback(
-    (result: PaletteResult) => {
-      setPaletteOpen(false);
-      setPaletteQuery("");
-      if (result.kind === "booking") {
-        focusEntry(result.id);
+  // --- Find (Ctrl/Cmd-K, the staff header's) --------------------------------
+  // The board adds what it holds in memory: its rooms, the bookings it has
+  // read and the open enquiries (lib/board-palette.ts). The source keeps one
+  // identity for the page's life and reads the latest board through a ref, so
+  // handing it to the header re-renders neither, and typing in Find renders
+  // Find alone, never this page or its overview.
+  const pickFound = useCallback(
+    (kind: PaletteResult["kind"], id: string) => {
+      if (kind === "booking") {
+        focusEntry(id);
         return;
       }
-      if (result.kind === "room") {
-        document
-          .querySelector(`[data-diary-lane="${result.id}"]`)
-          ?.scrollIntoView({ block: "center", inline: "nearest" });
+      if (kind === "room") {
+        roomOnBoard(id)?.scrollIntoView({ block: "center", inline: "nearest" });
         return;
       }
-      if (writable) openConvertDrawer(result.id);
+      if (writable) openConvertDrawer(id);
     },
     [focusEntry, openConvertDrawer, writable],
   );
+  // Find offers only what picking can open: the rooms and the bookings the
+  // board shows (a released or cancelled one only while those are shown), and
+  // the open enquiries only to those who may hold a date for one.
+  const calendarForFind = useMemo(() => (data === null ? null : { rooms: data.rooms, entries }), [data, entries]);
+  const enquiriesForFind = writable ? openEnquiries : NO_ENQUIRIES;
+  const boardForFind = useRef({ calendar: calendarForFind, enquiries: enquiriesForFind, pick: pickFound });
+  const findListeners = useRef(new Set<() => void>());
+  useLayoutEffect(() => { boardForFind.current = { calendar: calendarForFind, enquiries: enquiriesForFind, pick: pickFound }; });
+  // An open Find reads the board again when what it offers changes (a week
+  // still loading when Find opened, a live change).
+  useEffect(() => { for (const listener of findListeners.current) listener(); }, [calendarForFind, enquiriesForFind]);
+  const [findSource] = useState<FindSource>(() => ({
+    label: BOARD_COPY.palette.label,
+    find: (query) => findPaletteResults(query, boardForFind.current.calendar, boardForFind.current.enquiries)
+      // A room is offered only where the board draws it (the phone's agenda
+      // has no room rows to bring into view).
+      .filter((result) => result.kind !== "room" || roomOnBoard(result.id) !== null)
+      .map((result) => ({
+        id: `${result.kind}:${result.id}`, title: result.label, detail: result.detail, kind: BOARD_COPY.palette.kinds[result.kind],
+      })),
+    pick: (found) => {
+      const split = found.indexOf(":");
+      const kind = found.slice(0, split);
+      if (split < 0 || (kind !== "room" && kind !== "booking" && kind !== "enquiry")) return;
+      boardForFind.current.pick(kind, found.slice(split + 1));
+    },
+    subscribe: (listener) => {
+      findListeners.current.add(listener);
+      return () => { findListeners.current.delete(listener); };
+    },
+  }));
+
+  // Stable identities, so the memoised overview skips page renders that do
+  // not change what it shows (toasts, presence, refresh status, enquiries).
+  const openBookingFromOverview = useCallback(
+    (entry: CalendarBookingEntry) => {
+      openDrawer({ kind: "edit", booking: entry });
+    },
+    [openDrawer],
+  );
+  const cancelBoardDrag = drag.cancel;
+  const openDayFromOverview = useCallback(
+    (startMs: number) => {
+      cancelBoardDrag();
+      setEnquiryDrag(null);
+      setRange("day", startMs);
+    },
+    [cancelBoardDrag, setRange],
+  );
 
 
+  // A venue's own account not connected to it yet is told so, as on every
+  // dashboard view; anyone else with no venue keeps the Diary's own line.
   if (user !== null && venueId === null) {
-    return (
+    return awaitsVenue(user) ? (
+      <DashboardLayout mainLabel={BOARD_COPY.title} surface="rota">
+        <VenueNotConnected title={BOARD_COPY.title} consequence="there is no diary to show" />
+      </DashboardLayout>
+    ) : (
       <DashboardLayout mainLabel={BOARD_COPY.title}>
         <div className="diary-page">
           <div className="diary-notice">{BOARD_COPY.noVenue}</div>
@@ -565,7 +1081,7 @@ export function DiaryBoardPage(): ReactElement {
   }
 
   return (
-    <DashboardLayout>
+    <DashboardLayout mainLabel={BOARD_COPY.title} findSource={findSource}>
       {/* The board wears the app shell now, so the nav rail, the account block
           and sign-out follow you here. This is a <div>, not a <main> — the
           shell owns the single <main> a page is allowed. */}
@@ -573,115 +1089,235 @@ export function DiaryBoardPage(): ReactElement {
       <header className="diary-header">
         <div className="diary-heading">
           <h1 className="diary-title">{BOARD_COPY.title}</h1>
-          <p className="diary-subtitle">{BOARD_COPY.subtitle}</p>
+          {/* New booking keeps one place, whatever the toolbar holds (roadmap N3). */}
+          <div className="diary-heading-actions">
+            {/* The count is OTHER people (T-619): alone on the board it read
+                "Live · 1" and sent a coordinator looking for a colleague who
+                was not there. The tooltip already excluded you. */}
+            <span
+              className={`diary-live${live.connected ? " is-connected" : ""}`}
+              title={BOARD_COPY.presence.here(othersPresent.map((person) => person.name))}
+            >
+              {live.connected ? BOARD_COPY.presence.live : BOARD_COPY.presence.offline}
+              {othersPresent.length > 0 ? ` · ${String(othersPresent.length)}` : ""}
+            </span>
+            {/* Which screens are on beyond this one (S7, D8): the wall, the
+                hallkeepers' phones, and when none is, how soon the duty
+                admin is told. Only while the socket is up: a line about
+                screens cannot be trusted from a stale list. */}
+            {live.connected && (
+              <span className="diary-screens" role="status" title={BOARD_COPY.presence.screensTitle}>
+                {screensLine}
+              </span>
+            )}
+            {writable ? (
+              <button type="button" className="diary-button is-primary" aria-keyshortcuts="N"
+                title={BOARD_COPY.withKey(BOARD_COPY.drawer.createTitle, "N")} onClick={openCreateDrawer}>
+                {BOARD_COPY.drawer.createTitle}
+              </button>
+            ) : <span className="diary-readonly">{BOARD_COPY.readOnly}</span>}
+          </div>
         </div>
+        {/* Where the board looks, then how it is shown (roadmap N3). */}
         <div className="diary-controls">
-          <div className="diary-view-switch" role="group" aria-label="Zoom">
-            {VIEWS.map((candidate) => (
+          <div className="diary-controls-where">
+            <div className="diary-range-nav" role="group" aria-label="Range">
               <button
-                key={candidate}
                 type="button"
-                className={`diary-button${candidate === view ? " is-active" : ""}`}
-                aria-pressed={candidate === view}
+                className="diary-button is-icon"
+                aria-label={BOARD_COPY.previous}
+                aria-keyshortcuts="["
+                title={BOARD_COPY.withKey(BOARD_COPY.previous, "[")}
                 onClick={() => {
-                  setRange(candidate, anchorMs);
+                  const previous = shiftRange(range, -1);
+                  setRange(view, previous.fromMs + 12 * 3_600_000);
                 }}
               >
-                {BOARD_COPY.views[candidate]}
+                <ChevronLeft size={18} aria-hidden="true" />
               </button>
-            ))}
+              <button
+                type="button"
+                className="diary-button"
+                aria-keyshortcuts="T"
+                title={BOARD_COPY.withKey(BOARD_COPY.today, "T")}
+                onClick={() => {
+                  setRange(view, Date.now());
+                }}
+              >
+                {BOARD_COPY.today}
+              </button>
+              <button
+                type="button"
+                className="diary-button is-icon"
+                aria-label={BOARD_COPY.next}
+                aria-keyshortcuts="]"
+                title={BOARD_COPY.withKey(BOARD_COPY.next, "]")}
+                onClick={() => {
+                  const next = shiftRange(range, 1);
+                  setRange(view, next.fromMs + 12 * 3_600_000);
+                }}
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+              <button
+                ref={goToButtonRef}
+                type="button"
+                className="diary-button"
+                aria-expanded={goTo.open}
+                aria-keyshortcuts="G"
+                title={BOARD_COPY.withKey(BOARD_COPY.goTo.open, "G")}
+                onClick={() => { if (goTo.open) closeGoTo(); else openGoTo(); }}
+              >
+                {BOARD_COPY.goTo.open}
+              </button>
+            </div>
+            <span className="diary-range-title">{rangeTitle(range)}</span>
           </div>
-          <div className="diary-range-nav" role="group" aria-label="Range">
-            <button
-              type="button"
-              className="diary-button"
-              onClick={() => {
-                const previous = shiftRange(range, -1);
-                setRange(view, previous.fromMs + 12 * 3_600_000);
+          <div className="diary-controls-how">
+            <div className="diary-view-switch" role="group" aria-label="Zoom">
+              {VIEWS.map((candidate) => (
+                <button
+                  key={candidate}
+                  type="button"
+                  className={`diary-button${candidate === view ? " is-active" : ""}`}
+                  aria-pressed={candidate === view}
+                  aria-keyshortcuts={VIEW_KEYS[candidate]}
+                  title={BOARD_COPY.withKey(BOARD_COPY.views[candidate], VIEW_KEYS[candidate])}
+                  onClick={() => {
+                    setRange(candidate, anchorMs);
+                  }}
+                >
+                  {BOARD_COPY.views[candidate]}
+                </button>
+              ))}
+            </div>
+            {view !== "day" ? <div className="diary-view-switch" role="group" aria-label="Board presentation">
+              <button type="button" className={`diary-button${!timeline ? " is-active" : ""}`} aria-pressed={!timeline}
+                aria-keyshortcuts="O" title={BOARD_COPY.withKey("Overview", "O")}
+                onClick={() => { showTimeline(false); }}>Overview</button>
+              <button type="button" className={`diary-button${timeline ? " is-active" : ""}`} aria-pressed={timeline}
+                aria-keyshortcuts="O" title={BOARD_COPY.withKey("Timeline", "O")}
+                onClick={() => { showTimeline(true); }}>Timeline</button>
+            </div> : null}
+            {/* Refresh means the whole board, tray included: the one explicit
+                re-read now that panning no longer drags the enquiries along. */}
+            <ViewMenu
+              showExited={showExited}
+              onShowExited={setShowExited}
+              onRefresh={() => {
+                refetch();
+                setEnquiryRetry((value) => value + 1);
               }}
-            >
-              {BOARD_COPY.previous}
-            </button>
-            <button
-              type="button"
-              className="diary-button"
-              onClick={() => {
-                setRange(view, Date.now());
-              }}
-            >
-              {BOARD_COPY.today}
-            </button>
-            <button
-              type="button"
-              className="diary-button"
-              onClick={() => {
-                const next = shiftRange(range, 1);
-                setRange(view, next.fromMs + 12 * 3_600_000);
-              }}
-            >
-              {BOARD_COPY.next}
-            </button>
-          </div>
-          <span className="diary-range-title">{rangeTitle(range)}</span>
-          <label className="diary-toggle">
-            <input
-              type="checkbox"
-              checked={showExited}
-              onChange={(event) => {
-                setShowExited(event.target.checked);
-              }}
+              onHowItWorks={() => { setWelcomeOpen(true); }}
             />
-            {BOARD_COPY.showExited}
-          </label>
-          <button type="button" className="diary-button" onClick={refetch}>
-            {BOARD_COPY.refresh}
-          </button>
-          <button
-            type="button"
-            className="diary-button"
-            onClick={() => {
-              setWelcomeOpen(true);
+          </div>
+        </div>
+        {goTo.open ? (
+          <form
+            className="diary-goto"
+            role="search"
+            aria-label={BOARD_COPY.goTo.label}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const today = msToWallInput(Date.now()).slice(0, 10);
+              const sought = parseGoToDate(goTo.text, today);
+              if (sought === null) {
+                setGoTo((previous) => ({ ...previous, sought: null, unread: true, otherWeekday: null }));
+                return;
+              }
+              const said = saidWeekday(goTo.text);
+              const actual = new Date(`${sought}T12:00:00.000Z`).getUTCDay();
+              const otherWeekday = said === null || said === actual ? null : { said, actual };
+              setGoTo((previous) => ({ ...previous, sought, unread: false, otherWeekday }));
+              setRange(view, Date.parse(`${sought}T12:00:00.000Z`));
             }}
           >
-            {BOARD_COPY.welcome.reopen}
-          </button>
-          {writable ? (
-            <button type="button" className="diary-button is-primary" onClick={openCreateDrawer}>
-              {BOARD_COPY.drawer.createTitle}
-            </button>
-          ) : null}
-          {!writable ? <span className="diary-readonly">{BOARD_COPY.readOnly}</span> : null}
-          <span
-            className={`diary-live${live.connected ? " is-connected" : ""}`}
-            title={BOARD_COPY.presence.here(
-              live.presence
-                .filter((person) => person.userId !== user?.id)
-                .map((person) => person.name),
-            )}
-          >
-            {live.connected ? BOARD_COPY.presence.live : BOARD_COPY.presence.offline}
-            {live.presence.length > 0 ? ` · ${String(live.presence.length)}` : ""}
-          </span>
+            <label className="diary-goto-field">
+              <span>{BOARD_COPY.goTo.label}</span>
+              <input
+                ref={goToInputRef}
+                type="text"
+                value={goTo.text}
+                placeholder="5 Jun 27"
+                autoComplete="off"
+                aria-invalid={goTo.unread}
+                aria-describedby={goToHintId}
+                onChange={(event) => { const text = event.target.value; setGoTo((previous) => ({ ...previous, text, unread: false, otherWeekday: null })); }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closeGoTo();
+                  }
+                }}
+              />
+            </label>
+            <button type="submit" className="diary-button is-primary">{BOARD_COPY.goTo.go}</button>
+            <button type="button" className="diary-button" onClick={closeGoTo}>{BOARD_COPY.goTo.close}</button>
+            {/* A note replaces the hint as a new element, so it is announced. */}
+            {goToNote === null
+              ? <p key="hint" id={goToHintId} className="diary-goto-hint">{BOARD_COPY.goTo.hint}</p>
+              : <p key={goToNote} id={goToHintId} className="diary-goto-error" role="alert">{goToNote}</p>}
+            {/* Announced once the range's own read can answer it. */}
+            <div className="diary-goto-answer" role="status">
+              {soughtAnswer === null ? null : (
+                <>
+                  <p className="diary-goto-day">{soughtAnswer.day}</p>
+                  <dl className="diary-goto-rooms">
+                    {soughtAnswer.rooms.map((room) => (
+                      <div key={room.id} className="diary-goto-room">
+                        <dt>{room.name}</dt>
+                        {room.lines.map((roomLine) => <dd key={roomLine.key}>{roomLine.text}</dd>)}
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              )}
+            </div>
+          </form>
+        ) : null}
+        <div className="diary-header-foot">
+          <ul className="diary-legend" aria-label="Legend">
+            <li className="diary-legend-item is-ink">{BOARD_COPY.legend.ink}</li>
+            <li className="diary-legend-item is-hold">{BOARD_COPY.legend.hold}</li>
+            <li className="diary-legend-item is-prospect">{BOARD_COPY.legend.prospect}</li>
+            <li className="diary-legend-item is-internal_block">{BOARD_COPY.legend.internal_block}</li>
+            <li className="diary-legend-item is-viewing">{BOARD_COPY.legend.viewing}</li>
+            <li className="diary-legend-item is-phase">{BOARD_COPY.legend.phase}</li>
+          </ul>
+          {/* One fixed place for what the board is doing, so a refresh or a
+              save never pushes the board down (roadmap N3). */}
+          <div className="diary-status-slot">
+            {rangePending ? <ActivityStatus>{BOARD_COPY.opening(rangeTitle(range))}</ActivityStatus> : null}
+            {isRefreshing ? <ActivityStatus>{BOARD_COPY.refreshing}</ActivityStatus> : null}
+            {pendingMoves > 0 ? <ActivityStatus>Saving booking moves…</ActivityStatus> : null}
+            {enquiryLink !== null && enquiryLink.status !== "refused"
+              ? <ActivityStatus>{BOARD_COPY.enquiryLink.opening}</ActivityStatus> : null}
+            {enquiryLink?.status === "refused" ? (
+              <p className="diary-status-notice" role="status">
+                {enquiryLink.message}
+                {enquiryLink.retry ? (
+                  <button type="button" className="diary-status-retry"
+                    onClick={() => { setEnquiryLink({ id: enquiryLink.id, status: "reading" }); }}>
+                    {BOARD_COPY.retry}
+                  </button>
+                ) : null}
+                <button type="button" className="diary-status-retry" onClick={() => { setEnquiryLink(null); }}>
+                  {BOARD_COPY.enquiryLink.dismiss}
+                </button>
+              </p>
+            ) : null}
+            {refreshFailedAtMs !== null ? (
+              <p className="diary-status-notice" role="status">
+                {BOARD_COPY.refreshFailed(formatWallTime(refreshFailedAtMs), readAtMs === null ? null : formatWallTime(readAtMs))}
+                <button type="button" className="diary-status-retry" onClick={refetch}>{BOARD_COPY.retry}</button>
+              </p>
+            ) : null}
+          </div>
         </div>
-        <ul className="diary-legend" aria-label="Legend">
-          <li className="diary-legend-item is-ink">{BOARD_COPY.legend.ink}</li>
-          <li className="diary-legend-item is-hold">{BOARD_COPY.legend.hold}</li>
-          <li className="diary-legend-item is-prospect">{BOARD_COPY.legend.prospect}</li>
-          <li className="diary-legend-item is-internal_block">{BOARD_COPY.legend.internal_block}</li>
-          <li className="diary-legend-item is-phase">{BOARD_COPY.legend.phase}</li>
-        </ul>
-      <footer className="diary-title-block" aria-label="Sheet details">
-        <span className="diary-title-block-name">{BOARD_COPY.titleBlock.sheet}</span>
-        <span className="diary-title-block-field">
-          {BOARD_COPY.titleBlock.drawnBy}: {BOARD_COPY.titleBlock.drawnByValue}
-        </span>
-        <span className="diary-title-block-field">
-          {BOARD_COPY.titleBlock.rangeLabel}: {rangeTitle(range)}
-        </span>
-      </footer>
       </header>
 
-      {status === "error" ? (
+      {shown === null && status === "error" ? (
         <div className="diary-notice is-error" role="alert">
           <p>{BOARD_COPY.errorTitle}</p>
           {error !== null ? <p className="diary-notice-detail">{error}</p> : null}
@@ -689,13 +1325,27 @@ export function DiaryBoardPage(): ReactElement {
             {BOARD_COPY.retry}
           </button>
         </div>
-      ) : data === null ? (
-        <div className="diary-notice" role="status">
-          {BOARD_COPY.loading}
-        </div>
+      ) : shown === null ? (
+        <div className="diary-notice"><ActivityStatus variant="panel">{BOARD_COPY.loading}</ActivityStatus></div>
       ) : (
         <div className="diary-layout">
-          <BoardGrid
+          {/* A range that could not be read says so where its bookings would
+              be; the rooms' side of the page stays. */}
+          {rangeFailed ? (
+            <div className="diary-notice is-error diary-range-error" role="alert">
+              <p>{BOARD_COPY.rangeError(rangeTitle(range))}</p>
+              {error !== null ? <p className="diary-notice-detail">{error}</p> : null}
+              <button type="button" className="diary-button" onClick={refetch}>
+                {BOARD_COPY.retry}
+              </button>
+            </div>
+          ) : showingOverview ? (narrow ? <BoardAgenda rooms={rooms} entries={entries} range={range} nowMs={nowMs}
+            conflictSeverity={conflictSeverity} onOpenBooking={openBookingFromOverview} pending={rangePending}
+            soughtDayMs={soughtDay?.fromMs ?? null}
+            onOpenDay={openDayFromOverview} onCreateOnDay={writable && !rangePending ? openCreateOnDay : undefined} /> : <BoardOverview rooms={rooms} entries={entries} range={range} nowMs={nowMs}
+            conflictSeverity={conflictSeverity} onOpenBooking={openBookingFromOverview} pending={rangePending}
+            soughtDayMs={soughtDay?.fromMs ?? null}
+            onOpenDay={openDayFromOverview} onCreateOnDay={writable && !rangePending ? openCreateOnDay : undefined} />) : <BoardGrid
             rooms={rooms}
             entries={entries}
             range={range}
@@ -704,24 +1354,59 @@ export function DiaryBoardPage(): ReactElement {
             drag={drag}
             writable={writable}
             nowMs={nowMs}
-            turnaroundRules={data.turnaroundRules}
-          />
+            onOpenBlock={openBlock}
+            create={rangePending ? undefined : boardCreate}
+            pending={rangePending}
+            turnaroundRules={shown.turnaroundRules}
+            onOpenGap={venueId === null ? undefined : openGap}
+          />}
           <aside className="diary-side">
+            {shown.decisionsDue === undefined ? null : (
+              <DecisionsDuePanel
+                decisions={shown.decisionsDue}
+                rooms={rooms}
+                nowMs={nowMs}
+                onOpen={openBookingFromOverview}
+              />
+            )}
             <HoldingTray
               items={trayItems}
+              itemsPending={data === null}
               onFocusEntry={focusEntry}
+              nextActions={shown.nextActionsDue}
+              rooms={rooms}
+              nowMs={nowMs}
+              onOpenBooking={openBookingFromOverview}
               enquiries={openEnquiries.map((enquiry) => ({
                 id: enquiry.id,
                 name: enquiry.name,
                 eventType: enquiry.eventType,
                 estimatedGuests: enquiry.estimatedGuests,
+                preferredDate: enquiry.preferredDate,
               }))}
+              enquiriesLoading={enquiriesLoading}
+              enquiriesMore={moreEnquiries}
+              enquiryError={enquiryError}
+              onRetryEnquiries={() => { setEnquiryRetry((value) => value + 1); }}
               canConvert={writable}
               onConvertEnquiry={openConvertDrawer}
-              onBeginEnquiryDrag={writable ? beginEnquiryDrag : undefined}
+              onShowDate={showDateOnBoard}
+              onBeginEnquiryDrag={writable && !showingOverview ? beginEnquiryDrag : undefined}
+              onEnquiryPressMove={writable && !showingOverview ? moveEnquiryPress : undefined}
+              onEnquiryPressEnd={writable && !showingOverview ? endSlipPress : undefined}
+              liftedEnquiryId={enquiryDrag?.enquiryId ?? null}
             />
-            <ConflictRail report={data.conflicts} onFocusEntry={focusEntry} />
-            {entries.length === 0 ? (
+            {shown.contested === undefined ? null : (
+              <ContestedDatesPanel
+                contested={shown.contested}
+                rooms={rooms}
+                nowMs={nowMs}
+                onOpen={openBookingFromOverview}
+              />
+            )}
+            {/* This range's own: shown once it is read, never as "none". */}
+            {data === null ? null : <ConflictRail report={data.conflicts} onFocusEntry={focusEntry} />}
+            {data !== null && entries.length === 0 ? (
               <p className="diary-panel-empty">{BOARD_COPY.emptyRange}</p>
             ) : null}
           </aside>
@@ -735,42 +1420,48 @@ export function DiaryBoardPage(): ReactElement {
           key={drawer.nonce}
           mode={drawer.mode}
           rooms={rooms}
+          nowMs={nowMs}
           venueId={venueId}
           role={user?.role ?? ""}
           onClose={() => {
+            const bookingId = drawer.mode.kind === "edit" ? drawer.mode.booking.id : null;
+            const opener = drawerReturnFocusRef.current;
             setDrawer(null);
+            handBack(() => {
+              if (bookingId !== null && focusEntry(bookingId)) return;
+              // Not on the board (a booking opened from the decisions list in
+              // another week): back to whatever opened the drawer.
+              if (opener !== null && opener.isConnected) opener.focus({ preventScroll: true });
+            });
           }}
           onSaved={onDrawerSaved}
+          ladderPlace={placeOnLadder}
+          contested={drawerContested}
+          ladderRead={drawerLadderRead}
+        />
+      ) : null}
+
+      {gapSheet !== null && venueId !== null ? (
+        <GapSheet
+          key={gapSheet.gap.id}
+          venueId={venueId}
+          room={gapSheet.room}
+          gap={gapSheet.gap}
+          canEdit={canEditChangeovers}
+          onClose={closeGap}
+          onChanged={refetch}
         />
       ) : null}
 
       {drag.confirming ? <InkConfirm onConfirm={drag.confirmDrop} onCancel={drag.cancel} /> : null}
-      {paletteOpen ? (
-        <BoardPalette
-          query={paletteQuery}
-          results={paletteResults}
-          onQueryChange={setPaletteQuery}
-          onPick={pickPaletteResult}
-          onClose={() => {
-            setPaletteOpen(false);
-            setPaletteQuery("");
-          }}
-        />
-      ) : null}
 
       {enquiryDrag !== null ? (
-        <div
-          className="diary-enquiry-ghost"
-          style={{ left: enquiryDrag.x + 12, top: enquiryDrag.y + 10 }}
-          aria-hidden="true"
-        >
-          <span className="diary-tray-item-title">{enquiryDrag.name}</span>
-          <span className="diary-enquiry-ghost-time">
-            {enquiryDrag.startMs !== null
-              ? BOARD_COPY.trayEnquiries.dropAt(formatWallTime(enquiryDrag.startMs))
-              : BOARD_COPY.trayEnquiries.dropSeeking}
-          </span>
-        </div>
+        <EnquiryDragGhost
+          name={enquiryDrag.name}
+          startMs={enquiryDrag.startMs}
+          originX={enquiryDrag.originX}
+          originY={enquiryDrag.originY}
+        />
       ) : null}
 
       {toast !== null ? (

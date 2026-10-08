@@ -1,5 +1,8 @@
 import { type ReactElement } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ShieldQuestion, Layers3, Eye, EyeOff } from "lucide-react";
+import { eventDisplayName } from "@omnitwin/types";
+import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
@@ -7,6 +10,9 @@ import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-p
 import { buildTopBarModel } from "../../../lib/cockpit-topbar-model.js";
 import { COCKPIT_OVERLAY_KEYS, type CockpitOverlayKey } from "../../../lib/cockpit-modes.js";
 import { useLinkedEvent, type LinkedEvent } from "../../../hooks/use-linked-event.js";
+import { useClientEventSchedule } from "../../../hooks/use-client-event-schedule.js";
+import { canReadInternalEventData, isCustomerRole } from "../../../lib/event-access.js";
+import { gaussianSplatsAvailable } from "../../../lib/splat-access.js";
 import "./CockpitTopBar.css";
 
 const OVERLAY_LABELS: Readonly<Record<CockpitOverlayKey, string>> = {
@@ -41,6 +47,7 @@ function eventCell(linked: LinkedEvent, phaseName: string | null): EventCell {
  */
 export function CockpitTopBar(): ReactElement {
   const space = useEditorStore((s) => s.space);
+  const configId = useEditorStore((s) => s.configId);
   const venueId = useEditorStore((s) => s.venueId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const savedObjectCount = useEditorStore((s) => s.objects.length);
@@ -49,16 +56,21 @@ export function CockpitTopBar(): ReactElement {
   const saveError = useEditorStore((s) => s.saveError);
   const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
   const user = useAuthStore((s) => s.user);
+  const staff = useAuthStore((s) => canReadInternalEventData(s));
   const runtimeAssetStatus = useCockpitStore((s) => s.runtimeAssetStatus);
   const layersOpen = useCockpitStore((s) => s.layersOpen);
   const overlayVisibility = useCockpitStore((s) => s.overlayVisibility);
   const selectedPhaseId = useCockpitStore((s) => s.selectedPhaseId);
   const previewMode = useLayoutTimelinePreviewStore((state) => state.mode);
+  const previewLoading = useLayoutTimelinePreviewStore((state) => state.isLoading);
   const previewFrame = useLayoutTimelinePreviewStore((state) => state.activeFrame);
   const previewRuntime = useLayoutTimelinePreviewStore((state) => state.activeVenueRuntime);
   const previewMessage = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
   const previewObjectCount = useLayoutTimelinePreviewStore((state) => state.currentItems.length);
   const linked = useLinkedEvent(venueId);
+  const [searchParams] = useSearchParams();
+  const customer = user?.platformRole !== "admin" && isCustomerRole(user?.role);
+  const customerSchedule = useClientEventSchedule(searchParams.get("eventId"), { configurationId: configId, expectedVenueId: venueId, enabled: customer });
   const previewActive = previewMode !== "inactive";
   const objectCount = previewActive ? previewObjectCount : savedObjectCount;
 
@@ -67,21 +79,24 @@ export function CockpitTopBar(): ReactElement {
     isPublicPreview,
     objectCount,
     userName: user?.name ?? null,
-    save: { isDirty, isSaving, saveError, lastSavedAt },
+    save: { configId, isDirty, isSaving, saveError, lastSavedAt },
     runtimeAssetStatus,
   });
 
   const activePhase = linked.graph !== null
     ? (linked.graph.phases.find((phase) => phase.id === selectedPhaseId) ?? linked.graph.phases[0] ?? null)
     : null;
+  const customerEvent: EventCell = { kicker: "Your event", value: customerSchedule.data !== null
+    ? eventDisplayName(customerSchedule.data.event, customerSchedule.data.venue.timezone)
+    : customerSchedule.status === "loading" ? "Loading event…" : customerSchedule.status === "none" ? "No event linked" : "Event unavailable" };
   const event = !previewActive
-    ? eventCell(linked, activePhase?.name ?? null)
+    ? customer ? customerEvent : eventCell(linked, activePhase?.name ?? null)
     : previewMode === "schedule-gap" ? {
         kicker: "Schedule gap",
         value: "No scheduled phase",
       } : previewFrame === null ? {
         kicker: "Phase preview",
-        value: "Loading room timeline",
+        value: previewLoading ? "Loading room timeline" : "Room timeline unavailable",
       } : {
         kicker: "Phase preview",
         value: `${previewFrame.eventName} → ${previewFrame.phaseName}`,
@@ -96,7 +111,7 @@ export function CockpitTopBar(): ReactElement {
     ? previewRuntime === null
       ? "Room preview unavailable"
       : "Frozen outline · historical capture unavailable"
-    : model.runtimeLabel;
+    : gaussianSplatsAvailable() ? model.runtimeLabel : "Photographed room · coming soon";
 
   return (
     <header
@@ -120,7 +135,11 @@ export function CockpitTopBar(): ReactElement {
 
       <div className="cockpit-topbar__cell">
         <span className="cockpit-topbar__kicker">{event.kicker}</span>
-        <strong className="cockpit-topbar__value cockpit-topbar__event">{event.value}</strong>
+        <strong className="cockpit-topbar__value cockpit-topbar__event">
+          {previewLoading || (!previewActive && (customer ? customerSchedule.status === "loading" : linked.status === "loading"))
+            ? <ActivityStatus>{event.value}</ActivityStatus>
+            : event.value}
+        </strong>
       </div>
 
       <span className="cockpit-topbar__badge">
@@ -129,21 +148,24 @@ export function CockpitTopBar(): ReactElement {
       </span>
 
       <div className="cockpit-topbar__cell cockpit-topbar__cell--save" data-save-status={model.saveStatus}>
-        <span className="cockpit-topbar__dot" aria-hidden="true" />
+        {model.saveStatus === "saving"
+          ? <ActivityIndicator size={18} />
+          : <span className="cockpit-topbar__dot" aria-hidden="true" />}
         <span className="cockpit-topbar__save-copy">
           <span className="cockpit-topbar__kicker">Save status</span>
           <strong className="cockpit-topbar__value">{model.saveLabel}</strong>
         </span>
       </div>
 
-      <div
+      {/* The capture's state is an engineering fact: staff only (spec 4.3). */}
+      {staff && <div
         className="cockpit-topbar__cell cockpit-topbar__cell--runtime"
         data-testid="cockpit-runtime-chip"
         title={runtimeLabel}
       >
-        <span className="cockpit-topbar__kicker">Runtime asset</span>
+        <span className="cockpit-topbar__kicker">The room</span>
         <strong className="cockpit-topbar__value">{runtimeLabel}</strong>
-      </div>
+      </div>}
 
       <div className="cockpit-topbar__actions">
         <span className="cockpit-topbar__summary">{summaryLabel}</span>
@@ -151,7 +173,7 @@ export function CockpitTopBar(): ReactElement {
           <button
             type="button"
             className={layersOpen ? "cockpit-topbar__layers-btn is-open" : "cockpit-topbar__layers-btn"}
-            aria-label="Layers"
+            aria-label="Planning overlays"
             aria-haspopup="menu"
             aria-expanded={layersOpen}
             onClick={() => { useCockpitStore.getState().toggleLayers(); }}
@@ -159,8 +181,8 @@ export function CockpitTopBar(): ReactElement {
             <Layers3 size={18} aria-hidden="true" />
           </button>
           {layersOpen && (
-            <div className="cockpit-topbar__menu" role="menu" aria-label="Layers">
-              <p className="cockpit-topbar__menu-head">Scene overlays</p>
+            <div className="cockpit-topbar__menu" role="menu" aria-label="Planning overlays">
+              <p className="cockpit-topbar__menu-head">Planning overlays</p>
               {COCKPIT_OVERLAY_KEYS.map((key) => {
                 const visible = overlayVisibility[key];
                 return (

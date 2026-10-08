@@ -1,95 +1,61 @@
 import {
-  BRAND,
-  INK as PAPER_INK,
-  PHASE_METADATA,
-  SEVERITY_PALETTE,
-  buildAccessibilityCallouts,
-  buildDoorScheduleSummary,
-  dietaryTotal,
-  hasDietaryContent,
-  type AccessibilityCallout,
-  type DietarySummary,
-  type DoorScheduleSummary,
-  type EventInstructions,
+  describeSheetCopy,
   type HallkeeperSheetV2,
-  type ManifestRowV2,
-  type SheetApproval,
+  venueWallClock,
+  withPrintedAt,
 } from "@omnitwin/types";
 import { incrementCounter, observeHistogram } from "../observability/metrics.js";
-
-// `PDFKit` comes from the global namespace declared in @types/pdfkit.
-type Doc = PDFKit.PDFDocument;
+import { brief, facts, footers, header, martynsLaw, setupPage, signOff, type CopyMarks } from "./sheet-pdf/blocks.js";
+import { Flow, PAGE_OPTIONS } from "./sheet-pdf/flow.js";
+import { registerSheetFonts } from "./sheet-pdf/fonts.js";
+import { spacesAsPrinted } from "./sheet-pdf/style.js";
 
 // ---------------------------------------------------------------------------
-// Hallkeeper PDF V2 — portrait A4, operations-grade events sheet
+// The hallkeeper sheet, portrait A4: A, then D (Blake's choice of 6 November
+// 2026; design: docs/superpowers/specs/2026-11-06-hallkeeper-sheet-a-d-f-design.md).
 //
-// Design principles (these drive every visual decision):
+// Page 1 is the brief with the room: when the room must be ready and when the
+// guests come in, then two columns. One holds the plan, who to call and the
+// day in order; the other holds what to keep in view (care tables ringed on
+// the plan) and what to bring from the store. The planner's words follow when
+// page 1 has room. The setup to tick comes next: under the brief when it fits
+// there whole, otherwise on its own page with a progress rail, the planner's
+// words page 1 had no room for, and the steps beside a rail of what to keep in
+// view. The sign-off and the Martyn's Law prompts close it. Every page says
+// which copy it is.
 //
-//   1. SCANABILITY. The hallkeeper is standing up, holding a clipboard,
-//      reading in mixed lighting. Every section must be findable in 3
-//      seconds. Phase headers are bold + ruled; zone subheaders are
-//      indented + caps; rows alternate shade for eye-tracking.
-//
-//   2. PEN-FRIENDLINESS. The checkbox squares are 3.5mm — large enough
-//      for a Sharpie tick. Row height is 5mm minimum. The sign-off
-//      area at the bottom has a ruled line for a signature.
-//
-//   3. AUTHORITY. This is an operational document handed to venue staff.
-//      It should look like it came from a professional events system,
-//      not a dev tool. Structured info grid, gold accent rule, page
-//      numbers, venue address in the footer.
-//
-//   4. MULTI-PAGE. Long manifests (50+ rows for a large wedding) must
-//      page-break cleanly. Phase headers never orphan at the bottom.
-//      Page numbers show "Page 1 of N". The footer repeats on every
-//      page so a dropped page can be re-filed.
+// Rendered per signed-in request and never stored (routes/hallkeeper-sheet.ts):
+// the sheet can carry allergy and access notes.
 // ---------------------------------------------------------------------------
 
-const A4_W = 595.28;
-const A4_H = 841.89;
-const MARGIN = 36;
-const CONTENT_W = A4_W - MARGIN * 2;
-
-// Local colour aliases — resolved from the shared @omnitwin/types design
-// tokens so the PDF renderer and the web sheet draw from one source of
-// truth. The local names are preserved to keep the existing call sites
-// untouched; only the values migrate.
-const GOLD = BRAND.goldPrint;
-const GOLD_LIGHT = BRAND.goldLight;
-const INK = PAPER_INK.onPaper;
-const INK_DIM = PAPER_INK.onPaperDim;
-const INK_FAINT = PAPER_INK.onPaperFaint;
-const RULE = PAPER_INK.paperRule;
-const ROW_SHADE = PAPER_INK.paperRowShade;
-
-const ROW_H = 16;
-const FOOTER_H = 50;
-
-export async function generateSheetPdfV2(data: HallkeeperSheetV2): Promise<Buffer> {
-  // Business-level metric: render count + duration histogram. Labels
-  // are low-cardinality (approved / unapproved). Reviewers grep for
-  // `hallkeeper_pdf_render_*` in `/metrics` output to verify that the
-  // PDF pipeline is instrumented, not just the HTTP surface.
+export async function generateSheetPdfV2(sheet: HallkeeperSheetV2): Promise<Buffer> {
+  // Business-level metric: render count + duration histogram. Labels are
+  // low-cardinality (approved / draft).
   const renderStart = process.hrtime.bigint();
+  // The planner's words as they print: any run of spaces, pasted no-break and
+  // narrow no-break spaces among them, one plain space. So the only ties on the
+  // paper are the sheet's own (sheet-pdf/style.ts).
+  const data = spacesAsPrinted(sheet);
   const approvalLabel = data.approval !== null ? "approved" : "draft";
 
   const PDFDocument = (await import("pdfkit")).default;
-
-  const [qrBuffer, diagramBuffer] = await Promise.all([
-    generateQr(data.webViewUrl, 120),
-    data.diagramUrl !== null ? Promise.resolve(decodeDataUrl(data.diagramUrl)) : Promise.resolve(null),
-  ]);
+  const qrTarget = sheetQrTarget(data);
+  const marks: CopyMarks = { qr: await qrModules(qrTarget.url), caption: qrTarget.caption, copyLine: sheetCopyLine(data) };
 
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
-
+    const fail = (err: unknown): void => {
+      incrementCounter("hallkeeper_pdf_render_total", { status: "error", approval: approvalLabel });
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
     const doc = new PDFDocument({
-      size: [A4_W, A4_H],
-      margin: MARGIN,
-      bufferPages: true, // enables page count + footer on every page
+      ...PAGE_OPTIONS,
+      bufferPages: true, // footers are written once the page count is known
+      lang: "en-GB",
+      displayTitle: true,
       info: {
-        Title: `Hallkeeper Sheet — ${data.config.name}`,
-        Author: "VenViewer",
+        Title: `Hallkeeper sheet — ${data.config.name}`,
+        Author: "Venviewer",
         Subject: `${data.space.name} — ${data.venue.name}`,
       },
     });
@@ -100,925 +66,70 @@ export async function generateSheetPdfV2(data: HallkeeperSheetV2): Promise<Buffe
       observeHistogram("hallkeeper_pdf_render_duration_seconds", { approval: approvalLabel }, durationSeconds);
       resolve(Buffer.concat(chunks));
     });
-    doc.on("error", (err: Error) => {
-      incrementCounter("hallkeeper_pdf_render_total", { status: "error", approval: approvalLabel });
-      reject(err);
-    });
-    // Page count is derived from `doc.bufferedPageRange()` when the
-    // footer loop draws "page X of Y" — no external counter needed.
+    doc.on("error", fail);
 
-    // =================================================================
-    // PAGE 1: HEADER
-    // =================================================================
-
-    // Gold accent bar at the very top
-    doc.save();
-    doc.rect(0, 0, A4_W, 4).fill(GOLD);
-    doc.restore();
-
-    // Approval stamp band — only rendered on approved sheets.
-    // Fits between the gold bar (y=0-4) and the existing label (y=MARGIN-4=32)
-    // without shifting any downstream header coordinates.
-    if (data.approval !== null) {
-      renderApprovalBanner(doc, data.approval, data.venue.timezone);
-    }
-
-    // "HALLKEEPER SHEET" label
-    doc.font("Helvetica-Bold").fontSize(7).fillColor(GOLD);
-    doc.text("HALLKEEPER SHEET", MARGIN, MARGIN - 4);
-
-    // Event name — the most prominent text on the page
-    doc.font("Helvetica-Bold").fontSize(22).fillColor(INK);
-    doc.text(data.config.name, MARGIN, MARGIN + 10, { width: CONTENT_W - 80 });
-
-    // Guest count — large number, right-aligned
-    doc.font("Helvetica-Bold").fontSize(36).fillColor(INK);
-    doc.text(String(data.config.guestCount), A4_W - MARGIN - 70, MARGIN + 4, { width: 70, align: "right" });
-    doc.font("Helvetica").fontSize(7).fillColor(INK_FAINT);
-    doc.text("GUESTS", A4_W - MARGIN - 70, MARGIN + 38, { width: 70, align: "right" });
-
-    // Info grid — structured 2×2 layout below the title
-    const gridY = MARGIN + 48;
-    const col1X = MARGIN;
-    const col2X = MARGIN + CONTENT_W / 2;
-
-    doc.font("Helvetica").fontSize(8).fillColor(INK_FAINT);
-    doc.text("Venue", col1X, gridY);
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(INK);
-    doc.text(data.venue.name, col1X, gridY + 10);
-
-    doc.font("Helvetica").fontSize(8).fillColor(INK_FAINT);
-    doc.text("Room", col2X, gridY);
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(INK);
-    doc.text(`${data.space.name}  ·  ${fmtDims(data.space)}`, col2X, gridY + 10);
-
-    doc.font("Helvetica").fontSize(8).fillColor(INK_FAINT);
-    doc.text("Layout", col1X, gridY + 26);
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(INK);
-    doc.text(fmtLayout(data.config.layoutStyle), col1X, gridY + 36);
-
-    doc.font("Helvetica").fontSize(8).fillColor(INK_FAINT);
-    doc.text("Items", col2X, gridY + 26);
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(INK);
-    doc.text(`${String(data.totals.totalItems)} items across ${String(data.totals.totalRows)} rows`, col2X, gridY + 36);
-
-    // Timing callout box (if timing is available)
-    let headerBottom = gridY + 52;
-    if (data.timing !== null) {
-      const deadlines = data.instructions?.phaseDeadlines ?? [];
-      const hasDeadlines = deadlines.length > 0;
-      const boxY = headerBottom + 4;
-
-      // Lay out phase-deadline chips first (measure only) so we can size
-      // the callout box to fit however many wrap-rows we need. Measure at
-      // the draw font (Helvetica 7.5pt): widthOfString uses the current
-      // font, so measuring at a different size would under-count and
-      // overflow the chips past the border.
-      const chipRight = A4_W - MARGIN - 12;
-      const chipsX0 = MARGIN + 12;
-      const chipsY0 = boxY + 36;
-      let chipRows = 1;
-      let sortedDeadlines: typeof deadlines = [];
-      const chipsLayout: { label: string; w: number; x: number; y: number }[] = [];
-      if (hasDeadlines) {
-        sortedDeadlines = [...deadlines].sort(
-          (a, b) => PHASE_METADATA[a.phase].order - PHASE_METADATA[b.phase].order,
-        );
-        doc.font("Helvetica").fontSize(7.5);
-        let cx = chipsX0;
-        let cy = chipsY0;
-        for (const d of sortedDeadlines) {
-          const label = `${PHASE_METADATA[d.phase].label} · ${fmtTime(d.deadline)}`;
-          const w = doc.widthOfString(label) + 12;
-          if (cx !== chipsX0 && cx + w > chipRight) {
-            cx = chipsX0;
-            cy += 13;
-            chipRows += 1;
-          }
-          chipsLayout.push({ label, w, x: cx, y: cy });
-          cx += w + 6;
-        }
-      }
-
-      const boxH = hasDeadlines ? 38 + chipRows * 13 : 28;
-
-      doc.save();
-      doc.roundedRect(MARGIN, boxY, CONTENT_W, boxH, 4)
-        .fillAndStroke("#faf8f2", GOLD_LIGHT);
-      doc.restore();
-      doc.font("Helvetica-Bold").fontSize(10).fillColor(GOLD);
-      doc.text(
-        `Setup by ${fmtTime(data.timing.setupBy)}`,
-        MARGIN + 12, boxY + 8,
-      );
-      doc.font("Helvetica").fontSize(9).fillColor(INK_DIM);
-      doc.text(
-        `Event starts ${fmtTime(data.timing.eventStart)}  ·  ${String(data.timing.bufferMinutes)} min buffer`,
-        MARGIN + 160, boxY + 9,
-      );
-
-      if (hasDeadlines) {
-        // Heading above the chip row(s). Keeps the hallkeeper's eye on
-        // the milestones that matter for this specific event.
-        doc.font("Helvetica").fontSize(7).fillColor(INK_FAINT);
-        doc.text("PHASE DEADLINES", MARGIN + 12, boxY + 26);
-        for (const chip of chipsLayout) {
-          doc.save();
-          doc.roundedRect(chip.x, chip.y, chip.w, 11, 2).fillAndStroke("#ffffff", GOLD_LIGHT);
-          doc.restore();
-          doc.font("Helvetica").fontSize(7.5).fillColor(GOLD);
-          doc.text(chip.label, chip.x + 6, chip.y + 2.5);
-        }
-      }
-
-      headerBottom = boxY + boxH + 8;
-    }
-
-    // Gold rule below header
-    doc.moveTo(MARGIN, headerBottom).lineTo(A4_W - MARGIN, headerBottom)
-      .strokeColor(GOLD).lineWidth(1.5).stroke();
-    doc.y = headerBottom + 10;
-
-    // =================================================================
-    // INSTRUCTIONS SECTION — planner's human layer
-    //
-    // Only rendered if the planner has filled in any instruction content.
-    // Three sub-blocks, each independently optional:
-    //   - Special instructions (free-form paragraph, gold-accented box)
-    //   - Day-of contact (name + role + phone + email)
-    //   - Access notes (service entrance, parking, load-in rules)
-    //
-    // Rendered BEFORE the diagram so the hallkeeper reads it first.
-    // =================================================================
-    if (data.instructions !== null) {
-      renderInstructions(doc, data.instructions);
-    }
-
-    // =================================================================
-    // DIAGRAM
-    // =================================================================
-    const diagH = 160;
-    const diagY = doc.y;
-
-    if (diagramBuffer !== null) {
-      doc.image(diagramBuffer, MARGIN, diagY, {
-        width: CONTENT_W, height: diagH,
-        fit: [CONTENT_W, diagH], align: "center", valign: "center",
-      });
-      doc.save();
-      doc.rect(MARGIN, diagY, CONTENT_W, diagH)
-        .strokeColor("#e0e0e0").lineWidth(0.5).stroke();
-      doc.restore();
-    } else {
-      doc.save();
-      doc.rect(MARGIN, diagY, CONTENT_W, diagH)
-        .strokeColor(RULE).lineWidth(0.5).stroke();
-      doc.font("Helvetica").fontSize(9).fillColor(INK_FAINT);
-      doc.text("Floor plan diagram — generate from the 3D editor", MARGIN, diagY + diagH / 2 - 5, { width: CONTENT_W, align: "center" });
-      doc.restore();
-    }
-    doc.y = diagY + diagH + 14;
-
-    // =================================================================
-    // PHASES
-    // =================================================================
-    for (const phase of data.phases) {
-      if (phase.zones.length === 0) continue;
-      const meta = PHASE_METADATA[phase.phase];
-      const phaseItemCount = phase.zones.reduce((s, z) => z.rows.reduce((ss, r) => ss + r.qty, s), 0);
-      const phaseRowCount = phase.zones.reduce((s, z) => s + z.rows.length, 0);
-
-      ensureSpace(doc, 50);
-
-      // Phase header — bold with item count
-      doc.save();
-      doc.rect(MARGIN, doc.y, CONTENT_W, 18).fill("#f0ede5");
-      doc.restore();
-      doc.font("Helvetica-Bold").fontSize(10).fillColor(INK);
-      doc.text(`${meta.icon}  Phase ${String(meta.order)} — ${meta.label}`, MARGIN + 6, doc.y + 4);
-      doc.font("Helvetica").fontSize(8).fillColor(INK_DIM);
-      doc.text(
-        `${String(phaseItemCount)} items · ${String(phaseRowCount)} rows`,
-        A4_W - MARGIN - 120, doc.y + 5, { width: 114, align: "right" },
-      );
-      doc.y += 22;
-
-      for (const zoneGroup of phase.zones) {
-        ensureSpace(doc, 26);
-
-        // Zone subheader
-        doc.font("Helvetica-Bold").fontSize(7.5).fillColor(INK_DIM);
-        doc.text(`▹  ${zoneGroup.zone.toUpperCase()}`, MARGIN + 6, doc.y);
-        doc.y += 11;
-
-        let rowIdx = 0;
-        for (const row of zoneGroup.rows) {
-          const rowHeight = rowHeightFor(doc, row);
-          ensureSpace(doc, rowHeight);
-          const rowY = doc.y;
-          const indent = row.afterDepth > 0 ? 16 : 0;
-
-          // Alternating row shade — covers the full variable height
-          if (rowIdx % 2 === 0) {
-            doc.save();
-            doc.rect(MARGIN, rowY, CONTENT_W, rowHeight).fill(ROW_SHADE);
-            doc.restore();
-          }
-
-          // Checkbox (3.5mm = ~10pt square)
-          doc.save();
-          doc.rect(MARGIN + 8 + indent, rowY + 3, 10, 10)
-            .strokeColor(INK_DIM).lineWidth(0.6).stroke();
-          doc.restore();
-
-          // Item name
-          const textX = MARGIN + 26 + indent;
-          const qtyColW = 44;
-          const nameW = CONTENT_W - (textX - MARGIN) - qtyColW;
-          doc.font(row.isAccessory ? "Helvetica" : "Helvetica-Bold")
-            .fontSize(9).fillColor(INK);
-          doc.text(row.name, textX, rowY + 3, { width: nameW });
-
-          // "after" badge for dependencies
-          if (row.afterDepth > 0) {
-            doc.font("Helvetica").fontSize(6).fillColor(GOLD);
-            doc.text("AFTER", textX + nameW - 30, rowY + 5, { width: 28, align: "right" });
-          }
-
-          // Quantity — right-aligned, gold
-          doc.font("Helvetica-Bold").fontSize(10).fillColor(GOLD);
-          doc.text(`×${String(row.qty)}`, A4_W - MARGIN - qtyColW, rowY + 3, { width: qtyColW, align: "right" });
-
-          // Planner note (second line, italic gold)
-          if (row.notes.length > 0) {
-            doc.font("Helvetica-Oblique").fontSize(7.5).fillColor(GOLD);
-            doc.text(`▸ ${row.notes}`, textX, rowY + 16, { width: nameW });
-          }
-
-          doc.y = rowY + rowHeight;
-          rowIdx++;
-        }
-        doc.y += 3;
-      }
-      doc.y += 8;
-    }
-
-    // =================================================================
-    // TOTALS
-    // =================================================================
-    if (data.totals.entries.length > 0) {
-      ensureSpace(doc, 36);
-      doc.save();
-      doc.rect(MARGIN, doc.y, CONTENT_W, 0.5).fill(GOLD);
-      doc.restore();
-      doc.y += 6;
-      doc.font("Helvetica-Bold").fontSize(9).fillColor(INK);
-      doc.text(
-        `TOTALS  —  ${String(data.totals.totalItems)} items · ${String(data.totals.totalRows)} rows`,
-        MARGIN, doc.y,
-      );
-      doc.y += 13;
-      doc.font("Helvetica").fontSize(7.5).fillColor(INK_DIM);
-      const parts = data.totals.entries.map((e) => `${String(e.qty)}× ${e.name}`).join("   ·   ");
-      doc.text(parts, MARGIN, doc.y, { width: CONTENT_W });
-      doc.y += 14;
-    }
-
-    // =================================================================
-    // SIGN-OFF AREA
-    // =================================================================
-    ensureSpace(doc, 60);
-    doc.y += 10;
-    doc.moveTo(MARGIN, doc.y).lineTo(A4_W - MARGIN, doc.y)
-      .strokeColor(RULE).lineWidth(0.5).stroke();
-    doc.y += 12;
-    doc.font("Helvetica-Bold").fontSize(8).fillColor(INK_DIM);
-    doc.text("Setup verified by:", MARGIN, doc.y);
-    doc.moveTo(MARGIN + 90, doc.y + 10).lineTo(MARGIN + 280, doc.y + 10)
-      .strokeColor(INK_FAINT).lineWidth(0.5).stroke();
-    doc.font("Helvetica").fontSize(8).fillColor(INK_DIM);
-    doc.text("Date:", MARGIN + 300, doc.y);
-    doc.moveTo(MARGIN + 330, doc.y + 10).lineTo(A4_W - MARGIN, doc.y + 10)
-      .strokeColor(INK_FAINT).lineWidth(0.5).stroke();
-    doc.y += 20;
-
-    // Fire safety note
-    doc.font("Helvetica").fontSize(6.5).fillColor(INK_FAINT);
-    doc.text(
-      "Fire exits must remain unobstructed at all times. Maximum occupancy must be observed per venue licence. " +
-      "Report any safety concerns to the duty manager immediately.",
-      MARGIN, doc.y, { width: CONTENT_W },
-    );
-
-    // =================================================================
-    // FOOTER ON EVERY PAGE (added via buffered pages)
-    // =================================================================
-    const pages = doc.bufferedPageRange();
-    const totalPages = pages.start + pages.count;
-
-    for (let i = pages.start; i < pages.start + pages.count; i++) {
-      doc.switchToPage(i);
-      const footerTop = A4_H - FOOTER_H;
-
-      doc.save();
-      doc.moveTo(MARGIN, footerTop).lineTo(A4_W - MARGIN, footerTop)
-        .strokeColor(RULE).lineWidth(0.3).stroke();
-
-      // QR code (page 1 only)
-      if (i === 0 && qrBuffer !== null) {
-        doc.image(qrBuffer, MARGIN, footerTop + 6, { width: 36, height: 36 });
-        doc.font("Helvetica").fontSize(5.5).fillColor(INK_FAINT);
-        doc.text("Web view", MARGIN, footerTop + 43, { width: 36, align: "center" });
-      }
-
-      // Venue + generation time (all pages)
-      const textLeft = i === 0 && qrBuffer !== null ? MARGIN + 50 : MARGIN;
-      doc.font("Helvetica").fontSize(6.5).fillColor(INK_FAINT);
-      doc.text(`${data.venue.name}  ·  ${data.venue.address}`, textLeft, footerTop + 10, { width: CONTENT_W - 80 });
-
-      const genTime = new Date(data.generatedAt).toLocaleString("en-GB", {
-        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
-      });
-      doc.text(`Generated by VenViewer  ·  ${genTime}`, textLeft, footerTop + 22, { width: CONTENT_W - 80 });
-
-      // Approval audit line (every page) — only rendered when the sheet
-      // carries an approval stamp. Gives the hallkeeper an at-a-glance
-      // "who signed off + what version" regardless of which page they're
-      // holding.
-      if (data.approval !== null) {
-        const a = data.approval;
-        // Same venue-timezone pinning as the top banner — footer shows
-        // time-of-day too so audit readers can cross-reference the
-        // exact approval moment in the review-history log.
-        const approvedDate = new Date(a.approvedAt).toLocaleString("en-GB", {
-          day: "2-digit", month: "short", year: "numeric",
-          hour: "2-digit", minute: "2-digit", timeZone: data.venue.timezone,
-        });
-        doc.font("Helvetica-Bold").fontSize(6.5).fillColor(BRAND.greenDeep);
-        doc.text(
-          `Approved v${String(a.version)}  ·  ${a.approverName}  ·  ${approvedDate}`,
-          textLeft, footerTop + 34, { width: CONTENT_W - 80 },
-        );
-      }
-
-      // Page number (all pages, right-aligned)
-      doc.font("Helvetica-Bold").fontSize(8).fillColor(INK_DIM);
-      doc.text(`Page ${String(i + 1)} of ${String(totalPages)}`, A4_W - MARGIN - 80, footerTop + 14, { width: 80, align: "right" });
-
-      doc.restore();
-    }
-
-    doc.end();
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function ensureSpace(doc: Doc, needed: number): void {
-  if (doc.y + needed > A4_H - FOOTER_H - 10) {
-    doc.addPage();
-    doc.y = MARGIN;
-  }
-}
-
-function fmtTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-}
-
-function fmtDims(space: { widthM: number; lengthM: number; heightM: number }): string {
-  return `${String(space.widthM)}m × ${String(space.lengthM)}m × ${String(space.heightM)}m`;
-}
-
-function fmtLayout(style: string): string {
-  return style.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function decodeDataUrl(url: string): Buffer | null {
-  if (!url.startsWith("data:image/")) return null;
-  const commaIdx = url.indexOf(",");
-  if (commaIdx < 0) return null;
-  try {
-    return Buffer.from(url.slice(commaIdx + 1), "base64");
-  } catch {
-    return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Instructions block renderer
-//
-// Renders the planner's human layer: special instructions, day-of
-// contact, access notes. Each sub-block is independently optional.
-// Structured so the hallkeeper's eye lands on special instructions
-// first (fire safety, VIP guests, etc.) — that block is the gold
-// one with a heavy rule on the left edge.
-// ---------------------------------------------------------------------------
-
-function renderInstructions(doc: Doc, ins: EventInstructions): void {
-  const blockStartY = doc.y;
-  let anyRendered = false;
-
-  // ---- Special instructions (the headline) ------------------------------
-  if (ins.specialInstructions.trim().length > 0) {
-    const text = ins.specialInstructions.trim();
-    const innerW = CONTENT_W - 16;
-    // Set the draw font BEFORE measuring: heightOfString uses the
-    // currently-active font/size. Measuring at whatever was last set
-    // (could be 7.5pt from the timing-callout chips) while drawing at
-    // 9pt under-measured the box by ~17–20% and spilled the last lines
-    // into the diagram below.
-    doc.font("Helvetica").fontSize(9);
-    const textH = doc.heightOfString(text, { width: innerW });
-    const blockH = Math.max(28, textH + 24);
-    // Reserve space before drawing: doc.text auto-paginates when it
-    // overflows, but doc.roundedRect does not — so without ensureSpace a
-    // long paragraph near the bottom of the page would clip its yellow
-    // box off-page while the text alone paginates to page 2.
-    ensureSpace(doc, blockH + 6);
-    const y0 = doc.y;
-    doc.save();
-    doc.roundedRect(MARGIN, y0, CONTENT_W, blockH, 4).fill("#fff9e8");
-    doc.rect(MARGIN, y0, 3, blockH).fill(GOLD);
-    doc.restore();
-    doc.font("Helvetica-Bold").fontSize(7).fillColor(GOLD);
-    doc.text("SPECIAL INSTRUCTIONS", MARGIN + 12, y0 + 6);
-    doc.font("Helvetica").fontSize(9).fillColor(INK);
-    doc.text(text, MARGIN + 12, y0 + 17, { width: innerW });
-    doc.y = y0 + blockH + 6;
-    anyRendered = true;
-  }
-
-  // ---- Day-of contact + access notes side-by-side -----------------------
-  const hasContact = ins.dayOfContact !== null;
-  const hasAccess = ins.accessNotes.trim().length > 0;
-
-  if (hasContact || hasAccess) {
-    const colW = hasContact && hasAccess ? (CONTENT_W - 8) / 2 : CONTENT_W;
-
-    // Measure both sub-blocks (at their draw font) to determine the row
-    // height, then ensureSpace and draw. Same rationale as above.
-    let blockH = 0;
-    if (hasContact && ins.dayOfContact !== null) {
-      blockH = Math.max(blockH, measureContactBlock(ins.dayOfContact));
-    }
-    if (hasAccess) {
-      doc.font("Helvetica").fontSize(9);
-      blockH = Math.max(blockH, measureAccessBlock(doc, ins.accessNotes.trim(), colW));
-    }
-
-    ensureSpace(doc, blockH + 6);
-    const y0 = doc.y;
-
-    if (hasContact && ins.dayOfContact !== null) {
-      renderContactBlock(doc, ins.dayOfContact, MARGIN, y0, colW);
-    }
-    if (hasAccess) {
-      const accessX = hasContact ? MARGIN + colW + 8 : MARGIN;
-      renderAccessBlock(doc, ins.accessNotes.trim(), accessX, y0, colW);
-    }
-
-    doc.y = y0 + blockH + 6;
-    anyRendered = true;
-  }
-
-  // ---- Accessibility callouts -------------------------------------------
-  // Critical items (hearing loop, wheelchair spaces, sign-language
-  // interpreter) get a red-bordered band the hallkeeper cannot miss.
-  // Warning/info callouts render in a softer neutral block.
-  const callouts = buildAccessibilityCallouts(ins.accessibility);
-  if (callouts.length > 0) {
-    renderAccessibilityPdf(doc, callouts);
-    anyRendered = true;
-  }
-
-  // ---- Dietary summary --------------------------------------------------
-  // Compact one-row block with total + per-diet chips + (optional)
-  // allergy callout. Only renders if the planner provided real counts.
-  if (ins.dietary !== null && hasDietaryContent(ins.dietary)) {
-    renderDietaryPdf(doc, ins.dietary);
-    anyRendered = true;
-  }
-
-  // ---- Door schedule ----------------------------------------------------
-  // Per-door chronological timeline. Events already sorted by the shared
-  // buildDoorScheduleSummary helper (renderer-identical across PDF + web).
-  const doorSummary = buildDoorScheduleSummary(ins.doorSchedule);
-  if (doorSummary !== null) {
-    renderDoorSchedulePdf(doc, doorSummary);
-    anyRendered = true;
-  }
-
-  if (anyRendered) {
-    // Thin rule to separate the instructions block from the diagram below
-    doc.moveTo(MARGIN, doc.y).lineTo(A4_W - MARGIN, doc.y)
-      .strokeColor(RULE).lineWidth(0.3).stroke();
-    doc.y += 10;
-  } else {
-    // If no content was rendered (shouldn't happen — resolveInstructions
-    // filters empty blocks — but guard anyway), reset y to start.
-    doc.y = blockStartY;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Accessibility renderer — critical band + secondary info block
-//
-// Two sub-blocks, drawn in order:
-//   1. Critical callouts (hearing loop, wheelchair, interpreter) — red
-//      border, uppercase "CRITICAL — ACTION REQUIRED" header. This is the
-//      band the hallkeeper's eye must land on.
-//   2. Warning + info callouts (step-free, large-print, notes) — neutral
-//      border, compact list. Rendered below the critical band.
-//
-// Measure-then-allocate pattern: compute the total block height at the
-// current font before calling ensureSpace, so a late-page callout
-// doesn't clip across a page break.
-// ---------------------------------------------------------------------------
-
-function renderAccessibilityPdf(
-  doc: Doc,
-  callouts: readonly AccessibilityCallout[],
-): void {
-  const critical = callouts.filter((c) => c.severity === "critical");
-  const other = callouts.filter((c) => c.severity !== "critical");
-  const innerW = CONTENT_W - 16;
-
-  // --- Critical band -----------------------------------------------------
-  if (critical.length > 0) {
-    doc.font("Helvetica").fontSize(9);
-    const lineHeights = critical.map(
-      (c) => doc.heightOfString(`${c.label}: ${c.detail}`, { width: innerW }),
-    );
-    const bodyH = lineHeights.reduce((a, b) => a + b, 0) + Math.max(0, critical.length - 1) * 2;
-    const blockH = 22 + bodyH;
-    ensureSpace(doc, blockH + 6);
-    const y0 = doc.y;
-
-    doc.save();
-    doc.roundedRect(MARGIN, y0, CONTENT_W, blockH, 4).fill(SEVERITY_PALETTE.critical.background);
-    doc.rect(MARGIN, y0, 3, blockH).fill(SEVERITY_PALETTE.critical.border);
-    doc.restore();
-
-    doc.font("Helvetica-Bold").fontSize(7).fillColor(SEVERITY_PALETTE.critical.foreground);
-    doc.text("CRITICAL — ACTION REQUIRED BEFORE GUESTS ARRIVE", MARGIN + 12, y0 + 6);
-
-    let cursorY = y0 + 17;
-    for (const c of critical) {
-      doc.font("Helvetica-Bold").fontSize(9).fillColor(SEVERITY_PALETTE.critical.foreground);
-      doc.text(`${c.label}:`, MARGIN + 12, cursorY, { continued: true });
-      doc.font("Helvetica").fillColor(INK);
-      doc.text(` ${c.detail}`, { width: innerW });
-      cursorY = doc.y + 2;
-    }
-
-    doc.y = y0 + blockH + 6;
-  }
-
-  // --- Warning + info block ---------------------------------------------
-  if (other.length > 0) {
-    doc.font("Helvetica").fontSize(8.5);
-    const lineHeights = other.map(
-      (c) => doc.heightOfString(`${c.label}: ${c.detail}`, { width: innerW }),
-    );
-    const bodyH = lineHeights.reduce((a, b) => a + b, 0) + Math.max(0, other.length - 1) * 2;
-    const blockH = 18 + bodyH;
-    ensureSpace(doc, blockH + 6);
-    const y0 = doc.y;
-
-    doc.save();
-    doc.roundedRect(MARGIN, y0, CONTENT_W, blockH, 3).fill(ROW_SHADE);
-    doc.rect(MARGIN, y0, 2, blockH).fill(RULE);
-    doc.restore();
-
-    doc.font("Helvetica-Bold").fontSize(7).fillColor(INK_DIM);
-    doc.text("ACCESSIBILITY", MARGIN + 10, y0 + 5);
-
-    let cursorY = y0 + 14;
-    for (const c of other) {
-      doc.font("Helvetica-Bold").fontSize(8.5).fillColor(INK);
-      doc.text(`${c.label}:`, MARGIN + 10, cursorY, { continued: true });
-      doc.font("Helvetica").fillColor(INK_DIM);
-      doc.text(` ${c.detail}`, { width: innerW });
-      cursorY = doc.y + 2;
-    }
-
-    doc.y = y0 + blockH + 6;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Dietary renderer — total count + per-diet chips + allergy callout
-//
-// Layout: one header row with gold total + six per-diet chips on the
-// remainder of the line. If `otherAllergies` is non-empty, a red-bar
-// allergies row draws underneath. Single-row design keeps vertical
-// density high; long events already absorb a lot of page real estate.
-// ---------------------------------------------------------------------------
-
-const DIETARY_CHIPS: readonly {
-  readonly key: "vegetarian" | "vegan" | "glutenFree" | "nutFree" | "halal" | "kosher";
-  readonly label: string;
-}[] = [
-  { key: "vegetarian", label: "Veg" },
-  { key: "vegan", label: "Vegan" },
-  { key: "glutenFree", label: "GF" },
-  { key: "nutFree", label: "Nut-free" },
-  { key: "halal", label: "Halal" },
-  { key: "kosher", label: "Kosher" },
-];
-
-function renderDietaryPdf(doc: Doc, dietary: DietarySummary): void {
-  const total = dietaryTotal(dietary);
-  const trimmedAllergies = dietary.otherAllergies.trim();
-  const entries = DIETARY_CHIPS
-    .map((d) => ({ ...d, count: dietary[d.key] }))
-    .filter((d) => d.count > 0);
-
-  const allergiesH = trimmedAllergies.length > 0
-    ? (doc.font("Helvetica").fontSize(8.5), 14 + doc.heightOfString(trimmedAllergies, { width: CONTENT_W - 16 }))
-    : 0;
-  const blockH = 26 + allergiesH;
-  ensureSpace(doc, blockH + 6);
-  const y0 = doc.y;
-
-  doc.save();
-  doc.roundedRect(MARGIN, y0, CONTENT_W, blockH, 3).fill(ROW_SHADE);
-  doc.rect(MARGIN, y0, 3, blockH).fill(GOLD);
-  doc.restore();
-
-  doc.font("Helvetica-Bold").fontSize(7).fillColor(GOLD);
-  doc.text("DIETARY", MARGIN + 12, y0 + 5, { continued: true });
-  doc.fillColor(INK_DIM).font("Helvetica").text(` — `, { continued: true });
-  doc.font("Helvetica-Bold").fontSize(11).fillColor(GOLD);
-  doc.text(String(total), { continued: true });
-  doc.font("Helvetica").fontSize(8.5).fillColor(INK_DIM);
-  doc.text(` special meals`, { continued: false });
-
-  if (entries.length > 0) {
-    const parts = entries.map((d) => `${String(d.count)} ${d.label}`);
-    doc.font("Helvetica").fontSize(9).fillColor(INK);
-    doc.text(parts.join("  ·  "), MARGIN + 12, y0 + 16, { width: CONTENT_W - 24 });
-  }
-
-  if (trimmedAllergies.length > 0) {
-    const ay = y0 + 26;
-    doc.save();
-    doc.rect(MARGIN + 10, ay, CONTENT_W - 20, allergiesH - 2).fill(SEVERITY_PALETTE.critical.background);
-    doc.rect(MARGIN + 10, ay, 2, allergiesH - 2).fill(SEVERITY_PALETTE.critical.border);
-    doc.restore();
-    doc.font("Helvetica-Bold").fontSize(7).fillColor(SEVERITY_PALETTE.critical.foreground);
-    doc.text("ALLERGIES", MARGIN + 16, ay + 3);
-    doc.font("Helvetica").fontSize(8.5).fillColor(INK);
-    doc.text(trimmedAllergies, MARGIN + 16, ay + 12, { width: CONTENT_W - 32 });
-  }
-
-  doc.y = y0 + blockH + 6;
-}
-
-// ---------------------------------------------------------------------------
-// Door schedule renderer — per-door chronological timeline
-//
-// Each door gets a bold label then a sequence of "TIME KIND note" rows.
-// Kind prints in a coloured pill (green for OPEN, muted for LOCK) so the
-// hallkeeper's eye can tell at a glance whether a time window means
-// "let people in" or "secure the building".
-// ---------------------------------------------------------------------------
-
-function renderDoorSchedulePdf(doc: Doc, summary: DoorScheduleSummary): void {
-  const fmtTime = (iso: string): string => {
     try {
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return iso;
-      const h = String(d.getHours()).padStart(2, "0");
-      const m = String(d.getMinutes()).padStart(2, "0");
-      return `${h}:${m}`;
-    } catch {
-      return iso;
+      registerSheetFonts(doc);
+      const flow = new Flow(doc);
+      header(flow, data, marks);
+      facts(flow, data);
+      const plannerNotesLeft = brief(flow, data);
+      setupPage(flow, data, marks.copyLine, plannerNotesLeft);
+      signOff(flow);
+      martynsLaw(flow, data);
+      footers(doc, data, marks.copyLine);
+      doc.end();
+    } catch (err) {
+      fail(err);
     }
-  };
-
-  // Measure
-  doc.font("Helvetica").fontSize(8.5);
-  const innerW = CONTENT_W - 16;
-  let bodyH = 0;
-  for (const entry of summary.entries) {
-    bodyH += 13; // label line
-    if (entry.events.length === 0) {
-      bodyH += 12;
-    } else {
-      bodyH += entry.events.length * 12;
-    }
-    bodyH += 4; // inter-door gap
-  }
-  const blockH = 18 + bodyH;
-  ensureSpace(doc, blockH + 6);
-  const y0 = doc.y;
-
-  doc.save();
-  doc.roundedRect(MARGIN, y0, CONTENT_W, blockH, 3).fill(ROW_SHADE);
-  doc.restore();
-
-  doc.font("Helvetica-Bold").fontSize(7).fillColor(INK_DIM);
-  doc.text("DOOR SCHEDULE", MARGIN + 10, y0 + 5);
-
-  let cursorY = y0 + 14;
-  for (const entry of summary.entries) {
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(INK);
-    doc.text(entry.label, MARGIN + 10, cursorY);
-    cursorY += 13;
-
-    if (entry.events.length === 0) {
-      doc.font("Helvetica").fontSize(8.5).fillColor(INK_FAINT);
-      doc.text("No events scheduled", MARGIN + 22, cursorY);
-      cursorY += 12;
-    } else {
-      for (const ev of entry.events) {
-        const openColor = BRAND.green;
-        const kindColor = ev.kind === "open" ? openColor : INK_FAINT;
-
-        // time
-        doc.font("Helvetica-Bold").fontSize(8.5).fillColor(INK);
-        doc.text(fmtTime(ev.at), MARGIN + 22, cursorY, { continued: true });
-
-        // kind pill-ish text
-        doc.font("Helvetica-Bold").fontSize(7).fillColor(kindColor);
-        doc.text(`  ${ev.kind.toUpperCase()}`, { continued: true });
-
-        // note
-        if (ev.note.trim().length > 0) {
-          doc.font("Helvetica").fontSize(8.5).fillColor(INK_DIM);
-          doc.text(`  ${ev.note.trim()}`, { width: innerW - 40 });
-        } else {
-          doc.text("", { continued: false });
-        }
-        cursorY += 12;
-      }
-    }
-    cursorY += 4;
-  }
-
-  doc.y = y0 + blockH + 6;
-}
-
-function contactLines(c: { name: string; role: string; phone: string; email: string }): string[] {
-  const lines: string[] = [c.name];
-  if (c.role.length > 0) lines[0] = `${c.name}  ·  ${c.role}`;
-  if (c.phone.length > 0) lines.push(c.phone);
-  if (c.email.length > 0) lines.push(c.email);
-  return lines;
-}
-
-function measureContactBlock(
-  c: { name: string; role: string; phone: string; email: string },
-): number {
-  return 18 + contactLines(c).length * 12;
-}
-
-function measureAccessBlock(doc: Doc, text: string, w: number): number {
-  // Caller is responsible for setting the draw font before calling.
-  const innerW = w - 20;
-  return 22 + doc.heightOfString(text, { width: innerW });
-}
-
-function renderContactBlock(
-  doc: Doc,
-  c: { name: string; role: string; phone: string; email: string },
-  x: number,
-  y: number,
-  w: number,
-): number {
-  const lines = contactLines(c);
-  const h = measureContactBlock(c);
-  doc.save();
-  doc.roundedRect(x, y, w, h, 4).fillAndStroke("#f4f1e8", RULE);
-  doc.restore();
-  doc.font("Helvetica-Bold").fontSize(7).fillColor(INK_DIM);
-  doc.text("DAY-OF CONTACT", x + 10, y + 6);
-
-  doc.font("Helvetica-Bold").fontSize(10).fillColor(INK);
-  doc.text(lines[0] ?? "", x + 10, y + 18, { width: w - 20 });
-  if (lines.length > 1) {
-    doc.font("Helvetica").fontSize(9).fillColor(INK_DIM);
-    for (let i = 1; i < lines.length; i++) {
-      doc.text(lines[i] ?? "", x + 10, y + 18 + i * 12, { width: w - 20 });
-    }
-  }
-  return h;
-}
-
-function renderAccessBlock(doc: Doc, text: string, x: number, y: number, w: number): number {
-  const innerW = w - 20;
-  doc.font("Helvetica").fontSize(9);
-  const h = measureAccessBlock(doc, text, w);
-  doc.save();
-  doc.roundedRect(x, y, w, h, 4).fillAndStroke("#f4f1e8", RULE);
-  doc.restore();
-  doc.font("Helvetica-Bold").fontSize(7).fillColor(INK_DIM);
-  doc.text("ACCESS & LOAD-IN", x + 10, y + 6);
-  doc.font("Helvetica").fontSize(9).fillColor(INK);
-  doc.text(text, x + 10, y + 18, { width: innerW });
-  return h;
-}
-
-/**
- * Row height is variable: standard rows are ROW_H; rows with a planner
- * note grow to accommodate however many wrapped lines the note produces
- * at the draw font (Helvetica-Oblique 7.5pt, constrained to `nameW`).
- * A fixed +10pt allowance only covered one line — multi-line notes
- * then spilled into the following row's shade and content, and the
- * page-break guard (ensureSpace) reserved too little space near the
- * footer. Measuring against the draw font keeps shade, next-row
- * positioning, and page breaks in agreement.
- *
- * `nameW` is the text column width for the row: CONTENT_W minus the
- * textX offset (26 + indent for nested rows) and the 44pt qty column.
- * We take the non-indented width here — long notes on nested rows
- * truncate to the same budget, which is conservative (the actual
- * render has slightly less room when afterDepth > 0).
- */
-function rowHeightFor(doc: Doc, row: ManifestRowV2): number {
-  if (row.notes.length === 0) return ROW_H;
-  const nameW = CONTENT_W - 26 - 44;
-  doc.font("Helvetica-Oblique").fontSize(7.5);
-  const notesH = doc.heightOfString(`▸ ${row.notes}`, { width: nameW });
-  // Base row + 3pt lead between name and note + measured note height
-  // + 3pt trailing pad so the next row's shade doesn't touch the note.
-  return ROW_H + 3 + notesH + 3;
-}
-
-// ---------------------------------------------------------------------------
-// Approval banner — rendered at the very top of page 1 on approved sheets
-//
-// Visual: a 18pt-tall green band running full-width just under the gold
-// accent bar. Sits in y=[6..24], which is the blank zone between the
-// gold bar (y=0..4) and the "HALLKEEPER SHEET" label (y=MARGIN-4=32).
-// That means downstream header coordinates do NOT shift when approval
-// is present — a draft sheet and an approved sheet paginate identically.
-//
-// Left side:  checkmark + "APPROVED v{N}" (white on greenDeep)
-// Right side: approver + date, right-aligned
-//
-// The band is intentionally NOT a watermark stamp across the whole
-// page — operators reported that prior mockups with diagonal "APPROVED"
-// stamps obscured the diagram and rows. A top band is authoritative
-// without fighting the content.
-// ---------------------------------------------------------------------------
-
-function renderApprovalBanner(
-  doc: Doc,
-  approval: SheetApproval,
-  timezone: string,
-): void {
-  const bandY = 6;
-  const bandH = 18;
-  // Venue-local timezone pins the rendered date for audit purposes —
-  // the approvedAt field is UTC ISO-8601 and we must not let the
-  // host's default locale drift the displayed date by a day near
-  // midnight UTC. `timezone` is a per-venue IANA identifier surfaced
-  // via migration 0015 (`venues.timezone` column).
-  const approvedDate = new Date(approval.approvedAt).toLocaleDateString("en-GB", {
-    day: "2-digit", month: "short", year: "numeric", timeZone: timezone,
-  });
-
-  doc.save();
-  doc.rect(0, bandY, A4_W, bandH).fill(BRAND.greenDeep);
-  doc.restore();
-
-  // Left and right are placed in a split layout so long approver names
-  // (schema caps at 200 chars) cannot overlap the right-aligned block.
-  // leftW covers "✓ APPROVED · v{N}" at Helvetica-Bold 10pt — 180pt is
-  // enough for up to v9999. rightW takes the remainder.
-  const leftW = 180;
-  const rightW = CONTENT_W - leftW - 8;
-
-  doc.font("Helvetica-Bold").fontSize(10).fillColor("#ffffff");
-  doc.text(
-    `✓  APPROVED  ·  v${String(approval.version)}`,
-    MARGIN, bandY + 4, { width: leftW, ellipsis: true },
-  );
-
-  doc.font("Helvetica").fontSize(8.5).fillColor("#ffffff");
-  const rightText = `${approval.approverName}  ·  ${approvedDate}`;
-  doc.text(rightText, MARGIN + leftW + 8, bandY + 5, {
-    width: rightW, align: "right", ellipsis: true,
   });
 }
 
-async function generateQr(url: string, size: number): Promise<Buffer | null> {
+/** The QR's modules as rows of "0"/"1", or null when the encoder fails. */
+async function qrModules(url: string): Promise<string[] | null> {
   try {
     const QRCode = await import("qrcode");
-    const dataUrl = await QRCode.toDataURL(url, {
-      width: size, margin: 1,
-      color: { dark: "#333333", light: "#ffffff" },
-    });
-    const base64 = dataUrl.split(",")[1];
-    if (base64 === undefined) return null;
-    return Buffer.from(base64, "base64");
+    const { modules } = QRCode.create(url, { errorCorrectionLevel: "M" });
+    const rows: string[] = [];
+    for (let row = 0; row < modules.size; row++) {
+      let line = "";
+      for (let col = 0; col < modules.size; col++) line += modules.get(row, col) === 1 ? "1" : "0";
+      rows.push(line);
+    }
+    return rows;
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Paper that knows its version (services/sheet-paper-check.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * What the page-1 QR code opens, and the line that says so. A served sheet
+ * carries a paper check: its QR leads to the no-sign-in page that answers
+ * only whether this copy is current, and carries this copy's printed minute
+ * so that page can repeat it when there is no signal. Without one (an
+ * encoder failure) the QR stays the sign-in link.
+ */
+export function sheetQrTarget(data: HallkeeperSheetV2): { readonly url: string; readonly caption: string } {
+  if (data.paperCheck === undefined) {
+    return { url: data.webViewUrl, caption: "Scan to open this sheet on a phone (sign-in needed)." };
+  }
+  const printed = venueWallClock(data.generatedAt, data.venue.timezone);
+  return {
+    url: printed === null ? data.paperCheck.url : withPrintedAt(data.paperCheck.url, printed),
+    caption: "Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.",
+  };
+}
+
+/** The copy's version in words: "v7, issued 16 Oct 14:02, printed 17 Oct 06:02". */
+export function sheetCopyLine(data: HallkeeperSheetV2): string {
+  return describeSheetCopy({
+    version: data.approval?.version ?? null,
+    issuedAt: data.approval?.approvedAt ?? null,
+    printedAt: data.generatedAt,
+    timeZone: data.venue.timezone,
+  });
 }

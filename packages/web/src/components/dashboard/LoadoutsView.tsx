@@ -7,6 +7,8 @@ import { LoadoutDetail } from "./LoadoutDetail.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
+import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { useLatestRequest } from "../../hooks/use-latest-request.js";
 
 // ---------------------------------------------------------------------------
 // LoadoutsView — space selector + loadout grid + create
@@ -23,7 +25,7 @@ const shellStyle: React.CSSProperties = {
 const panelStyle: React.CSSProperties = {
   background:
     "linear-gradient(135deg, rgba(255,255,255,0.055), rgba(255,255,255,0.018)), rgba(9,14,16,0.94)",
-  border: "1px solid rgba(215, 181, 109, 0.24)",
+  border: "1px solid rgba(201, 138, 91, 0.24)",
   borderRadius: 12,
   boxShadow: "0 22px 70px rgba(0,0,0,0.28)",
 };
@@ -43,9 +45,9 @@ const btnStyle: React.CSSProperties = {
   minHeight: 40,
   padding: "8px 16px",
   fontSize: 13,
-  fontWeight: 800,
-  background: "linear-gradient(135deg, #d7b56d, #f0cf84)",
-  backgroundColor: "#d7b56d",
+  fontWeight: 700,
+  background: "linear-gradient(135deg, #c98a5b, #dca475)",
+  backgroundColor: "#c98a5b",
   color: "#0a0b0b",
   border: "1px solid rgba(255,224,154,0.52)",
   borderRadius: 8,
@@ -57,14 +59,14 @@ const secondaryBtnStyle: React.CSSProperties = {
   background: "rgba(255,247,232,0.07)",
   backgroundColor: "rgba(255,247,232,0.07)",
   color: "#fff7e8",
-  border: "1px solid rgba(215,181,109,0.25)",
+  border: "1px solid rgba(201, 138, 91,0.25)",
 };
 
 const fieldStyle: React.CSSProperties = {
   width: "100%",
   padding: 10,
   fontSize: 14,
-  border: "1px solid rgba(215,181,109,0.28)",
+  border: "1px solid rgba(201, 138, 91,0.28)",
   borderRadius: 8,
   boxSizing: "border-box",
   background: "rgba(255,247,232,0.08)",
@@ -132,8 +134,11 @@ export function LoadoutsView(): React.ReactElement {
 
   useEffect(() => { loadSpaces(); }, [loadSpaces]);
 
-  // Load loadouts for selected space
-  const loadSelectedLoadouts = useCallback((): void => {
+  // Load loadouts for selected space. Only the latest read may answer: a
+  // slow read for the room just left never fills the room now shown.
+  const loadoutsRequest = useLatestRequest();
+  const loadSelectedLoadouts = useCallback((announceFailure = true): void => {
+    const owns = loadoutsRequest.begin();
     if (selectedSpaceId === null || venueId === "") {
       setLoadouts([]);
       setLoadoutsState("idle");
@@ -145,16 +150,18 @@ export function LoadoutsView(): React.ReactElement {
     setLoadouts([]);
     void loadoutsApi.listLoadouts(venueId, selectedSpaceId)
       .then((items) => {
+        if (!owns()) return;
         setLoadouts([...items]);
         setLoadoutsState("loaded");
       })
       .catch((error: unknown) => {
+        if (!owns()) return;
         setLoadouts([]);
         setLoadoutsState("error");
         setLoadoutsError(error instanceof Error ? error.message : "Loadouts are unavailable.");
-        addToast("Failed to load loadouts", "error");
+        if (announceFailure) addToast("Failed to load loadouts", "error");
       });
-  }, [selectedSpaceId, venueId, addToast]);
+  }, [selectedSpaceId, venueId, addToast, loadoutsRequest]);
 
   useEffect(() => { loadSelectedLoadouts(); }, [loadSelectedLoadouts]);
 
@@ -164,20 +171,21 @@ export function LoadoutsView(): React.ReactElement {
     setCreateError(null);
     try {
       await loadoutsApi.createLoadout(venueId, selectedSpaceId, createName.trim(), createDesc.trim() !== "" ? createDesc.trim() : undefined);
-      addToast("Loadout created", "success");
-      setShowCreate(false);
-      setCreateName("");
-      setCreateDesc("");
-      // Refresh
-      const updated = await loadoutsApi.listLoadouts(venueId, selectedSpaceId);
-      setLoadouts(updated);
-      setLoadoutsState("loaded");
     } catch (error: unknown) {
       setCreateError(error instanceof Error ? error.message : "Could not create this loadout.");
       addToast("Failed to create loadout", "error");
+      return;
     } finally {
       setCreateBusy(false);
     }
+    // It is made. The list is read again after, outside the create: a read
+    // that fails says so on the list (with its Retry), never that the
+    // create failed.
+    addToast("Loadout created", "success");
+    setShowCreate(false);
+    setCreateName("");
+    setCreateDesc("");
+    loadSelectedLoadouts(false);
   };
 
   if (selectedLoadoutId !== null && selectedSpaceId !== null) {
@@ -199,10 +207,9 @@ export function LoadoutsView(): React.ReactElement {
   if (venueId === "") {
     return (
       <section style={{ ...panelStyle, padding: 24 }} role="status">
-        <p style={{ color: "#d7b56d", fontSize: 12, fontWeight: 850, letterSpacing: "0.08em", textTransform: "uppercase", margin: 0 }}>Reference loadouts</p>
-        <h2 style={{ margin: "8px 0", fontSize: 24, fontFamily: "Georgia, 'Times New Roman', serif", letterSpacing: 0 }}>No venue assigned</h2>
+        <h2 style={{ margin: "8px 0", fontSize: 24, fontFamily: "var(--house-serif)", lineHeight: 1.2, letterSpacing: 0 }}>No venue assigned</h2>
         <p style={{ margin: 0, color: "rgba(246,241,232,0.72)", lineHeight: 1.55 }}>
-          Reference setup packs are venue-scoped. Ask an admin to attach your user to a venue before creating room setup evidence.
+          Ask an admin to assign your account to a venue.
         </p>
       </section>
     );
@@ -215,8 +222,8 @@ export function LoadoutsView(): React.ReactElement {
         {spaces.map((s) => (
           <button key={s.id} type="button"
             style={{
-              padding: "8px 16px", fontSize: 13, borderRadius: 8, border: "1px solid rgba(215,181,109,0.25)",
-              background: s.id === selectedSpaceId ? "rgba(215,181,109,0.2)" : "rgba(255,247,232,0.07)",
+              padding: "8px 16px", fontSize: 13, borderRadius: 8, border: "1px solid rgba(201, 138, 91,0.25)",
+              background: s.id === selectedSpaceId ? "rgba(201, 138, 91,0.2)" : "rgba(255,247,232,0.07)",
               color: s.id === selectedSpaceId ? "#fff7e8" : "rgba(246,241,232,0.72)",
               cursor: "pointer",
             }}
@@ -228,15 +235,14 @@ export function LoadoutsView(): React.ReactElement {
 
       <div style={{ ...panelStyle, padding: 18, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
         <div>
-          <p style={{ color: "#68d8d2", fontSize: 12, fontWeight: 850, letterSpacing: "0.08em", margin: 0, textTransform: "uppercase" }}>Operations evidence</p>
-          <h3 style={{ fontSize: 22, fontFamily: "Georgia, 'Times New Roman', serif", fontWeight: 650, margin: "4px 0 0", letterSpacing: 0 }}>Reference Loadouts</h3>
+          <h3 style={{ fontSize: 22, fontFamily: "var(--house-serif)", fontWeight: 650, lineHeight: 1.2, margin: "4px 0 0", letterSpacing: 0 }}>Reference loadouts</h3>
         </div>
         <button type="button" style={{ ...btnStyle, opacity: selectedSpaceId === null ? 0.5 : 1 }}
           disabled={selectedSpaceId === null}
-          onClick={() => { setCreateError(null); setShowCreate(true); }}>New Loadout</button>
+          onClick={() => { setCreateError(null); setShowCreate(true); }}>New loadout</button>
       </div>
 
-      {loading && <div role="status" aria-live="polite" style={{ ...panelStyle, padding: 24, color: "rgba(246,241,232,0.72)" }}>Loading room list...</div>}
+      {loading && <ActivityStatus variant="panel" style={{ ...panelStyle, padding: 24, color: "rgba(246,241,232,0.72)" }}>Loading room list…</ActivityStatus>}
 
       {spacesError !== null && (
         <div role="alert" data-testid="loadout-spaces-error" style={alertStyle}>
@@ -249,23 +255,23 @@ export function LoadoutsView(): React.ReactElement {
 
       {!loading && spacesError === null && spaces.length === 0 && (
         <div style={{ ...panelStyle, padding: 24, color: "rgba(246,241,232,0.72)" }}>
-          No rooms exist for this venue yet. Add rooms in Admin before documenting reference setup packs.
+          Add rooms in Admin to create loadouts.
         </div>
       )}
 
-      {loadoutsState === "loading" && <div role="status" aria-live="polite" style={{ ...panelStyle, padding: 18, color: "rgba(246,241,232,0.72)" }}>Loading setup packs...</div>}
+      {loadoutsState === "loading" && <ActivityStatus variant="panel" style={{ ...panelStyle, padding: 18, color: "rgba(246,241,232,0.72)" }}>Loading setup packs…</ActivityStatus>}
 
       {loadoutsState === "error" && (
         <div role="alert" data-testid="loadouts-list-error" style={alertStyle}>
           <div style={{ marginBottom: 10 }}>Could not load reference loadouts: {loadoutsError}</div>
-          <button type="button" style={secondaryBtnStyle} onClick={loadSelectedLoadouts}>
+          <button type="button" style={secondaryBtnStyle} onClick={() => { loadSelectedLoadouts(); }}>
             Retry loadouts
           </button>
         </div>
       )}
 
       {!loading && loadoutsState === "loaded" && loadouts.length === 0 && (
-        <div style={{ ...panelStyle, padding: 24, color: "rgba(246,241,232,0.72)" }}>No reference loadouts yet. Create one to start documenting room setups with photos.</div>
+        <div style={{ ...panelStyle, padding: 24, color: "rgba(246,241,232,0.72)" }}>No reference loadouts yet.</div>
       )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 12 }}>
@@ -291,7 +297,7 @@ export function LoadoutsView(): React.ReactElement {
           position: "fixed",
           inset: 0,
           background:
-            "radial-gradient(circle at 50% 40%, rgba(104,216,210,0.08), transparent 34%), radial-gradient(circle at 78% 18%, rgba(215,181,109,0.1), transparent 28%), rgba(0,0,0,0.82)",
+            "radial-gradient(circle at 50% 40%, rgba(104,216,210,0.08), transparent 34%), radial-gradient(circle at 78% 18%, rgba(201, 138, 91,0.1), transparent 28%), rgba(0,0,0,0.82)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -306,23 +312,23 @@ export function LoadoutsView(): React.ReactElement {
           tabIndex={-1}
         >
           <div ref={createModalRef} style={{ ...panelStyle, padding: 24, width: 420, maxWidth: "90vw" }} onClick={(e) => { e.stopPropagation(); }}>
-            <h3 id="loadout-create-title" style={{ fontSize: 20, fontWeight: 700, margin: "0 0 16px", color: "#fff7e8" }}>New Reference Loadout</h3>
+            <h3 id="loadout-create-title" style={{ fontSize: 20, fontWeight: 700, margin: "0 0 16px", color: "#fff7e8" }}>New reference loadout</h3>
             {createError !== null && (
               <div role="alert" data-testid="loadout-create-error" style={{ ...alertStyle, marginBottom: 12 }}>
                 {createError}
               </div>
             )}
             <div style={{ marginBottom: 12 }}>
-              <label htmlFor="loadout-create-name" style={{ fontSize: 12, fontWeight: 800, color: "#f1c978", display: "block", marginBottom: 4 }}>Name *</label>
+              <label htmlFor="loadout-create-name" style={{ fontSize: 12, fontWeight: 700, color: "#dca475", display: "block", marginBottom: 4 }}>Name *</label>
               <input id="loadout-create-name" type="text" value={createName} onChange={(e) => { setCreateName(e.target.value); }}
                 style={fieldStyle}
                 placeholder="e.g. Masonic Lodge Setup" />
             </div>
             <div style={{ marginBottom: 16 }}>
-              <label htmlFor="loadout-create-description" style={{ fontSize: 12, fontWeight: 800, color: "#f1c978", display: "block", marginBottom: 4 }}>Description</label>
+              <label htmlFor="loadout-create-description" style={{ fontSize: 12, fontWeight: 700, color: "#dca475", display: "block", marginBottom: 4 }}>Description</label>
               <textarea id="loadout-create-description" value={createDesc} onChange={(e) => { setCreateDesc(e.target.value); }}
                 style={{ ...fieldStyle, minHeight: 70, resize: "vertical" }}
-                placeholder="Full ceremonial layout with altar table..." />
+                placeholder="Full ceremonial layout with altar table…" />
             </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button type="button" onClick={() => { setShowCreate(false); }}
@@ -330,7 +336,7 @@ export function LoadoutsView(): React.ReactElement {
                 style={secondaryBtnStyle}>Cancel</button>
               <button type="button" onClick={() => { void handleCreate(); }}
                 style={{ ...btnStyle, opacity: createName.trim() === "" || createBusy ? 0.5 : 1 }}
-                disabled={createName.trim() === "" || createBusy}>{createBusy ? "Creating..." : "Create"}</button>
+                disabled={createName.trim() === "" || createBusy}>{createBusy && <ActivityIndicator size={16} />} {createBusy ? "Creating…" : "Create"}</button>
             </div>
           </div>
         </div>

@@ -67,14 +67,29 @@ export function releaseDiaryCommandChannel(sender: DiaryCommandSender): void {
 }
 
 /** Route a mutation command-first with REST fallback (see module comment).
- *  ONE commandId is minted per logical operation and travels with BOTH
- *  transports — the fallback passes it as an Idempotency-Key, so the
- *  server's ledger dedupes a channel attempt and its REST retry. */
+ *  ONE commandId per logical operation travels with BOTH transports — the
+ *  fallback passes it as an Idempotency-Key, so the server's ledger dedupes
+ *  a channel attempt and its REST retry. A caller that retries the same
+ *  operation by hand passes the id it used before (hallkeeper-web-8);
+ *  otherwise one is minted. */
 export async function sendViaChannelOrRest(
   buildCommand: (commandId: string) => DiaryCommand,
   restFallback: (commandId: string) => Promise<Booking>,
+  commandId: string = crypto.randomUUID(),
 ): Promise<Booking> {
-  const commandId = crypto.randomUUID();
+  return sendCommandViaChannelOrRest(buildCommand, restFallback, (ack) => ack.booking, commandId);
+}
+
+/** The same routing, for a result that carries more than the booking: a
+ *  transition's resequence rides both its ack and its REST reply. `fromAck`
+ *  reads an applied ack; undefined means the ack lacked the result, and the
+ *  SAME-id REST call replays the recorded outcome instead. */
+export async function sendCommandViaChannelOrRest<T>(
+  buildCommand: (commandId: string) => DiaryCommand,
+  restFallback: (commandId: string) => Promise<T>,
+  fromAck: (ack: DiaryCommandAck) => T | undefined,
+  commandId: string = crypto.randomUUID(),
+): Promise<T> {
   const channel = currentChannel;
   if (channel === null) return restFallback(commandId);
 
@@ -97,11 +112,12 @@ export async function sendViaChannelOrRest(
       ack.details,
     );
   }
-  if (ack.booking === undefined) {
+  const result = fromAck(ack);
+  if (result === undefined) {
     // Defensive: an applied ack should always carry the booking; if a
     // server variant ever omits it, the SAME-id REST call replays the
     // recorded outcome with a fresh row read — authoritative state.
     return restFallback(command.commandId);
   }
-  return ack.booking;
+  return result;
 }

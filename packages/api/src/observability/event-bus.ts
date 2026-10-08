@@ -1,12 +1,18 @@
 import type { FastifyBaseLogger } from "fastify";
-import type { HallkeeperSheetV2, SheetApproval } from "@omnitwin/types";
+import type {
+  HallkeeperSheetV2,
+  ObservationKind,
+  RequestState,
+  SheetApproval,
+  ThreadAudience,
+  ThreadSubject,
+} from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Typed in-process event bus
 //
 // The hallkeeper approval flow has multiple downstream side effects:
 //
-//   - Fire the pdf-prerender service (writes to R2, updates pdfUrl)
 //   - Send configApproved email to the planner
 //   - Send hallkeeperNotified email to each hallkeeper at the venue
 //   - Append a row to configuration_review_history (audit trail)
@@ -74,6 +80,75 @@ export interface EventMap {
     readonly actorUserId: string | null;
     readonly at: string;
   };
+  /** A request moved (Ship Friday slice 10): made, answered, or escalated.
+   *  Emitted AFTER the transaction commits; the /ws/diary hub fans it out to
+   *  the venue's connected staff whose role is in the request's OWN audience,
+   *  which was fixed when the request was made. */
+  readonly "request.changed": {
+    readonly venueId: string;
+    readonly kind: "request.created" | "request.updated" | "request.escalated";
+    readonly requestId: string;
+    readonly bookingId: string | null;
+    readonly roomId: string;
+    readonly state: RequestState;
+    /** The request's stored audience — never the caller's current roles. */
+    readonly audienceRoles: readonly string[];
+    readonly actorUserId: string | null;
+    readonly at: string;
+  };
+  /** Something landed in somebody's inbox. Emitted after the notification
+   *  rows commit, so the unread count a client refetches is already true. */
+  /** A conversation moved (goal 19 S1): a message landed in a thread. Emitted
+   *  AFTER the commit; the hub (S2) fans it out only to connections the
+   *  thread's stored audience admits, re-checked per connection. */
+  readonly "conversation.changed": {
+    readonly venueId: string;
+    readonly kind: "message.sent";
+    readonly threadId: string;
+    readonly audience: ThreadAudience;
+    readonly subject: ThreadSubject;
+    readonly bookingId: string | null;
+    readonly eventId: string | null;
+    readonly requestId: string | null;
+    readonly messageId: string;
+    readonly cursor: number;
+    readonly actorUserId: string | null;
+    readonly at: string;
+  };
+  /** The room was observed (goal 19 S5): a hallkeeper recorded set, doors
+   *  open, live, flipping, done or cleaned against a booking. Emitted AFTER
+   *  the row commits; the hub fans it out to the venue's floor, who refetch.
+   *  An observation never carries a time for the booking. */
+  readonly "observation.changed": {
+    readonly venueId: string;
+    readonly bookingId: string;
+    readonly spaceId: string | null;
+    readonly kind: ObservationKind;
+    readonly observationId: string;
+    readonly observedAt: string;
+    readonly actorUserId: string | null;
+    readonly at: string;
+  };
+  /** A layout's document changed (live co-editing v1): emitted AFTER the
+   *  revision compare-and-swap commits, by every writer that advances
+   *  configurations.revision. Carries no geometry — the layout-live hub tells
+   *  the room to refetch, and the server's answer is the truth. */
+  readonly "layout.changed": {
+    readonly configId: string;
+    readonly revision: number;
+    readonly actorUserId: string | null;
+    readonly source: "authenticated_batch" | "public_batch" | "websocket_autosave";
+    readonly at: string;
+  };
+  readonly "notification.created": {
+    readonly venueId: string;
+    readonly audienceRoles: readonly string[];
+    readonly recipientUserIds: readonly string[];
+    readonly notificationIds: readonly string[];
+    readonly title: string;
+    readonly severity: "info" | "attention" | "urgent";
+    readonly at: string;
+  };
 }
 
 export type EventName = keyof EventMap;
@@ -113,6 +188,21 @@ function setListFor<K extends EventName>(event: K, list: Subscriber<K>[]): void 
       return;
     case "diary.changed":
       registry["diary.changed"] = list as Subscriber<"diary.changed">[];
+      return;
+    case "request.changed":
+      registry["request.changed"] = list as Subscriber<"request.changed">[];
+      return;
+    case "notification.created":
+      registry["notification.created"] = list as Subscriber<"notification.created">[];
+      return;
+    case "conversation.changed":
+      registry["conversation.changed"] = list as Subscriber<"conversation.changed">[];
+      return;
+    case "observation.changed":
+      registry["observation.changed"] = list as Subscriber<"observation.changed">[];
+      return;
+    case "layout.changed":
+      registry["layout.changed"] = list as Subscriber<"layout.changed">[];
       return;
   }
 }

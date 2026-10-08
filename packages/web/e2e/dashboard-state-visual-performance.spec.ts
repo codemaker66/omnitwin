@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { VenueDashboardAnalytics } from "@omnitwin/types";
+import { VALID_CONFIGURATION_REVIEW_TRANSITIONS, type VenueDashboardAnalytics } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
 import type { Loadout, LoadoutDetail, LoadoutPhoto } from "../src/api/loadouts.js";
 import type { PricingRule } from "../src/api/pricing.js";
@@ -30,10 +30,9 @@ const SAMPLE_MS = Number.parseInt(process.env.FRAME_BUDGET_SAMPLE_MS ?? "1200", 
 const TARGET_FRAME_MS = 16.7;
 const PASS_P95_MS = Number.parseFloat(process.env.FRAME_BUDGET_PASS_P95_MS ?? "18.5");
 const MAX_SUSTAINED_OVER_BUDGET = Number.parseInt(process.env.FRAME_BUDGET_MAX_SUSTAINED ?? "1", 10);
-const ARTIFACT_DIR = "C:/Users/blake/omnitwin2/artifacts/t469-dashboard-drawer-frame-visual-2026-06-19";
-const REPORT_PATH = `${ARTIFACT_DIR}/report.json`;
+const artifactDir = (): string => test.info().outputPath("dashboard-state");
 
-type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "executive" | "supplier";
+type SeedRole = "staff" | "planner" | "hallkeeper" | "admin" | "platform-admin" | "manager" | "supplier";
 type DashboardViewportName = "desktop" | "mobile";
 
 interface PageProblems {
@@ -123,7 +122,7 @@ async function seedAuthenticatedUser(page: Page, role: SeedRole): Promise<void> 
       hallkeeper: "93",
       admin: "94",
       "platform-admin": "97",
-      executive: "95",
+      manager: "95",
       supplier: "96",
     };
     const isPlatformAdmin = seedRole === "platform-admin";
@@ -198,6 +197,9 @@ function pricingRuleFixture(): PricingRule {
   };
 }
 
+// The review is in review, so its gates are the ones the state machine
+// itself allows from there (roadmap X2 retired a fixture that offered
+// approval straight from "submitted", which the API refuses).
 function pendingReviewFixture(): PendingReviewEntry {
   return {
     id: CONFIG_ID,
@@ -205,22 +207,72 @@ function pendingReviewFixture(): PendingReviewEntry {
     venueId: VENUE_ID,
     spaceId: SPACE_ID,
     userId: null,
-    reviewStatus: "submitted",
-    submittedAt: NOW,
+    reviewStatus: "under_review",
+    submittedAt: "2026-06-18T09:00:00.000Z",
     updatedAt: NOW,
     guestCount: 120,
+    spaceName: "Reception Room",
+    plannerName: null,
+    eventStartsAt: "2026-09-12T17:00:00.000Z",
+    stageSince: "2026-06-18T10:30:00.000Z",
+    stageByName: "Staff Frame Budget",
   };
 }
 
-function reviewHistoryFixture(): ReviewHistoryEntry {
-  return {
+function reviewHistoryFixture(): ReviewHistoryEntry[] {
+  return [{
     id: "00000000-0000-4000-8000-000000004024",
     configurationId: CONFIG_ID,
     fromStatus: "draft",
     toStatus: "submitted",
     changedByName: "Planner Frame Budget",
     note: "Submitted for venue review.",
-    createdAt: NOW,
+    createdAt: "2026-06-18T09:00:00.000Z",
+  }, {
+    id: "00000000-0000-4000-8000-000000004025",
+    configurationId: CONFIG_ID,
+    fromStatus: "submitted",
+    toStatus: "under_review",
+    changedByName: "Staff Frame Budget",
+    note: null,
+    createdAt: "2026-06-18T10:30:00.000Z",
+  }];
+}
+
+/** The plan as it was submitted: a real sheet, so the panel draws it. */
+function reviewSnapshotFixture() {
+  return {
+    ...snapshotEnvelopeFixture(),
+    version: 1,
+    createdAt: "2026-06-18T09:00:00.000Z",
+    approvedAt: null,
+    payload: {
+      config: { id: CONFIG_ID, name: "Reception Room dinner review", guestCount: 120, layoutStyle: "dinner-rounds" },
+      venue: { name: "Trades Hall Glasgow", address: "85 Glassford Street", logoUrl: null, timezone: "Europe/London" },
+      space: { name: "Reception Room", widthM: 12, lengthM: 8, heightM: 4 },
+      timing: null,
+      instructions: null,
+      phases: [],
+      totals: {
+        entries: [{ name: "Round table", category: "table", qty: 12 }, { name: "Banquet chair", category: "chair", qty: 120 }],
+        totalRows: 2,
+        totalItems: 132,
+      },
+      diagramUrl: null,
+      floorPlan: {
+        coordinateSpace: "real_m_v1",
+        outline: [{ x: 0, z: 0 }, { x: 12, z: 0 }, { x: 12, z: 8 }, { x: 0, z: 8 }],
+        objects: Array.from({ length: 6 }, (_, index) => ({
+          objectId: `00000000-0000-4000-8000-0000000041${String(10 + index)}`,
+          assetDefinitionId: "00000000-0000-4000-8000-000000004199",
+          name: "Round table", category: "table", x: 2 + (index % 3) * 4, z: 2.5 + Math.floor(index / 3) * 3.5,
+          rotationY: 0, scale: 1, widthM: 1.8, depthM: 1.8, collisionType: "cylinder",
+        })),
+      },
+      webViewUrl: `http://localhost:5173/hallkeeper/${CONFIG_ID}`,
+      generatedAt: "2026-06-18T09:00:00.000Z",
+      approval: null,
+    },
   };
 }
 
@@ -362,9 +414,14 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     void route.fulfill({ json: { data: [pricingRuleFixture()] } });
   });
   await page.route(`${API}/enquiries**`, (route) => {
-    void route.fulfill({ json: { data: [] } });
+    void route.fulfill({ json: { data: [], meta: { total: 0, limit: 20, offset: 0 } } });
   });
   await page.route(`${API}/notifications**`, (route) => {
+    // The shell's nav chip reads /notifications/unread-count, as the API serves it.
+    if (new URL(route.request().url()).pathname === "/notifications/unread-count") {
+      void route.fulfill({ json: { data: { unread: 1 } } });
+      return;
+    }
     void route.fulfill({
       json: {
         data: [
@@ -398,18 +455,21 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     void route.fulfill({ json: { data: { entries: [pendingReviewFixture()] } } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/history`, (route) => {
-    void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: [reviewHistoryFixture()] } } });
+    void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: reviewHistoryFixture() } } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/available-transitions`, (route) => {
     void route.fulfill({
       json: {
         data: {
           configurationId: CONFIG_ID,
-          currentStatus: "submitted",
-          availableTransitions: ["under_review", "approved", "changes_requested", "rejected"],
+          currentStatus: "under_review",
+          availableTransitions: VALID_CONFIGURATION_REVIEW_TRANSITIONS.under_review,
         },
       },
     });
+  });
+  await page.route(`${API}/configurations/${CONFIG_ID}/snapshot/latest`, (route) => {
+    void route.fulfill({ json: { data: reviewSnapshotFixture() } });
   });
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
     if (failReviewApprove) {
@@ -444,9 +504,10 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   });
 }
 
-async function mockHallkeeperDeniedRoutes(page: Page): Promise<void> {
-  await page.route(`${API}/hallkeeper/${CONFIG_ID}/v2`, (route) => {
-    void route.fulfill({ status: 403, json: { error: "t469 hallkeeper denied" } });
+async function mockHallkeeperDeniedRoutes(page: Page, responseGate: Promise<void>): Promise<void> {
+  await page.route(`${API}/hallkeeper/${CONFIG_ID}/v2`, async (route) => {
+    await responseGate;
+    await route.fulfill({ status: 403, json: { error: "t469 hallkeeper denied" } });
   });
   await page.route(`${API}/hallkeeper/${CONFIG_ID}/progress`, (route) => {
     void route.fulfill({ json: { data: { configId: CONFIG_ID, checked: {} } } });
@@ -541,7 +602,7 @@ async function recordFrameAndVisualState(
   viewport: DashboardViewportName,
   interaction: () => Promise<void>,
 ): Promise<void> {
-  const screenshotPath = `${ARTIFACT_DIR}/${viewport}-${name}.png`;
+  const screenshotPath = `${artifactDir()}/${viewport}-${name}.png`;
   await page.waitForTimeout(250);
   await assertNoRuntimeBreakage(page, problems);
   const screenshotBytes = await takeSmokeScreenshot(page, screenshotPath);
@@ -615,11 +676,12 @@ async function recordAccessibilityState(
   expectAccessibilityAuditClean(result);
 }
 
-test.describe.configure({ mode: "serial" });
+// Cases own their pages and mocks; keep file order without failure cascades.
+test.describe.configure({ mode: "default" });
 
 test.afterAll(async () => {
-  await mkdir(dirname(REPORT_PATH), { recursive: true });
-  await writeFile(REPORT_PATH, `${JSON.stringify({
+  await mkdir(dirname(`${artifactDir()}/report.json`), { recursive: true });
+  await writeFile(`${artifactDir()}/report.json`, `${JSON.stringify({
     generatedAt: new Date().toISOString(),
     targetFrameMs: TARGET_FRAME_MS,
     passP95Ms: PASS_P95_MS,
@@ -637,12 +699,17 @@ test.describe("T-469 dashboard drawer visual and frame-budget pass", () => {
     const problems = watchPageProblems(page);
     await seedAuthenticatedUser(page, "staff");
     await mockDashboardRoutes(page, { failReviewApprove: true });
+    // The desk says the date, the greeting and each wait: hold the clock so
+    // the picture is the same on every run. Timers and frames still run.
+    await page.clock.setFixedTime(new Date(NOW));
 
     await page.goto("/dashboard?view=reviews");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Open review for Reception Room dinner review" }).click();
-    await expect(page.getByRole("heading", { name: "Reception Room dinner review" })).toBeVisible();
-    await page.getByRole("button", { name: "Approve" }).click();
+    await page.locator('button[data-review-id][aria-label^="Reception Room dinner review,"]').click();
+    await expect(page.getByRole("heading", { level: 2, name: "Reception Room dinner review" })).toBeVisible();
+    await expect(page.getByText("Version 1, frozen Thu 18 Jun, 10:00")).toBeVisible();
+    await page.getByRole("button", { name: "Approve…" }).click();
+    await page.getByRole("button", { name: "Approve and email" }).click();
     await expect(page.getByTestId("review-action-error")).toContainText("Approval did not save");
 
     await recordFrameAndVisualState(page, problems, "reviews-action-error", "desktop", async () => {
@@ -681,26 +748,28 @@ test.describe("T-469 dashboard drawer visual and frame-budget pass", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
-    await seedAuthenticatedUser(page, "executive");
+    await seedAuthenticatedUser(page, "manager");
     await mockDashboardRoutes(page);
 
-    await page.goto("/dashboard");
+    // No role lands on analytics any more (every role opens on Enquiries),
+    // so the case asks for the view it measures.
+    await page.goto("/dashboard?view=analytics");
     await page.waitForSelector("#dashboard-main", { timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: "Commercial planning dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Executive analytics" })).toBeVisible();
 
     await recordFrameAndVisualState(page, problems, "executive-analytics-success", "desktop", async () => {
       await page.mouse.move(760, 430);
       await page.mouse.wheel(0, 340);
       await page.mouse.wheel(0, -180);
     });
-    await recordAccessibilityState(page, problems, "executive analytics success", "/dashboard", "desktop", 16);
+    await recordAccessibilityState(page, problems, "executive analytics success", "/dashboard?view=analytics", "desktop", 16);
   });
 
   test("executive analytics API failure state stays readable and within frame budget", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
-    await seedAuthenticatedUser(page, "executive");
+    await seedAuthenticatedUser(page, "manager");
     await mockDashboardRoutes(page, { failAnalytics: true });
 
     await page.goto("/dashboard?view=analytics");
@@ -721,7 +790,10 @@ test.describe("T-469 dashboard drawer visual and frame-budget pass", () => {
     await seedAuthenticatedUser(page, "supplier");
 
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { level: 1, name: "This workspace is not available to your role" })).toBeVisible();
+    const denied = page.getByRole("main", { name: "Workspace access denied" });
+    await expect(denied.getByRole("heading", { level: 1, name: "Access needed", exact: true })).toBeVisible();
+    await expect(denied.getByRole("alert")).toContainText("Ask your venue admin to grant access.");
+    await expect(page.locator("#dashboard-main")).toHaveCount(0);
 
     await recordFrameAndVisualState(page, problems, "supplier-denied", "desktop", async () => {
       await page.mouse.move(720, 420);
@@ -771,10 +843,38 @@ test.describe("T-469 dashboard drawer visual and frame-budget pass", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
     await seedAuthenticatedUser(page, "planner");
-    await mockHallkeeperDeniedRoutes(page);
-
-    await page.goto(`/hallkeeper/${CONFIG_ID}`);
-    await expect(page.getByText("You don't have permission to view this events sheet.")).toBeVisible();
+    let releaseResponse: () => void = () => undefined;
+    const responseGate = new Promise<void>((resolve) => { releaseResponse = resolve; });
+    await mockHallkeeperDeniedRoutes(page, responseGate);
+    const targetBounds: { state: string; name: string; width: number; height: number }[] = [];
+    const assertHeaderTargets = async (state: string): Promise<void> => {
+      const navigation = page.getByRole("navigation", { name: "Hallkeeper navigation" });
+      // The fictional workflow walkthrough is admin-only under /dev (T-616),
+      // so the sheet's header offers the hallkeeper's own room plans instead.
+      for (const [name, href] of [["Today's rooms", "/hallkeeper/today"], ["Room plans", "/hallkeeper/rooms"]] as const) {
+        const link = navigation.getByRole("link", { name, exact: true });
+        await expect(link).toBeInViewport();
+        await expect(link).toHaveAttribute("href", href);
+        const bounds = await link.boundingBox();
+        expect(bounds, `${state}: ${name} has rendered bounds`).not.toBeNull();
+        if (bounds === null) throw new Error(`${state}: ${name} has no rendered bounds`);
+        expect(bounds.width, `${state}: ${name} target width`).toBeGreaterThanOrEqual(44);
+        expect(bounds.height, `${state}: ${name} target height`).toBeGreaterThanOrEqual(44);
+        targetBounds.push({ state, name, width: bounds.width, height: bounds.height });
+      }
+    };
+    try {
+      await page.goto(`/hallkeeper/${CONFIG_ID}`, { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("main", { name: "Hallkeeper sheet loading" })).toBeVisible();
+      await assertHeaderTargets("loading");
+    } finally {
+      releaseResponse();
+    }
+    await expect(page.getByText("You don't have permission to view this event's sheet.")).toBeVisible();
+    await assertHeaderTargets("denied");
+    await test.info().attach("hallkeeper-loading-and-denied-targets", {
+      body: JSON.stringify(targetBounds, null, 2), contentType: "application/json",
+    });
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, "hallkeeper denied mobile state should not horizontally overflow").toBeLessThanOrEqual(1);

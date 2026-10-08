@@ -1,11 +1,13 @@
 import { useEffect, type ReactElement } from "react";
 import { useParams } from "react-router-dom";
+import { ActivityStatus } from "../components/shared/Activity.js";
 import {
   TWIN_ERROR_LINE,
   TWIN_LOADING_LINE,
   TWIN_PREPARING_LINE,
   TWIN_RETRY_LABEL,
   TWIN_TITLE,
+  TWIN_TOUR_LABEL,
 } from "../twin/twin-copy.js";
 import { TwinViewer } from "../twin/TwinViewer.js";
 import {
@@ -70,9 +72,13 @@ export function TwinPage(): ReactElement {
             so it lives for screen readers only (finding [12]). */}
         <h1 className="vv-sr-only">{TWIN_TITLE}</h1>
 
+        {manifest.state !== "ready" && (
+          <p className="vv-twin-work-in-progress">{TWIN_TOUR_LABEL}</p>
+        )}
+
         {manifest.state === "loading" && (
-          <section className="vv-twin-state" role="status" aria-live="polite">
-            <p className="vv-twin-line">{TWIN_LOADING_LINE}</p>
+          <section className="vv-twin-state">
+            <ActivityStatus variant="panel" className="vv-twin-line">{TWIN_LOADING_LINE}</ActivityStatus>
           </section>
         )}
 

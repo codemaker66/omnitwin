@@ -3,6 +3,7 @@ import {
   VENUE_TIME_ZONE,
   boardRange,
   dayColumns,
+  formatInlineDay,
   formatWallDay,
   formatWallTime,
   hourTicks,
@@ -10,6 +11,7 @@ import {
   rangeTitle,
   shiftRange,
   snapMs,
+  wallInputToMs,
   widthPx,
 } from "../board-time.js";
 
@@ -72,10 +74,13 @@ describe("boardRange", () => {
     expect(fall.toMs - fall.fromMs).toBe(337 * HOUR);
   });
 
-  it("month view spans the 1st to the 1st", () => {
-    const range = boardRange(Date.parse("2026-09-16T09:00:00.000Z"), "month");
-    expect(new Date(range.fromMs).toISOString()).toBe("2026-08-31T23:00:00.000Z");
-    expect(new Date(range.toMs).toISOString()).toBe("2026-09-30T23:00:00.000Z");
+  // The month board was retired in T-619. What its cases carried — a window
+  // crossing a month boundary and one crossing a year boundary without
+  // drifting — is kept on the fortnight, now the widest zoom.
+  it("crosses a month boundary on the fortnight without drifting", () => {
+    const range = boardRange(Date.parse("2026-10-01T12:00:00.000Z"), "2w");
+    expect(new Date(range.fromMs).toISOString()).toBe("2026-09-27T23:00:00.000Z");
+    expect(range.toMs - range.fromMs).toBe(336 * HOUR);
   });
 });
 
@@ -104,10 +109,62 @@ describe("shiftRange", () => {
     expect(rangeTitle(range)).toMatch(/^Fortnight of /u);
   });
 
-  it("moves months across the year boundary", () => {
-    const december = boardRange(Date.parse("2026-12-10T12:00:00.000Z"), "month");
+  it("pages a fortnight back by fourteen days, so Later then Earlier comes home", () => {
+    const range = boardRange(Date.parse("2026-09-16T09:00:00.000Z"), "2w");
+    const back = shiftRange(range, -1);
+    expect(back.toMs).toBe(range.fromMs);
+    expect(back.toMs - back.fromMs).toBe(336 * HOUR);
+    expect(shiftRange(shiftRange(range, 1), -1)).toEqual(range);
+  });
+
+  it("pages back across both daylight-saving changes without skipping a range", () => {
+    for (const view of ["day", "week", "2w"] as const) {
+      for (const anchorIso of ["2026-03-30T12:00:00.000Z", "2026-04-07T12:00:00.000Z", "2026-10-26T12:00:00.000Z", "2026-11-03T12:00:00.000Z"]) {
+        const range = boardRange(Date.parse(anchorIso), view);
+        const back = shiftRange(range, -1);
+        expect(back.toMs).toBe(range.fromMs);
+        expect(shiftRange(back, 1)).toEqual(range);
+      }
+    }
+  });
+
+  // The Day Board shows the day holding noon of the date chosen, in the
+  // venue's zone, and reads the days either side ahead with shiftRange: a
+  // read ahead is only worth anything if it is that very day's range.
+  const dayOf = (date: string, zone: string): ReturnType<typeof boardRange> => {
+    const noon = wallInputToMs(`${date}T12:00`, zone);
+    if (noon === null) throw new Error(`No noon on ${date} in ${zone}`);
+    return boardRange(noon, "day", zone);
+  };
+
+  it("reads ahead the very day a Day Board steps to, in the venue's zone, across daylight-saving changes", () => {
+    // London's, New York's and Sydney's changes in 2026, and a half-hour zone
+    // with none.
+    const days = [
+      ["2026-03-07", "2026-03-08", "2026-03-09"], ["2026-03-28", "2026-03-29", "2026-03-30"],
+      ["2026-04-04", "2026-04-05", "2026-04-06"], ["2026-10-03", "2026-10-04", "2026-10-05"],
+      ["2026-10-24", "2026-10-25", "2026-10-26"], ["2026-10-31", "2026-11-01", "2026-11-02"],
+    ] as const;
+    for (const zone of ["Europe/London", "America/New_York", "Australia/Sydney", "Asia/Kolkata"]) {
+      for (const [before, date, after] of days) {
+        const day = dayOf(date, zone);
+        expect(shiftRange(day, 1, zone), `${zone} after ${date}`).toEqual(dayOf(after, zone));
+        expect(shiftRange(day, -1, zone), `${zone} before ${date}`).toEqual(dayOf(before, zone));
+      }
+    }
+  });
+
+  it("needs the venue's zone to read ahead the right day: London's next day is not New York's", () => {
+    const day = dayOf("2026-09-16", "America/New_York");
+    expect(shiftRange(day, 1)).not.toEqual(dayOf("2026-09-17", "America/New_York"));
+  });
+
+  it("pages a fortnight across the year boundary", () => {
+    const december = boardRange(Date.parse("2026-12-24T12:00:00.000Z"), "2w");
     const january = shiftRange(december, 1);
-    expect(new Date(january.fromMs).toISOString()).toBe("2027-01-01T00:00:00.000Z");
+    expect(january.fromMs).toBe(december.toMs);
+    expect(new Date(january.fromMs).toISOString()).toBe("2027-01-04T00:00:00.000Z");
+    expect(january.toMs - january.fromMs).toBe(336 * HOUR);
   });
 });
 
@@ -194,5 +251,19 @@ describe("datetime-local wall inputs (the drawer)", () => {
     const gap = wallInputToMs("2026-03-29T01:30");
     expect(gap).not.toBeNull();
     expect(msToWallInput(gap ?? 0)).toMatch(/^2026-03-29T0[02]:30$/);
+  });
+});
+
+describe("formatInlineDay (T-619)", () => {
+  const NOW = Date.parse("2026-09-16T10:00:00.000Z");
+
+  it("drops the year inside the current year and keeps it outside, never with a comma", () => {
+    expect(formatInlineDay(Date.parse("2026-11-14T18:00:00.000Z"), NOW)).toBe("Sat 14 Nov");
+    expect(formatInlineDay(Date.parse("2027-03-20T15:00:00.000Z"), NOW)).toBe("Sat 20 Mar 2027");
+  });
+
+  it("reads the day in the venue's zone", () => {
+    // 23:30 UTC on 13 June is already Sunday 14 June in London (BST).
+    expect(formatInlineDay(Date.parse("2026-06-13T23:30:00.000Z"), NOW)).toBe("Sun 14 Jun");
   });
 });

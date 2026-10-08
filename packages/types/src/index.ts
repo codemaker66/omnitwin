@@ -96,6 +96,7 @@ export {
   UpdateEventPhaseSchema,
   CreateEventScenarioSchema,
   CreateLayoutVariantSchema,
+  CreateEventConfigurationLinkSchema,
   EventPhaseGraphSchema,
   defaultEventPhaseInputs,
   type EventStatus,
@@ -124,6 +125,7 @@ export {
   type UpdateEventPhase,
   type CreateEventScenario,
   type CreateLayoutVariant,
+  type CreateEventConfigurationLink,
   type EventPhaseGraph,
 } from "./event-phase-graph.js";
 
@@ -309,6 +311,7 @@ export {
   SupplierCoordinationItemKindSchema,
   SupplierAcknowledgementStatusSchema,
   SupplierCoordinationTextSchema,
+  SupplierAuthoredTextSchema,
   SupplierCoordinationPackSchema,
   SupplierCoordinationPackItemSchema,
   SupplierCoordinationShareTokenSchema,
@@ -322,7 +325,29 @@ export {
   SupplierSafeAcknowledgementSchema,
   SupplierSafeChangeSummarySchema,
   SupplierSafePackViewSchema,
+  SupplierPassChangesSchema,
+  SupplierPassContactSchema,
+  SupplierPassDetailsSchema,
+  SupplierPassLinkSchema,
+  SupplierPassSummarySchema,
+  SupplierPassScopeItemSchema,
+  SupplierPassDirectoryEntrySchema,
+  SupplierPassBoardSchema,
+  SUPPLIER_PASS_GRACE_DAYS,
+  SUPPLIER_PASS_MAX_DAYS_AFTER_EVENT,
+  defaultSupplierPassExpiry,
+  latestSupplierPassExpiry,
+  checkSupplierPassExpiry,
   supplierCoordinationPayloadDigest,
+  type SupplierPassChanges,
+  type SupplierPassContact,
+  type SupplierPassDetails,
+  type SupplierPassLink,
+  type SupplierPassSummary,
+  type SupplierPassScopeItem,
+  type SupplierPassDirectoryEntry,
+  type SupplierPassBoard,
+  type SupplierPassExpiryCheck,
   type SupplierCoordinationPackId,
   type SupplierCoordinationPackItemId,
   type SupplierCoordinationShareTokenId,
@@ -331,6 +356,7 @@ export {
   type SupplierCoordinationItemKind,
   type SupplierAcknowledgementStatus,
   type SupplierCoordinationText,
+  type SupplierAuthoredText,
   type SupplierCoordinationPack,
   type SupplierCoordinationPackItem,
   type SupplierCoordinationShareToken,
@@ -366,6 +392,8 @@ export {
   EventDayChangesSinceLastHandoffSchema,
   EventDayOpsBoardSchema,
   UpdateOpsTaskStatusInputSchema,
+  UpdateOpsTaskStatusConflictSchema,
+  MAX_EARLIER_PRESS_KEYS,
   CreateEventDayIssueInputSchema,
   UpdateEventDayIssueInputSchema,
   type EventDayIssueId,
@@ -387,6 +415,7 @@ export {
   type EventDayChangesSinceLastHandoff,
   type EventDayOpsBoard,
   type UpdateOpsTaskStatusInput,
+  type UpdateOpsTaskStatusConflict,
   type CreateEventDayIssueInput,
   type UpdateEventDayIssueInput,
 } from "./event-day-ops.js";
@@ -399,6 +428,7 @@ export {
   HallkeeperAcknowledgementIdSchema,
   PlanRevisionIdSchema,
   EventPlanAudienceRoleSchema,
+  toEventPlanAudienceRole,
   EventPlanChangeSurfaceSchema,
   EventPlanRiskLevelSchema,
   EventPlanSourceKindSchema,
@@ -905,6 +935,7 @@ export {
   UserIdSchema,
   USER_ROLES,
   UserRoleSchema,
+  VENUE_ADMINISTRATION_ROLES,
   PLATFORM_ROLES,
   PlatformRoleSchema,
   EmailSchema,
@@ -966,6 +997,7 @@ export {
   WorkspaceEntitlementSchema,
   OnboardingAuditEventSchema,
   OnboardingSummarySchema,
+  OnboardingInvitationSchema,
   CreateManagedOnboardingResultSchema,
   InviteWorkspaceMembersResultSchema,
   type OrganisationId,
@@ -1003,6 +1035,7 @@ export {
   type WorkspaceEntitlement,
   type OnboardingAuditEvent,
   type OnboardingSummary,
+  type OnboardingInvitation,
   type CreateManagedOnboardingResult,
   type InviteWorkspaceMembersResult,
 } from "./onboarding.js";
@@ -1016,14 +1049,31 @@ export {
   EnquirySchema,
   CreateEnquirySchema,
   GuestEnquirySchema,
+  GuestEnquiryEmailSchema,
+  GUEST_ENQUIRY_LIMITS,
+  GUEST_ENQUIRY_LATEST_EVENT_DATE,
+  GUEST_ENQUIRY_SOURCES,
+  ENQUIRY_SOURCES,
+  EnquirySourceSchema,
+  occasionLabel,
+  occasionPhrase,
+  ENQUIRY_OCCASION_KEYS,
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
   TRADES_HALL_ASSET_SLUG,
+  VENUE_ACCESS_ENQUIRY_TYPE,
+  VENVIEWER_PRICING_ENQUIRY_TYPE,
+  NON_BOOKING_ENQUIRY_TYPES,
+  isBookingEnquiry,
   type EnquiryId,
   type EnquiryStatus,
   type Enquiry,
   type CreateEnquiry,
   type GuestEnquiry,
+  type GuestEnquirySource,
+  type EnquirySource,
 } from "./enquiry.js";
+
+export { eventDisplayName, eventNameFor, eventTitleFor, holdsEmailAddress, type EventNameInput, type NamedEvent } from "./event-name.js";
 
 export {
   PricingRuleIdSchema,
@@ -1059,6 +1109,7 @@ export {
   QuoteLineItemIdSchema,
   MAX_MINOR_UNIT_AMOUNT,
   MinorUnitAmountSchema,
+  AggregateMinorUnitAmountSchema,
   PROPOSAL_STATUSES,
   ProposalStatusSchema,
   VALID_PROPOSAL_TRANSITIONS,
@@ -1073,6 +1124,7 @@ export {
   findUnsupportedProposalClaim,
   MAX_QUOTE_LINE_ITEMS,
   MAX_LINE_ITEM_QUANTITY,
+  MAX_CLIENT_MESSAGE_LENGTH,
   QuoteLineItemSchema,
   QuoteSchema,
   QuoteWithLineItemsSchema,
@@ -1089,8 +1141,12 @@ export {
   MAX_PROPOSAL_LAYOUT_ITEMS,
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
+  ProposalFactsSchema,
   ProposalVersionPayloadSchema,
   proposalVersionPayloadDigest,
+  PROPOSAL_NEXT_LAYOUT_CHANGES,
+  ProposalNextLayoutChangeSchema,
+  ProposalNextVersionSchema,
   ProposalSchema,
   CreateProposalSchema,
   ProposalVersionSchema,
@@ -1114,7 +1170,10 @@ export {
   type ProposalLayoutItemShape,
   type ProposalLayoutItem,
   type ProposalLayoutSnapshot,
+  type ProposalFacts,
   type ProposalVersionPayload,
+  type ProposalNextLayoutChange,
+  type ProposalNextVersion,
   type Proposal,
   type CreateProposal,
   type ProposalVersion,
@@ -1135,12 +1194,13 @@ export {
   AIDraftSendStateSchema,
   AIDraftContextSchema,
   CreateAIDraftRequestSchema,
+  MAX_AI_DRAFT_CONTEXT_CHARACTERS,
   AIAssistantStatusSchema,
   AIDraftSchema,
+  ProposalMessageDraftSchema,
   findUnsafeAIDraftClaims,
   sanitizeAIDraftText,
   aiDraftDigest,
-  createReviewGatedAIDraft,
   type AIDraftUseCase,
   type AIDraftProvenance,
   type AIDraftEvidenceStatus,
@@ -1149,7 +1209,15 @@ export {
   type CreateAIDraftRequest,
   type AIAssistantStatus,
   type AIDraft,
+  type ProposalMessageDraft,
 } from "./ai-assistant.js";
+
+export {
+  AI_DRAFT_COMMITMENT_KINDS,
+  AIDraftCommitmentKindSchema,
+  type AIDraftCommitmentKind,
+} from "./ai-draft-commitment-kinds.js";
+// The filter and createReviewGatedAIDraft: @omnitwin/types/ai-draft-review.
 
 export {
   COMMERCIAL_SPINE_SCHEMA_VERSION,
@@ -1172,6 +1240,8 @@ export {
   ActivityTypeSchema,
   FollowUpTaskStatusSchema,
   ProposalCommentKindSchema,
+  PROPOSAL_COMMENT_AUTHOR_TYPES,
+  ProposalCommentAuthorTypeSchema,
   PackageSelectionStatusSchema,
   ClientAccountSchema,
   ContactSchema,
@@ -1188,6 +1258,7 @@ export {
   CreateFollowUpTaskSchema,
   UpdateFollowUpTaskSchema,
   CreateProposalCommentSchema,
+  VenueReplyBodySchema,
   CreatePackageSelectionSchema,
   CrmPipelineSummarySchema,
   isValidOpportunityStageTransition,
@@ -1204,6 +1275,7 @@ export {
   type ActivityType,
   type FollowUpTaskStatus,
   type ProposalCommentKind,
+  type ProposalCommentAuthorType,
   type PackageSelectionStatus,
   type ClientAccount,
   type Contact,
@@ -1374,7 +1446,9 @@ export {
   PhaseSchema,
   TimingSchema,
   SheetApprovalSchema,
+  HallkeeperFloorPlanSchema,
   HallkeeperSheetV2Schema,
+  HallkeeperSheetSummarySchema,
   type Zone,
   type ManifestRowV2,
   type RowPosition,
@@ -1382,14 +1456,29 @@ export {
   type Phase,
   type Timing,
   type SheetApproval,
+  type HallkeeperFloorPlan,
   type HallkeeperSheetV2,
+  type HallkeeperSheetSummary,
 } from "./hallkeeper-v2.js";
+
+// One Living Record, first slice: a printed sheet states its version in words
+// and its QR answers only "current" or "superseded" (no sign-in, no content).
+export * from "./sheet-paper-check.js";
+
+// The hallkeeper's brief derived from a sheet (day in order, store list,
+// setup steps, plan markers, keep-in-view facts), shared by paper and screen.
+export * from "./sheet-brief.js";
+
+// Share tokens and guest layout ids templated out of error reports, spans and
+// request logs, in the browser and the API alike.
+export * from "./capability-paths.js";
 
 export {
   DayOfContactSchema,
   PhaseDeadlineSchema,
   EventInstructionsSchema,
   ConfigurationMetadataSchema,
+  PlannerEventKindSchema,
   PlacedObjectMetadataSchema,
   emptyEventInstructions,
   hasInstructionContent,
@@ -1399,6 +1488,28 @@ export {
   type ConfigurationMetadata,
   type PlacedObjectMetadata,
 } from "./hallkeeper-instructions.js";
+
+export {
+  PROTECTION_PROCEDURES,
+  ProtectionProcedureSchema,
+  PROTECTION_PROCEDURE_COPY,
+  PROCEDURE_NOTE_MAX,
+  PROTECTED_PREMISES_NOTES_MAX,
+  ProcedureBriefingSchema,
+  ProtectedPremisesSchema,
+  PROTECTED_PREMISES_HEADING,
+  MARTYNS_LAW_THRESHOLDS,
+  hasProtectedPremisesContent,
+  normalizeProtectedPremises,
+  formatBriefingTime,
+  buildProtectedPremisesSummary,
+  type ProtectionProcedure,
+  type ProcedureBriefing,
+  type ProtectedPremises,
+  type ProtectedPremisesLine,
+  type ProtectedPremisesSummary,
+  type ProtectedPremisesSummaryOptions,
+} from "./protected-premises.js";
 
 export {
   PhotoIdSchema,
@@ -1418,9 +1529,13 @@ export {
 
 export {
   CANONICAL_ASSETS,
+  assetDisplayName,
   getCanonicalAssetById,
   getCanonicalAssetBySlug,
+  seatBaseSlug,
+  seatsFor,
   type CanonicalAsset,
+  type SeatRange,
   type TableShape,
 } from "./asset-catalogue.js";
 
@@ -1440,6 +1555,12 @@ export {
   emptyDietarySummary,
   dietaryTotal,
   hasDietaryContent,
+  DIETARY_NOTE_RETENTION,
+  HEALTH_FREE_TEXT_KEYS,
+  REDACTED_HEALTH_TEXT,
+  redactHealthFreeText,
+  redactHealthFreeTextInString,
+  redactAllergyNote,
   emptyDoorSchedule,
   hasDoorScheduleContent,
   type AccessibilityRequirements,
@@ -1481,7 +1602,10 @@ export {
   TRUTH_MODE_TOKENS,
   SHEET_TYPE,
   SHEET_SPACING,
+  WORKSPACE_COLOURS,
+  WORKSPACE_FONTS,
   type SeverityPaletteEntry,
+  type WorkspaceColour,
   type TruthModeNonColorEncoding,
   type TruthModeVisualToken,
   type TypeStep,
@@ -2284,8 +2408,6 @@ export {
   RUNTIME_FILE_EXTENSIONS,
   RuntimeFileExtensionSchema,
   RUNTIME_SPLAT_EXTENSIONS,
-  TRADES_HALL_VENUE_SLUG,
-  TRADES_HALL_RUNTIME_ROOM_SLUGS,
   TradesHallRuntimeRoomSlugSchema,
   TRADES_HALL_ROOM_GROUPS,
   TradesHallRoomGroupSchema,
@@ -2416,12 +2538,20 @@ export {
   type ProcessingJobStatus,
 } from "./asset-version.js";
 
+// Schema-free, so pages that only need the room list skip asset-version.
+export {
+  TRADES_HALL_VENUE_SLUG,
+  TRADES_HALL_RUNTIME_ROOM_SLUGS,
+} from "./trades-hall-runtime-rooms.js";
+
 export * from "./twin.js";
 export * from "./event-mission-control.js";
 export * from "./capture-intake.js";
 export * from "./layout-validator.js";
 export * from "./event-architect.js";
+export * from "./event-architect-ops-reviewers.js";
 export * from "./event-architect-engine.js";
+export * from "./event-brief-draft.js";
 export * from "./reconstruction-release.js";
 export * from "./reconstruction-review-evidence.js";
 export * from "./omnitwin-foundry.js";
@@ -2434,11 +2564,88 @@ export * from "./omnitwin-foundry-intake-admission.js";
 export * from "./omnitwin-foundry-phase1.js";
 export * from "./omnitwin-foundry-offline-review.js";
 export * from "./booking.js";
+// Fix-first item 8: the promoted 2nd option's notice and drafted email.
+export * from "./hold-promotion.js";
+// The forward book on the Diary, room by room: what lets the public read a
+// room's dates (Blake, 17 October 2026, "hide date status until checked").
+export * from "./forward-book.js";
+// The bind (event-spine Phase A): every hold and ink has its event, whose
+// status follows its bookings.
+export * from "./event-binding.js";
 export * from "./diary-command.js";
 export * from "./room-layout-timeline.js";
+// T-637 slice B: the staff rota and its working-time checks.
+export * from "./staff-rota.js";
+export * from "./staff-rota-checks.js";
 
 // G4 (03 §1): the one Action envelope — LIVE from Slice 1 (web action log).
 export * from "./action.js";
 export * from "./action-log-batch.js";
 export * from "./ai-action-adapter.js";
 export * from "./quiz-run.js";
+export * from "./venue-inventory.js";
+export * from "./venue-inventory-api.js";
+export * from "./venue-inventory-availability.js";
+export * from "./venue-inventory-adjustment.js";
+export * from "./inventory-reservations.js";
+export * from "./client-event-schedule.js";
+export * from "./client-home.js";
+
+// Ship Friday slice 10: the one-tap request from the floor and its ladder.
+export * from "./requests.js";
+export * from "./conversations.js";
+export * from "./observations.js";
+// Goal 19 S7: the venue's windows, quiet hours, duty admin and wall settings.
+export * from "./venue-operating-settings.js";
+
+// T-656: every model call attributed to a venue and a feature, priced, and
+// held to the venue's monthly allowance (migration 0089).
+export * from "./ai-usage.js";
+
+// T-635 X1: proposal templates by room and occasion (migration 0085).
+export * from "./proposal-template.js";
+
+// T-647: the venue sky (weather) feed read by the relit hall (T-639).
+export * from "./venue-sky.js";
+
+// T-649: the venue's published truth (capacities, pricing, public profile),
+// read by the web pages, their schema.org description and the API's public
+// discovery endpoint. Moved here from packages/web/src/lib.
+export * from "./trades-hall-venue-truth.js";
+
+// T-665 slice 1: the People Book's records, matching and merges.
+export * from "./people.js";
+// The Pricing desk (17 Oct 2026): who sets a price, which rate stands on a
+// date beside a rate for particular dates, and the suggestions' contract.
+export * from "./pricing-desk.js";
+// Fix-first item 11 (16 Oct 2026 brief): a visitor's plan seen through a
+// view-only link (migration configuration_view_tokens).
+export * from "./plan-view.js";
+// Remembered allergy notes (Blake, 17 October 2026: "ask once, then
+// remember"): the opt-in wording, its period and the API shapes.
+export * from "./dietary-memory.js";
+// Live co-editing v1: presence and live ops on /ws/configurations/:configId.
+export * from "./layout-live.js";
+// The competitor watch (17 Oct 2026): the comp set, dated price captures,
+// who a lost deal went to and the page-change check. Context, never a price input.
+export * from "./competitor-watch.js";
+// The enquiry funnel (migration 0100): first replies, where enquiries come from,
+// proposal link visits, and engagement attached to an enquiry or a proposal.
+export * from "./enquiry-funnel.js";
+// Field web vitals (goal 07): a sampled page load's LCP, INP, CLS and TTFB by
+// route pattern and device class, for p75 on production.
+export * from "./web-vitals.js";
+// The gangway review (25 Oct 2026): pinches under the 1.1 m guidance, for the venue to decide.
+export * from "./gangway-review.js";
+// The venue team (Plan 19 L1): venue admins invite their own staff; Blake
+// decided on 24 October 2026 that venue administrators invite any role.
+export * from "./venue-team.js";
+// A crowded Trades Hall day (Plan 19 L9): one deterministic Saturday in all
+// six published rooms, for tests and local demos; invented people only.
+export * from "./crowded-day.js";
+// Plan 19 L5 (goal 06 S6): deposits through Stripe Checkout in test mode, and
+// the contract's simple electronic signature with its audit record.
+export * from "./deposits.js";
+export * from "./contracts.js";
+export * from "./reference-loadouts.js";
+export * from "./decision.js";

@@ -4,24 +4,35 @@ import { AlertCircle, ClipboardCheck, FileText, Printer, RefreshCw, Truck } from
 import type { OpsHandoffPackBundle, OpsTask, TaskGroup } from "@omnitwin/types";
 import { getOpsHandoffPack } from "../api/ops-handoff.js";
 import { AIDraftPanel } from "../components/ai/AIDraftPanel.js";
+import { splitBeoProvenance } from "../lib/beo-provenance.js";
+import "../styles/hallkeeper-register.css";
 import "./OpsHandoffPage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
+import { ActivityIndicator } from "../components/shared/Activity.js";
+import { deviceZone, zoneNote } from "../components/hallkeeper/sheet-facts.js";
+import { canDraftWithAI } from "../lib/role-capabilities.js";
+import { useAuthStore } from "../stores/auth-store.js";
+import { useVenueTimezone } from "./hallkeeper/lib/use-venue-timezone.js";
 
 type LoadState =
   | { readonly kind: "loading" }
   | { readonly kind: "error"; readonly message: string }
   | { readonly kind: "ready"; readonly bundle: OpsHandoffPackBundle };
 
-function formatDateTime(iso: string): string {
+/** On the venue's clock, which is named only for a device on another. */
+function formatDateTime(iso: string, timeZone: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("en-GB", {
+  const when = date.toLocaleString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone,
   });
+  const zone = zoneNote(timeZone, deviceZone());
+  return zone === null ? when : `${when} ${zone}`;
 }
 
 function groupTasks(groups: readonly TaskGroup[], tasks: readonly OpsTask[]): readonly {
@@ -93,6 +104,15 @@ export function OpsHandoffPage(): ReactElement {
     window.print();
   }, []);
 
+  // A pack belongs to its venue; staff work at one, so their venue's clock
+  // is the pack's.
+  const venueId = useAuthStore((store) => store.user?.venueId ?? null);
+  const timeZone = useVenueTimezone(venueId);
+  // The AI draft is the venue team's tool, charged to their venue (T-656);
+  // the owner of a configuration who is not on the team reads the pack
+  // without it.
+  const canDraft = useAuthStore((store) => canDraftWithAI(store.user));
+
   const readyBundle = state.kind === "ready" ? state.bundle : null;
   const taskGroups = useMemo(
     () => readyBundle === null ? [] : groupTasks(readyBundle.taskGroups, readyBundle.opsTasks),
@@ -106,10 +126,9 @@ export function OpsHandoffPage(): ReactElement {
   if (state.kind === "loading") {
     return (
       <DashboardLayout mainLabel="Operations handoff loading">
-        <div className="ops-handoff-page ops-handoff-centered">
-        <RefreshCw aria-hidden="true" className="ops-handoff-spin" />
+        <div className="ops-handoff-page ops-handoff-centered" role="status">
+        <ActivityIndicator size={64} />
         <h1>Loading handoff pack</h1>
-        <p>Preparing the latest compiled operations view.</p>
         </div>
       </DashboardLayout>
     );
@@ -133,13 +152,16 @@ export function OpsHandoffPage(): ReactElement {
   }
 
   const { bundle } = state;
+  // Compute once: the split is pure, but three calls in one render is three
+  // passes over the same text for no reason.
+  const beo = splitBeoProvenance(bundle.beoDocument.body);
 
   return (
     <DashboardLayout mainLabel="Operations handoff pack">
       <div className="ops-handoff-page">
       <header className="ops-handoff-hero">
         <div>
-          <p className="ops-handoff-kicker">Internal operations handoff</p>
+          <p className="ops-handoff-kicker">Internal</p>
           <h1>Ops handoff pack</h1>
           <p>{bundle.pack.summary}</p>
         </div>
@@ -154,7 +176,7 @@ export function OpsHandoffPage(): ReactElement {
         <Metric label="Pick lines" value={bundle.pickListItems.length} />
         <Metric label="Tasks" value={bundle.opsTasks.length} />
         <Metric label="Supplier notes" value={bundle.supplierInstructions.length} />
-        <Metric label="Compiled" value={formatDateTime(bundle.pack.compiledAt)} />
+        <Metric label="Compiled" value={formatDateTime(bundle.pack.compiledAt, timeZone)} />
       </section>
 
       <section className="ops-handoff-section">
@@ -162,11 +184,11 @@ export function OpsHandoffPage(): ReactElement {
           <ClipboardCheck aria-hidden="true" />
           <div>
             <h2>Pick list</h2>
-            <p>{bundle.furniturePickList.totalItems} total item(s) from the approved snapshot.</p>
+            <p>{bundle.furniturePickList.totalItems} items · approved snapshot</p>
           </div>
         </div>
         {bundle.pickListItems.length === 0 ? (
-          <EmptyState>No pick-list rows were captured in this handoff pack.</EmptyState>
+          <EmptyState>No pick-list items.</EmptyState>
         ) : (
           <div className="ops-handoff-table" role="table" aria-label="Furniture pick list">
             <div className="ops-handoff-row ops-handoff-row-head" role="row">
@@ -190,11 +212,11 @@ export function OpsHandoffPage(): ReactElement {
           <ClipboardCheck aria-hidden="true" />
           <div>
             <h2>Setup tasks</h2>
-            <p>Checklist generated from the frozen hallkeeper snapshot.</p>
+            <p>From the approved snapshot.</p>
           </div>
         </div>
         {setupTasks.length === 0 ? (
-          <EmptyState>No setup rows were captured in this handoff pack.</EmptyState>
+          <EmptyState>No setup tasks.</EmptyState>
         ) : (
           <ol className="ops-handoff-task-list">
             {setupTasks.map((task) => (
@@ -212,11 +234,11 @@ export function OpsHandoffPage(): ReactElement {
           <RefreshCw aria-hidden="true" />
           <div>
             <h2>Room flip tasks</h2>
-            <p>Planning handoff only; event-day live execution is separate.</p>
+            <p>Planning handoff · execution tracked separately.</p>
           </div>
         </div>
         {roomFlipTasks.length === 0 && bundle.roomFlipPlans.length === 0 ? (
-          <EmptyState>No room flip phase is linked to this handoff pack.</EmptyState>
+          <EmptyState>No room flip linked.</EmptyState>
         ) : (
           <ol className="ops-handoff-task-list">
             {roomFlipTasks.map((task) => (
@@ -234,7 +256,6 @@ export function OpsHandoffPage(): ReactElement {
           <Truck aria-hidden="true" />
           <div>
             <h2>Supplier notes</h2>
-            <p>Internal dispatch notes derived from snapshot quantities and event notes.</p>
           </div>
         </div>
         <div className="ops-handoff-note-grid">
@@ -247,7 +268,7 @@ export function OpsHandoffPage(): ReactElement {
           ))}
         </div>
         {supplierTasks.length > 0 && (
-          <p className="ops-handoff-small">{supplierTasks.length} supplier task(s) are included in the checklist.</p>
+          <p className="ops-handoff-small">{supplierTasks.length} supplier tasks in the checklist.</p>
         )}
       </section>
 
@@ -292,27 +313,40 @@ export function OpsHandoffPage(): ReactElement {
           <FileText aria-hidden="true" />
           <div>
             <h2>BEO internal handoff</h2>
-            <p>Generated from the approved snapshot for staff review.</p>
+            <p>Staff review required.</p>
           </div>
         </div>
-        <div className="ops-handoff-ai-draft">
-          <AIDraftPanel
-            title="AI BEO / supplier draft"
-            useCase="beo_supplier_instruction_draft"
-            actionLabel="Draft handoff wording"
-            context={{
-              handoffPackId: bundle.pack.id,
-              summary: bundle.pack.summary,
-              version: bundle.pack.version,
-              pickListItems: bundle.pickListItems.length,
-              setupTasks: setupTasks.length,
-              roomFlipTasks: roomFlipTasks.length,
-              supplierInstructions: bundle.supplierInstructions.map((instruction) => instruction.title),
-              snapshotDiff: bundle.snapshotDiff.summary,
-            }}
-          />
-        </div>
-        <pre className="ops-handoff-beo">{bundle.beoDocument.body}</pre>
+        {canDraft && (
+          <div className="ops-handoff-ai-draft">
+            <AIDraftPanel
+              title="AI BEO / supplier draft"
+              useCase="beo_supplier_instruction_draft"
+              actionLabel="Draft handoff wording"
+              context={{
+                handoffPackId: bundle.pack.id,
+                summary: bundle.pack.summary,
+                version: bundle.pack.version,
+                pickListItems: bundle.pickListItems.length,
+                setupTasks: setupTasks.length,
+                roomFlipTasks: roomFlipTasks.length,
+                supplierInstructions: bundle.supplierInstructions.map((instruction) => instruction.title),
+                snapshotDiff: bundle.snapshotDiff.summary,
+              }}
+            />
+          </div>
+        )}
+        {/* The compiler writes provenance lines — snapshot hashes, a compiler
+            digest — into the BEO body. They are real and worth keeping, but a
+            64-character hash on the page a hallkeeper prints is developer
+            vocabulary. Split them out: the wording stays in the block, the
+            digests fold into a provenance note that is closed by default. */}
+        <pre className="ops-handoff-beo">{beo.body}</pre>
+        {beo.provenance.length > 0 && (
+          <details className="ops-handoff-provenance">
+            <summary>Provenance (hashes and digests)</summary>
+            <ul>{beo.provenance.map((line) => <li key={line}>{line}</li>)}</ul>
+          </details>
+        )}
       </section>
 
       <section className="ops-handoff-section ops-handoff-sequences">
@@ -346,7 +380,6 @@ export function OpsHandoffPage(): ReactElement {
             <ClipboardCheck aria-hidden="true" />
             <div>
               <h2>Breakdown tasks</h2>
-              <p>Pack-down checklist from approved snapshot totals.</p>
             </div>
           </div>
           <ol className="ops-handoff-task-list">

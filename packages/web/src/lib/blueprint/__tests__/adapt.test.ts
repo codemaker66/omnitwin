@@ -8,6 +8,10 @@ import {
   itemKindForAsset,
 } from "../adapt.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
+import { computeStatusMetrics } from "../geometry.js";
+import { seatingCountsFromPlacedItems } from "../../seating-counts.js";
+import { createPlacedItem } from "../../placement.js";
+import { getLayerRows, inspectorTitle, itemAreaM2, totalSeats } from "../geometry.js";
 
 // ---------------------------------------------------------------------------
 // adapt — chair grouping regression tests
@@ -37,6 +41,35 @@ const BLACK_TABLE_CLOTH = CANONICAL_ASSETS.find((a) => a.slug === "black-table-c
 
 const SPACE = { name: "Test", widthM: "10", lengthM: "10" } as const;
 
+describe("imported furniture footprints", () => {
+  it.each(["room-divider", "servery-unit"])("retains the named rotated and scaled %s footprint without seating", (slug) => {
+    const asset = CANONICAL_ASSETS.find((candidate) => candidate.slug === slug);
+    if (asset === undefined) throw new Error(`Missing ${slug}`);
+    const object = { ...makeObj(slug, asset.id, 1, -2), scale: 1.5, rotationY: Math.PI / 3 };
+    const scene = adaptEditorStateToBlueprintScene({ objects: [object], space: SPACE, lastSavedAt: null });
+    const item = scene.items[0];
+    expect(item).toMatchObject({
+      kind: "floor-equipment", shape: "rect", label: asset.name,
+      widthM: asset.widthM * 1.5, lengthM: asset.depthM * 1.5,
+      topLeft: { x: 6 - asset.widthM * 0.75, y: 3 - asset.depthM * 0.75 },
+    });
+    if (item === undefined) throw new Error("Missing footprint");
+    expect(item.rotationDeg).toBeCloseTo(60);
+    expect(item).not.toHaveProperty("seats");
+    expect(itemAreaM2(item)).toBeCloseTo(asset.widthM * asset.depthM * 2.25);
+    expect(totalSeats([item])).toBe(0);
+    expect(getLayerRows(scene)[0]?.label).toContain(asset.name);
+    expect(inspectorTitle(item)).toContain(asset.name.toUpperCase());
+  });
+
+  it("reports the cake table's included cloth without inventing a colour", () => {
+    const asset = CANONICAL_ASSETS.find((candidate) => candidate.slug === "cake-cutting-table");
+    if (asset === undefined) throw new Error("Missing cake table");
+    const item = editorObjectToBlueprintItem({ ...makeObj("cake", asset.id, 0, 0), clothed: true, clothStyle: "black" }, { widthM: 10, lengthM: 10 });
+    expect(item).toMatchObject({ linen: "Included cloth", seats: undefined });
+  });
+});
+
 function makeObj(
   id: string,
   assetDefinitionId: string,
@@ -62,6 +95,24 @@ function makeObj(
 }
 
 describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
+  it("counts all placed chairs once, including loose chairs and groups shared by tables", () => {
+    if (ROUND_TABLE === undefined || CHAIR === undefined) throw new Error("Missing seating fixtures");
+    const trestle = CANONICAL_ASSETS.find((asset) => asset.slug === "trestle-6ft");
+    if (trestle === undefined) throw new Error("Missing trestle fixture");
+    const objects = [
+      makeObj("round-1", ROUND_TABLE.id, 0, 0, "shared"),
+      makeObj("round-2", ROUND_TABLE.id, 2, 0, "shared"),
+      makeObj("trestle", trestle.id, 4, 0, "trestle"),
+      makeObj("chair-shared", CHAIR.id, 1, 0, "shared"),
+      makeObj("chair-rect", CHAIR.id, 4, 1, "trestle"),
+      makeObj("chair-loose", CHAIR.id, 5, 1, null),
+      makeObj("unknown", "unknown-id", 0, 0),
+    ];
+    const scene = adaptEditorStateToBlueprintScene({ space: SPACE, objects, lastSavedAt: null });
+    const placed = objects.map((item) => createPlacedItem(item.assetDefinitionId, item.positionX, 0, item.positionZ));
+    expect(computeStatusMetrics(scene).totalSeats).toBe(3);
+    expect(computeStatusMetrics(scene).totalSeats).toBe(seatingCountsFromPlacedItems(placed).chairs);
+  });
   it("omits a retained dressing applicator from Blueprint items", () => {
     expect(BLACK_TABLE_CLOTH).toBeDefined();
     if (BLACK_TABLE_CLOTH === undefined) return;
@@ -121,17 +172,17 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
     expect(table.chairs?.[2]).toEqual({ x: 5, y: 6 });
   });
 
-  it("uses the hand-authored Grand Hall footprint instead of stale API dimensions", () => {
+  it("uses the planner's Grand Hall footprint, its E57 interior, instead of stale API dimensions", () => {
     const scene = adaptEditorStateToBlueprintScene({
       space: { name: "Grand Hall", widthM: "21.00", lengthM: "10.00" },
       objects: [],
       lastSavedAt: null,
     });
 
-    expect(scene.room).toEqual({ widthM: 21, lengthM: 10.5 });
+    expect(scene.room).toEqual({ widthM: 21.135, lengthM: 10.59 });
   });
 
-  it("leaves chairs undefined when the table has no group", () => {
+  it("supplies an empty actual-chair list when the table has no group", () => {
     expect(ROUND_TABLE).toBeDefined();
     if (ROUND_TABLE === undefined) return;
     const objects: readonly EditorObject[] = [makeObj("table-1", ROUND_TABLE.id, 0, 0, null)];
@@ -142,7 +193,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
     });
     const table = scene.items.find((i) => i.id === "table-1");
     if (table === undefined || table.kind !== "round-table") return;
-    expect(table.chairs).toBeUndefined();
+    expect(table.chairs).toEqual([]);
   });
 
   it("excludes chairs that don't share the table's groupId", () => {

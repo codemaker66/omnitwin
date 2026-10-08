@@ -106,4 +106,74 @@ describe("CockpitPlanningCamera", () => {
     }).not.toThrow();
     expect(r3fMock.controlsUpdate).not.toHaveBeenCalled();
   });
+
+  it("drops an outstanding Flow move when the interior camera takes ownership", () => {
+    render(<CockpitPlanningCamera />);
+    act(() => { useCockpitStore.getState().setMode("flow"); });
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    expect(r3fMock.cameraPosition.y).toBe(2);
+    expect(r3fMock.controlsUpdate).not.toHaveBeenCalled();
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    expect(r3fMock.controlsUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each(["design", "evidence"] as const)("preserves Interior and Capture when entering Flow from %s", (mode) => {
+    useCockpitStore.getState().setMode(mode);
+    useCockpitStore.getState().setLayerMode("splat");
+    useCockpitStore.getState().setWalkMode(true);
+    render(<CockpitPlanningCamera />);
+    const position = { ...r3fMock.cameraPosition };
+    const target = { ...r3fMock.controlsTarget };
+    act(() => { useCockpitStore.getState().setMode("flow"); });
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    expect(useCockpitStore.getState().walkMode).toBe(true);
+    expect(useCockpitStore.getState().layerMode).toBe("splat");
+    expect(r3fMock.cameraPosition).toEqual(position);
+    expect(r3fMock.controlsTarget).toEqual(target);
+    expect(r3fMock.controlsUpdate).not.toHaveBeenCalled();
+    expect(r3fMock.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("stops an unfinished Flow lift immediately when another lens is selected", () => {
+    render(<CockpitPlanningCamera />);
+    act(() => { useCockpitStore.getState().setMode("flow"); });
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    expect(r3fMock.cameraPosition.y).toBeGreaterThan(2);
+    const position = { ...r3fMock.cameraPosition };
+    const target = { ...r3fMock.controlsTarget };
+    r3fMock.controlsUpdate.mockClear();
+    r3fMock.invalidate.mockClear();
+    act(() => {
+      useCockpitStore.getState().setMode("evidence");
+      // A render frame may arrive before React commits the lens effect.
+      r3fMock.frameCallbacks[0]?.();
+    });
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    expect(r3fMock.cameraPosition).toEqual(position);
+    expect(r3fMock.controlsTarget).toEqual(target);
+    expect(r3fMock.controlsUpdate).not.toHaveBeenCalled();
+    expect(r3fMock.invalidate).not.toHaveBeenCalled();
+
+    // Cancellation does not disable a later explicit Flow choice in orbit.
+    act(() => { useCockpitStore.getState().setMode("flow"); });
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    expect(r3fMock.cameraPosition.y).toBeGreaterThan(position.y);
+    expect(r3fMock.controlsUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not replay the current Flow lens over Interior on a Canvas remount", () => {
+    const { unmount } = render(<CockpitPlanningCamera />);
+    act(() => { useCockpitStore.getState().setMode("flow"); });
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    unmount();
+    r3fMock.frameCallbacks.length = 0;
+    r3fMock.controlsUpdate.mockClear();
+    render(<CockpitPlanningCamera />);
+    act(() => { r3fMock.frameCallbacks[0]?.(); });
+    expect(useCockpitStore.getState().walkMode).toBe(true);
+    expect(r3fMock.controlsUpdate).not.toHaveBeenCalled();
+  });
 });

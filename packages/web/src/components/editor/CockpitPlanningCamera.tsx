@@ -6,13 +6,14 @@ import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 import { planningCameraGoal, type CameraPose } from "../../lib/cockpit-planning-camera.js";
 import type { CockpitMode } from "../../lib/cockpit-modes.js";
+import { beginPlannerOrbitAction, plannerOrbitOwnsCamera } from "../../lib/planner-room-arrival.js";
 
 // ---------------------------------------------------------------------------
 // CockpitPlanningCamera — eases the planner camera to a gentle, elevated
-// planning pose the moment the Flow lens opens, so the floor-anchored guest-
-// flow ribbons present themselves immediately (flat floor overlays read as
-// edge-on slivers from an eye-level angle). It lifts in place — the viewer's
-// azimuth is preserved — then hands control straight back. Honours
+// planning pose when the Flow lens opens in orbit navigation, so floor-anchored
+// ribbons are readable. An active Interior view keeps its camera and capture;
+// changing a lens must not move the viewer out of the room. In orbit, the
+// viewer's azimuth is preserved, then control returns immediately. Honours
 // prefers-reduced-motion by snapping. Returns null; it only drives the camera.
 // ---------------------------------------------------------------------------
 
@@ -53,9 +54,12 @@ function cameraVerticalFov(camera: { readonly type?: string; readonly fov?: numb
 
 export function CockpitPlanningCamera({
   dimensionsOverride,
+  suspended = false,
 }: {
   /** Renderer-local frozen bounds; never written into the live dimensions store. */
   readonly dimensionsOverride?: SpaceDimensions;
+  /** Frozen preview owns the camera; lens changes must not queue a later move. */
+  readonly suspended?: boolean;
 } = {}): null {
   const activeMode = useCockpitStore((state) => state.activeMode);
   const liveDimensions = useRoomDimensionsStore((state) => state.dimensions);
@@ -77,8 +81,15 @@ export function CockpitPlanningCamera({
   useEffect(() => {
     const previousMode = prevModeRef.current;
     prevModeRef.current = activeMode;
-    if (activeMode !== FLOW_LENS || previousMode === FLOW_LENS) return;
-    if (!isOrbitLikeControls(controls)) return;
+    // Keep the current lens remembered across preview instead of treating its
+    // return as a new selection and replaying a camera move over the restored pose.
+    if (suspended || activeMode !== FLOW_LENS) { goalRef.current = null; return; }
+    if (previousMode === FLOW_LENS) return;
+    goalRef.current = null;
+    // Interior remains the camera owner on both a fresh lens choice and a
+    // Canvas remount. Only an explicit navigation action should leave it.
+    if (useCockpitStore.getState().walkMode || !isOrbitLikeControls(controls)) return;
+    if (!beginPlannerOrbitAction()) return;
     const aspect = size.width / Math.max(size.height, 1);
     goalRef.current = planningCameraGoal(
       dimensions,
@@ -88,9 +99,14 @@ export function CockpitPlanningCamera({
       cameraVerticalFov(camera),
     );
     invalidate();
-  }, [activeMode, dimensions, camera, controls, size, invalidate]);
+  }, [activeMode, dimensions, camera, controls, size, invalidate, suspended]);
 
   useFrame(() => {
+    // A lens change can reach the store before the effect above commits.
+    if (suspended || useCockpitStore.getState().activeMode !== FLOW_LENS || !plannerOrbitOwnsCamera()) {
+      goalRef.current = null;
+      return;
+    }
     const goal = goalRef.current;
     if (goal === null) return;
     if (!isOrbitLikeControls(controls)) {

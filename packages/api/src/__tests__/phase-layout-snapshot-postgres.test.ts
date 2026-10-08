@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { eq, sql } from "drizzle-orm";
-import { Client } from "pg";
+import { drizzle as nodeDrizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -13,12 +16,14 @@ import {
   EventPhaseSchema,
   FreezePhaseLayoutSnapshotResponseSchema,
   PersistedEventArchitectRunSchema,
+  PlacedObjectSchema,
   RoomLayoutTimelineResponseSchema,
   canonicalLayoutSnapshotDigest,
   runLayoutValidator,
   type CanonicalLayoutSnapshotV0,
 } from "@omnitwin/types";
 import { createDb, type Database } from "../db/client.js";
+import { seedCanonicalAssets } from "../db/seed-canonical-assets.js";
 import {
   assetDefinitions,
   canonicalLayoutSnapshots,
@@ -34,26 +39,33 @@ import {
   venues,
 } from "../db/schema.js";
 
-const RUN_ENABLED = process.env["RUN_PHASE_LAYOUT_POSTGRES"] === "1";
-const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
+// Opt-in, and only against a disposable local database named for this suite.
+// It never reads DATABASE_URL, which may name a shared or production database:
+// the server it builds is pointed at this validated URL in-process.
+const TEST_DATABASE_URL = process.env["VENVIEWER_PHASE_LAYOUT_TEST_DATABASE_URL"] ?? "";
+const RUN_ENABLED = TEST_DATABASE_URL !== "";
 const SAFE_DATABASE_PREFIX = "omnitwin_timeline_0060_";
 
 function isSafeDisposableDatabaseUrl(databaseUrl: string): boolean {
   try {
     const parsed = new URL(databaseUrl);
     const databaseName = parsed.pathname.slice(1);
-    return (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
-      && (parsed.port === "54329" || parsed.port === "54339")
+    // Loopback and the dedicated name are the safety; any port (CI serves 55476).
+    // No query string or fragment: a client takes ?host= over the address's own host.
+    return ["postgres:", "postgresql:"].includes(parsed.protocol)
+      && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
       && databaseName.startsWith(SAFE_DATABASE_PREFIX)
-      && /^[a-z0-9_]+$/u.test(databaseName);
+      && /^[a-z0-9_]+$/u.test(databaseName)
+      && parsed.search === "" && parsed.hash === "";
   } catch {
     return false;
   }
 }
 
-if (RUN_ENABLED && !isSafeDisposableDatabaseUrl(DATABASE_URL)) {
+if (RUN_ENABLED && !isSafeDisposableDatabaseUrl(TEST_DATABASE_URL)) {
   throw new Error(
-    "RUN_PHASE_LAYOUT_POSTGRES requires a disposable local PostgreSQL database URL.",
+    "VENVIEWER_PHASE_LAYOUT_TEST_DATABASE_URL must name a disposable local PostgreSQL database "
+      + `(localhost or 127.0.0.1, named ${SAFE_DATABASE_PREFIX}*).`,
   );
 }
 
@@ -354,16 +366,9 @@ async function seedFixture(db: Database): Promise<void> {
     seatCount: object.assetDefinition.seatCount,
     collisionType: object.assetDefinition.collisionType,
   })));
-  await db.insert(assetDefinitions).values(CANONICAL_ASSETS.map((asset) => ({
-    id: asset.id,
-    name: asset.name,
-    category: asset.category,
-    widthM: fixed(asset.widthM, 3),
-    depthM: fixed(asset.depthM, 3),
-    heightM: fixed(asset.heightM, 3),
-    seatCount: asset.seatCount,
-    collisionType: asset.collisionType,
-  })));
+  // Catalogue migrations may already own rows in this fresh database. Verify
+  // those identities and seed only missing assets without replacing them.
+  await seedCanonicalAssets(db);
   await db.insert(placedObjects).values(SNAPSHOT.objects.map((object) => ({
     id: object.objectId,
     configurationId: SNAPSHOT.configurationId,
@@ -465,18 +470,80 @@ async function seedFixture(db: Database): Promise<void> {
   });
 }
 
+const ManualConfigurationEnvelope = z.object({ data: z.object({ id: z.string().uuid(), revision: z.number().int() }) });
+
+async function createManualPlan() {
+  // Each scenario is a separate application rehearsal, not one >100 request burst.
+  await requiredServer().close();
+  server = await requiredServerBuilder()();
+  const app = requiredServer();
+  const created = await app.inject({ method: "POST", url: "/configurations", headers: authHeaders(), payload: {
+    venueId: SNAPSHOT.venueId, spaceId: SNAPSHOT.spaceId,
+    name: `DEMO ONLY manual evidence ${randomUUID()}`, layoutStyle: "custom", guestCount: 12,
+  } });
+  expect(created.statusCode, created.body).toBe(201);
+  const configuration = ManualConfigurationEnvelope.parse(created.json()).data;
+  const inserts = SNAPSHOT.objects.map((object) => {
+    const asset = CANONICAL_ASSETS.find((candidate) => candidate.category === object.assetDefinition.category && ["box", "cylinder"].includes(candidate.collisionType));
+    if (asset === undefined) throw new Error("Canonical catalogue lacks matching furniture");
+    return {
+      assetDefinitionId: asset.id,
+      positionX: object.position.x, positionY: object.position.y, positionZ: object.position.z,
+      rotationX: object.rotation.x, rotationY: object.rotation.y, rotationZ: object.rotation.z,
+      scale: object.scale, sortOrder: object.sortOrder, metadata: object.metadata,
+    };
+  });
+  const batch = await app.inject({ method: "POST", url: `/configurations/${configuration.id}/objects/batch`, headers: authHeaders(), payload: { expectedRevision: configuration.revision, objects: inserts } });
+  expect(batch.statusCode, batch.body).toBe(200);
+  const saved = z.object({ data: z.object({ objects: z.array(PlacedObjectSchema), revision: z.number().int() }) }).parse(batch.json()).data;
+  expect(saved.objects).toHaveLength(inserts.length);
+  const objects = saved.objects.map((object) => ({ ...object, positionX: Number(object.positionX), positionY: Number(object.positionY), positionZ: Number(object.positionZ), rotationX: Number(object.rotationX), rotationY: Number(object.rotationY), rotationZ: Number(object.rotationZ), scale: Number(object.scale) }));
+  const phases: string[] = [];
+  for (const name of ["Manual dinner", "Manual dancing"]) {
+    const createdPhase = await app.inject({ method: "POST", url: `/events/${EVENT_ID}/phases`, headers: authHeaders(), payload: { name, spaceId: SNAPSHOT.spaceId, startsAt: "2026-09-07T15:00:00.000Z", durationMinutes: 45 } });
+    expect(createdPhase.statusCode, createdPhase.body).toBe(201);
+    phases.push(EventPhaseEnvelopeSchema.parse(createdPhase.json()).data.id);
+  }
+  const [phaseId, secondPhaseId] = phases;
+  if (phaseId === undefined || secondPhaseId === undefined) throw new Error("Missing manual phases");
+  return { configurationId: configuration.id, revision: saved.revision, objects, phaseId, secondPhaseId };
+}
+
+function freezeManual(plan: { readonly configurationId: string; readonly phaseId: string }, app = requiredServer()) {
+  return app.inject({ method: "POST", url: `/events/${EVENT_ID}/phases/${plan.phaseId}/layout-snapshots`, headers: authHeaders(), payload: { configurationId: plan.configurationId } });
+}
+
+async function evidenceRows(configurationId: string) {
+  return requiredDatabase().select().from(canonicalLayoutSnapshots)
+    .where(eq(canonicalLayoutSnapshots.configurationId, configurationId));
+}
+
 describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
+  const shellDatabaseUrl = process.env["DATABASE_URL"];
+
   beforeAll(async () => {
     process.env["NODE_ENV"] = "test";
-    database = createDb(DATABASE_URL);
+    // The server reads DATABASE_URL when it is built; give it the test URL.
+    process.env["DATABASE_URL"] = TEST_DATABASE_URL;
+    // The suite migrates its own fresh database, as its siblings do; the
+    // lineage case below then reads the ledger the real chain wrote.
+    const migrationPool = new Pool({ connectionString: TEST_DATABASE_URL, max: 1 });
+    try {
+      await migrate(nodeDrizzle(migrationPool), { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
+    } finally {
+      await migrationPool.end();
+    }
+    database = createDb(TEST_DATABASE_URL);
     await seedFixture(database);
     const { buildServer } = await import("../index.js");
     buildServerForReload = buildServer;
     server = await buildServer();
-  }, 60_000);
+  }, 180_000);
 
   afterAll(async () => {
     if (server !== null) await server.close();
+    if (shellDatabaseUrl === undefined) delete process.env["DATABASE_URL"];
+    else process.env["DATABASE_URL"] = shellDatabaseUrl;
   });
 
   it("applies the exact 0059 → 0060 lineage step and the 0063 immutability trigger", async () => {
@@ -490,16 +557,24 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       (entry) => entry.createdAt === "1784383200000",
     );
     expect(migration0060Entries).toHaveLength(1);
-    // The quiz-runs migration (0062, when 1784556000000) landed between the
-    // diary-commands step and the immutability trigger on master — the
-    // ported tail expectation carries it.
-    expect(ledger.rows.map((entry) => entry.createdAt).slice(-5)).toEqual([
+    // Keep the complete contiguous lineage and inventory segment pinned without
+    // assuming that no later migration can ever be appended to the journal.
+    const expectedLineageTimestamps = [
       "1784376000000",
       "1784383200000",
       "1784469600000",
       "1784556000000",
       "1785672000000",
-    ]);
+      "1788717600000",
+      "1788717700000",
+      "1788717800000",
+    ];
+    const lineageStart = ledger.rows.findIndex(
+      (entry) => entry.createdAt === expectedLineageTimestamps[0],
+    );
+    expect(lineageStart).toBeGreaterThanOrEqual(0);
+    expect(ledger.rows.slice(lineageStart, lineageStart + expectedLineageTimestamps.length)
+      .map((entry) => entry.createdAt)).toEqual(expectedLineageTimestamps);
 
     const migrationBytes = await readFile(new URL(
       "../../drizzle/0060_phase_layout_snapshot_lineage.sql",
@@ -842,7 +917,10 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const unauthenticated = await requiredServer().inject({ method: "GET", url });
     expect(unauthenticated.statusCode, unauthenticated.body).toBe(401);
 
-    for (const role of ["planner", "staff", "hallkeeper", "admin"] as const) {
+    // The venue floor reads the room's day. A planner reads its own event
+    // through the scoped client schedule instead (04dbd8bb, 15 September), so
+    // it never sees another client's phases in the same room.
+    for (const role of ["manager", "staff", "hallkeeper", "admin"] as const) {
       const allowed = await requiredServer().inject({
         method: "GET",
         url,
@@ -860,6 +938,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     }
     for (const denied of [
       { role: "client", venueId: SNAPSHOT.venueId },
+      { role: "planner", venueId: SNAPSHOT.venueId },
       { role: "future_role", venueId: SNAPSHOT.venueId },
       { role: "planner", venueId: null },
       { role: "planner", venueId: "11111111-1111-4111-8111-111111111112" },
@@ -947,7 +1026,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
         scope: "day",
         anchorDate: "2026-06-07",
       }).toString()}`,
-      headers: authHeaders({ role: "planner" }),
+      headers: authHeaders({ role: "manager" }),
     });
     expect(response.statusCode, response.body).toBe(200);
     const frame = TimelineEnvelopeSchema.parse(response.json()).data.frames
@@ -989,7 +1068,6 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     for (const actor of [
       { role: "staff" },
       { role: "admin" },
-      { role: "hallkeeper" },
       { role: "admin", platformRole: "admin" as const, venueId: null },
     ]) {
       const authorized = await requiredServer().inject({
@@ -1011,31 +1089,34 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       });
     }
 
-    const nonOwnerPlanner = await requiredServer().inject({
-      method: "GET",
-      url: `/calendar/layout-timeline?${new URLSearchParams({
-        venueId: SNAPSHOT.venueId,
-        spaceId: SNAPSHOT.spaceId,
-        scope: "day",
-        anchorDate: "2026-06-07",
-      }).toString()}`,
-      headers: authHeaders({
-        id: "44444444-4444-4444-8444-444444444446",
-        role: "planner",
-      }),
-    });
-    expect(nonOwnerPlanner.statusCode, nonOwnerPlanner.body).toBe(200);
-    const restricted = TimelineEnvelopeSchema.parse(nonOwnerPlanner.json()).data.frames
-      .find((candidate) => candidate.phaseId === PHASE_ID)?.figures.revenue;
-    expect(restricted).toEqual({
-      state: "restricted",
-      reason: "insufficient_commercial_access",
-    });
-    expect(nonOwnerPlanner.body).not.toContain(MATCHING_REVENUE_SCENARIO_ID);
-    expect(nonOwnerPlanner.body).not.toContain("Dinner layout planning estimate");
-    expect(nonOwnerPlanner.body).not.toContain("2875000");
-    expect(nonOwnerPlanner.body).not.toContain('"estimatedRevenueMinor"');
-    expect(nonOwnerPlanner.body).not.toContain('"source":"planning_scenario"');
+    // A hallkeeper reads the room's day, but a revenue estimate is a price:
+    // facts and photos only (decision 6b). That holds for the one who made
+    // the event as staff, a manager or an admin, too: who made it grants
+    // nothing.
+    for (const id of ["44444444-4444-4444-8444-444444444446", ACTOR_ID]) {
+      const hallkeeper = await requiredServer().inject({
+        method: "GET",
+        url: `/calendar/layout-timeline?${new URLSearchParams({
+          venueId: SNAPSHOT.venueId,
+          spaceId: SNAPSHOT.spaceId,
+          scope: "day",
+          anchorDate: "2026-06-07",
+        }).toString()}`,
+        headers: authHeaders({ id, role: "hallkeeper" }),
+      });
+      expect(hallkeeper.statusCode, hallkeeper.body).toBe(200);
+      const restricted = TimelineEnvelopeSchema.parse(hallkeeper.json()).data.frames
+        .find((candidate) => candidate.phaseId === PHASE_ID)?.figures.revenue;
+      expect(restricted, id).toEqual({
+        state: "restricted",
+        reason: "insufficient_commercial_access",
+      });
+      expect(hallkeeper.body).not.toContain(MATCHING_REVENUE_SCENARIO_ID);
+      expect(hallkeeper.body).not.toContain("Dinner layout planning estimate");
+      expect(hallkeeper.body).not.toContain("2875000");
+      expect(hallkeeper.body).not.toContain('"estimatedRevenueMinor"');
+      expect(hallkeeper.body).not.toContain('"source":"planning_scenario"');
+    }
   });
 
   it("marks seated capacity unavailable when frozen seat metadata is incomplete", async () => {
@@ -1885,8 +1966,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       })),
     };
 
-    const locker = new Client({ connectionString: DATABASE_URL });
-    const observer = new Client({ connectionString: DATABASE_URL });
+    const locker = new Client({ connectionString: TEST_DATABASE_URL });
+    const observer = new Client({ connectionString: TEST_DATABASE_URL });
     await Promise.all([locker.connect(), observer.connect()]);
     const lockerPidResult = await locker.query<{ readonly pid: number }>(
       "SELECT pg_backend_pid()::int AS pid",
@@ -1952,4 +2033,254 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       .where(eq(phaseLayoutSnapshots.eventPhaseId, PHASE_ID));
     expect(afterRows).toHaveLength(beforeRows.length);
   });
+
+  it("freezes a real manually saved and approved plan with genuine failing/unknown witnesses", async () => {
+    const plan = await createManualPlan();
+    for (const action of ["submit", "start-review"]) {
+      const response = await requiredServer().inject({ method: "POST", url: `/configurations/${plan.configurationId}/review/${action}`, headers: authHeaders(), payload: {} });
+      expect(response.statusCode, response.body).toBe(200);
+    }
+    const submitted = await freezeManual(plan);
+    expect(submitted.statusCode, submitted.body).toBe(201);
+    const submittedRows = await evidenceRows(plan.configurationId);
+    expect(submittedRows[0]?.payload.sourceState).toBe("submitted_configuration");
+    const approved = await requiredServer().inject({ method: "POST", url: `/configurations/${plan.configurationId}/review/approve`, headers: authHeaders(), payload: {} });
+    expect(approved.statusCode, approved.body).toBe(200);
+    const response = await freezeManual(plan);
+    expect(response.statusCode, response.body).toBe(201);
+    const frozen = FreezeEnvelopeSchema.parse(response.json()).data;
+    const rows = await evidenceRows(plan.configurationId);
+    expect(rows).toHaveLength(2);
+    const row = rows.find((entry) => entry.id === frozen.canonicalSnapshotId);
+    expect(row?.payload.createdFromConfigurationUpdatedAt).toBe(submittedRows[0]?.payload.createdFromConfigurationUpdatedAt);
+    expect(rows.find((entry) => entry.id === submittedRows[0]?.id)).toEqual(submittedRows[0]);
+    if (row === undefined) throw new Error("Missing produced evidence");
+    expect(row.id).toBe(frozen.canonicalSnapshotId);
+    expect(row.sourceKind).toBe("saved_configuration");
+    expect(row.payload.sourceState).toBe("approved_configuration");
+    expect(row.payload.generatorProvenance.generatorType).toBe("human");
+    expect(row.payload.venueRuntime.floorPlanOutline).toEqual(SNAPSHOT.venueRuntime.floorPlanOutline);
+    expect(row.payload.venueRuntime.runtimePackageId).toBeNull();
+    expect(row.payload.objects.map((object) => object.objectId).sort()).toEqual(plan.objects.map((object) => object.id).sort());
+    const proofs = await requiredDatabase().select().from(layoutValidationRuns).where(eq(layoutValidationRuns.snapshotId, row.id));
+    expect(proofs).toHaveLength(1);
+    expect(proofs[0]?.payload).toEqual(runLayoutValidator(row.payload, {
+      policyBundleId: row.payload.policyBundle.policyBundleId,
+      policyBundleDigest: row.payload.policyBundle.policyBundleDigest,
+      policyBundleVersion: row.payload.policyBundle.policyBundleVersion,
+      minPrimaryFurnitureClearanceM: 1.2, clearanceWarningMarginM: 0.2, pricing: null,
+    }));
+    expect(proofs[0]?.payload.summary.fail).toBeGreaterThan(0);
+    expect(proofs[0]?.payload.summary.notChecked).toBeGreaterThan(0);
+    expect(proofs[0]?.payload.witnesses.some((witness) => witness.status === "not_checked" && witness.reviewGate !== null)).toBe(true);
+  });
+
+  it("serializes different phases sharing one manual plan and remains idempotent across server instances", async () => {
+    const plan = await createManualPlan();
+    const otherApp = await requiredServerBuilder()();
+    try {
+      const responses = await Promise.all([freezeManual(plan), freezeManual({ ...plan, phaseId: plan.secondPhaseId }, otherApp)]);
+      for (const response of responses) expect(response.statusCode, response.body).toBe(201);
+      const [first, second] = responses.map((response) => FreezeEnvelopeSchema.parse(response.json()).data);
+      expect(first?.canonicalSnapshotId).toBe(second?.canonicalSnapshotId);
+      expect(first?.proofDigest).toBe(second?.proofDigest);
+      expect(await evidenceRows(plan.configurationId)).toHaveLength(1);
+      const repeats = await Promise.all([freezeManual(plan), freezeManual(plan, otherApp)]);
+      for (const repeat of repeats) {
+        expect(repeat.statusCode, repeat.body).toBe(200);
+        expect(FreezeEnvelopeSchema.parse(repeat.json()).data.snapshotId).toBe(first?.snapshotId);
+      }
+    } finally { await otherApp.close(); }
+  });
+
+  it("appends changed saved geometry and retains old phase canonical/proof lineage", async () => {
+    const plan = await createManualPlan();
+    const initial = await freezeManual(plan);
+    expect(initial.statusCode, initial.body).toBe(201);
+    const old = FreezeEnvelopeSchema.parse(initial.json()).data;
+    const before = await evidenceRows(plan.configurationId);
+    const changedObjects = plan.objects.map((object, index) => ({ ...object, positionX: object.positionX + (index === 0 ? 0.25 : 0) }));
+    const save = await requiredServer().inject({ method: "POST", url: `/configurations/${plan.configurationId}/objects/batch`, headers: authHeaders(), payload: { expectedRevision: plan.revision, objects: changedObjects } });
+    expect(save.statusCode, save.body).toBe(200);
+    const second = await freezeManual({ ...plan, phaseId: plan.secondPhaseId });
+    expect(second.statusCode, second.body).toBe(201);
+    const current = FreezeEnvelopeSchema.parse(second.json()).data;
+    expect(current.canonicalSnapshotId).not.toBe(old.canonicalSnapshotId);
+    expect(current.proofDigest).not.toBe(old.proofDigest);
+    const after = await evidenceRows(plan.configurationId);
+    expect(after).toHaveLength(2);
+    expect(after.find((row) => row.id === old.canonicalSnapshotId)).toEqual(before[0]);
+    const originalPhase = await requiredDatabase().select().from(phaseLayoutSnapshots).where(eq(phaseLayoutSnapshots.id, old.snapshotId));
+    expect(originalPhase[0]?.canonicalSnapshotId).toBe(old.canonicalSnapshotId);
+    expect(originalPhase[0]?.proofDigest).toBe(old.proofDigest);
+    const timeline = await requiredServer().inject({ method: "GET", url: `/calendar/layout-timeline?venueId=${SNAPSHOT.venueId}&spaceId=${SNAPSHOT.spaceId}&scope=day&anchorDate=2026-09-07`, headers: authHeaders() });
+    expect(timeline.statusCode, timeline.body).toBe(200);
+    const frames = TimelineEnvelopeSchema.parse(timeline.json()).data.frames;
+    expect(frames.find((frame) => frame.phaseId === plan.secondPhaseId)?.keyframe).toMatchObject({ state: "available", canonicalSnapshotId: current.canonicalSnapshotId });
+    expect(frames.find((frame) => frame.phaseId === plan.phaseId)?.keyframe).toMatchObject({ state: "available", canonicalSnapshotId: old.canonicalSnapshotId, proofDigest: old.proofDigest, payload: before[0]?.payload });
+    const appended = await freezeManual(plan);
+    expect(appended.statusCode, appended.body).toBe(201);
+    expect(FreezeEnvelopeSchema.parse(appended.json()).data).toMatchObject({ canonicalSnapshotId: current.canonicalSnapshotId, supersedesSnapshotId: old.snapshotId });
+    expect(await evidenceRows(plan.configurationId)).toHaveLength(2);
+  });
+
+  it("rejects same-timestamp object corruption without appending replacement evidence", async () => {
+    const plan = await createManualPlan();
+    const initial = await freezeManual(plan);
+    expect(initial.statusCode, initial.body).toBe(201);
+    const before = await evidenceRows(plan.configurationId);
+    const object = plan.objects[0];
+    if (object === undefined) throw new Error("Missing stored object");
+    await requiredDatabase().update(placedObjects).set({ positionX: fixed(object.positionX + 0.1, 3), coordinateWriteToken: randomUUID() }).where(eq(placedObjects.id, object.id));
+    const response = await freezeManual(plan);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json()).toMatchObject({ code: "CONFIGURATION_OBJECT_CONTENT_MISMATCH" });
+    expect(await evidenceRows(plan.configurationId)).toEqual(before);
+  });
+
+  it("rolls back produced canonical and validation rows when the final phase append fails", async () => {
+    const plan = await createManualPlan();
+    const db = requiredDatabase();
+    await db.execute(sql.raw(`CREATE FUNCTION manual_evidence_reject_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_phase_id = '${plan.phaseId}'::uuid THEN RAISE EXCEPTION 'deliberate phase append failure'; END IF; RETURN NEW; END $$`));
+    await db.execute(sql.raw("CREATE TRIGGER manual_evidence_reject_test BEFORE INSERT ON phase_layout_snapshots FOR EACH ROW EXECUTE FUNCTION manual_evidence_reject_test()"));
+    try {
+      const response = await freezeManual(plan);
+      expect(response.statusCode, response.body).toBe(500);
+      expect(await evidenceRows(plan.configurationId)).toHaveLength(0);
+      const orphanProofs = await db.execute(sql`SELECT count(*)::int AS count FROM layout_validation_runs p LEFT JOIN canonical_layout_snapshots c ON c.id=p.snapshot_id WHERE c.id IS NULL`);
+      expect(orphanProofs.rows[0]).toEqual({ count: 0 });
+      const phases = await db.select().from(phaseLayoutSnapshots).where(eq(phaseLayoutSnapshots.eventPhaseId, plan.phaseId));
+      expect(phases).toHaveLength(0);
+    } finally {
+      await db.execute(sql.raw("DROP TRIGGER manual_evidence_reject_test ON phase_layout_snapshots"));
+      await db.execute(sql.raw("DROP FUNCTION manual_evidence_reject_test()"));
+    }
+    const retry = await freezeManual(plan);
+    expect(retry.statusCode, retry.body).toBe(201);
+  });
+
+  it("rejects invalid room sources and cross-tenant/room/manual room-flip freezes without producing evidence", async () => {
+    const plan = await createManualPlan();
+    const invalid = [
+      { phaseId: CROSS_TENANT_PHASE_ID, eventId: CROSS_TENANT_EVENT_ID, status: 403, code: "FORBIDDEN" },
+      { phaseId: SIBLING_SPACE_PHASE_ID, eventId: EVENT_ID, status: 409, code: "CONFIGURATION_SPACE_MISMATCH" },
+    ];
+    for (const entry of invalid) {
+      const response = await requiredServer().inject({ method: "POST", url: `/events/${entry.eventId}/phases/${entry.phaseId}/layout-snapshots`, headers: authHeaders(), payload: { configurationId: plan.configurationId } });
+      expect(response.statusCode, response.body).toBe(entry.status);
+      expect(response.json()).toMatchObject({ code: entry.code });
+    }
+    await requiredDatabase().update(eventPhases).set({ templateKey: "room-flip" }).where(eq(eventPhases.id, plan.phaseId));
+    const flip = await freezeManual(plan);
+    expect(flip.statusCode, flip.body).toBe(409);
+    expect(flip.json()).toMatchObject({ code: "ROOM_FLIP_NOT_LAYOUT_PHASE" });
+    await requiredDatabase().update(eventPhases).set({ templateKey: null }).where(eq(eventPhases.id, plan.phaseId));
+    await requiredDatabase().update(spaces).set({ floorPlanOutline: [] }).where(eq(spaces.id, SNAPSHOT.spaceId));
+    try {
+      const response = await freezeManual(plan);
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json()).toMatchObject({ code: "CONFIGURATION_PLANNING_SOURCE_INVALID" });
+      expect(await evidenceRows(plan.configurationId)).toHaveLength(0);
+    } finally { await requiredDatabase().update(spaces).set({ floorPlanOutline: SNAPSHOT.venueRuntime.floorPlanOutline }).where(eq(spaces.id, SNAPSHOT.spaceId)); }
+  });
+
+  it("does not repair corrupt prior proof when a newer saved revision needs evidence", async () => {
+    const plan = await createManualPlan();
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const frozen = FreezeEnvelopeSchema.parse(first.json()).data;
+    const before = await evidenceRows(plan.configurationId);
+    // Deliberate corruption in the disposable DB tests integrity, never a fixture shortcut.
+    await requiredDatabase().update(layoutValidationRuns).set({ payload: { ...PROOF, snapshotDigest: frozen.snapshotHash } }).where(eq(layoutValidationRuns.snapshotId, frozen.canonicalSnapshotId));
+    const saved = await requiredServer().inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { name: "DEMO ONLY revised manual plan" } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const response = await freezeManual(plan);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json()).toMatchObject({ code: "CONFIGURATION_PROOF_INVALID" });
+    expect(await evidenceRows(plan.configurationId)).toEqual(before);
+  });
+
+  it("persists explicit instruction clearing through actual PATCH and a new frozen revision", async () => {
+    const plan = await createManualPlan();
+    const app = requiredServer();
+    const authored = await app.inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Old instruction to remove" } } } });
+    expect(authored.statusCode, authored.body).toBe(200);
+    const initial = await freezeManual(plan);
+    expect(initial.statusCode, initial.body).toBe(201);
+    const old = FreezeEnvelopeSchema.parse(initial.json()).data;
+    const cleared = await app.inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: null } });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    const current = await freezeManual(plan);
+    expect(current.statusCode, current.body).toBe(201);
+    const frozen = FreezeEnvelopeSchema.parse(current.json()).data;
+    const rows = await evidenceRows(plan.configurationId);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.id === old.canonicalSnapshotId)?.payload.eventMetadata.specialInstructions).toBe("Old instruction to remove");
+    expect(rows.find((row) => row.id === frozen.canonicalSnapshotId)?.payload.eventMetadata.specialInstructions).toBeNull();
+  });
+
+
+  it("linearizes phase-room reassignment after the active freeze and withdraws mismatched historical evidence", async () => {
+    const plan = await createManualPlan();
+    const db = requiredDatabase();
+    const siblingId = randomUUID();
+    await db.insert(spaces).values({ id: siblingId, venueId: SNAPSHOT.venueId, name: "Manual race sibling", slug: `race-${siblingId}`, widthM: "20", lengthM: "10", heightM: "4", floorPlanOutline: SNAPSHOT.venueRuntime.floorPlanOutline });
+    const freezeApp = await requiredServerBuilder()();
+    const locker = new Client({ connectionString: TEST_DATABASE_URL });
+    const observer = new Client({ connectionString: TEST_DATABASE_URL });
+    await Promise.all([locker.connect(), observer.connect()]);
+    const pending: Promise<unknown>[] = [];
+    let released = false;
+    async function waitForBlocked(pattern: RegExp, blockedBy?: number): Promise<number> {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const rows = (await observer.query<{ pid: number; query: string; blockers: number[] }>("SELECT pid,query,pg_blocking_pids(pid) blockers FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")).rows;
+        const match = rows.find((row) => pattern.test(row.query) && (blockedBy === undefined || row.blockers.includes(blockedBy)));
+        if (match !== undefined) return match.pid;
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error(`No actual blocked statement matching ${pattern.source}`);
+    }
+    try {
+      await locker.query("BEGIN");
+      await locker.query("SELECT id FROM configurations WHERE id=$1 FOR UPDATE", [plan.configurationId]);
+      const lockerPid = (await locker.query<{ pid: number }>("SELECT pg_backend_pid()::int pid")).rows[0]?.pid;
+      if (lockerPid === undefined) throw new Error("No locker backend");
+      const freezing = freezeManual(plan, freezeApp).then((response) => response);
+      pending.push(freezing);
+      const freezePid = await waitForBlocked(/from\s+"configurations"[\s\S]*for share/iu, lockerPid);
+      const moving = requiredServer().inject({ method: "PATCH", url: `/event-phases/${plan.phaseId}`, headers: authHeaders(), payload: { spaceId: siblingId } }).then((response) => response);
+      pending.push(moving);
+      // The PATCH takes its event's lock before the phase's (T-672: a Diary
+      // move shifts phases under that lock), so it waits behind the freeze at
+      // whichever it reaches first.
+      const blockedOrFinished = await Promise.race([
+        waitForBlocked(/update\s+"event_phases"|from\s+"events"[\s\S]*for no key update/iu, freezePid).then(() => null),
+        moving,
+      ]);
+      expect(blockedOrFinished, "The real phase PATCH must wait for the freezing transaction's event and phase read locks").toBeNull();
+      await locker.query("COMMIT"); released = true;
+      const [frozenResponse, movedResponse] = await Promise.all([freezing, moving]);
+      expect(frozenResponse.statusCode, frozenResponse.body).toBe(201);
+      expect(movedResponse.statusCode, movedResponse.body).toBe(200);
+      const frozen = FreezeEnvelopeSchema.parse(frozenResponse.json()).data;
+      const rows = await evidenceRows(plan.configurationId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.spaceId).toBe(SNAPSHOT.spaceId);
+      const immutable = await db.select().from(phaseLayoutSnapshots).where(eq(phaseLayoutSnapshots.id, frozen.snapshotId));
+      expect(immutable[0]?.canonicalSnapshotId).toBe(frozen.canonicalSnapshotId);
+      const url = (spaceId: string) => `/calendar/layout-timeline?venueId=${SNAPSHOT.venueId}&spaceId=${spaceId}&scope=day&anchorDate=2026-09-07`;
+      const oldRoom = await requiredServer().inject({ method: "GET", url: url(SNAPSHOT.spaceId), headers: authHeaders() });
+      const newRoom = await requiredServer().inject({ method: "GET", url: url(siblingId), headers: authHeaders() });
+      expect(oldRoom.statusCode, oldRoom.body).toBe(200);
+      expect(newRoom.statusCode, newRoom.body).toBe(200);
+      expect(TimelineEnvelopeSchema.parse(oldRoom.json()).data.frames.some((frame) => frame.phaseId === plan.phaseId)).toBe(false);
+      expect(TimelineEnvelopeSchema.parse(newRoom.json()).data.frames.find((frame) => frame.phaseId === plan.phaseId)?.keyframe.state).toBe("invalid");
+    } finally {
+      if (!released) await locker.query("ROLLBACK");
+      await Promise.allSettled(pending);
+      await Promise.all([locker.end(), observer.end(), freezeApp.close()]);
+    }
+  });
+
 });

@@ -1,10 +1,45 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/web build",
+  "buildCommand": "pnpm -F @omnitwin/types build && pnpm -F @omnitwin/web build && pnpm -F @omnitwin/web exec node scripts/prepare-amissing-book-resume.mjs && pnpm -F @omnitwin/web exec node scripts/version-amissing-book-audio.mjs dist/amissing-book dist/amissing-book",
   "outputDirectory": "dist",
   "installCommand": "pnpm install --frozen-lockfile",
   "redirects": [
+    {
+      "source": "/trades-hall/cards",
+      "destination": "/trades-hall/cards/",
+      "permanent": false
+    },
+    {
+      "source": "/quiz",
+      "destination": "/amissing-book/",
+      "permanent": false
+    },
+    {
+      "source": "/quiz/",
+      "destination": "/amissing-book/",
+      "permanent": false
+    },
+    {
+      "source": "/trades-house/discover-your-craft",
+      "destination": "/amissing-book/",
+      "permanent": false
+    },
+    {
+      "source": "/trades-house/discover-your-craft/",
+      "destination": "/amissing-book/",
+      "permanent": false
+    },
+    {
+      "source": "/splats/:path*",
+      "destination": "/work-in-progress",
+      "permanent": false
+    },
+    {
+      "source": "/fixtures/native-gaussians.splat",
+      "destination": "/work-in-progress",
+      "permanent": false
+    },
     {
       "source": "/:path*",
       "has": [
@@ -22,6 +57,31 @@
       "permanent": false
     },
     {
+      "source": "/landing",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/welcome",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/living-hall",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/editor",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/venues/:venueSlug/rooms/:roomSlug",
+      "destination": "/",
+      "permanent": false
+    },
+    {
       "source": "/private/brief/trades-hall-2026-04-27",
       "destination": "/",
       "permanent": false
@@ -34,12 +94,496 @@
   ],
   "rewrites": [
     {
-      "source": "/splats/:path*",
-      "destination": "https://pub-2bf1ea54c4c642d3b19067b97c55dc5d.r2.dev/splats/:path*"
+      "source": "/amissing-book",
+      "destination": "/amissing-book/index.html"
     },
     {
-      "source": "/(.*)",
+      "source": "/amissing-book/",
+      "destination": "/amissing-book/index.html"
+    },
+    {
+      "source": "/platform",
+      "destination": "/platform/index.html"
+    },
+    {
+      "source": "/platform/",
+      "destination": "/platform/index.html"
+    },
+    {
+      "source": "/api/card-review",
+      "destination": "/api/card-review"
+    },
+    {
+      "source": "/trades-hall/cards/",
+      "destination": "/trades-hall/cards/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/route-documents/privacy.html"
+    },
+    {
+      "source": "/privacy/",
+      "destination": "/route-documents/privacy.html"
+    },
+    {
+      "source": "/legal/privacy",
+      "destination": "/route-documents/privacy.html"
+    },
+    {
+      "source": "/legal/privacy/",
+      "destination": "/route-documents/privacy.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/route-documents/terms.html"
+    },
+    {
+      "source": "/terms/",
+      "destination": "/route-documents/terms.html"
+    },
+    {
+      "source": "/legal/terms",
+      "destination": "/route-documents/terms.html"
+    },
+    {
+      "source": "/legal/terms/",
+      "destination": "/route-documents/terms.html"
+    },
+    {
+      "source": "/accessibility",
+      "destination": "/route-documents/accessibility.html"
+    },
+    {
+      "source": "/accessibility/",
+      "destination": "/route-documents/accessibility.html"
+    },
+    {
+      "source": "/legal/accessibility",
+      "destination": "/route-documents/accessibility.html"
+    },
+    {
+      "source": "/legal/accessibility/",
+      "destination": "/route-documents/accessibility.html"
+    },
+    {
+      "source": "/trades-house/leaflet",
+      "destination": "/route-documents/trades-house-leaflet.html"
+    },
+    {
+      "source": "/trades-house/leaflet/",
+      "destination": "/route-documents/trades-house-leaflet.html"
+    },
+    {
+      "source": "/pricing",
+      "destination": "/route-documents/pricing.html"
+    },
+    {
+      "source": "/pricing/",
+      "destination": "/route-documents/pricing.html"
+    },
+    {
+      "source": "/",
       "destination": "/index.html"
+    },
+    {
+      "source": "/app",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/app/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/work-in-progress",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/work-in-progress/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/splats/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/splats/:path*/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/landing",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/landing/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/welcome",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/welcome/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/living-hall",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/living-hall/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/editor",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/editor/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/demo",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/demo/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/fresh",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/fresh/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/login/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/register",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/register/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/oauth-consent",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/oauth-consent/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/onboard",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/onboard/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/plan",
+      "destination": "/route-documents/planner.html"
+    },
+    {
+      "source": "/plan/",
+      "destination": "/route-documents/planner.html"
+    },
+    {
+      "source": "/plan/:code",
+      "destination": "/route-documents/layout.html"
+    },
+    {
+      "source": "/plan/:code/",
+      "destination": "/route-documents/layout.html"
+    },
+    {
+      "source": "/blueprint",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/blueprint/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/blueprint/:configId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/blueprint/:configId/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/v/:venueSlug/plan",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/v/:venueSlug/plan/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/hallkeeper",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/hallkeeper/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/hallkeeper/:configId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/hallkeeper/:configId/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/hallkeeper-walkthrough",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/hallkeeper-walkthrough/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/capture-intake",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/capture-intake/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/assets/rooms",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/assets/rooms/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/trades-hall-visual",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dev/trades-hall-visual/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/diary",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/diary/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dashboard/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ops/handoff/:handoffPackId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ops/handoff/:handoffPackId/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ops/events/:eventId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ops/events/:eventId/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/event-architect",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/event-architect/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/event-architect/runs/:runId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/event-architect/runs/:runId/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/events",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/events/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/events/:eventId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/events/:eventId/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/trades-house",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/trades-house/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/trades-hall-leaflet",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/trades-hall-leaflet/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/trades-house/discover-your-craft",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/trades-house/discover-your-craft/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/quiz",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/quiz/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/venues/:venueSlug/captures/:roomSlug?",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/venues/:venueSlug/captures/:roomSlug?/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/captures/:roomSlug?",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/captures/:roomSlug?/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/room/:roomSlug",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/room/:roomSlug/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/venues/:venueSlug/twin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/venues/:venueSlug/twin/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/venues/:venueSlug/rooms/:roomSlug",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/venues/:venueSlug/rooms/:roomSlug/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tour",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tour/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/proposal/:shareCode",
+      "destination": "/route-documents/proposal.html"
+    },
+    {
+      "source": "/proposal/:shareCode/",
+      "destination": "/route-documents/proposal.html"
+    },
+    {
+      "source": "/proposal-share/:token",
+      "destination": "/route-documents/proposal.html"
+    },
+    {
+      "source": "/proposal-share/:token/",
+      "destination": "/route-documents/proposal.html"
+    },
+    {
+      "source": "/deposit-return",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/deposit-return/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/proposal-preview/:proposalId",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/proposal-preview/:proposalId/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/supplier-share/:token",
+      "destination": "/route-documents/supplier-pass.html"
+    },
+    {
+      "source": "/supplier-share/:token/",
+      "destination": "/route-documents/supplier-pass.html"
+    },
+    {
+      "source": "/sheet-check",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/sheet-check/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/account/allergy-notes",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/account/allergy-notes/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/plan-view/:token",
+      "destination": "/route-documents/plan-view.html"
+    },
+    {
+      "source": "/plan-view/:token/",
+      "destination": "/route-documents/plan-view.html"
     }
   ],
   "headers": [
@@ -73,11 +617,78 @@
       ]
     },
     {
+      "source": "/trades-house-media/leaflet.html",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'self'"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/models/furniture/:slug/:version/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/trades-house-media/voice/:clip([0-9a-f]{16}\\.mp3)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/:dir(images|rooms|room-plans|demo)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/trades-house-media/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/trades-house-media/voice/manifest.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/:file(th-building\\.png|favicon\\.svg|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|icon-maskable-512\\.png|site\\.webmanifest)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=604800"
         }
       ]
     },
@@ -99,8 +710,73 @@
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
+          "value": "no-store"
         }
+      ]
+    },
+    {
+      "source": "/amissing-book/",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(self), accelerometer=(self)"
+        }
+      ]
+    },
+    {
+      "source": "/amissing-book/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(self), accelerometer=(self)"
+        }
+      ]
+    },
+    {
+      "source": "/amissing-book/:dir(art|audio|assets)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/trades-hall/cards",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" }
+      ]
+    },
+    {
+      "source": "/trades-hall/cards/",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" }
+      ]
+    },
+    {
+      "source": "/trades-hall/cards/:path*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" }
+      ]
+    },
+    {
+      "source": "/trades-hall/cards/results.html",
+      "headers": [
+        { "key": "Cache-Control", "value": "private, no-store" }
       ]
     }
   ]

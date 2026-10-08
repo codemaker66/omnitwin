@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 import {
   resolveProgressMutation,
   checkedStateAfter,
+  progressEventFor,
   type ProgressMutation,
 } from "../lib/hallkeeper-progress.js";
 
@@ -73,13 +74,49 @@ describe("checkedStateAfter", () => {
   });
 });
 
+// A layout can serve more than one event. Ticks keyed on the layout alone
+// meant a reused layout opened with the last event's ticks, and the Day Board
+// could say "84 of 84" for a room nobody had set tonight.
+describe("progressEventFor: which event a sheet's ticks belong to", () => {
+  const A = "00000000-0000-4000-8000-00000000000a";
+  const B = "00000000-0000-4000-8000-00000000000b";
+  const C = "00000000-0000-4000-8000-00000000000c";
+  // `linkedEventIds` is every event the layout serves, a frozen phase plan
+  // with no link row included (hallkeeper-phase-plan-postgres.test.ts).
+  const scope = (linkedEventIds: readonly string[], requestedEventId: string | null): string | null =>
+    progressEventFor({ linkedEventIds, requestedEventId });
+
+  it("is the event the hallkeeper arrived from, when the layout serves it", () => {
+    expect(scope([A, B], B)).toBe(B);
+    expect(scope([A], A)).toBe(A);
+  });
+
+  it("is the layout's only event when the sheet was opened without one", () => {
+    expect(scope([A], null)).toBe(A);
+  });
+
+  // T-695 api-eventday-sheet-6: an event of the venue the layout does not
+  // serve (a stale bookmark, a hand-edited link) took the ticks, while the
+  // sheet's times ignored it. Both ignore it now.
+  it("ignores an event the layout does not serve, as the sheet's own times do", () => {
+    expect(scope([A], B)).toBe(A);
+    expect(scope([A, B], C)).toBeNull();
+  });
+
+  it("is no event when the layout has none, or several and none was named", () => {
+    expect(scope([], null)).toBeNull();
+    expect(scope([], A)).toBeNull();
+    expect(scope([A, B], null)).toBeNull();
+  });
+});
+
 describe("progress route implementation", () => {
-  it("uses conflict-safe insert for idempotent checked=true replay", async () => {
+  it("uses conflict-safe insert for idempotent checked=true replay, within the event's own ticks", async () => {
     const source = await readFile(resolve("src/routes/hallkeeper-sheet.ts"), "utf-8");
 
     expect(source).toContain("if (desired !== undefined)");
     expect(source).toContain(".onConflictDoNothing({");
-    expect(source).toContain("target: [hallkeeperProgress.configId, hallkeeperProgress.rowKey]");
-    expect(source).toContain("return { data: { configId, rowKey, checked: desired } }");
+    expect(source).toContain("target: [hallkeeperProgress.configId, hallkeeperProgress.eventId, hallkeeperProgress.rowKey]");
+    expect(source).toContain("return { data: { configId, eventId, rowKey, checked: desired } }");
   });
 });

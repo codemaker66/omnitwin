@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
-// The walk chunk carries three + Spark — far beyond jsdom. The page contract
-// under test is the poster-first wiring, so the lazy module becomes a stub.
+// If the captured-room viewer is accidentally restored, expose that mount
+// without creating a WebGL context in the test environment.
 vi.mock("../FreshWalk.js", () => ({
   default: () => <div data-testid="fresh-walk-stub" />,
 }));
 import { findUnsupportedProposalClaim } from "@omnitwin/types";
 import { FreshPage } from "../FreshPage.js";
+import { craftFromQuery } from "../FreshEnquiry.js";
 import { FRESH_ROOMS, FRESH_TOUR_ENABLED, allFreshCopy } from "../fresh-copy.js";
 import { HALL_LIT_YEARS } from "../../landing/rite-copy.js";
 import {
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_WEDDING_PRICING,
-} from "../../../lib/trades-hall-venue-truth.js";
+  TRADES_HALL_WITHHELD_ROOM_DIMENSIONS,
+} from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // /fresh — pictures-only prototype. Contract: derived years in the headline
@@ -28,6 +30,25 @@ afterEach(() => {
 });
 
 describe("the hero", () => {
+  // T-616 gate line 2: Dashboard, Diary and Hallkeeper each bounced an
+  // anonymous visitor into a Clerk login wall, so this page advertised three
+  // doors its readers cannot open. Rooms, planning and Log in are what remains.
+  it("links to planning, the rooms and login without an auth or router provider", () => {
+    render(<FreshPage />);
+    const nav = within(screen.getByRole("navigation", { name: "Primary" }));
+    for (const [name, destination] of [
+      ["Plan an event", "/plan?space=grand-hall"],
+      ["Rooms", "/"],
+      ["Log in", "/login"],
+    ]) {
+      expect(nav.getByRole("link", { name }).getAttribute("href")).toBe(destination);
+    }
+    for (const staff of ["Dashboard", "Diary", "Hallkeeper"]) {
+      expect(nav.queryByRole("link", { name: staff }), staff).toBeNull();
+    }
+    expect(document.querySelector('.fr-header-cta')?.getAttribute("href")).toBe("#enquire");
+  });
+
   it("derives its years from the calendar, never a fixture", () => {
     render(<FreshPage />);
     const h1 = screen.getByRole("heading", { level: 1 });
@@ -139,14 +160,17 @@ describe("the enquiry composer", () => {
     expect(screen.getByText(/The North Gallery holds exactly/)).toBeTruthy();
   });
 
-  it("composes the visible email from the draft, still openable via mailto", () => {
+  it("composes the visible enquiry from the draft, and offers no way out by mail", () => {
     render(<FreshPage />);
     expect(screen.getByText("Enquiry — Wedding for 100")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Conference" }));
     expect(screen.getByText("Enquiry — Conference for 100")).toBeTruthy();
-    // The mailto survives, demoted from primary CTA to fallback: if the POST
-    // fails the visitor must still have a working way to reach the hall.
-    expect(document.querySelector('a[href^="mailto:"]')).toBeTruthy();
+    // T-616 gate line 4: the mailto is gone. It reached a person but wrote no
+    // row in `enquiries`, so nothing could be chased and no acknowledgement
+    // could be sent. The telephone number is the fallback when the POST fails,
+    // and it stays on screen throughout.
+    expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
   });
 
   it("makes sending the enquiry the primary action, with the phone beside it", () => {
@@ -165,6 +189,12 @@ describe("the enquiry composer", () => {
     // UK GDPR transparency: the privacy notice is reachable from the form.
     const privacy = document.querySelector('.fr-enq-privacy a[href="/privacy"]');
     expect(privacy).toBeTruthy();
+    // And the note agrees with it: an enquiry is kept as a record (the
+    // policy's "Keeping a record of enquiries and contacts"), so the note
+    // must not say the details are used for nothing else.
+    const note = document.querySelector(".fr-enq-privacy")?.textContent ?? "";
+    expect(note).toContain("so they can answer this enquiry, and are kept as a record of it.");
+    expect(note).not.toContain("not used for anything else");
   });
 
   it("links the legal pages from the footer", () => {
@@ -181,6 +211,24 @@ describe("the enquiry composer", () => {
     for (const cta of ctas) {
       expect(cta.getAttribute("href")).toBe("#enquire");
     }
+  });
+});
+
+describe("the composer's Craft, from the Discover Your Craft quiz", () => {
+  it("reads the quiz's Craft and sets it as words", () => {
+    expect(craftFromQuery("?craft=THE%20HAMMERMEN")).toBe("The Hammermen");
+    expect(craftFromQuery("?craft=THE%20SKINNERS%20%26%20GLOVERS")).toBe("The Skinners & Glovers");
+    expect(craftFromQuery("?craft=%20%20the%20%20maltmen%20")).toBe("The Maltmen");
+    // One line, always: a line break cannot add structure to the message.
+    expect(craftFromQuery("?craft=THE%20HAMMERMEN%0ADear%20team")).toBe("The Hammermen Dear Team");
+  });
+
+  it("drops anything that is not shaped like a Craft's name", () => {
+    expect(craftFromQuery("")).toBeNull();
+    expect(craftFromQuery("?craft=")).toBeNull();
+    expect(craftFromQuery("?craft=Call%20me%20on%200141%20000%200000")).toBeNull();
+    expect(craftFromQuery("?craft=https%3A%2F%2Fexample.com")).toBeNull();
+    expect(craftFromQuery(`?craft=${"A".repeat(81)}`)).toBeNull();
   });
 });
 
@@ -208,76 +256,97 @@ describe("the room dossiers", () => {
     );
   });
 
-  it("states the published dimensions for rooms that publish them", () => {
+  it("states the dimensions for rooms that have them, the Grand Hall's as measured", () => {
     render(<FreshPage />);
     const buttons = screen.getAllByRole("button", { name: "Open the room" });
     const first = buttons[0];
-    if (first === undefined) return;
+    if (first === undefined) throw new Error("no room to open");
     fireEvent.click(first);
-    expect(screen.getByText(/21 × 10 m · 7 m high/)).toBeTruthy();
-    expect(screen.getByText(/a further 7 m under the dome/)).toBeTruthy();
+    // The height says what it is measured to; the dome follows as a sentence of
+    // its own and is never given as the room's height.
+    expect(
+      screen.getByText(
+        "21.14 × 10.59 m · 6.7 m high (to the coffered ceiling). The dome rises above part of the hall.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/under the dome/)).toBeNull();
+  });
+
+  it("gives the Robert Adam Room as its two published sections, a line each", () => {
+    render(<FreshPage />);
+    const index = FRESH_ROOMS.findIndex((room) => room.slug === "robert-adam-room");
+    const open = screen.getAllByRole("button", { name: "Open the room" })[index];
+    if (open === undefined) throw new Error("the Robert Adam Room has no card to open");
+    fireEvent.click(open);
+    // The venue publishes a lower and an upper section. The upper figures alone
+    // used to stand for the whole room.
+    const lines = [...document.querySelectorAll(".fr-dossier-dims p")].map((line) => line.textContent);
+    expect(lines).toEqual([
+      "Lower section 11.2 × 7.6 m · 2.8 m high",
+      "Upper section 9.7 × 5.6 m · 2.18 m high",
+    ]);
+  });
+
+  it("shows the Reception Room with no dimensions at all", () => {
+    render(<FreshPage />);
+    const index = FRESH_ROOMS.findIndex((room) => room.slug === "reception-room");
+    const open = screen.getAllByRole("button", { name: "Open the room" })[index];
+    if (open === undefined) throw new Error("the Reception Room has no card to open");
+    fireEvent.click(open);
+    // Its published size is withheld until the venue confirms one, so the
+    // card has no dimensions block, and the page states that size nowhere.
+    expect(document.querySelector("dialog.fr-dossier")?.hasAttribute("open")).toBe(true);
+    expect(document.querySelector(".fr-dossier-dims")).toBeNull();
+    const [withheld] = TRADES_HALL_WITHHELD_ROOM_DIMENSIONS["reception-room"]?.extents ?? [];
+    if (withheld === undefined) throw new Error("the Reception Room's size is no longer on record");
+    expect(document.body.textContent).not.toContain(
+      `${String(withheld.lengthM)} × ${String(withheld.widthM)}`,
+    );
   });
 });
 
-describe("walk the room — poster-first", () => {
-  it("shows the rendered poster and pays nothing until invited", () => {
+describe("the 3D room — held back, so not mentioned", () => {
+  it("offers the panorama tour and the photographs, with no way to mount the captured-room viewer", () => {
     render(<FreshPage />);
-    const poster = screen.getByAltText(
-      "The Reception Room as a captured scene, rendered by Venviewer — not a photograph",
-    );
-    expect(poster.getAttribute("src")).toContain("walk-poster");
-    expect(screen.getByRole("button", { name: "Step in" })).toBeTruthy();
+    const region = screen.getByRole("region", { name: "Look around" });
+    expect(within(region).getByText(/captured panoramas/u)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Step in" })).toBeNull();
     expect(screen.queryByTestId("fresh-walk-stub")).toBeNull();
-    expect(
-      document.querySelector('[data-walk-state="poster"]'),
-    ).toBeTruthy();
+    expect(region.querySelector("canvas")).toBeNull();
+    expect(within(region).queryByRole("progressbar")).toBeNull();
+    expect(region.querySelector("[data-activity-indicator]")).toBeNull();
+    expect(document.querySelector("[data-walk-state]")).toBeNull();
+    expect(document.querySelector('img[src*="walk-poster"]')).toBeNull();
   });
 
-  it("wakes into loading when WebGL is available", async () => {
-    const getContext = vi
-      .spyOn(HTMLCanvasElement.prototype, "getContext")
-      .mockReturnValue({} as never);
-    try {
-      render(<FreshPage />);
-      fireEvent.click(screen.getByRole("button", { name: "Step in" }));
-      expect(document.querySelector('[data-walk-state="loading"]')).toBeTruthy();
-      expect(await screen.findByTestId("fresh-walk-stub")).toBeTruthy();
-    } finally {
-      getContext.mockRestore();
+  it("never prints Work in progress, Gaussian or the 3D room while splats are held", () => {
+    vi.stubEnv("DEV", false);
+    render(<FreshPage />);
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/work in progress/iu);
+    expect(text).not.toMatch(/gaussian/iu);
+    expect(text).not.toMatch(/3D room/iu);
+    for (const line of allFreshCopy()) {
+      expect(line, line).not.toMatch(/work in progress|gaussian|3D room/iu);
     }
-  });
-
-  it("fails honestly when WebGL is unavailable", () => {
-    const getContext = vi
-      .spyOn(HTMLCanvasElement.prototype, "getContext")
-      .mockReturnValue(null);
-    try {
-      render(<FreshPage />);
-      fireEvent.click(screen.getByRole("button", { name: "Step in" }));
-      expect(document.querySelector('[data-walk-state="failed"]')).toBeTruthy();
-      expect(screen.queryByTestId("fresh-walk-stub")).toBeNull();
-    } finally {
-      getContext.mockRestore();
-    }
+    vi.unstubAllEnvs();
   });
 });
 
 describe("the walkthrough — wired from the front door", () => {
-  // This test used to assert that TWO CTAs point at /tour — pinning in place a
-  // route that cannot load in production, because `public/twin/` is gitignored
-  // and never ships. It now asserts the FLAG's contract in both directions, so
-  // it stays honest whether the twin is published or not.
-  it("offers the walkthrough only when the twin bundle is actually published", () => {
+  it("offers the available panorama tour under its plain name", () => {
     render(<FreshPage />);
     const tourLinks = [...document.querySelectorAll('a[href="/tour"]')];
     if (FRESH_TOUR_ENABLED) {
       expect(tourLinks.length).toBeGreaterThanOrEqual(2);
-      expect(screen.getByRole("link", { name: "Walk the building" })).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Open the walkthrough" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Panorama tour" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Panorama tour" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Open the panorama tour" })).toBeTruthy();
     } else {
       // No dead doors: nothing on the page may advertise an unreachable tour.
       expect(tourLinks).toHaveLength(0);
-      expect(screen.queryByRole("link", { name: "Open the walkthrough" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Open the panorama tour" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Look around" })).toBeNull();
     }
   });
 
@@ -287,7 +356,7 @@ describe("the walkthrough — wired from the front door", () => {
     const expectHref = (index: number, marker: string): void => {
       fireEvent.click(openButtons[index] as HTMLElement);
       const link = screen.getByRole("link", {
-        name: "See this room in the walkthrough",
+        name: "See this room in the panorama tour",
       });
       expect(link.getAttribute("href")).toContain(marker);
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -298,27 +367,28 @@ describe("the walkthrough — wired from the front door", () => {
     expectHref(3, "scan_105");
   });
 
-  it("gives the Reception Room dossier both doorways — walkthrough and in-page", () => {
+  it("offers the Reception Room only the panorama tour, with no door to the held 3D room", () => {
     render(<FreshPage />);
     const openButtons = screen.getAllByRole("button", { name: "Open the room" });
     fireEvent.click(openButtons[2] as HTMLElement);
     expect(
       screen
-        .getByRole("link", { name: "See this room in the walkthrough" })
+        .getByRole("link", { name: "See this room in the panorama tour" })
         .getAttribute("href"),
     ).toContain("scan_126");
-    const walkLink = screen.getByRole("link", {
-      name: "Step into this room on this page",
-    });
-    expect(walkLink.getAttribute("href")).toBe("#walk");
+    expect(document.querySelector('.fr-dossier-actions a[href="#walk"]')).toBeNull();
+    expect(screen.queryByRole("link", { name: /3D room/iu })).toBeNull();
   });
 });
 
 describe("contact — real destinations", () => {
-  it("offers phone, email, and a map link under their labels", () => {
+  it("offers phone, the enquiry composer, and a map link under their labels", () => {
     render(<FreshPage />);
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
-    expect(document.querySelector('a[href^="mailto:"]')).toBeTruthy();
+    // The address stays legible for anyone who prefers to write it themselves;
+    // the link beside it goes to the composer rather than to a mail client.
+    expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(screen.getByText("info@tradeshallglasgow.co.uk")).toBeTruthy();
     expect(document.querySelector('a[href*="maps.google.com"]')).toBeTruthy();
     expect(screen.getByText("Telephone")).toBeTruthy();
     expect(screen.getByText("Email")).toBeTruthy();

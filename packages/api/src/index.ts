@@ -1,12 +1,23 @@
 import "dotenv/config";
 import Fastify from "fastify";
+import compress from "@fastify/compress";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import rawBody from "fastify-raw-body";
+import { constants as zlibConstants } from "node:zlib";
+import { getImageDecoderRuntime } from "@omnitwin/reconstruction-foundry";
 import { validateEnv, type Env } from "./env.js";
-import { createDb } from "./db/client.js";
+import { createDbConnection } from "./db/client.js";
+import { readBuildTimestamp } from "./lib/build-stamp.js";
+import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
 import { setAuthDb } from "./middleware/auth.js";
+import { createRateLimitIdentity } from "./middleware/rate-limit-identity.js";
 import { venueRoutes } from "./routes/venues.js";
+import { drizzleVenueLocationStore, venueSkyRoutes } from "./routes/venue-sky.js";
+import { createVenueSkyService } from "./services/sky/sky-service.js";
+import { SKY_NORMALS } from "./services/sky/normals-data.js";
+import { venueInventoryRoutes } from "./routes/venue-inventory.js";
+import { inventoryReservationsRoutes } from "./routes/inventory-reservations.js";
 import { spaceRoutes } from "./routes/spaces.js";
 import { configurationRoutes } from "./routes/configurations.js";
 import { placedObjectRoutes } from "./routes/placed-objects.js";
@@ -14,31 +25,63 @@ import { actionLogRoutes } from "./routes/action-log.js";
 import { enquiryRoutes } from "./routes/enquiries.js";
 import { uploadRoutes } from "./routes/uploads.js";
 import { pricingRuleRoutes } from "./routes/pricing-rules.js";
+import { pricingDeskRoutes } from "./routes/pricing-desk.js";
+import { competitorWatchRoutes } from "./routes/competitor-watch.js";
+import { turnaroundRuleRoutes } from "./routes/turnaround-rules.js";
+import { forwardBookRoutes } from "./routes/forward-book.js";
+import { proposalTemplateRoutes } from "./routes/proposal-templates.js";
+import { proposalMessageDraftRoutes } from "./routes/proposal-message-draft.js";
+import { enquirySummaryDraftRoutes } from "./routes/enquiry-summary-draft.js";
+import { decisionRoutes } from "./routes/decisions.js";
+import { rotaRoutes } from "./routes/rota.js";
+import { venueTeamRoutes } from "./routes/venue-team.js";
 import { referenceLoadoutRoutes } from "./routes/reference-loadouts.js";
 import { referencePhotoRoutes } from "./routes/reference-photos.js";
 import { publicConfigRoutes } from "./routes/public-configs.js";
+import { publicPlanViewRoutes } from "./routes/public-plan-views.js";
 import { layoutRoutes } from "./routes/layouts.js";
 import { publicEnquiryRoutes } from "./routes/public-enquiries.js";
 import { drizzleQuizRunStore, publicQuizRunRoutes } from "./routes/public-quiz-runs.js";
+import { publicSheetCheckRoutes } from "./routes/public-sheet-check.js";
+import { resolveSheetPaperCheck } from "./services/sheet-paper-check.js";
+import { publicMcpRoutes } from "./routes/public-mcp.js";
+import { publicWebVitalsRoutes, type PublicWebVitalsOptions } from "./routes/public-web-vitals.js";
 import { claimConfigRoutes } from "./routes/claim-config.js";
 import { clientRoutes } from "./routes/clients.js";
+import { dietaryMemoryRoutes } from "./routes/dietary-memory.js";
 import { authRoutes } from "./routes/auth.js";
 import { adminRoutes } from "./routes/admin.js";
 import { webhookRoutes } from "./routes/webhooks.js";
+import { stripeWebhookRoutes } from "./routes/stripe-webhook.js";
+import { proposalDepositRoutes, proposalShareDepositRoutes } from "./routes/deposits.js";
+import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
+import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
 import { hallkeeperSheetRoutes } from "./routes/hallkeeper-sheet.js";
 import { configurationReviewRoutes } from "./routes/configuration-reviews.js";
 import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
 import { eventPhaseRoutes, eventRoutes } from "./routes/events.js";
+import { clientEventScheduleRoutes } from "./routes/client-event-schedule.js";
+import { clientHomeRoutes } from "./routes/client-home.js";
+import { windowProposalRoutes } from "./routes/window-proposals.js";
+import { roomDayRoutes } from "./routes/room-day.js";
 import { eventPlanLifecycleRoutes, notificationRoutes } from "./routes/event-plan-lifecycle.js";
+import { requestRoutes, venueRequestRoutes } from "./routes/requests.js";
+import { pushRoutes } from "./routes/push.js";
+import { venueObservationRoutes } from "./routes/observations.js";
+import { clientConversationRoutes, messageRoutes, threadRoutes, venueThreadRoutes } from "./routes/conversations.js";
 import { evidenceItemRoutes, evidencePackRoutes, reviewGateRoutes, truthModeRoutes } from "./routes/evidence-runtime.js";
 import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "./routes/event-day-ops.js";
 import { opsHandoffRoutes } from "./routes/ops-handoff.js";
 import { supplierCoordinationRoutes, supplierShareRoutes } from "./routes/supplier-coordination.js";
 import { analyticsRoutes, eventRevenueRoutes, revenueScenarioRoutes } from "./routes/revenue-analytics.js";
 import { aiAssistantRoutes } from "./routes/ai-assistant.js";
+import { missingAccessLists } from "./services/ai-access.js";
+import { aiUsageRoutes } from "./routes/ai-usage.js";
+import { venueAllowanceMeter } from "./services/ai-usage.js";
 import { embedConfigRoutes, integrationRoutes, webhookOutboundRoutes } from "./routes/integrations.js";
 import { crmRoutes } from "./routes/crm.js";
+import { peopleRoutes } from "./routes/people.js";
 import { guestFlowReplayRoutes } from "./routes/guest-flow-replay.js";
 import { captureIntakeRoutes } from "./routes/capture-intake.js";
 import { eventArchitectRoutes } from "./routes/event-architect.js";
@@ -63,6 +106,7 @@ import { registerAutoSave } from "./ws/auto-save.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
 import websocket from "@fastify/websocket";
 import { initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { apiLoggerOptions, type LogLineStream } from "./observability/health-redaction.js";
 import { registerDefaultSubscribers } from "./observability/subscribers.js";
 import { registerSecurityHeaders } from "./middleware/security-headers.js";
 import { registerRequestId } from "./middleware/request-id.js";
@@ -73,10 +117,19 @@ import { registerMetrics } from "./observability/metrics.js";
 // OMNITWIN API — Fastify server entry point
 // ---------------------------------------------------------------------------
 
+export interface BuildServerOptions {
+  /** Tests only: the production logger, writing its lines here, so a test
+   *  reads what the server would log in production (no logger otherwise). */
+  readonly logStream?: LogLineStream;
+  /** Tests only: the field web vitals route's batch (to write on demand) and
+   *  how often it writes. */
+  readonly webVitals?: Pick<PublicWebVitalsOptions, "batch" | "flushEveryMs">;
+}
+
 /** Builds and configures the Fastify instance (exported for testing).
  *  Accepts a pre-validated Env so the direct-run entry point can validate
  *  once and pass the result in, avoiding the double-validation on startup. */
-export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<typeof Fastify>> {
+export async function buildServer(env: Env = validateEnv(), options: BuildServerOptions = {}): Promise<ReturnType<typeof Fastify>> {
 
   // Initialise Sentry BEFORE Fastify so its HTTP instrumentation
   // patches the global fetch/http layer before any request handler
@@ -117,20 +170,18 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   // edge overwrites the header, so the forgery buys nothing.
   // ---------------------------------------------------------------------------
   const server = Fastify({
-    logger: isDev
-      ? { level: "info", transport: { target: "pino-pretty", options: { translateTime: "HH:MM:ss", ignore: "pid,hostname" } } }
-      : isTest
-        ? false
-        : { level: "info" },
+    // Every logging mode scrubs guests' allergy notes from the finished line,
+    // logs request urls without their query string (a client's name, email or
+    // phone on the search routes) and errors without query parameters or pg
+    // `detail`/`where` (observability/health-redaction.ts and redact.ts).
+    logger: options.logStream === undefined
+      ? apiLoggerOptions(isDev ? "development" : isTest ? "test" : "production")
+      : apiLoggerOptions("production", options.logStream),
     bodyLimit: 2_000_000,
     connectionTimeout: 30_000,
     requestTimeout: 60_000,
     keepAliveTimeout: 5_000,
     trustProxy: true,
-    // `genReqId` is overridden by the request-id middleware below, but
-    // setting a safer default here protects the window between server
-    // boot and route registration.
-    disableRequestLogging: false,
   });
 
   // --- Plugins ---
@@ -155,31 +206,41 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   const allowedOrigins = env.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean);
   await server.register(cors, {
     origin: allowedOrigins,
+    // Browser preflights must include the write verbs used by application routes.
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
     // idempotency-replay: T-538 — lets browser clients see whether a keyed
     // diary mutation was deduped (replayed) rather than freshly executed.
     exposedHeaders: ["x-content-sha256", "idempotency-replay"],
+    // The web app is cross-origin and its authenticated JSON calls all need a
+    // preflight. Without Access-Control-Max-Age browsers keep one for only
+    // about five seconds, so polls and saves paid an extra round trip first.
+    // Two hours is Chromium's cap; actual responses still check the origin.
+    maxAge: 7200,
   });
 
   // Rate limiting — per-user where authenticated, per-IP otherwise.
   // Global 100/min is the baseline; individual routes tighten or
-  // relax via their own `config.rateLimit` option.
+  // relax via their own `config.rateLimit` option, which inherits this
+  // keyGenerator unless it names its own (POST /public/web-vitals keys by
+  // an HMAC of the address, never the address; routes/public-web-vitals.ts).
   //
-  // The keyGenerator prefers `request.user.id` (so a single user
-  // can't bypass by rotating IPs via proxies) and falls back to IP
-  // for unauthenticated traffic (login, health). This is the pattern
-  // any reviewer will grep for — generic IP-only rate limiting is
-  // trivial to bypass behind NAT.
+  // The limiter keys each request at onRequest, before any route's
+  // `authenticate` preHandler runs, so it cannot read `request.user`.
+  // A bearer token that authenticate() has already accepted is keyed by
+  // its user (one budget across IPs; colleagues behind one office IP no
+  // longer share a bucket). New, forged, expired or rejected tokens and
+  // anonymous requests stay per IP and are limited before any token
+  // verification work. See middleware/rate-limit-identity.ts.
+  const rateLimitIdentity = createRateLimitIdentity();
+  server.addHook("onResponse", (request, _reply, done) => {
+    rateLimitIdentity.learn(request);
+    done();
+  });
   await server.register(rateLimit, {
     max: 100,
     timeWindow: "1 minute",
-    keyGenerator: (request) => {
-      const authed = request.user;
-      if (authed !== undefined && typeof authed.id === "string" && authed.id.length > 0) {
-        return `user:${authed.id}`;
-      }
-      return `ip:${request.ip}`;
-    },
+    keyGenerator: rateLimitIdentity.keyFor,
     // Never rate-limit the health / readiness / liveness probes —
     // they're how orchestrators (Railway, K8s) decide whether the
     // instance is alive and ready. Rate-limiting them risks
@@ -195,11 +256,45 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
         u === "/health/observability"
       );
     },
+    // The plugin throws this object; without `statusCode` the error
+    // normaliser answered every limited request as a 500 (and reported
+    // it as a server error). The body stays `{ error, code }`.
     errorResponseBuilder: (_request, context) => ({
+      statusCode: context.statusCode,
       error: "Too many requests — please slow down.",
       code: "RATE_LIMITED",
       retryAfterSeconds: Math.ceil(context.ttl / 1000),
     }),
+  });
+  // The plugin attaches itself to each route as it is added, and Fastify's
+  // not-found handler is not a route, so a path matching no route went
+  // unlimited: anyone could send any number. Such requests draw on the same
+  // budget as the rest, checked at the same point, before any body is read.
+  const limitUnmatched = server.rateLimit();
+  server.addHook("onRequest", async function limitUnmatchedPaths(request, reply) {
+    if (request.is404) await limitUnmatched.call(this, request, reply);
+  });
+
+  // Response compression. Railway's edge forwards an encoded body as-is but
+  // does not compress API responses itself, so layouts (130 KB for 300
+  // objects) and diary calendars (up to ~600 KB) crossed the network raw.
+  // JSON and text only: runtime assets are already-compressed binaries served
+  // with byte ranges. Brotli quality 4 costs about a millisecond per 130 KB;
+  // Node's default of 11 costs ~190 ms. Clients never send compressed bodies,
+  // so request decompression stays off. Registered before any route so its
+  // per-route hooks attach everywhere.
+  await server.register(compress, {
+    customTypes: /^text\/(?!event-stream)|(?:\+|\/)json(?:;|$)/u,
+    encodings: ["br", "gzip"],
+    threshold: 1024,
+    brotliOptions: {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 4,
+      },
+    },
+    zlibOptions: { level: 6 },
+    globalDecompression: false,
   });
 
   await server.register(rawBody, {
@@ -212,7 +307,8 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   // --- Health check ---
   // Returns 200 even if DB is down — this is a process liveness probe.
   //
-  // `/health/ready` is the Railway healthcheck path in `railway.json`.
+  // `/health/ready` is Railway's healthcheck path, declared in
+  // `.railway/railway.ts` and applied to Railway's stored settings.
   // The routes below follow the Kubernetes / CNCF liveness-vs-readiness
   // convention so the same container can be deployed without rewiring probes:
   //   - `/health/live`  mirrors `/health` (process-alive, do not restart).
@@ -246,6 +342,10 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   //      variable, so it CAN go stale: production reported a six-week-old SHA
   //      on 2026-09-01 because an 18 Aug GitHub-triggered deploy shipped an
   //      image stamped by hand in July.
+  // builtAt is a third source, and the only one the image owns outright: the
+  // Dockerfile writes the build time into a file inside the image (see
+  // lib/build-stamp.ts), because the BUILD_TIMESTAMP service variable is set by
+  // hand and sat at 24 September beside current commits.
   // NOTHING injects these in CI — an earlier version of this comment claimed
   // that, which is why all three fields read "dev"/"0.0.0" in production for
   // months. `npm_package_version` is unset in production because the start
@@ -258,7 +358,7 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
     return {
       version: process.env["APP_VERSION"] ?? process.env["npm_package_version"] ?? "0.0.0",
       gitSha: process.env["RAILWAY_GIT_COMMIT_SHA"] ?? process.env["GIT_SHA"] ?? "dev",
-      builtAt: process.env["BUILD_TIMESTAMP"] ?? "dev",
+      builtAt: readBuildTimestamp(),
       nodeEnv: env.NODE_ENV,
     };
   });
@@ -295,7 +395,9 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   });
 
   // --- Database ---
-  const db = createDb(env.DATABASE_URL);
+  const connection = createDbConnection(env.DATABASE_URL);
+  const db = connection.db;
+  server.addHook("onClose", async () => { await connection.close(); });
   const reconstructionFoundryService = createReconstructionFoundryService(db, env);
   const foundryDerivativeRightsCustodyService =
     new FoundryDerivativeRightsCustodyService(db);
@@ -332,14 +434,60 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
     }
   };
   server.get("/health/db", dbProbe);
-  // `/health/ready` is the K8s-convention readiness probe alias.
-  server.get("/health/ready", dbProbe);
+
+  // --- Readiness: reachable, then migrated (T-653) ---
+  // Railway activates a new deployment only once `/health/ready` answers 2xx
+  // and keeps the previous container live until then, while the Deploy
+  // workflow applies migrations only after master CI, minutes after Railway
+  // has built the image. Refusing while the journal this image ships is ahead
+  // of drizzle.__drizzle_migrations holds the switch until the migration
+  // lands (docs/operations/deploy-flow-current.md). A server that cannot read
+  // its own journal never boots, so it can never claim readiness by accident.
+  const bundledJournal = await loadBundledJournal();
+  const readinessProbe = async (request: unknown, reply: { status: (n: number) => void }): Promise<
+    | { status: "ok"; migrations: { applied: number; local: number } }
+    | { status: "degraded"; code: "DB_UNREACHABLE"; message: string }
+    | { status: "degraded"; code: "MIGRATIONS_PENDING"; message: string; pendingTags: readonly string[]; migrations: { applied: number; local: number } }
+  > => {
+    const reachable = await dbProbe(request, reply);
+    if (reachable.status !== "ok") return reachable;
+    const readiness = await readMigrationReadiness(db, bundledJournal);
+    const migrations = { applied: readiness.applied, local: readiness.local };
+    if (readiness.pendingTags.length > 0) {
+      reply.status(503);
+      return {
+        status: "degraded" as const,
+        code: "MIGRATIONS_PENDING",
+        message: `${String(readiness.pendingTags.length)} bundled migration(s) not yet applied; waiting for the Deploy workflow.`,
+        pendingTags: readiness.pendingTags,
+        migrations,
+      };
+    }
+    return { status: "ok" as const, migrations };
+  };
+  server.get("/health/ready", readinessProbe);
 
   // Inject DB into auth middleware for Clerk user lookups
   setAuthDb(db);
 
+  // T-656: every model call is held to its venue's monthly AI allowance and
+  // recorded in the AI usage ledger. One meter serves every AI route.
+  const aiUsage = venueAllowanceMeter(db, env, server.log);
+
   // --- Routes ---
   await server.register(venueRoutes, { db, prefix: "/venues" });
+  // Goal 19 S7: the devices that ask to be told.
+  await server.register(pushRoutes, { db, prefix: "/push" });
+  // T-647: the weather over a venue: the Met Office forecast when it can be
+  // served, otherwise the committed HadUK-Grid monthly normals for the venue's
+  // 1 km cell (a venue in a cell with no file answers 503 SKY_UNAVAILABLE).
+  await server.register(venueSkyRoutes, {
+    store: drizzleVenueLocationStore(db),
+    sky: createVenueSkyService({ apiKey: env.MET_OFFICE_BPF_API_KEY, normals: SKY_NORMALS, logger: server.log }),
+    prefix: "/venues",
+  });
+  await server.register(venueInventoryRoutes, { db, prefix: "/venues" });
+  await server.register(inventoryReservationsRoutes, { db, prefix: "/venues" });
   await server.register(spaceRoutes, { db, prefix: "/venues/:venueId/spaces" });
   await server.register(configurationRoutes, { db, prefix: "/configurations" });
   await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
@@ -347,15 +495,42 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
   await server.register(uploadRoutes, { db, env, prefix: "/uploads" });
   await server.register(pricingRuleRoutes, { db, prefix: "/venues/:venueId/pricing" });
+  await server.register(pricingDeskRoutes, { db, prefix: "/venues/:venueId/pricing-desk" });
+  // The competitor watch (17 Oct 2026): a dated notebook beside the price list;
+  // nothing in it is read by the suggestions or sets a price.
+  await server.register(competitorWatchRoutes, { db, prefix: "/venues/:venueId/competitor-watch" });
+  await server.register(turnaroundRuleRoutes, { db, prefix: "/venues/:venueId/turnaround-rules" });
+  // Which rooms' dates the public may read (Blake, 17 October 2026).
+  await server.register(forwardBookRoutes, { db, prefix: "/venues/:venueId/forward-book" });
+  await server.register(proposalTemplateRoutes, { db, prefix: "/venues/:venueId/proposal-templates" });
+  await server.register(rotaRoutes, { db, prefix: "/venues/:venueId/rota" });
+  // The venue team: venue administrators invite their own staff (Plan 19 L1).
+  await server.register(venueTeamRoutes, { db, prefix: "/venues/:venueId/team" });
   await server.register(referenceLoadoutRoutes, { db, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
   await server.register(referencePhotoRoutes, { db, prefix: "/loadouts/:loadoutId/photos" });
   await server.register(publicConfigRoutes, { db, prefix: "/public" });
+  // A visitor's view-only links (fix-first item 11): the organiser makes and
+  // stops them with the plan's id; a recipient only reads through the token.
+  await server.register(publicPlanViewRoutes, { db, prefix: "/public" });
   await server.register(layoutRoutes, { db, prefix: "/layouts" });
   await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
+  await server.register(publicWebVitalsRoutes, { db, prefix: "/public", ...options.webVitals });
   await server.register(publicQuizRunRoutes, { store: drizzleQuizRunStore(db), prefix: "/public" });
+  // One Living Record: a printed sheet's QR asks "is this copy current?" —
+  // version state only, no sign-in, no content.
+  await server.register(publicSheetCheckRoutes, {
+    check: (query) => resolveSheetPaperCheck(db, query),
+    prefix: "/public",
+  });
+  // T-649: the public, read-only MCP endpoint at /mcp (Blake, 8 Oct 2026:
+  // "Yes, read-only" — venue facts, published capacities, free/held/busy
+  // dates only; a date with only a provisional hold says "held, enquire").
+  await server.register(publicMcpRoutes, { db, corsOrigins: allowedOrigins });
   await server.register(claimConfigRoutes, { db, prefix: "/configurations" });
   await server.register(authRoutes, { prefix: "/auth" });
   await server.register(clientRoutes, { db, prefix: "/clients" });
+  // A client's remembered allergy notes, for their own account only.
+  await server.register(dietaryMemoryRoutes, { db, prefix: "/account/dietary-notes" });
   await server.register(adminRoutes, { db, prefix: "/admin" });
   await server.register(adminAssetRoutes, { db, env, prefix: "/admin/assets" });
   await server.register(runtimePackagePreviewRoutes, { db, env, prefix: "/admin/assets" });
@@ -369,8 +544,14 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
     prefix: "/admin/reconstruction-foundry/derivative-rights",
   });
   await server.register(webhookRoutes, { db, prefix: "/webhooks" });
+  // Deposits (Plan 19 L5): off without the Stripe variables; refused, with a
+  // logged reason, for any key that is not a test key (env.ts refuses it at
+  // startup first).
+  const depositPayments = depositPaymentsFrom(env);
+  if (depositPayments.status === "refused") server.log.error({ event: "stripe.payments_refused", reason: depositPayments.reason }, "Deposits are refused");
+  await server.register(stripeWebhookRoutes, { db, payments: depositPayments, prefix: "/webhooks" });
   await server.register(hallkeeperSheetRoutes, { db, prefix: "/hallkeeper" });
-  await server.register(configurationReviewRoutes, { db, env, prefix: "/configurations" });
+  await server.register(configurationReviewRoutes, { db, prefix: "/configurations" });
   await server.register(assetRoutes, { db, env, prefix: "/assets" });
   await server.register(publicReconstructionReleaseRoutes, {
     service: reconstructionFoundryService,
@@ -379,6 +560,7 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   await server.register(integrationRoutes, { db, prefix: "/integrations" });
   await server.register(embedConfigRoutes, { db, prefix: "/embed-configs" });
   await server.register(crmRoutes, { db, prefix: "/crm" });
+  await server.register(peopleRoutes, { db, prefix: "/people" });
   await server.register(guestFlowReplayRoutes, { db, prefix: "/guest-flow" });
   await server.register(captureIntakeRoutes, {
     inspectionPath: env.CAPTURE_INTAKE_INSPECTION_PATH,
@@ -390,13 +572,25 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   await server.register(calendarRoutes, { db, prefix: "/calendar" });
   await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
   await server.register(eventRoutes, { db, prefix: "/events" });
+  await server.register(clientEventScheduleRoutes, { db, prefix: "/events" });
+  await server.register(clientHomeRoutes, { db, prefix: "/client-home" });
+  await server.register(windowProposalRoutes, { db, prefix: "/events" });
+  await server.register(roomDayRoutes, { db, prefix: "/events" });
   await server.register(phaseLayoutSnapshotRoutes, { db, prefix: "/events" });
   await server.register(eventPlanLifecycleRoutes, { db, prefix: "/events" });
   await server.register(notificationRoutes, { db, prefix: "/notifications" });
+  await server.register(venueRequestRoutes, { db, prefix: "/venues" });
+  await server.register(requestRoutes, { db, prefix: "/requests" });
+  await server.register(venueObservationRoutes, { db, prefix: "/venues" });
+  await server.register(venueThreadRoutes, { db, prefix: "/venues" });
+  await server.register(aiUsageRoutes, { db, env, prefix: "/venues" });
+  await server.register(threadRoutes, { db, prefix: "/threads" });
+  await server.register(messageRoutes, { db, prefix: "/messages" });
+  await server.register(clientConversationRoutes, { db, prefix: "/events" });
   await server.register(eventDayEventRoutes, { db, prefix: "/events" });
   await server.register(eventMissionEventRoutes, { db, prefix: "/events" });
   await server.register(eventMissionRoutes, { db, prefix: "/event-missions" });
-  await server.register(eventArchitectRoutes, { db, prefix: "/event-architect" });
+  await server.register(eventArchitectRoutes, { db, env, aiUsage, prefix: "/event-architect" });
   await server.register(eventRevenueRoutes, { db, prefix: "/events" });
   await server.register(eventPhaseRoutes, { db, prefix: "/event-phases" });
   await server.register(eventDayOpsTaskRoutes, { db, prefix: "/ops-tasks" });
@@ -409,10 +603,25 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   await server.register(webhookOutboundRoutes, { db, prefix: "/webhooks" });
   await server.register(revenueScenarioRoutes, { db, prefix: "/revenue-scenarios" });
   await server.register(analyticsRoutes, { db, prefix: "/analytics" });
-  await server.register(aiAssistantRoutes, { env, prefix: "/ai" });
+  // C1: AI on without its allow lists fails closed (on for no venue). Said
+  // loudly at boot, not refused, so a forgotten variable never blocks a deploy.
+  const missingAiLists = missingAccessLists(env);
+  if (missingAiLists.length > 0) {
+    server.log.warn({ missing: missingAiLists }, `AI_ASSISTANT_ENABLED is true but ${missingAiLists.join(" and ")} ${missingAiLists.length === 1 ? "is" : "are"} unset: AI drafts are off for every venue until set (docs/operations/ai-pilot-switch-on.md)`);
+  }
+  await server.register(aiAssistantRoutes, { env, db, aiUsage, prefix: "/ai" });
   await server.register(proposalRoutes, { db, prefix: "/proposals" });
+  await server.register(proposalMessageDraftRoutes, { db, env, aiUsage, prefix: "/proposals" });
+  await server.register(enquirySummaryDraftRoutes, { db, env, aiUsage, prefix: "/enquiries" });
+  await server.register(decisionRoutes, { db, prefix: "/decisions" });
   await server.register(quoteRoutes, { db, prefix: "/quotes" });
   await server.register(proposalShareRoutes, { db, prefix: "/proposal-share" });
+  // Deposits on an accepted proposal (Plan 19 L5), Stripe test mode only.
+  await server.register(proposalDepositRoutes, { db, payments: depositPayments, prefix: "/proposals" });
+  await server.register(proposalShareDepositRoutes, { db, payments: depositPayments, prefix: "/proposal-share" });
+  // The contract and its simple electronic signature (Plan 19 L5).
+  await server.register(proposalContractRoutes, { db, prefix: "/proposals" });
+  await server.register(proposalShareContractRoutes, { db, prefix: "/proposal-share" });
   await server.register(supplierShareRoutes, { db, prefix: "/supplier-share" });
   await server.register(publicProposalRoutes, { db, prefix: "/public" });
 
@@ -423,7 +632,9 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
   // WebSocketServer.close() dozens of times. Scoping retains the plugin-owned
   // upgrade-listener cleanup and gives the websocket server one close hook.
   await server.register(async (websocketScope) => {
-    await websocketScope.register(websocket);
+    // 1 MiB per message: a 500-object autosave batch is ~150 KB and a live-op
+    // frame is capped at 128 KB; ws's own default is 100 MiB.
+    await websocketScope.register(websocket, { options: { maxPayload: 1024 * 1024 } });
     await registerAutoSave(websocketScope, db);
     await registerDiaryLive(websocketScope, db);
   });
@@ -437,6 +648,12 @@ export async function buildServer(env: Env = validateEnv()): Promise<ReturnType<
 
 // --- Start server (only when run directly, not imported) ---
 
+/** The API's hard stop after SIGTERM or SIGINT: past it the process exits 1,
+ *  whatever is still closing (Railway's own kill waits 30 s, #420). Exported
+ *  so a test can hold the web vitals batch's closing write, and the time it
+ *  leaves requests in flight, inside it (web-vitals-postgres.test.ts). */
+export const SHUTDOWN_GRACE_MS = 25_000;
+
 const isDirectRun = process.argv[1]?.endsWith("index.ts") === true ||
                     process.argv[1]?.endsWith("index.js") === true;
 
@@ -446,6 +663,8 @@ if (isDirectRun) {
 
   try {
     await server.listen({ port: env.PORT, host: "0.0.0.0" });
+    server.log.info({ event: "native-image-runtime", source: process.env["RAILWAY_GIT_COMMIT_SHA"] ?? process.env["GIT_SHA"] ?? "dev",
+      runtime: getImageDecoderRuntime() }, "Loaded image decoder runtime");
     server.log.info(`VenViewer API listening on port ${String(env.PORT)}`);
   } catch (err) {
     server.log.error(err);
@@ -466,12 +685,12 @@ if (isDirectRun) {
   //      deployment events.
   //   2. Call `server.close()` — stops accepting new connections and
   //      drains in-flight requests using Fastify's internal tracking.
-  //   3. Hard-abort after 25s so a stuck request doesn't block the
-  //      platform's KILL timer (orchestrators typically give 30s).
+  //   3. Hard-abort after SHUTDOWN_GRACE_MS (25 s) so a stuck request
+  //      doesn't block the platform's KILL timer (orchestrators typically
+  //      give 30s).
   //   4. Re-raise the exit code so container runtimes see the expected
   //      signal exit.
   // ---------------------------------------------------------------------------
-  const SHUTDOWN_GRACE_MS = 25_000;
   let shuttingDown = false;
   const shutdown = (signal: NodeJS.Signals): void => {
     if (shuttingDown) return;

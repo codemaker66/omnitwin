@@ -17,7 +17,6 @@ import {
   ChevronUp,
   CircleAlert,
   Clock3,
-  LoaderCircle,
   Pause,
   Play,
   RotateCcw,
@@ -29,6 +28,7 @@ import {
 import { RoomLayoutTimelineLocalDateSchema } from "@omnitwin/types";
 import { useSearchParams } from "react-router-dom";
 import { useEditorStore } from "../../../stores/editor-store.js";
+import { ActivityIndicator } from "../../shared/Activity.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { stepSpring, isSpringSettled, type SpringState } from "../../../lib/springs.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
@@ -41,6 +41,7 @@ import {
   placedItemsFromCanonicalSnapshot,
 } from "../../../lib/layout-timeline.js";
 import { frozenRoomEnvelopesMatch } from "../../../lib/frozen-layout-room.js";
+import { usePlannerKeyBindings, type KeyChord } from "../../../lib/planner-keys.js";
 import {
   activeTimelineFrameIndexAtTime,
   adjacentAvailableFrameIndex,
@@ -311,12 +312,21 @@ function isTypingTarget(target: EventTarget | null): boolean {
     || target.closest("[role='button'], [role='link']") !== null;
 }
 
+/** The timeline's keys answer whatever modifiers are held, as they always have. */
+function timelineChords(chord: KeyChord): KeyChord[] {
+  const loose: KeyChord = { ...chord, shift: "any", alt: "any" };
+  return [loose, { ...loose, mod: true }];
+}
+
 function compactMessage(
-  status: "idle" | "loading" | "loaded" | "error",
+  status: "idle" | "loading" | "loaded" | "error" | "sign-in-required",
   frames: readonly RoomLayoutTimelineFrame[],
   hasLinkedEvent: boolean,
   scope: TimelineScope,
 ): { readonly title: string; readonly detail: string; readonly tone: "neutral" | "error" | "loading" } {
+  if (status === "sign-in-required") {
+    return { title: "Sign in to view the room schedule", detail: "Your current layout is available to edit.", tone: "neutral" };
+  }
   if (status === "idle") {
     return { title: "Room timeline unavailable", detail: "Open a saved room configuration to load its schedule.", tone: "neutral" };
   }
@@ -344,7 +354,7 @@ function compactMessage(
     : { title: `No room phases this ${period}`, detail: `Move to another ${period} to browse saved layouts.`, tone: "neutral" };
 }
 
-export function RoomLayoutTimelineDock(): ReactElement | null {
+export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonly initiallyCollapsed?: boolean }): ReactElement | null {
   const venueId = useEditorStore((state) => state.venueId);
   const spaceId = useEditorStore((state) => state.spaceId);
   const configurationId = useEditorStore((state) => state.configId);
@@ -380,15 +390,50 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   });
   const timeline = useRoomLayoutTimeline(venueId, spaceId, { scope, anchorDate });
   const timelineData = timeline.data;
+  // The room, range and zone whose automatic day has been read in the venue's
+  // zone. State, not a ref: clearing it renders again, so the reconciliation
+  // below always runs after it, and the dock never waits on a day that nothing
+  // is fetching.
+  const [reconciledAutomaticAnchor, setReconciledAutomaticAnchor] = useState<string | null>(null);
+  // An automatic anchor is first taken in the browser's zone, and the answer
+  // names the venue's. Where the two fall on different days (a browser in UTC
+  // from 03:00 to 04:00 in British summer time), that answer is the wrong
+  // day's, and the reconciliation below moves to the venue's day. Until then
+  // the dock reads as loading and none of that day's phases are shown or can
+  // be chosen. Once reconciled, it waits no more (a dock left open past the
+  // day's change keeps its day, as before).
+  const awaitingVenueDay = timeline.status === "loaded"
+    && timelineData !== null
+    && anchorOriginRef.current === "automatic"
+    && !hasLinkedEvent
+    && venueId !== null
+    && spaceId !== null
+    && reconciledAutomaticAnchor !== `${venueId}:${spaceId}:${scope}:${timelineData.timeZone}`
+    && timelineScopeAnchorDateAt(Date.now(), scope, timelineData.timeZone) !== anchorDate;
   const timelineResponseMatchesSelection = timeline.status === "loaded"
+    && !awaitingVenueDay
     && timelineData !== null
     && timelineData.venueId === venueId
     && timelineData.spaceId === spaceId
     && timelineData.range.scope === scope
     && timelineData.range.anchorDate === anchorDate;
+  // The venue's zone, once any answer for this venue has named it; the
+  // browser's stands in only until then. Falling back to the browser's while
+  // each range loads moved a linked event's day between the two zones' days
+  // and asked for each in turn without end. Adjusted while rendering, so no
+  // render shows the zone it replaces.
+  const [knownVenueZone, setKnownVenueZone] = useState<{ readonly venueId: string; readonly timeZone: string } | null>(null);
+  if (
+    timelineData !== null
+    && timelineData.venueId === venueId
+    && (knownVenueZone?.venueId !== timelineData.venueId || knownVenueZone.timeZone !== timelineData.timeZone)
+  ) {
+    setKnownVenueZone({ venueId: timelineData.venueId, timeZone: timelineData.timeZone });
+  }
+  const venueZone = knownVenueZone !== null && knownVenueZone.venueId === venueId ? knownVenueZone.timeZone : null;
   const timeZone = timelineResponseMatchesSelection
     ? timelineData.timeZone
-    : initialTimeZoneRef.current;
+    : venueZone ?? initialTimeZoneRef.current;
   const range = useMemo(
     (): BoardRange => timeline.data === null || !timelineResponseMatchesSelection
       ? boardRange(Date.parse(`${anchorDate}T12:00:00.000Z`), scope, timeZone)
@@ -414,7 +459,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
     && !isPublicPreview
     && canFreezePhaseLayoutForVenue(user, venueId);
   const availableIndices = useMemo(() => availableFrameIndices(frames), [frames]);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   const [activeIndex, setActiveIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const previewMode = useLayoutTimelinePreviewStore((state) => state.mode);
@@ -436,6 +481,11 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   const playheadMsRef = useRef(displayRange.fromMs);
   const visualFrameIndexRef = useRef(0);
   const requestedInitialPhaseIdRef = useRef(searchParams.get("timelinePhaseId"));
+  // Loading room history must not replace the editable saved plan. Only a
+  // phase deep link or a deliberate timeline action requests a frozen preview.
+  const previewRequestedRef = useRef(requestedInitialPhaseIdRef.current !== null);
+  const previewContextKey = `${venueId ?? ""}:${spaceId ?? ""}:${configurationId ?? ""}`;
+  const previewContextKeyRef = useRef(previewContextKey);
   // One auto-engagement per timeline picture. The init layout-effect below
   // re-runs whenever any of its callback deps change identity (every dock
   // render), so without this latch "Exit preview" was immediately undone:
@@ -452,7 +502,6 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
     phaseId: null,
   });
   const autoAnchoredEventZoneRef = useRef<string | null>(null);
-  const reconciledAutomaticAnchorRef = useRef<string | null>(null);
   const externalSearchParamChange = searchParamSignature !== lastSearchParamSignatureRef.current
     && selfNavigationSignatureRef.current !== searchParamSignature;
   const externallyRequestedDate = externalSearchParamChange ? searchParams.get("timelineDate") : null;
@@ -477,18 +526,6 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   const linkedEventAnchorKey = linkedEventId === undefined
     ? null
     : `${roomAnchorKey ?? "room-pending"}:${linkedEventId}:${scope}:${timeZone}`;
-  const linkedEventAutoAnchorPending = hasLinkedEvent
-    && !explicitTimelineDate
-    && (
-      linkedEvent.status === "none"
-      || linkedEvent.status === "loading"
-      || (
-        linkedEvent.status === "loaded"
-        && linkedEventAnchorMs !== null
-        && autoAnchoredEventZoneRef.current !== linkedEventAnchorKey
-      )
-    );
-
   const updatePlayhead = useCallback((atMs: number): void => {
     playheadMsRef.current = atMs;
     const slider = sliderRef.current;
@@ -520,18 +557,18 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
       : `${roomAnchorKey}:${scope}:${timeline.data.timeZone}`;
     if (
       reconciliationKey === null
-      || reconciledAutomaticAnchorRef.current === reconciliationKey
+      || reconciledAutomaticAnchor === reconciliationKey
       || timeline.data === null
       || explicitTimelineDate
       || hasLinkedEvent
     ) return;
-    reconciledAutomaticAnchorRef.current = reconciliationKey;
+    setReconciledAutomaticAnchor(reconciliationKey);
     const venueToday = timelineScopeAnchorDateAt(Date.now(), scope, timeline.data.timeZone);
     if (venueToday !== anchorDate) {
       anchorOriginRef.current = "automatic";
       setAnchorDate(venueToday);
     }
-  }, [anchorDate, explicitTimelineDate, hasLinkedEvent, roomAnchorKey, scope, timeline.data]);
+  }, [anchorDate, explicitTimelineDate, hasLinkedEvent, reconciledAutomaticAnchor, roomAnchorKey, scope, timeline.data]);
 
   const cancelAnimations = useCallback((): number => {
     animationGenerationRef.current += 1;
@@ -543,6 +580,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   }, []);
 
   const capturePrePreviewPhase = useCallback((): void => {
+    previewRequestedRef.current = true;
     if (prePreviewPhaseRef.current.captured) return;
     prePreviewPhaseRef.current = {
       captured: true,
@@ -726,6 +764,24 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   }, [availableIndices, displayRange, playing]);
 
   useLayoutEffect(() => {
+    if (previewContextKeyRef.current === previewContextKey) return;
+    previewContextKeyRef.current = previewContextKey;
+    const requestedPhase = new URLSearchParams(searchParamSignature).get("timelinePhaseId");
+    requestedInitialPhaseIdRef.current = requestedPhase;
+    previewRequestedRef.current = requestedPhase !== null;
+    initialEngageKeyRef.current = null;
+    // The previous plan's saved selection has no authority in a new context.
+    // A new preview captures the new plan's selection when it settles.
+    prePreviewPhaseRef.current = { captured: false, phaseId: null };
+    cancelAnimations();
+    setPlaying(false);
+    scrubTransitionRef.current = null;
+    if (!previewRequestedRef.current) {
+      useLayoutTimelinePreviewStore.getState().clear();
+    }
+  }, [cancelAnimations, previewContextKey, searchParamSignature]);
+
+  useLayoutEffect(() => {
     const resetMotion = (): void => {
       cancelAnimations();
       setPlaying(false);
@@ -734,11 +790,11 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
     if (!timelineResponseMatchesSelection) {
       resetMotion();
       if (prePreviewPhaseRef.current.captured) {
-        useLayoutTimelinePreviewStore.getState().showPending(
-          timeline.status === "error"
-            ? "The requested room timeline could not be loaded."
-            : "Loading the authoritative room timeline…",
-        );
+        if (timeline.status === "error") {
+          useLayoutTimelinePreviewStore.getState().showUnavailable(null, "The requested room timeline could not be loaded.");
+        } else {
+          useLayoutTimelinePreviewStore.getState().showPending("Loading the authoritative room timeline…");
+        }
       } else {
         useLayoutTimelinePreviewStore.getState().clear();
       }
@@ -751,7 +807,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
       cursorRef.current = 0;
       updatePlayhead(displayRange.fromMs);
       if (prePreviewPhaseRef.current.captured) {
-        useLayoutTimelinePreviewStore.getState().showPending(
+        useLayoutTimelinePreviewStore.getState().showUnavailable(null,
           phaseCount === 1
             ? "Only one room phase is scheduled in this range."
             : "No room phases are scheduled in this range.",
@@ -777,6 +833,15 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
     if (initialEngageKeyRef.current === engageKey) return;
     initialEngageKeyRef.current = engageKey;
     resetMotion();
+    if (!previewRequestedRef.current) {
+      const index = availableIndices[0] ?? 0;
+      setActiveIndex(index);
+      visualFrameIndexRef.current = index;
+      cursorRef.current = index;
+      const frame = frames[index];
+      updatePlayhead(frame === undefined ? displayRange.fromMs : Date.parse(frame.startsAt));
+      return;
+    }
     const requestedIndex = frames.findIndex((frame) =>
       frame.phaseId === requestedInitialPhaseIdRef.current,
     );
@@ -802,6 +867,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
     displayRange.fromMs,
     frames,
     phaseCount,
+    previewContextKey,
     settleFrame,
     showUnavailableFrame,
     timeline.status,
@@ -827,20 +893,35 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
       let validDate = anchorDate;
       if (requestedDateIsValid) {
         anchorOriginRef.current = "explicit";
-        reconciledAutomaticAnchorRef.current = null;
+        setReconciledAutomaticAnchor(null);
         validDate = requestedDate;
+      } else if (linkedEventAnchorMs !== null) {
+        anchorOriginRef.current = "linked";
+        setReconciledAutomaticAnchor(null);
+        validDate = timelineScopeAnchorDateAt(linkedEventAnchorMs, requestedScope, timeZone);
       } else {
-        reconciledAutomaticAnchorRef.current = null;
-        if (linkedEventAnchorMs !== null) {
-          anchorOriginRef.current = "linked";
-          validDate = timelineScopeAnchorDateAt(linkedEventAnchorMs, requestedScope, timeZone);
-        } else {
-          anchorOriginRef.current = "automatic";
-          validDate = timelineScopeAnchorDateAt(Date.now(), requestedScope, timeZone);
-        }
+        anchorOriginRef.current = "automatic";
+        validDate = timelineScopeAnchorDateAt(Date.now(), requestedScope, timeZone);
+        // With an answer for this selection in hand, today was read in the
+        // venue's zone and nothing is left to reconcile. Without one, the next
+        // answer reconciles it.
+        setReconciledAutomaticAnchor(timelineResponseMatchesSelection && roomAnchorKey !== null
+          ? `${roomAnchorKey}:${requestedScope}:${timeZone}`
+          : null);
       }
       const requestedPhaseId = current.get("timelinePhaseId");
       requestedInitialPhaseIdRef.current = requestedPhaseId;
+      previewRequestedRef.current = requestedPhaseId !== null;
+      if (requestedPhaseId === null) {
+        // Store identity can update before the router commits a new URL.
+        // A phase-free destination ends any preview started from that earlier
+        // URL; timeline-generated URL updates are handled above as self-nav.
+        cancelAnimations();
+        setPlaying(false);
+        scrubTransitionRef.current = null;
+        useLayoutTimelinePreviewStore.getState().clear();
+        restorePrePreviewPhase();
+      }
       const rangeChanged = requestedScope !== scope || validDate !== anchorDate;
       if (requestedScope !== scope) setScope(requestedScope);
       if (validDate !== anchorDate) setAnchorDate(validDate);
@@ -855,6 +936,25 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
       return;
     }
 
+    // The earlier auto-anchor effect can finish by updating its ref while
+    // keeping the same civil date (for example UTC -> Europe/London). React
+    // need not render again for that same-date update, so inspect completion
+    // here rather than retaining the render's stale pending flag. A different
+    // date still needs its queued state update before URL sync can commit it.
+    const linkedEventAutoAnchorPending = hasLinkedEvent
+      && !explicitTimelineDate
+      && (
+        linkedEvent.status === "none"
+        || linkedEvent.status === "loading"
+        || (
+          linkedEvent.status === "loaded"
+          && linkedEventAnchorMs !== null
+          && (
+            autoAnchoredEventZoneRef.current !== linkedEventAnchorKey
+            || anchorDate !== timelineScopeAnchorDateAt(linkedEventAnchorMs, scope, timeZone)
+          )
+        )
+      );
     if (linkedEventAutoAnchorPending || !timelineResponseMatchesSelection) return;
     // The layout effect hydrates a deep-linked phase before this passive URL
     // sync runs. Read the preview store at effect time so the first loaded
@@ -877,11 +977,17 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   }, [
     activeFrame,
     anchorDate,
+    cancelAnimations,
+    explicitTimelineDate,
     frames,
+    hasLinkedEvent,
+    linkedEvent.status,
+    linkedEventAnchorKey,
     linkedEventAnchorMs,
-    linkedEventAutoAnchorPending,
+    roomAnchorKey,
     scope,
     searchParamSignature,
+    restorePrePreviewPhase,
     setSearchParams,
     settleFrame,
     showUnavailableFrame,
@@ -927,50 +1033,52 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
     };
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
-      if (!canExpand || !shortcutContextRef.current || isTypingTarget(event.target)) return;
-      if (event.key === "[") {
-        if (event.repeat) return;
-        event.preventDefault();
+  // [ and ] step between keyframes and a tap of Space plays or pauses, while
+  // the planner's stage or this dock was the last thing pressed or focused,
+  // through the planner's one keyboard owner. A control keeps its own keys.
+  const inShortcutContext = (): boolean => canExpand && shortcutContextRef.current;
+  usePlannerKeyBindings([
+    {
+      keys: timelineChords({ key: "[" }),
+      run: (event) => {
+        if (isTypingTarget(event.target)) return false;
         moveKeyframe(-1);
-      } else if (event.key === "]") {
-        if (event.repeat) return;
-        event.preventDefault();
+      },
+      when: inShortcutContext,
+    },
+    {
+      keys: timelineChords({ key: "]" }),
+      run: (event) => {
+        if (isTypingTarget(event.target)) return false;
         moveKeyframe(1);
-      } else if (event.code === "Space") {
-        event.preventDefault();
+      },
+      when: inShortcutContext,
+    },
+    {
+      // A tap, not a hold: timed from the first keydown to the keyup. Held,
+      // its repeats are still claimed so the page does not scroll.
+      keys: timelineChords({ code: "Space" }),
+      run: (event) => {
+        if (isTypingTarget(event.target)) return false;
         if (!event.repeat && spaceDownAtRef.current === null) {
           spaceDownAtRef.current = performance.now();
         }
-      }
-    };
-    const onKeyUp = (event: globalThis.KeyboardEvent): void => {
-      if (event.code !== "Space") return;
-      const startedAt = spaceDownAtRef.current;
-      spaceDownAtRef.current = null;
-      if (
-        !canExpand
-        || !shortcutContextRef.current
-        || startedAt === null
-        || isTypingTarget(event.target)
-      ) return;
-      if (performance.now() - startedAt <= 240) {
-        event.preventDefault();
-        togglePlayback();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      spaceDownAtRef.current = null;
-    };
-  }, [canExpand, moveKeyframe, togglePlayback]);
+      },
+      when: inShortcutContext,
+      repeat: true,
+      release: (event) => {
+        const startedAt = spaceDownAtRef.current;
+        spaceDownAtRef.current = null;
+        // The window losing focus (no keyup: null) lets the key go without a tap.
+        if (event === null || startedAt === null || !inShortcutContext()) return;
+        if (performance.now() - startedAt <= 240) togglePlayback();
+      },
+    },
+  ]);
 
   const changeScope = useCallback((nextScope: TimelineScope): void => {
     if (nextScope === scope) return;
+    previewRequestedRef.current = true;
     setPlaying(false);
     cancelAnimations();
     requestedInitialPhaseIdRef.current = null;
@@ -990,6 +1098,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   }, [cancelAnimations, linkedEventAnchorMs, scope, timeZone]);
 
   const shift = useCallback((direction: -1 | 1): void => {
+    previewRequestedRef.current = true;
     setPlaying(false);
     cancelAnimations();
     requestedInitialPhaseIdRef.current = null;
@@ -1003,6 +1112,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
 
   const jumpToEvent = useCallback((): void => {
     if (linkedEventAnchorMs === null) return;
+    previewRequestedRef.current = true;
     setPlaying(false);
     cancelAnimations();
     requestedInitialPhaseIdRef.current = null;
@@ -1015,6 +1125,8 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
   }, [cancelAnimations, linkedEventAnchorMs, scope, timeZone]);
 
   const exitPreview = useCallback((): void => {
+    previewRequestedRef.current = false;
+    requestedInitialPhaseIdRef.current = null;
     setPlaying(false);
     cancelAnimations();
     scrubTransitionRef.current = null;
@@ -1228,7 +1340,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
     element.scrollLeft += event.deltaY;
   };
 
-  const compact = compactMessage(timeline.status, frames, hasLinkedEvent, scope);
+  const compact = compactMessage(awaitingVenueDay ? "loading" : timeline.status, frames, hasLinkedEvent, scope);
   const playDisabled = availableIndices.length < 2;
   const previousDisabled = adjacentAvailableFrameIndex(availableIndices, activeIndex, -1) === null;
   const nextDisabled = adjacentAvailableFrameIndex(availableIndices, activeIndex, 1) === null;
@@ -1282,7 +1394,7 @@ export function RoomLayoutTimelineDock(): ReactElement | null {
 
         {effectiveCollapsed ? (
           <div className={`layout-compact-state is-${compact.tone}`} role={compact.tone === "error" ? "alert" : "status"}>
-            {compact.tone === "loading" ? <LoaderCircle className="is-spinning" size={14} aria-hidden="true" /> : null}
+            {compact.tone === "loading" ? <ActivityIndicator size={18} /> : null}
             {compact.tone === "error" ? <CircleAlert size={14} aria-hidden="true" /> : null}
             <strong>{canExpand && collapsed ? activeFrame?.phaseName ?? "Room timeline" : compact.title}</strong>
             <span>{canExpand && collapsed ? activeFrame === undefined ? "" : `${frameTime(activeFrame, timeZone)} · ${frameStateLabel(activeFrame)}` : compact.detail}</span>

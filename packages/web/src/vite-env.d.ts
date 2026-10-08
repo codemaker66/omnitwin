@@ -17,6 +17,8 @@ interface ImportMetaEnv {
    * serves from SPLAT_STAGING_ROOT.
    */
   readonly VITE_SPLAT_BASE_URL?: string;
+  /** Vercel's VERCEL_ENV at build time (vite.config.ts define); empty outside Vercel. */
+  readonly VITE_DEPLOY_ENV?: string;
   /** Base URL twin bundles are served from. Defaults to /twin (local public dir). */
   readonly VITE_TWIN_ASSET_BASE?: string;
   /** Sentry browser DSN. Optional; when omitted, browser error tracking is disabled. */
@@ -27,6 +29,11 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_RELEASE?: string;
   /** Optional browser traces sample rate in the inclusive range 0..1. */
   readonly VITE_SENTRY_TRACES_SAMPLE_RATE?: string;
+  /** Share of page loads that report field web vitals: a decimal below 1,
+   *  such as 0.5. Unset is off and keeps the code out of the build; 1 or more,
+   *  or anything not written as a decimal, is off (web-vitals-rate.ts,
+   *  docs/engineering/web-vitals.md). */
+  readonly VITE_WEB_VITALS_SAMPLE_RATE?: string;
 }
 
 interface ImportMeta {
@@ -34,3 +41,9 @@ interface ImportMeta {
 }
 
 declare const __VENVIEWER_CLERK_PUBLISHABLE_KEY__: string | undefined;
+
+interface Window {
+  /** index.html's planner script (home-route-preload-plugin.ts): fetches the
+   *  planner's code for the next page. Absent in development. */
+  readonly __vvPlannerPrefetch?: () => void;
+}

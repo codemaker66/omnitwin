@@ -4,6 +4,7 @@
   "private": true,
   "description": "Shared TypeScript interfaces, Zod schemas, and enums for the OMNITWIN platform",
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -11,6 +12,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./ai-draft-review": {
+      "types": "./dist/ai-draft-review.d.ts",
+      "import": "./dist/ai-draft-review.js",
+      "default": "./dist/ai-draft-review.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js",
+      "default": "./dist/*.js"
     }
   },
   "files": [
@@ -25,14 +36,14 @@
     "clean": "rm -rf dist tsconfig.build.tsbuildinfo tsconfig.tsbuildinfo"
   },
   "dependencies": {
-    "zod": "3.24.2"
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "25.5.0",
+    "@types/node": "22.20.1",
     "typescript": "5.7.3",
-    "vitest": "4.1.8",
+    "vitest": "4.1.12",
     "@eslint/js": "9.19.0",
-    "typescript-eslint": "8.22.0",
+    "typescript-eslint": "8.48.0",
     "eslint": "9.19.0"
   }
 }

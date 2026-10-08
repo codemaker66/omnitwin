@@ -24,6 +24,9 @@ vi.mock("@react-three/fiber", () => ({
   useFrame: vi.fn(),
 }));
 
+// Exercise App's canvas configuration; native initialization has its own suite.
+vi.mock("../components/scene/NativeCanvas.js", () => ({ NativeCanvas: CanvasMock }));
+
 vi.mock("@react-three/drei", () => ({
   OrbitControls: vi.fn(() => null),
   Html: vi.fn(({ children }: { children?: React.ReactNode }) => children),
@@ -33,9 +36,8 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
 }));
 
-// PlannerScene now mounts CockpitSplatLayer, which imports @sparkjsdev/spark
-// (a WASM module that rejects at import under Node). The Canvas mock never
-// renders scene children, so stub the splat layer to keep Spark out of this test.
+// The Canvas mock never renders scene children; native splat loading and drawing
+// are exercised separately from the planner's canvas configuration.
 vi.mock("../components/editor/CockpitSplatLayer.js", () => ({ CockpitSplatLayer: () => null }));
 
 import { App } from "../App.js";
@@ -61,6 +63,7 @@ function catalogueId(slug: string): string {
 describe("App", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.stubGlobal("devicePixelRatio", 2);
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
       writable: true,
@@ -73,6 +76,7 @@ describe("App", () => {
     usePlacementStore.setState({ placedItems: [] });
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("renders without crashing", () => {
@@ -93,32 +97,42 @@ describe("App", () => {
     expect(props["frameloop"]).toBe("demand");
   });
 
-  it("caps DPR at [0.75, 0.75] to preserve the 60fps desktop frame budget", () => {
+  it("passes native device resolution to the first planner canvas frame", () => {
     CanvasMock.mockClear();
     render(<App />);
     const props = getCanvasProps();
-    expect(props["dpr"]).toEqual([0.75, 0.75]);
+    expect(props["dpr"]).toBe(2);
   });
 
-  it("renders the generated-stand-in disclosure outside the Canvas for instanced furniture", () => {
+  // Blake, 26 Oct 2026: nobody sees the stand-in line (T-674, QoL F-15).
+  it("shows nobody a generated-stand-in line, even with instanced stand-in furniture placed", () => {
+    usePlacementStore.setState({
+      placedItems: [createPlacedItem(catalogueId("trestle-4ft"), 0, 0)],
+    });
+
+    render(<App />);
+
+    expect(screen.queryByTestId("generated-furniture-proxy-badge")).toBeNull();
+    expect(screen.queryByText(/AI-generated furniture/u)).toBeNull();
+  });
+
+  it("does not describe an imported furniture model as a generated component proxy", () => {
     usePlacementStore.setState({
       placedItems: [createPlacedItem(catalogueId("trestle-6ft"), 0, 0)],
     });
 
     render(<App />);
 
-    expect(screen.getByTestId("generated-furniture-proxy-badge").textContent)
-      .toBe("AI-generated furniture proxy · visual stand-in · not measured");
+    expect(screen.getByTestId("r3f-canvas")).toBeDefined();
+    expect(screen.queryByTestId("generated-furniture-proxy-badge")).toBeNull();
   });
 
-  it("keeps R3F performance regression metadata available without changing the fixed canvas DPR", () => {
+  it("does not install a performance override that reduces planner resolution", () => {
     CanvasMock.mockClear();
     render(<App />);
     const props = getCanvasProps();
-    const performance = props["performance"] as Record<string, unknown>;
-    expect(typeof performance["min"]).toBe("number");
-    expect(performance["min"] as number).toBeGreaterThan(0);
-    expect(performance["min"] as number).toBeLessThan(1);
+    expect(props["performance"]).toBeUndefined();
+    expect(props["dpr"]).toBe(2);
   });
 
   it("requests high-performance GPU preference", () => {

@@ -1,7 +1,8 @@
 import { type FC, type ReactElement } from "react";
-import { useCockpitStore } from "../../../stores/cockpit-store.js";
+import { ActivityStatus } from "../../shared/Activity.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
 import type { CockpitMode } from "../../../lib/cockpit-modes.js";
+import { useShownLens } from "../../../lib/use-lens-rail.js";
 import { CockpitTruthRail } from "./CockpitTruthRail.js";
 import { FlowLensPanel } from "./FlowLensPanel.js";
 import { CostsLensPanel } from "./CostsLensPanel.js";
@@ -13,6 +14,7 @@ import { LightingLensPanel } from "./LightingLensPanel.js";
 import { PowerLensPanel } from "./PowerLensPanel.js";
 import { RiggingLensPanel } from "./RiggingLensPanel.js";
 import { AVLensPanel } from "./AVLensPanel.js";
+import { SelectedFurnitureInspector } from "./SelectedFurnitureInspector.js";
 import {
   FurnitureInspectionDock,
   useSelectedGeneratedFurniture,
@@ -47,9 +49,13 @@ export function panelForMode(mode: CockpitMode): FC | null {
 }
 
 export function CockpitRightDock(): ReactElement {
-  const activeMode = useCockpitStore((state) => state.activeMode);
+  // The shown lens, not the stored one: a lens this viewer is not offered
+  // (decision 5) never mounts its panel, even for the one commit before the
+  // cockpit hands the store the viewer's lenses.
+  const activeMode = useShownLens();
   const generatedFurnitureSelection = useSelectedGeneratedFurniture();
   const previewMode = useLayoutTimelinePreviewStore((state) => state.mode);
+  const previewLoading = useLayoutTimelinePreviewStore((state) => state.isLoading);
   const previewFrame = useLayoutTimelinePreviewStore((state) => state.activeFrame);
   const previewMessage = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
   if (previewMode !== "inactive") {
@@ -61,17 +67,24 @@ export function CockpitRightDock(): ReactElement {
         aria-disabled="true"
       >
         <p className="cockpit-preview-lock__title">Phase preview</p>
-        <strong>{previewMode === "schedule-gap"
+        <strong>{previewLoading ? <ActivityStatus>Loading room timeline</ActivityStatus> : previewMode === "schedule-gap"
           ? "No scheduled phase"
-          : previewFrame?.phaseName ?? "Loading room timeline"}</strong>
+          : previewFrame?.phaseName ?? "Room timeline unavailable"}</strong>
         <p>{previewMode === "unavailable" || previewMode === "schedule-gap"
           ? `${previewMessage ?? "No frozen layout is available."} No room shell or saved layout is shown.`
           : "Saved plan unchanged. Exit the timeline preview to use editing and review tools."}</p>
       </aside>
     );
   }
-  if (activeMode === "design" && generatedFurnitureSelection !== null) {
-    return <FurnitureInspectionDock selection={generatedFurnitureSelection} />;
+  if (activeMode === "design") {
+    return <div className="reference-inspector-dock">
+      <SelectedFurnitureInspector />
+      <div id="reference-object-notes" />
+      {generatedFurnitureSelection !== null && <details className="reference-model-provenance">
+        <summary>Furniture model provenance</summary>
+        <FurnitureInspectionDock selection={generatedFurnitureSelection} />
+      </details>}
+    </div>;
   }
   const Panel = panelForMode(activeMode);
   return Panel !== null ? <Panel /> : <CockpitTruthRail />;

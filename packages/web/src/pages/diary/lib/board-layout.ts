@@ -158,6 +158,13 @@ export function layoutLane(entries: readonly CalendarEntry[], spaceId: string): 
 // short of the guideline. Guidance, never a ruling.
 // ---------------------------------------------------------------------------
 
+/** A function either side of a gap, as the changeover sheet names it. */
+export interface GapNeighbour {
+  readonly id: string;
+  readonly title: string;
+  readonly eventType: string | null;
+}
+
 export interface LaneGap {
   readonly id: string;
   readonly startMs: number;
@@ -167,6 +174,17 @@ export interface LaneGap {
   readonly guidelineMinutes: number | null;
   readonly guidelineName: string | null;
   readonly tight: boolean;
+  /** Both neighbours confirmed: the only gaps the Diary checks against a
+   *  changeover time, as the server engine does. */
+  readonly checked: boolean;
+  /** The function that ends, and the one that follows; the incoming side's
+   *  event type chooses the rule. */
+  readonly before: GapNeighbour;
+  readonly after: GapNeighbour;
+}
+
+function gapNeighbour(block: PositionedBlock): GapNeighbour {
+  return { id: block.entry.id, title: block.entry.title, eventType: block.entry.eventType };
 }
 
 /** A block's occupancy extent: booking window stretched over its attached
@@ -181,15 +199,26 @@ function blockExtent(block: PositionedBlock): { startMs: number; endMs: number }
   return { startMs, endMs };
 }
 
+/**
+ * Whether a block takes the room for a changeover and the booked share.
+ * Interest only never blocks and exits are history. A viewing is a show-round
+ * (migration 0100), not a set-up: the server's turnaround check measures only
+ * confirmed occupancies, and a viewing between two confirmed functions must
+ * not split their gap into two unchecked ones and hide a short changeover. It
+ * never makes a date look busy either, so it is not booked time.
+ */
+function occupiesRoom(block: PositionedBlock): boolean {
+  const { entry } = block;
+  return entry.status === "active" && entry.kind !== "prospect" && entry.kind !== "viewing";
+}
+
 export function laneGaps(
   blocks: readonly PositionedBlock[],
   rules: readonly CalendarTurnaroundRule[] | undefined,
   spaceId: string,
 ): readonly LaneGap[] {
-  // Prospects never block, exits are history — neither takes part in a
-  // changeover. Everything else occupies the room.
   const occupants = blocks
-    .filter((block) => block.entry.status === "active" && block.entry.kind !== "prospect")
+    .filter(occupiesRoom)
     .map((block) => ({ block, extent: blockExtent(block) }))
     .sort((a, b) => a.extent.startMs - b.extent.startMs || (a.block.entry.id < b.block.entry.id ? -1 : 1));
 
@@ -214,21 +243,44 @@ export function laneGaps(
       guidelineMinutes: guideline?.minutes ?? null,
       guidelineName: guideline?.name ?? null,
       tight: guideline !== null && minutes < guideline.minutes,
+      checked: inkPair,
+      before: gapNeighbour(previous.block),
+      after: gapNeighbour(next.block),
     });
   }
   return result;
 }
 
 
-/** Booked share of a range on one lane: the union of active, non-prospect
- *  occupancy extents clipped to the range, over the range's length. Pure
- *  arithmetic from the diary — never advice. */
+/** How a gap measures against the changeover time that applies to it: the
+ *  changeover sheet's one line of judgement (T-637). Only a gap between two
+ *  confirmed functions is checked, as the lane's copper note is. */
+export type GapFit =
+  | { readonly kind: "enough" }
+  | { readonly kind: "short"; readonly byMinutes: number }
+  | { readonly kind: "unchecked" }
+  | { readonly kind: "none" };
+
+export function gapFit(
+  gap: Pick<LaneGap, "minutes" | "checked">,
+  rule: { readonly minutes: number } | null,
+): GapFit {
+  if (rule === null) return { kind: "none" };
+  if (!gap.checked) return { kind: "unchecked" };
+  return gap.minutes >= rule.minutes
+    ? { kind: "enough" }
+    : { kind: "short", byMinutes: rule.minutes - gap.minutes };
+}
+
+/** Booked share of a range on one lane: the union of the occupancy extents
+ *  that take the room (occupiesRoom) clipped to the range, over the range's
+ *  length. Pure arithmetic from the diary — never advice. */
 export function laneUtilisation(
   blocks: readonly PositionedBlock[],
   range: { readonly fromMs: number; readonly toMs: number },
 ): number {
   const spans = blocks
-    .filter((block) => block.entry.status === "active" && block.entry.kind !== "prospect")
+    .filter(occupiesRoom)
     .map((block) => blockExtent(block))
     .map((extent) => ({
       startMs: Math.max(extent.startMs, range.fromMs),
@@ -270,12 +322,25 @@ export interface NeedsActionItem {
   readonly overdueSinceMs: number | null;
 }
 
+export interface NeedsActionOptions {
+  /** Whether a passed decision date is a reason here. False when the
+   *  venue-wide decisions list is on the board (T-619) — it already carries
+   *  every overdue decision, whatever the booking's date, and saying it twice
+   *  is noise. True for an older server that sends no such list. */
+  readonly decisions: boolean;
+  /** Whether an overdue next action is a reason here. False when the
+   *  venue-wide next actions list is on the board (roadmap N3), which carries
+   *  them whatever the booking's date. Absent means true. */
+  readonly nextActions?: boolean;
+}
+
 /** The holding tray (Canon §3 "Open Tentatives" aging): live pencils whose
  *  hygiene has gone stale — overdue next action, overdue decision date, or
  *  no ladder position. Most overdue first. */
 export function needsAction(
   entries: readonly CalendarEntry[],
   nowMs: number,
+  options: NeedsActionOptions = { decisions: true },
 ): readonly NeedsActionItem[] {
   const items: NeedsActionItem[] = [];
   for (const entry of entries) {
@@ -285,7 +350,7 @@ export function needsAction(
     const reasons: string[] = [];
     let earliestOverdue = Number.POSITIVE_INFINITY;
 
-    if (entry.nextActionDueAt !== null) {
+    if (options.nextActions !== false && entry.nextActionDueAt !== null) {
       const dueMs = Date.parse(entry.nextActionDueAt);
       if (dueMs < nowMs) {
         reasons.push(
@@ -296,15 +361,15 @@ export function needsAction(
         earliestOverdue = Math.min(earliestOverdue, dueMs);
       }
     }
-    if (entry.decisionAt !== null) {
+    if (options.decisions && entry.decisionAt !== null) {
       const decisionMs = Date.parse(entry.decisionAt);
       if (decisionMs < nowMs) {
-        reasons.push("The decision date has passed — release, extend, or ink.");
+        reasons.push("The decision date has passed — release it, extend it or confirm it.");
         earliestOverdue = Math.min(earliestOverdue, decisionMs);
       }
     }
     if (entry.rank === null) {
-      reasons.push("This pencil is unranked — give it a ladder position.");
+      reasons.push("This provisional hold has no option yet — give it one.");
     }
 
     if (reasons.length > 0) {

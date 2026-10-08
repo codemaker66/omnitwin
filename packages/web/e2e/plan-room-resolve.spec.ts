@@ -1,33 +1,45 @@
-import { test, expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Page, type TestInfo } from "@playwright/test";
+import type { Camera, Scene, WebGLRenderer } from "three";
+import type { WebGPURenderer } from "three/webgpu";
+import { captureLaunchOptions } from "./support/capture-launch.js";
 import {
   API,
-  RECEPTION_SOG_CHUNKS,
-  receptionRuntimePackage,
   settleCockpit,
   stubPlannerBootstrap,
 } from "./support/plan-bootstrap.js";
+import { attachStageEvidence, readStageTimeline, recordStageTimeline, stageMilestone } from "./support/stage-timeline.js";
+import { test } from "./support/staged-reception.js";
+
+// A failing first attempt keeps its trace (the config's on-first-retry traces only a retry, and
+// the browser release gate rejects a case that needed one). Screenshots stay off: the screencast
+// would read back the WebGL stage every frame. Note that a full re-run of a CI run deletes the
+// first attempt's artifacts, this trace with them: download them first.
+test.use({ launchOptions: captureLaunchOptions, trace: { mode: "retain-on-first-failure", screenshots: false } });
+
+/** The existing local first-paint limit for CARD A2, from the start of the navigation. */
+const FIRST_PAINT_LIMIT_MS = 15_000;
 
 // ---------------------------------------------------------------------------
 // E2E: CARD A2 (G1b) — Resolve-over-blueprint load ("the room resolves")
 //
 // First paint is the architecture linework/proxy (procedural, no network);
 // the captured splat streams in over it coarse-to-fine with a quiet caption.
-// No spinner anywhere. Camera and chrome stay interactive during the stream.
-// Network is throttled to 50 Mbps via CDP per the card's verification, so
-// the 63 MB chunk set genuinely streams (~10 s) instead of arriving at once.
+// Shared Activity feedback stays honest; chrome remains usable during streaming.
+// Network is throttled to 50 Mbps via CDP. The staged fixture serves real
+// descriptor-verified Reception bytes over HTTP rather than bypassing transfer.
 //
 // The stage exposes `data-resolve-phase` (ink | developing | resolved |
 // fallback) as the choreography's honesty surface — assertions key off it.
 // ---------------------------------------------------------------------------
 
-// Streaming + decoding the full 63 MB chunk set is GPU/CPU-heavy; running
+// Streaming + decoding the approximately 40 MB staged set is GPU/CPU-heavy; running
 // these cases concurrently with other WebGL specs starves the renderers
 // (same policy as public-config-flow.spec.ts).
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: "default" });
 
 declare global {
   interface Window {
-    __stageWake?: number;
+    __venPerf?: { gl: WebGLRenderer | WebGPURenderer; scene: Scene; camera: Camera };
     __setWalkMode?: (value: boolean) => void;
     __walkDebug?: {
       walkMode: boolean;
@@ -59,53 +71,106 @@ async function throttleTo50Mbps(page: Page): Promise<void> {
 
 async function attachStageScreenshot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   const path = testInfo.outputPath(name);
-  // A settled demand-loop splat canvas produces no frames, and page.screenshot
-  // waits for one forever (see .claude/gotchas/splat-camera-and-capture.md).
-  // This only ever worked before because the dissolve's per-frame setState kept
-  // the loop awake; the ref-driven dissolve lets the loop go properly idle. A
-  // single impulse is not enough either — it decays before the capture begins
-  // waiting — so alternating wheel impulses (net-zero zoom) keep frames flowing
-  // for the whole capture window, and stop the moment it is done.
-  await page.evaluate(() => {
-    const canvas = document.querySelector("canvas");
-    if (canvas === null) return;
-    let flip = 1;
-    window.__stageWake = window.setInterval(() => {
-      flip = -flip;
-      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: flip, bubbles: true, cancelable: true }));
-    }, 120);
-  });
-  // In-page readback: the one capture path that returns on a splat canvas.
-  // Requires the page to have been opened with ?capture=1 (preserved buffer).
-  let screenshot: Buffer;
-  try {
-    await page.waitForTimeout(400);
-    const dataUrl = await page.evaluate(
-      () => document.querySelector("canvas")?.toDataURL("image/png") ?? null,
-    );
-    if (dataUrl === null) throw new Error("no canvas to capture");
-    screenshot = Buffer.from(dataUrl.split(",")[1] ?? "", "base64");
-    const { writeFileSync } = await import("node:fs");
-    writeFileSync(path, screenshot);
-  } finally {
-    await page.evaluate(() => {
-      if (window.__stageWake !== undefined) window.clearInterval(window.__stageWake);
-      window.__stageWake = undefined;
+  const readNativeCanvas = async (): Promise<Buffer> => {
+    const captureFrame = () => {
+      const canvas = document.querySelector(".cockpit-stage canvas");
+      const runtime = window.__venPerf;
+      const renderer = runtime?.gl;
+      if (!(canvas instanceof HTMLCanvasElement) || !canvas.isConnected
+        || canvas.width <= 0 || canvas.height <= 0 || canvas.dataset["renderer"] !== "three-native"
+        || runtime === undefined || renderer === undefined || renderer.domElement !== canvas
+        || renderer.getRenderTarget() !== null) {
+        throw new Error("Stage evidence requires the live application-owned native canvas");
+      }
+      const rect = canvas.getBoundingClientRect();
+      if (window.devicePixelRatio !== 1 || rect.width !== canvas.width || rect.height !== canvas.height
+        || rect.x < 0 || rect.y < 0 || rect.right > window.innerWidth || rect.bottom > window.innerHeight) {
+        throw new Error("Stage evidence requires the unchanged full-resolution DPR1 canvas");
+      }
+      const splatInstances: number[] = [];
+      runtime.scene.traverseVisible((object) => {
+        if (!("isGaussianSplat" in object) || object.isGaussianSplat !== true || !("geometry" in object)) return;
+        const geometry = object.geometry;
+        if (typeof geometry === "object" && geometry !== null && "instanceCount" in geometry
+          && typeof geometry.instanceCount === "number") splatInstances.push(geometry.instanceCount);
+      });
+      return {
+        x: rect.x + window.scrollX, y: rect.y + window.scrollY, width: canvas.width, height: canvas.height,
+        backend: canvas.dataset["backend"], viewport: [window.innerWidth, window.innerHeight],
+        camera: { position: runtime.camera.position.toArray(), quaternion: runtime.camera.quaternion.toArray() },
+        splatInstances,
+      };
+    };
+    // Capture the already-presented application canvas without another scene
+    // draw or Playwright's stability/snapshot round trips. Keep the same full
+    // host deadline, live-canvas guards, crop dimensions and PNG evidence.
+    const started = performance.now();
+    const details: Record<string, unknown> = { method: "CDP compositor crop", deadlineMs: 15_000 };
+    const mark = (stage: string): void => { details[stage] = performance.now() - started; };
+    const readback = (async (): Promise<string> => {
+      const session = await page.context().newCDPSession(page);
+      mark("sessionReadyMs");
+      try {
+        const response = await session.send("Runtime.evaluate", {
+          expression: `(${captureFrame.toString()})()`,
+          returnByValue: true,
+        });
+        mark("boundsReadMs");
+        if (response.exceptionDetails !== undefined) {
+          throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
+        }
+        const value: unknown = response.result.value;
+        if (typeof value !== "object" || value === null
+          || !("x" in value) || typeof value.x !== "number" || !Number.isFinite(value.x)
+          || !("y" in value) || typeof value.y !== "number" || !Number.isFinite(value.y)
+          || !("width" in value) || typeof value.width !== "number" || !Number.isSafeInteger(value.width) || value.width < 1
+          || !("height" in value) || typeof value.height !== "number" || !Number.isSafeInteger(value.height) || value.height < 1) {
+          throw new Error("Native canvas capture did not return valid bounds");
+        }
+        Object.assign(details, value);
+        const screenshot = await session.send("Page.captureScreenshot", {
+          format: "png", fromSurface: true, captureBeyondViewport: false,
+          clip: { x: value.x, y: value.y, width: value.width, height: value.height, scale: 1 },
+        });
+        mark("pixelsReadMs");
+        const png = Buffer.from(screenshot.data, "base64");
+        details["pngBytes"] = png.byteLength;
+        if (png.length < 24 || !png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+          || png.toString("ascii", 12, 16) !== "IHDR"
+          || png.readUInt32BE(16) !== value.width || png.readUInt32BE(20) !== value.height) {
+          throw new Error("Native canvas capture changed the image dimensions");
+        }
+        return `data:image/png;base64,${screenshot.data}`;
+      } finally {
+        await session.detach();
+        mark("sessionDetachedMs");
+      }
+    })();
+    let readTimeout: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      readTimeout = setTimeout(() => { reject(new Error("Native canvas readback exceeded 15000 ms")); }, 15_000);
     });
-  }
+    try {
+      const dataUrl = await Promise.race([readback, deadline]).finally(() => { clearTimeout(readTimeout); });
+      expect(dataUrl).toMatch(/^data:image\/png;base64,/);
+      return Buffer.from(dataUrl.slice("data:image/png;base64,".length), "base64");
+    } finally {
+      mark("totalMs");
+      await testInfo.attach(`${name}.capture.json`, { body: JSON.stringify(details, null, 2), contentType: "application/json" });
+    }
+  };
+  // Preserve the existing pre-read wait and one blank-image recovery attempt.
+  await page.waitForTimeout(400);
+  let screenshot = await readNativeCanvas();
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(path, screenshot);
   if (screenshot.byteLength <= 15_000) {
-    // Blank buffer = the capture raced the recovery remount; settle + reshoot
-    // once. A persistently blank canvas still fails below.
+    // Blank buffer may race a recovery remount; settle + reshoot once.
+    // A persistently blank canvas still fails the existing evidence limit.
     await settleCockpit(page);
     await page.waitForTimeout(1_000);
-    const retryUrl = await page.evaluate(
-      () => document.querySelector("canvas")?.toDataURL("image/png") ?? null,
-    );
-    if (retryUrl !== null) {
-      screenshot = Buffer.from(retryUrl.split(",")[1] ?? "", "base64");
-      const { writeFileSync } = await import("node:fs");
-      writeFileSync(path, screenshot);
-    }
+    screenshot = await readNativeCanvas();
+    writeFileSync(path, screenshot);
   }
   expect(screenshot.byteLength).toBeGreaterThan(15_000);
   await testInfo.attach(name, { body: screenshot, contentType: "image/png" });
@@ -135,34 +200,53 @@ async function readCaptionVisible(page: Page): Promise<string> {
   });
 }
 
+async function assertCaptureStillLoading(page: Page, totalChunks: number): Promise<void> {
+  const progress = await page.evaluate(() => {
+    const stage = document.querySelector(".cockpit-stage");
+    const caption = document.querySelector('[data-testid="room-resolve-caption"]');
+    const counts = caption?.textContent?.match(/(\d+) of (\d+) chunks/);
+    return {
+      phase: stage?.getAttribute("data-resolve-phase"),
+      loaded: counts === undefined || counts === null ? null : Number(counts[1]),
+      total: counts === undefined || counts === null ? null : Number(counts[2]),
+    };
+  });
+  expect(progress.phase).toBe("developing");
+  expect(progress.total).toBe(totalChunks);
+  expect(progress.loaded).not.toBeNull();
+  expect(progress.loaded).toBeLessThan(totalChunks);
+}
+
 test.describe("CARD A2: the room resolves over the blueprint", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("linework first, chunks develop with the quiet caption, no spinner, interactive throughout", async ({ page, baseURL }, testInfo) => {
+  test("linework first, accessible progress and controls work while capture chunks are pending", async ({ page, stagedReception, workerEventLoop }, testInfo) => {
     test.setTimeout(240_000);
-    const origin = baseURL ?? "http://localhost:5173";
 
+    await recordStageTimeline(page);
     await stubPlannerBootstrap(page);
-    await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
-      void route.fulfill({ json: { data: receptionRuntimePackage(origin) } });
-    });
     await throttleTo50Mbps(page);
 
     const startedAt = Date.now();
-    await page.goto("/plan?capture=1");
+    // Only the navigation's commit: the document's `load` is not part of first paint.
+    await page.goto("/plan?capture=1&space=reception-room", { waitUntil: "commit" });
 
-    // First paint: the canvas (blueprint ink + clay proxy — both procedural,
-    // zero network) must be up long before any splat byte lands. The 300 ms
-    // warm / 1.5 s cold budget belongs to the reference laptop; the local
-    // figure is logged as DoD evidence and loosely gated.
-    await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
-    await expect
-      .poll(() => readPhase(page), { timeout: 15_000, message: "waiting for first resolve attribute" })
-      .toMatch(/ink|developing/);
-    const firstPaintMs = Date.now() - startedAt;
-    expect(firstPaintMs).toBeLessThan(15_000);
+    // The stage's canvas and pending resolve state must appear inside the
+    // existing 15 s local limit, on the page's own clock from the start of the
+    // navigation (support/stage-timeline.ts), so the runner's scheduling and its
+    // wait for `load` are not counted as the page's. The page's clock still
+    // counts a stalled Playwright worker (every request goes through it), so the
+    // worker's own loop delay is printed beside it: CI's one 166 s first paint
+    // (11 Nov 2026) is instrumented here, its cause still unresolved. This does
+    // not claim that no capture bytes have arrived or qualify the separate
+    // reference-device first-paint target.
+    const firstPaintMs = await stageMilestone(page, "firstPaint", FIRST_PAINT_LIMIT_MS);
     // eslint-disable-next-line no-console -- deliberate: CARD-A2 timing evidence in the runner output
-    console.log(`[CARD-A2] first paint (canvas + resolve attribute) in ${String(firstPaintMs)}ms`);
+    console.log(`[CARD-A2] first paint (stage canvas + resolve attribute) ${firstPaintMs === null ? "not recorded" : `at ${String(Math.round(firstPaintMs))}ms`} in the page; the runner waited ${String(Date.now() - startedAt)}ms`);
+    await attachStageEvidence(page, testInfo, "card-a2-first-paint", workerEventLoop);
+    expect(firstPaintMs, `no first paint recorded within ${String(FIRST_PAINT_LIMIT_MS)} ms of the navigation (or the page stopped answering)`).not.toBeNull();
+    expect(firstPaintMs).toBeLessThan(FIRST_PAINT_LIMIT_MS);
+    await expect(page.locator(".cockpit-stage canvas").last()).toBeVisible();
 
     // The develop begins: caption appears with honest chunk progress.
     await expect
@@ -171,27 +255,29 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
     const caption = page.getByTestId("room-resolve-caption").last();
     await expect(caption).toBeVisible();
     await expect(caption).toContainText("Loading captured room · Reception Room ·");
-    await attachStageScreenshot(page, testInfo, "card-a2-resolve-early.png");
 
-    // No spinner anywhere — the card's law. The room materializing is the
-    // progress indicator.
-    await expect(page.locator('[role="progressbar"]')).toHaveCount(0);
-    await expect(page.locator(".spinner, [class*='spinner']")).toHaveCount(0);
+    // Shared Activity motion accompanies the honest capture progress.
+    await expect(caption).toHaveAttribute("role", "status");
+    await expect(caption).toHaveAttribute("aria-live", "polite");
 
     // Interactive during the stream: chrome answers input while chunks land.
-    const layersButton = page.getByRole("button", { name: "Layers", exact: true });
-    await layersButton.click();
-    await expect(page.getByRole("menu", { name: "Layers" })).toBeVisible();
-    await layersButton.click();
-    await expect(page.getByRole("menu", { name: "Layers" })).toHaveCount(0);
+    // Check both sides of the input before any costly GPU screenshot readback.
+    await assertCaptureStillLoading(page, stagedReception.files.length);
+    const more = page.getByRole("button", { name: "More planner tools" });
+    await more.click();
+    await page.getByText("Scene overlays", { exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Guest flow" })).toBeVisible();
+    await assertCaptureStillLoading(page, stagedReception.files.length);
+    await more.click();
+    await expect(page.getByTestId("planner-toolbar")).not.toBeVisible();
 
-    // Mid-stream evidence (~2 s into the develop window).
-    const sinceStart = Date.now() - startedAt;
-    if (sinceStart < 2_000) await page.waitForTimeout(2_000 - sinceStart);
-    await attachStageScreenshot(page, testInfo, "card-a2-resolve-2s.png");
+    // Retain a visual receipt after interaction. Readback can be slow, so this
+    // screenshot is not used to establish a particular streaming milestone.
+    await attachStageScreenshot(page, testInfo, "card-a2-after-controls.png");
 
     // The room resolves: every chunk arrives, the caption exits, the phase
-    // settles. 63 MB at 50 Mbps ≈ 10 s + decode. A recovery remount may
+    // settles. The CDP transfer limit is configured, not independently measured.
+    // A recovery remount may
     // honestly re-develop once from cache — poll to the SETTLED state where
     // the phase is resolved AND the caption has exited.
     await expect
@@ -200,15 +286,18 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
         message: "waiting for resolved phase with the caption exited",
       })
       .toBe("resolved|false");
+    const settledMs = (await readStageTimeline(page))?.settled ?? null;
     // eslint-disable-next-line no-console -- deliberate: CARD-A2 timing evidence in the runner output
-    console.log(`[CARD-A2] resolved ${String(RECEPTION_SOG_CHUNKS.length)} chunks in ${String(Date.now() - startedAt)}ms at 50 Mbps`);
+    console.log(`[CARD-A2] resolved ${String(stagedReception.files.length)} chunks ${settledMs === null ? "(not recorded)" : `at ${String(Math.round(settledMs))}ms`} in the page (runner ${String(Date.now() - startedAt)}ms); 50 Mbps configured`);
 
-    // Settle window for Spark's demand-driven paint, then final evidence.
+    expect([...stagedReception.requestedFiles].sort()).toEqual([...stagedReception.files].sort());
+
+    // Settle window for the demand-driven paint, then final evidence.
     await page.waitForTimeout(6_000);
     await attachStageScreenshot(page, testInfo, "card-a2-resolve-complete.png");
   });
 
-  test("staged: no package → the room STILL resolves, from the staged capture, under its label", async ({ page }, testInfo) => {
+  test("staged: no package → the room STILL resolves, from the staged capture, under its label", async ({ page, stagedReception }, testInfo) => {
     // Stage S1 rewrote what a missing registry row means. Before, no package
     // was the fallback path (blueprint stays, nothing streams); that atelier
     // state is still unit-pinned for rooms with no capture at all
@@ -217,11 +306,14 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
     // must see is the chip: staged, never reviewed.
     test.setTimeout(240_000);
     await stubPlannerBootstrap(page);
+    // Give the pending-state assertion an explicit streaming workload. Waiting
+    // for the full page load on unthrottled local files can miss that state.
+    await throttleTo50Mbps(page);
     await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
       void route.fulfill({ status: 404, json: { error: "runtime package not found" } });
     });
 
-    await page.goto("/plan?capture=1");
+    await page.goto("/plan?capture=1&space=reception-room", { waitUntil: "domcontentloaded" });
 
     await expect(page.locator("canvas").first()).toBeVisible({ timeout: 60_000});
     await expect
@@ -233,17 +325,18 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
     await expect(
       page.getByText("Captured layer staged from source — not yet registered or alignment-reviewed"),
     ).toBeVisible();
+    expect([...stagedReception.requestedFiles].sort()).toEqual([...stagedReception.files].sort());
     await attachStageScreenshot(page, testInfo, "stage-s1-staged-resolve.png");
   });
 
-  test("walk: stand in the captured room at eye level; Escape returns to plan view", async ({ page }) => {
+  test("walk: stand in the captured room at eye level", async ({ page, stagedReception }) => {
     test.setTimeout(240_000);
     await stubPlannerBootstrap(page);
     await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
       void route.fulfill({ status: 404, json: { error: "runtime package not found" } });
     });
 
-    await page.goto("/plan");
+    await page.goto("/plan?space=reception-room");
     await page.waitForFunction(
       () => document.querySelector("[data-resolve-phase]")?.getAttribute("data-resolve-phase") === "resolved",
       undefined, { timeout: 180_000 },
@@ -256,8 +349,8 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
     // GL thread for minutes (native hang, empty JS stack, starved evaluates),
     // non-deterministically. That is a driver-interaction investigation (see
     // docs/state/tasks.md T-560), not a behaviour this case can assert
-    // through. Everything after entry is the real product path, and the exit
-    // is real keyboard input end to end.
+    // through. The assertions below cover the resulting containment and eye
+    // height; native entry and Escape exit remain separately unqualified.
     await page.evaluate(() => { window.__setWalkMode?.(true); });
     const walkToggle = page.getByTestId("planner-walk-toggle");
     await expect(walkToggle).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
@@ -277,23 +370,25 @@ test.describe("CARD A2: the room resolves over the blueprint", () => {
     const eyeY = await page.evaluate(() => window.__roomCamera?.position[1] ?? 0);
     expect(eyeY).toBeGreaterThan(1);
     expect(eyeY).toBeLessThan(2.6);
+    expect([...stagedReception.requestedFiles].sort()).toEqual([...stagedReception.files].sort());
 
   });
 
   // Quarantined under T-560: on this dev GPU class, ANY large camera teleport
-  // across the full splat (walk entry by click, walk exit by Escape) can wedge
-  // the GL thread natively and non-deterministically — empty JS stack, starved
-  // evaluates, minutes-long. Production hardware performs the same teleports
-  // fine (the live /room spawns are the standing proof). The exit's store
-  // mechanics are unit-covered; this case re-arms when T-560 resolves.
-  test.fixme("walk exit: Escape returns to plan view (T-560 GL teleport wedge)", async ({ page }) => {
+  // across the full splat (walk entry by click) can wedge the GL thread
+  // natively and non-deterministically — empty JS stack, starved evaluates,
+  // minutes-long. Production hardware performs the same teleports fine (the
+  // live /room spawns are the standing proof). Esc never leaves Walk (spec
+  // 4.5, T-671 slice 5; unit-covered in CanvasLayerControls and the keymap);
+  // this case re-arms when T-560 resolves.
+  test.fixme("walk stays on Escape (T-560 GL teleport wedge on the walk entry)", async ({ page }) => {
     await stubPlannerBootstrap(page);
-    await page.goto("/plan");
+    await page.goto("/plan?space=reception-room");
     await page.evaluate(() => { window.__setWalkMode?.(true); });
     await page.keyboard.press("Escape");
     await expect
       .poll(() => page.evaluate(() => window.__walkDebug?.walkMode ?? null), { timeout: 15_000 })
-      .toBe(false);
+      .toBe(true);
   });
 
 });

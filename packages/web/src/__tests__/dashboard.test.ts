@@ -51,12 +51,12 @@ vi.mock("../api/spaces.js", () => ({
   deleteVenue: vi.fn(),
 }));
 
+vi.mock("../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
 vi.mock("../api/configurations.js", () => ({
   getPublicConfig: vi.fn(),
   createPublicConfig: vi.fn(),
   publicBatchSave: vi.fn(),
   authBatchSave: vi.fn(),
-  parseRevisionConflict: vi.fn(() => null),
   claimConfig: vi.fn(),
   submitGuestEnquiry: vi.fn(),
 }));
@@ -142,17 +142,10 @@ describe("EnquiriesView", () => {
   });
 });
 
-describe("ClientSearchView", () => {
+describe("ClientsDesk", () => {
   it("exports", async () => {
-    const { ClientSearchView } = await import("../components/dashboard/ClientSearchView.js");
-    expect(typeof ClientSearchView).toBe("function");
-  });
-});
-
-describe("ClientProfile", () => {
-  it("exports", async () => {
-    const { ClientProfile } = await import("../components/dashboard/ClientProfile.js");
-    expect(typeof ClientProfile).toBe("function");
+    const { ClientsDesk } = await import("../components/dashboard/ClientsDesk.js");
+    expect(typeof ClientsDesk).toBe("function");
   });
 });
 
@@ -169,9 +162,10 @@ describe("Dashboard layout links — source-grep", () => {
 
   it("opens saved layouts through planner routes, not the legacy editor shell", async () => {
     const files = [
-      "src/components/dashboard/ClientProfile.tsx",
-      "src/components/dashboard/ClientSearchView.tsx",
+      "src/components/dashboard/ClientsDesk.tsx",
+      "src/components/dashboard/clients/ClientPanel.tsx",
       "src/components/dashboard/EnquiriesView.tsx",
+      "src/components/dashboard/enquiries/EnquiryPanel.tsx",
       "src/components/dashboard/ReviewsView.tsx",
     ];
     const sources = await Promise.all(files.map((file) => readSource(file)));
@@ -244,10 +238,10 @@ describe("VenueSettings wiring (#25) — source-grep", () => {
 
   it("VenueSettings has fields for name, address, brandColour, logoUrl", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/VenueSettings.tsx");
-    expect(codeOnly).toContain("Venue Name");
+    expect(codeOnly).toContain("Venue name");
     expect(codeOnly).toContain("Address");
-    expect(codeOnly).toContain("Brand Colour");
-    expect(codeOnly).toContain("Logo URL");
+    expect(codeOnly).toContain("Brand colour");
+    expect(codeOnly).toContain("Logo link");
   });
 
   it("VenueSettings handles the no-venue case gracefully", async () => {
@@ -301,10 +295,13 @@ describe("AdminPanel wiring (#27) — source-grep", () => {
   });
 
   it("DashboardLayout shows admin nav only for platform admin role", async () => {
+    // The boolean flags (adminOnly/staffOnly/venueAdminOnly) became a named
+    // `capability` per entry, so each nav item states which API gate it
+    // mirrors. The platform-admin rule itself is unchanged.
     const { codeOnly } = await readSource("src/components/dashboard/DashboardLayout.tsx");
-    expect(codeOnly).toContain("adminOnly");
+    expect(codeOnly).toContain("platformAdmin");
     expect(codeOnly).toContain("canShowNavItem");
-    expect(codeOnly).toMatch(/item\.adminOnly\s*===\s*true[\s\S]*?platformRole\s*===\s*["']admin["']/);
+    expect(codeOnly).toMatch(/capability\s*===\s*["']platformAdmin["'][\s\S]*?platformRole\s*===\s*["']admin["']/);
   });
 
   it("DashboardPage imports and renders AdminPanel", async () => {
@@ -401,31 +398,63 @@ describe("DashboardPage", () => {
     expect(canOpenDashboardView("pipeline", "staff")).toBe(true);
     expect(canOpenDashboardView("pipeline", "planner", "admin")).toBe(true);
     expect(canOpenDashboardView("pipeline", "hallkeeper")).toBe(false);
-    expect(canOpenDashboardView("analytics", "executive")).toBe(true);
+    // Pipeline, Proposals and Analytics read routes that gate on
+    // canManageCommercial (routes/crm.ts, routes/proposals.ts and the priced
+    // analytics), so each is offered to admin, manager, staff and sales.
+    expect(canOpenDashboardView("pipeline", "sales")).toBe(true);
+    expect(canOpenDashboardView("pipeline", "manager")).toBe(true);
+    expect(canOpenDashboardView("pipeline", "admin")).toBe(true);
+    expect(canOpenDashboardView("proposals", "sales")).toBe(true);
+    expect(canOpenDashboardView("proposals", "manager")).toBe(true);
+    expect(canOpenDashboardView("analytics", "sales")).toBe(true);
+    expect(canOpenDashboardView("analytics", "manager")).toBe(true);
+    expect(canOpenDashboardView("analytics", "hallkeeper")).toBe(false);
+    // Client Search and the review queue take their own API gates: /clients
+    // is canReadClients (the venue floor and sales, People Book design §6.7),
+    // the pending queue is the review state machine's set.
+    expect(canOpenDashboardView("search", "sales")).toBe(true);
+    expect(canOpenDashboardView("search", "hallkeeper")).toBe(true);
+    expect(canOpenDashboardView("search", "planner")).toBe(false);
+    expect(canOpenDashboardView("reviews", "manager")).toBe(true);
+    expect(canOpenDashboardView("reviews", "hallkeeper")).toBe(false);
+    // A caterer is event-scoped: no venue dashboard surface at all.
+    expect(canOpenDashboardView("analytics", "caterer")).toBe(false);
+    expect(canOpenDashboardView("settings", "caterer")).toBe(false);
+    // The retired role names are now unknown roles, and an unknown role
+    // reaches no capability set at all — not even the analytics view it used
+    // to have a bespoke branch for.
+    expect(canOpenDashboardView("analytics", "executive")).toBe(false);
     expect(canOpenDashboardView("pipeline", "executive")).toBe(false);
     expect(canOpenDashboardView("admin", "executive")).toBe(false);
-    expect(canOpenDashboardView("analytics", "supplier")).toBe(false);
+    expect(canOpenDashboardView("settings", "executive")).toBe(false);
     expect(canOpenDashboardView("settings", "hallkeeper")).toBe(true);
     expect(canOpenDashboardView("settings", null)).toBe(false);
+    expect(canOpenDashboardView("inventory", "admin", "none")).toBe(true);
+    expect(canOpenDashboardView("inventory", "manager", "none")).toBe(true);
+    expect(canOpenDashboardView("inventory", "staff", "admin")).toBe(false);
+    expect(canOpenDashboardView("inventory", "hallkeeper", "admin")).toBe(false);
+    expect(canOpenDashboardView("inventory", "planner", "admin")).toBe(false);
+    expect(canOpenDashboardView("inventory", "sales", "admin")).toBe(false);
+    expect(canOpenDashboardView("inventory", null, "admin")).toBe(false);
   });
 
-  it("uses a permitted default dashboard surface for restricted roles", async () => {
+  it("opens every role on a surface it is permitted to see", async () => {
     const { canOpenDashboardView, defaultDashboardViewForRole } = await import("../pages/DashboardPage.js");
-    expect(defaultDashboardViewForRole("executive")).toBe("analytics");
-    expect(canOpenDashboardView(defaultDashboardViewForRole("executive"), "executive")).toBe(true);
-    expect(defaultDashboardViewForRole("staff")).toBe("enquiries");
-    expect(defaultDashboardViewForRole("hallkeeper")).toBe("enquiries");
+    for (const role of ["admin", "manager", "staff", "sales", "hallkeeper", "planner"]) {
+      expect(defaultDashboardViewForRole(role)).toBe("enquiries");
+      expect(canOpenDashboardView(defaultDashboardViewForRole(role), role)).toBe(true);
+    }
   });
 
   it("resolves the first rendered dashboard surface from the requested view and role", async () => {
     const { initialDashboardViewForRole } = await import("../pages/DashboardPage.js");
-    expect(initialDashboardViewForRole("analytics", "executive")).toBe("analytics");
+    expect(initialDashboardViewForRole("analytics", "manager")).toBe("analytics");
     expect(initialDashboardViewForRole("reviews", "staff")).toBe("reviews");
-    expect(initialDashboardViewForRole("pipeline", "executive")).toBe("analytics");
+    expect(initialDashboardViewForRole("pipeline", "hallkeeper")).toBe("enquiries");
     expect(initialDashboardViewForRole("admin", "admin", "none")).toBe("enquiries");
     expect(initialDashboardViewForRole("admin", "admin", "admin")).toBe("admin");
     expect(initialDashboardViewForRole("admin", "hallkeeper")).toBe("enquiries");
-    expect(initialDashboardViewForRole(null, "executive")).toBe("analytics");
+    expect(initialDashboardViewForRole(null, "sales")).toBe("enquiries");
   });
 });
 
@@ -571,7 +600,7 @@ describe("VerticalToolbox save", () => {
 });
 
 // ---------------------------------------------------------------------------
-// ClientProfile → enquiry navigation — punch list #34
+// Client → enquiry navigation — punch list #34
 //
 // Previously the DashboardPage `onViewEnquiry` callback discarded the
 // enquiry id and just dumped the user at the unfiltered list:
@@ -580,8 +609,8 @@ describe("VerticalToolbox save", () => {
 //
 // The user clicked "Wedding for Alice" in the profile and was taken to
 // the top of the enquiry list with no idea where to scroll. The fix:
-//   1. DashboardPage captures the id and stores a return context
-//      (which profile we came from)
+//   1. DashboardPage captures the id and stores a return context; the
+//      address (?client=) still names the client it came from
 //   2. EnquiriesView accepts `initialSelectedId` and fetches the enquiry
 //      independently via `getEnquiry()` so the status filter doesn't
 //      matter for the cross-view case
@@ -594,7 +623,7 @@ describe("VerticalToolbox save", () => {
 // limitation.
 // ---------------------------------------------------------------------------
 
-describe("ClientProfile enquiry navigation (#34)", () => {
+describe("Client enquiry navigation (#34)", () => {
   async function readSource(relPath: string): Promise<{ raw: string; codeOnly: string }> {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
@@ -608,23 +637,22 @@ describe("ClientProfile enquiry navigation (#34)", () => {
   it("DashboardPage captures the enquiry id (no longer discards it)", async () => {
     const { codeOnly } = await readSource("src/pages/DashboardPage.tsx");
     // Positive: the new handler is wired in by name
-    expect(codeOnly).toContain("handleViewEnquiryFromProfile");
+    expect(codeOnly).toContain("handleViewEnquiryFromClient");
     // Positive: the handler captures an `enquiryId` parameter
-    expect(codeOnly).toMatch(/handleViewEnquiryFromProfile\s*=\s*\(\s*enquiryId/);
+    expect(codeOnly).toMatch(/handleViewEnquiryFromClient\s*=\s*\(\s*enquiryId/);
     // Negative: the bug pattern is gone — `onViewEnquiry={() => {` with
     // no parameter is the discarding form. Comments stripped first.
     expect(codeOnly).not.toMatch(/onViewEnquiry=\{\s*\(\s*\)\s*=>/);
   });
 
-  it("DashboardPage stores return context for restoring the profile", async () => {
+  it("DashboardPage returns to the client the enquiry was opened from", async () => {
     const { codeOnly } = await readSource("src/pages/DashboardPage.tsx");
     // The return context type and state are wired up
     expect(codeOnly).toContain("EnquiryReturnContext");
     expect(codeOnly).toContain("enquiryReturnContext");
-    // The "back from enquiry" handler restores both possible profile types
-    expect(codeOnly).toContain("handleEnquiryDetailClose");
-    expect(codeOnly).toContain("setProfileUserId(enquiryReturnContext.returnUserId)");
-    expect(codeOnly).toContain("setProfileLeadId(enquiryReturnContext.returnLeadId)");
+    // The "back from enquiry" handler goes back to the Clients desk, whose
+    // open client the address (?client=) still names.
+    expect(codeOnly).toMatch(/handleEnquiryDetailClose[\s\S]*?setView\("search"\)/);
   });
 
   it("DashboardPage drops return context on sidebar view change", async () => {
@@ -646,11 +674,13 @@ describe("ClientProfile enquiry navigation (#34)", () => {
     // The fix: when initialSelectedId is set, fetch the enquiry directly
     // via `getEnquiry()` rather than relying on the filtered list lookup.
     // Otherwise a rejected enquiry pre-selected with the "submitted"
-    // filter would silently render nothing.
-    expect(codeOnly).toContain("preselectedEnquiry");
+    // filter would silently render nothing. The fetched enquiry becomes the
+    // opened enquiry, which the detail view prefers over the list lookup.
+    expect(codeOnly).toContain("openedEnquiry");
     expect(codeOnly).toMatch(
-      /enquiriesApi\.getEnquiry\(initialSelectedId,\s*controller\.signal\)/,
+      /enquiriesApi\.getEnquiry\(initialSelectedId,\s*controller\.signal\)[\s\S]{0,120}?setOpenedEnquiry\(enquiry\)/,
     );
+    expect(codeOnly).toMatch(/openedEnquiry\.id === selectedId\)\s*\?\s*openedEnquiry/);
   });
 
   it("EnquiriesView 'Back' button label reflects return destination", async () => {
@@ -658,9 +688,10 @@ describe("ClientProfile enquiry navigation (#34)", () => {
     // When onDetailClose is provided, the back button should say "Back to
     // profile" so the user knows where they're going.
     expect(codeOnly).toContain("Back to profile");
-    expect(codeOnly).toContain("Back to list");
+    expect(codeOnly).toContain("Back to enquiries");
     // The handler is named, not inlined
-    expect(codeOnly).toContain("handleBack");
+    expect(codeOnly).toMatch(/const close = \(\): void =>/);
+    expect(codeOnly).toContain("onClose: close");
   });
 });
 
@@ -738,20 +769,5 @@ describe("LoadoutDetail photo improvements (#37, #38) — source-grep", () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
     expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*0\s*\|\|\s*busyAction\s*!==\s*null\}/);
     expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*loadout\.photos\.length\s*-\s*1\s*\|\|\s*busyAction\s*!==\s*null\}/);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Search debounce logic
-// ---------------------------------------------------------------------------
-
-describe("search debounce", () => {
-  it("minimum 2 character enforcement", () => {
-    // The ClientSearchView enforces q.length >= 2 before calling API
-    // This is a logic test, not a render test
-    const query = "a";
-    expect(query.length).toBeLessThan(2);
-    const query2 = "ab";
-    expect(query2.length).toBeGreaterThanOrEqual(2);
   });
 });

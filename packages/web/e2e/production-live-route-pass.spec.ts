@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { PublicProposal } from "../src/api/proposals.js";
+import type { PublicProposal, PublicProposalPayload } from "../src/api/proposals.js";
 import type { SupplierAcknowledgement, SupplierSafePackView } from "../src/api/supplier-coordination.js";
 import {
   collectAccessibilityAudit,
@@ -350,12 +350,12 @@ async function recordFrameAndVisualState(
   expect(interactionSummary.sustainedOverPassBudget, `${name} interaction sustained pass-budget misses`).toBeLessThanOrEqual(MAX_SUSTAINED_OVER_BUDGET);
 }
 
-function proposalFixture(status: PublicProposal["status"] = "sent", extraComment?: string): PublicProposal {
-  const comments = [
-    { kind: "comment" as const, authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW },
+function proposalFixture(status: PublicProposal["status"] = "sent", extraComment?: string): PublicProposalPayload {
+  const comments: NonNullable<PublicProposalPayload["comments"]> = [
+    { kind: "comment", authorName: "Venue team", body: "We can adjust the arrival time.", createdAt: NOW, from: "venue" },
   ];
   if (extraComment !== undefined) {
-    comments.push({ kind: "comment", authorName: "Client", body: extraComment, createdAt: NOW });
+    comments.push({ kind: "comment", authorName: "Client", body: extraComment, createdAt: NOW, from: "client" });
   }
   return {
     title: "Reception Room wedding proposal",
@@ -540,26 +540,32 @@ test.describe("T-469 production-live route pass", () => {
     "Production-live route pass requires an explicit HTTPS E2E_BASE_URL.",
   );
 
+  // T-616: the room showcase pages retired with the older home pages (Blake,
+  // 26 September 2026). Their addresses forward to the front door, where each
+  // room keeps its card, its published capacities and the enquiry form; this
+  // is what a live visitor holding one of those links now reaches.
   test("public room pages stay live, accessible, controlled, and within frame budget", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const roomCases = [
-      { slug: "grand-hall", heading: "Grand Hall", eventType: "Wedding dinner" },
-      { slug: "reception-room", heading: "Reception Room", eventType: "Ceremony" },
-      { slug: "robert-adam-room", heading: "Robert Adam Room", eventType: "Private dining" },
-      { slug: "saloon", heading: "Saloon", eventType: "Dinner" },
+      { slug: "grand-hall", tableName: "The Grand Hall", occasion: "Wedding" },
+      { slug: "reception-room", tableName: "The Reception Room", occasion: "Dinner" },
+      { slug: "robert-adam-room", tableName: "The Robert Adam Room", occasion: "Conference" },
+      { slug: "saloon", tableName: "The Saloon", occasion: "Drinks reception" },
     ] as const;
 
     for (const room of roomCases) {
       const path = `/venues/trades-hall/rooms/${room.slug}?live-route-pass=${String(Date.now())}`;
       const problems = watchPageProblems(page);
       await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1, name: room.heading })).toBeVisible();
-      await expect(page.getByRole("link", { name: "Request layout" })).toHaveAttribute("href", `/plan?space=${room.slug}&intent=request-layout`);
-      await page.getByRole("button", { name: room.eventType }).click();
-      await expect(page.getByRole("button", { name: room.eventType })).toHaveClass(/selected/u);
-      actionProofs.push(`${room.heading}: event type button selects ${room.eventType}; request layout link points to the room-specific planner intent.`);
+      await expect(page).toHaveURL((url) => url.pathname === "/");
+      await expect(page.getByRole("heading", { level: 1, name: "Grand Hall", exact: true })).toBeVisible();
+      await expect(page.getByRole("row", { name: new RegExp(room.tableName, "u") })).toBeAttached();
+      const occasion = page.getByTestId("enquiry-composer").getByRole("button", { name: room.occasion, exact: true });
+      await occasion.click();
+      await expect(occasion).toHaveAttribute("aria-pressed", "true");
+      actionProofs.push(`${room.slug}: the retired room address lands on the front door, which prints ${room.tableName}'s published capacities; the composer takes ${room.occasion} as the occasion.`);
 
       await recordControlAudit(page, `public room ${room.slug}`, path);
       await recordAccessibilityState(page, problems, `public room ${room.slug}`, path, "desktop", 16);
@@ -580,14 +586,15 @@ test.describe("T-469 production-live route pass", () => {
 
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Reception Room wedding proposal" })).toBeVisible();
-    await page.getByRole("button", { name: "Request changes" }).click();
-    await expect(page.getByLabel("Tell the venue team what you'd like changed")).toBeVisible();
+    await page.getByRole("button", { name: "Ask for changes…" }).click();
+    await expect(page.getByLabel("What would you like changed?")).toBeVisible();
     await page.getByTestId("comment-input").fill("Please keep the main-door route wider for older guests.");
     await page.getByTestId("comment-submit").click();
     await expect(page.getByText("Please keep the main-door route wider for older guests.")).toBeVisible();
-    await page.getByRole("button", { name: "Approve proposal" }).click();
-    await expect(page.getByText("Proposal accepted")).toBeVisible();
-    actionProofs.push("Proposal share: request-changes form opens, standalone comment posts/reloads, and approve updates the visible terminal banner.");
+    await page.getByLabel("Your name").fill("Elaine Crawford");
+    await page.getByRole("button", { name: /^Accept version/u }).click();
+    await expect(page.getByText("You accepted this version. The venue team has been told.")).toBeVisible();
+    actionProofs.push("Proposal share: the change-request form opens, a message posts and reloads, and accepting with a name says so where the buttons were.");
 
     await recordControlAudit(page, "proposal share functional fixture", path);
     await recordAccessibilityState(page, problems, "proposal share functional fixture", path, "desktop", 16);
@@ -607,15 +614,14 @@ test.describe("T-469 production-live route pass", () => {
 
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Florist coordination handoff" })).toBeVisible();
-    await page.getByLabel("Need clarification").check();
-    await expect(page.getByLabel("Clarification needed")).toBeVisible();
-    await page.getByLabel("Name").fill("Jordan Florist");
-    await page.getByLabel("Email").fill("jordan@petal.example");
-    await page.getByLabel("Clarification needed").fill("Please confirm the staff entrance load-in time.");
-    await page.getByRole("button", { name: "Send clarification request" }).click();
-    await expect(page.getByRole("heading", { name: "Latest response" })).toBeVisible();
+    await page.getByRole("button", { name: "Ask a question" }).click();
+    await expect(page.getByLabel("Your question")).toBeVisible();
+    await page.getByLabel("Your name").fill("Jordan Florist");
+    await page.getByLabel("Your question").fill("Please confirm the staff entrance load-in time.");
+    await page.getByRole("button", { name: "Send my question" }).click();
+    await expect(page.getByRole("heading", { name: "Your replies" })).toBeVisible();
     await expect(page.getByText("Please confirm the staff entrance load-in time.")).toBeVisible();
-    actionProofs.push("Supplier portal: clarification radio changes the textarea label, submit persists to the refreshed response state, and the response form closes.");
+    actionProofs.push("Supplier portal: Ask a question opens the question field, sending persists to the refreshed replies, and the question field closes.");
 
     await recordControlAudit(page, "supplier portal functional fixture", path);
     await recordAccessibilityState(page, problems, "supplier portal functional fixture", path, "desktop", 16);
@@ -638,7 +644,7 @@ test.describe("T-469 production-live route pass", () => {
       {
         name: "supplier-share-unavailable",
         path: `/supplier-share/not-a-real-token-${String(Date.now())}`,
-        heading: "This supplier link is not available",
+        heading: "This link no longer opens",
       },
     ] as const;
 

@@ -109,6 +109,18 @@ describe("room layout timeline — auth and validation boundary", () => {
     expect(response.statusCode, response.body).toBe(403);
   });
 
+  it.each(["client", "planner"])("refuses a venue-assigned %s the room-wide internal schedule", async (role) => {
+    const response = await server.inject({
+      method: "GET",
+      url: timelineUrl(validQuery),
+      headers: { authorization: `Bearer ${JSON.stringify({
+        id: "00000000-0000-4000-8000-000000000099",
+        email: "customer@test.invalid", role, venueId: VENUE_ID, platformRole: "none",
+      })}` },
+    });
+    expect(response.statusCode, response.body).toBe(403);
+  });
+
 });
 
 describe("room layout timeline — source contract", () => {
@@ -138,6 +150,15 @@ describe("room layout timeline — source contract", () => {
     expect(source).toContain("frame.keyframe.payload.objects.length");
     expect(source).toContain("assessRoomLayoutTimelineResponse(response)");
     expect(source).not.toMatch(/for\s*\([^)]*\)\s*\{[^}]*await\s+db/su);
+  });
+
+  // A revenue estimate is a price (decision 6b): the commercial roles see it,
+  // and whoever made the event gains nothing by it. The PostgreSQL rehearsal
+  // proves it against a maker since made a hallkeeper; this runs on every push.
+  it("gives the revenue estimate to the commercial roles alone, never to the event's maker", async () => {
+    const source = await readFile(resolve("src/routes/room-layout-timeline.ts"), "utf-8");
+    expect(source).toContain("commercialAccess: canManageCommercial(request.user, query.venueId),");
+    expect(source).not.toContain("eventCreatedBy");
   });
 
   it("validates the full response and routes room flips through gap semantics", async () => {

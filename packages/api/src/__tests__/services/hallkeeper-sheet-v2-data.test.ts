@@ -1,9 +1,41 @@
 import { describe, it, expect } from "vitest";
+import { crowdedTradesHallDay, sheetTimes } from "@omnitwin/types";
 import {
+  ApprovedSnapshotUnavailableError,
   buildSheetApproval,
+  deriveSheetTiming,
+  resolveApprovedSnapshotPayload,
+  resolveGangwayReview,
   parseStoredSnapshotPayload,
 } from "../../services/hallkeeper-sheet-v2-data.js";
-import { LEGACY_RENDER_COORDINATE_SPACE } from "../../db/coordinate-space.js";
+
+/** One pinch under the guidance, decided, as the planner stores it (QoL E-03). */
+const DECIDED_PINCH = {
+  id: "gangway:zMin:group-1+wall:zMin",
+  widthM: 0.95,
+  guidance: { thresholdM: 1.1, source: "Scottish Government, Practical fire safety guidance for existing non-residential premises, ch. 7" },
+  gangway: "the window wall",
+  location: { kind: "segment", from: { x: -1, z: -5.25 }, to: { x: 1, z: -5.25 } },
+  pieceIds: ["p-1"],
+  sides: ["the window wall", "Table 4's chairs"],
+  status: "approved",
+  reviewer: "Hallkeeper",
+  decidedAt: "2026-10-26T09:00:00.000Z",
+} as const;
+
+describe("resolveGangwayReview", () => {
+  it("carries the layout's stored review onto the sheet", () => {
+    expect(resolveGangwayReview({ instructions: {}, gangwayReview: { items: [DECIDED_PINCH] } })).toEqual({ items: [DECIDED_PINCH] });
+  });
+
+  it("is null for a layout with no review, an empty one, or one that does not read as one", () => {
+    expect(resolveGangwayReview(null)).toBeNull();
+    expect(resolveGangwayReview({ instructions: {} })).toBeNull();
+    expect(resolveGangwayReview({ gangwayReview: { items: [] } })).toBeNull();
+    expect(resolveGangwayReview({ gangwayReview: { items: [{ ...DECIDED_PINCH, status: "maybe" }] } })).toBeNull();
+  });
+});
+import { LEGACY_RENDER_COORDINATE_SPACE, REAL_METRE_COORDINATE_SPACE } from "../../db/coordinate-space.js";
 
 // ---------------------------------------------------------------------------
 // parseStoredSnapshotPayload — pure unit tests
@@ -16,14 +48,14 @@ import { LEGACY_RENDER_COORDINATE_SPACE } from "../../db/coordinate-space.js";
 //     The parser backfills `approval: null` before validation so
 //     older rows remain readable.
 //   - A corrupt or manually-patched row should return null so the
-//     caller falls through to live data rather than rendering garbage.
+//     caller rejects unavailable approved evidence instead of using live data.
 //
 // These tests pin both corners directly, without needing a DB fixture.
 // ---------------------------------------------------------------------------
 
 const VALID_PAYLOAD: Record<string, unknown> = {
   config: {
-    id: "00000000-0000-0000-0000-000000000001",
+    id: "00000000-0000-4000-8000-000000000001",
     name: "Anderson Wedding Reception",
     guestCount: 120,
     layoutStyle: "dinner-rounds",
@@ -86,7 +118,7 @@ describe("parseStoredSnapshotPayload", () => {
             isAccessory: false,
             notes: "",
             positions: [{
-              objectId: "00000000-0000-0000-0000-000000000001",
+              objectId: "00000000-0000-4000-8000-000000000001",
               x: 12,
               z: -8,
               rotationY: 0.5,
@@ -161,12 +193,12 @@ describe("parseStoredSnapshotPayload", () => {
 // buildSheetApproval — pure unit tests for the snap+approver → SheetApproval
 // step.
 //
-// Pinned edge cases (the DB-coupled resolveApproval delegates to this):
+// Pinned legacy-stamp construction cases:
 //   - approver row exists with displayName → uses displayName
 //   - approver row exists WITHOUT displayName → falls back to name
 //     (users.name is NOT NULL in schema, so name always resolves)
-//   - approver row has been deleted (null) → returns null so the sheet
-//     renders without a stale approval stamp
+//   - approver row is unavailable (null) → returns null; the frozen resolver
+//     retains an existing stamp or labels the historical identity unavailable
 //   - approvedAt (Date) is serialized to ISO-8601 string
 // ---------------------------------------------------------------------------
 
@@ -196,11 +228,7 @@ describe("buildSheetApproval", () => {
     expect(approval?.approverName).toBe("Catherine Tait");
   });
 
-  it("returns null when the approver row has been deleted", () => {
-    // The DB path returns an empty array → undefined → we normalise
-    // to null at the call site. `buildSheetApproval` treats null as
-    // "no approver resolvable" and returns null so the sheet renders
-    // without a stale approval banner.
+  it("returns null when the legacy approver row is unavailable", () => {
     expect(buildSheetApproval(snap, null)).toBeNull();
   });
 
@@ -218,5 +246,114 @@ describe("buildSheetApproval", () => {
       { name: "Staff User", displayName: null },
     );
     expect(approval?.version).toBe(42);
+  });
+});
+
+
+describe("resolveApprovedSnapshotPayload", () => {
+  const configId = "00000000-0000-4000-8000-000000000001";
+  const stamp = { version: 3, approvedAt: "2026-04-17T14:30:00.000Z", approverName: "Catherine Tait" };
+  const snapshot = {
+    payload: { ...VALID_PAYLOAD, approval: stamp },
+    coordinateSpace: REAL_METRE_COORDINATE_SPACE,
+    version: stamp.version,
+    approvedAt: new Date(stamp.approvedAt),
+    approver: null,
+  } as const;
+
+  // Current PostgreSQL FK/check constraints prevent deleting an approver or
+  // clearing approvedBy on an approved row. These tests qualify only defensive
+  // reads of older/imported evidence, not a supported account-deletion workflow.
+  it("preserves a matching saved stamp even when its account cannot be resolved", () => {
+    expect(resolveApprovedSnapshotPayload(configId, snapshot).approval).toEqual(stamp);
+  });
+
+  it.each(["missing", "null"])("keeps legacy %s-stamp content with an explicit unavailable historical identity", field => {
+    const payload: Record<string, unknown> = { ...VALID_PAYLOAD };
+    if (field === "missing") delete payload["approval"];
+    const result = resolveApprovedSnapshotPayload(configId, { ...snapshot, payload });
+    expect(result.config).toEqual(VALID_PAYLOAD["config"]);
+    expect(result.approval).toEqual({ ...stamp, approverName: "Historical approver unavailable" });
+    expect(payload["approval"]).toBe(field === "missing" ? undefined : null);
+  });
+
+  it("rejects missing evidence and an unapproved row", () => {
+    expect(() => resolveApprovedSnapshotPayload(configId, null)).toThrow(ApprovedSnapshotUnavailableError);
+    expect(() => resolveApprovedSnapshotPayload(configId, { ...snapshot, approvedAt: null }))
+      .toThrow(ApprovedSnapshotUnavailableError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// deriveSheetTiming — the sheet's clock (Ship Friday gate line 20)
+//
+// The old rule took an enquiry's preferredDate and asserted an 18:00 UTC
+// start with a 16:30 "setup by". That number agreed with nothing on the
+// timetable: a 14:00 booking printed "Setup by 16:30", which is an hour a
+// hallkeeper could actually set a room to, and be wrong. Times now come from
+// the Diary booking that holds the room, or they do not come at all.
+// ---------------------------------------------------------------------------
+
+describe("deriveSheetTiming", () => {
+  const BOOKED = new Date("2026-09-18T13:00:00.000Z");
+
+  it("takes the event start from the booking, not from a default hour", () => {
+    const timing = deriveSheetTiming(BOOKED, null, 90);
+    expect(timing?.eventStart).toBe("2026-09-18T13:00:00.000Z");
+    expect(timing?.eventStart.slice(11, 16)).not.toBe("18:00");
+  });
+
+  it("derives setupBy from the venue's turnaround rule", () => {
+    const timing = deriveSheetTiming(BOOKED, null, 120);
+    expect(timing?.setupBy).toBe("2026-09-18T11:00:00.000Z");
+    expect(timing?.bufferMinutes).toBe(120);
+  });
+
+  it("says the set-up time is not set when the venue records no turnaround rule", () => {
+    // The old code answered 90 minutes here. A constant and a derived value
+    // look identical on a printed sheet, which is what made it dangerous.
+    const timing = deriveSheetTiming(BOOKED, null, null);
+    expect(timing).not.toBeNull();
+    expect(timing?.eventStart).toBe("2026-09-18T13:00:00.000Z");
+    expect(timing?.setupBy).toBeNull();
+    expect(timing?.bufferMinutes).toBeNull();
+  });
+
+  it("prefers the earliest scheduled phase in the room over the rule", () => {
+    const timing = deriveSheetTiming(BOOKED, new Date("2026-09-18T09:00:00.000Z"), 90);
+    expect(timing?.setupBy).toBe("2026-09-18T09:00:00.000Z");
+    // The REAL gap, never the rule's nominal value.
+    expect(timing?.bufferMinutes).toBe(240);
+  });
+
+  it("ignores a phase that starts after the booking and falls to the rule", () => {
+    const timing = deriveSheetTiming(BOOKED, new Date("2026-09-18T15:00:00.000Z"), 90);
+    expect(timing?.setupBy).toBe("2026-09-18T11:30:00.000Z");
+    expect(timing?.bufferMinutes).toBe(90);
+  });
+
+  it("falls to the honest absence when the phase is unusable and no rule exists", () => {
+    const timing = deriveSheetTiming(BOOKED, new Date("2026-09-18T15:00:00.000Z"), null);
+    expect(timing?.setupBy).toBeNull();
+    expect(timing?.bufferMinutes).toBeNull();
+  });
+
+  it("returns null for an unparseable instant instead of freezing Invalid Date into a snapshot", () => {
+    expect(deriveSheetTiming(new Date("not-a-date"), null, 90)).toBeNull();
+  });
+
+  it("gives setupBy as the START of the setup window: the crowded day's breakfast opens at 07:00 for 08:00 doors", () => {
+    // setupBy is a historical name. Both of its sources start a window: the
+    // room's Setup phase (the Day Board's setup start) and the booking less
+    // the changeover time. The sheet's Ready by is sheetTimes(), not this.
+    const day = crowdedTradesHallDay();
+    const booking = day.calendar.entries.find((entry) => entry.entryType === "booking" && entry.title === "Merchants' Breakfast Briefing");
+    if (booking?.entryType !== "booking") throw new Error("the crowded day has a Grand Hall breakfast");
+    const setup = day.calendar.entries.find((entry) => entry.entryType === "phase" && entry.eventId === booking.eventId && entry.spaceId === booking.spaceId);
+    if (setup?.entryType !== "phase") throw new Error("the breakfast has a Setup phase in its room");
+    const timing = deriveSheetTiming(new Date(booking.startsAt), new Date(setup.startsAt), 60);
+    expect(timing).toEqual({ eventStart: "2026-11-14T08:00:00.000Z", setupBy: "2026-11-14T07:00:00.000Z", bufferMinutes: 60 });
+    expect(timing?.setupBy).toBe(setup.startsAt);
+    expect(sheetTimes({ timing, instructions: null })).toMatchObject({ setupFrom: setup.startsAt, readyBy: booking.startsAt, guestsIn: booking.startsAt });
   });
 });
