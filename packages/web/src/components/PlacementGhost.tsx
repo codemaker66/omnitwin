@@ -15,6 +15,7 @@ import { getCatalogueItem, type CatalogueItem } from "../lib/catalogue.js";
 import { PLACEMENT_COLOR_VALID, PLACEMENT_COLOR_INVALID } from "../lib/placement.js";
 import type { PlacedItem } from "../lib/placement.js";
 import { usePlannerKeyBindings } from "../lib/planner-keys.js";
+import { preparePlannerAnnouncer } from "../lib/planner-announcer.js";
 import { placingKeyBindings, putDownPieceInHand, standGhostAt } from "../lib/planner-keymap.js";
 import { computeSnapGuides } from "../lib/snap-guide.js";
 import {
@@ -560,6 +561,8 @@ export function PlacementGhost(): React.ReactElement | null {
   // over a selection held at the same time; Esc puts it down (the planner's
   // tool keys, lib/planner-keymap.ts). A right-click also puts it down, and a
   // right-drag, the camera's orbit, keeps it in hand (lib/right-click-put-down.ts).
+  // Their words go to a live region made now, before the first key needs it.
+  useEffect(() => { preparePlannerAnnouncer(); }, []);
   usePlannerKeyBindings(placingKeyBindings({
     invalidate: () => { invalidateRef.current(); },
     screenUp: () => screenUpOnFloor(camera),
