@@ -75,7 +75,8 @@ const STOP_POLLS_IN_A_TICK = 3;
 const CLOCK_SLACK_MS = 10 * MINUTE_MS;
 const MAX_ATTEMPTS = 2;
 const LOOKING = "looking for a session the last start may have made";
-const DEFECT_GONE = "the defect is no longer there";
+/** The note and reason of a job thrown out because its precondition failed; the daily control is judged on it. */
+export const DEFECT_GONE = "the defect is no longer there";
 const CREDIT_GONE = /credit balance is too low/iu;
 /** A pot mark that cannot be read keeps the pot out until a person fixes or removes it. */
 const FAR_FUTURE = "9999-12-31";

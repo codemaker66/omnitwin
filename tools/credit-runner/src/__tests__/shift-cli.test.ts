@@ -5,6 +5,7 @@ import { APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
 import { readBoard } from "../shift/board.js";
+import { readPause } from "../shift/controls.js";
 import { keyFileApi, runShift, SETTINGS_ENV, SHIFT_CLIENT_LIMITS, type ShiftCliDeps } from "../shift/cli.js";
 import { admitBrief, readJobs, saveJob } from "../shift/jobs.js";
 import { appendLedger } from "../shift/ledger.js";
@@ -196,7 +197,7 @@ describe("keyFileApi", () => {
 });
 
 describe("shift tick", () => {
-  it("writes board.json on an empty work root, building no client and calling no network", async () => {
+  it("writes board.json on an empty work root, admitting the day's control, building no client and calling no network", async () => {
     expect(await runShift(["tick", "--settings", settingsFile], deps())).toBe(0);
     expect(clientsBuilt).toEqual([]);
     const board = await readBoard(workRoot);
@@ -205,7 +206,9 @@ describe("shift tick", () => {
       ["pot-1", "spending", null],
       ["pot-2", "unconfirmed", "not linked"],
     ]);
-    expect(printed.join("\n")).toContain("moved 0, started 0");
+    // An empty queue still gets the day's control, reserved in the same tick; nothing starts until the next one.
+    expect(board?.inHand.map((job) => [job.id, job.stage])).toEqual([["control-2030-01-21", "starting"]]);
+    expect(printed.join("\n")).toContain("moved 1, started 0");
   });
 
   it("writes a failed tick's reason to the day's log, which an unattended run keeps", async () => {
@@ -220,5 +223,39 @@ describe("shift tick", () => {
   it("prints its usage for an unknown command", async () => {
     expect(await runShift(["dance"], deps())).toBe(1);
     expect(printed.join("\n")).toContain("shift tick");
+  });
+});
+
+describe("shift pause and resume", () => {
+  it("pauses with the rest of the command line as the reason, and shows it in status", async () => {
+    expect(await runShift(["pause", "looking", "at", "the", "bill", "--settings", settingsFile], deps())).toBe(0);
+    expect(printed.join("\n")).toContain("Paused: looking at the bill");
+    expect(await readPause(workRoot)).toEqual({ at: NOW.toISOString(), reason: "looking at the bill" });
+    printed = [];
+    expect(await runShift(["status", "--settings", settingsFile], deps())).toBe(0);
+    expect(printed.join("\n")).toContain(`Paused since ${NOW.toISOString()}: looking at the bill`);
+    expect(clientsBuilt).toEqual([]);
+  });
+
+  it("refuses a pause with no reason, and writes nothing", async () => {
+    expect(await runShift(["pause", "--settings", settingsFile], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("pause needs a reason");
+    expect(await readPause(workRoot)).toBeNull();
+  });
+
+  it("resume lifts the pause, and says so when there was none", async () => {
+    await runShift(["pause", "a reason", "--settings", settingsFile], deps());
+    printed = [];
+    expect(await runShift(["resume", "--settings", settingsFile], deps())).toBe(0);
+    expect(printed.join("\n")).toContain("Resumed");
+    expect(await readPause(workRoot)).toBeNull();
+    printed = [];
+    expect(await runShift(["resume", "--settings", settingsFile], deps())).toBe(0);
+    expect(printed.join("\n")).toContain("The shift was not paused");
+  });
+
+  it("needs the settings file, like every command", async () => {
+    expect(await runShift(["pause", "a reason"], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("The settings file is required");
   });
 });

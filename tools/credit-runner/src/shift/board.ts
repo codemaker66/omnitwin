@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
+import { CONTROL_JUDGED } from "./controls.js";
 import type { JobState, JobStatus } from "./jobs.js";
 import { commitments, committedCents, dayCommittedCents, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
@@ -229,6 +230,8 @@ function recordOf(jobs: readonly JobState[], ledger: Ledger): RecordEntry[] {
   for (const job of jobs) {
     let runs = 0;
     for (const entry of job.history) {
+      // A control's judgement is a note on the job, not a second move to its status.
+      if (entry.note.startsWith(CONTROL_JUDGED)) continue;
       if (entry.status === "collected") runs += 1;
       const costCents = runs > 0 ? (settles.get(job.id)?.[runs - 1] ?? null) : null;
       const base = { at: utc(entry.at), title: job.title, pr: null, prState: null, reason: null, costCents: null };

@@ -210,20 +210,23 @@ keyboard. A scheduled task runs `shift tick` every two minutes in a fresh
 process. A tick takes the work root's lock (a second tick finds it held and
 does nothing), reads every job folder, moves each job at most one step, writes
 `board.json` for the owner's local dashboard, and exits. Within a tick the order
-is: pull requests, collect, publish, follow, start, reserve, so money is freed
-before it is committed.
+is: pull requests, collect, the control's judgement, publish, follow, start,
+reserve, so money is freed before it is committed.
 
 ```powershell
 pnpm --filter @omnitwin/credit-runner shift tick --settings <file>
 pnpm --filter @omnitwin/credit-runner shift status --settings <file>
 pnpm --filter @omnitwin/credit-runner shift add <brief.md> --settings <file>
 pnpm --filter @omnitwin/credit-runner shift trial-frames --pot <id> --settings <file>
+pnpm --filter @omnitwin/credit-runner shift pause <reason> --settings <file>
+pnpm --filter @omnitwin/credit-runner shift resume --settings <file>
 ```
 
 - `tick`: one pass, as above. Its log lines are printed and appended to the work root's `logs` folder.
 - `status`: the board in words, read from the work root's files. It calls no API and nothing on the network, and writes nothing.
 - `add`: admits a brief into the queue, or prints why it is refused. A brief must name its `source`, `precondition` and `kind`.
 - `trial-frames`: the one-off frames trial. It spends real credit in a confirmed pot, so it is for a person at the keyboard.
+- `pause` and `resume`: the pause switch, a `paused.json` file in the work root. While it stands nothing new is reserved or started, and collect, follow and delivery carry on. A `paused.json` that cannot be read counts as a pause.
 
 A tick begins no job step after six minutes, leaving the rest for the next
 tick, and its lock's time is refreshed every minute and between passes, so a
@@ -255,8 +258,14 @@ New work is not reserved in quiet hours, at the day's ceiling (what today has
 committed plus the next job's budget would pass it), at `maxOpenPrs` open
 night-shift pull requests, while every usable pot is at its running limit, or
 while the ledger has a line it cannot read or a job folder cannot be read.
-Quiet hours and those last two also stop starts of jobs already reserved; the
+Quiet hours, the pause switch and those last two also stop starts of jobs already reserved; the
 last two, and every reason a person must act, are shown on the board.
+
+Once a local day, before the day's first reserve, the tick admits a control from
+`controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its
+precondition for at most 50 cents and return no patch file. A control that does anything else
+pauses the shift ("control failed: ...") and raises the alarm "The daily control failed", because
+the gate cannot be trusted until a person looks and runs `shift resume`.
 
 The work root holds:
 

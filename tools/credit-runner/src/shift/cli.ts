@@ -6,19 +6,20 @@ import { readKey } from "../keys.js";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
 import { describeError } from "../task.js";
 import { buildBoard, readBoard, type Board } from "./board.js";
+import { CONTROL_BRIEF, pause, readPause, resume } from "./controls.js";
 import { admitBrief, readJobs } from "./jobs.js";
 import { readLedger } from "./ledger.js";
 import { publishDepsFor } from "./publish.js";
 import { dollars, localDay } from "./measures.js";
 import { loadSettings, type Pot, type ShiftSettings } from "./settings.js";
 import { masterFactsFor, readEmptyUntil } from "./steps.js";
-import { keyFilesOf, ledgerAlarm, tick, unreadableJobAlarm } from "./tick.js";
+import { keyFilesOf, ledgerAlarm, pauseAlarm, tick, unreadableJobAlarm } from "./tick.js";
 import { runFramesTrial } from "./trials/frames-trial.js";
 
 /** The environment variable that may name the settings file: a path, never a secret. */
 export const SETTINGS_ENV = "NIGHT_SHIFT_SETTINGS";
 
-const COMMANDS = ["tick", "status", "add", "trial-frames"] as const;
+const COMMANDS = ["tick", "status", "add", "trial-frames", "pause", "resume"] as const;
 type Command = (typeof COMMANDS)[number];
 
 const USAGE = `shift: the night shift's conveyor. Every command reads the private settings file,
@@ -33,6 +34,10 @@ From the repo root:
       admits a brief into the queue, or prints why it is refused
   pnpm --filter @omnitwin/credit-runner shift trial-frames --pot <id>
       the one-off frames trial: real spend in a confirmed pot, for a person at the keyboard
+  pnpm --filter @omnitwin/credit-runner shift pause <reason>
+      stops new work: nothing more is reserved or started; what is already under way carries on
+  pnpm --filter @omnitwin/credit-runner shift resume
+      lifts the pause
 `;
 
 export interface ShiftCliDeps {
@@ -115,6 +120,7 @@ async function runTickCommand(settings: ShiftSettings, deps: ShiftCliDeps): Prom
     now: deps.now,
     log,
     publish: publishDepsFor(settings, log, deps.now),
+    controlBrief: CONTROL_BRIEF,
   });
   if (report.busy) {
     // Printed only: a busy tick touches nothing under the work root.
@@ -167,9 +173,10 @@ async function runStatus(settings: ShiftSettings, deps: ShiftCliDeps): Promise<n
   const emptyUntil = await readEmptyUntil(settings.workRoot, (line) => {
     notes.push(line);
   });
-  const alarms = [...(ledger.badLines > 0 ? [ledgerAlarm(ledger.badLines, ledgerFileOf(settings))] : []), ...read.unreadable.map(unreadableJobAlarm)];
-  // The pause switch (Task 11) reaches status here too; until then the shift is never paused.
-  const board = buildBoard({ settings, jobs: read.jobs, ledger, paused: null, emptyUntil, now: deps.now(), alarms, keyFiles: await keyFilesOf(settings) });
+  const paused = await readPause(settings.workRoot);
+  const pausedAlarm = pauseAlarm(paused);
+  const alarms = [...(pausedAlarm === null ? [] : [pausedAlarm]), ...(ledger.badLines > 0 ? [ledgerAlarm(ledger.badLines, ledgerFileOf(settings))] : []), ...read.unreadable.map(unreadableJobAlarm)];
+  const board = buildBoard({ settings, jobs: read.jobs, ledger, paused, emptyUntil, now: deps.now(), alarms, keyFiles: await keyFilesOf(settings) });
   let last: Board | null = null;
   let lastProblem: string | null = null;
   try {
@@ -178,6 +185,25 @@ async function runStatus(settings: ShiftSettings, deps: ShiftCliDeps): Promise<n
     lastProblem = describeError(error);
   }
   for (const line of [...describeBoard(board, last, lastProblem), ...notes]) deps.out(line);
+  return 0;
+}
+
+/** The pause switch, as a person uses it: the reason is the rest of the command line, so quotes are optional. */
+async function runPause(settings: ShiftSettings, words: readonly string[], deps: ShiftCliDeps): Promise<number> {
+  const reason = words.join(" ").trim();
+  if (reason === "") {
+    deps.out("pause needs a reason: shift pause <reason>");
+    return 1;
+  }
+  await pause(settings.workRoot, reason, deps.now());
+  deps.out(`Paused: ${reason}. Nothing more is reserved or started; what is already under way carries on. shift resume lifts it.`);
+  return 0;
+}
+
+async function runResume(settings: ShiftSettings, deps: ShiftCliDeps): Promise<number> {
+  const before = await readPause(settings.workRoot);
+  await resume(settings.workRoot);
+  deps.out(before === null ? "The shift was not paused." : `Resumed. It had been paused since ${before.at}: ${before.reason}`);
   return 0;
 }
 
@@ -251,6 +277,8 @@ export async function runShift(argv: readonly string[], deps: ShiftCliDeps): Pro
     if (command === "tick") return await runTickCommand(settings, deps);
     if (command === "status") return await runStatus(settings, deps);
     if (command === "add") return await runAdd(settings, positionals[1], deps);
+    if (command === "pause") return await runPause(settings, positionals.slice(1), deps);
+    if (command === "resume") return await runResume(settings, deps);
     return await runTrialFrames(settings, values.pot, deps);
   } catch (error) {
     const line = `shift ${command}: ${describeError(error)}`;

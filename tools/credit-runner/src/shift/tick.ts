@@ -2,10 +2,12 @@ import path from "node:path";
 import { keyFilePresent } from "../keys.js";
 import { describeError } from "../task.js";
 import { buildBoard, minimalBoard, writeBoard, type NeedsYou } from "./board.js";
+import { admitControl, CONTROL_ALARM, CONTROL_FAILED, controlDue, judgeControlJob, needsJudging, PAUSE_UNREADABLE, readPause, type Pause } from "./controls.js";
 import { hasRequeued, move, readJobs, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
 import { readLedger, type Ledger } from "./ledger.js";
+import { localDay } from "./measures.js";
 import { NO_TOKEN_REASON, openPrCount, publishJob, TOKEN_UNREADABLE_REASON, viewPullRequest, type PublishDeps } from "./publish.js";
-import { nextHeartbeat, reserveLimits, roomOf, runningPerPot, storedLastStartAt, type OpenPrs } from "./room.js";
+import { nextHeartbeat, reserveLimits, roomOf, runningPerPot, storedLastStartAt, type OpenPrs, type RoomInput } from "./room.js";
 import type { ShiftSettings } from "./settings.js";
 import { collectStep, followStep, readEmptyUntil, reserveStep, startStep, type StepDeps } from "./steps.js";
 import { withTickLock, type TickLockHandle } from "./tick-lock.js";
@@ -15,8 +17,9 @@ export { TICK_LOCK, TICK_LOCK_STALE_MS, withTickLock, type TickLockHandle } from
 /**
  * One tick: a fresh process takes the lock, reads every job folder, moves each
  * job at most one step, writes board.json and exits. Within a tick the order
- * is pull requests, collect, publish, follow, start, reserve, so money is
- * freed before it is committed. Each job's step has its own catch: a job that
+ * is pull requests, collect, the control's judgement, publish, follow, start,
+ * reserve, so money is freed before it is committed. The pause switch stops
+ * start and reserve only; everything already begun carries on. Each job's step has its own catch: a job that
  * cannot be advanced is named on the board and the others carry on. No step
  * begins once the tick's time is up or another tick has its lock. A tick that
  * fails anywhere else still writes its board, with an alarm, before it throws.
@@ -26,6 +29,11 @@ export interface TickDeps extends StepDeps {
   readonly publish: PublishDeps;
   /** How long the tick may keep beginning job steps (default six minutes); the rest wait for the next tick. */
   readonly tickBudgetMs?: number;
+  /**
+   * The control brief to copy into the queue once a local day, before that day's first reserve.
+   * Left out, the tick admits no control (the shift command passes the package's own brief).
+   */
+  readonly controlBrief?: string;
 }
 
 export interface TickReport {
@@ -100,6 +108,7 @@ function guarded(deps: TickDeps): TickDeps {
     }),
     ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
     ...(deps.tickBudgetMs === undefined ? {} : { tickBudgetMs: deps.tickBudgetMs }),
+    ...(deps.controlBrief === undefined ? {} : { controlBrief: deps.controlBrief }),
     publish: {
       settings: publish.settings,
       run: (cmd, args, opts) => publish.run(cmd, args, opts),
@@ -112,7 +121,22 @@ function guarded(deps: TickDeps): TickDeps {
   };
 }
 
-const ALARM_ORDER: readonly string[] = [LEDGER_ALARM, JOB_FILE_ALARM, NOT_ADVANCED];
+export const PAUSE_FILE_ALARM = "The pause file cannot be read";
+const CONTROL_NOT_ADMITTED = "The daily control could not be admitted";
+
+const ALARM_ORDER: readonly string[] = [CONTROL_ALARM, PAUSE_FILE_ALARM, LEDGER_ALARM, JOB_FILE_ALARM, NOT_ADVANCED];
+
+/** What the pause says on the board: a failed control and an unreadable pause file are alarms; a person's own pause is not (the board's `paused` shows it). */
+export function pauseAlarm(paused: Pause | null): NeedsYou | null {
+  if (paused === null) return null;
+  if (paused.reason.startsWith(CONTROL_FAILED)) {
+    return { kind: "alarm", title: CONTROL_ALARM, detail: `${paused.reason}; the gate cannot be trusted, so nothing new starts until a person looks and runs shift resume.` };
+  }
+  if (paused.reason === PAUSE_UNREADABLE) {
+    return { kind: "alarm", title: PAUSE_FILE_ALARM, detail: "paused.json is there but cannot be read, so the shift counts as paused; mend it, or run shift resume to remove it." };
+  }
+  return null;
+}
 
 /** One tick's working state: the jobs as they stand, which moved, what the board must say, and whether steps may still begin. */
 class Pass {
@@ -294,6 +318,31 @@ async function countOpenPrs(deps: TickDeps, pass: Pass): Promise<OpenPrs> {
   }
 }
 
+/**
+ * Admits the day's control, once, when a reserve would run today: not paused,
+ * not in quiet hours, nothing unreadable, no day or pot limit. It comes before
+ * the open pull request count, so that count is made with the control waiting
+ * and the limit still holds it back. A control that cannot be admitted is an
+ * alarm, never a stop for the tick.
+ */
+async function admitDailyControl(deps: TickDeps, pass: Pass, input: RoomInput): Promise<void> {
+  if (deps.controlBrief === undefined || pass.stopped() !== null) return;
+  if (!controlDue(pass.all(), localDay(input.now)) || roomOf(input).reserveStops.length > 0) return;
+  try {
+    const admitted = await admitControl(deps.queueDir, deps.settings.workRoot, deps.controlBrief, input.now);
+    if (admitted.ok) {
+      pass.jobs.set(admitted.job.id, admitted.job);
+      deps.log(`job ${admitted.job.id}: today's control admitted`);
+    } else if (admitted.reason.endsWith("already exists")) {
+      deps.log(`today's control is not admitted again: ${admitted.reason}`);
+    } else {
+      pass.raise({ kind: "alarm", title: CONTROL_NOT_ADMITTED, detail: `${admitted.reason}; no control runs today until this is mended.` });
+    }
+  } catch (error) {
+    pass.raise({ kind: "alarm", title: CONTROL_NOT_ADMITTED, detail: `${describeError(error)}; no control runs today until this is mended.` });
+  }
+}
+
 async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: Pass | null }): Promise<TickReport> {
   const { settings } = deps;
   const now = deps.now();
@@ -306,6 +355,11 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   await pass.checkpoint();
   for (const job of pass.inStatus("collected")) await pass.advance(job, (current) => collectStep(current, deps));
   await pass.checkpoint();
+  // A finished control is judged before delivery, so one that wrongly went ready is thrown out and never published.
+  const controlDeps = { workRoot: settings.workRoot, queueDir: deps.queueDir, now: () => deps.now(), log: logOf(deps) };
+  for (const job of pass.all().filter(needsJudging).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    await pass.advance(job, (current) => judgeControlJob(current, controlDeps));
+  }
   for (const job of pass.inStatus("ready")) await pass.advance(job, (current) => publishStep(current, deps, pass));
   for (const job of pass.inStatus("thrown-out")) {
     if (job.reason === REQUEUE_REASON && !hasRequeued(job)) await pass.advance(job, (current) => requeueLater(current, deps));
@@ -318,9 +372,12 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   /** The last ledger read in full, for the board when a later read fails. */
   let lastRead = ledger;
   const emptyUntil = await readEmptyUntil(settings.workRoot, logOf(deps));
+  // Read after the control's judgement, so a control that failed in this tick has already paused the shift.
+  const paused = await readPause(settings.workRoot);
+  const pausedAlarm = pauseAlarm(paused);
+  if (pausedAlarm !== null) pass.raise(pausedAlarm);
+  await admitDailyControl(deps, pass, { settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs: { kind: "not-asked" }, unreadableJobs: read.unreadable.length });
   const openPrs: OpenPrs = pass.inStatus("waiting").length > 0 && pass.stopped() === null ? await countOpenPrs(deps, pass) : { kind: "not-asked" };
-  // The pause switch (Task 11) plugs in here, as readPause(settings.workRoot); until then the shift is never paused.
-  const paused: { readonly at: string; readonly reason: string } | null = null;
   const room = roomOf({ settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs, unreadableJobs: read.unreadable.length });
 
   if (room.startStops.length > 0) {
@@ -386,7 +443,7 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
 /**
  * After a failure outside any job's own catch: the board as far as it can be
  * built, the alarm first and no room claimed, or the minimal board when even
- * that cannot be built. Paused stays null until Task 11 reads the switch here too.
+ * that cannot be built.
  */
 async function writeFailureBoard(deps: TickDeps, pass: Pass | null, error: unknown): Promise<void> {
   const { settings } = deps;
@@ -396,10 +453,13 @@ async function writeFailureBoard(deps: TickDeps, pass: Pass | null, error: unkno
     const jobs = pass?.all() ?? (await readJobs(deps.queueDir)).jobs;
     const ledger = await readLedger(deps.ledgerFile).catch((): Ledger => ({ lines: [], badLines: 0 }));
     const emptyUntil = await readEmptyUntil(settings.workRoot, logOf(deps)).catch((): Map<string, string> => new Map());
-    const room = roomOf({ settings, jobs, ledger, emptyUntil, now, paused: null, openPrs: { kind: "not-asked" }, unreadableJobs: 0 });
+    const paused = await readPause(settings.workRoot);
+    const room = roomOf({ settings, jobs, ledger, emptyUntil, now, paused, openPrs: { kind: "not-asked" }, unreadableJobs: 0 });
     const heartbeat = { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: false, lastStartAt: await storedLastStartAt(settings.workRoot) };
-    const alarms = [alarm, ...(pass?.needsYou() ?? [])];
-    await writeBoard(settings.workRoot, buildBoard({ settings, jobs, ledger, paused: null, emptyUntil, now, heartbeat, alarms, keyFiles: await keyFilesOf(settings) }));
+    // The board drops an alarm that appears twice, so the pause's can be added whether or not the pass got as far as raising it.
+    const pausedAlarm = pauseAlarm(paused);
+    const alarms = [alarm, ...(pass?.needsYou() ?? []), ...(pausedAlarm === null ? [] : [pausedAlarm])];
+    await writeBoard(settings.workRoot, buildBoard({ settings, jobs, ledger, paused, emptyUntil, now, heartbeat, alarms, keyFiles: await keyFilesOf(settings) }));
   } catch (buildError) {
     deps.log(`the full board could not be written (${describeError(buildError)}); writing the minimal one`);
     await writeBoard(settings.workRoot, minimalBoard(settings, now, alarm));
