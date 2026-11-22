@@ -1,6 +1,8 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
@@ -11,8 +13,11 @@ import { keyFileApi, runShift, SETTINGS_ENV, SHIFT_CLIENT_LIMITS, type ShiftCliD
 import { admitBrief, readJobs, saveJob } from "../shift/jobs.js";
 import { appendLedger } from "../shift/ledger.js";
 import { loadSettings, type Pot, type ShiftSettings } from "../shift/settings.js";
+import { exposeToEveryone, makePrivate } from "./key-files.js";
 
 const NOW = new Date(2030, 0, 21, 22, 0, 0);
+const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const REPO_ROOT = path.resolve(PACKAGE_DIR, "../..");
 
 let root = "";
 let workRoot = "";
@@ -181,6 +186,12 @@ describe("shift trial-frames", () => {
 });
 
 describe("keyFileApi", () => {
+  const messageOf = (settings: ShiftSettings, pot: Pot): Promise<string> =>
+    keyFileApi(settings, pot).then(
+      () => "built a client",
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+
   it("names the key file, never its folder or what it holds, when it cannot be used", async () => {
     const settings = await loadSettings(settingsFile);
     const pot = settings.pots[0];
@@ -188,12 +199,67 @@ describe("keyFileApi", () => {
     await expect(keyFileApi(settings, pot)).rejects.toThrow("the key file pot-1.key for pot pot-1 cannot be used (ENOENT)");
     await mkdir(path.join(root, "keys"), { recursive: true });
     await writeFile(path.join(root, "keys", "pot-1.key"), "not-a-key-but-private-text\n");
-    const message = await keyFileApi(settings, pot).then(
-      () => "built a client",
-      (error: unknown) => (error instanceof Error ? error.message : String(error)),
-    );
+    await makePrivate(path.join(root, "keys", "pot-1.key"));
+    const message = await messageOf(settings, pot);
     expect(message).toBe("the key file pot-1.key for pot pot-1 cannot be used (it does not hold an Anthropic API key)");
     expect(message).not.toContain(root);
+  });
+
+  it("refuses a key file other users can read, before reading it", async () => {
+    const settings = await loadSettings(settingsFile);
+    const pot = settings.pots[0];
+    if (pot === undefined) throw new Error("no pot");
+    await mkdir(path.join(root, "keys"), { recursive: true });
+    const file = path.join(root, "keys", "pot-1.key");
+    await writeFile(file, "not-a-key-but-private-text\n");
+    await exposeToEveryone(file);
+    const message = await messageOf(settings, pot);
+    expect(message).toMatch(/^the key file pot-1\.key for pot pot-1 cannot be used \(it is not private: /u);
+    expect(message).not.toContain(root);
+    expect(message).not.toContain("private-text");
+  });
+
+  it("refuses a key folder inside the repository, before any key is read, and follows a junction to find out", async () => {
+    const settings = await loadSettings(settingsFile);
+    const pot = settings.pots[0];
+    if (pot === undefined) throw new Error("no pot");
+    const inside = await messageOf({ ...settings, keyDir: path.join(REPO_ROOT, "keys-never-made") }, pot);
+    expect(inside).toBe("the key file pot-1.key for pot pot-1 cannot be used (its key folder is inside the repository; keep the folder outside it)");
+    const link = path.join(root, "into-repo");
+    await symlink(path.join(REPO_ROOT, "tools"), link, process.platform === "win32" ? "junction" : "dir");
+    try {
+      expect(await messageOf({ ...settings, keyDir: path.join(link, "keys-never-made") }, pot)).toContain("inside the repository");
+    } finally {
+      await removeLink(link);
+    }
+  });
+});
+
+/** Removes a junction or symlink itself, never what it points at. */
+async function removeLink(link: string): Promise<void> {
+  if (process.platform === "win32") await rmdir(link);
+  else await unlink(link);
+}
+
+describe("the shift command", () => {
+  it("runs when started through a junction or a symlinked folder", async () => {
+    const link = path.join(root, "package");
+    await symlink(PACKAGE_DIR, link, process.platform === "win32" ? "junction" : "dir");
+    try {
+      const child = spawnSync(process.execPath, [path.join(PACKAGE_DIR, "node_modules", "tsx", "dist", "cli.mjs"), path.join(link, "src", "shift", "cli-entry.ts"), "--help"], {
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      expect(child.status).toBe(0);
+      expect(child.stdout).toContain("shift: the night shift's conveyor");
+    } finally {
+      await removeLink(link);
+    }
+  }, 30_000);
+
+  it("is what the package's shift script runs", async () => {
+    const manifest = JSON.parse(await readFile(path.join(PACKAGE_DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
+    expect(manifest.scripts.shift).toBe("tsx src/shift/cli-entry.ts");
   });
 });
 

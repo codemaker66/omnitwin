@@ -1,8 +1,8 @@
 import { appendFileSync, mkdirSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { readKey } from "../keys.js";
+import { insideRepository, keyFileExposure, readKey } from "../keys.js";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
 import { describeError } from "../task.js";
 import { buildBoard, readBoard, type Board } from "./board.js";
@@ -71,18 +71,36 @@ const queueDirOf = (settings: ShiftSettings): string => path.join(settings.workR
  */
 export const SHIFT_CLIENT_LIMITS = { timeout: 60_000, maxRetries: 1 } as const;
 
+const codeOf = (error: unknown): string | null => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : null);
+
 /**
  * The real apiFor: the pot's key file read now, trimmed and shape-checked,
  * straight into the SDK client. Never cached, never put in an environment
  * variable; an error names the file's name only, never its folder or content.
+ * As the launcher does, it refuses first a key folder inside the repository
+ * (followed through junctions) and then a key file others can read.
  */
 export async function keyFileApi(settings: ShiftSettings, pot: Pot): Promise<SandboxApi> {
+  const cannot = (why: string): Error => new Error(`the key file ${pot.keyFile} for pot ${pot.id} cannot be used (${why})`);
+  if (await insideRepository(settings.keyDir)) throw cannot("its key folder is inside the repository; keep the folder outside it");
+  const file = path.join(settings.keyDir, pot.keyFile);
+  try {
+    await stat(file);
+  } catch (error) {
+    throw cannot(codeOf(error) ?? "it cannot be found");
+  }
+  let exposure: string[];
+  try {
+    exposure = await keyFileExposure(file);
+  } catch {
+    throw cannot("its permissions could not be read");
+  }
+  if (exposure.length > 0) throw cannot(`it is not private: ${exposure.join("; ")}`);
   let key: string;
   try {
-    key = await readKey(path.join(settings.keyDir, pot.keyFile));
+    key = await readKey(file);
   } catch (error) {
-    const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "it does not hold an Anthropic API key";
-    throw new Error(`the key file ${pot.keyFile} for pot ${pot.id} cannot be used (${code})`);
+    throw cannot(codeOf(error) ?? "it does not hold an Anthropic API key");
   }
   return sdkSandboxApi(key, undefined, undefined, SHIFT_CLIENT_LIMITS);
 }
@@ -317,15 +335,9 @@ export async function runShift(argv: readonly string[], deps: ShiftCliDeps): Pro
   }
 }
 
-function invokedAsScript(): boolean {
-  const script = process.argv[1];
-  if (script === undefined) return false;
-  const fold = (file: string): string => (process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file));
-  return fold(script) === fold(fileURLToPath(import.meta.url));
-}
-
-if (invokedAsScript()) {
-  const deps: ShiftCliDeps = {
+/** The real dependencies, for cli-entry.ts: this process's environment and output, real time, the pots' key files. */
+export function processDeps(): ShiftCliDeps {
+  return {
     env: process.env,
     out: (line) => {
       process.stdout.write(`${line}\n`);
@@ -333,13 +345,4 @@ if (invokedAsScript()) {
     now: () => new Date(),
     apiFor: keyFileApi,
   };
-  runShift(process.argv.slice(2), deps).then(
-    (code) => {
-      process.exitCode = code;
-    },
-    (error: unknown) => {
-      process.stderr.write(`shift: ${describeError(error)}\n`);
-      process.exitCode = 1;
-    },
-  );
 }

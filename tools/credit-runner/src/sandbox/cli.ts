@@ -1,11 +1,11 @@
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { expandHome } from "../config.js";
 import { git } from "../git.js";
-import { keyFileExposure, keyFilePresent, readKey } from "../keys.js";
+import { insideRepository, keyFileExposure, keyFilePresent, readKey, realPathOf } from "../keys.js";
 import { describeError, parseTask } from "../task.js";
 import { type SandboxApi, sdkSandboxApi } from "./api.js";
 import { sandboxSystemPrompt } from "./brief.js";
@@ -18,29 +18,9 @@ import { sandboxConfigSchema } from "./sandbox-config.js";
 import { ensureSandbox, readState } from "./setup.js";
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const REPO_ROOT = path.resolve(PACKAGE_DIR, "../..");
 
-/** Whether `child` is `parent` or inside it (both already real paths; Windows compares without case). */
-export function isInsideFolder(child: string, parent: string): boolean {
-  const relative = path.relative(parent, child);
-  // A child named "..keys" is inside; ".." and "..\x" are not, and neither is another drive (an absolute relative path).
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-}
-
-/** The real path, through junctions and symlinks, of a folder that may not exist yet: its nearest existing ancestor's, with the rest appended. */
-async function realPathOf(folder: string): Promise<string> {
-  const rest: string[] = [];
-  for (let current = path.resolve(folder); ; ) {
-    try {
-      return path.join(await realpath(current), ...rest);
-    } catch (error) {
-      const parent = path.dirname(current);
-      if (parent === current || !(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-      rest.unshift(path.basename(current));
-      current = parent;
-    }
-  }
-}
+// The key-folder checks live in keys.ts, shared with the night shift.
+export { isInsideFolder } from "../keys.js";
 
 /** Whether `folder` or any folder above it holds a `.git` entry: a checkout's folder, or the file a linked worktree or submodule has. */
 async function gitEntryAbove(folder: string): Promise<boolean> {
@@ -160,7 +140,7 @@ export async function main(argv: readonly string[], seams: { readonly api?: Sand
   // A key folder in the repository, or in any git work tree, is one careless `git add` from a public record.
   // Both where the folder really is and the path as written are checked: a link can lead into a work tree, or out of one.
   const keyDirReal = await realPathOf(keyDir);
-  const keyDirProblem = isInsideFolder(keyDirReal, await realPathOf(REPO_ROOT))
+  const keyDirProblem = (await insideRepository(keyDir))
     ? `the key folder ${keyDir} is inside the repository; keep it outside (keyDir in the config, -KeyDir for setup-keys.ps1)`
     : (await gitEntryAbove(keyDirReal)) || (await gitEntryAbove(keyDir))
       ? `the key folder ${keyDir} is inside a git work tree (a .git in it or a folder above it); keep it outside every repository (keyDir in the config, -KeyDir for setup-keys.ps1)`

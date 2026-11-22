@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { deletedTests, protectedPathViolations } from "../git.js";
+import { insideRepository, keyFileExposure } from "../keys.js";
 import { carefulFlags, type Review } from "../sandbox/review.js";
 import type { SessionRunResult } from "../sandbox/session.js";
 import { describeError } from "../task.js";
@@ -1033,15 +1034,33 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
   }
 }
 
+/**
+ * The token from `<keyDir>/<githubTokenFile>`, or null when none is set up yet.
+ * As the launcher does for a key, it refuses a key folder inside the
+ * repository (followed through junctions) and a token file others can read.
+ * An error names the file's name only, never its folder or content.
+ */
 async function readTokenFile(settings: ShiftSettings): Promise<string | null> {
   if (settings.githubTokenFile === null) return null;
+  const name = settings.githubTokenFile;
+  if (await insideRepository(settings.keyDir)) throw new Error(`the GitHub token file ${name} is in a key folder inside the repository; keep the folder outside it`);
+  const file = path.join(settings.keyDir, name);
+  let exposure: string[];
+  try {
+    await stat(file);
+    exposure = await keyFileExposure(file);
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw new Error(`the permissions of the GitHub token file ${name} could not be read`);
+  }
+  if (exposure.length > 0) throw new Error(`the GitHub token file ${name} is not private: ${exposure.join("; ")}`);
   let text: string;
   try {
-    text = await readFile(path.join(settings.keyDir, settings.githubTokenFile), "utf8");
+    text = await readFile(file, "utf8");
   } catch (error) {
     if (isMissing(error)) return null;
     const code = error instanceof Error && "code" in error ? String(error.code) : "unknown error";
-    throw new Error(`the GitHub token file ${settings.githubTokenFile} cannot be read (${code})`);
+    throw new Error(`the GitHub token file ${name} cannot be read (${code})`);
   }
   const token = text.trim();
   return token === "" ? null : token;

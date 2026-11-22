@@ -1,9 +1,44 @@
 import { execFile } from "node:child_process";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+
+/** The repository this package sits in (tools/credit-runner, two levels down). */
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
+/** Whether `child` is `parent` or inside it (both already real paths; Windows compares without case). */
+export function isInsideFolder(child: string, parent: string): boolean {
+  const relative = path.relative(parent, child);
+  // A child named "..keys" is inside; ".." and "..\x" are not, and neither is another drive (an absolute relative path).
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+/** The real path, through junctions and symlinks, of a folder that may not exist yet: its nearest existing ancestor's, with the rest appended. */
+export async function realPathOf(folder: string): Promise<string> {
+  const rest: string[] = [];
+  for (let current = path.resolve(folder); ; ) {
+    try {
+      return path.join(await realpath(current), ...rest);
+    } catch (error) {
+      const parent = path.dirname(current);
+      if (parent === current || !(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      rest.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * Whether a key folder lies inside this repository, followed through
+ * junctions and symlinks: one careless `git add` from the public record.
+ */
+export async function insideRepository(folder: string): Promise<boolean> {
+  return isInsideFolder(await realPathOf(folder), await realPathOf(REPO_ROOT));
+}
 
 /**
  * A workspace API key from the Console, the only kind the runner takes: one

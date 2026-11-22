@@ -8,7 +8,7 @@
     "lint": "eslint src sandbox",
     "typecheck": "tsc --noEmit",
     "sandbox": "node --import tsx src/sandbox/cli-entry.ts",
-    "shift": "tsx src/shift/cli.ts"
+    "shift": "tsx src/shift/cli-entry.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.131.0",

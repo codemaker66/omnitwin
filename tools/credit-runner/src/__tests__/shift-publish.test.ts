@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { outcomeFor } from "../sandbox/brief.js";
 import type { Review } from "../sandbox/review.js";
@@ -12,6 +13,9 @@ import { REQUEUE_REASON, type JobState } from "../shift/jobs.js";
 import { findPrivateText, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor, publishJob, sameDiff, type PublishDeps } from "../shift/publish.js";
 import type { ShiftSettings } from "../shift/settings.js";
 import { parseTask } from "../task.js";
+import { exposeToEveryone, makePrivate } from "./key-files.js";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 // Every repository here is a throwaway: a bare `origin` with master, the
 // agent's clone that makes the format-patch files and diff.patch, and the
@@ -1005,6 +1009,7 @@ describe("publishDepsFor", () => {
   it("reads the token at the moment of use and gives a child only its own environment", async () => {
     const w = await world();
     await writeFile(path.join(w.root, "github-token.txt"), "  ghp_FILETOKEN\n");
+    await makePrivate(path.join(w.root, "github-token.txt"));
     const logged: string[] = [];
     const deps = publishDepsFor(settingsFor(w), (line) => {
       logged.push(line);
@@ -1023,5 +1028,42 @@ describe("publishDepsFor", () => {
       Reflect.deleteProperty(process.env, outside);
     }
     expect(process.env.PER_CALL).toBeUndefined();
+  });
+
+  it("refuses a token file other users can read, and a key folder inside the repository, naming the file only", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "publish-token-"));
+    dirs.push(root);
+    const file = path.join(root, "github-token.txt");
+    await writeFile(file, "  ghp_FILETOKEN\n");
+    await exposeToEveryone(file);
+    const settings: ShiftSettings = {
+      workRoot: root,
+      keyDir: root,
+      repoUrl: "https://github.com/o/r.git",
+      baseBranch: "master",
+      publisherRepo: path.join(root, "publisher"),
+      gitleaksPath: GITLEAKS,
+      githubTokenFile: "github-token.txt",
+      pots: [],
+      dayCapUsd: 40,
+      maxRunningPerPot: 2,
+      maxOpenPrs: 8,
+      quietHours: null,
+      privateNames: [],
+    };
+    const messageOf = (over: Partial<ShiftSettings>): Promise<string> =>
+      publishDepsFor({ ...settings, ...over }, () => undefined)
+        .readToken()
+        .then(
+          () => "read the token",
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+    const exposed = await messageOf({});
+    expect(exposed).toMatch(/^the GitHub token file github-token\.txt is not private: /u);
+    expect(exposed).not.toContain(root);
+    expect(exposed).not.toContain("FILETOKEN");
+    expect(await messageOf({ keyDir: path.join(REPO_ROOT, "keys-never-made") })).toBe(
+      "the GitHub token file github-token.txt is in a key folder inside the repository; keep the folder outside it",
+    );
   });
 });
