@@ -510,7 +510,7 @@ describe("publishJob", () => {
     expect(fakes.pushes()).toBe(0);
   });
 
-  it("does not push when the applied branch differs from the verified diff", async () => {
+  it("does not push when the applied branch differs from the returned diff.patch", async () => {
     const w = await world();
     const original = await readFile(w.diffFile, "utf8");
     await writeFile(w.diffFile, original.replace("+export const two = () => 2;", "+export const two = () => 5;"));
@@ -518,7 +518,7 @@ describe("publishJob", () => {
     const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
     expect(r.ok).toBe(false);
     expect(r).toMatchObject({ ok: false, retry: false });
-    expect(r.ok ? "" : r.reason).toContain("the applied branch differs from the verified diff");
+    expect(r.ok ? "" : r.reason).toContain("the applied branch differs from the returned diff.patch");
     expect(fakes.pushes()).toBe(0);
   });
 

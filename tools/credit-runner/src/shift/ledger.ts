@@ -9,11 +9,12 @@ import { localDay } from "./measures.js";
  * integer cents. Under-counting is the failure that matters: whenever a line
  * is unclear, the sums below count more, never less.
  *
- * The file is shared with the lanes that still write the old format through
- * src/sandbox/credit-ledger.ts. Their lines are read as settles in the pot
- * "legacy", cycle "legacy": spend is spend, but it never counts against a live
- * cycle. An old line marked `costKnown: false` (no final cost could be read,
- * so it holds the whole budget or more) stays marked unknown.
+ * The file is the shift's own, `<workRoot>/ledger.jsonl` (R20), never the
+ * ledger the older lanes share through src/sandbox/credit-ledger.ts. A line in
+ * that older format is still read, as a settle in the pot "legacy", cycle
+ * "legacy": spend is spend, but it never counts against a live cycle. An old
+ * line marked `costKnown: false` (no final cost could be read, so it holds the
+ * whole budget or more) stays marked unknown.
  */
 
 const text = z.string().min(1);

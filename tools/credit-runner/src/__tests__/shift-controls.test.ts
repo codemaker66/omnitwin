@@ -315,6 +315,12 @@ describe("the control brief", () => {
     expect(admitted.job.timeoutMinutes).toBeLessThanOrEqual(30);
   });
 
+  it("asks only for what leaves the sandbox: precondition.json, never report.md, which stays behind", async () => {
+    const text = await readFile(CONTROL_BRIEF, "utf8");
+    expect(text).toContain("precondition.json");
+    expect(text).not.toContain("report.md");
+  });
+
   it("greps for a marker that no tracked file outside its own folder contains, from the root and from a subfolder", async () => {
     const text = await readFile(CONTROL_BRIEF, "utf8");
     const command = /^precondition: "(.*)"$/mu.exec(text)?.[1] ?? "";

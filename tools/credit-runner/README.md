@@ -206,8 +206,9 @@ Every key above `model` takes effect; the rest are accepted only at the value th
 ## The night shift (`shift`)
 
 The night shift is the conveyor that runs specs without a person at the
-keyboard. A scheduled task runs `shift tick` every two minutes in a fresh
-process. A tick takes the work root's lock (a second tick finds it held and
+keyboard. It is meant to run as a scheduled task that starts `shift tick` every
+two minutes in a fresh process; that scheduled task is not set up yet, so for
+now a tick runs only when someone starts it. A tick takes the work root's lock (a second tick finds it held and
 does nothing), reads every job folder, moves each job at most one step, writes
 `board.json` for the owner's local dashboard, and exits. Within a tick the order
 is: pull requests, collect, the control's judgement, publish, follow, start,
@@ -226,11 +227,15 @@ pnpm --filter @omnitwin/credit-runner shift resume --settings <file>
 - `status`: the board in words, read from the work root's files. It calls no API and nothing on the network, and writes nothing.
 - `add`: admits a brief into the queue, or prints why it is refused. A brief must name its `source`, `precondition` and `kind`.
 - `trial-frames`: the one-off frames trial. It spends real credit in a confirmed pot, so it is for a person at the keyboard.
-- `pause` and `resume`: the pause switch, a `paused.json` file in the work root. While it stands nothing new is reserved or started, and collect, follow and delivery carry on. A `paused.json` that cannot be read counts as a pause. `pause` writes at once even while a tick runs; `resume` waits a few seconds for the tick lock and then refuses, so it cannot undo a pause a running tick is making. A person's pause never replaces a control failure: the reason is kept, with yours added.
+- `pause` and `resume`: the pause switch, a `paused.json` file in the work root. While it stands nothing new is reserved or started, and collect, follow and delivery carry on. A `paused.json` that cannot be read counts as a pause. `pause` writes at once even while a tick runs; `resume` waits a few seconds for the tick lock and then refuses, so it cannot undo a pause a running tick is making. A person's pause keeps a control failure that is already in the file: its reason stays, with yours added. Only a pause written in the same moment as the failure, between the moment it reads the file and the moment it writes it, can replace it.
 
 A tick begins no job step after six minutes, leaving the rest for the next
-tick, and its lock's time is refreshed every minute and between passes, so a
-working tick never looks stale. A tick that fails anywhere outside a job's own
+tick. Its lock's time is refreshed between passes and on a one-minute timer,
+so a working tick does not normally look stale; a PC that sleeps can still
+stop the refreshes long enough for the lock to go stale, and then the next tick
+takes over. The old tick finds its lock gone at its next refresh: it begins
+nothing more, a start it had begun creates no session, and it writes no board.
+A tick that fails anywhere outside a job's own
 step still writes `board.json`, with the alarm "The tick could not finish" and
 the reason, and the reason goes to the day's log.
 
@@ -261,6 +266,7 @@ while the ledger has a line it cannot read or a job folder cannot be read.
 Quiet hours and the pause switch hold back only a start that would create a session; a job that
 already has a session, or may have one, is always moved on, so a live session is never left unwatched.
 A job whose own budget passes the day's ceiling is skipped, with an alarm, so it cannot hold up the others. The last two limits also stop starts; they, and every reason a person must act, are shown on the board.
+The board also names a job in hand (starting, building, being checked or opening its pull request) that has held a reason for thirty minutes since it last moved, and, for a day, a start that found more than one session naming its job: it follows the newest, and stops each other one and counts it at the whole budget.
 
 Once a local day, before the day's first reserve, the tick admits a control from
 `controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its
@@ -278,7 +284,7 @@ The work root holds:
 | `ledger.jsonl` | The money record: a reserve before a session starts, a settle at the platform's figure when it ends, a release when a reservation is given back. |
 | `board.json` | The snapshot the dashboard reads; its shape is a contract with the dashboard's plan. |
 | `heartbeat.json` | What the next tick needs: since when a start has been due. |
-| `tick.lock` | Held by the running tick, its time refreshed while it works; a lock ten minutes old, or dated in the future, is taken over. |
+| `tick.lock` | Held by the running tick, its time refreshed while it works; a lock ten minutes old, or dated more than two minutes in the future (an allowance for clocks that drift), is taken over. |
 | `pots/<id>.json` | A pot the platform said is out of credit, kept out until its cycle ends. |
 | `state/<pot>.json` | Each pot's sandbox environment and agent. |
 | `runs/<id>/<stamp>/` | Each run's events, outputs, `result.json` and `review.md`. |
@@ -292,7 +298,7 @@ a file or a log line. It must be a **fine-grained** token limited to **this
 repository only**, with **contents** and **pull requests** permissions and
 nothing else; never give it the **workflows** permission. Each run is rebuilt
 in the shift's own clone from its format-patch files, checked again (the
-verified diff, protected paths, deleted tests, binary files, private text,
+returned diff.patch, protected paths, deleted tests, binary files, private text,
 gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
 draft pull request. A draft stays a draft: the tick only reads what GitHub says
 of it and follows it to merged or closed. **CI on the pull request is the

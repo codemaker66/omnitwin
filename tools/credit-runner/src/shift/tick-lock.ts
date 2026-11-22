@@ -6,10 +6,12 @@ import { renameWithRetry, replaceFile } from "../atomic-file.js";
 
 /**
  * The tick's lock, `<workRoot>/tick.lock`: one tick at a time. A tick that
- * holds it writes a fresh time into it every minute and between its passes,
- * so a working tick never looks stale; a lock whose time is ten minutes old
- * (or further in the future than a clock could drift) belongs to a tick that
- * died, and is taken over.
+ * holds it writes a fresh time into it every minute and between its passes. A
+ * lock whose time is ten minutes old (or more than two minutes in the future,
+ * further than a clock should drift) is taken over as a dead tick's. A PC that
+ * sleeps can still stop a working tick's refreshes long enough for the next
+ * tick to take over: the old tick then finds its lock gone at its next
+ * refresh, begins nothing more and writes no board.
  */
 
 export const TICK_LOCK = "tick.lock";

@@ -20,7 +20,7 @@ export { findPrivateText } from "./private-text.js";
  * review is rebuilt here, in the publisher's own clone, from the format-patch
  * files it returned. It is checked again on what will actually be pushed:
  *
- * - the diff the verifier saw;
+ * - the returned diff.patch;
  * - in every pushed commit: protected paths, deleted tests, files that steer git or gitleaks, binary files, private text;
  * - gitleaks;
  * - master.
@@ -67,7 +67,7 @@ export const NO_TOKEN_REASON = "no GitHub token yet";
 export const TOKEN_UNREADABLE_REASON = "the GitHub token file cannot be read";
 /** Every git, gh and gitleaks child of delivery stops by this, well under the tick lock's ten-minute stale age. */
 export const PUBLISH_CHILD_TIMEOUT_MS = 4 * 60_000;
-export const DIFF_MISMATCH_REASON = "the applied branch differs from the verified diff";
+export const DIFF_MISMATCH_REASON = "the applied branch differs from the returned diff.patch";
 /**
  * R31: the file the shift's own set-up step leaves in the clone it makes.
  * Without it, delivery never runs a git command in the folder, because the
