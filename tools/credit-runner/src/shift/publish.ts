@@ -339,6 +339,8 @@ const reviewSchema = z.object({
   changed: z.array(z.string()),
   patches: z.array(z.string()),
   diffFile: z.string().nullable(),
+  // Absent from a result.json written before the flag existed.
+  repositoryUnreachable: z.boolean().default(false),
 });
 
 /** R12: what collectStep wrote to <runDir>/result.json. */

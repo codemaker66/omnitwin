@@ -182,6 +182,7 @@ async function world(options: WorldOptions = {}): Promise<World> {
     changed: ["M lib.mjs", "A __tests__/lib.test.mjs", "M win.txt"],
     patches,
     diffFile,
+    repositoryUnreachable: false,
   };
   const result = sessionResult(head, [...patches, diffFile]);
   await writeFile(path.join(runDir, "result.json"), `${JSON.stringify({ result, review, costCents: 123, costKnown: true }, null, 2)}\n`);
@@ -971,7 +972,7 @@ describe("prBody", () => {
   it("carries the evidence and says the second review is missing", async () => {
     const w = await world();
     const job = readyJob(w);
-    const review: Review = { verdict: "ready-for-review", reasons: [], flags: ["package.json (package manifest)"], changed: [], patches: [], diffFile: null };
+    const review: Review = { verdict: "ready-for-review", reasons: [], flags: ["package.json (package manifest)"], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
     const result = { ...sessionResult("abc", []), verify: verifyReport("abc", { ok: false, problems: ["a commit lacks the trailer"] }) };
     const body = prBody(job, review, result, "The brief's own words.");
     for (const text of ["Fix two() so it returns 2", "defect:lib-two", "The brief's own words.", "a commit lacks the trailer", "package.json (package manifest)", "$1.23", "sesn_test_0001", "second review is missing", "draft"]) {
@@ -985,7 +986,7 @@ describe("prBody", () => {
   it("fences the brief and leaves no live @mention, #issue or GH- link outside it", async () => {
     const w = await world();
     const job = { ...readyJob(w), title: "Ask @someone about #123", source: "defect:@someone" };
-    const review: Review = { verdict: "ready-for-review", reasons: [], flags: ["see @someone and GH-7", "ping -@user1 .@user2 +@user3"], changed: [], patches: [], diffFile: null };
+    const review: Review = { verdict: "ready-for-review", reasons: [], flags: ["see @someone and GH-7", "ping -@user1 .@user2 +@user3"], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
     const result = { ...sessionResult("abc", []), verify: verifyReport("abc", { ok: false, problems: ["@someone broke #123"] }) };
     const brief = "Brief for @someone, see #123 and ```code```";
     const body = prBody(job, review, result, brief);

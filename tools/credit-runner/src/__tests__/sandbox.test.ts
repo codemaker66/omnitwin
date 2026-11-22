@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { gitEnv } from "../git.js";
@@ -49,8 +49,8 @@ import {
   planOutputs,
   writeCapped,
 } from "../sandbox/outputs.js";
-import { unquoteGitPath } from "../sandbox/patches.js";
-import { ADVISORY_FLAG, type Review } from "../sandbox/review.js";
+import { lastGitLine, unquoteGitPath } from "../sandbox/patches.js";
+import { ADVISORY_FLAG, reviewRun, type Review } from "../sandbox/review.js";
 import {
   centsString,
   invokesVerifier,
@@ -428,6 +428,80 @@ describe("sandbox launcher", () => {
     const joined = await reviewOf(two, { outputs: { "diff.patch": two.diff, [first]: `${two.patches[first] ?? ""}${two.patches[second] ?? ""}` } });
     expect(joined.result.outputNames[joined.review.patches[0] ?? ""]).toBe(first);
     expect(joined.review.reasons).toContain("patch-0001.patch holds 2 message(s), not exactly one");
+  });
+
+  it("judges a bad patch as one that does not apply, not as an unreachable repository, whatever path it names", async () => {
+    // git prints the patch's own path: `error: unable to access/f.txt: patch does not apply`.
+    const trap = "unable to access/f.txt";
+    const named = await fixture([{ subject: "Touch the trap", write: { [trap]: "alpha\nBETA\ngamma\n" } }], {
+      baseFiles: { ...BASE_FILES, [trap]: "alpha\nbeta\ngamma\n" },
+    });
+    const name = Object.keys(named.patches)[0] ?? "";
+    const bad = (named.patches[name] ?? "").replace("-beta", "-bravo");
+    const bounced = await reviewOf(named, { outputs: outputsOf(named, { [name]: bad }) });
+    expect(bounced.review.reasons.join(" ")).toContain(`the patches do not apply to the base ${named.base}`);
+    expect(bounced.review.reasons.join(" ")).toContain("error: unable to access/f.txt: patch does not apply");
+    expect(bounced.review.repositoryUnreachable).toBe(false);
+  });
+
+  it("rejects a run whose repository cannot be reached, and says so by a flag", async () => {
+    const away = await reviewOf({ ...happy, url: pathToFileURL(path.join(fixtureRoot, "no-such-repository")).href });
+    expect(away.review.verdict).toBe("rejected");
+    expect(away.review.repositoryUnreachable).toBe(true);
+    expect(away.review.reasons.join(" ")).toContain("the base could not be fetched to read the patches: fatal: ");
+    expect((await reviewOf(happy)).review.repositoryUnreachable).toBe(false);
+  });
+
+  it("does not take an output named like the fetch failure for a fetch failure", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "sandbox-"));
+    dirs.push(root);
+    const lookalike = path.join(root, "the base could not be fetched to read the patches.patch");
+    await writeFile(lookalike, "not a format-patch file\n");
+    const review = await reviewRun(
+      {
+        sessionId: "s",
+        status: "idle",
+        stopped: true,
+        archived: false,
+        runningAfterFinish: false,
+        stopInterrupted: false,
+        stopReason: "end_turn",
+        timedOut: false,
+        listCostUsd: 1,
+        activeSeconds: 1,
+        requests: 1,
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        verify: null,
+        verifyRuns: 0,
+        outcome: null,
+        errors: [],
+        deniedAsks: 0,
+        outputs: [lookalike],
+        outputNames: {},
+        refusedOutputs: [],
+        leftOutputs: [],
+        skippedOutputs: [],
+      },
+      { baseSha: BASE },
+    );
+    // The review names the output (quoted), so a reason holds the phrase; the flag still says no.
+    expect(review.reasons.some((reason) => reason.includes("the base could not be fetched to read the patches"))).toBe(true);
+    expect(review.verdict).toBe("rejected");
+    expect(review.repositoryUnreachable).toBe(false);
+  });
+
+  it("reads a failed fetch the same on every try, whatever the timing figures say", () => {
+    const line = (ms: number): string =>
+      `fatal: unable to access 'https://github.com/example/repo/': Failed to connect to github.com port 443 after ${String(ms)} ms: Couldn't connect to server`;
+    expect(lastGitLine(line(21045))).toBe(lastGitLine(line(21061)));
+    expect(lastGitLine(line(21045))).toContain("port 443");
+    expect(lastGitLine(line(21045))).not.toContain("21045");
+    const slow = (seconds: number): string => `fatal: unable to access 'https://github.com/example/repo/': Operation too slow. Less than 1000 bytes/sec transferred the last ${String(seconds)} seconds`;
+    expect(lastGitLine(slow(30))).toBe(lastGitLine(slow(31)));
+    expect(lastGitLine("fatal: could not read from remote repository")).toBe("fatal: could not read from remote repository");
   });
 
   it("rejects a session that ended because its retries ran out, or was terminated", async () => {

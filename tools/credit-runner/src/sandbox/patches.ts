@@ -50,6 +50,13 @@ export interface PatchInspection {
   readonly addedText: string;
   /** One entry per path for the review: A added (a new file or a rename's target), M modified, D deleted, R renamed or copied from. */
   readonly changed: readonly string[];
+  /**
+   * The base, or a blob of it, could not be fetched: a fault of the network or
+   * the repository, not a judgement on the patches. Set by the inspection from
+   * what git reported, so a caller never decides it from the text of a reason
+   * (which can carry a name the agent chose).
+   */
+  readonly repositoryUnreachable: boolean;
 }
 
 /** A JavaScript or TypeScript file, whose new names a test can fail on when the change is taken away. */
@@ -72,19 +79,32 @@ export function gitVersionProblem(versionOutput: string): string | null {
 }
 
 /**
- * Starts a problem that says the base or its blobs could not be fetched: a
+ * Starts the problem that says the base or its blobs could not be fetched: a
  * fault of the network or the repository, not a judgement on the patches. The
- * review still rejects on it; the night shift tries the run again later.
+ * review still rejects on it; the night shift tries the run again later, deciding that by
+ * `repositoryUnreachable`. Its text is only what the shift shows, never what it decides on.
  */
 export const BASE_FETCH_FAILED = "the base could not be fetched to read the patches";
 
-/** A review reason or inspection problem that is a failed fetch, not a judgement on the patches. */
-export function isBaseFetchFailure(reason: string): boolean {
-  return reason.startsWith(BASE_FETCH_FAILED);
-}
-
 /** git's lazy fetch of a blob the base lacks failing (`could not fetch … from promisor remote`), or the transport under it. */
 const LAZY_FETCH_FAILED = /from promisor remote|unable to access|could not read from remote repository/iu;
+
+/**
+ * Whether `git apply --check` failed because a fetch did. Only a line that
+ * starts with `fatal:` counts: git's own fetch failures are all fatal lines,
+ * while an `error:` line carries the patch's own path, which the agent chooses
+ * (`error: unable to access/f.txt: patch does not apply`).
+ */
+function isFetchFailure(stderr: string): boolean {
+  return stderr.split(/\r?\n/u).some((line) => /^fatal:/u.test(line) && LAZY_FETCH_FAILED.test(line));
+}
+
+/**
+ * Figures that change from one try to the next (curl's `after 21045 ms`, a
+ * transfer's `30 seconds`), replaced so a failure that repeats reads the same
+ * each time. A port or an address stays.
+ */
+const VOLATILE_FIGURES = /\b\d+(?:\.\d+)?\s?(?:ms|milliseconds?|s|secs?|seconds?|bytes(?:\/sec)?)\b/giu;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -94,9 +114,10 @@ function escapeRegExp(text: string): string {
  * git's last line of complaint (its last `fatal:` or `error:` line, else its
  * last line: a failed fetch ends with advice), with any path under the
  * temporary folder (the throwaway repository's, different on every run)
- * replaced, so the same failure reads the same every time.
+ * replaced and its volatile figures made constant (VOLATILE_FIGURES), so the
+ * same failure reads the same every time.
  */
-function lastGitLine(text: string): string {
+export function lastGitLine(text: string): string {
   const lines = text
     .split(/\r?\n/u)
     .map((line) => line.trim())
@@ -106,6 +127,7 @@ function lastGitLine(text: string): string {
   for (const root of new Set([tmpdir(), tmpdir().replace(/\\/gu, "/")])) {
     last = last.replace(new RegExp(`${escapeRegExp(root)}[^\\s'"]*`, "giu"), "<temp>");
   }
+  last = last.replace(VOLATILE_FIGURES, "<figure>");
   return last.length > 300 ? `${last.slice(0, 300)}…` : last;
 }
 
@@ -453,7 +475,12 @@ async function installTimeProblems(
   return problems;
 }
 
-function emptyInspection(commits: readonly (string | null)[], problems: readonly string[], texts: readonly string[]): PatchInspection {
+function emptyInspection(
+  commits: readonly (string | null)[],
+  problems: readonly string[],
+  texts: readonly string[],
+  repositoryUnreachable = false,
+): PatchInspection {
   return {
     commits,
     problems,
@@ -465,6 +492,7 @@ function emptyInspection(commits: readonly (string | null)[], problems: readonly
     addOnlyCode: [],
     addedText: texts.join("\n"),
     changed: [],
+    repositoryUnreachable,
   };
 }
 
@@ -476,9 +504,10 @@ export async function inspectPatches(
   const problems: string[] = [];
   const commits: (string | null)[] = [];
   const texts: string[] = [];
-  // Set once withBaseCommit has the base: a failure before that is its fetch, not the patches. An object, so the
-  // compiler does not narrow it to its first value across the callback.
-  const progress = { fetched: false };
+  // fetched is set once withBaseCommit has the base: a failure before that is its fetch, not the patches.
+  // unreachable is set when a fetch failed. An object, so the compiler does not narrow either to its first
+  // value across the callback.
+  const progress = { fetched: false, unreachable: false };
   try {
     return await withBaseCommit(
       options.repoUrl ?? REPO_URL,
@@ -532,8 +561,9 @@ export async function inspectPatches(
         const check = await gitResult(repo, ["apply", "--cached", "--check", "--whitespace=nowarn", series]);
         if (check.timedOut) problems.push(`the patches could not be checked against the base ${options.baseSha}: ${stoppedAt("git apply --check")}`);
         else if (check.code !== 0) {
+          progress.unreachable = isFetchFailure(check.stderr);
           problems.push(
-            LAZY_FETCH_FAILED.test(check.stderr)
+            progress.unreachable
               ? `${BASE_FETCH_FAILED}: ${lastGitLine(check.stderr)}`
               : `the patches do not apply to the base ${options.baseSha}: ${tail(check.stderr)}`,
           );
@@ -548,7 +578,7 @@ export async function inspectPatches(
         const hidden = touched.filter((name) => HIDDEN_IN_PATH.test(name));
         if (hidden.length > 0) {
           problems.push(`a path holds a control, invisible or reordering character, each shown here as <U+code>: ${hidden.map(shownPath).join(", ")}`);
-          return { ...emptyInspection(commits, problems, texts), touched };
+          return { ...emptyInspection(commits, problems, texts, progress.unreachable), touched };
         }
 
         const deleted = new Set<string>();
@@ -636,16 +666,18 @@ export async function inspectPatches(
           addOnlyCode,
           addedText: texts.join("\n"),
           changed,
+          repositoryUnreachable: progress.unreachable,
         };
       },
       options.log,
     );
   } catch (error) {
+    if (!progress.fetched) progress.unreachable = true;
     problems.push(
       progress.fetched
         ? `the patches could not be inspected: ${tail(error instanceof Error ? error.message : String(error))}`
         : `${BASE_FETCH_FAILED}: ${lastGitLine(stderrOf(error))}`,
     );
-    return emptyInspection(commits, problems, texts);
+    return emptyInspection(commits, problems, texts, progress.unreachable);
   }
 }

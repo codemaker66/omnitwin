@@ -18,6 +18,12 @@ export interface Review {
   readonly changed: readonly string[];
   readonly patches: readonly string[];
   readonly diffFile: string | null;
+  /**
+   * The base, or a blob of it, could not be fetched, so the patches were not read. The review still
+   * rejects the run; the night shift keeps the job for another try. Decided by git's own failure
+   * (see PatchInspection), never by the text of a reason, which can carry names the agent chose.
+   */
+  readonly repositoryUnreachable: boolean;
 }
 
 export interface ReviewOptions {
@@ -224,5 +230,6 @@ export async function reviewRun(result: SessionRunResult, options: ReviewOptions
     changed: inspection?.changed ?? [],
     patches,
     diffFile,
+    repositoryUnreachable: inspection?.repositoryUnreachable ?? false,
   };
 }

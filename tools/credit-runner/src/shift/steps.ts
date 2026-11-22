@@ -8,7 +8,7 @@ import type { SandboxApi } from "../sandbox/api.js";
 import { sandboxSystemPrompt } from "../sandbox/brief.js";
 import { bookedCost, reviewMarkdown } from "../sandbox/launcher.js";
 import { masterFacts } from "../sandbox/master.js";
-import { isBaseFetchFailure } from "../sandbox/patches.js";
+import { BASE_FETCH_FAILED } from "../sandbox/patches.js";
 import { reviewRun, type Review } from "../sandbox/review.js";
 import { finishSession, followOnce, startSession, stopFollowedSession, type SessionRunResult } from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
@@ -486,7 +486,7 @@ const NO_BASE_REVIEW = "the job holds no base commit, so its patches cannot be r
  * again (R6), so a passing network fault never throws a paid run out.
  */
 async function reviewOf(job: JobState, task: Task, result: SessionRunResult, deps: StepDeps, defectGone: boolean): Promise<Review> {
-  if (job.baseSha === null) return { verdict: "rejected", reasons: [NO_BASE_REVIEW], flags: [], changed: [], patches: [], diffFile: null };
+  if (job.baseSha === null) return { verdict: "rejected", reasons: [NO_BASE_REVIEW], flags: [], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
   const review = await reviewRun(result, {
     baseSha: job.baseSha,
     repoUrl: deps.settings.repoUrl,
@@ -496,8 +496,10 @@ async function reviewOf(job: JobState, task: Task, result: SessionRunResult, dep
     // As the launcher's run: a brief with a precondition must leave precondition.json, or nobody checked the cited code.
     preconditionExpected: task.precondition !== undefined,
   });
-  const fetchFailure = review.reasons.find(isBaseFetchFailure);
-  if (fetchFailure !== undefined && !defectGone) throw new RepositoryUnreachable(fetchFailure);
+  if (review.repositoryUnreachable && !defectGone) {
+    // The flag decides; the reason's text is only shown, so a lookalike reason can at worst change the words.
+    throw new RepositoryUnreachable(review.reasons.find((reason) => reason.startsWith(BASE_FETCH_FAILED)) ?? BASE_FETCH_FAILED);
+  }
   return review;
 }
 
