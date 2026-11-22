@@ -307,7 +307,10 @@ nothing else; never give it the **workflows** permission. Each run is rebuilt
 in the shift's own clone from its format-patch files, checked again (the
 returned diff.patch, protected paths, deleted tests, binary files, private text,
 gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
-draft pull request. A draft stays a draft: the tick only reads what GitHub says
+draft pull request. In its description every string from the run (the verifier's
+result and problems, the review's flags and the file names in them, the session id)
+is one code span, as in `review.md`, so none renders as a link, an image, HTML or a
+mention; the brief is fenced. A draft stays a draft: the tick only reads what GitHub says
 of it and follows it to merged or closed. **CI on the pull request is the
 acceptance authority**; the in-sandbox verifier is advisory.
 

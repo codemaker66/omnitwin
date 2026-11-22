@@ -15,6 +15,7 @@ import { findPrivateText, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor,
 import type { ShiftSettings } from "../shift/settings.js";
 import { parseTask } from "../task.js";
 import { exposeToEveryone, makePrivate } from "./key-files.js";
+import { outsideFences } from "./markdown.js";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
@@ -1014,12 +1015,66 @@ describe("prBody", () => {
     const body = prBody(job, review, result, brief);
     // The brief, raw, inside a fence longer than its own backtick run.
     expect(body).toContain(`\`\`\`\`text\n${brief}\n\`\`\`\``);
-    const outside = body.replace(/^(`{3,})text\n[\s\S]*?\n\1$/mu, "");
+    // Outside the fence and the code spans, nothing links: the title and source are made inert.
+    const read = outsideFences(body);
+    expect(read.unclosed).toBe(false);
+    const outside = read.lines.map(({ outside: text }) => text).join("\n");
     expect(outside).not.toMatch(/@someone|#123|GH-7|@user[123]/u);
-    expect(outside).toContain("@‍someone");
-    expect(outside).toContain("ping -@‍user1 .@‍user2 +@‍user3");
+    expect(outside).toContain("Ask @‍someone about #‍123");
+    expect(outside).toContain("defect:@‍someone");
+    // The run's own strings are code spans, whole and as written: GitHub links nothing inside one.
+    expect(read.spans).toEqual(expect.arrayContaining(["see @someone and GH-7", "ping -@user1 .@user2 +@user3", "@someone broke #123"]));
     // An address keeps its @, so the scrubbers still see it whole.
     expect(prBody({ ...job, title: "mail y@venviewer.invalid" }, review, result)).toContain("y@venviewer.invalid");
+  });
+
+  it("shows every string from the run as code, so none renders as a tag, a link, an image, a comment or emphasis", async () => {
+    const w = await world();
+    const payloads = [
+      "<img src=https://x.invalid/a>",
+      "[l](https://x.invalid)",
+      "![i](https://x.invalid/i.png)",
+      "<!-- hidden -->",
+      "<https://x.invalid/auto>",
+      "<textarea>",
+      "`lead",
+      "trail`",
+      "a``b```c",
+      "*em* _em_ ~~gone~~ &amp; \\",
+      "@someone ping",
+      "fixes #123",
+    ];
+    // File names the patches carry reach the body through the review's flags (the careful-path list, say).
+    const names = ["docs/`a``b`.md", "docs/[l](x.invalid).md", "docs/![i](i.png).md", "`pkg`/package.json"];
+    const review: Review = {
+      verdict: "ready-for-review",
+      reasons: [],
+      flags: [...payloads.map((payload) => `verifier: ${payload}`), ...names.map((name) => `${name} (careful)`)],
+      changed: [],
+      patches: [],
+      diffFile: null,
+      repositoryUnreachable: false,
+    };
+    const head = "<img src=https://x.invalid/h>";
+    const sessionId = "sesn_<img src=https://x.invalid/s>`";
+    const result = { ...sessionResult(head, []), sessionId, verify: verifyReport(head, { ok: false, problems: payloads }) };
+    const body = prBody(readyJob(w), review, result, "The brief's own words.");
+
+    const read = outsideFences(body);
+    expect(read.unclosed).toBe(false);
+    for (const { line, outside } of read.lines) {
+      // The template's own lines (its alert, headings and the brief's bold title) hold no text from the run.
+      if (/^(> |#{1,6} |\*\*)/u.test(line)) continue;
+      // Outside code, nothing can start a tag, comment, autolink, link, image, emphasis, entity, escape, mention or issue link.
+      expect(outside, line).not.toMatch(/[<>[\]!`*_~&\\|@#]/u);
+    }
+    // Each string reaches the page whole, as written.
+    for (const payload of payloads) {
+      expect(read.spans, payload).toContain(payload);
+      expect(read.spans, payload).toContain(`verifier: ${payload}`);
+    }
+    for (const name of names) expect(read.spans, name).toContain(`${name} (careful)`);
+    expect(read.spans).toEqual(expect.arrayContaining([head, sessionId]));
   });
 });
 

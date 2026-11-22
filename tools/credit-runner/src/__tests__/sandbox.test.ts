@@ -66,6 +66,7 @@ import { ensureSandbox } from "../sandbox/setup.js";
 import { MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
 import { bash, confirmation, happyEvents, idle, modelEnd, outputsOf, running, terminated, verifyLine } from "./events.js";
 import { FakeApi, PROJECT_RULES } from "./fake-api.js";
+import { codeSpans } from "./markdown.js";
 import { BASE_FILES, FIX, PAGE_CHECK, PAGE_CHECK_TEST, patchFixture, type Commit, type PatchFixture } from "./patch-fixture.js";
 
 // Every ledger write goes through this spy, so a test can show that one did not happen.
@@ -96,48 +97,6 @@ const task = parseTask(
 
 /** The sleep seam: back-off and polls take no time. */
 const instant = (): Promise<void> => Promise.resolve();
-
-/**
- * One line of Markdown read as CommonMark 0.31 reads code spans (section 6.1):
- * a run of n backticks opens a span that the next run of exactly n closes, and
- * a run with no closer is plain text. Returns the text outside the spans, and
- * each span's content as rendered (one space dropped from each end when both
- * ends are spaces and it is not all spaces).
- */
-function codeSpans(line: string): { readonly outside: string; readonly spans: readonly string[] } {
-  const runAt = (at: number): number => {
-    let end = at;
-    while (line[end] === "`") end += 1;
-    return end - at;
-  };
-  let outside = "";
-  const spans: string[] = [];
-  for (let at = 0; at < line.length; ) {
-    if (line[at] !== "`") {
-      outside += line[at] ?? "";
-      at += 1;
-      continue;
-    }
-    const length = runAt(at);
-    let close = -1;
-    for (let next = at + length; next < line.length; ) {
-      if (line[next] !== "`") next += 1;
-      else if (runAt(next) === length) {
-        close = next;
-        break;
-      } else next += runAt(next);
-    }
-    if (close === -1) {
-      outside += line.slice(at, at + length);
-      at += length;
-      continue;
-    }
-    const content = line.slice(at + length, close);
-    spans.push(content.length > 1 && content.startsWith(" ") && content.endsWith(" ") && content.trim() !== "" ? content.slice(1, -1) : content);
-    at = close + length;
-  }
-  return { outside, spans };
-}
 
 const dirs: string[] = [];
 afterEach(async () => {

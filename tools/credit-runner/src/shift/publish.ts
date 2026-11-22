@@ -4,6 +4,7 @@ import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { deletedTests, protectedPathViolations } from "../git.js";
 import { insideRepository, keyFileExposure } from "../keys.js";
+import { inlineCode } from "../sandbox/launcher.js";
 import { carefulFlags, type Review } from "../sandbox/review.js";
 import type { SessionRunResult } from "../sandbox/session.js";
 import { describeError } from "../task.js";
@@ -188,9 +189,13 @@ function costLine(job: JobState, result: SessionRunResult): string {
 /**
  * The pull request's description: the brief, the verifier's result, the
  * launcher's review, the cost, and that the second review is missing. It never
- * holds a pot label. The brief is fenced and every other value is made inert,
- * so nothing in it pings a person or links an issue. `brief` is the brief's
- * own text when the run kept it.
+ * holds a pot label. The brief is fenced. Every string from the run (the
+ * verifier's head and problems, the review's flags with the file names they
+ * carry, the session id) is one inline code span, fenced longer than any
+ * backtick run in it (the launcher's inlineCode, as review.md does), so none
+ * renders as a tag, a link, an image, a comment, a mention or an issue link.
+ * The brief's title and source stay outside code and are made inert. `brief`
+ * is the brief's own text when the run kept it.
  */
 export function prBody(job: JobState, review: Review, result: SessionRunResult, brief?: string): string {
   const verify = result.verify;
@@ -214,8 +219,8 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
   if (verify === null) {
     lines.push("- Result: the sandbox's verifier left no readable result");
   } else {
-    lines.push(`- Result: ${verify.ok ? "passed" : "FAILED"} at commit ${inert(verify.head)}`);
-    lines.push(verify.problems.length === 0 ? "- Problems: none" : "- Problems:", ...verify.problems.map((problem) => `  - ${inert(problem)}`));
+    lines.push(`- Result: ${verify.ok ? "passed" : "FAILED"} at commit ${inlineCode(verify.head)}`);
+    lines.push(verify.problems.length === 0 ? "- Problems: none" : "- Problems:", ...verify.problems.map((problem) => `  - ${inlineCode(problem)}`));
   }
   lines.push(
     "",
@@ -223,12 +228,12 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
     "",
     `- Verdict: ${review.verdict === "ready-for-review" ? "ready for review" : "rejected"}`,
     review.flags.length === 0 ? "- Look closely at: nothing flagged" : "- Look closely at:",
-    ...review.flags.map((flag) => `  - ${inert(flag)}`),
+    ...review.flags.map((flag) => `  - ${inlineCode(flag)}`),
     "",
     "## Cost",
     "",
     `- ${costLine(job, result)}`,
-    `- Session: ${inert(result.sessionId)}`,
+    `- Session: ${inlineCode(result.sessionId)}`,
     "",
     `Credit-Runner-Task: ${job.id}`,
   );
@@ -929,9 +934,9 @@ async function push(ctx: Publishing): Promise<void> {
 
 /**
  * A new draft for the pushed branch. Every text in it is scrubbed of the
- * token, private names, private addresses and pot labels before it is made
- * inert, and its "look closely" list also covers the files the rebuilt branch
- * really changes.
+ * token, private names, private addresses and pot labels before prBody sets it
+ * in a code span or makes it inert, and its "look closely" list also covers the
+ * files the rebuilt branch really changes.
  */
 async function openPullRequest(ctx: Publishing, repo: string, evidence: Evidence, touched: readonly Touched[]): Promise<PublishResult> {
   const { settings } = ctx.deps;
