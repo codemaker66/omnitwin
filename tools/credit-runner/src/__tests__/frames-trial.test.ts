@@ -131,6 +131,21 @@ describe("runFramesTrial's exits (no key, no network)", () => {
     expect(settle?.kind === "settle" && settle.costCents === 300 && !settle.costKnown && settle.sessionId === "sesn_1").toBe(true);
   });
 
+  it("stops the session it made (interrupt, status reads, archive) when a follow throws, then settles it at the whole budget", async () => {
+    class Breaking extends FakeApi {
+      override listEvents = (): AsyncIterable<SessionEvent> => ({ [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error("boom")) }) });
+    }
+    const api = new Breaking([{ history: [], stream: [] }]);
+    // The platform still reports it running, so nothing but the stop would end it before its budget.
+    api.statuses = ["running"];
+    const { deps, ledger } = await setup(api);
+    await expect(runFramesTrial(deps)).rejects.toThrow(/sesn_1/u);
+    expect([api.interrupts, api.archived]).toEqual([1, ["sesn_1"]]);
+    const lines = await ledger();
+    expect(lines.map((line) => line.kind)).toEqual(["reserve", "settle"]);
+    expect(lines[1]).toMatchObject({ kind: "settle", sessionId: "sesn_1", costCents: 300, costKnown: false });
+  });
+
   it("gives up after the grace period: settles at max(300, listed), unknown, and reports timedOut", async () => {
     const api = new FakeApi([{ history: [running("e1")], stream: [] }], DEFAULT_FILES, { listCostCents: 120 });
     const { deps, ledger } = await setup(api);

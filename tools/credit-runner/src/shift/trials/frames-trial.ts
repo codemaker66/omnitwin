@@ -150,7 +150,8 @@ async function defaultApiFor(settings: ShiftSettings, pot: Pot): Promise<Sandbox
  * Reserves $3 in the shift's ledger, makes one session, follows it by polling
  * (interrupt at 30 minutes, give up 10 minutes later), settles at the
  * platform's figure and returns the PNG files that came back. If the create
- * fails the reservation is released.
+ * certainly made no session the reservation is released; any failure after
+ * the create stops the session and settles it at the whole budget or more.
  */
 export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrialResult> {
   const { settings, pot, log } = deps;
@@ -249,6 +250,10 @@ export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrial
     log(`Frames trial: ${String(frames.length)} PNG file(s), ${String(costCents)} cents, ${String(minutes)} minutes.`);
     return { frames, costCents, minutes, finished: last.finished, timedOut: interrupted };
   } catch (error) {
+    // Stop it first (the launcher's stop: interrupt, status reads, archive; it never throws), so a session the trial
+    // can no longer follow does not run on to its budget.
+    const stop = await stopFollowedSession(api, sessionId, { finished: false, sleep, log });
+    if (stop.errors.length > 0) log(`Stopping ${sessionId} reported: ${stop.errors.join("; ")}`);
     // Never leave the reserve open or the session unaccounted for: count at least the whole budget.
     let settledAt = FRAMES_BUDGET_CENTS;
     try {
