@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
 import { readBoard } from "../shift/board.js";
 import { readPause } from "../shift/controls.js";
+import { TICK_LOCK } from "../shift/tick-lock.js";
 import { keyFileApi, runShift, SETTINGS_ENV, SHIFT_CLIENT_LIMITS, type ShiftCliDeps } from "../shift/cli.js";
 import { admitBrief, readJobs, saveJob } from "../shift/jobs.js";
 import { appendLedger } from "../shift/ledger.js";
@@ -257,5 +258,58 @@ describe("shift pause and resume", () => {
   it("needs the settings file, like every command", async () => {
     expect(await runShift(["pause", "a reason"], deps())).toBe(1);
     expect(printed.join("\n")).toContain("The settings file is required");
+  });
+});
+
+describe("shift pause and resume take the tick lock", () => {
+  const freshLock = async (): Promise<void> => {
+    await writeFile(path.join(workRoot, TICK_LOCK), `${JSON.stringify({ pid: 999999, at: NOW.toISOString(), token: "a-running-tick" })}\n`);
+  };
+
+  it("refuses, writing nothing, while a tick holds the lock", async () => {
+    await freshLock();
+    const waits: number[] = [];
+    const held = {
+      ...deps(),
+      sleep: (ms: number): Promise<void> => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    };
+    expect(await runShift(["pause", "a reason", "--settings", settingsFile], held)).toBe(1);
+    expect(printed.join("\n")).toContain("a tick is running; try again");
+    expect(waits.length).toBeGreaterThan(0);
+    expect(await readPause(workRoot)).toBeNull();
+    await rm(path.join(workRoot, TICK_LOCK));
+    await runShift(["pause", "a reason", "--settings", settingsFile], deps());
+    await freshLock();
+    printed = [];
+    expect(await runShift(["resume", "--settings", settingsFile], held)).toBe(1);
+    expect(printed.join("\n")).toContain("a tick is running; try again");
+    expect(await readPause(workRoot)).toMatchObject({ reason: "a reason" });
+  });
+
+  it("waits briefly and goes on when the tick finishes", async () => {
+    await freshLock();
+    let waits = 0;
+    const waiting = {
+      ...deps(),
+      sleep: async (): Promise<void> => {
+        waits += 1;
+        if (waits === 2) await rm(path.join(workRoot, TICK_LOCK));
+      },
+    };
+    expect(await runShift(["pause", "a reason", "--settings", settingsFile], waiting)).toBe(0);
+    expect(waits).toBe(2);
+    expect(await readPause(workRoot)).toMatchObject({ reason: "a reason" });
+    // The lock is not left behind.
+    expect((await readdir(workRoot)).filter((name) => name.startsWith(TICK_LOCK))).toEqual([]);
+  });
+});
+
+describe("shift usage", () => {
+  it("lists the control's judgement among the tick's passes", async () => {
+    expect(await runShift(["dance"], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("pull requests, collect, the control's judgement, publish, follow, start, reserve");
   });
 });

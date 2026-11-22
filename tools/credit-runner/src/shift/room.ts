@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { describeError } from "../task.js";
+import { controlGate } from "./controls.js";
 import type { JobState, JobStatus } from "./jobs.js";
 import { dayCommittedCents, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
@@ -13,7 +14,10 @@ import type { Pot, ShiftSettings } from "./settings.js";
  * Whether the conveyor may start new work now, and the heartbeat the board
  * shows for it (R32). The tick acts on it; the board can work it out again
  * from the files alone. Quiet hours, the pause switch and anything the
- * conveyor cannot read stop both start and reserve. Reserve also stops at the
+ * conveyor cannot read stop reserve; the last also stops start. Quiet hours and
+ * the pause stop only a start that would create a session: a job that already
+ * has one, or may have one, is never held back, so a live session is never left
+ * unwatched. Reserve also stops at the
  * day's ceiling, at the open pull request limit and when every usable pot is
  * at its running limit. Start does not stop for those three: its money is
  * already reserved, and the jobs it would start are the ones that hold the
@@ -78,10 +82,17 @@ export interface RoomInput {
 }
 
 export interface Room {
-  /** Why nothing may start now; empty when the start pass may run. */
+  /** Why no start may run at all (an unreadable ledger or job folder); empty when the start pass may run. */
   readonly startStops: readonly string[];
-  /** Why nothing may be reserved now: the start stops and the reserve limits; empty when the reserve pass may run. */
+  /** Why no fresh session may be created now (quiet hours, the pause); a job that already has or may have a session is still moved on. */
+  readonly freshStops: readonly string[];
+  /** Why nothing may be reserved now: the fresh stops, the start stops, the reserve limits and the control gate; empty when the reserve pass may run. */
   readonly reserveStops: readonly string[];
+  /**
+   * Set while the day's control is admitted and not yet judged: only a control may be reserved,
+   * and the text is also the last of reserveStops (so hadRoom is false). Null otherwise.
+   */
+  readonly controlGate: string | null;
   readonly hadWork: boolean;
   readonly hadCredit: boolean;
   /** R32: false whenever the conveyor deliberately starts nothing new. */
@@ -112,27 +123,32 @@ export function reserveLimits(input: Pick<RoomInput, "settings" | "jobs" | "ledg
 
 export function roomOf(input: RoomInput): Room {
   const { settings, jobs, ledger, now } = input;
+  const freshStops: string[] = [];
+  if (inQuietHours(settings.quietHours, now)) freshStops.push(`quiet hours (${settings.quietHours?.from ?? ""} to ${settings.quietHours?.to ?? ""})`);
+  if (input.paused !== null) freshStops.push(`paused: ${input.paused.reason}`);
   const startStops: string[] = [];
-  if (inQuietHours(settings.quietHours, now)) startStops.push(`quiet hours (${settings.quietHours?.from ?? ""} to ${settings.quietHours?.to ?? ""})`);
-  if (input.paused !== null) startStops.push(`paused: ${input.paused.reason}`);
   if (ledger.badLines > 0) startStops.push(`the ledger has ${String(ledger.badLines)} line(s) that cannot be read`);
   if (input.unreadableJobs > 0) startStops.push(`${String(input.unreadableJobs)} job folder(s) cannot be read`);
 
   const waiting = jobs.filter((job) => job.status === "waiting").sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const nextBudget = waiting[0]?.budgetCents ?? DEFAULT_BUDGET_CENTS;
-  const reserveStops = [...startStops, ...reserveLimits(input, nextBudget)];
+  const reserveStops = [...freshStops, ...startStops, ...reserveLimits(input, nextBudget)];
   const prs = input.openPrs;
   if (prs.kind === "counted" && prs.count >= settings.maxOpenPrs) {
     reserveStops.push(`${String(prs.count)} night-shift pull requests are open; the limit is ${String(settings.maxOpenPrs)}`);
   }
   if (prs.kind === "failed") reserveStops.push(`the open pull requests could not be counted: ${prs.reason}`);
+  const gate = controlGate(jobs, localDay(now));
+  if (gate !== null) reserveStops.push(gate);
 
   // A reserved job's money is already held; otherwise some pot must be able to pay for the next job, places aside.
   const reserved = jobs.some((job) => job.status === "reserved");
   const canPay = choosePot({ pots: settings.pots, ledger, budgetCents: nextBudget, running: new Map(), maxRunningPerPot: Number.POSITIVE_INFINITY, emptyUntil: input.emptyUntil, now }).ok;
   return {
     startStops,
+    freshStops,
     reserveStops,
+    controlGate: gate,
     hadWork: waiting.length > 0 || reserved,
     hadCredit: reserved || canPay,
     hadRoom: reserveStops.length === 0,

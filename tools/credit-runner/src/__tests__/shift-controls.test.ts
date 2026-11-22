@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readBoard, type Board } from "../shift/board.js";
-import { CONTROL_ALARM, CONTROL_BRIEF, CONTROL_JUDGED, CONTROL_SOURCE, controlDue, judgeControl, pause, PAUSE_FILE, PAUSE_UNREADABLE, readPause, resume } from "../shift/controls.js";
+import { CONTROL_ALARM, CONTROL_BRIEF, CONTROL_JUDGED, CONTROL_SOURCE, controlDue, judgeControl, judgeControlJob, pause, PAUSE_FILE, PAUSE_UNREADABLE, readPause, resume } from "../shift/controls.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
 import { appendLedger, readLedger } from "../shift/ledger.js";
 import type { PublishDeps } from "../shift/publish.js";
@@ -103,7 +103,7 @@ interface DepsOptions {
 }
 
 /** An API whose session finds the defect already gone: no patch file, the precondition record only. */
-const stoppedApi = (costCents = 31): FakeApi =>
+const stoppedApi = (costCents: number | null = 31): FakeApi =>
   new FakeApi([{ history: happyEvents(happy), stream: [] }], { "verify.mjs": null, "precondition.json": '{"ok":false}', "report.md": "Stopped at the precondition.\n" }, { listCostCents: costCents });
 
 /** An API whose session carries on and returns patches: what a control must never do. */
@@ -310,13 +310,23 @@ describe("the control brief", () => {
     expect(admitted.job.timeoutMinutes).toBeLessThanOrEqual(30);
   });
 
-  it("greps for a marker that no tracked file outside its own folder contains", async () => {
+  it("greps for a marker that no tracked file outside its own folder contains, from the root and from a subfolder", async () => {
     const text = await readFile(CONTROL_BRIEF, "utf8");
-    const marker = /git grep -q -F -e (\S+)/u.exec(text)?.[1];
-    expect(marker).toBeDefined();
-    expect(marker?.length ?? 0).toBeGreaterThan(30);
-    const found = spawnSync("git", ["grep", "-q", "-F", "-e", marker ?? "", "--", ".", ":(exclude)tools/credit-runner/controls"], { cwd: path.dirname(CONTROL_BRIEF), encoding: "utf8" });
-    expect(found.status).toBe(1); // exit 1 means no match; any other code is an error in the search itself
+    const command = /^precondition: "(.*)"$/mu.exec(text)?.[1] ?? "";
+    expect(command.startsWith("git grep ")).toBe(true);
+    // The command as the agent shell reads it: words, with single quotes taken off, after "git grep".
+    const args = (command.match(/'[^']*'|\S+/gu) ?? []).map((word) => (word.startsWith("'") ? word.slice(1, -1) : word)).slice(2);
+    const marker = args[args.indexOf("-e") + 1] ?? "";
+    expect(marker.length).toBeGreaterThan(30);
+    const packageDir = path.resolve(path.dirname(CONTROL_BRIEF), "..");
+    const folders = [packageDir, path.join(packageDir, "src", "shift"), path.dirname(CONTROL_BRIEF)];
+    for (const cwd of folders) {
+      const found = spawnSync("git", ["grep", ...args], { cwd, encoding: "utf8" });
+      expect(found.status, `from ${cwd}`).toBe(1); // exit 1 means no match; any other code is an error in the search itself
+    }
+    // The pathspec is not empty: the same form finds a string that is in a tracked file, from a subfolder too.
+    const present = ["grep", "-q", "-F", "-e", "export const REQUEUE_REASON", "--", ":/", ":(top,exclude)tools/credit-runner/controls"];
+    expect(spawnSync("git", present, { cwd: folders[1], encoding: "utf8" }).status).toBe(0);
   });
 });
 
@@ -376,9 +386,10 @@ describe("the daily control in the tick", () => {
     const deps = tickDeps({ withControl: true, settings: { maxRunningPerPot: 5 } });
     await tick(deps);
     expect(await controlIds()).toEqual([`control-${TODAY}`]);
-    // The same tick reserved it: admitted before the reserve pass, not after it.
+    // The same tick reserved it: admitted before the reserve pass, not after it. Nothing else is reserved before it is judged.
     expect((await jobById(`control-${TODAY}`)).status).toBe("reserved");
-    expect(await reservedJobs()).toContain(`control-${TODAY}`);
+    expect(await reservedJobs()).toEqual([`control-${TODAY}`]);
+    expect((await jobById("job-a")).status).toBe("waiting");
 
     clock = new Date(clock.getTime() + TICK_MS);
     await tick(deps);
@@ -465,5 +476,166 @@ describe("the daily control in the tick", () => {
     const first = (await board()).needsYou[0];
     expect(first).toMatchObject({ kind: "alarm", title: CONTROL_ALARM });
     expect(first?.detail).toContain("control failed");
+  });
+});
+
+describe("the control gates the day", () => {
+  const gateSettings = { maxRunningPerPot: 1 };
+
+  it("is reserved before a job whose id sorts ahead of it, which waits until the control is judged", async () => {
+    await waitingJob("a-job");
+    const deps = tickDeps({ withControl: true, settings: gateSettings });
+    await tick(deps);
+    expect(await reservedJobs()).toEqual([`control-${TODAY}`]);
+    expect((await jobById("a-job")).status).toBe("waiting");
+    expect((await board()).heartbeat.hadRoom).toBe(false);
+    expect(logs.join("\n")).toContain("waiting for today's control");
+
+    let judged = false;
+    for (let index = 0; index < 12 && !judged; index += 1) {
+      clock = new Date(clock.getTime() + TICK_MS);
+      await tick(deps);
+      judged = judgements(await jobById(`control-${TODAY}`)).length > 0;
+      // While the control is unjudged, nothing else is reserved.
+      if (!judged) expect((await jobById("a-job")).status).toBe("waiting");
+    }
+    expect(judged).toBe(true);
+    expect(judgements(await jobById(`control-${TODAY}`))).toEqual([`${CONTROL_JUDGED}passed`]);
+    // Judged passed in that tick: the reserve pass then went on as before.
+    expect((await jobById("a-job")).status).toBe("reserved");
+  });
+
+  it("holds the other jobs for good when the control fails, because the shift is paused", async () => {
+    await waitingJob("a-job");
+    const deps = tickDeps({ withControl: true, api: patchingApi(), settings: gateSettings });
+    await runTicksUntilQuiet(deps);
+    expect((await readPause(workRoot))?.reason).toMatch(/^control failed: /u);
+    expect((await jobById("a-job")).status).toBe("waiting");
+  });
+
+  it("holds nothing when no control has been admitted", async () => {
+    await waitingJob("a-job");
+    await tick(tickDeps({ settings: gateSettings }));
+    expect((await jobById("a-job")).status).toBe("reserved");
+  });
+});
+
+describe("a control whose cost is not known", () => {
+  it("fails even though it stopped at its precondition and its booked cost is under 50 cents", async () => {
+    await runTicksUntilQuiet(tickDeps({ withControl: true, api: stoppedApi(null) }));
+    const control = await jobById(`control-${TODAY}`);
+    expect(control).toMatchObject({ status: "thrown-out", reason: "the defect is no longer there" });
+    expect(control.costCents).toBeLessThanOrEqual(50); // counted at its budget, which is what made it look cheap
+    expect((await readPause(workRoot))?.reason).toMatch(/^control failed: .*its cost is not known/u);
+    expect((await board()).needsYou[0]).toMatchObject({ title: CONTROL_ALARM });
+  });
+});
+
+describe("the pause and quiet hours never strand a live session", () => {
+  const liveFields = (id: string): Partial<JobState> => ({ sessionId: "sesn_1", startedAt: iso(minutesAgo(2)), runDir: path.join(workRoot, "runs", id, "r1"), baseSha: happy.base });
+
+  it("moves a reserved job that already has a session to building while paused", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await jobIn("job-r", "reserved", liveFields("job-r"));
+    const api = patchingApi();
+    const report = await tick(tickDeps({ api }));
+    expect((await jobById("job-r")).status).toBe("building");
+    expect(report.started).toBe(1);
+    expect(api.created).toBe(0);
+  });
+
+  it("does not create a session for a fresh reserved job while paused", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await jobIn("job-r", "reserved");
+    const api = patchingApi();
+    const report = await tick(tickDeps({ api }));
+    expect(report.started).toBe(0);
+    expect((await jobById("job-r")).status).toBe("reserved");
+    expect((await jobById("job-r")).startedAt).toBeNull();
+    expect(api.created).toBe(0);
+    expect(logs.join("\n")).toContain(`paused: ${PAUSE_REASON}`);
+  });
+
+  it("holds a fresh create but not a session that already exists in quiet hours", async () => {
+    await jobIn("job-fresh", "reserved");
+    await jobIn("job-live", "reserved", liveFields("job-live"));
+    const api = patchingApi();
+    await tick(tickDeps({ api, settings: { quietHours: { from: "21:00", to: "23:00" } } }));
+    expect((await jobById("job-live")).status).toBe("building");
+    expect((await jobById("job-fresh")).status).toBe("reserved");
+    expect(api.created).toBe(0);
+  });
+
+  it("still creates the session once the pause is lifted", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await jobIn("job-r", "reserved");
+    const api = patchingApi();
+    const deps = tickDeps({ api });
+    await tick(deps);
+    await resume(workRoot);
+    clock = new Date(clock.getTime() + TICK_MS);
+    expect((await tick(deps)).started).toBe(1);
+    expect(api.created).toBe(1);
+  });
+});
+
+describe("delivery never publishes a control", () => {
+  it("leaves a control that is ready where it is and calls neither git nor gh", async () => {
+    const calls: string[] = [];
+    const deps = tickDeps();
+    const watched: TickDeps = {
+      ...deps,
+      publish: {
+        ...deps.publish,
+        run: (cmd, args, opts) => {
+          calls.push(`${cmd} ${args.join(" ")}`);
+          return deps.publish.run(cmd, args, opts);
+        },
+      },
+    };
+    // Judged already (so the judgement does not throw it out): only the delivery guard stands between it and a pull request.
+    await jobIn("control-2030-01-21", "ready", { source: CONTROL_SOURCE, runDir: path.join(workRoot, "runs", "c", "r1"), baseSha: happy.base, sessionId: "sesn_1" });
+    const ready = await jobById("control-2030-01-21");
+    await saveJob(queueDir, { ...ready, history: [...ready.history, { at: iso(minutesAgo(1)), status: "ready", note: `${CONTROL_JUDGED}passed` }] });
+    await tick(watched);
+    expect((await jobById("control-2030-01-21")).status).toBe("ready");
+    expect(calls.filter((call) => !call.startsWith("gh pr list"))).toEqual([]);
+    // Delivery was never attempted: an attempt on this set-up would have been refused and shown as an alarm.
+    expect((await board()).needsYou.map((entry) => entry.title)).not.toContain("This PC's set-up stops delivery");
+    expect((await jobById("control-2030-01-21")).reason).toBeNull();
+  });
+});
+
+describe("a judgement whose save failed", () => {
+  it("is made again by the next tick, which pauses again and raises the alarm once", async () => {
+    const runDir = path.join(workRoot, "runs", "control-2030-01-21", "r1");
+    await mkdir(runDir, { recursive: true });
+    await writeFile(path.join(runDir, "result.json"), JSON.stringify({ result: { outputs: ["0001-x.patch"] }, costCents: 31, costKnown: true }));
+    const held = await jobIn("control-2030-01-21", "held", { source: CONTROL_SOURCE, sensitive: true, runDir, costCents: 31, reason: "it touches a sensitive area, so a person looks first" });
+    const deps = {
+      workRoot,
+      queueDir,
+      now: () => clock,
+      log: (line: string): void => {
+        logs.push(line);
+      },
+    };
+
+    await expect(judgeControlJob(held, { ...deps, save: () => Promise.reject(new Error("the disk is full")) })).rejects.toThrow("the disk is full");
+    // The pause was written before the save, so it stands; the job was not marked judged.
+    expect((await readPause(workRoot))?.reason).toMatch(/^control failed: /u);
+    expect(judgements(await jobById("control-2030-01-21"))).toEqual([]);
+
+    clock = new Date(clock.getTime() + TICK_MS);
+    await tick(tickDeps());
+    expect(judgements(await jobById("control-2030-01-21"))).toHaveLength(1);
+    expect((await readPause(workRoot))?.reason).toMatch(/^control failed: /u);
+    expect((await readPause(workRoot))?.at).toBe(clock.toISOString());
+    expect((await board()).needsYou.filter((entry) => entry.title === CONTROL_ALARM)).toHaveLength(1);
+
+    // And once judged it is not judged a third time.
+    clock = new Date(clock.getTime() + TICK_MS);
+    await tick(tickDeps());
+    expect(judgements(await jobById("control-2030-01-21"))).toHaveLength(1);
   });
 });

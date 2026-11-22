@@ -14,6 +14,7 @@ import { dollars, localDay } from "./measures.js";
 import { loadSettings, type Pot, type ShiftSettings } from "./settings.js";
 import { masterFactsFor, readEmptyUntil } from "./steps.js";
 import { keyFilesOf, ledgerAlarm, pauseAlarm, tick, unreadableJobAlarm } from "./tick.js";
+import { withTickLock } from "./tick-lock.js";
 import { runFramesTrial } from "./trials/frames-trial.js";
 
 /** The environment variable that may name the settings file: a path, never a secret. */
@@ -27,7 +28,7 @@ named by --settings <file> or the NIGHT_SHIFT_SETTINGS environment variable (a p
 
 From the repo root:
   pnpm --filter @omnitwin/credit-runner shift tick
-      one pass under the lock: pull requests, collect, publish, follow, start, reserve; writes board.json
+      one pass under the lock: pull requests, collect, the control's judgement, publish, follow, start, reserve; writes board.json
   pnpm --filter @omnitwin/credit-runner shift status
       the board in words, from the work root's files; calls no API and nothing on the network
   pnpm --filter @omnitwin/credit-runner shift add <brief.md>
@@ -46,6 +47,8 @@ export interface ShiftCliDeps {
   readonly now: () => Date;
   /** Builds a pot's client from its key file at the moment of use. status and add never call it. */
   readonly apiFor: (settings: ShiftSettings, pot: Pot) => Promise<SandboxApi>;
+  /** Test seam: the wait for a running tick (default: real time). */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 const isCommand = (value: string | undefined): value is Command => COMMANDS.some((command) => command === value);
@@ -188,6 +191,28 @@ async function runStatus(settings: ShiftSettings, deps: ShiftCliDeps): Promise<n
   return 0;
 }
 
+/** How long pause and resume wait for a running tick: a few short waits, then they refuse. */
+const LOCK_ATTEMPTS = 5;
+const LOCK_WAIT_MS = 1000;
+
+/**
+ * Runs a change to the pause file under the tick lock, so a resume cannot race
+ * a tick that is pausing the shift for a failed control. A tick that holds the
+ * lock for longer than a few seconds makes the command refuse, changing nothing.
+ */
+async function underTickLock(settings: ShiftSettings, deps: ShiftCliDeps, change: () => Promise<number>): Promise<number> {
+  const sleep = deps.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 1; ; attempt += 1) {
+    const result = await withTickLock(settings.workRoot, deps.now, change);
+    if (result !== "busy") return result;
+    if (attempt >= LOCK_ATTEMPTS) {
+      deps.out("Nothing was changed: a tick is running; try again in a minute.");
+      return 1;
+    }
+    await sleep(LOCK_WAIT_MS);
+  }
+}
+
 /** The pause switch, as a person uses it: the reason is the rest of the command line, so quotes are optional. */
 async function runPause(settings: ShiftSettings, words: readonly string[], deps: ShiftCliDeps): Promise<number> {
   const reason = words.join(" ").trim();
@@ -277,8 +302,9 @@ export async function runShift(argv: readonly string[], deps: ShiftCliDeps): Pro
     if (command === "tick") return await runTickCommand(settings, deps);
     if (command === "status") return await runStatus(settings, deps);
     if (command === "add") return await runAdd(settings, positionals[1], deps);
-    if (command === "pause") return await runPause(settings, positionals.slice(1), deps);
-    if (command === "resume") return await runResume(settings, deps);
+    const loaded = settings;
+    if (command === "pause") return await underTickLock(loaded, deps, () => runPause(loaded, positionals.slice(1), deps));
+    if (command === "resume") return await underTickLock(loaded, deps, () => runResume(loaded, deps));
     return await runTrialFrames(settings, values.pot, deps);
   } catch (error) {
     const line = `shift ${command}: ${describeError(error)}`;

@@ -229,9 +229,12 @@ export async function reserveStep(
  * Reserved to building, never making a second session (R25): a job with a
  * session id moves on; a job that may already have one (a start began, or the
  * reservation is ten minutes old) is looked up by its metadata and never
- * created for; only a fresh job creates, after saving `startedAt`.
+ * created for; only a fresh job creates, after saving `startedAt`. With
+ * `holdFresh` (why no session may be created now: quiet hours, the pause) a
+ * job that would create is left as it is, and nothing else changes: a live
+ * session is always moved on or looked for, never stranded.
  */
-export async function startStep(job: JobState, deps: StepDeps): Promise<JobState> {
+export async function startStep(job: JobState, deps: StepDeps, holdFresh?: string): Promise<JobState> {
   if (job.status !== "reserved") return job;
   const now = deps.now();
   if (job.sessionId !== null) {
@@ -248,6 +251,10 @@ export async function startStep(job: JobState, deps: StepDeps): Promise<JobState
   if (job.startedAt !== null || job.reservedAt === null || ageMs(job.reservedAt, now) >= LOOK_MS) return lookForSession(job, pot, deps, now);
   if (!pot.confirmedNoCard || pot.hold !== null) {
     return giveBack(job, deps, now, `${pot.id} may not be used now (${pot.hold ?? "not confirmed as having no card"})`, false);
+  }
+  if (holdFresh !== undefined) {
+    deps.log(`job ${job.id}: no session is created now (${holdFresh}); it stays reserved`);
+    return job;
   }
   return startFresh(job, pot, deps, now);
 }

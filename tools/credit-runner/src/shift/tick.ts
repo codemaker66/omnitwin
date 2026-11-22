@@ -2,7 +2,7 @@ import path from "node:path";
 import { keyFilePresent } from "../keys.js";
 import { describeError } from "../task.js";
 import { buildBoard, minimalBoard, writeBoard, type NeedsYou } from "./board.js";
-import { admitControl, CONTROL_ALARM, CONTROL_FAILED, controlDue, judgeControlJob, needsJudging, PAUSE_UNREADABLE, readPause, type Pause } from "./controls.js";
+import { admitControl, CONTROL_ALARM, CONTROL_FAILED, CONTROL_SOURCE, controlDue, judgeControlJob, needsJudging, PAUSE_UNREADABLE, readPause, type Pause } from "./controls.js";
 import { hasRequeued, move, readJobs, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
 import { readLedger, type Ledger } from "./ledger.js";
 import { localDay } from "./measures.js";
@@ -360,7 +360,8 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   for (const job of pass.all().filter(needsJudging).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     await pass.advance(job, (current) => judgeControlJob(current, controlDeps));
   }
-  for (const job of pass.inStatus("ready")) await pass.advance(job, (current) => publishStep(current, deps, pass));
+  // A control is never delivered, whatever state its judgement is in.
+  for (const job of pass.inStatus("ready").filter((candidate) => candidate.source !== CONTROL_SOURCE)) await pass.advance(job, (current) => publishStep(current, deps, pass));
   for (const job of pass.inStatus("thrown-out")) {
     if (job.reason === REQUEUE_REASON && !hasRequeued(job)) await pass.advance(job, (current) => requeueLater(current, deps));
   }
@@ -383,19 +384,26 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   if (room.startStops.length > 0) {
     deps.log(`starts nothing: ${room.startStops.join("; ")}`);
   } else {
+    // Quiet hours and the pause hold back only a start that would create a session.
+    const holdFresh = room.freshStops.length > 0 ? room.freshStops.join("; ") : undefined;
     for (const job of pass.inStatus("reserved")) {
-      const next = await pass.advance(job, (current) => startStep(current, deps));
+      const next = await pass.advance(job, (current) => startStep(current, deps, holdFresh));
       if (next.status === "building") pass.started += 1;
     }
   }
   await pass.checkpoint();
 
-  if (room.reserveStops.length > 0) {
+  // The control gate holds every job but a control; any other stop holds them all.
+  const blocking = room.reserveStops.filter((stop) => stop !== room.controlGate);
+  if (blocking.length > 0) {
     if (pass.inStatus("waiting").length > 0) deps.log(`reserves nothing: ${room.reserveStops.join("; ")}`);
   } else {
+    const waiting = pass.inStatus("waiting");
+    if (room.controlGate !== null && waiting.some((job) => job.source !== CONTROL_SOURCE)) deps.log(`reserves no other job: ${room.controlGate}`);
     // A start may have found a pot's credit gone: read the marks again before anything is reserved.
     const emptyForReserve = await readEmptyUntil(settings.workRoot, logOf(deps));
-    for (const job of pass.inStatus("waiting")) {
+    const controlsFirst = [...waiting.filter((job) => job.source === CONTROL_SOURCE), ...(room.controlGate === null ? waiting.filter((job) => job.source !== CONTROL_SOURCE) : [])];
+    for (const job of controlsFirst) {
       if (pass.stopped() !== null) {
         pass.skipped += 1;
         break;

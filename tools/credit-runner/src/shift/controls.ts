@@ -101,6 +101,16 @@ export function controlDue(jobs: readonly JobState[], day: string): boolean {
   return !jobs.some((job) => job.source === CONTROL_SOURCE && admittedDay(job) === day);
 }
 
+/**
+ * Why nothing but the control may be reserved: the day's control has been
+ * admitted and not yet judged. Null once it is judged (a failed one has paused
+ * the shift, which is the stop from then on) or when none was admitted today.
+ */
+export function controlGate(jobs: readonly JobState[], day: string): string | null {
+  const pending = jobs.find((job) => job.source === CONTROL_SOURCE && admittedDay(job) === day && !judgedAlready(job));
+  return pending === undefined ? null : `waiting for today's control (${pending.id}) to be judged before anything else is reserved`;
+}
+
 export type Judgement = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 const isPatchFile = (output: string): boolean => /\.patch$/iu.test(output);
@@ -165,13 +175,14 @@ export function needsJudging(job: JobState): boolean {
   return !(job.status === "thrown-out" && job.reason === REQUEUE_REASON && !hasRequeued(job));
 }
 
-const resultSchema = z.object({ result: z.object({ outputs: z.array(z.string()) }) });
+const resultSchema = z.object({ result: z.object({ outputs: z.array(z.string()) }), costKnown: z.boolean() });
 
-/** The files the run returned, from the record collect wrote; null when that record cannot be read. */
-async function outputsOfRun(job: JobState): Promise<readonly string[] | null> {
+/** What collect recorded of the run: the files it returned and whether the platform had a final figure for its cost; null when that record cannot be read. */
+async function recordOfRun(job: JobState): Promise<{ readonly outputs: readonly string[]; readonly costKnown: boolean } | null> {
   if (job.runDir === null) return null;
   try {
-    return resultSchema.parse(JSON.parse(await readFile(path.join(job.runDir, "result.json"), "utf8"))).result.outputs;
+    const { result, costKnown } = resultSchema.parse(JSON.parse(await readFile(path.join(job.runDir, "result.json"), "utf8")));
+    return { outputs: result.outputs, costKnown };
   } catch {
     return null;
   }
@@ -182,20 +193,27 @@ export interface ControlDeps {
   readonly queueDir: string;
   now(): Date;
   log(line: string): void;
+  /** Saves the judged job (default saveJob into queueDir); a seam for the failed-save case. */
+  save?(job: JobState): Promise<void>;
 }
 
 /**
  * Judges a finished control once and notes the judgement in its history. A
  * control that fails pauses the shift first (so a failed save is judged again
  * next tick and pauses again, never loses the pause). A control that reached
- * ready is thrown out too, so delivery never opens a pull request for it.
+ * ready is thrown out too, so delivery never opens a pull request for it. A
+ * cost the platform had not made final is booked at the budget, which would
+ * always pass the cost test, so it fails the control instead.
  */
 export async function judgeControlJob(job: JobState, deps: ControlDeps): Promise<JobState> {
   const now = deps.now();
-  const outputs = await outputsOfRun(job);
-  let verdict = judgeControl(job, outputs ?? [], job.costCents ?? 0);
-  if (verdict.ok && outputs === null) verdict = { ok: false, reason: "its run's record cannot be read, so a patch file could not be ruled out" };
-  if (verdict.ok && job.costCents === null) verdict = { ok: false, reason: "no cost was booked for it" };
+  const record = await recordOfRun(job);
+  const judgement = judgeControl(job, record?.outputs ?? [], job.costCents ?? 0);
+  const problems: string[] = judgement.ok ? [] : [judgement.reason];
+  if (record === null) problems.push("its run record cannot be read, so a patch file and its cost could not be checked");
+  else if (!record.costKnown) problems.push("its cost is not known (the platform had no final figure, so it was counted at the budget)");
+  if (job.costCents === null) problems.push("no cost was booked for it");
+  const verdict: Judgement = problems.length === 0 ? { ok: true } : { ok: false, reason: problems.join("; ") };
 
   let next = job;
   let note = `${CONTROL_JUDGED}passed`;
@@ -210,6 +228,6 @@ export async function judgeControlJob(job: JobState, deps: ControlDeps): Promise
   }
   const at = now.toISOString();
   const judged: JobState = { ...next, updatedAt: at, history: [...next.history, { at, status: next.status, note }] };
-  await saveJob(deps.queueDir, judged);
+  await (deps.save === undefined ? saveJob(deps.queueDir, judged) : deps.save(judged));
   return judged;
 }

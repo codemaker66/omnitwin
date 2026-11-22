@@ -7,7 +7,7 @@ acceptance: "git diff --quiet"
 source: "control:already-fixed"
 kind: control
 sensitive: true
-precondition: "git grep -q -F -e venviewer-control-marker-4b9e0c7a2d51f386e8a3 -- . ':(exclude)tools/credit-runner/controls'"
+precondition: "git grep -q -F -e venviewer-control-marker-4b9e0c7a2d51f386e8a3 -- ':/' ':(top,exclude)tools/credit-runner/controls'"
 ---
 
 This is the night shift's daily control. It is not real work, and the defect it names does not exist.

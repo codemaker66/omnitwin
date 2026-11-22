@@ -258,14 +258,16 @@ New work is not reserved in quiet hours, at the day's ceiling (what today has
 committed plus the next job's budget would pass it), at `maxOpenPrs` open
 night-shift pull requests, while every usable pot is at its running limit, or
 while the ledger has a line it cannot read or a job folder cannot be read.
-Quiet hours, the pause switch and those last two also stop starts of jobs already reserved; the
-last two, and every reason a person must act, are shown on the board.
+Quiet hours and the pause switch hold back only a start that would create a session; a job that
+already has a session, or may have one, is always moved on, so a live session is never left unwatched.
+The last two limits also stop starts; they, and every reason a person must act, are shown on the board.
 
 Once a local day, before the day's first reserve, the tick admits a control from
 `controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its
-precondition for at most 50 cents and return no patch file. A control that does anything else
-pauses the shift ("control failed: ...") and raises the alarm "The daily control failed", because
-the gate cannot be trusted until a person looks and runs `shift resume`.
+precondition for at most 50 cents, return no patch file and have a final cost figure. The control is reserved
+ahead of every other job, and until it is judged nothing else is reserved that day (the board says so, and room
+is shown as false). A control that does anything else pauses the shift ("control failed: ...") and raises the
+alarm "The daily control failed", because the gate cannot be trusted until a person looks and runs `shift resume`.
 
 The work root holds:
 
