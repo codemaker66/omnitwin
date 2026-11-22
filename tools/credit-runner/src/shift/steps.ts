@@ -10,10 +10,20 @@ import { bookedCost, reviewMarkdown } from "../sandbox/launcher.js";
 import { masterFacts } from "../sandbox/master.js";
 import { BASE_FETCH_FAILED } from "../sandbox/patches.js";
 import { reviewRun, type Review } from "../sandbox/review.js";
-import { finishSession, followOnce, startSession, stopFollowedSession, type SessionRunResult } from "../sandbox/session.js";
+import {
+  finishSession,
+  followOnce,
+  listCostUsd,
+  startSession,
+  stopFollowedSession,
+  uploadRunFiles,
+  type FollowResult,
+  type RunFiles,
+  type SessionRunResult,
+} from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
 import { AGENT_MODEL, describeError, parseTask, type Task } from "../task.js";
-import { move, saveJob, type JobState } from "./jobs.js";
+import { EXTRA_SESSIONS_NOTE, move, saveJob, sensitivePath, type JobState } from "./jobs.js";
 import { appendLedger, readLedger, type Ledger } from "./ledger.js";
 import { choosePot, currentCycle } from "./pots.js";
 import type { Pot, ShiftSettings } from "./settings.js";
@@ -41,6 +51,13 @@ export interface StepDeps {
   log(line: string): void;
   /** Test seam: the waits while a session is stopped (default: real time). */
   readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * Whether this tick still holds its lock (the tick passes its lock's refresh).
+   * Asked just before a start saves `startedAt`: a tick that lost its lock may
+   * be working from a state the tick that took over has already changed (a
+   * reservation given back), so it creates nothing. Left out, nothing is asked.
+   */
+  readonly stillHoldsLock?: () => Promise<boolean>;
 }
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -242,13 +259,15 @@ export async function startStep(job: JobState, deps: StepDeps, holdFresh?: strin
     return save(deps, { ...move(job, "building", `following session ${job.sessionId}`, now), startedAt: job.startedAt ?? iso(now), runDir });
   }
   let pot: Pot;
+  let cycle: string;
   try {
     if (job.cycle === null) throw new Error("the job is reserved in no cycle");
+    cycle = job.cycle;
     pot = potNamed(deps.settings, job.pot);
   } catch (error) {
     return keep(job, deps, now, `cannot start: ${describeError(error)}`);
   }
-  if (job.startedAt !== null || job.reservedAt === null || ageMs(job.reservedAt, now) >= LOOK_MS) return lookForSession(job, pot, deps, now);
+  if (job.startedAt !== null || job.reservedAt === null || ageMs(job.reservedAt, now) >= LOOK_MS) return lookForSession(job, pot, cycle, deps, now);
   if (!pot.confirmedNoCard || pot.hold !== null) {
     return giveBack(job, deps, now, `${pot.id} may not be used now (${pot.hold ?? "not confirmed as having no card"})`, false);
   }
@@ -260,49 +279,117 @@ export async function startStep(job: JobState, deps: StepDeps, holdFresh?: strin
 }
 
 /**
- * The newest session in the pot whose metadata names this shift job and that
- * the ledger has not settled. A settled session belongs to an earlier attempt
- * (a requeued job keeps its id): it is never adopted. Archived sessions are
- * listed too, so one that spent is never left unsettled. Only sessions
- * created since the job was reserved (or, failing that, admitted), less some
- * slack for the platform's clock, can be this job's.
+ * The sessions in the pot whose metadata names this shift job and that the
+ * ledger has not settled, newest first. A settled session belongs to an
+ * earlier attempt (a requeued job keeps its id) or was already stopped as an
+ * extra: it is never adopted. Archived sessions are listed too, so one that
+ * spent is never left unsettled. Only sessions created since the job was
+ * reserved (or, failing that, admitted), less some slack for the platform's
+ * clock, can be this job's.
  */
-async function findSession(job: JobState, pot: Pot, deps: StepDeps): Promise<string | null> {
-  const api = await deps.apiFor(pot);
+async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Promise<string[]> {
   const ledger = await readLedger(deps.ledgerFile);
-  const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.job === job.id && line.sessionId !== null ? [line.sessionId] : [])));
+  const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.sessionId !== null ? [line.sessionId] : [])));
   const since = job.reservedAt ?? job.history[0]?.at ?? job.updatedAt;
   const createdSince = new Date(Date.parse(since) - CLOCK_SLACK_MS).toISOString();
   const matches: string[] = [];
   for await (const session of api.listSessions(createdSince)) {
     if (session.metadata.lane === "shift" && session.metadata.job === job.id && !settled.has(session.id)) matches.push(session.id);
   }
-  if (matches.length > 1) {
-    deps.log(`job ${job.id}: ${String(matches.length)} unsettled sessions name it (${matches.join(", ")}); adopting ${matches[0] ?? ""}, the others need a person`);
-  }
-  return matches[0] ?? null;
+  return matches;
 }
 
-async function lookForSession(job: JobState, pot: Pot, deps: StepDeps, now: Date): Promise<JobState> {
-  let found: string | null;
+/**
+ * The ledger's job name for a session stopped as an extra. Its settle must not
+ * close the job's own reservation, which still covers the session the job
+ * follows (a settle closes the open reserve of the job it names).
+ */
+const extraLedgerJob = (job: JobState): string => `${job.id}:extra-session`;
+
+/**
+ * Sessions that name the job beside the one it follows: each is stopped (the
+ * launcher's stop: interrupted, a few status reads, archived) and settled once
+ * (R26, by its session id) at its listed figure or the job's whole budget,
+ * whichever is higher, as not known. Returns the history note.
+ */
+async function stopExtraSessions(job: JobState, pot: Pot, cycle: string, api: SandboxApi, followed: string, extras: readonly string[], deps: StepDeps, now: Date): Promise<string> {
+  const log = (line: string): void => {
+    deps.log(`job ${job.id}: ${line}`);
+  };
+  const said: string[] = [];
+  for (const sessionId of extras) {
+    log(`session ${sessionId} also names this job; stopping it and counting it at the whole budget`);
+    const stop = await stopFollowedSession(api, sessionId, { finished: false, polls: STOP_POLLS_IN_A_TICK, ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }), log });
+    let listedCents = 0;
+    try {
+      const usd = listCostUsd(await api.retrieveSession(sessionId));
+      listedCents = usd === null ? 0 : Math.round(usd * 100);
+    } catch (error) {
+      log(`session ${sessionId}'s figure could not be read (${describeError(error)}); the whole budget stands`);
+    }
+    const costCents = Math.max(listedCents, job.budgetCents);
+    const ledger = await readLedger(deps.ledgerFile);
+    const booked = ledger.lines.find((line) => line.kind === "settle" && line.sessionId === sessionId);
+    if (booked === undefined) {
+      await appendLedger(deps.ledgerFile, {
+        v: 2,
+        kind: "settle",
+        ts: iso(now),
+        pot: pot.id,
+        cycle,
+        job: extraLedgerJob(job),
+        sessionId,
+        costCents,
+        costKnown: false,
+        model: AGENT_MODEL,
+        requests: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+      });
+    }
+    const settledAt = booked?.kind === "settle" ? booked.costCents : costCents;
+    const stopped = stop.archived ? "archived" : stop.errors.length === 0 ? "stopped" : `not confirmed stopped (${stop.errors.join("; ")})`;
+    said.push(`${sessionId} ${stopped} and counted at ${dollars(settledAt)}, not known`);
+  }
+  return `${EXTRA_SESSIONS_NOTE}following ${followed}; ${said.join("; ")}`;
+}
+
+async function lookForSession(job: JobState, pot: Pot, cycle: string, deps: StepDeps, now: Date): Promise<JobState> {
+  let matches: string[];
+  let extraNote: string | null = null;
   try {
-    found = await findSession(job, pot, deps);
+    const api = await deps.apiFor(pot);
+    matches = await findSessions(job, api, deps);
+    const [newest, ...extras] = matches;
+    // Every session but the one followed is stopped and booked before the job is saved: a crash in between leaves
+    // them settled, so the next look finds only the one to follow.
+    if (newest !== undefined && extras.length > 0) extraNote = await stopExtraSessions(job, pot, cycle, api, newest, extras, deps, now);
   } catch (error) {
     return keep(job, deps, now, `could not look for this job's session in ${pot.id}, tried again next tick: ${why(error)}`);
   }
+  const found = matches[0] ?? null;
   if (found !== null) {
     deps.log(`job ${job.id}: adopted session ${found}, found by its metadata in ${pot.id}`);
     const runDir = job.runDir ?? newRunDir(deps.settings, job, now);
-    return save(deps, { ...move(job, "building", `adopted session ${found}, found by its metadata`, now), sessionId: found, startedAt: job.startedAt ?? iso(now), runDir });
+    const adopted: JobState = { ...move(job, "building", `adopted session ${found}, found by its metadata`, now), sessionId: found, startedAt: job.startedAt ?? iso(now), runDir };
+    const noted = extraNote === null ? adopted : { ...adopted, history: [...adopted.history, { at: iso(now), status: adopted.status, note: extraNote }] };
+    return save(deps, noted);
   }
   if (job.startedAt !== null && ageMs(job.startedAt, now) < LOOK_MS) return keep(job, deps, now, LOOKING);
   if (job.startedAt === null) return giveBack(job, deps, now, "reserved over ten minutes ago and no session names it", false);
   return giveBack(job, deps, now, "no session turned up within ten minutes of the last start", true);
 }
 
-interface Prepared { readonly api: SandboxApi; readonly task: Task; readonly baseSha: string; readonly verifyScript: string; readonly state: SandboxState }
+interface Prepared {
+  readonly api: SandboxApi;
+  readonly task: Task;
+  readonly baseSha: string;
+  readonly verifyScript: string;
+  readonly state: SandboxState;
+  readonly files: RunFiles;
+}
 
-/** Everything that can fail before a create, so a failure here leaves nothing to look for. */
+/** Everything that can fail before a create, the uploads included, so a failure here leaves nothing to look for. */
 async function prepare(job: JobState, pot: Pot, deps: StepDeps): Promise<Prepared> {
   const api = await deps.apiFor(pot);
   const task = await readBrief(deps.queueDir, job.id);
@@ -311,8 +398,11 @@ async function prepare(job: JobState, pot: Pot, deps: StepDeps): Promise<Prepare
   const state = await ensureSandbox(api, stateFile, sandboxSystemPrompt(facts.projectRules), (line) => {
     deps.log(line);
   });
-  return { api, task, baseSha: facts.baseSha, verifyScript: facts.verifyScript, state };
+  const files = await uploadRunFiles(api, { task, baseSha: facts.baseSha, branch: branchOf(job) }, facts.verifyScript);
+  return { api, task, baseSha: facts.baseSha, verifyScript: facts.verifyScript, state, files };
 }
+
+const branchOf = (job: JobState): string => `credit/${job.id}`;
 
 async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): Promise<JobState> {
   let prepared: Prepared;
@@ -322,7 +412,12 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
     if (isCreditGone(error)) return creditGone(job, pot, deps, now);
     return keep(job, deps, now, `could not prepare the start, tried again next tick: ${why(error)}`);
   }
-  const { api, task, baseSha, verifyScript, state } = prepared;
+  const { api, task, baseSha, verifyScript, state, files } = prepared;
+  if (deps.stillHoldsLock !== undefined && !(await deps.stillHoldsLock())) {
+    // Another tick has the lock: it may already have moved this job on. Nothing is saved and nothing is created.
+    deps.log(`job ${job.id}: this tick no longer holds the lock, so no session is created`);
+    return job;
+  }
   const runDir = newRunDir(deps.settings, job, now);
   // From this save on a session may exist: every later tick looks before it creates.
   const starting = await save(deps, { ...job, startedAt: iso(now), runDir, baseSha, reason: null, updatedAt: iso(now) });
@@ -331,10 +426,11 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
     ({ sessionId } = await startSession({
       api,
       state,
-      facts: { task, baseSha, branch: `credit/${job.id}` },
+      facts: { task, baseSha, branch: branchOf(job) },
       budgetUsd: job.budgetCents / 100,
       runDir,
       verifyScript,
+      files,
       title: `shift: ${task.title}`.slice(0, 200),
       metadata: { lane: "shift", job: job.id, task: job.id },
       log: (line) => {
@@ -362,9 +458,19 @@ async function createFailed(starting: JobState, pot: Pot, deps: StepDeps, now: D
   return keep(starting, deps, now, `the session create may or may not have reached the platform: ${why(error)}`);
 }
 
+/**
+ * The reservation is given back first (release line, then the job, attempts
+ * unchanged), then the pot is marked empty. A mark that cannot be written then
+ * costs the job nothing: it throws, so the tick names it, and the job waits.
+ */
 async function creditGone(job: JobState, pot: Pot, deps: StepDeps, now: Date): Promise<JobState> {
-  await markPotEmpty(deps, pot, now);
-  return giveBack(job, deps, now, `the credit in ${pot.id} is gone`, false);
+  const freed = await giveBack(job, deps, now, `the credit in ${pot.id} is gone`, false);
+  try {
+    await markPotEmpty(deps, pot, now);
+  } catch (error) {
+    throw new Error(`the credit in ${pot.id} is gone and the job is back to waiting, but the pot could not be marked empty: ${describeError(error)}`, { cause: error });
+  }
+  return freed;
 }
 
 interface Run { readonly pot: Pot; readonly cycle: string; readonly sessionId: string; readonly runDir: string }
@@ -377,8 +483,11 @@ function runOf(job: JobState, settings: ShiftSettings): Run {
 
 /**
  * Building: looks at the session once. At its time limit the session gets one
- * interrupt; ten minutes later it is collected as timed out whether or not it
- * stopped. Any failure leaves the job and its session where they are.
+ * interrupt (one a tick, until one is sent); ten minutes later it is collected
+ * as timed out whether or not it stopped. Both are decided from the job's own
+ * times, so a history that cannot be read never holds them up: the reason
+ * records why it could not be read. Any other failure leaves the job and its
+ * session where they are.
  */
 export async function followStep(job: JobState, deps: StepDeps): Promise<JobState> {
   if (job.status !== "building") return job;
@@ -386,12 +495,22 @@ export async function followStep(job: JobState, deps: StepDeps): Promise<JobStat
   try {
     const run = runOf(job, deps.settings);
     const api = await deps.apiFor(run.pot);
-    const follow = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks);
-    let next: JobState = { ...job, doing: follow.doing, deniedAsks: union(job.deniedAsks, follow.newlyDenied), reason: null };
-    if (follow.finished) {
+    let follow: FollowResult | null = null;
+    let unread: string | null = null;
+    try {
+      follow = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks);
+    } catch (error) {
+      unread = `following session ${run.sessionId} failed, tried again next tick: ${why(error)}`;
+      deps.log(`job ${job.id}: ${unread}`);
+    }
+    let next: JobState = follow === null ? { ...job, reason: unread } : { ...job, doing: follow.doing, deniedAsks: union(job.deniedAsks, follow.newlyDenied), reason: null };
+    if (follow?.finished === true) {
       next = move(next, "collected", `session stopped (${follow.stopReason ?? "unknown"})`, now);
     } else if (job.interruptedAt !== null) {
-      if (ageMs(job.interruptedAt, now) >= GRACE_MS) next = move(next, "collected", "still going ten minutes after the interrupt; collected as timed out", now);
+      if (ageMs(job.interruptedAt, now) >= GRACE_MS) {
+        const note = follow === null ? "its history could not be read ten minutes after the interrupt; collected as timed out" : "still going ten minutes after the interrupt; collected as timed out";
+        next = move(next, "collected", note, now);
+      }
     } else if (ageMs(job.startedAt ?? job.updatedAt, now) >= job.timeoutMinutes * MINUTE_MS) {
       // Sent before it is saved: a crash between the two sends a second, harmless interrupt.
       await api.sendEvents(run.sessionId, [{ type: "user.interrupt" }]);
@@ -430,7 +549,7 @@ export function costOf(
 async function settleOnce(
   job: JobState,
   run: Run,
-  result: SessionRunResult,
+  usage: Usage,
   cost: ReturnType<typeof costOf>,
   deps: StepDeps,
   now: Date,
@@ -453,12 +572,23 @@ async function settleOnce(
     costCents: cost.costCents,
     costKnown: cost.costKnown,
     model: AGENT_MODEL,
-    requests: result.requests,
-    inputTokens: result.inputTokens + result.cacheReadTokens + result.cacheCreationTokens,
-    outputTokens: result.outputTokens,
+    ...usage,
   });
   return cost;
 }
+
+/** What a settle line records of a session's use. */
+interface Usage {
+  readonly requests: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
+const usageOf = (result: SessionRunResult): Usage => ({
+  requests: result.requests,
+  inputTokens: result.inputTokens + result.cacheReadTokens + result.cacheCreationTokens,
+  outputTokens: result.outputTokens,
+});
 
 const preconditionSchema = z.object({ ok: z.boolean() });
 
@@ -474,12 +604,22 @@ async function preconditionFailed(outputs: readonly string[]): Promise<boolean> 
   }
 }
 
-function verdictOf(job: JobState, defectGone: boolean, review: Review): { readonly status: "ready" | "held" | "thrown-out"; readonly note: string } {
+/** `touchedSensitive`: the sensitive path the patches change, when that alone made the job sensitive. */
+function verdictOf(
+  job: JobState,
+  defectGone: boolean,
+  review: Review,
+  touchedSensitive: string | undefined,
+): { readonly status: "ready" | "held" | "thrown-out"; readonly note: string } {
   if (defectGone) return { status: "thrown-out", note: DEFECT_GONE };
   if (review.verdict === "rejected") return { status: "thrown-out", note: review.reasons.join("; ") };
+  if (touchedSensitive !== undefined) return { status: "held", note: `its patches touch a sensitive area (${touchedSensitive}), so a person looks first` };
   if (job.sensitive) return { status: "held", note: "it touches a sensitive area, so a person looks first" };
   return { status: "ready", note: "ready for review" };
 }
+
+/** The paths of the review's changed-file list (`A`, `M`, `D` or `R`, a space, the path). */
+const changedPaths = (review: Review): string[] => review.changed.map((entry) => entry.replace(/^[AMDR] /u, ""));
 
 const NO_BASE_REVIEW = "the job holds no base commit, so its patches cannot be read";
 
@@ -518,7 +658,12 @@ async function reviewOf(job: JobState, task: Task, result: SessionRunResult, dep
  * files fetched, the settle line written (once; a retried collect uses the
  * ledger's figure), the review, then result.json and review.md, then the job's
  * verdict. The settle comes before the review, which fetches the base from the
- * repository: a review that cannot run yet never holds up the booking.
+ * repository: a review that cannot run yet never holds up the booking. The
+ * session is stopped even when its history cannot be read; a history that
+ * still cannot be read ten minutes after the interrupt, for any reason but an
+ * outside failure (R6), is booked at the whole budget and thrown out.
+ * Patches that change a path in a sensitive area raise the job to sensitive
+ * (held), never the other way.
  */
 export async function collectStep(job: JobState, deps: StepDeps): Promise<JobState> {
   if (job.status !== "collected") return job;
@@ -530,11 +675,23 @@ export async function collectStep(job: JobState, deps: StepDeps): Promise<JobSta
       deps.log(`job ${job.id}: ${line}`);
     };
     // No ask is answered from here on: a confirmation could wake a session that is waiting on one.
-    const seen = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks, { answering: false });
-    const stop = await stopFollowedSession(api, run.sessionId, { finished: seen.finished, polls: STOP_POLLS_IN_A_TICK, ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }), log });
-    const follow = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks, { answering: false });
+    let seen: FollowResult | null = null;
+    try {
+      seen = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks, { answering: false });
+    } catch (error) {
+      log(`session ${run.sessionId}'s history could not be read before it was stopped: ${why(error)}`);
+    }
+    const stop = await stopFollowedSession(api, run.sessionId, { finished: seen?.finished ?? false, polls: STOP_POLLS_IN_A_TICK, ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }), log });
+    let follow: FollowResult;
+    try {
+      follow = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks, { answering: false });
+    } catch (error) {
+      const pastGrace = job.interruptedAt !== null && ageMs(job.interruptedAt, now) >= GRACE_MS;
+      if (isOutsideFailure(error) || !pastGrace) throw error;
+      return await historyUnreadable(job, run, api, deps, now, error);
+    }
     const result = await finishSession(api, run.sessionId, run.runDir, { ...follow, errors: [...follow.errors, ...stop.errors] }, job.interruptedAt !== null, deps.sleep, stop);
-    const cost = await settleOnce(job, run, result, costOf(job, result, follow.finished), deps, now);
+    const cost = await settleOnce(job, run, usageOf(result), costOf(job, result, follow.finished), deps, now);
     const defectGone = await preconditionFailed(result.outputs);
     const task = await readBrief(deps.queueDir, job.id);
     const review = await reviewOf(job, task, result, deps, defectGone);
@@ -553,10 +710,33 @@ export async function collectStep(job: JobState, deps: StepDeps): Promise<JobSta
     } as const;
     await replaceFile(path.join(run.runDir, "review.md"), reviewMarkdown(task, record));
 
-    const verdict = verdictOf(job, defectGone, review);
+    // Raised, never lowered: a job already sensitive keeps its own note.
+    const touchedSensitive = job.sensitive ? undefined : sensitivePath(changedPaths(review));
+    const sensitive = job.sensitive || touchedSensitive !== undefined;
+    const verdict = verdictOf(job, defectGone, review, touchedSensitive);
     deps.log(`job ${job.id}: ${verdict.status} (${verdict.note}); ${dollars(cost.costCents)}${cost.costKnown ? "" : ", counted at the budget"}`);
-    return await save(deps, move({ ...job, costCents: cost.costCents, doing: follow.doing ?? job.doing }, verdict.status, verdict.note, now));
+    return await save(deps, move({ ...job, sensitive, costCents: cost.costCents, doing: follow.doing ?? job.doing }, verdict.status, verdict.note, now));
   } catch (error) {
     return keep(job, deps, now, `collecting session ${job.sessionId ?? "(none)"} failed, tried again next tick: ${why(error)}`);
   }
+}
+
+/**
+ * A session whose history still cannot be read ten minutes after its
+ * interrupt, and which collect has stopped: booked once (R26) at its listed
+ * figure or the whole budget, whichever is higher, as not known, and thrown
+ * out, since nothing it returned can be checked against its history.
+ */
+async function historyUnreadable(job: JobState, run: Run, api: SandboxApi, deps: StepDeps, now: Date, error: unknown): Promise<JobState> {
+  let listedUsd: number | null = null;
+  try {
+    listedUsd = listCostUsd(await api.retrieveSession(run.sessionId));
+  } catch (readError) {
+    deps.log(`job ${job.id}: session ${run.sessionId}'s figure could not be read (${describeError(readError)}); the whole budget stands`);
+  }
+  const booked = bookedCost(false, listedUsd, job.budgetCents / 100);
+  const cost = await settleOnce(job, run, { requests: 0, inputTokens: 0, outputTokens: 0 }, { costCents: Math.round(booked.costUsd * 100), costKnown: false }, deps, now);
+  const note = `the session's history could not be read ten minutes after its interrupt (${describeError(error)}); it was stopped and counted at ${dollars(cost.costCents)}, the whole budget or more`;
+  deps.log(`job ${job.id}: thrown-out (${note})`);
+  return save(deps, move({ ...job, costCents: cost.costCents }, "thrown-out", note, now));
 }

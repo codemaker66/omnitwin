@@ -245,6 +245,19 @@ describe("buildBoard", () => {
     ]);
   });
 
+  it("asks for a person when a ready job's delivery has kept failing for thirty minutes", () => {
+    const reason = "gh could not open the pull request (the branch is pushed; the next try looks for one first): HTTP 502";
+    const through = [["waiting", 120], ["reserved", 110], ["building", 100], ["collected", 60]] as const;
+    // Ready for fifty minutes, the same retry reason saved since its first failed try.
+    const stuck = job("ready-stuck", [...through, ["ready", 50]], { reason, updatedAt: minutesBefore(48) });
+    const fresh = job("ready-fresh", [...through, ["ready", 20]], { reason, updatedAt: minutesBefore(18) });
+    const quiet = job("ready-quiet", [...through, ["ready", 50]]);
+    const b = buildBoard(input({ jobs: [stuck, fresh, quiet] }));
+    expect(b.needsYou.filter((entry) => entry.title === "A job is stuck")).toEqual([
+      { kind: "alarm", title: "A job is stuck", detail: `Title of ready-stuck (ready-stuck) has been ready for 50 minutes: ${reason}` },
+    ]);
+  });
+
   it("asks for a key file a usable pot is missing", () => {
     const b = buildBoard(input({ keyFiles: new Map([["pot-1", false]]) }));
     expect(b.needsYou).toContainEqual({ kind: "key", title: "Pot one has no key file", detail: "pot-1.key is not in the key folder, so a job reserved in this pot cannot start." });

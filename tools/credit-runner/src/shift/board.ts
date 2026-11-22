@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { CONTROL_JUDGED } from "./controls.js";
-import type { JobState, JobStatus } from "./jobs.js";
+import { EXTRA_SESSIONS_NOTE, type JobState, type JobStatus } from "./jobs.js";
 import { commitments, committedCents, dayCommittedCents, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot, currentCycle, leftCents } from "./pots.js";
@@ -235,7 +235,9 @@ function recordOf(jobs: readonly JobState[], ledger: Ledger): RecordEntry[] {
       if (entry.status === "collected") runs += 1;
       const costCents = runs > 0 ? (settles.get(job.id)?.[runs - 1] ?? null) : null;
       const base = { at: utc(entry.at), title: job.title, pr: null, prState: null, reason: null, costCents: null };
-      if (entry.status === "building") entries.push({ ...base, kind: "start" });
+      // Sessions stopped beside the one a start adopted: a note, shown as an alarm, not a second start.
+      if (entry.note.startsWith(EXTRA_SESSIONS_NOTE)) entries.push({ ...base, kind: "alarm", reason: entry.note });
+      else if (entry.status === "building") entries.push({ ...base, kind: "start" });
       else if (entry.status === "pr-open") entries.push({ ...base, kind: "pr", pr: job.pr?.number ?? null, prState: prStateOf(job), costCents });
       else if (entry.status === "thrown-out") entries.push({ ...base, kind: "out", reason: entry.note, costCents });
       else if (entry.status === "held") entries.push({ ...base, kind: "held", reason: entry.note, costCents });
@@ -245,16 +247,43 @@ function recordOf(jobs: readonly JobState[], ledger: Ledger): RecordEntry[] {
   return entries.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, RECORD_LIMIT);
 }
 
-/** A job that has held a reason for 30 minutes since its last move, in reserved, building or collected. */
+/** Jobs in hand: a reason held this long in one of them means the job is not moving. */
+const STUCK_STATUSES: readonly JobStatus[] = ["reserved", "building", "collected", "ready"];
+
+/**
+ * A job that has held a reason for 30 minutes since its last move, in
+ * reserved, building, collected or ready. A ready job holds a reason only
+ * while its delivery keeps failing (a retry, or this PC's set-up), so one
+ * that has failed for half an hour is named too.
+ */
 function stuckJobs(jobs: readonly JobState[], now: Date): NeedsYou[] {
   const stuck: NeedsYou[] = [];
   for (const job of jobs) {
-    if (job.reason === null || !(job.status === "reserved" || job.status === "building" || job.status === "collected")) continue;
+    if (job.reason === null || !STUCK_STATUSES.includes(job.status)) continue;
     const ms = now.getTime() - Date.parse(lastMoveAt(job));
     if (ms < STUCK_MS) continue;
     stuck.push({ kind: "alarm", title: "A job is stuck", detail: `${job.title} (${job.id}) has been ${job.status} for ${String(Math.floor(ms / 60_000))} minutes: ${job.reason}` });
   }
   return stuck;
+}
+
+/** How long the board asks about sessions a start stopped beside the one it adopted. */
+const EXTRA_SESSIONS_SHOWN_MS = DAY_MS;
+
+/**
+ * For a day after a start found more than one unsettled session naming a job:
+ * the others were stopped and counted at the whole budget, not known, so a
+ * person may want the platform's own figures.
+ */
+function extraSessions(jobs: readonly JobState[], now: Date): NeedsYou[] {
+  const found: NeedsYou[] = [];
+  for (const job of jobs) {
+    for (const entry of job.history) {
+      if (!entry.note.startsWith(EXTRA_SESSIONS_NOTE) || now.getTime() - Date.parse(entry.at) >= EXTRA_SESSIONS_SHOWN_MS) continue;
+      found.push({ kind: "alarm", title: "More than one session named a job", detail: `${job.title} (${job.id}): ${entry.note.slice(EXTRA_SESSIONS_NOTE.length)}` });
+    }
+  }
+  return found;
 }
 
 /**
@@ -330,7 +359,7 @@ export function buildBoard(input: BoardInput): Board {
     inHand: inHandOf(jobs),
     waiting: { count: waiting.length, next: waiting.slice(0, WAITING_SHOWN).map((job) => job.title) },
     record: recordOf(jobs, ledger),
-    needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...potLosses(input), ...missingKeys(input)]),
+    needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...extraSessions(jobs, now), ...potLosses(input), ...missingKeys(input)]),
   };
 }
 

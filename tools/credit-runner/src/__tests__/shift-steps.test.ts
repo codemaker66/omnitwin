@@ -9,6 +9,7 @@ import { APIConnectionError, APIConnectionTimeoutError, BadRequestError, Interna
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ANTHROPIC_API_URL, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
 import { OUTPUTS_DIR, outcomeFor, sandboxSystemPrompt } from "../sandbox/brief.js";
+import { buildBoard } from "../shift/board.js";
 import { admitBrief, listJobs, saveJob, type JobState, type JobStatus } from "../shift/jobs.js";
 import { appendLedger, committedCents, readLedger, type LedgerLine } from "../shift/ledger.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
@@ -429,6 +430,64 @@ describe("startStep", () => {
     expect([job.status, job.sessionId, api.created, api.sessions.length]).toEqual(["building", "sesn_1", 1, 1]);
   });
 
+  it("stops every other unsettled session that names the job, settles it once at the whole budget, and says so on the board", async () => {
+    const api = fake(finished(), { sessions: [listing("sesn_newest", SHIFT_METADATA), listing("sesn_extra", SHIFT_METADATA)] });
+    // The platform reports every session running, so the extra one needs the whole stop: interrupt, polls, archive.
+    api.statuses = ["running"];
+    const reserved = await jobIn("reserved", { startedAt: iso(at(-3)), runDir: path.join(workRoot, "runs", ID, "r1"), baseSha: BASE });
+    const job = await startStep(reserved, depsWith(api));
+    expect([job.status, job.sessionId, api.sessions.length]).toEqual(["building", "sesn_newest", 0]);
+    expect([api.interrupts, api.archived]).toEqual([1, ["sesn_extra"]]);
+    const ledger = await readLedger(ledgerFile);
+    expect(ledger.lines.filter((line) => line.kind === "settle")).toEqual([
+      expect.objectContaining({ pot: "pot-1", cycle: CYCLE, sessionId: "sesn_extra", costCents: 450, costKnown: false }),
+    ]);
+    // The job's own reservation stays open for the session it now follows: its budget plus the extra one's.
+    expect(committedCents(ledger, "pot-1", CYCLE)).toBe(900);
+    expect(job.history.at(-1)?.note).toContain("sesn_extra");
+    expect(await stateOf()).toEqual(job);
+    const board = buildBoard({ settings: settings(), jobs: [job], ledger, paused: null, emptyUntil: new Map(), now: clock });
+    expect(board.needsYou).toContainEqual(expect.objectContaining({ kind: "alarm", detail: expect.stringContaining("sesn_extra") }));
+    expect(board.record.filter((entry) => entry.kind === "alarm")).toHaveLength(1);
+
+    // A look that runs again (a crash before the save) settles nothing twice and adopts the same session.
+    const again = await startStep(reserved, depsWith(api));
+    expect(again.sessionId).toBe("sesn_newest");
+    expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle")).toHaveLength(1);
+  });
+
+  it("gives the reservation back before it marks the pot empty, so a mark that cannot be written spends no attempt", async () => {
+    // A file where the marks' folder should be: the mark cannot be written.
+    await writeFile(path.join(workRoot, "pots"), "not a folder");
+    const reserved = await jobIn("reserved");
+    await expect(startStep(reserved, depsWith(fake(finished(), { createFails: creditGoneError() })))).rejects.toThrow();
+    expect(await stateOf()).toMatchObject({ status: "waiting", attempts: 0, startedAt: null, pot: null });
+    expect(await kinds()).toEqual(["reserve", "release"]);
+  });
+
+  it("creates nothing, and saves no start, once the tick's lock is gone", async () => {
+    const api = fake();
+    const reserved = await jobIn("reserved");
+    const job = await startStep(reserved, depsWith(api, { stillHoldsLock: () => Promise.resolve(false) }));
+    expect([job.status, job.startedAt, api.created, api.sessions.length]).toEqual(["reserved", null, 0, 0]);
+    expect(await stateOf()).toEqual(reserved);
+    expect(await kinds()).toEqual(["reserve"]);
+  });
+
+  it("uploads before it saves the start, so a failed upload leaves nothing to look for and frees the job with no attempt", async () => {
+    const api = fake();
+    api.uploadFile = () => Promise.reject(new Error("the files API is away"));
+    const job = await startStep(await jobIn("reserved"), depsWith(api));
+    expect([job.status, job.startedAt, job.attempts, api.sessions.length]).toEqual(["reserved", null, 0, 0]);
+    expect(job.reason).toContain("could not prepare the start");
+    expect(await kinds()).toEqual(["reserve"]);
+    // Ten minutes after the reservation, still no session: given back, no attempt spent.
+    clock = at(10);
+    const freed = await startStep(job, depsWith(api));
+    expect([freed.status, freed.attempts, freed.startedAt]).toEqual(["waiting", 0, null]);
+    expect(await kinds()).toEqual(["reserve", "release"]);
+  });
+
   it("gives a reservation back without starting when its pot has since been held", async () => {
     const api = fake();
     const deps = depsWith(api, { settings: settings([{ ...POT, hold: "paused by hand" }]) });
@@ -483,6 +542,46 @@ describe("followStep", () => {
     expect(collected.costCents).toBe(450);
     const record = JSON.parse(await readFile(path.join(job.runDir!, "result.json"), "utf8")) as { result: { timedOut: boolean }; costCents: number; costKnown: boolean };
     expect([record.result.timedOut, record.costCents, record.costKnown]).toEqual([true, 450, false]);
+  });
+
+  it("interrupts at the time limit and collects after the grace even when the history can never be read, then counts the run at its whole budget", async () => {
+    const api = fake(runningHistory);
+    api.listEvents = () => failingEvents(new Error("an event this client cannot read"));
+    api.statuses = ["running"];
+    const deps = depsWith(api);
+    const first = await followStep(await buildingJob({ startedAt: iso(at(-60)) }), deps);
+    expect([first.status, first.interruptedAt, api.interrupts]).toEqual(["building", iso(NOW), 1]);
+    expect(first.reason).toContain("an event this client cannot read");
+    expect(await stateOf()).toEqual(first);
+
+    clock = at(9);
+    expect((await followStep(first, deps)).status).toBe("building");
+    clock = at(10);
+    const collected = await followStep(first, deps);
+    expect(collected.status).toBe("collected");
+
+    clock = at(12);
+    const done = await collectStep(collected, deps);
+    expect([done.status, done.costCents]).toEqual(["thrown-out", 450]);
+    expect(done.reason).toContain("history");
+    // Collect stopped it: interrupted again, given its polls, archived.
+    expect([api.interrupts, api.archived]).toEqual([2, ["sesn_1"]]);
+    expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle")).toEqual([
+      expect.objectContaining({ sessionId: "sesn_1", costCents: 450, costKnown: false }),
+    ]);
+    expect(await stateOf()).toEqual(done);
+    // A collect run again (a crash before the save) settles once.
+    await collectStep(collected, deps);
+    expect(await kinds()).toEqual(["reserve", "settle"]);
+  });
+
+  it("keeps a collected job, and settles nothing, while its history fails on an outside failure, even past the grace", async () => {
+    const api = fake(runningHistory);
+    api.listEvents = () => failingEvents(connectionLost());
+    const job = await collectStep(await collectedJob({ startedAt: iso(at(-90)), interruptedAt: iso(at(-30)) }), depsWith(api));
+    expect([job.status, job.costCents]).toEqual(["collected", null]);
+    expect(job.reason).toContain("Connection error.");
+    expect(await kinds()).toEqual(["reserve"]);
   });
 
   it.each([
@@ -547,6 +646,16 @@ describe("collectStep", () => {
 
   it("holds a sensitive job instead of making it ready", async () => {
     expect((await collectStep(await collectedJob({ sensitive: true }), depsWith(fake()))).status).toBe("held");
+  });
+
+  it("raises a job marked safe to sensitive, and holds it, when its patches touch a sensitive path", async () => {
+    const limits = "packages/api/src/services/session-limits.ts";
+    const touching = await patchFixture(path.join(root, "touching"), [{ ...FIX, write: { ...FIX.write, [limits]: "export const MAX_OPEN = 4;\n" } }]);
+    const deps = depsWith(fake(happyEvents(touching), {}, outputsOf(touching)), { settings: { ...settings(), repoUrl: touching.url } });
+    const job = await collectStep(await collectedJob({ baseSha: touching.base, sensitive: false }), deps);
+    expect([job.status, job.sensitive]).toEqual(["held", true]);
+    expect(job.reason).toContain(limits);
+    expect(await stateOf()).toEqual(job);
   });
 
   it("throws out a job whose defect is no longer there", async () => {

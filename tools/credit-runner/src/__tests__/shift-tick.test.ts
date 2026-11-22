@@ -862,7 +862,8 @@ describe("tick: its time and its lock", () => {
   it("stops, and writes nothing more, once another tick has taken its lock", async () => {
     await jobIn("job-a", "reserved", { reservedAt: iso(minutesAgo(1)) });
     await waitingJob("job-w");
-    const deps = tickDeps();
+    const apis = new Map([["pot-1", finishedApi()]]);
+    const deps = tickDeps({ apis });
     await tick({
       ...deps,
       masterFacts: async () => {
@@ -870,8 +871,11 @@ describe("tick: its time and its lock", () => {
         return deps.masterFacts();
       },
     });
-    // The step it had begun finishes; nothing after it begins, and the board is left to the tick that holds the lock.
-    expect((await jobById("job-a")).status).toBe("building");
+    // The start it had begun looks at the lock just before it would save its start, and creates nothing: the
+    // tick that holds the lock now may already have given the reservation back. Nothing after it begins, and
+    // the board is left to the tick that holds the lock.
+    expect(await jobById("job-a")).toMatchObject({ status: "reserved", startedAt: null, sessionId: null });
+    expect(apis.get("pot-1")?.created).toBe(0);
     expect((await jobById("job-w")).status).toBe("waiting");
     expect(await readBoard(workRoot)).toBeNull();
     expect(JSON.parse(await readFile(lockFile(), "utf8"))).toMatchObject({ token: "another-tick" });

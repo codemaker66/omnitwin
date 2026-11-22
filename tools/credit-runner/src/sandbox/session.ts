@@ -854,6 +854,19 @@ export function checkRunBounds(bounds: RunBounds): void {
   }
 }
 
+/** The two files a session mounts, already uploaded. */
+export interface RunFiles {
+  readonly verifyFileId: string;
+  readonly taskFileId: string;
+}
+
+/** Uploads the verifier and the task: the files a session mounts at /verify.mjs and /task.json. */
+export async function uploadRunFiles(api: SandboxApi, facts: RunFacts, verifyScript: string): Promise<RunFiles> {
+  const verifyFileId = await api.uploadFile("verify.mjs", verifyScript);
+  const taskFileId = await api.uploadFile("task.json", verifyTaskJson(facts));
+  return { verifyFileId, taskFileId };
+}
+
 export interface StartOptions extends Omit<SessionRunOptions, "timeoutMinutes" | "graceMs"> {
   /**
    * After a create that fails without saying whether the session exists
@@ -863,12 +876,18 @@ export interface StartOptions extends Omit<SessionRunOptions, "timeoutMinutes" |
    * no tick waits on it.
    */
   readonly lookUpAfterUnclearCreate?: boolean;
+  /**
+   * The files, uploaded beforehand with uploadRunFiles. The night shift uploads
+   * them before it records that a create may have happened, so a failed upload
+   * is never mistaken for an unclear create. Left out, they are uploaded here.
+   */
+  readonly files?: RunFiles;
 }
 
 /**
- * Uploads the verifier and the task and creates the session, with its kickoff
- * in `initial_events` so it is running as soon as it exists. Nothing waits on
- * the session.
+ * Uploads the verifier and the task (unless they were uploaded beforehand) and
+ * creates the session, with its kickoff in `initial_events` so it is running
+ * as soon as it exists. Nothing waits on the session.
  */
 export async function startSession(options: StartOptions): Promise<{ readonly sessionId: string; readonly status: string }> {
   const { api, state, facts, runDir } = options;
@@ -878,8 +897,7 @@ export async function startSession(options: StartOptions): Promise<{ readonly se
   if (signal !== undefined && isAborted(signal)) throw new RunStoppedError(signal, null);
   await mkdir(path.join(runDir, "outputs"), { recursive: true });
 
-  const verifyFileId = await api.uploadFile("verify.mjs", options.verifyScript);
-  const taskFileId = await api.uploadFile("task.json", verifyTaskJson(facts));
+  const { verifyFileId, taskFileId } = options.files ?? (await uploadRunFiles(api, facts, options.verifyScript));
   const outcome = outcomeFor(facts);
   // `run` makes the metadata unique, so a lookup after an unclear create finds
   // this session and no other; kickoff.md keeps it, so a session that may have

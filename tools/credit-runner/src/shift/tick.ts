@@ -395,8 +395,10 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   } else {
     // Quiet hours and the pause hold back only a start that would create a session.
     const holdFresh = room.freshStops.length > 0 ? room.freshStops.join("; ") : undefined;
+    // A start asks the lock once more just before it saves its start, so a tick that lost its lock creates nothing.
+    const startDeps: TickDeps = { ...deps, stillHoldsLock: () => lock.refresh() };
     for (const job of pass.inStatus("reserved")) {
-      const next = await pass.advance(job, (current) => startStep(current, deps, holdFresh));
+      const next = await pass.advance(job, (current) => startStep(current, startDeps, holdFresh));
       if (next.status === "building") pass.started += 1;
     }
   }

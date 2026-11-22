@@ -103,6 +103,13 @@ const SOURCE_PREFIXES: readonly string[] = ["defect:", "test:", "module:", "erro
 /** The one reason a thrown-out job may go back to waiting (once). Delivery and the tick import it (R24). */
 export const REQUEUE_REASON = "master moved under it";
 
+/**
+ * Begins the note a start leaves in a job's history when more than one
+ * unsettled session named the job: it follows one and stops and settles the
+ * others. The board shows the note as an alarm.
+ */
+export const EXTRA_SESSIONS_NOTE = "more than one session named this job: ";
+
 const LEGAL_MOVES: Readonly<Record<JobStatus, readonly JobStatus[]>> = {
   waiting: ["reserved"],
   reserved: ["building", "waiting", "failed"],
@@ -216,6 +223,19 @@ export function move(job: JobState, status: JobStatus, note: string, now: Date):
 function firstHint(text: string, hints: readonly string[]): string | undefined {
   const lower = text.toLowerCase();
   return hints.find((hint) => lower.includes(hint));
+}
+
+/**
+ * The first of `paths` (the files a run's patches change) that names a
+ * sensitive area, with the hint it matched, as `<path> ("<hint>")`; undefined
+ * when none does. The same hints admission reads in a brief's text.
+ */
+export function sensitivePath(paths: readonly string[]): string | undefined {
+  for (const file of paths) {
+    const hint = firstHint(file, SENSITIVE_HINTS);
+    if (hint !== undefined) return `${file} ("${hint}")`;
+  }
+  return undefined;
 }
 
 async function exists(target: string): Promise<boolean> {
