@@ -147,6 +147,27 @@ describe("admitBrief", () => {
     expect(NEVER_HINTS).toContain("privacy policy");
   });
 
+  it.each([
+    ["enabled", false, "enabled: false"],
+    ["read_only", true, "read_only: true"],
+    ["model", "claude-other-1", "model: claude-other-1"],
+    ["effort", "low", "effort: low"],
+    ["base", "origin/a-feature", "base: origin/a-feature"],
+    ["install", false, "install: false"],
+    ["allowed_tools", "[Bash]", "allowed_tools"],
+    ["extra_allowed_tools", "[]", "extra_allowed_tools"],
+  ])("refuses a brief that sets %s, which the shift would not honour, and names it", async (key, value, named) => {
+    const result = await admitBrief(queue, await brief({ [key]: value }), now);
+    expect(result.ok).toBe(false);
+    expect(result.ok ? "" : result.reason).toContain(named);
+    expect(await readdir(queue).catch(() => [])).toEqual([]);
+  });
+
+  it("admits those keys at the values the shift runs", async () => {
+    const result = await admitBrief(queue, await brief({ enabled: true, read_only: false, model: "claude-opus-5-5", effort: "high", base: "origin/master", install: true }), now);
+    expect(result.ok).toBe(true);
+  });
+
   it("never creates a folder for a refused brief", async () => {
     await admitBrief(queue, await briefWithout("source"), now);
     await admitBrief(queue, await brief({}, "Add a drizzle migration."), now);
@@ -263,6 +284,18 @@ describe("readJobs and listJobs", () => {
     await mkdir(path.join(queue, "two"));
     await writeFile(path.join(queue, "two", "state.json"), JSON.stringify(job), "utf8");
     expect((await readJobs(queue)).unreadable.map((entry) => entry.folder)).toEqual(["two"]);
+  });
+
+  it("holds a state to a brief's ceilings: a budget over $50 or a time limit over 240 minutes cannot be read or saved", async () => {
+    const job = await admitted();
+    const stateFile = path.join(queue, job.id, "state.json");
+    await writeFile(stateFile, JSON.stringify({ ...job, budgetCents: 5000, timeoutMinutes: 240 }), "utf8");
+    expect((await readJobs(queue)).unreadable).toEqual([]);
+    await writeFile(stateFile, JSON.stringify({ ...job, budgetCents: 5001 }), "utf8");
+    expect((await readJobs(queue)).unreadable.map((entry) => entry.folder)).toEqual([job.id]);
+    await writeFile(stateFile, JSON.stringify({ ...job, timeoutMinutes: 241 }), "utf8");
+    expect((await readJobs(queue)).unreadable.map((entry) => entry.folder)).toEqual([job.id]);
+    await expect(saveJob(queue, { ...job, budgetCents: 5001 })).rejects.toThrow();
   });
 });
 

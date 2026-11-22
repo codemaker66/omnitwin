@@ -195,7 +195,7 @@ What to build, where, the constraints, the tests to add, and what done looks lik
 | `base` | master | Only master, spelled `master`, `origin/master`, `refs/heads/master` or `refs/remotes/origin/master`: every run starts from master, so `run` and `collect` refuse any other base. |
 | `allowed_tools`, `extra_allowed_tools` | none | Not at all: the sandbox agent has one fixed toolset, so `run` and `collect` refuse a spec that has either key, even with an empty list. |
 
-Every key above `model` takes effect; the rest are accepted only at the value the lane runs, and anything else is refused with the key named. Unknown keys are rejected, so a typo cannot silently fall back to a default.
+Every key above `model` takes effect; the rest are accepted only at the value the lane runs, and anything else is refused with the key named. The night shift's `add` refuses the same keys the same way. Unknown keys are rejected, so a typo cannot silently fall back to a default.
 
 **Writing a spec the agent can finish on its own:**
 

@@ -3,7 +3,8 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path";
 import { z } from "zod";
 import { renameWithRetry, replaceFile } from "../atomic-file.js";
-import { describeError, parseTask } from "../task.js";
+import { unhonouredSpecKeys } from "../sandbox/launcher.js";
+import { describeError, MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
 
 /**
  * A night-shift job is a folder, `<queueDir>/<id>/`, holding the brief that
@@ -138,8 +139,13 @@ const jobSchema = z.strictObject({
   attempts: z.number().int().nonnegative(),
   pot: nullableText,
   cycle: nullableText,
-  budgetCents: z.number().int().positive(),
-  timeoutMinutes: z.number().int().positive(),
+  // A brief's own ceilings, held at the file too: a hand-edited state never runs past them.
+  budgetCents: z
+    .number()
+    .int()
+    .positive()
+    .max(Math.round(MAX_BUDGET_USD * 100)),
+  timeoutMinutes: z.number().int().positive().max(MAX_TIMEOUT_MINUTES),
   sessionId: nullableText,
   baseSha: nullableText,
   runDir: nullableText,
@@ -274,6 +280,11 @@ export async function admitBrief(queueDir: string, briefFile: string, now: Date)
     return { ok: false, reason: describeError(error) };
   }
 
+  // The shift runs every brief it admits as the sandbox lane runs a spec; a key asking for anything else is refused, never ignored.
+  const unhonoured = unhonouredSpecKeys(task);
+  if (unhonoured.length > 0) {
+    return { ok: false, reason: `the brief sets ${unhonoured.join("; ")}; remove these keys or set them to what the shift runs` };
+  }
   const { source, precondition, kind, mutation } = task;
   if (source === undefined) return { ok: false, reason: "the brief has no source" };
   if (!SOURCE_PREFIXES.some((prefix) => source.startsWith(prefix))) {
