@@ -33,6 +33,11 @@ export const CONTROL_JUDGED = "control judged: ";
 export const CONTROL_FAILED = "control failed: ";
 /** The board's alarm for a pause caused by a failed control. */
 export const CONTROL_ALARM = "The daily control failed";
+/** The board's alarm for a control that has held the day this long without being judged. */
+export const CONTROL_STALLED = "Today's control has not been judged";
+export const CONTROL_STALL_MS = 30 * 60_000;
+/** Joins a person's pause to a control failure it would otherwise replace. */
+const BY_HAND = "; also paused by hand: ";
 
 const EPOCH = "1970-01-01T00:00:00.000Z";
 
@@ -81,12 +86,27 @@ export async function readPause(workRoot: string): Promise<Pause | null> {
   }
 }
 
-/** Pauses the shift: the newest reason replaces an older one. Written whole, so a reader never sees half a file. */
+/**
+ * Pauses the shift: the newest reason replaces an older one, except that a
+ * person's pause never replaces a control failure (the failure stays, with the
+ * hand reason added, and keeps its time), so its alarm cannot vanish before
+ * anyone has seen it. Written whole, so a reader never sees half a file.
+ */
 export async function pause(workRoot: string, reason: string, now: Date): Promise<void> {
   const why = reason.trim();
   if (why === "") throw new Error("a pause needs a reason");
+  let at = now.toISOString();
+  let text = why;
+  if (!why.startsWith(CONTROL_FAILED)) {
+    const current = await readPause(workRoot);
+    if (current !== null && current.reason.startsWith(CONTROL_FAILED)) {
+      const joined = current.reason.indexOf(BY_HAND);
+      text = `${joined < 0 ? current.reason : current.reason.slice(0, joined)}${BY_HAND}${why}`;
+      at = current.at;
+    }
+  }
   await mkdir(workRoot, { recursive: true });
-  await replaceFile(path.join(workRoot, PAUSE_FILE), `${JSON.stringify({ v: 1, at: now.toISOString(), reason: why })}\n`);
+  await replaceFile(path.join(workRoot, PAUSE_FILE), `${JSON.stringify({ v: 1, at, reason: text })}\n`);
 }
 
 /** Clears the pause, whether or not the file can be read. Nothing to clear is not an error. */
@@ -107,9 +127,17 @@ export function controlDue(jobs: readonly JobState[], day: string): boolean {
  * the shift, which is the stop from then on) or when none was admitted today.
  */
 export function controlGate(jobs: readonly JobState[], day: string): string | null {
-  const pending = jobs.find((job) => job.source === CONTROL_SOURCE && admittedDay(job) === day && !judgedAlready(job));
-  return pending === undefined ? null : `waiting for today's control (${pending.id}) to be judged before anything else is reserved`;
+  const pending = pendingControl(jobs, day);
+  return pending === null ? null : `waiting for today's control (${pending.id}) to be judged before anything else is reserved`;
 }
+
+/** The day's control, admitted and not yet judged. */
+export function pendingControl(jobs: readonly JobState[], day: string): JobState | null {
+  return jobs.find((job) => job.source === CONTROL_SOURCE && admittedDay(job) === day && !judgedAlready(job)) ?? null;
+}
+
+/** How long ago the job was admitted, in milliseconds. */
+export const admittedAgoMs = (job: JobState, now: Date): number => now.getTime() - Date.parse(job.history[0]?.at ?? job.updatedAt);
 
 export type Judgement = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 

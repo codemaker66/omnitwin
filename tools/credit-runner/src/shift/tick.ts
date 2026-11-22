@@ -2,12 +2,12 @@ import path from "node:path";
 import { keyFilePresent } from "../keys.js";
 import { describeError } from "../task.js";
 import { buildBoard, minimalBoard, writeBoard, type NeedsYou } from "./board.js";
-import { admitControl, CONTROL_ALARM, CONTROL_FAILED, CONTROL_SOURCE, controlDue, judgeControlJob, needsJudging, PAUSE_UNREADABLE, readPause, type Pause } from "./controls.js";
+import { admitControl, admittedAgoMs, CONTROL_ALARM, CONTROL_FAILED, CONTROL_SOURCE, CONTROL_STALL_MS, CONTROL_STALLED, controlDue, judgeControlJob, needsJudging, PAUSE_UNREADABLE, pendingControl, readPause, type Pause } from "./controls.js";
 import { hasRequeued, move, readJobs, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
 import { readLedger, type Ledger } from "./ledger.js";
-import { localDay } from "./measures.js";
+import { dollars, localDay, toCents } from "./measures.js";
 import { NO_TOKEN_REASON, openPrCount, publishJob, TOKEN_UNREADABLE_REASON, viewPullRequest, type PublishDeps } from "./publish.js";
-import { nextHeartbeat, reserveLimits, roomOf, runningPerPot, storedLastStartAt, type OpenPrs, type RoomInput } from "./room.js";
+import { exceedsDayCap, nextHeartbeat, reserveLimits, roomOf, runningPerPot, storedLastStartAt, type OpenPrs, type RoomInput } from "./room.js";
 import type { ShiftSettings } from "./settings.js";
 import { collectStep, followStep, readEmptyUntil, reserveStep, startStep, type StepDeps } from "./steps.js";
 import { withTickLock, type TickLockHandle } from "./tick-lock.js";
@@ -122,9 +122,10 @@ function guarded(deps: TickDeps): TickDeps {
 }
 
 export const PAUSE_FILE_ALARM = "The pause file cannot be read";
+export const OVER_CAP_ALARM = "A job can never fit the day's ceiling";
 const CONTROL_NOT_ADMITTED = "The daily control could not be admitted";
 
-const ALARM_ORDER: readonly string[] = [CONTROL_ALARM, PAUSE_FILE_ALARM, LEDGER_ALARM, JOB_FILE_ALARM, NOT_ADVANCED];
+const ALARM_ORDER: readonly string[] = [CONTROL_ALARM, CONTROL_STALLED, PAUSE_FILE_ALARM, LEDGER_ALARM, JOB_FILE_ALARM, NOT_ADVANCED];
 
 /** What the pause says on the board: a failed control and an unreadable pause file are alarms; a person's own pause is not (the board's `paused` shows it). */
 export function pauseAlarm(paused: Pause | null): NeedsYou | null {
@@ -350,6 +351,14 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   const pass = new Pass(deps, lock, read.jobs);
   started.pass = pass;
   for (const entry of read.unreadable) pass.raise(unreadableJobAlarm(entry));
+  // A job whose own budget passes the ceiling is skipped by the reserve pass; a person is told, or it would wait for ever unseen.
+  for (const job of read.jobs.filter((candidate) => candidate.status === "waiting" && exceedsDayCap(settings, candidate))) {
+    pass.raise({
+      kind: "alarm",
+      title: OVER_CAP_ALARM,
+      detail: `${job.id} needs ${dollars(job.budgetCents)} and the day's ceiling is ${dollars(toCents(settings.dayCapUsd))}, so it is never reserved; lower its budget or raise the ceiling.`,
+    });
+  }
 
   for (const job of pass.inStatus("pr-open")) await pass.advance(job, (current) => followPullRequest(current, deps, pass));
   await pass.checkpoint();
@@ -393,6 +402,16 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   }
   await pass.checkpoint();
 
+  // A control that holds the day for half an hour is shown, or a start that keeps failing to prepare would stall the shift unseen.
+  const pending = pendingControl(pass.all(), localDay(now));
+  if (room.controlGate !== null && pending !== null && admittedAgoMs(pending, now) >= CONTROL_STALL_MS) {
+    const minutes = Math.floor(admittedAgoMs(pending, now) / 60_000);
+    pass.raise({
+      kind: "alarm",
+      title: CONTROL_STALLED,
+      detail: `${pending.id} was admitted ${String(minutes)} minutes ago and is still ${pending.status}${pending.reason === null ? "" : ` (${pending.reason})`}; nothing else is reserved until it is judged.`,
+    });
+  }
   // The control gate holds every job but a control; any other stop holds them all.
   const blocking = room.reserveStops.filter((stop) => stop !== room.controlGate);
   if (blocking.length > 0) {
@@ -404,6 +423,7 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
     const emptyForReserve = await readEmptyUntil(settings.workRoot, logOf(deps));
     const controlsFirst = [...waiting.filter((job) => job.source === CONTROL_SOURCE), ...(room.controlGate === null ? waiting.filter((job) => job.source !== CONTROL_SOURCE) : [])];
     for (const job of controlsFirst) {
+      if (exceedsDayCap(settings, job)) continue;
       if (pass.stopped() !== null) {
         pass.skipped += 1;
         break;

@@ -226,7 +226,7 @@ pnpm --filter @omnitwin/credit-runner shift resume --settings <file>
 - `status`: the board in words, read from the work root's files. It calls no API and nothing on the network, and writes nothing.
 - `add`: admits a brief into the queue, or prints why it is refused. A brief must name its `source`, `precondition` and `kind`.
 - `trial-frames`: the one-off frames trial. It spends real credit in a confirmed pot, so it is for a person at the keyboard.
-- `pause` and `resume`: the pause switch, a `paused.json` file in the work root. While it stands nothing new is reserved or started, and collect, follow and delivery carry on. A `paused.json` that cannot be read counts as a pause.
+- `pause` and `resume`: the pause switch, a `paused.json` file in the work root. While it stands nothing new is reserved or started, and collect, follow and delivery carry on. A `paused.json` that cannot be read counts as a pause. `pause` writes at once even while a tick runs; `resume` waits a few seconds for the tick lock and then refuses, so it cannot undo a pause a running tick is making. A person's pause never replaces a control failure: the reason is kept, with yours added.
 
 A tick begins no job step after six minutes, leaving the rest for the next
 tick, and its lock's time is refreshed every minute and between passes, so a
@@ -260,13 +260,14 @@ night-shift pull requests, while every usable pot is at its running limit, or
 while the ledger has a line it cannot read or a job folder cannot be read.
 Quiet hours and the pause switch hold back only a start that would create a session; a job that
 already has a session, or may have one, is always moved on, so a live session is never left unwatched.
-The last two limits also stop starts; they, and every reason a person must act, are shown on the board.
+A job whose own budget passes the day's ceiling is skipped, with an alarm, so it cannot hold up the others. The last two limits also stop starts; they, and every reason a person must act, are shown on the board.
 
 Once a local day, before the day's first reserve, the tick admits a control from
 `controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its
 precondition for at most 50 cents, return no patch file and have a final cost figure. The control is reserved
-ahead of every other job, and until it is judged nothing else is reserved that day (the board says so, and room
-is shown as false). A control that does anything else pauses the shift ("control failed: ...") and raises the
+ahead of every other job, and until it is judged nothing else is reserved that day (room is shown as false, and once it
+has gone 30 minutes unjudged the board raises the alarm "Today's control has not been judged",
+naming the control and its last reason). A control that does anything else pauses the shift ("control failed: ...") and raises the
 alarm "The daily control failed", because the gate cannot be trusted until a person looks and runs `shift resume`.
 
 The work root holds:

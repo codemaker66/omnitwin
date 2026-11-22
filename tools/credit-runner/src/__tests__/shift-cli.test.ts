@@ -261,12 +261,12 @@ describe("shift pause and resume", () => {
   });
 });
 
-describe("shift pause and resume take the tick lock", () => {
+describe("shift pause writes at once, and resume takes the tick lock", () => {
   const freshLock = async (): Promise<void> => {
     await writeFile(path.join(workRoot, TICK_LOCK), `${JSON.stringify({ pid: 999999, at: NOW.toISOString(), token: "a-running-tick" })}\n`);
   };
 
-  it("refuses, writing nothing, while a tick holds the lock", async () => {
+  it("pauses at once while a tick holds the lock, and leaves that lock alone", async () => {
     await freshLock();
     const waits: number[] = [];
     const held = {
@@ -276,20 +276,32 @@ describe("shift pause and resume take the tick lock", () => {
         return Promise.resolve();
       },
     };
-    expect(await runShift(["pause", "a reason", "--settings", settingsFile], held)).toBe(1);
-    expect(printed.join("\n")).toContain("a tick is running; try again");
-    expect(waits.length).toBeGreaterThan(0);
-    expect(await readPause(workRoot)).toBeNull();
-    await rm(path.join(workRoot, TICK_LOCK));
+    expect(await runShift(["pause", "a reason", "--settings", settingsFile], held)).toBe(0);
+    expect(waits).toEqual([]);
+    expect(await readPause(workRoot)).toMatchObject({ reason: "a reason" });
+    expect(JSON.parse(await readFile(path.join(workRoot, TICK_LOCK), "utf8"))).toMatchObject({ token: "a-running-tick" });
+  });
+
+  it("makes resume refuse, changing nothing, while a tick holds the lock", async () => {
     await runShift(["pause", "a reason", "--settings", settingsFile], deps());
     await freshLock();
+    const waits: number[] = [];
+    const held = {
+      ...deps(),
+      sleep: (ms: number): Promise<void> => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    };
     printed = [];
     expect(await runShift(["resume", "--settings", settingsFile], held)).toBe(1);
     expect(printed.join("\n")).toContain("a tick is running; try again");
+    expect(waits.length).toBeGreaterThan(0);
     expect(await readPause(workRoot)).toMatchObject({ reason: "a reason" });
   });
 
-  it("waits briefly and goes on when the tick finishes", async () => {
+  it("makes resume wait briefly and go on when the tick finishes", async () => {
+    await runShift(["pause", "a reason", "--settings", settingsFile], deps());
     await freshLock();
     let waits = 0;
     const waiting = {
@@ -299,9 +311,9 @@ describe("shift pause and resume take the tick lock", () => {
         if (waits === 2) await rm(path.join(workRoot, TICK_LOCK));
       },
     };
-    expect(await runShift(["pause", "a reason", "--settings", settingsFile], waiting)).toBe(0);
+    expect(await runShift(["resume", "--settings", settingsFile], waiting)).toBe(0);
     expect(waits).toBe(2);
-    expect(await readPause(workRoot)).toMatchObject({ reason: "a reason" });
+    expect(await readPause(workRoot)).toBeNull();
     // The lock is not left behind.
     expect((await readdir(workRoot)).filter((name) => name.startsWith(TICK_LOCK))).toEqual([]);
   });

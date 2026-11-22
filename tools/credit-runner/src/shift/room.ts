@@ -54,6 +54,9 @@ export function runningPerPot(jobs: readonly JobState[]): Map<string, number> {
   return running;
 }
 
+/** A job whose own budget passes the day's ceiling can never be reserved; it must not hold up the others. */
+export const exceedsDayCap = (settings: Pick<ShiftSettings, "dayCapUsd">, job: Pick<JobState, "budgetCents">): boolean => job.budgetCents > toCents(settings.dayCapUsd);
+
 /** Confirmed as having no card and not held: the only pots the shift spends (the global constraint). */
 export const isUsable = (pot: Pot): boolean => pot.confirmedNoCard && pot.hold === null;
 
@@ -131,7 +134,8 @@ export function roomOf(input: RoomInput): Room {
   if (input.unreadableJobs > 0) startStops.push(`${String(input.unreadableJobs)} job folder(s) cannot be read`);
 
   const waiting = jobs.filter((job) => job.status === "waiting").sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const nextBudget = waiting[0]?.budgetCents ?? DEFAULT_BUDGET_CENTS;
+  const reservable = waiting.filter((job) => !exceedsDayCap(settings, job));
+  const nextBudget = reservable[0]?.budgetCents ?? DEFAULT_BUDGET_CENTS;
   const reserveStops = [...freshStops, ...startStops, ...reserveLimits(input, nextBudget)];
   const prs = input.openPrs;
   if (prs.kind === "counted" && prs.count >= settings.maxOpenPrs) {
@@ -149,7 +153,7 @@ export function roomOf(input: RoomInput): Room {
     freshStops,
     reserveStops,
     controlGate: gate,
-    hadWork: waiting.length > 0 || reserved,
+    hadWork: reservable.length > 0 || reserved,
     hadCredit: reserved || canPay,
     hadRoom: reserveStops.length === 0,
   };

@@ -191,14 +191,15 @@ async function runStatus(settings: ShiftSettings, deps: ShiftCliDeps): Promise<n
   return 0;
 }
 
-/** How long pause and resume wait for a running tick: a few short waits, then they refuse. */
+/** How long resume waits for a running tick: a few short waits, then it refuses. */
 const LOCK_ATTEMPTS = 5;
 const LOCK_WAIT_MS = 1000;
 
 /**
- * Runs a change to the pause file under the tick lock, so a resume cannot race
- * a tick that is pausing the shift for a failed control. A tick that holds the
- * lock for longer than a few seconds makes the command refuse, changing nothing.
+ * Runs resume under the tick lock, so it cannot undo the pause a running tick is
+ * making for a failed control. A tick that holds the lock for longer than a few
+ * seconds makes the command refuse, changing nothing. (Pause does not wait: a
+ * person's pause racing a tick ends paused either way.)
  */
 async function underTickLock(settings: ShiftSettings, deps: ShiftCliDeps, change: () => Promise<number>): Promise<number> {
   const sleep = deps.sleep ?? ((ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -303,7 +304,8 @@ export async function runShift(argv: readonly string[], deps: ShiftCliDeps): Pro
     if (command === "status") return await runStatus(settings, deps);
     if (command === "add") return await runAdd(settings, positionals[1], deps);
     const loaded = settings;
-    if (command === "pause") return await underTickLock(loaded, deps, () => runPause(loaded, positionals.slice(1), deps));
+    // Pause writes at once, lock or no lock: a person's pause racing a tick ends paused either way. Resume takes the lock, so it cannot undo a pause a running tick is making for a failed control.
+    if (command === "pause") return await runPause(loaded, positionals.slice(1), deps);
     if (command === "resume") return await underTickLock(loaded, deps, () => runResume(loaded, deps));
     return await runTrialFrames(settings, values.pot, deps);
   } catch (error) {

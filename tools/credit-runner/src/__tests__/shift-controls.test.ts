@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readBoard, type Board } from "../shift/board.js";
-import { CONTROL_ALARM, CONTROL_BRIEF, CONTROL_JUDGED, CONTROL_SOURCE, controlDue, judgeControl, judgeControlJob, pause, PAUSE_FILE, PAUSE_UNREADABLE, readPause, resume } from "../shift/controls.js";
+import { CONTROL_ALARM, CONTROL_BRIEF, CONTROL_JUDGED, CONTROL_SOURCE, CONTROL_STALLED, controlDue, judgeControl, judgeControlJob, pause, PAUSE_FILE, PAUSE_UNREADABLE, readPause, resume } from "../shift/controls.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
 import { appendLedger, readLedger } from "../shift/ledger.js";
 import type { PublishDeps } from "../shift/publish.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
-import { tick, type TickDeps, type TickReport } from "../shift/tick.js";
+import { OVER_CAP_ALARM, tick, type TickDeps, type TickReport } from "../shift/tick.js";
 import { happyEvents, outputsOf } from "./events.js";
 import { FakeApi } from "./fake-api.js";
 import { FIX, patchFixture, type PatchFixture } from "./patch-fixture.js";
@@ -100,6 +100,8 @@ interface DepsOptions {
   readonly api?: FakeApi;
   readonly withControl?: boolean;
   readonly settings?: Partial<ShiftSettings>;
+  /** masterFacts rejects, as when the repository is away: no start can prepare. */
+  readonly masterFails?: boolean;
 }
 
 /** An API whose session finds the defect already gone: no patch file, the precondition record only. */
@@ -120,7 +122,10 @@ function tickDeps(options: DepsOptions = {}): TickDeps {
     ledgerFile,
     queueDir,
     apiFor: () => Promise.resolve(api),
-    masterFacts: () => Promise.resolve({ baseSha: happy.base, projectRules: "# Rules\n\nTypeScript stays strict.\n", verifyScript: "// verify" }),
+    masterFacts: () =>
+      options.masterFails === true
+        ? Promise.reject(new Error("the repository is away"))
+        : Promise.resolve({ baseSha: happy.base, projectRules: "# Rules\n\nTypeScript stays strict.\n", verifyScript: "// verify" }),
     now: () => clock,
     log,
     sleep: () => Promise.resolve(),
@@ -129,11 +134,11 @@ function tickDeps(options: DepsOptions = {}): TickDeps {
   };
 }
 
-function briefText(id: string): string {
+function briefText(id: string, budget = "4.5"): string {
   const front: Record<string, string> = {
     id,
     title: `Tighten the bounds check (${id})`,
-    budget_usd: "4.5",
+    budget_usd: budget,
     timeout_minutes: "60",
     acceptance: '"pnpm test"',
     source: "defect:bounds-check",
@@ -144,9 +149,9 @@ function briefText(id: string): string {
   return ["---", ...Object.entries(front).map(([key, value]) => `${key}: ${value}`), "---", "", "Tighten the bounds check in the layout module.", ""].join("\n");
 }
 
-async function waitingJob(id: string): Promise<JobState> {
+async function waitingJob(id: string, budget = "4.5"): Promise<JobState> {
   const file = path.join(root, "briefs", `${id}.md`);
-  await writeFile(file, briefText(id), "utf8");
+  await writeFile(file, briefText(id, budget), "utf8");
   const admitted = await admitBrief(queueDir, file, clock);
   if (!admitted.ok) throw new Error(`test brief refused: ${admitted.reason}`);
   return admitted.job;
@@ -637,5 +642,142 @@ describe("a judgement whose save failed", () => {
     clock = new Date(clock.getTime() + TICK_MS);
     await tick(tickDeps());
     expect(judgements(await jobById("control-2030-01-21"))).toHaveLength(1);
+  });
+});
+
+describe("a control that cannot start holds the day only visibly", () => {
+  it("raises an alarm once the gate has stood for 30 minutes, naming the control and its last reason", async () => {
+    await waitingJob("a-job");
+    const deps = tickDeps({ withControl: true, masterFails: true, settings: { maxRunningPerPot: 1 } });
+    const titles = async (): Promise<string[]> => (await board()).needsYou.map((entry) => entry.title);
+    // About twenty minutes in: the gate is up and nothing else is reserved, but it is not yet a problem.
+    for (let index = 0; index < 10; index += 1) {
+      await tick(deps);
+      clock = new Date(clock.getTime() + TICK_MS);
+    }
+    expect(await titles()).not.toContain(CONTROL_STALLED);
+    expect((await jobById("a-job")).status).toBe("waiting");
+    // About forty minutes in: it is.
+    for (let index = 0; index < 10; index += 1) {
+      await tick(deps);
+      clock = new Date(clock.getTime() + TICK_MS);
+    }
+    const stalled = (await board()).needsYou.find((entry) => entry.title === CONTROL_STALLED);
+    expect(stalled).toMatchObject({ kind: "alarm" });
+    expect(stalled?.detail).toContain(`control-${TODAY}`);
+    expect(stalled?.detail).toContain("nothing else is reserved");
+    expect(stalled?.detail).toMatch(/prepare the start|no session names it|the repository is away/u);
+    expect((await jobById("a-job")).status).toBe("waiting");
+    expect((await board()).heartbeat.hadRoom).toBe(false);
+  }, 120_000);
+
+  it("raises no alarm for a control that is judged in good time", async () => {
+    await runTicksUntilQuiet(tickDeps({ withControl: true, api: stoppedApi(31) }));
+    expect((await board()).needsYou.map((entry) => entry.title)).not.toContain(CONTROL_STALLED);
+  });
+});
+
+describe("a person pausing by hand keeps a control failure", () => {
+  const FAILED = "control failed: it returned a patch file";
+
+  it("adds the hand reason to the failure instead of replacing it, once, and the alarm stays", async () => {
+    await pause(workRoot, FAILED, new Date(clock));
+    const first = await readPause(workRoot);
+    const later = new Date(clock.getTime() + 60_000);
+    await pause(workRoot, PAUSE_REASON, later);
+    expect(await readPause(workRoot)).toEqual({ at: first?.at, reason: `${FAILED}; also paused by hand: ${PAUSE_REASON}` });
+    await pause(workRoot, "a second reason", new Date(later.getTime() + 60_000));
+    expect((await readPause(workRoot))?.reason).toBe(`${FAILED}; also paused by hand: a second reason`);
+
+    await tick(tickDeps());
+    expect((await board()).needsYou[0]).toMatchObject({ kind: "alarm", title: CONTROL_ALARM });
+    expect((await board()).paused?.reason).toContain("also paused by hand");
+    await resume(workRoot);
+    expect(await readPause(workRoot)).toBeNull();
+  });
+
+  it("still replaces an ordinary pause, and a new control failure replaces a hand pause", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await pause(workRoot, "another reason", new Date(clock.getTime() + 1000));
+    expect((await readPause(workRoot))?.reason).toBe("another reason");
+    await pause(workRoot, FAILED, new Date(clock.getTime() + 2000));
+    expect((await readPause(workRoot))?.reason).toBe(FAILED);
+  });
+});
+
+describe("no single job blocks the day", () => {
+  const capSettings = { dayCapUsd: 6 };
+
+  it("skips a job whose own budget passes the ceiling, reserves the next one and says so", async () => {
+    await waitingJob("a-big", "9");
+    await waitingJob("b-ok");
+    await tick(tickDeps({ settings: capSettings }));
+    expect((await jobById("b-ok")).status).toBe("reserved");
+    expect((await jobById("a-big")).status).toBe("waiting");
+    const b = await board();
+    expect(b.heartbeat.hadRoom).toBe(true);
+    const alarm = b.needsYou.find((entry) => entry.title === OVER_CAP_ALARM);
+    expect(alarm).toMatchObject({ kind: "alarm" });
+    expect(alarm?.detail).toContain("a-big");
+    expect(alarm?.detail).toContain("$9.00");
+    expect(alarm?.detail).toContain("$6.00");
+  });
+
+  it("still admits and reserves the daily control past such a job", async () => {
+    await waitingJob("a-big", "9");
+    await tick(tickDeps({ withControl: true, settings: capSettings }));
+    expect(await controlIds()).toEqual([`control-${TODAY}`]);
+    expect((await jobById(`control-${TODAY}`)).status).toBe("reserved");
+    expect((await jobById("a-big")).status).toBe("waiting");
+  });
+
+  it("does not count such a job as work waiting for room", async () => {
+    await waitingJob("a-big", "9");
+    await tick(tickDeps({ settings: capSettings }));
+    expect((await board()).heartbeat).toMatchObject({ hadWork: false, hadRoom: true });
+  });
+});
+
+describe("a pause meets a start that may already have a session (R25 b)", () => {
+  const listed = (job: string): FakeApi =>
+    new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { sessions: [{ id: "sesn_orphan", status: "idle", metadata: { lane: "shift", job, task: job } }] });
+  const unlisted = (): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy));
+
+  it("adopts the session a start began, though the shift is paused, and creates nothing", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(11)), startedAt: iso(minutesAgo(11)) });
+    const api = listed("job-r");
+    await tick(tickDeps({ api }));
+    expect(await jobById("job-r")).toMatchObject({ status: "building", sessionId: "sesn_orphan" });
+    expect(api.created).toBe(0);
+  });
+
+  it("keeps looking for ten minutes when none turns up, and creates nothing", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(5)), startedAt: iso(minutesAgo(3)) });
+    const api = unlisted();
+    await tick(tickDeps({ api }));
+    expect(await jobById("job-r")).toMatchObject({ status: "reserved", reason: "looking for a session the last start may have made" });
+    expect(api.created).toBe(0);
+  });
+
+  it("gives the reservation back after ten minutes of looking, spending an attempt, and creates nothing", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(12)), startedAt: iso(minutesAgo(11)) });
+    const api = unlisted();
+    await tick(tickDeps({ api }));
+    expect(await jobById("job-r")).toMatchObject({ status: "waiting", attempts: 1, startedAt: null });
+    expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "release" && line.job === "job-r")).toHaveLength(1);
+    expect(api.created).toBe(0);
+  });
+
+  it("releases a fresh reserved job held ten minutes by the pause, with no attempt spent", async () => {
+    await pause(workRoot, PAUSE_REASON, new Date(clock));
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(11)) });
+    const api = unlisted();
+    await tick(tickDeps({ api }));
+    expect(await jobById("job-r")).toMatchObject({ status: "waiting", attempts: 0 });
+    expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "release" && line.job === "job-r")).toHaveLength(1);
+    expect(api.created).toBe(0);
   });
 });
