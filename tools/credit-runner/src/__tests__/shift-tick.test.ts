@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BadRequestError } from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { gitEnv } from "../git.js";
 import { readBoard, type Board } from "../shift/board.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
 import { appendLedger, readLedger } from "../shift/ledger.js";
@@ -161,7 +162,7 @@ class FakeGitHub {
       this.mergeConflicts -= 1;
       return Promise.resolve({ code: 1, stdout: "", stderr: "" });
     }
-    const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...process.env, ...env }, encoding: "utf8" });
+    const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...gitEnv(), ...env }, encoding: "utf8" });
     return Promise.resolve({ code: child.status ?? -1, stdout: child.stdout, stderr: child.stderr });
   };
 
@@ -307,15 +308,15 @@ async function runTicksUntilQuiet(deps: TickDeps, limit = 25): Promise<TickRepor
 /** A bare copy of the fixture's repository as origin, and the publisher's own clone of it inside the work root (R31). */
 async function makePublisher(): Promise<string> {
   const origin = path.join(root, "origin.git");
-  execFileSync("git", ["clone", "--quiet", "--bare", fileURLToPath(happy.url), origin], { stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["clone", "--quiet", "--bare", fileURLToPath(happy.url), origin], { stdio: ["ignore", "pipe", "pipe"], env: gitEnv() });
   const publisher = path.join(workRoot, "publisher");
-  execFileSync("git", ["-c", "core.autocrlf=false", "clone", "--quiet", origin, publisher], { stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["-c", "core.autocrlf=false", "clone", "--quiet", origin, publisher], { stdio: ["ignore", "pipe", "pipe"], env: gitEnv() });
   await writeFile(path.join(publisher, PUBLISHER_MARKER), "made by the night shift's set-up step\n");
   return origin;
 }
 
 const branchesIn = (origin: string): string[] =>
-  execFileSync("git", ["-C", origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/credit/"], { encoding: "utf8" })
+  execFileSync("git", ["-C", origin, "for-each-ref", "--format=%(refname:short)", "refs/heads/credit/"], { encoding: "utf8", env: gitEnv() })
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
@@ -645,7 +646,6 @@ async function readyJobWithRecord(id: string): Promise<JobState> {
     outputNames: { [patch]: "0001-fix.patch", [diffFile]: "diff.patch" },
     refusedOutputs: [],
     leftOutputs: [],
-    skippedOutputs: [],
   };
   const review = { verdict: "ready-for-review", reasons: [], flags: [], changed: ["M x"], patches: [patch], diffFile, repositoryUnreachable: false };
   await writeFile(path.join(runDir, "result.json"), JSON.stringify({ result, review, costCents: 287, costKnown: true }));
@@ -656,7 +656,7 @@ async function readyJobWithRecord(id: string): Promise<JobState> {
 async function guardOnlyPublisher(): Promise<void> {
   const publisher = path.join(workRoot, "publisher");
   await mkdir(publisher, { recursive: true });
-  execFileSync("git", ["init", "--quiet", publisher], { stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["init", "--quiet", publisher], { stdio: ["ignore", "pipe", "pipe"], env: gitEnv() });
   await writeFile(path.join(publisher, PUBLISHER_MARKER), "made by the night shift's set-up step\n");
 }
 

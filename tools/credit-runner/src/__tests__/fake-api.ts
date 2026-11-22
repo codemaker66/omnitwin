@@ -161,6 +161,8 @@ export interface FakeOptions {
   readonly listCostCents?: number | null;
   /** Output files laid over the constructor's `files`. */
   readonly outputs?: Record<string, string | null>;
+  /** The platform's clock, which stamps each session createSession makes: a test on a fixed clock passes its own. Default: real time. */
+  readonly clock?: () => Date;
 }
 
 export class FakeApi implements SandboxApi {
@@ -238,6 +240,7 @@ export class FakeApi implements SandboxApi {
   statusReads = 0;
   sendOutcome: (event: BetaManagedAgentsEventParams, attempt: number) => SendOutcome = () => "ok";
   private readonly files: Record<string, string | null>;
+  private readonly clock: () => Date;
   /** When each session this fake created was made, as an ISO time: listSessions filters on it. */
   private readonly createdAt = new Map<string, string>();
   private connection = 0;
@@ -253,6 +256,7 @@ export class FakeApi implements SandboxApi {
     this.platformSessions = [...(options.sessions ?? [])];
     this.createError = options.createFails ?? null;
     this.listCostCents = options.listCostCents === undefined ? "287" : options.listCostCents === null ? null : String(options.listCostCents);
+    this.clock = options.clock ?? (() => new Date());
   }
 
   /** How many `user.interrupt` events reached the session. */
@@ -300,7 +304,7 @@ export class FakeApi implements SandboxApi {
   };
   createSession = (params: SessionCreateParams): Promise<SessionRef> => {
     this.sessions.push(params);
-    const createdAt = new Date().toISOString();
+    const createdAt = this.clock().toISOString();
     this.createTimes.push(createdAt);
     let id = "";
     if (this.createError === null || this.createdAnyway) {

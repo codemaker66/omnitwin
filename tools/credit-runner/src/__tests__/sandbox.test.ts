@@ -483,7 +483,6 @@ describe("sandbox launcher", () => {
         outputNames: {},
         refusedOutputs: [],
         leftOutputs: [],
-        skippedOutputs: [],
       },
       { baseSha: BASE },
     );

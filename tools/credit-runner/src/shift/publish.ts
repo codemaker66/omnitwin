@@ -360,7 +360,6 @@ const resultSchema = z.object({
   outputNames: z.record(z.string(), z.string()),
   refusedOutputs: z.array(z.string()),
   leftOutputs: z.array(z.string()),
-  skippedOutputs: z.array(z.string()),
 });
 
 const reviewSchema = z.object({

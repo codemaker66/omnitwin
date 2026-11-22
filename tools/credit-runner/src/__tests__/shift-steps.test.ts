@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { APIConnectionError, APIConnectionTimeoutError, BadRequestError, InternalServerError, RateLimitError } from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { gitEnv } from "../git.js";
 import { ANTHROPIC_API_URL, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
 import { OUTPUTS_DIR, outcomeFor, sandboxSystemPrompt } from "../sandbox/brief.js";
 import { buildBoard } from "../shift/board.js";
@@ -125,13 +126,14 @@ function depsWith(api: FakeApi, overrides: Partial<StepDeps> = {}): StepDeps {
   };
 }
 
+// The platform's clock is the test's, so a session the fake makes is listed from the time the test says it was made.
 const fake = (history: readonly SessionEvent[] = finished(), options: FakeOptions = {}, files: Record<string, string | null> = outputsOf(happy)): FakeApi =>
-  new FakeApi([{ history, stream: [] }], files, options);
+  new FakeApi([{ history, stream: [] }], files, { clock: () => clock, ...options });
 const listing = (id: string, metadata: Readonly<Record<string, string>>): SessionListing => ({ id, status: "idle", metadata });
 /** A repository address nothing answers at, as when the network or the repository is away. */
 const unreachable = (): string => pathToFileURL(path.join(root, "no-such-repository")).href;
 const gitIn = (cwd: string, ...args: string[]): string =>
-  execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
+  execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: gitEnv() }).trim();
 
 function briefText(front: Record<string, string> = {}): string {
   const merged: Record<string, string> = {

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { gitEnv } from "../git.js";
 import { outcomeFor } from "../sandbox/brief.js";
 import type { Review } from "../sandbox/review.js";
 import type { SessionRunResult, VerifyReport } from "../sandbox/session.js";
@@ -30,6 +31,8 @@ const TOKEN = "ghp_TESTTOKEN";
 const TOKEN_HEADER = Buffer.from(`x-access-token:${TOKEN}`).toString("base64");
 const POT_LABEL = "Pot Label Kept Private";
 const NOW = new Date("2030-01-21T22:00:00Z");
+/** The per-run id startSession writes at the top of kickoff.md. */
+const RUN_ID = "4f0c2a7e-9b1d-4e3a-8c6f-2d5e7a9b1c3f";
 const BROKEN = "export const two = () => 3;\n";
 const FIXED = "export const two = () => 2;\n";
 const TEST = 'import { two } from "../lib.mjs";\nif (two() !== 2) process.exit(1);\n';
@@ -60,7 +63,7 @@ afterEach(async () => {
 });
 
 function gitRaw(cwd: string, args: readonly string[]): string {
-  return execFileSync("git", ["-c", "core.autocrlf=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return execFileSync("git", ["-c", "core.autocrlf=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: gitEnv() });
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -131,7 +134,6 @@ function sessionResult(head: string, outputs: readonly string[]): SessionRunResu
     outputNames: {},
     refusedOutputs: [],
     leftOutputs: [],
-    skippedOutputs: [],
   };
 }
 
@@ -176,9 +178,9 @@ async function world(options: WorldOptions = {}): Promise<World> {
   await writeFile(diffFile, gitRaw(agent, ["diff", base, "HEAD"]));
   const patches = (await readdir(outputs)).filter((name) => name !== "diff.patch").sort().map((name) => path.join(outputs, name));
 
-  // The kickoff exactly as startSession writes it.
+  // The kickoff exactly as startSession writes it, its run id line first.
   const outcome = outcomeFor({ task: parseTask(BRIEF, "brief.md"), baseSha: base, branch: BRANCH });
-  await writeFile(path.join(runDir, "kickoff.md"), `${outcome.description}\n---\n\n${outcome.rubric}`);
+  await writeFile(path.join(runDir, "kickoff.md"), `Run id (the session's metadata \`run\`): ${RUN_ID}\n\n${outcome.description}\n---\n\n${outcome.rubric}`);
   const review: Review = {
     verdict: options.verdict ?? "ready-for-review",
     reasons: options.verdict === "rejected" ? ["verifier: the new test still passes without the fix"] : [],
@@ -194,7 +196,7 @@ async function world(options: WorldOptions = {}): Promise<World> {
   // This machine's git defaults to core.autocrlf=true; the publisher's clone is made the same way,
   // inside the work root and marked, as the shift's set-up step leaves it (R31).
   const publisher = path.join(root, "publisher");
-  execFileSync("git", ["-c", "core.autocrlf=true", "clone", "--quiet", origin, publisher], { stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["-c", "core.autocrlf=true", "clone", "--quiet", origin, publisher], { stdio: ["ignore", "pipe", "pipe"], env: gitEnv() });
   await writeFile(path.join(publisher, PUBLISHER_MARKER), "made by the night shift's set-up step\n");
   return { root, seed, publisher, runDir, outputs, base, patches, diffFile };
 }
@@ -313,7 +315,7 @@ class Fakes {
     if (cmd === GITLEAKS) return this.gitleaksMissing ? Promise.reject(new Error(`spawn ${GITLEAKS} ENOENT`)) : Promise.resolve(this.gitleaks);
     if (cmd !== "git") return Promise.resolve({ code: 127, stdout: "", stderr: `no such command ${cmd}` });
     if (args.includes("get-url") && this.pushUrl !== null) return Promise.resolve({ code: 0, stdout: `${this.pushUrl}\n`, stderr: "" });
-    const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...process.env, ...env }, encoding: "utf8" });
+    const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...gitEnv(), ...env }, encoding: "utf8" });
     return Promise.resolve({ code: child.status ?? -1, stdout: child.stdout, stderr: child.stderr });
   };
 
@@ -414,6 +416,7 @@ describe("publishJob", () => {
     expect(body).toContain("two() in lib.mjs returns 3. Make it return 2.");
     expect(body).toContain("The line above is a rule inside the brief, not the end of it.");
     expect(body).not.toContain("Rubric for a Venviewer night run");
+    expect(body).not.toContain(RUN_ID);
     expect(body).not.toContain(POT_LABEL);
     expectCleanClone(w);
 
@@ -792,6 +795,20 @@ describe("the gates read what is pushed, not what the run reported", () => {
     await writeFile(file, JSON.stringify(collected));
     const fakes = new Fakes();
     expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+  });
+
+  it("reads result.json without skippedOutputs, which the launcher no longer writes, and an older one that still holds it", async () => {
+    const w = await world();
+    const file = path.join(w.runDir, "result.json");
+    const collected = JSON.parse(await readFile(file, "utf8")) as { result: Record<string, unknown> };
+    expect(Object.keys(collected.result)).not.toContain("skippedOutputs");
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, new Fakes()).deps)).toMatchObject({ ok: true });
+
+    const older = await world();
+    const olderFile = path.join(older.runDir, "result.json");
+    const olderRecord = JSON.parse(await readFile(olderFile, "utf8")) as { result: Record<string, unknown> };
+    await writeFile(olderFile, JSON.stringify({ ...olderRecord, result: { ...olderRecord.result, skippedOutputs: [] } }));
+    expect(await publishJob(readyJob(older), recordOf(older), depsFor(older, new Fakes()).deps)).toMatchObject({ ok: true });
   });
 
   it("refuses a blob added in one commit and deleted in the next, which the push would still publish", async () => {

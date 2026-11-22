@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { gitEnv } from "../git.js";
 import { readBoard, type Board } from "../shift/board.js";
 import { CONTROL_ALARM, CONTROL_BRIEF, CONTROL_JUDGED, CONTROL_SOURCE, CONTROL_STALLED, controlDue, judgeControl, judgeControlJob, pause, PAUSE_FILE, PAUSE_UNREADABLE, readPause, resume } from "../shift/controls.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
@@ -332,12 +333,12 @@ describe("the control brief", () => {
     const packageDir = path.resolve(path.dirname(CONTROL_BRIEF), "..");
     const folders = [packageDir, path.join(packageDir, "src", "shift"), path.dirname(CONTROL_BRIEF)];
     for (const cwd of folders) {
-      const found = spawnSync("git", ["grep", ...args], { cwd, encoding: "utf8" });
+      const found = spawnSync("git", ["grep", ...args], { cwd, encoding: "utf8", env: gitEnv() });
       expect(found.status, `from ${cwd}`).toBe(1); // exit 1 means no match; any other code is an error in the search itself
     }
     // The pathspec is not empty: the same form finds a string that is in a tracked file, from a subfolder too.
     const present = ["grep", "-q", "-F", "-e", "export const REQUEUE_REASON", "--", ":/", ":(top,exclude)tools/credit-runner/controls"];
-    expect(spawnSync("git", present, { cwd: folders[1], encoding: "utf8" }).status).toBe(0);
+    expect(spawnSync("git", present, { cwd: folders[1], encoding: "utf8", env: gitEnv() }).status).toBe(0);
   });
 });
 
