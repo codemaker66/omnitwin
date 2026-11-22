@@ -1,5 +1,6 @@
 import { open, readFile } from "node:fs/promises";
 import { z } from "zod";
+import { localDay } from "./measures.js";
 
 /**
  * The night shift's money record, version 2. Every job reserves its budget
@@ -184,15 +185,9 @@ export function committedCents(ledger: Ledger, pot: string, cycle: string): numb
     .reduce((sum, item) => sum + item.cents, 0);
 }
 
-function localDay(ts: string): string {
-  const date = new Date(ts);
-  const pad = (n: number): string => String(n).padStart(2, "0");
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 /** The same sum over every pot, for lines whose time falls on that local day (YYYY-MM-DD). */
 export function dayCommittedCents(ledger: Ledger, localDayText: string): number {
   return commitments(ledger)
-    .filter((item) => localDay(item.ts) === localDayText)
+    .filter((item) => localDay(new Date(item.ts)) === localDayText)
     .reduce((sum, item) => sum + item.cents, 0);
 }

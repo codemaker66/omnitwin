@@ -1,4 +1,5 @@
 import { committedCents, type Ledger } from "./ledger.js";
+import { dollars, localDay, toCents } from "./measures.js";
 import type { Pot } from "./settings.js";
 
 /** A calendar date as integers, so a time-zone or DST shift can never move a day. */
@@ -31,10 +32,6 @@ function addMonths(anchor: Ymd, months: number): string {
   return formatYmd({ year, month, day: Math.min(anchor.day, daysInMonth(year, month)) });
 }
 
-function localDay(now: Date): string {
-  return formatYmd({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() });
-}
-
 /**
  * The cycle containing `now`, found by stepping the pot's known cycle forward or back by whole months.
  * Cycle k is (cycleStart + k months, cycleEnd + k months), each clamped from the original day of month,
@@ -52,9 +49,6 @@ export function currentCycle(pot: Pot, now: Date): { readonly start: string; rea
   while (addMonths(start, k + 1) <= today) k += 1;
   return { start: addMonths(start, k), end: addMonths(end, k) };
 }
-
-const toCents = (usd: number): number => Math.round(usd * 100);
-const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 /** Grant minus what the current cycle has committed, in integer cents. */
 export function leftCents(pot: Pot, ledger: Ledger, now: Date): number {

@@ -5,6 +5,7 @@ import { replaceFile } from "../atomic-file.js";
 import { describeError } from "../task.js";
 import type { JobState, JobStatus } from "./jobs.js";
 import { dayCommittedCents, type Ledger } from "./ledger.js";
+import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot } from "./pots.js";
 import type { Pot, ShiftSettings } from "./settings.js";
 
@@ -24,15 +25,6 @@ export const DEFAULT_BUDGET_CENTS = 500;
 
 /** Statuses that hold one of a pot's running places; a collected session may still be stopping. */
 const HOLDS_A_PLACE: readonly JobStatus[] = ["reserved", "building", "collected"];
-
-export const toCents = (usd: number): number => Math.round(usd * 100);
-export const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
-const pad = (n: number): string => String(n).padStart(2, "0");
-
-/** The machine's local calendar day, YYYY-MM-DD, as the ledger's day sums read it. */
-export function localDay(at: Date): string {
-  return `${String(at.getFullYear())}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-}
 
 const minutesOf = (clock: string): number => {
   const [hours = 0, minutes = 0] = clock.split(":").map(Number);
@@ -171,12 +163,21 @@ async function readHeartbeatState(file: string, log: (line: string) => void): Pr
     text = await readFile(file, "utf8");
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    throw error;
+    throw new Error(`${HEARTBEAT_FILE} cannot be read: ${describeError(error)}`, { cause: error });
   }
   try {
     return heartbeatStateSchema.parse(JSON.parse(text));
   } catch (error) {
     log(`${HEARTBEAT_FILE} cannot be read (${describeError(error)}); this tick counts as the first`);
+    return null;
+  }
+}
+
+/** The lastStartAt the last tick stored, or null when there is none or it cannot be read. Never throws: a failing tick's board uses it. */
+export async function storedLastStartAt(workRoot: string): Promise<string | null> {
+  try {
+    return (await readHeartbeatState(path.join(workRoot, HEARTBEAT_FILE), () => undefined))?.lastStartAt ?? null;
+  } catch {
     return null;
   }
 }
@@ -194,6 +195,10 @@ export async function nextHeartbeat(workRoot: string, room: Room, started: numbe
   const due = room.hadWork && room.hadCredit && room.hadRoom;
   const at = now.toISOString();
   const lastStartAt = started > 0 || previous === null || (due && !previous.due) ? at : previous.lastStartAt;
-  await replaceFile(file, `${JSON.stringify({ v: 1, lastStartAt, due })}\n`);
+  try {
+    await replaceFile(file, `${JSON.stringify({ v: 1, lastStartAt, due })}\n`);
+  } catch (error) {
+    throw new Error(`${HEARTBEAT_FILE} cannot be written: ${describeError(error)}`, { cause: error });
+  }
   return { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: room.hadRoom, lastStartAt };
 }

@@ -1,28 +1,31 @@
-import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { z } from "zod";
-import { renameWithRetry } from "../atomic-file.js";
 import { keyFilePresent } from "../keys.js";
 import { describeError } from "../task.js";
-import { buildBoard, writeBoard, type NeedsYou } from "./board.js";
+import { buildBoard, minimalBoard, writeBoard, type NeedsYou } from "./board.js";
 import { hasRequeued, move, readJobs, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
 import { readLedger, type Ledger } from "./ledger.js";
-import { NO_TOKEN_REASON, openPrCount, publishJob, viewPullRequest, type PublishDeps } from "./publish.js";
-import { nextHeartbeat, reserveLimits, roomOf, runningPerPot, type OpenPrs } from "./room.js";
+import { NO_TOKEN_REASON, openPrCount, publishJob, TOKEN_UNREADABLE_REASON, viewPullRequest, type PublishDeps } from "./publish.js";
+import { nextHeartbeat, reserveLimits, roomOf, runningPerPot, storedLastStartAt, type OpenPrs } from "./room.js";
 import type { ShiftSettings } from "./settings.js";
 import { collectStep, followStep, readEmptyUntil, reserveStep, startStep, type StepDeps } from "./steps.js";
+import { withTickLock, type TickLockHandle } from "./tick-lock.js";
+
+export { TICK_LOCK, TICK_LOCK_STALE_MS, withTickLock, type TickLockHandle } from "./tick-lock.js";
 
 /**
  * One tick: a fresh process takes the lock, reads every job folder, moves each
  * job at most one step, writes board.json and exits. Within a tick the order
  * is pull requests, collect, publish, follow, start, reserve, so money is
  * freed before it is committed. Each job's step has its own catch: a job that
- * cannot be advanced is named on the board and the others carry on.
+ * cannot be advanced is named on the board and the others carry on. No step
+ * begins once the tick's time is up or another tick has its lock. A tick that
+ * fails anywhere else still writes its board, with an alarm, before it throws.
  */
 
 export interface TickDeps extends StepDeps {
   readonly publish: PublishDeps;
+  /** How long the tick may keep beginning job steps (default six minutes); the rest wait for the next tick. */
+  readonly tickBudgetMs?: number;
 }
 
 export interface TickReport {
@@ -31,124 +34,23 @@ export interface TickReport {
   readonly started: number;
 }
 
-/** `<workRoot>/tick.lock`: held by one tick at a time. */
-export const TICK_LOCK = "tick.lock";
-const STALE_MS = 10 * 60_000;
+/** Six minutes of beginning steps, so that the last one ends well inside the lock's ten. */
+const TICK_BUDGET_MS = 6 * 60_000;
 
 export const LEDGER_ALARM = "The ledger has a line that cannot be read";
 export const JOB_FILE_ALARM = "A job's state file cannot be read";
+const TICK_FAILED = "The tick could not finish";
 const NOT_ADVANCED = "A job could not be advanced";
 const COUNT_FAILED = "The open pull requests could not be counted";
 const MACHINE_ALARM = "This PC's set-up stops delivery";
 const TOKEN_UNUSABLE = "The GitHub token cannot be used";
 const NO_RUN_FOLDER = "the job holds no run folder, so there is nothing to publish";
+const REQUEUED = "queued once more: master moved under it, so it starts again from a fresh base";
 const NO_TOKEN: NeedsYou = {
   kind: "key",
   title: "No GitHub token yet",
   detail: "Nothing can be published, and the open night-shift pull requests cannot be counted, until the token file named in the settings holds a fine-grained token.",
 };
-
-const lockSchema = z.object({ pid: z.number(), at: z.iso.datetime({ offset: true }), token: z.string() });
-
-const codeOf = (error: unknown): unknown => (error instanceof Error && "code" in error ? error.code : undefined);
-
-function jsonOrNull(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
-interface HeldLock {
-  readonly file: string;
-  readonly token: string;
-}
-
-/** Creates the lock file only if there is none ("wx"), holding this process's id, the time and a token of its own. */
-async function tryCreate(file: string, now: Date): Promise<HeldLock | null> {
-  const token = randomBytes(8).toString("hex");
-  let handle;
-  try {
-    handle = await open(file, "wx");
-  } catch (error) {
-    if (codeOf(error) === "EEXIST") return null;
-    throw error;
-  }
-  try {
-    await handle.writeFile(`${JSON.stringify({ pid: process.pid, at: now.toISOString(), token })}\n`, "utf8");
-  } catch (error) {
-    await handle.close();
-    await rm(file, { force: true });
-    throw error;
-  }
-  await handle.close();
-  return { file, token };
-}
-
-/** The lock's text and when it was taken: its own time, or the file's time when the text cannot be read (a crash mid-write). Null once it is gone. */
-async function lockTaken(file: string): Promise<{ readonly text: string; readonly at: number } | null> {
-  try {
-    const text = await readFile(file, "utf8");
-    const parsed = lockSchema.safeParse(jsonOrNull(text));
-    return { text, at: parsed.success ? Date.parse(parsed.data.at) : (await stat(file)).mtimeMs };
-  } catch (error) {
-    if (codeOf(error) === "ENOENT") return null;
-    throw error;
-  }
-}
-
-/**
- * The lock, or null when another tick holds it. A lock ten minutes old is
- * stale (the scheduler stops a tick long before that): it is renamed to a
- * name of this tick's own, checked to be the lock that was judged stale, and
- * only then replaced. Nothing is ever deleted and re-created in its place, so
- * two ticks that both find it stale cannot both win.
- */
-async function acquire(file: string, now: Date): Promise<HeldLock | null> {
-  const fresh = await tryCreate(file, now);
-  if (fresh !== null) return fresh;
-  const held = await lockTaken(file);
-  if (held === null) return tryCreate(file, now);
-  if (now.getTime() - held.at < STALE_MS) return null;
-  const aside = `${file}.stale-${randomBytes(6).toString("hex")}`;
-  try {
-    await renameWithRetry(file, aside);
-  } catch (error) {
-    if (codeOf(error) === "ENOENT") return tryCreate(file, now);
-    throw error;
-  }
-  const moved = await readFile(aside, "utf8").catch(() => null);
-  if (moved !== held.text) {
-    // Another tick took the stale lock over between the look and the rename: give its lock back and stand aside.
-    await renameWithRetry(aside, file).catch(() => undefined);
-    return null;
-  }
-  await rm(aside, { force: true });
-  return tryCreate(file, now);
-}
-
-/** Removes the lock only while it is still this tick's own. A failure here leaves it to go stale. */
-async function release(lock: HeldLock): Promise<void> {
-  try {
-    const parsed = lockSchema.safeParse(jsonOrNull(await readFile(lock.file, "utf8")));
-    if (parsed.success && parsed.data.token === lock.token) await rm(lock.file, { force: true });
-  } catch {
-    // Gone already, or unreadable: nothing of this tick's to remove.
-  }
-}
-
-/** Runs `fn` holding `<workRoot>/tick.lock`, or returns "busy" having touched nothing when another tick holds it. */
-export async function withTickLock<T>(workRoot: string, now: () => Date, fn: () => Promise<T>): Promise<T | "busy"> {
-  await mkdir(workRoot, { recursive: true });
-  const lock = await acquire(path.join(workRoot, TICK_LOCK), now());
-  if (lock === null) return "busy";
-  try {
-    return await fn();
-  } finally {
-    await release(lock);
-  }
-}
 
 /** The alarm for a job folder whose state cannot be read (R21); `status` shows the same. */
 export const unreadableJobAlarm = (entry: JobsRead["unreadable"][number]): NeedsYou => ({ kind: "alarm", title: JOB_FILE_ALARM, detail: `${entry.folder}: ${entry.error}` });
@@ -167,21 +69,69 @@ export async function keyFilesOf(settings: ShiftSettings): Promise<Map<string, b
   return present;
 }
 
+/** A log that never throws: a log line that cannot be written must not stop the tick. */
+function neverThrows(log: (line: string) => void): (line: string) => void {
+  return (line) => {
+    try {
+      log(line);
+    } catch {
+      // the line is lost; the tick goes on
+    }
+  };
+}
+
+/** The log as a plain function, for helpers that take one. */
+const logOf = (deps: StepDeps): ((line: string) => void) => (line) => {
+  deps.log(line);
+};
+
+/** The same dependencies with every log made safe, so no step, delivery or catch can be stopped by one. */
+function guarded(deps: TickDeps): TickDeps {
+  const { publish } = deps;
+  return {
+    settings: deps.settings,
+    ledgerFile: deps.ledgerFile,
+    queueDir: deps.queueDir,
+    apiFor: (pot) => deps.apiFor(pot),
+    masterFacts: () => deps.masterFacts(),
+    now: () => deps.now(),
+    log: neverThrows((line) => {
+      deps.log(line);
+    }),
+    ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
+    ...(deps.tickBudgetMs === undefined ? {} : { tickBudgetMs: deps.tickBudgetMs }),
+    publish: {
+      settings: publish.settings,
+      run: (cmd, args, opts) => publish.run(cmd, args, opts),
+      readToken: () => publish.readToken(),
+      now: () => publish.now(),
+      log: neverThrows((line) => {
+        publish.log(line);
+      }),
+    },
+  };
+}
+
 const ALARM_ORDER: readonly string[] = [LEDGER_ALARM, JOB_FILE_ALARM, NOT_ADVANCED];
 
-/** One tick's working state: the jobs as they stand, which moved, and what the board must say. */
+/** One tick's working state: the jobs as they stand, which moved, what the board must say, and whether steps may still begin. */
 class Pass {
   readonly jobs: Map<string, JobState>;
   private readonly movedIds = new Set<string>();
   private readonly alarms: NeedsYou[] = [];
+  private readonly deadline: number;
   moved = 0;
   started = 0;
+  /** Job steps not begun because the tick's time was up or its lock was gone. */
+  skipped = 0;
 
   constructor(
     private readonly deps: TickDeps,
+    private readonly lock: TickLockHandle,
     jobs: readonly JobState[],
   ) {
     this.jobs = new Map(jobs.map((job) => [job.id, job]));
+    this.deadline = deps.now().getTime() + (deps.tickBudgetMs ?? TICK_BUDGET_MS);
   }
 
   all(): JobState[] {
@@ -193,6 +143,17 @@ class Pass {
     return this.all()
       .filter((job) => job.status === status && !this.movedIds.has(job.id))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  /** Why no new step may begin, or null while they may. */
+  stopped(): "lock" | "time" | null {
+    if (this.lock.isLost()) return "lock";
+    return this.deps.now().getTime() >= this.deadline ? "time" : null;
+  }
+
+  /** Between passes: a fresh time in the lock, which also learns whether another tick has taken it. */
+  async checkpoint(): Promise<void> {
+    await this.lock.refresh();
   }
 
   raise(entry: NeedsYou): void {
@@ -208,8 +169,12 @@ class Pass {
     return [...this.alarms].sort((a, b) => rank(a) - rank(b));
   }
 
-  /** One step for one job, in its own catch: a failure is logged and named on the board, and the tick goes on. */
+  /** One step for one job, in its own catch, begun only while the tick has time and its lock. */
   async advance(job: JobState, step: (job: JobState) => Promise<JobState>): Promise<JobState> {
+    if (this.stopped() !== null) {
+      this.skipped += 1;
+      return job;
+    }
     try {
       const next = await step(job);
       this.jobs.set(job.id, next);
@@ -261,10 +226,10 @@ async function followPullRequest(job: JobState, deps: TickDeps, pass: Pass): Pro
   return job;
 }
 
-/** R33: a refusal about this PC's set-up. The token or a key file is a key for the owner to fix; anything else is an alarm. */
+/** R33: a refusal about this PC's set-up. The token's two reasons ask the owner for the key; anything else is an alarm. */
 function machineEntry(job: JobState, reason: string): NeedsYou {
   if (reason === NO_TOKEN_REASON) return NO_TOKEN;
-  if (/token|key file/iu.test(reason)) return { kind: "key", title: TOKEN_UNUSABLE, detail: `${reason} (job ${job.id} stays ready)` };
+  if (reason === TOKEN_UNREADABLE_REASON) return { kind: "key", title: TOKEN_UNUSABLE, detail: `${reason}; the day's log says why. Job ${job.id} stays ready.` };
   return { kind: "alarm", title: MACHINE_ALARM, detail: `${job.id} stays ready: ${reason}` };
 }
 
@@ -288,7 +253,13 @@ async function publishStep(job: JobState, deps: TickDeps, pass: Pass): Promise<J
   const out = await save(deps, move(job, "thrown-out", result.reason, now));
   if (result.reason !== REQUEUE_REASON || hasRequeued(out)) return out;
   deps.log(`job ${job.id}: queued once more, to start again from master as it is now`);
-  return save(deps, move(out, "waiting", "queued once more: master moved under it, so it starts again from a fresh base", now));
+  return save(deps, move(out, "waiting", REQUEUED, now));
+}
+
+/** A job thrown out because master moved, whose one requeue was never saved (the second save failed): queued now. */
+async function requeueLater(job: JobState, deps: TickDeps): Promise<JobState> {
+  deps.log(`job ${job.id}: queued once more; its requeue was not saved last time`);
+  return save(deps, move(job, "waiting", REQUEUED, deps.now()));
 }
 
 /** The ledger as the gates read it. A line that cannot be read, or a file that cannot, stops spending and says so. */
@@ -309,7 +280,7 @@ async function countOpenPrs(deps: TickDeps, pass: Pass): Promise<OpenPrs> {
   try {
     const count = await openPrCount(deps.publish);
     if (count >= maxOpenPrs) {
-      pass.raise({ kind: "look", title: `${String(count)} night-shift pull requests are open`, detail: `Nothing new is reserved until fewer than ${String(maxOpenPrs)} are open.` });
+      pass.raise({ kind: "alarm", title: `${String(count)} night-shift pull requests are open`, detail: `Nothing new is reserved until fewer than ${String(maxOpenPrs)} are open.` });
     }
     return { kind: "counted", count };
   } catch (error) {
@@ -323,24 +294,31 @@ async function countOpenPrs(deps: TickDeps, pass: Pass): Promise<OpenPrs> {
   }
 }
 
-async function runTick(deps: TickDeps): Promise<TickReport> {
+async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: Pass | null }): Promise<TickReport> {
   const { settings } = deps;
   const now = deps.now();
-  const log = (line: string): void => {
-    deps.log(line);
-  };
   const read = await readJobs(deps.queueDir);
-  const pass = new Pass(deps, read.jobs);
+  const pass = new Pass(deps, lock, read.jobs);
+  started.pass = pass;
   for (const entry of read.unreadable) pass.raise(unreadableJobAlarm(entry));
 
   for (const job of pass.inStatus("pr-open")) await pass.advance(job, (current) => followPullRequest(current, deps, pass));
+  await pass.checkpoint();
   for (const job of pass.inStatus("collected")) await pass.advance(job, (current) => collectStep(current, deps));
+  await pass.checkpoint();
   for (const job of pass.inStatus("ready")) await pass.advance(job, (current) => publishStep(current, deps, pass));
+  for (const job of pass.inStatus("thrown-out")) {
+    if (job.reason === REQUEUE_REASON && !hasRequeued(job)) await pass.advance(job, (current) => requeueLater(current, deps));
+  }
+  await pass.checkpoint();
   for (const job of pass.inStatus("building")) await pass.advance(job, (current) => followStep(current, deps));
+  await pass.checkpoint();
 
   let ledger = await readLedgerForGates(deps, pass);
-  const emptyUntil = await readEmptyUntil(settings.workRoot, log);
-  const openPrs: OpenPrs = pass.inStatus("waiting").length > 0 ? await countOpenPrs(deps, pass) : { kind: "not-asked" };
+  /** The last ledger read in full, for the board when a later read fails. */
+  let lastRead = ledger;
+  const emptyUntil = await readEmptyUntil(settings.workRoot, logOf(deps));
+  const openPrs: OpenPrs = pass.inStatus("waiting").length > 0 && pass.stopped() === null ? await countOpenPrs(deps, pass) : { kind: "not-asked" };
   // The pause switch (Task 11) plugs in here, as readPause(settings.workRoot); until then the shift is never paused.
   const paused: { readonly at: string; readonly reason: string } | null = null;
   const room = roomOf({ settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs, unreadableJobs: read.unreadable.length });
@@ -353,40 +331,106 @@ async function runTick(deps: TickDeps): Promise<TickReport> {
       if (next.status === "building") pass.started += 1;
     }
   }
+  await pass.checkpoint();
 
   if (room.reserveStops.length > 0) {
     if (pass.inStatus("waiting").length > 0) deps.log(`reserves nothing: ${room.reserveStops.join("; ")}`);
   } else {
+    // A start may have found a pot's credit gone: read the marks again before anything is reserved.
+    const emptyForReserve = await readEmptyUntil(settings.workRoot, logOf(deps));
     for (const job of pass.inStatus("waiting")) {
-      const limits = reserveLimits({ settings, jobs: pass.all(), ledger, emptyUntil, now }, job.budgetCents);
+      if (pass.stopped() !== null) {
+        pass.skipped += 1;
+        break;
+      }
+      const limits = reserveLimits({ settings, jobs: pass.all(), ledger, emptyUntil: emptyForReserve, now }, job.budgetCents);
       if (limits.length > 0) {
         deps.log(`reserves no more: ${limits.join("; ")}`);
         break;
       }
-      await pass.advance(job, (current) => reserveStep(current, deps, ledger, runningPerPot(pass.all()), emptyUntil));
-      // The reserve wrote a line: read the ledger again before the next job is weighed.
-      ledger = await readLedger(deps.ledgerFile);
+      await pass.advance(job, (current) => reserveStep(current, deps, ledger, runningPerPot(pass.all()), emptyForReserve));
+      // The reserve wrote a line: read the ledger again, as the gates do, before the next job is weighed.
+      ledger = await readLedgerForGates(deps, pass);
+      if (ledger.badLines > 0) {
+        deps.log("reserves no more: the ledger could not be read again after a reserve");
+        break;
+      }
+      lastRead = ledger;
     }
   }
 
-  const heartbeat = await nextHeartbeat(settings.workRoot, room, pass.started, now, log);
+  if (pass.skipped > 0 && pass.stopped() === "time") deps.log(`the tick's time is up: ${String(pass.skipped)} job step(s) are left for the next tick`);
+  const report: TickReport = { busy: false, moved: pass.moved, started: pass.started };
+  if (!(await lock.refresh())) {
+    // Another tick has the lock now: the heartbeat and the board are its to write.
+    deps.log("another tick has taken the lock over; this one stops here and writes nothing more");
+    return report;
+  }
+  const heartbeat = await nextHeartbeat(settings.workRoot, room, pass.started, now, logOf(deps));
+  const boardNow = deps.now();
   const board = buildBoard({
     settings,
     jobs: pass.all(),
-    ledger: await readLedger(deps.ledgerFile).catch((): Ledger => ledger),
+    ledger: await readLedger(deps.ledgerFile).catch((): Ledger => lastRead),
     paused,
-    emptyUntil: await readEmptyUntil(settings.workRoot, log),
-    now,
+    emptyUntil: await readEmptyUntil(settings.workRoot, logOf(deps)),
+    now: boardNow,
     heartbeat,
     alarms: pass.needsYou(),
     keyFiles: await keyFilesOf(settings),
   });
   await writeBoard(settings.workRoot, board);
-  return { busy: false, moved: pass.moved, started: pass.started };
+  return report;
 }
 
-/** One tick under the lock; a tick that finds the lock held reports busy and touches nothing. */
+/**
+ * After a failure outside any job's own catch: the board as far as it can be
+ * built, the alarm first and no room claimed, or the minimal board when even
+ * that cannot be built. Paused stays null until Task 11 reads the switch here too.
+ */
+async function writeFailureBoard(deps: TickDeps, pass: Pass | null, error: unknown): Promise<void> {
+  const { settings } = deps;
+  const now = deps.now();
+  const alarm: NeedsYou = { kind: "alarm", title: TICK_FAILED, detail: `${describeError(error)}; the next tick tries again.` };
+  try {
+    const jobs = pass?.all() ?? (await readJobs(deps.queueDir)).jobs;
+    const ledger = await readLedger(deps.ledgerFile).catch((): Ledger => ({ lines: [], badLines: 0 }));
+    const emptyUntil = await readEmptyUntil(settings.workRoot, logOf(deps)).catch((): Map<string, string> => new Map());
+    const room = roomOf({ settings, jobs, ledger, emptyUntil, now, paused: null, openPrs: { kind: "not-asked" }, unreadableJobs: 0 });
+    const heartbeat = { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: false, lastStartAt: await storedLastStartAt(settings.workRoot) };
+    const alarms = [alarm, ...(pass?.needsYou() ?? [])];
+    await writeBoard(settings.workRoot, buildBoard({ settings, jobs, ledger, paused: null, emptyUntil, now, heartbeat, alarms, keyFiles: await keyFilesOf(settings) }));
+  } catch (buildError) {
+    deps.log(`the full board could not be written (${describeError(buildError)}); writing the minimal one`);
+    await writeBoard(settings.workRoot, minimalBoard(settings, now, alarm));
+  }
+}
+
+async function runTick(deps: TickDeps, lock: TickLockHandle): Promise<TickReport> {
+  const started: { pass: Pass | null } = { pass: null };
+  try {
+    return await runPasses(deps, lock, started);
+  } catch (error) {
+    if (lock.isLost()) {
+      deps.log(`the tick stopped (${describeError(error)}); another tick holds the lock, so this one writes nothing more`);
+      throw error;
+    }
+    deps.log(`the tick could not finish: ${describeError(error)}`);
+    try {
+      await writeFailureBoard(deps, started.pass, error);
+    } catch (boardError) {
+      deps.log(`no board could be written: ${describeError(boardError)}`);
+    }
+    throw error;
+  }
+}
+
+/**
+ * One tick under the lock; a tick that finds the lock held reports busy and
+ * touches nothing. A tick that fails still writes its board, then throws.
+ */
 export async function tick(deps: TickDeps): Promise<TickReport> {
-  const result = await withTickLock(deps.settings.workRoot, () => deps.now(), () => runTick(deps));
+  const safe = guarded(deps);
+  const result = await withTickLock(safe.settings.workRoot, () => safe.now(), (lock) => runTick(safe, lock));
   return result === "busy" ? { busy: true, moved: 0, started: 0 } : result;
 }

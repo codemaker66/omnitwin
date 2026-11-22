@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildBoard, readBoard, writeBoard, type Board, type BoardInput } from "../shift/board.js";
+import { buildBoard, minimalBoard, readBoard, writeBoard, type Board, type BoardInput } from "../shift/board.js";
 import type { JobState, JobStatus } from "../shift/jobs.js";
 import type { Ledger, LedgerLine } from "../shift/ledger.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
@@ -261,9 +261,10 @@ describe("buildBoard", () => {
     expect(b.writtenAt).toBe(new Date(2030, 0, 28, 12, 0, 0).toISOString());
   });
 
-  it("works out a heartbeat from the files alone when the tick gives none", () => {
+  it("works out a heartbeat from the files alone when the tick gives none, never inventing lastStartAt", () => {
     const waiting = job("w", [["waiting", 10]]);
-    expect(buildBoard(input({ jobs: [waiting] })).heartbeat).toEqual({ hadWork: true, hadCredit: true, hadRoom: true, lastStartAt: null });
+    const started = job("s", [["waiting", 50], ["reserved", 45], ["building", 40]], { startedAt: minutesBefore(40) });
+    expect(buildBoard(input({ jobs: [waiting, started] })).heartbeat).toEqual({ hadWork: true, hadCredit: true, hadRoom: true, lastStartAt: null });
     expect(buildBoard(input({ jobs: [waiting], ledger: { lines: [], badLines: 1 } })).heartbeat.hadRoom).toBe(false);
     expect(buildBoard(input()).heartbeat).toMatchObject({ hadWork: false });
   });
@@ -315,5 +316,30 @@ describe("writeBoard", () => {
 
   it("reads no board when none was written", async () => {
     expect(await readBoard(root)).toBeNull();
+  });
+
+  it("holds every time in UTC with a Z, whatever offset a job file used", async () => {
+    const offset = job("offset", [["waiting", 50], ["reserved", 45], ["building", 40]], {
+      startedAt: "2030-01-21T12:20:00+01:00",
+      history: [
+        { at: "2030-01-21T12:10:00+01:00", status: "waiting", note: "admitted" },
+        { at: "2030-01-21T12:20:00+01:00", status: "building", note: "started" },
+      ],
+    });
+    const board = buildBoard(input({ jobs: [offset], heartbeat: { hadWork: true, hadCredit: true, hadRoom: true, lastStartAt: "2030-01-21T12:20:00+01:00" } }));
+    expect(board.record[0]?.at).toBe("2030-01-21T11:20:00.000Z");
+    expect(board.inHand[0]?.startedAt).toBe("2030-01-21T11:20:00.000Z");
+    expect(board.heartbeat.lastStartAt).toBe("2030-01-21T11:20:00.000Z");
+    await writeBoard(root, board);
+    // The contract's own check refuses an offset that slipped past the build.
+    await expect(writeBoard(root, { ...board, writtenAt: "2030-01-21T13:00:00+01:00" })).rejects.toThrow();
+  });
+
+  it("keeps the minimal board, the tick's last resort, inside the contract", async () => {
+    const alarm = { kind: "alarm" as const, title: "The tick could not finish", detail: "the queue cannot be listed" };
+    const board = minimalBoard(settings([pot()]), NOW, alarm);
+    await writeBoard(root, board);
+    expect(await readBoard(root)).toEqual(board);
+    expect(board).toMatchObject({ writtenAt: NOW.toISOString(), needsYou: [alarm], pots: [], today: { date: "2030-01-21", capCents: 4000 } });
   });
 });

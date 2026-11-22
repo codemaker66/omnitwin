@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SandboxApi } from "../sandbox/api.js";
+import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
 import { readBoard } from "../shift/board.js";
-import { keyFileApi, runShift, SETTINGS_ENV, type ShiftCliDeps } from "../shift/cli.js";
+import { keyFileApi, runShift, SETTINGS_ENV, SHIFT_CLIENT_LIMITS, type ShiftCliDeps } from "../shift/cli.js";
 import { admitBrief, readJobs, saveJob } from "../shift/jobs.js";
 import { appendLedger } from "../shift/ledger.js";
 import { loadSettings, type Pot, type ShiftSettings } from "../shift/settings.js";
@@ -131,6 +132,41 @@ describe("shift add", () => {
   });
 });
 
+describe("relative paths", () => {
+  it("are read from the folder pnpm was run in (INIT_CWD), not the package's", async () => {
+    await brief("job-rel");
+    const args = ["add", "job-rel.md", "--settings", "settings.json"];
+    expect(await runShift(args, deps({ INIT_CWD: root }))).toBe(0);
+    expect(printed.join("\n")).toContain("Admitted job-rel");
+    printed = [];
+    expect(await runShift(["status"], deps({ INIT_CWD: root, [SETTINGS_ENV]: "settings.json" }))).toBe(0);
+    expect(printed.join("\n")).toContain("Waiting: 1");
+  });
+});
+
+describe("the shift's API client", () => {
+  it("gives a call up after its own timeout and tries it once more, no more", async () => {
+    expect(SHIFT_CLIENT_LIMITS).toEqual({ timeout: 60_000, maxRetries: 1 });
+    let calls = 0;
+    const hanging = sdkSandboxApi(
+      "stand-in-key",
+      (_input, init) => {
+        calls += 1;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        });
+      },
+      {},
+      { ...SHIFT_CLIENT_LIMITS, timeout: 50 },
+    );
+    const error: unknown = await hanging.retrieveSession("sesn_x").catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(APIConnectionTimeoutError);
+    expect(calls).toBe(2);
+  });
+});
+
 describe("shift trial-frames", () => {
   it("refuses a pot that is unknown or not confirmed, without building a client", async () => {
     expect(await runShift(["trial-frames", "--pot", "pot-9", "--settings", settingsFile], deps())).toBe(1);
@@ -170,6 +206,15 @@ describe("shift tick", () => {
       ["pot-2", "unconfirmed", "not linked"],
     ]);
     expect(printed.join("\n")).toContain("moved 0, started 0");
+  });
+
+  it("writes a failed tick's reason to the day's log, which an unattended run keeps", async () => {
+    await mkdir(path.join(workRoot, "heartbeat.json"));
+    expect(await runShift(["tick", "--settings", settingsFile], deps())).toBe(1);
+    const log = await readFile(path.join(workRoot, "logs", "shift-2030-01-21.log"), "utf8");
+    expect(log).toContain("shift tick: ");
+    expect(log).toContain("heartbeat.json");
+    expect((await readBoard(workRoot))?.needsYou[0]).toMatchObject({ kind: "alarm", title: "The tick could not finish" });
   });
 
   it("prints its usage for an unknown command", async () => {

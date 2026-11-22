@@ -4,8 +4,9 @@ import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import type { JobState, JobStatus } from "./jobs.js";
 import { commitments, committedCents, dayCommittedCents, type Ledger } from "./ledger.js";
+import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot, currentCycle, leftCents } from "./pots.js";
-import { DEFAULT_BUDGET_CENTS, dollars, isEmptyNow, isUsable, localDay, roomOf, runningPerPot, toCents, type Heartbeat } from "./room.js";
+import { DEFAULT_BUDGET_CENTS, isEmptyNow, isUsable, roomOf, runningPerPot, type Heartbeat } from "./room.js";
 import type { Pot, ShiftSettings } from "./settings.js";
 
 /**
@@ -42,7 +43,8 @@ const LOSS_DAYS = 7;
 const LOSS_WARNING_CENTS = 2000;
 const DAY_MS = 86_400_000;
 
-const isoTime = z.iso.datetime({ offset: true });
+/** Every time on the board is UTC, written with a Z: the contract allows no offset. */
+const isoTime = z.iso.datetime();
 const count = z.number().int().nonnegative();
 const cents = z.number().int();
 const text = z.string();
@@ -122,6 +124,9 @@ const STAGES: Partial<Record<JobStatus, InHand["stage"]>> = {
 const STAGE_ORDER: readonly InHand["stage"][] = ["starting", "building", "being-checked", "opening-pr"];
 
 const byId = (a: JobState, b: JobState): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** A job file can carry a time with an offset; the board shows the same instant in UTC. */
+const utc = (at: string): string => new Date(at).toISOString();
+const utcOrNull = (at: string | null): string | null => (at === null ? null : utc(at));
 const lastMoveAt = (job: JobState): string => job.history.at(-1)?.at ?? job.updatedAt;
 const dayOf = (at: string): string => localDay(new Date(at));
 
@@ -141,10 +146,10 @@ function dayName(ymd: string): string {
   return `${WEEKDAYS[date.getUTCDay()] ?? ""} ${String(date.getUTCDate())} ${MONTHS[date.getUTCMonth()] ?? ""}`;
 }
 
+/** Without the tick's heartbeat: work, credit and room from the files, and no lastStartAt (only the tick knows it). */
 function heartbeatFromFiles(input: BoardInput): Heartbeat {
   const room = roomOf({ ...input, openPrs: { kind: "not-asked" }, unreadableJobs: 0 });
-  const starts = input.jobs.flatMap((job) => (job.startedAt === null ? [] : [job.startedAt])).sort((a, b) => Date.parse(b) - Date.parse(a));
-  return { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: room.hadRoom, lastStartAt: starts[0] ?? null };
+  return { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: room.hadRoom, lastStartAt: null };
 }
 
 /**
@@ -195,7 +200,7 @@ function inHandOf(jobs: readonly JobState[]): InHand[] {
     if (stage === undefined) continue;
     rows.push({
       since: lastMoveAt(job),
-      row: { id: job.id, title: job.title, source: job.source, stage, doing: job.doing?.text ?? null, costCents: job.costCents, startedAt: job.startedAt },
+      row: { id: job.id, title: job.title, source: job.source, stage, doing: job.doing?.text ?? null, costCents: job.costCents, startedAt: utcOrNull(job.startedAt) },
     });
   }
   return rows
@@ -226,7 +231,7 @@ function recordOf(jobs: readonly JobState[], ledger: Ledger): RecordEntry[] {
     for (const entry of job.history) {
       if (entry.status === "collected") runs += 1;
       const costCents = runs > 0 ? (settles.get(job.id)?.[runs - 1] ?? null) : null;
-      const base = { at: entry.at, title: job.title, pr: null, prState: null, reason: null, costCents: null };
+      const base = { at: utc(entry.at), title: job.title, pr: null, prState: null, reason: null, costCents: null };
       if (entry.status === "building") entries.push({ ...base, kind: "start" });
       else if (entry.status === "pr-open") entries.push({ ...base, kind: "pr", pr: job.pr?.number ?? null, prState: prStateOf(job), costCents });
       else if (entry.status === "thrown-out") entries.push({ ...base, kind: "out", reason: entry.note, costCents });
@@ -301,11 +306,12 @@ export function buildBoard(input: BoardInput): Board {
   const today = localDay(now);
   const usable = settings.pots.filter(isUsable);
   const waiting = jobs.filter((job) => job.status === "waiting").sort(byId);
+  const heartbeat = input.heartbeat ?? heartbeatFromFiles(input);
   return {
     v: 1,
     writtenAt: now.toISOString(),
-    heartbeat: input.heartbeat ?? heartbeatFromFiles(input),
-    paused: input.paused,
+    heartbeat: { ...heartbeat, lastStartAt: utcOrNull(heartbeat.lastStartAt) },
+    paused: input.paused === null ? null : { at: utc(input.paused.at), reason: input.paused.reason },
     today: {
       date: today,
       spentCents: dayCommittedCents(ledger, today),
@@ -322,6 +328,27 @@ export function buildBoard(input: BoardInput): Board {
     waiting: { count: waiting.length, next: waiting.slice(0, WAITING_SHOWN).map((job) => job.title) },
     record: recordOf(jobs, ledger),
     needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...potLosses(input), ...missingKeys(input)]),
+  };
+}
+
+/**
+ * The last resort when even the full board cannot be built: the contract's
+ * shape around one alarm, nothing else claimed. A fresh writtenAt still says
+ * the tick ran; the alarm says it did not finish.
+ */
+export function minimalBoard(settings: ShiftSettings, now: Date, alarm: NeedsYou): Board {
+  return {
+    v: 1,
+    writtenAt: now.toISOString(),
+    heartbeat: { hadWork: false, hadCredit: false, hadRoom: false, lastStartAt: null },
+    paused: null,
+    today: { date: localDay(now), spentCents: 0, capCents: toCents(settings.dayCapUsd), landed: 0, thrownOut: 0 },
+    month: { spentCents: 0, grantCents: 0 },
+    pots: [],
+    inHand: [],
+    waiting: { count: 0, next: [] },
+    record: [],
+    needsYou: [alarm],
   };
 }
 

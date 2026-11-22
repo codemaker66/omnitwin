@@ -225,9 +225,18 @@ pnpm --filter @omnitwin/credit-runner shift trial-frames --pot <id> --settings <
 - `add`: admits a brief into the queue, or prints why it is refused. A brief must name its `source`, `precondition` and `kind`.
 - `trial-frames`: the one-off frames trial. It spends real credit in a confirmed pot, so it is for a person at the keyboard.
 
+A tick begins no job step after six minutes, leaving the rest for the next
+tick, and its lock's time is refreshed every minute and between passes, so a
+working tick never looks stale. A tick that fails anywhere outside a job's own
+step still writes `board.json`, with the alarm "The tick could not finish" and
+the reason, and the reason goes to the day's log.
+
 Every command needs the private settings file, named by `--settings <file>` or
 the `NIGHT_SHIFT_SETTINGS` environment variable (a path, never a secret). There
-is no default. The file lives outside the repository. Its fields:
+is no default. Relative paths on the command line (the settings file, a brief)
+are read from the folder you ran pnpm in (pnpm's `INIT_CWD`), not the package's
+folder; paths inside the settings file should be absolute. The file lives
+outside the repository. Its fields:
 
 | Field | Meaning |
 |---|---|
@@ -257,7 +266,7 @@ The work root holds:
 | `ledger.jsonl` | The money record: a reserve before a session starts, a settle at the platform's figure when it ends, a release when a reservation is given back. |
 | `board.json` | The snapshot the dashboard reads; its shape is a contract with the dashboard's plan. |
 | `heartbeat.json` | What the next tick needs: since when a start has been due. |
-| `tick.lock` | Held by the running tick; a lock ten minutes old is taken over. |
+| `tick.lock` | Held by the running tick, its time refreshed while it works; a lock ten minutes old, or dated in the future, is taken over. |
 | `pots/<id>.json` | A pot the platform said is out of credit, kept out until its cycle ends. |
 | `state/<pot>.json` | Each pot's sandbox environment and agent. |
 | `runs/<id>/<stamp>/` | Each run's events, outputs, `result.json` and `review.md`. |

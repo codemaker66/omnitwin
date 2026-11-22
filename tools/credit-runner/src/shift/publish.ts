@@ -62,6 +62,10 @@ type RunOutput = Awaited<ReturnType<PublishDeps["run"]>>;
 type Env = Readonly<Record<string, string>>;
 
 export const NO_TOKEN_REASON = "no GitHub token yet";
+/** R33: the token file is there but cannot be read; why goes to the log. The tick asks the owner for the key on this exact reason. */
+export const TOKEN_UNREADABLE_REASON = "the GitHub token file cannot be read";
+/** Every git, gh and gitleaks child of delivery stops by this, well under the tick lock's ten-minute stale age. */
+export const PUBLISH_CHILD_TIMEOUT_MS = 4 * 60_000;
 export const DIFF_MISMATCH_REASON = "the applied branch differs from the verified diff";
 /**
  * R31: the file the shift's own set-up step leaves in the clone it makes.
@@ -965,9 +969,8 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
   try {
     token = await deps.readToken();
   } catch (error) {
-    const reason = `the GitHub token could not be read: ${describeError(error)}`.replace(TOKEN_SHAPES, "[REDACTED]");
-    deps.log(`job ${job.id}: not published: ${reason}`);
-    return failure(reason, true, true);
+    deps.log(`job ${job.id}: not published: ${TOKEN_UNREADABLE_REASON}: ${describeError(error)}`.replace(TOKEN_SHAPES, "[REDACTED]"));
+    return failure(TOKEN_UNREADABLE_REASON, true, true);
   }
   if (token === null || token === "") return failure(NO_TOKEN_REASON, false, true);
 
@@ -1053,7 +1056,7 @@ async function readTokenFile(settings: ShiftSettings): Promise<string | null> {
 export function publishDepsFor(settings: ShiftSettings, log: (line: string) => void, now: () => Date = () => new Date()): PublishDeps {
   return {
     settings,
-    run: (cmd, args, opts) => runChild(cmd, args, opts.cwd, { ...allowListedEnv(process.env), ...opts.env }),
+    run: (cmd, args, opts) => runChild(cmd, args, opts.cwd, { ...allowListedEnv(process.env), ...opts.env }, { timeoutMs: PUBLISH_CHILD_TIMEOUT_MS }),
     readToken: () => readTokenFile(settings),
     now,
     log,

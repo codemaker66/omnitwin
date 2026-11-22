@@ -9,7 +9,7 @@ import { buildBoard, readBoard, type Board } from "./board.js";
 import { admitBrief, readJobs } from "./jobs.js";
 import { readLedger } from "./ledger.js";
 import { publishDepsFor } from "./publish.js";
-import { dollars, localDay } from "./room.js";
+import { dollars, localDay } from "./measures.js";
 import { loadSettings, type Pot, type ShiftSettings } from "./settings.js";
 import { masterFactsFor, readEmptyUntil } from "./steps.js";
 import { keyFilesOf, ledgerAlarm, tick, unreadableJobAlarm } from "./tick.js";
@@ -44,8 +44,24 @@ export interface ShiftCliDeps {
 }
 
 const isCommand = (value: string | undefined): value is Command => COMMANDS.some((command) => command === value);
+
+/**
+ * A path from the command line, read from the folder pnpm was run in: pnpm
+ * runs the script in the package's folder and names the caller's in INIT_CWD.
+ */
+function fromCaller(deps: ShiftCliDeps, file: string): string {
+  const base = deps.env.INIT_CWD;
+  return path.resolve(base === undefined || base === "" ? process.cwd() : base, file);
+}
 const ledgerFileOf = (settings: ShiftSettings): string => path.join(settings.workRoot, "ledger.jsonl");
 const queueDirOf = (settings: ShiftSettings): string => path.join(settings.workRoot, "queue");
+
+/**
+ * The shift's client: a minute per call and one retry, so no call can hold a
+ * tick near its lock's ten-minute stale age (the SDK's own defaults are ten
+ * minutes and two retries). A session create keeps its own single attempt.
+ */
+export const SHIFT_CLIENT_LIMITS = { timeout: 60_000, maxRetries: 1 } as const;
 
 /**
  * The real apiFor: the pot's key file read now, trimmed and shape-checked,
@@ -60,18 +76,31 @@ export async function keyFileApi(settings: ShiftSettings, pot: Pot): Promise<San
     const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "it does not hold an Anthropic API key";
     throw new Error(`the key file ${pot.keyFile} for pot ${pot.id} cannot be used (${code})`);
   }
-  return sdkSandboxApi(key);
+  return sdkSandboxApi(key, undefined, undefined, SHIFT_CLIENT_LIMITS);
 }
 
-/** The tick's log: printed, and appended to `<workRoot>/logs/shift-<local day>.log` so an unattended night leaves a trail. */
+/** Appends one stamped line to `<workRoot>/logs/shift-<local day>.log`. Never throws: a log that cannot be written is lost, not fatal. */
+function appendDayLog(settings: ShiftSettings, now: Date, stamped: string): void {
+  try {
+    const folder = path.join(settings.workRoot, "logs");
+    mkdirSync(folder, { recursive: true });
+    appendFileSync(path.join(folder, `shift-${localDay(now)}.log`), `${stamped}\n`, "utf8");
+  } catch {
+    // nowhere left to say it
+  }
+}
+
+/** The tick's log: printed, and appended to the day's log so an unattended night leaves a trail. Never throws. */
 function tickLog(settings: ShiftSettings, deps: ShiftCliDeps): (line: string) => void {
-  const folder = path.join(settings.workRoot, "logs");
   return (line) => {
     const now = deps.now();
     const stamped = `${now.toISOString()} ${line}`;
-    deps.out(stamped);
-    mkdirSync(folder, { recursive: true });
-    appendFileSync(path.join(folder, `shift-${localDay(now)}.log`), `${stamped}\n`, "utf8");
+    try {
+      deps.out(stamped);
+    } catch {
+      // the day's log below still has it
+    }
+    appendDayLog(settings, now, stamped);
   };
 }
 
@@ -157,7 +186,7 @@ async function runAdd(settings: ShiftSettings, briefFile: string | undefined, de
     deps.out("add needs a brief: shift add <brief.md>");
     return 1;
   }
-  const admitted = await admitBrief(queueDirOf(settings), path.resolve(briefFile), deps.now());
+  const admitted = await admitBrief(queueDirOf(settings), fromCaller(deps, briefFile), deps.now());
   if (!admitted.ok) {
     deps.out(`Refused: ${admitted.reason}`);
     return 1;
@@ -216,14 +245,18 @@ export async function runShift(argv: readonly string[], deps: ShiftCliDeps): Pro
     deps.out(`The settings file is required: --settings <file> or ${SETTINGS_ENV} (a path, never a secret). There is no default.`);
     return 1;
   }
+  let settings: ShiftSettings | null = null;
   try {
-    const settings = await loadSettings(settingsFile);
+    settings = await loadSettings(fromCaller(deps, settingsFile));
     if (command === "tick") return await runTickCommand(settings, deps);
     if (command === "status") return await runStatus(settings, deps);
     if (command === "add") return await runAdd(settings, positionals[1], deps);
     return await runTrialFrames(settings, values.pot, deps);
   } catch (error) {
-    deps.out(`shift ${command}: ${describeError(error)}`);
+    const line = `shift ${command}: ${describeError(error)}`;
+    deps.out(line);
+    // An unattended tick's printed output goes nowhere; the day's log keeps the reason. status writes nothing, even here.
+    if (settings !== null && command !== "status") appendDayLog(settings, deps.now(), `${deps.now().toISOString()} ${line}`);
     return 1;
   }
 }

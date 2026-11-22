@@ -1,15 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { BadRequestError } from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readBoard, type Board } from "../shift/board.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
 import { appendLedger, readLedger } from "../shift/ledger.js";
-import { NO_TOKEN_REASON, PUBLISHER_MARKER, type PublishDeps } from "../shift/publish.js";
+import { NO_TOKEN_REASON, PUBLISH_CHILD_TIMEOUT_MS, PUBLISHER_MARKER, type PublishDeps } from "../shift/publish.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
-import { TICK_LOCK, tick, withTickLock, type TickDeps, type TickReport } from "../shift/tick.js";
+import { TICK_LOCK, TICK_LOCK_STALE_MS, tick, withTickLock, type TickDeps, type TickReport } from "../shift/tick.js";
 import { happyEvents, outputsOf } from "./events.js";
 import { FakeApi } from "./fake-api.js";
 import { FIX, patchFixture, type PatchFixture } from "./patch-fixture.js";
@@ -462,7 +464,8 @@ describe("tick", () => {
     expect((await tick(tickDeps({ gh: new FakeGitHub(8) }))).started).toBe(0);
     expect((await jobById("job-w")).status).toBe("waiting");
     expect(await kinds()).toEqual([]);
-    expect((await board()).needsYou).toContainEqual(expect.objectContaining({ kind: "look", title: "8 night-shift pull requests are open" }));
+    expect((await board()).needsYou).toContainEqual(expect.objectContaining({ kind: "alarm", title: "8 night-shift pull requests are open" }));
+    expect((await board()).heartbeat.hadRoom).toBe(false);
 
     await tick(tickDeps({ gh: new FakeGitHub(7) }));
     expect((await jobById("job-w")).status).toBe("reserved");
@@ -700,5 +703,236 @@ describe("tick: what delivery says (R33)", () => {
     await jobIn("no-run", "ready", { sessionId: "sesn_1", runDir: null, baseSha: "c".repeat(40) });
     await tick(tickDeps());
     expect(await jobById("no-run")).toMatchObject({ status: "thrown-out", reason: "the job holds no run folder, so there is nothing to publish" });
+  });
+
+  it("keeps a job ready and asks for the key when the token file cannot be read", async () => {
+    await readyJobWithRecord("token-unreadable");
+    const deps = tickDeps();
+    await tick({ ...deps, publish: { ...deps.publish, readToken: () => Promise.reject(new Error("the GitHub token file github-token.txt cannot be read (EACCES)")) } });
+    expect(await jobById("token-unreadable")).toMatchObject({ status: "ready", reason: "the GitHub token file cannot be read" });
+    expect((await board()).needsYou).toContainEqual(expect.objectContaining({ kind: "key", title: "The GitHub token cannot be used" }));
+  });
+});
+
+describe("tick: a tick that cannot finish", () => {
+  const TICK_FAILED = "The tick could not finish";
+
+  it("still writes its board, with an alarm, when the tick fails outside any job", async () => {
+    await waitingJob("job-w");
+    // The heartbeat file is a folder: the tick cannot read it after the passes.
+    await mkdir(path.join(workRoot, "heartbeat.json"));
+    clock = new Date(NOW.getTime() + 5 * 60_000);
+    await expect(tick(tickDeps())).rejects.toThrow();
+    const b = await board();
+    expect(b.writtenAt).toBe(iso(clock));
+    expect(b.needsYou[0]).toMatchObject({ kind: "alarm", title: TICK_FAILED, detail: expect.stringContaining("heartbeat.json") });
+    // The full board: the pot, and the job reserved before the failure.
+    expect(b.pots.map((p) => p.id)).toEqual(["pot-1"]);
+    expect(b.inHand.map((h) => [h.id, h.stage])).toEqual([["job-w", "starting"]]);
+    expect(b.heartbeat.hadRoom).toBe(false);
+    await expect(stat(path.join(workRoot, TICK_LOCK))).rejects.toThrow();
+  });
+
+  it("falls back to the minimal board when even the full one cannot be built", async () => {
+    // The queue is a file, so no job can be listed, then or after.
+    await writeFile(queueDir, "not a folder");
+    await expect(tick(tickDeps())).rejects.toThrow();
+    const b = await board();
+    expect(b.writtenAt).toBe(iso(clock));
+    expect(b.needsYou).toEqual([expect.objectContaining({ kind: "alarm", title: TICK_FAILED })]);
+    expect([b.pots, b.inHand, b.record]).toEqual([[], [], []]);
+  });
+
+  it("stops reserving, and still finishes, when the ledger cannot be read again after a reserve", async () => {
+    for (const id of ["job-a", "job-b"]) await waitingJob(id);
+    await appendLedger(ledgerFile, { v: 2, kind: "settle", ts: iso(minutesAgo(60)), pot: "pot-1", cycle: CYCLE, job: "earlier", sessionId: "sesn_x", costCents: 300, costKnown: true, model: "m", requests: 1, inputTokens: 1, outputTokens: 1 });
+    const deps = tickDeps({ settings: { pots: [pot("pot-1"), pot("pot-2")] } });
+    let broken = false;
+    const report = await tick({
+      ...deps,
+      log: (line) => {
+        logs.push(line);
+        if (!broken && line.includes("reserved $")) {
+          // Right after the first reserve line: the ledger becomes something no read can take.
+          broken = true;
+          renameSync(ledgerFile, `${ledgerFile}.aside`);
+          mkdirSync(ledgerFile);
+        }
+      },
+    });
+    expect(report.moved).toBe(1);
+    expect((await readJobs(queueDir)).jobs.map((job) => job.status)).toEqual(["reserved", "waiting"]);
+    const b = await board();
+    expect(b.needsYou[0]).toMatchObject({ kind: "alarm", title: LEDGER_ALARM });
+    // The board counts from the last ledger read in full (the earlier settle), not from nothing.
+    expect(b.today.spentCents).toBe(300);
+    expect(b.inHand.map((h) => h.id)).toEqual(["job-a"]);
+  });
+
+  it("carries on when its log cannot be written", async () => {
+    await waitingJob("job-w");
+    const deps = tickDeps();
+    const failing = (): void => {
+      throw new Error("log down");
+    };
+    await tick({ ...deps, log: failing, publish: { ...deps.publish, log: failing } });
+    expect((await jobById("job-w")).status).toBe("reserved");
+    expect((await board()).writtenAt).toBe(iso(clock));
+  });
+});
+
+describe("tick: its time and its lock", () => {
+  const lockFile = (): string => path.join(workRoot, TICK_LOCK);
+  const otherTicksLock = (): string => JSON.stringify({ pid: 1, at: iso(clock), token: "another-tick" });
+
+  it("begins no job step once its time is up, and leaves the rest to the next tick", async () => {
+    await jobIn("job-a", "reserved", { reservedAt: iso(minutesAgo(1)) });
+    await jobIn("job-b", "reserved", { reservedAt: iso(minutesAgo(1)) });
+    await waitingJob("job-w");
+    const deps = tickDeps();
+    // Each start takes two minutes of the tick's one-minute allowance.
+    const slow: TickDeps = {
+      ...deps,
+      tickBudgetMs: 60_000,
+      masterFacts: () => {
+        clock = new Date(clock.getTime() + 2 * 60_000);
+        return deps.masterFacts();
+      },
+    };
+    expect((await tick(slow)).started).toBe(1);
+    expect((await readJobs(queueDir)).jobs.map((job) => [job.id, job.status])).toEqual([
+      ["job-a", "building"],
+      ["job-b", "reserved"],
+      ["job-w", "waiting"],
+    ]);
+    expect(logs.some((line) => line.includes("left for the next tick"))).toBe(true);
+    expect((await board()).writtenAt).toBe(iso(clock));
+    expect((await tick(slow)).started).toBe(1);
+    expect((await jobById("job-b")).status).toBe("building");
+  });
+
+  it("writes a fresh time into its lock between passes, keeping its own token", async () => {
+    await jobIn("job-a", "reserved", { reservedAt: iso(minutesAgo(1)) });
+    await waitingJob("job-w");
+    const deps = tickDeps();
+    const seen: { readonly at: unknown; readonly token: unknown }[] = [];
+    const readLock = (): void => {
+      const lock = JSON.parse(readFileSync(lockFile(), "utf8")) as { at: unknown; token: unknown };
+      seen.push({ at: lock.at, token: lock.token });
+    };
+    await tick({
+      ...deps,
+      masterFacts: () => {
+        readLock();
+        clock = new Date(clock.getTime() + 3 * 60_000);
+        return deps.masterFacts();
+      },
+      log: (line) => {
+        logs.push(line);
+        if (line.includes("reserved $")) readLock();
+      },
+    });
+    expect(seen.map((entry) => entry.at)).toEqual([iso(NOW), iso(new Date(NOW.getTime() + 3 * 60_000))]);
+    expect(seen[1]?.token).toBe(seen[0]?.token);
+  });
+
+  it("keeps its lock fresh on a timer while the work runs", async () => {
+    await withTickLock(
+      workRoot,
+      () => clock,
+      async () => {
+        clock = new Date(NOW.getTime() + 7 * 60_000);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        expect(JSON.parse(await readFile(lockFile(), "utf8"))).toMatchObject({ at: iso(clock) });
+      },
+      { refreshMs: 20 },
+    );
+    await expect(stat(lockFile())).rejects.toThrow();
+  });
+
+  it("knows when another tick has taken its lock, and leaves that lock alone", async () => {
+    await withTickLock(workRoot, () => clock, async (lock) => {
+      expect(await lock.refresh()).toBe(true);
+      await writeFile(lockFile(), otherTicksLock());
+      expect(await lock.refresh()).toBe(false);
+    });
+    expect(JSON.parse(await readFile(lockFile(), "utf8"))).toMatchObject({ token: "another-tick" });
+  });
+
+  it("stops, and writes nothing more, once another tick has taken its lock", async () => {
+    await jobIn("job-a", "reserved", { reservedAt: iso(minutesAgo(1)) });
+    await waitingJob("job-w");
+    const deps = tickDeps();
+    await tick({
+      ...deps,
+      masterFacts: async () => {
+        await writeFile(lockFile(), otherTicksLock());
+        return deps.masterFacts();
+      },
+    });
+    // The step it had begun finishes; nothing after it begins, and the board is left to the tick that holds the lock.
+    expect((await jobById("job-a")).status).toBe("building");
+    expect((await jobById("job-w")).status).toBe("waiting");
+    expect(await readBoard(workRoot)).toBeNull();
+    expect(JSON.parse(await readFile(lockFile(), "utf8"))).toMatchObject({ token: "another-tick" });
+  });
+
+  it("takes over a lock dated in the future beyond a small clock skew, and respects one within it", async () => {
+    await writeStaleLock(new Date(clock.getTime() + 60_000));
+    expect((await tick(tickDeps())).busy).toBe(true);
+    await writeStaleLock(new Date(clock.getTime() + 30 * 60_000));
+    expect((await tick(tickDeps())).busy).toBe(false);
+  });
+
+  it("bounds every delivery child well under the lock's stale age", () => {
+    expect(PUBLISH_CHILD_TIMEOUT_MS).toBeLessThan(TICK_LOCK_STALE_MS / 2);
+  });
+});
+
+describe("tick: other fixes", () => {
+  it("reserves nothing in a pot that a start found empty in the same tick", async () => {
+    const creditGone = new BadRequestError(
+      400,
+      { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } },
+      undefined,
+      new Headers(),
+    );
+    const apis = new Map([["pot-1", new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { createFails: creditGone })]]);
+    await jobIn("job-a", "reserved", { reservedAt: iso(minutesAgo(1)) });
+    await waitingJob("job-w");
+    await tick(tickDeps({ apis }));
+    expect((await jobById("job-a")).status).toBe("waiting");
+    expect(await jobById("job-w")).toMatchObject({ status: "waiting", pot: null });
+    expect((await readLedger(ledgerFile)).lines.map((line) => [line.kind, line.job])).toEqual([
+      ["reserve", "job-a"],
+      ["release", "job-a"],
+    ]);
+  });
+
+  it("queues once more, on a later tick, a job whose requeue was never saved", async () => {
+    const reason = "master moved under it";
+    await jobIn("half-requeued", "thrown-out", { reason });
+    const at = iso(minutesAgo(5));
+    await jobIn("requeued-before", "thrown-out", {
+      reason,
+      attempts: 1,
+      history: [
+        { at, status: "waiting", note: "admitted" },
+        { at, status: "thrown-out", note: reason },
+        { at, status: "waiting", note: "queued once more" },
+        { at, status: "thrown-out", note: reason },
+      ],
+    });
+    await tick(tickDeps());
+    expect(await jobById("half-requeued")).toMatchObject({ status: "waiting", attempts: 1, reason: null, pot: null });
+    expect(await jobById("requeued-before")).toMatchObject({ status: "thrown-out", attempts: 1, reason });
+  });
+
+  it("has no room while every usable pot is at its running limit", async () => {
+    await jobIn("job-b", "building", { reservedAt: iso(minutesAgo(30)), sessionId: "sesn_1", startedAt: iso(minutesAgo(20)), runDir: path.join(workRoot, "runs", "job-b", "r1"), baseSha: happy.base });
+    await waitingJob("job-w");
+    await tick(tickDeps({ settings: { maxRunningPerPot: 1 } }));
+    expect((await jobById("job-w")).status).toBe("waiting");
+    expect((await board()).heartbeat).toMatchObject({ hadWork: true, hadCredit: true, hadRoom: false });
   });
 });
