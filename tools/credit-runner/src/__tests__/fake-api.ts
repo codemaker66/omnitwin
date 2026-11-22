@@ -171,7 +171,11 @@ export class FakeApi implements SandboxApi {
   readonly sendAttempts: BetaManagedAgentsEventParams[] = [];
   readonly uploads: { name: string; data: string }[] = [];
   readonly archived: string[] = [];
-  /** What listSessions returns, newest first: every session this fake made, then the given ones and another lane's (then earlierSessions). */
+  /**
+   * The sessions listSessions returns after another lane's (OTHER_SESSION, always listed first, so a lookup that
+   * took the first listing would find the wrong session): every session this fake made, newest first, then the
+   * given ones (then earlierSessions).
+   */
   readonly platformSessions: SessionListing[];
   /** Sessions createSession actually made, numbered sesn_1, sesn_2, ... */
   created = 0;
@@ -230,6 +234,8 @@ export class FakeApi implements SandboxApi {
   retrieveFailures = 0;
   /** The budget retrieveSession reports; by default the last create's, or none. */
   sessionBudget: SessionTotals["budget"] | undefined = undefined;
+  /** Every retrieveSession call, failed or not: how often the platform's status was read. */
+  statusReads = 0;
   sendOutcome: (event: BetaManagedAgentsEventParams, attempt: number) => SendOutcome = () => "ok";
   private readonly files: Record<string, string | null>;
   /** When each session this fake created was made, as an ISO time: listSessions filters on it. */
@@ -244,7 +250,7 @@ export class FakeApi implements SandboxApi {
     options: FakeOptions = {},
   ) {
     this.files = { ...files, ...options.outputs };
-    this.platformSessions = [...(options.sessions ?? []), OTHER_SESSION];
+    this.platformSessions = [...(options.sessions ?? [])];
     this.createError = options.createFails ?? null;
     this.listCostCents = options.listCostCents === undefined ? "287" : options.listCostCents === null ? null : String(options.listCostCents);
   }
@@ -311,6 +317,7 @@ export class FakeApi implements SandboxApi {
   };
   /** The session asked for (sesn_1 by default), with the metadata it was created or listed with and its budget. */
   retrieveSession = (id = "sesn_1"): Promise<SessionTotals> => {
+    this.statusReads += 1;
     if (this.retrieveFailures > 0) {
       this.retrieveFailures -= 1;
       return Promise.reject(new Error("status unavailable"));
@@ -347,7 +354,7 @@ export class FakeApi implements SandboxApi {
       .filter((session) => !made.has(session.id) && session.createdAt >= createdSince)
       .map(({ id, status, metadata }) => ({ id, status, metadata }));
     const earlier = this.earlierSessions.filter((session) => session.createdAt === undefined || session.createdAt >= createdSince).map(({ id, status, metadata }) => ({ id, status, metadata }));
-    const sessions: SessionListing[] = [...this.platformSessions.filter(listed), ...persisted, ...earlier];
+    const sessions: SessionListing[] = [OTHER_SESSION, ...this.platformSessions.filter(listed), ...persisted, ...earlier];
     return (async function* () {
       await Promise.resolve();
       if (fail) throw new Error("connection reset");

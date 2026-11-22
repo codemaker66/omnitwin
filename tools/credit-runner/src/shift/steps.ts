@@ -5,10 +5,10 @@ import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import type { SandboxApi } from "../sandbox/api.js";
-import { withBaseCommit } from "../sandbox/base-repo.js";
 import { sandboxSystemPrompt } from "../sandbox/brief.js";
 import { bookedCost, reviewMarkdown } from "../sandbox/launcher.js";
 import { masterFacts } from "../sandbox/master.js";
+import { isBaseFetchFailure } from "../sandbox/patches.js";
 import { reviewRun, type Review } from "../sandbox/review.js";
 import { finishSession, followOnce, startSession, stopFollowedSession, type SessionRunResult } from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
@@ -97,9 +97,22 @@ export function isCreditGone(error: unknown): boolean {
   return CREDIT_GONE.test(error.message) || CREDIT_GONE.test(JSON.stringify(error.error ?? null));
 }
 
-/** A failure outside this machine that may pass by itself: a lost connection or timeout, a 429, a 5xx. */
+/**
+ * The review could not read the patches because the repository (the base, or
+ * its blobs) could not be fetched: the network's fault, not the patches'. Its
+ * message is the review's fixed-phrase reason, the same on every tick.
+ */
+export class RepositoryUnreachable extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RepositoryUnreachable";
+  }
+}
+
+/** A failure outside this machine that may pass by itself: a lost connection or timeout, a 429, a 5xx, an unreachable repository. */
 export function isOutsideFailure(error: unknown): boolean {
   if (error instanceof APIConnectionError) return true; // a timeout is one too
+  if (error instanceof RepositoryUnreachable) return true;
   if (!(error instanceof APIError)) return false;
   const status: unknown = error.status;
   return typeof status === "number" && (status === 429 || status >= 500);
@@ -400,12 +413,26 @@ export function costOf(
   return { costCents: Math.round(costUsd * 100), costKnown };
 }
 
-/** R26: one settle per session, so a crash after the settle and before the job's save cannot settle twice. */
-async function settleOnce(job: JobState, run: Run, result: SessionRunResult, cost: ReturnType<typeof costOf>, deps: StepDeps, now: Date): Promise<void> {
+/**
+ * R26: one settle per session, so a crash after the settle and before the
+ * job's save cannot settle twice. Returns what the ledger books for the
+ * session: the existing settle's figure on a retried collect, so the job and
+ * result.json never disagree with the ledger.
+ */
+async function settleOnce(
+  job: JobState,
+  run: Run,
+  result: SessionRunResult,
+  cost: ReturnType<typeof costOf>,
+  deps: StepDeps,
+  now: Date,
+): Promise<ReturnType<typeof costOf>> {
   const ledger = await readLedger(deps.ledgerFile);
-  if (ledger.lines.some((line) => line.kind === "settle" && line.job === job.id && line.sessionId === run.sessionId)) {
-    deps.log(`job ${job.id}: session ${run.sessionId} is already settled`);
-    return;
+  for (const line of ledger.lines) {
+    if (line.kind === "settle" && line.job === job.id && line.sessionId === run.sessionId) {
+      deps.log(`job ${job.id}: session ${run.sessionId} is already settled at ${dollars(line.costCents)}`);
+      return { costCents: line.costCents, costKnown: line.costKnown };
+    }
   }
   await appendLedger(deps.ledgerFile, {
     v: 2,
@@ -422,6 +449,7 @@ async function settleOnce(job: JobState, run: Run, result: SessionRunResult, cos
     inputTokens: result.inputTokens + result.cacheReadTokens + result.cacheCreationTokens,
     outputTokens: result.outputTokens,
   });
+  return cost;
 }
 
 const preconditionSchema = z.object({ ok: z.boolean() });
@@ -438,8 +466,8 @@ async function preconditionFailed(outputs: readonly string[]): Promise<boolean> 
   }
 }
 
-async function verdictOf(job: JobState, result: SessionRunResult, review: Review): Promise<{ readonly status: "ready" | "held" | "thrown-out"; readonly note: string }> {
-  if (await preconditionFailed(result.outputs)) return { status: "thrown-out", note: DEFECT_GONE };
+function verdictOf(job: JobState, defectGone: boolean, review: Review): { readonly status: "ready" | "held" | "thrown-out"; readonly note: string } {
+  if (defectGone) return { status: "thrown-out", note: DEFECT_GONE };
   if (review.verdict === "rejected") return { status: "thrown-out", note: review.reasons.join("; ") };
   if (job.sensitive) return { status: "held", note: "it touches a sensitive area, so a person looks first" };
   return { status: "ready", note: "ready for review" };
@@ -450,30 +478,37 @@ const NO_BASE_REVIEW = "the job holds no base commit, so its patches cannot be r
 /**
  * The launcher's review of the returned patches, against the job's base as
  * the repository holds it. A job with no base cannot have its patches read,
- * so it is rejected without one. The review rejects a run whose patches it
- * cannot inspect, a failed fetch of the base included; so the base is fetched
- * once first, and a fetch that fails throws: an outside failure, after which
- * the job stays collected and the next tick tries again (R6), rather than a
- * run thrown out by a passing outage.
+ * so it is rejected without one. The review fetches the base (trees, then the
+ * blobs `git apply --check` reads) only when patches came back, and rejects a
+ * run it could not read because a fetch failed. Unless the verdict is already
+ * decided without the review (the defect is gone), such a rejection throws an
+ * outside failure instead: the job stays collected and the next tick tries
+ * again (R6), so a passing network fault never throws a paid run out.
  */
-async function reviewOf(job: JobState, task: Task, result: SessionRunResult, deps: StepDeps): Promise<Review> {
+async function reviewOf(job: JobState, task: Task, result: SessionRunResult, deps: StepDeps, defectGone: boolean): Promise<Review> {
   if (job.baseSha === null) return { verdict: "rejected", reasons: [NO_BASE_REVIEW], flags: [], changed: [], patches: [], diffFile: null };
-  const log = (line: string): void => {
-    deps.log(line);
-  };
-  await withBaseCommit(deps.settings.repoUrl, job.baseSha, () => Promise.resolve(), log);
-  // As the launcher's run: a brief with a precondition must leave precondition.json, or nobody checked the cited code.
-  return reviewRun(result, { baseSha: job.baseSha, repoUrl: deps.settings.repoUrl, log, preconditionExpected: task.precondition !== undefined });
+  const review = await reviewRun(result, {
+    baseSha: job.baseSha,
+    repoUrl: deps.settings.repoUrl,
+    log: (line) => {
+      deps.log(line);
+    },
+    // As the launcher's run: a brief with a precondition must leave precondition.json, or nobody checked the cited code.
+    preconditionExpected: task.precondition !== undefined,
+  });
+  const fetchFailure = review.reasons.find(isBaseFetchFailure);
+  if (fetchFailure !== undefined && !defectGone) throw new RepositoryUnreachable(fetchFailure);
+  return review;
 }
 
 /**
  * Collected: the session is stopped if the platform still reports it running
  * (the launcher's stop: interrupted again, a short wait, then archived), its
  * history rebuilt answering no ask, the platform's totals and the agent's
- * files fetched, the settle line written (once), the review, then result.json
- * and review.md, then the job's verdict. The settle comes before the review,
- * which fetches the base from the repository: a review that cannot run yet
- * never holds up the booking.
+ * files fetched, the settle line written (once; a retried collect uses the
+ * ledger's figure), the review, then result.json and review.md, then the job's
+ * verdict. The settle comes before the review, which fetches the base from the
+ * repository: a review that cannot run yet never holds up the booking.
  */
 export async function collectStep(job: JobState, deps: StepDeps): Promise<JobState> {
   if (job.status !== "collected") return job;
@@ -489,10 +524,10 @@ export async function collectStep(job: JobState, deps: StepDeps): Promise<JobSta
     const stop = await stopFollowedSession(api, run.sessionId, { finished: seen.finished, polls: STOP_POLLS_IN_A_TICK, ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }), log });
     const follow = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks, { answering: false });
     const result = await finishSession(api, run.sessionId, run.runDir, { ...follow, errors: [...follow.errors, ...stop.errors] }, job.interruptedAt !== null, deps.sleep, stop);
-    const cost = costOf(job, result, follow.finished);
-    await settleOnce(job, run, result, cost, deps, now);
+    const cost = await settleOnce(job, run, result, costOf(job, result, follow.finished), deps, now);
+    const defectGone = await preconditionFailed(result.outputs);
     const task = await readBrief(deps.queueDir, job.id);
-    const review = await reviewOf(job, task, result, deps);
+    const review = await reviewOf(job, task, result, deps, defectGone);
 
     await replaceFile(path.join(run.runDir, "result.json"), `${JSON.stringify({ result, review, ...cost }, null, 2)}\n`);
     const record = {
@@ -508,7 +543,7 @@ export async function collectStep(job: JobState, deps: StepDeps): Promise<JobSta
     } as const;
     await replaceFile(path.join(run.runDir, "review.md"), reviewMarkdown(task, record));
 
-    const verdict = await verdictOf(job, result, review);
+    const verdict = verdictOf(job, defectGone, review);
     deps.log(`job ${job.id}: ${verdict.status} (${verdict.note}); ${dollars(cost.costCents)}${cost.costKnown ? "" : ", counted at the budget"}`);
     return await save(deps, move({ ...job, costCents: cost.costCents, doing: follow.doing ?? job.doing }, verdict.status, verdict.note, now));
   } catch (error) {

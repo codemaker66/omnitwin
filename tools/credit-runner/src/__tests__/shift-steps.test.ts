@@ -12,11 +12,22 @@ import { OUTPUTS_DIR, outcomeFor, sandboxSystemPrompt } from "../sandbox/brief.j
 import { admitBrief, listJobs, saveJob, type JobState, type JobStatus } from "../shift/jobs.js";
 import { appendLedger, committedCents, readLedger, type LedgerLine } from "../shift/ledger.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
-import { collectStep, followStep, isCreditGone, isOutsideFailure, masterFactsFor, readEmptyUntil, reserveStep, startStep, type StepDeps } from "../shift/steps.js";
+import {
+  collectStep,
+  followStep,
+  isCreditGone,
+  isOutsideFailure,
+  masterFactsFor,
+  readEmptyUntil,
+  RepositoryUnreachable,
+  reserveStep,
+  startStep,
+  type StepDeps,
+} from "../shift/steps.js";
 import { parseTask } from "../task.js";
 import { bash, happyEvents, modelEnd, outputsOf, running, waitingOn } from "./events.js";
 import { FakeApi, type FakeOptions } from "./fake-api.js";
-import { FIX, patchFixture, type PatchFixture } from "./patch-fixture.js";
+import { FIX, PAGE_CHECK, patchFixture, type PatchFixture } from "./patch-fixture.js";
 
 const NOW = new Date("2030-01-21T22:00:00.000Z");
 const at = (minutes: number): Date => new Date(NOW.getTime() + minutes * 60_000);
@@ -116,6 +127,10 @@ function depsWith(api: FakeApi, overrides: Partial<StepDeps> = {}): StepDeps {
 const fake = (history: readonly SessionEvent[] = finished(), options: FakeOptions = {}, files: Record<string, string | null> = outputsOf(happy)): FakeApi =>
   new FakeApi([{ history, stream: [] }], files, options);
 const listing = (id: string, metadata: Readonly<Record<string, string>>): SessionListing => ({ id, status: "idle", metadata });
+/** A repository address nothing answers at, as when the network or the repository is away. */
+const unreachable = (): string => pathToFileURL(path.join(root, "no-such-repository")).href;
+const gitIn = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
 
 function briefText(front: Record<string, string> = {}): string {
   const merged: Record<string, string> = {
@@ -576,6 +591,8 @@ describe("collectStep", () => {
     api.statuses = ["running"];
     const job = await collectStep(await collectedJob(), depsWith(api));
     expect([api.interrupts, api.archived]).toEqual([1, ["sesn_1"]]);
+    // The stop's first read and its three polls (a tick waits on them), then finishSession's totals.
+    expect(api.statusReads).toBe(1 + 3 + 1);
     expect([job.status, job.costCents]).toEqual(["thrown-out", 450]);
     expect(job.reason).toContain("so it was archived; its cost is counted at the whole budget");
     expect((await readLedger(ledgerFile)).lines[1]).toMatchObject({ kind: "settle", costCents: 450, costKnown: false });
@@ -596,14 +613,64 @@ describe("collectStep", () => {
     expect(await kinds()).toEqual(["reserve", "settle"]);
   });
 
-  it("books the session before the review, and keeps the job for the next tick when the base cannot be fetched", async () => {
-    const away = depsWith(fake(), { settings: { ...settings(), repoUrl: pathToFileURL(path.join(root, "no-such-repository")).href } });
+  it("books the session before the review, and keeps the job, with the same reason every tick, while the base cannot be fetched", async () => {
+    const away = depsWith(fake(), { settings: { ...settings(), repoUrl: unreachable() } });
     const job = await collectStep(await collectedJob(), away);
     expect([job.status, job.attempts, job.costCents]).toEqual(["collected", 0, null]);
-    expect(job.reason).toContain("tried again next tick");
+    expect(job.reason).toMatch(/tried again next tick: outside failure: the base could not be fetched to read the patches: fatal: /u);
+    expect(job.reason).not.toMatch(/credit-runner-base-/u);
     expect(await kinds()).toEqual(["reserve", "settle"]);
+    // A tick later, still away: the reason reads the same, so the state file is not written again.
+    clock = at(2);
+    const still = await collectStep(job, away);
+    expect(still.reason).toBe(job.reason);
+    expect((await stateOf())?.updatedAt).toBe(job.updatedAt);
     const again = await collectStep(job, depsWith(fake()));
     expect([again.status, again.costCents]).toEqual(["ready", 287]);
+    expect(await kinds()).toEqual(["reserve", "settle"]);
+  });
+
+  it("keeps the job when git cannot fetch the base's blobs while it checks the patches, rather than calling them unappliable", async () => {
+    // A base blob missing from the repository: the trees arrive, the lazy blob fetch under `git apply --check` fails.
+    const blip = await patchFixture(path.join(root, "blip"), [FIX]);
+    const origin = fileURLToPath(blip.url);
+    const blob = gitIn(origin, "rev-parse", `${blip.base}:${PAGE_CHECK}`);
+    const object = path.join(origin, ".git", "objects", blob.slice(0, 2), blob.slice(2));
+    await rename(object, `${object}.away`);
+    const deps = depsWith(fake(happyEvents(blip), {}, outputsOf(blip)), { settings: { ...settings(), repoUrl: blip.url } });
+    const job = await collectStep(await collectedJob({ baseSha: blip.base }), deps);
+    expect([job.status, job.costCents]).toEqual(["collected", null]);
+    expect(job.reason).toContain("outside failure: the base could not be fetched to read the patches");
+    expect(job.reason).not.toContain("do not apply");
+    expect(await kinds()).toEqual(["reserve", "settle"]);
+
+    await rename(`${object}.away`, object);
+    const again = await collectStep(job, deps);
+    expect([again.status, again.costCents]).toEqual(["ready", 287]);
+  });
+
+  it("needs no base when the verdict does not rest on the review: a gone defect, or no patches at all", async () => {
+    const gone = depsWith(fake(finished(), { outputs: { "precondition.json": '{"ok":false}' } }), { settings: { ...settings(), repoUrl: unreachable() } });
+    const defect = await collectStep(await collectedJob(), gone);
+    expect([defect.status, defect.reason]).toEqual(["thrown-out", "the defect is no longer there"]);
+
+    await rm(path.join(queueDir, ID), { recursive: true });
+    const empty = depsWith(fake(finished(), {}, { "diff.patch": "", "report.md": "## Summary\nNothing.\n", "precondition.json": '{"ok":true}' }), {
+      settings: { ...settings(), repoUrl: unreachable() },
+    });
+    const nothing = await collectStep(await collectedJob(), empty);
+    expect([nothing.status, nothing.reason]).toEqual(["thrown-out", "no format-patch files came back; diff.patch is empty"]);
+  });
+
+  it("carries the ledger's figure when a collect is retried after its settle", async () => {
+    const first = await collectStep(await collectedJob(), depsWith(fake(), { settings: { ...settings(), repoUrl: unreachable() } }));
+    expect(first.status).toBe("collected");
+    // The platform's figure reads differently on the retry; the session was booked at the first one.
+    const second = await collectStep(first, depsWith(fake(finished(), { listCostCents: 300 })));
+    expect([second.status, second.costCents]).toEqual(["ready", 287]);
+    const record = JSON.parse(await readFile(path.join(second.runDir!, "result.json"), "utf8")) as { costCents: number; costKnown: boolean };
+    expect([record.costCents, record.costKnown]).toEqual([287, true]);
+    expect(await readFile(path.join(second.runDir!, "review.md"), "utf8")).toContain("$2.87");
     expect(await kinds()).toEqual(["reserve", "settle"]);
   });
 });
@@ -638,8 +705,8 @@ describe("telling failures apart", () => {
     expect(isCreditGone(new Error("Your credit balance is too low"))).toBe(false);
   });
 
-  it("counts a lost connection, a timeout, a 429 and a 5xx as outside failures, and nothing else", () => {
-    expect([connectionLost(), new APIConnectionTimeoutError(), rateLimited(), overloaded()].map(isOutsideFailure)).toEqual([true, true, true, true]);
+  it("counts a lost connection, a timeout, a 429, a 5xx and an unreachable repository as outside failures, and nothing else", () => {
+    expect([connectionLost(), new APIConnectionTimeoutError(), rateLimited(), overloaded(), new RepositoryUnreachable("x")].map(isOutsideFailure)).toEqual([true, true, true, true, true]);
     expect([creditGoneError(), new Error("disk full"), "text"].map(isOutsideFailure)).toEqual([false, false, false]);
   });
 });
@@ -714,7 +781,7 @@ describe("sdkSandboxApi against a stand-in server", () => {
       expect(seen).toHaveLength(2);
       const first = seen[0];
       expect([first?.path, first?.query.get("created_at[gte]"), first?.query.get("include_archived"), first?.query.get("order")]).toEqual(["/v1/sessions", since, "true", "desc"]);
-      expect(first?.beta).toContain("managed-agents");
+      expect(first?.beta).toBe("managed-agents-2026-04-01");
       expect(seen[1]?.query.get("page")).toBe("page_2");
     } finally {
       await server.close();
@@ -740,9 +807,6 @@ describe("sdkSandboxApi against a stand-in server", () => {
 });
 
 describe("masterFactsFor", () => {
-  const gitIn = (cwd: string, ...args: string[]): string =>
-    execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
-
   it("reads the settings' base branch and its AGENTS.md through the launcher's masterFacts, and the package's own verifier", async () => {
     const origin = path.join(root, "origin");
     gitIn(root, "init", "--quiet", "-b", "trunk", origin);

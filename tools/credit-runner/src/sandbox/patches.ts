@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { git, GIT_TIMEOUT_MS, gitResult, INSTALL_FIELDS, INSTALL_SCRIPTS, isPackageManifest, isTestFile } from "../git.js";
 import { withBaseCommit } from "./base-repo.js";
@@ -68,6 +69,50 @@ export function gitVersionProblem(versionOutput: string): string | null {
   const minor = Number(match[2]);
   if (major > 2 || (major === 2 && minor >= 41)) return null;
   return `git ${String(major)}.${String(minor)} is older than 2.41, which the review needs for --attr-source: every run would be rejected as "could not be inspected" after it is paid for; upgrade git`;
+}
+
+/**
+ * Starts a problem that says the base or its blobs could not be fetched: a
+ * fault of the network or the repository, not a judgement on the patches. The
+ * review still rejects on it; the night shift tries the run again later.
+ */
+export const BASE_FETCH_FAILED = "the base could not be fetched to read the patches";
+
+/** A review reason or inspection problem that is a failed fetch, not a judgement on the patches. */
+export function isBaseFetchFailure(reason: string): boolean {
+  return reason.startsWith(BASE_FETCH_FAILED);
+}
+
+/** git's lazy fetch of a blob the base lacks failing (`could not fetch … from promisor remote`), or the transport under it. */
+const LAZY_FETCH_FAILED = /from promisor remote|unable to access|could not read from remote repository/iu;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+/**
+ * git's last line of complaint (its last `fatal:` or `error:` line, else its
+ * last line: a failed fetch ends with advice), with any path under the
+ * temporary folder (the throwaway repository's, different on every run)
+ * replaced, so the same failure reads the same every time.
+ */
+function lastGitLine(text: string): string {
+  const lines = text
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const complaints = lines.filter((line) => /^(fatal|error):/iu.test(line));
+  let last = complaints[complaints.length - 1] ?? lines[lines.length - 1] ?? "(git printed nothing)";
+  for (const root of new Set([tmpdir(), tmpdir().replace(/\\/gu, "/")])) {
+    last = last.replace(new RegExp(`${escapeRegExp(root)}[^\\s'"]*`, "giu"), "<temp>");
+  }
+  return last.length > 300 ? `${last.slice(0, 300)}…` : last;
+}
+
+/** What a failed git call printed: its stderr when the error carries one (execFile's do), else its message. */
+function stderrOf(error: unknown): string {
+  if (typeof error === "object" && error !== null && "stderr" in error && typeof error.stderr === "string" && error.stderr.trim() !== "") return error.stderr;
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** The modes a returned patch may create or leave: a regular or an executable file. */
@@ -431,11 +476,15 @@ export async function inspectPatches(
   const problems: string[] = [];
   const commits: (string | null)[] = [];
   const texts: string[] = [];
+  // Set once withBaseCommit has the base: a failure before that is its fetch, not the patches. An object, so the
+  // compiler does not narrow it to its first value across the callback.
+  const progress = { fetched: false };
   try {
     return await withBaseCommit(
       options.repoUrl ?? REPO_URL,
       options.baseSha,
       async (repo, scratch) => {
+        progress.fetched = true;
         await git(repo, ["read-tree", options.baseSha]);
 
         // Each file as `git am` would read it: exactly one message, split into
@@ -479,9 +528,16 @@ export async function inspectPatches(
         // the result of the earlier ones, as `git am` would apply them.
         const series = path.join(scratch, "series.diff");
         await writeFile(series, bodies.join("\n"));
+        // `--check` reads the base's blobs, which git fetches now: a fetch that fails here says nothing about the patches.
         const check = await gitResult(repo, ["apply", "--cached", "--check", "--whitespace=nowarn", series]);
         if (check.timedOut) problems.push(`the patches could not be checked against the base ${options.baseSha}: ${stoppedAt("git apply --check")}`);
-        else if (check.code !== 0) problems.push(`the patches do not apply to the base ${options.baseSha}: ${tail(check.stderr)}`);
+        else if (check.code !== 0) {
+          problems.push(
+            LAZY_FETCH_FAILED.test(check.stderr)
+              ? `${BASE_FETCH_FAILED}: ${lastGitLine(check.stderr)}`
+              : `the patches do not apply to the base ${options.baseSha}: ${tail(check.stderr)}`,
+          );
+        }
 
         const forward = parseNumstat(await git(repo, ["apply", "--numstat", "-z", series]));
         const reversed = parseNumstat(await git(repo, ["apply", "--numstat", "-z", "-R", series]));
@@ -585,7 +641,11 @@ export async function inspectPatches(
       options.log,
     );
   } catch (error) {
-    problems.push(`the patches could not be inspected: ${tail(error instanceof Error ? error.message : String(error))}`);
+    problems.push(
+      progress.fetched
+        ? `the patches could not be inspected: ${tail(error instanceof Error ? error.message : String(error))}`
+        : `${BASE_FETCH_FAILED}: ${lastGitLine(stderrOf(error))}`,
+    );
     return emptyInspection(commits, problems, texts);
   }
 }
