@@ -9,7 +9,10 @@ untouched; the two paths share only pieces that were already room-neutral.
 
 Code: `packages/web/src/components/surveyed-room/`. Version 1 (13 November 2026) draws a room on a
 development page. Since 14 November it is also mounted in the planner's scene, behind a per-device
-switch ([In the planner](#in-the-planner)). No room is listed in the registry yet.
+switch ([In the planner](#in-the-planner)). The Saloon is the first room listed in the registry
+(22 November 2026), with its files under `packages/web/public/rooms/saloon/survey-2026-07-11`: a
+device that asks for surveyed rooms sees it in the live planner; every other visitor sees the plain
+room as before.
 
 ## What draws a room
 
@@ -113,6 +116,30 @@ whatever order the frame's subscribers run in.
 
 ## In the planner
 
+**The Saloon, listed.** The registry (`room-registry.ts`) lists one room, the Saloon, under its
+space's slug `saloon` (the slug the API's seed gives the space, `packages/api/src/db/seed.ts`, and
+the web's own room data, `TRADES_HALL_RUNTIME_ROOMS` in `@omnitwin/types`; its record's `slug` is the
+same, and the load refuses a record whose slug is not the entry's). Its entry is the folder
+`/rooms/saloon/survey-2026-07-11`, the record's own revision, 1, and its own opening view (below).
+To see it, open the planner on the Saloon with `?rooms=surveyed` added to the address: the device
+remembers the choice. To go back to the plain room, open it once with `?rooms=plain`.
+`room-registry-files.test.ts` holds every listed entry to its files: the folder is under
+`packages/web/public`, its `survey.json` is read by the web's own reader and is that room's at that
+revision, every file the record lists (its own eight, the detail tiles' index and the 288 tiles that
+index lists) is there with the bytes and SHA-256 recorded, and nothing else is. An entry cannot
+point at a missing, partial or mismatched set. The same test loads the Saloon whole through the
+planner's own load (`loadSurveyedRoom`), its reliefs included.
+
+**What the listed Saloon still shows that it should not** (known, not fixed here):
+
+- **Its outline is not the planner's.** The planner's own Saloon (`data/room-geometries.ts`: 11.9 m
+  by 6.9 m with alcoves) is not the room as surveyed (12.19 m by 7.47 m). Where furniture may stand
+  and the walls drawn disagree by a few tenths of a metre, until the measured outline replaces the
+  planner's in a change of its own (see "Unchanged" below).
+- **What stood in the room** where an edit has not replaced it: dark marks on the floor where the
+  piano and a loudspeaker stood, soft tops on two pediments, streaks on the window arches' reveals,
+  and a dark strip down one wall corner.
+
 `components/editor/PlannerScene.tsx` draws a surveyed room in place of the plain shell when all of
 these hold:
 
@@ -133,18 +160,22 @@ switch's seam and nothing else. So the folder is in two parts, and
 `src/__tests__/bundle-splitting.test.ts` holds the line between them:
 
 - **The seam, in the planner's own file.** `use-planner-surveyed-room.ts` (the switch, the staged
-  folder, the registry's entry for the room, and the hook the scene calls), `room-registry.ts`,
-  `room-status.ts` and `stores/surveyed-room-store.ts` (the caption's words and what they are said
-  of). The scene imports nothing else of this folder.
+  folder, the registry's entry for the room, and the hook the scene calls), `room-registry.ts`
+  (its entries are data: the Saloon's is a slug, a folder, a revision and the six numbers of its
+  opening view), `room-status.ts` and `stores/surveyed-room-store.ts` (the caption's words and what
+  they are said of). The scene imports nothing else of this folder. `CameraRig.tsx`, which every
+  room's planner loads, only asks an opening that is a function for the window's shape (a few
+  lines); it holds no fitting of its own.
 - **Everything else, in a file of its own**, asked for through one dynamic import
   (`surveyedRoomCode.load` in the seam, behind `React.lazy`) and only once a survey is asked for:
   `PlannerSurveyedRoom.tsx` and what it reads (the venue read, `use-surveyed-room.ts` with the
-  record's schema, the relief reader and the geometry, `room-opening-view.ts`, and
-  `SurveyedRoomModel.tsx` with its buffers, materials and photographs).
+  record's schema, the relief reader and the geometry, `room-opening-view.ts` with both openings'
+  fitting, and `SurveyedRoomModel.tsx` with its buffers, materials and photographs).
 
 How the two meet. The scene calls `usePlannerSurveyedRoom(space, eligible, dimensions, fov)` and
 gets back three things: `model` (the room to draw, a `SurveyedRoomModel` element, or null),
-`opening` (the camera's pose for it, or null) and `loader` (an element to mount once beside the
+`opening` (the camera's opening for it, a pose or a pose for each window's shape, or null) and
+`loader` (an element to mount once beside the
 canvas, or null). The loader is the lazy `PlannerSurveyedRoom`: it draws nothing, loads the survey
 and hands the room and the pose back through a stable callback. It is mounted outside the canvas
 so the survey loads whether or not the canvas is up yet, and is kept when a canvas is rebuilt. The
@@ -189,6 +220,24 @@ drawn, not for one pass.
   how it is drawn. The Saloon's surveyed outline (12.19 m by 7.47 m with two 0.24 m bays) is not
   the planner's Saloon (11.9 m by 6.9 m with four 0.6 m alcoves, a box 13.1 m long); replacing a
   room's outline data is a separate piece of work.
+- **A room's own opening view.** A registry entry may name the room's own opening pose, chosen on
+  a render: the camera's position and target in the planner's frame, metres, as captured on a wide
+  window. The Saloon's is straight on from the fireplace side with its three windows centred,
+  position (0, 8.741, 10.317) and target (0, 1.1, -0.2), chosen on a 1536 by 704 window; choosing
+  another is one line of the registry. The rig is handed a pose for each window's shape (width over
+  height; `surveyedRoomChosenOpening` in `room-opening-view.ts`, `defaultPose` as a function in
+  `CameraRig`): where the chosen pose holds the room as surveyed in frame (the eight corners of its
+  drawn walls' and floor's box, with 5% of the frame clear around it) the camera opens exactly on
+  it; on a narrower landscape window, down to the rig's limit of 1.2, it stands back along the same
+  line of sight until the room is in frame. Never nearer than the chosen pose, and never past the
+  camera's limit for the room. On the Saloon as built that is the chosen pose at 1536 by 704; on
+  the flat-walled fixture the tests use it is the chosen pose (13.0 m from its target) on any
+  window wider than about 1.71 (16:9 is 1.78), and at 6:5 the camera stands 16.05 m back. A
+  portrait window keeps the planner's interior angle. The rig asks again when the
+  window changes shape while the camera has not moved from the opening, and keeps a view a hand
+  has moved, as it does for the Grand Hall's fixed pose (it keys that on the function itself,
+  which is one object for as long as the room, its entry's pose and its data's numbers stand). A
+  room whose entry names no pose opens as below.
 - **Opening view.** On a landscape screen a surveyed room opens on the planner's own view of the
   room (the same target and the same line of sight, from `lib/camera-rig.ts` and the room's data)
   from further back: as far along that line as puts the room as surveyed in frame, its drawn walls
@@ -229,11 +278,12 @@ review of #444, SM2, whose arithmetic was run again for this note):
   degrees off vertical. From there the top of a 5.5 m wall lands far outside its foot in the
   frame, so holding the walls' tops is what pushes the camera back and shrinks the floor.
 
-So the lever is the composition, not which walls are counted: fitting the floor and a stated share
-of the walls' height, or giving surveyed rooms a more oblique pitch, are the options named so far.
-That rework belongs to the publishing piece (before any room is listed) and is judged on a render.
+So the lever is the composition, not which walls are counted. The answer taken when the Saloon was
+listed is a room's own opening view (above): a composition chosen on a render, more oblique and
+nearer (13.0 m from its target), held to the room only where a window is too narrow for it.
 
-**To decide before any room is listed** (the review of #444, SM4; nothing is changed for it yet):
+**Still to decide** (the review of #444, SM4; nothing is changed for it yet, the Saloon listed
+behind its switch):
 
 - **Combined view.** The planner's default layer is Combined (`hybrid`, `stores/cockpit-store.ts`).
   The Grand Hall collapses it to its model (`sceneLayerMode` in `PlannerScene.tsx`); a surveyed room
@@ -250,14 +300,20 @@ That rework belongs to the publishing piece (before any room is listed) and is j
 `?roomsBase=<public folder>&roomsRev=<revision>` (with `?rooms=surveyed`) stands in for the
 registry's entry for whichever room is open, so a staged survey can be seen in the planner without
 listing it. The folder's record must be that room's own. Production builds ignore both parameters
-(`plannerSurveyedRoomAsk` is handed `import.meta.env.DEV`).
+(`plannerSurveyedRoomAsk` is handed `import.meta.env.DEV`). A staged survey stands in for the whole
+entry, the opening view included: it names none, so a staged room opens on the planner's own
+composition from further back, even where the room is listed with a view of its own.
 
 `/dev/planner-lab` shows the planner's scene with a made-up space and no API; `?space=saloon` makes
 that space Trades Hall's Saloon (`pages/planner-lab-rooms.ts`), so:
 
+    /dev/planner-lab?space=saloon&rooms=surveyed
+
+is the planner's scene with the listed Saloon, opening on its own view, and
+
     /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=1
 
-is the planner's scene with the surveyed Saloon, from the planner's own cameras.
+the same folder staged, opening on the planner's own composition.
 `window.__plannerLab.ready()` is true once the survey is drawn with every photograph in or failed,
 or has failed; `surveyedRoom()` returns its status (the failure's file and reason included);
 `drawnBy()` says what draws the frames (below); `pose(position, target)` glides the planner's
@@ -268,7 +324,9 @@ camera. `scripts/planner-lab.mjs` captures it:
 
 writes the planner's opening view, a plan view and a view in from beyond each of the four sides,
 and `summary-<profile>-<space>.json` beside them (the Grand Hall's is named by its mood; a room has
-none applied). It exits 1 if the page threw an uncaught error.
+none applied). It exits 1 if the page threw an uncaught error. The script asks for surveyed rooms
+only with `--roomsBase`, so it captures a staged survey: its opening view is the planner's own
+composition, not a listed room's chosen view.
 
 ## The `survey.json` contract (schema version 2)
 
@@ -500,11 +558,28 @@ script recorded neither until 16 November. A capture taken since says both.
   the venue still being read, another's and unreadable; a survey that fails; another room's
   survey; one opening pose for as long as the room and its data's numbers stand and a new one
   when they change; a room handed back for an earlier request never drawn; and the caption's words.
+  Also the room's own chosen view, handed over as a pose for each window where its entry names one,
+  and the listed Saloon loaded from the registry where the switch is on.
 - `__tests__/room-opening-view.test.ts`: the opening view against three's own camera: the
   planner's own opening does not hold the Saloon as surveyed; the fitted one keeps the planner's
   target and line of sight and holds every corner of the room's drawn box inside the margin at
   6:5, 3:2, 16:9 and 21:9; it is held at the camera's limit, is never nearer than the planner's
-  own, and follows a wall's relief.
+  own, and follows a wall's relief. A room's own chosen view: exactly the pose chosen on the window
+  it was chosen on, at 16:9 and at 21:9; at 6:5 and 3:2 further back along the same line, every
+  corner of the room's drawn box inside the margin and the binding one on it; never nearer than the
+  pose; held at the camera's limit; and an entry without a view keeps the planner's composition.
+- `__tests__/room-registry-files.test.ts`: every listed entry against its folder on disk (above,
+  [In the planner](#in-the-planner)), and that the check refuses, in memory, a set without its
+  record, a missing tile or index, a file the record does not list, a partial file, a changed file
+  of the same size, and an entry of another revision or room, while reading a Windows checkout's
+  CRLF index as the file published. It also loads the listed Saloon whole through
+  `loadSurveyedRoom` from its folder and holds its chosen view to the room as built: the pose
+  itself at 1536 by 704, and the room in frame at 6:5.
+- `components/__tests__/CameraRig.damping.test.tsx` ("a room's own opening framing"): an opening
+  given as a function is asked for the window's own shape, once for each shape, and again on a
+  resize while the camera has not moved; a portrait window never asks it; a view a hand has moved
+  is kept across a resize; and a fixed pose, as the Grand Hall's, is put exactly where it says on
+  every landscape window.
 - `lib/__tests__/native-drawing-backend.test.ts`: what a capture's summary says drew the frames:
   WebGPU only once the backend holds its device, WebGL2 where the renderer fell back, each named by
   its own device or context, and nothing for a renderer that is not the native one.
@@ -514,7 +589,8 @@ script recorded neither until 16 November. A capture taken since says both.
   a production build, the Grand Hall left alone, a history preview; and the opening pose the camera
   rig is handed: none while the shell stands, the fitted one (one object through re-renders, and
   through the room's space being set again as an equal object) once the surveyed room is drawn,
-  the hall's own for the hall. Also the code's download as the scene sees it: not asked for
+  the hall's own for the hall, and for the listed Saloon its own chosen view as a pose for each
+  window. Also the code's download as the scene sees it: not asked for
   without a survey; while it is on its way the shell stands and the room is said to be arriving;
   if it fails the shell stands, the canvas is still the scene's and the caption says so.
 - `src/__tests__/bundle-splitting.test.ts` (its last section): from the planner's page, static

@@ -168,8 +168,9 @@ describe("the survey the planner's room has", () => {
     expect(plannerSurveyedRoomEntry(ON, "saloon", ROOMS)).toBe(LISTED);
     expect(plannerSurveyedRoomEntry(ON, "reception-room", ROOMS)).toBeNull();
     expect(plannerSurveyedRoomEntry(ON, null, ROOMS)).toBeNull();
-    // No room is listed yet.
-    expect(plannerSurveyedRoomEntry(ON, "saloon")).toBeNull();
+    // The planner's own table lists the Saloon, and no other room.
+    expect(plannerSurveyedRoomEntry(ON, "saloon")?.base).toBe(FOLDER);
+    expect(plannerSurveyedRoomEntry(ON, "reception-room")).toBeNull();
   });
 
   it("is nothing where the switch is off, listed or staged", () => {
@@ -205,7 +206,7 @@ describe("usePlannerSurveyedRoom, where no survey is asked for", () => {
   it("asks nothing for a room without a survey, the switch on", async () => {
     const fake = serveSaloon();
     openPlanner("?rooms=surveyed");
-    plan({ space: SALOON_SPACE });
+    plan({ space: { ...SALOON_SPACE, slug: "reception-room", name: "Reception Room" } });
     await expectNothingAsked(fake);
   });
 
@@ -213,7 +214,8 @@ describe("usePlannerSurveyedRoom, where no survey is asked for", () => {
     vi.stubEnv("DEV", false);
     const fake = serveSaloon();
     openPlanner(STAGED);
-    plan({ space: SALOON_SPACE });
+    // A room the registry does not list: the staged folder is all that could give it a survey.
+    plan({ space: { ...SALOON_SPACE, slug: "reception-room", name: "Reception Room" } });
     await expectNothingAsked(fake);
   });
 
@@ -403,6 +405,23 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     expect(opening(1.2)).toEqual(surveyedRoomChosenOpening(room.geometry, chosen, DIMENSIONS, FOV)(1.2));
     expect(opening(1.2)).not.toEqual(chosen);
     act(() => { useSurveyedRoomStore.getState().publish(null); });
+  });
+
+  it("loads the listed Saloon where the switch is on, and hands over its own chosen view fitted to each window", async () => {
+    const fake = serveSaloon();
+    openPlanner("?rooms=surveyed");
+    plan({ space: SALOON_SPACE });
+    await waitFor(() => { expect(seam.model).not.toBeNull(); });
+    const listed = plannerSurveyedRoomEntry({ enabled: true, staged: null }, "saloon");
+    const room = seam.model?.props.room;
+    // The load is asked for the entry's folder and revision; the opening view stays with the entry.
+    expect(room?.entry).toEqual({ slug: "saloon", base: FOLDER, revision: 1 });
+    expect(fake.mock.calls[0]?.[0]).toBe(`${FOLDER}/survey.json?r=1`);
+    const opening = seam.opening;
+    const chosen = listed?.opening;
+    if (typeof opening !== "function" || room === undefined || chosen === undefined) throw new Error("the listed Saloon's own view was not handed over");
+    expect(opening(1536 / 704)).toEqual(chosen);
+    expect(opening(1.2)).toEqual(surveyedRoomChosenOpening(room.geometry, chosen, DIMENSIONS, FOV)(1.2));
   });
 
   it("never draws a room handed over for an earlier request: another venue's room of the same slug has its shell from its first pass", async () => {

@@ -195,7 +195,7 @@ describe("PlannerScene with a surveyed room", () => {
   it("draws the plain shell where the switch is on and the room has no survey, and asks for no code", async () => {
     const fake = serveSaloon();
     openPlanner("?rooms=surveyed");
-    chooseRoom("Saloon", "saloon");
+    chooseRoom("Reception Room", "reception-room");
     render(<PlannerScene />);
     await settle();
     expect(drawing()).toEqual(PLAIN_SHELL);
@@ -354,13 +354,26 @@ describe("PlannerScene with a surveyed room", () => {
     vi.stubEnv("DEV", false);
     const fake = serveSaloon();
     openPlanner(STAGED);
-    chooseRoom("Saloon", "saloon");
+    // A room the registry does not list: the staged folder is all that could give it a survey.
+    chooseRoom("Reception Room", "reception-room");
     render(<PlannerScene />);
     await settle();
     expect(drawing()).toEqual(PLAIN_SHELL);
     expect(codeAsked).not.toHaveBeenCalled();
     expect(fake).not.toHaveBeenCalled();
     expect(useSurveyedRoomStore.getState().status).toBeNull();
+  });
+
+  it("opens the listed Saloon on its own chosen view, fitted to each window, where the switch is on", async () => {
+    serveSaloon();
+    openPlanner("?rooms=surveyed");
+    chooseRoom("Saloon", "saloon");
+    render(<PlannerScene />);
+    await waitFor(() => { expect(sceneComponent("SurveyedRoomModel")).toBeDefined(); });
+    const opening = sceneComponent("CameraRig")?.props.defaultPose as ((aspect: number) => unknown) | { readonly position: unknown } | null | undefined;
+    if (typeof opening !== "function") throw new Error("the rig was not handed the Saloon's own view as a pose for each window");
+    // On the window it was chosen on, the pose itself; the rig asks again for each shape of window.
+    expect(opening(1536 / 704)).toEqual({ position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] });
   });
 
   it("leaves the Grand Hall to its own model, whatever the switch and the address say", async () => {

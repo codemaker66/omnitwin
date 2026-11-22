@@ -1,0 +1,1276 @@
+{
+ "schemaVersion": 2,
+ "slug": "saloon",
+ "revision": 1,
+ "captured": "2026-07-11",
+ "configSha256": "910b241d755bbbd7527ae9cb1cd528def5fc988f2ff1d56101f6626d5d2b3518",
+ "methodRevision": 2,
+ "tools": {
+  "commit": "4291f3dfe0f3c91faaf4181e447f186d7b514ea4",
+  "dirty": false,
+  "relief": {
+   "walls": {
+    "out": "proj/walls-relief.bin",
+    "bytes": 189204,
+    "nodeRoot": null,
+    "node": "v22.18.0",
+    "meshoptimizer": {
+     "version": "1.2.0",
+     "entry": "node_modules/.pnpm/meshoptimizer@1.2.0/node_modules/meshoptimizer/index.js"
+    }
+   },
+   "ceiling": {
+    "out": "proj/ceiling-relief.bin",
+    "bytes": 35724,
+    "nodeRoot": null,
+    "node": "v22.18.0",
+    "meshoptimizer": {
+     "version": "1.2.0",
+     "entry": "node_modules/.pnpm/meshoptimizer@1.2.0/node_modules/meshoptimizer/index.js"
+    }
+   }
+  }
+ },
+ "linkedInputs": {
+  "data/manifest.json": {
+   "how": "hard link"
+  },
+  "data/dollhouse.glb": {
+   "how": "hard link"
+  },
+  "data/mesh/chunks.u16": {
+   "how": "hard link"
+  },
+  "data/mesh/indices.u32": {
+   "how": "hard link"
+  },
+  "data/mesh/names.json": {
+   "how": "hard link"
+  },
+  "data/mesh/positions.f32": {
+   "how": "hard link"
+  },
+  "data/mesh/uvs.f32": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/000.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/001.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/002.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/003.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/004.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/005.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/006.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/007.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/008.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/009.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/010.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/011.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/012.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/013.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/014.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/015.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/016.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/017.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/018.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/019.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/020.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/021.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/022.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/023.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/024.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/025.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/026.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/027.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/028.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/029.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/030.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/031.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/032.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/033.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/034.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/035.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/036.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/037.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/038.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/039.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/040.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/041.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/042.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/043.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/044.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/045.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/046.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/047.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/048.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/049.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/050.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/051.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/052.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/053.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/054.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/055.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/056.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/057.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/058.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/059.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/060.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/061.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/062.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/063.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/064.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/065.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/066.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/067.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/068.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/069.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/070.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/071.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/072.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/073.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/074.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/075.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/076.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/077.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/078.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/079.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/080.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/081.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/082.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/083.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/084.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/085.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/086.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/087.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/088.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/089.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/090.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/091.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/092.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/093.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/094.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/095.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/096.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/097.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/098.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/099.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/100.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/101.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/102.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/103.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/104.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/105.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/106.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/107.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/108.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/109.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/110.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/111.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/112.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/113.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/114.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/115.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/116.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/117.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/118.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/119.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/120.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/121.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/122.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/123.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/124.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/125.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/126.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/127.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/128.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/129.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/130.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/131.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/132.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/133.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/134.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/135.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/136.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/137.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/138.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/139.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/140.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/141.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/142.webp": {
+   "how": "hard link"
+  },
+  "data/mesh/tex/143.webp": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_048_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_048.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_049_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_049.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_050_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_050.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_051_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_051.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_052_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_052.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_053_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_053.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_054_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_054.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_055_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_055.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_056_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_056.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_057_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_057.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_058_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_058.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_059_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_059.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_060_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_060.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_061_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_061.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_062_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_062.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_063_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_063.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_064_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_064.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_065_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_065.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_066_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_066.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_067_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_067.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_068_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_068.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_069_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_069.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_070_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_070.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_071_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_071.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_072_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_072.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_073_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_073.f32": {
+   "how": "hard link"
+  },
+  "data/pano8k/scan_074_8192.webp": {
+   "how": "hard link"
+  },
+  "data/depth1024/scan_074.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-front-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-front-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-front-1.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-front-1.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-front-end-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-front-end-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-front-return-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-front-return-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-1.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-1.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-rear-return-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-rear-return-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-rear-end-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-window-rear-end-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-rear-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-rear-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-rear-1.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-rear-1.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-rear-end-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-rear-end-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-rear-return-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-rear-return-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-1.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-1.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-front-return-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-front-return-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-front-end-0.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/wall-fireplace-front-end-0.json": {
+   "how": "hard link"
+  },
+  "out-walls/ceiling-pos.position.f32": {
+   "how": "hard link"
+  },
+  "out-walls/ceiling-pos.json": {
+   "how": "hard link"
+  }
+ },
+ "glassScan": {
+  "disagreements": [],
+  "openings": {
+   "window-front": {
+    "splits": [
+     {
+      "between": [
+       0,
+       1
+      ],
+      "below": 3.52,
+      "measured": 3.52,
+      "misassigned": 0,
+      "votingRows": 798,
+      "range": [
+       3.52,
+       3.52
+      ]
+     }
+    ],
+    "planes": [
+     {
+      "plane": 0,
+      "depth": 0.546,
+      "measured": 0.5446,
+      "texels": 135222
+     },
+     {
+      "plane": 1,
+      "depth": 0.596,
+      "measured": 0.6087,
+      "texels": 98001
+     }
+    ],
+    "disagreements": []
+   },
+   "window-centre": {
+    "splits": [
+     {
+      "between": [
+       0,
+       1
+      ],
+      "below": 3.52,
+      "measured": 3.515,
+      "misassigned": 0,
+      "votingRows": 798,
+      "range": [
+       3.515,
+       3.515
+      ]
+     }
+    ],
+    "planes": [
+     {
+      "plane": 0,
+      "depth": 0.546,
+      "measured": 0.5503,
+      "texels": 136466
+     },
+     {
+      "plane": 1,
+      "depth": 0.596,
+      "measured": 0.6088,
+      "texels": 97987
+     }
+    ],
+    "disagreements": []
+   },
+   "window-rear": {
+    "splits": [
+     {
+      "between": [
+       0,
+       1
+      ],
+      "below": 3.52,
+      "measured": 3.515,
+      "misassigned": 2,
+      "votingRows": 798,
+      "range": [
+       3.515,
+       3.515
+      ]
+     }
+    ],
+    "planes": [
+     {
+      "plane": 0,
+      "depth": 0.546,
+      "measured": 0.5393,
+      "texels": 134703
+     },
+     {
+      "plane": 1,
+      "depth": 0.596,
+      "measured": 0.5917,
+      "texels": 97971
+     }
+    ],
+    "disagreements": []
+   }
+  }
+ },
+ "room": {
+  "name": "Saloon",
+  "venue": "trades-hall",
+  "ceilingHeight": 5.515,
+  "outline": [
+   [
+    6.095,
+    3.514
+   ],
+   [
+    6.095,
+    -3.494
+   ],
+   [
+    3.935,
+    -3.494
+   ],
+   [
+    3.935,
+    -3.734
+   ],
+   [
+    -3.835,
+    -3.734
+   ],
+   [
+    -3.835,
+    -3.54
+   ],
+   [
+    -6.096,
+    -3.54
+   ],
+   [
+    -6.096,
+    3.561
+   ],
+   [
+    -3.897,
+    3.561
+   ],
+   [
+    -3.897,
+    3.739
+   ],
+   [
+    3.886,
+    3.739
+   ],
+   [
+    3.886,
+    3.514
+   ]
+  ]
+ },
+ "atlas": {
+  "size": [
+   4096,
+   2304
+  ],
+  "ppm": 200.0,
+  "vRange": [
+   -0.02,
+   5.535
+  ],
+  "row": 1111,
+  "files": [
+   "walls-4096.webp",
+   "walls-2048.webp"
+  ],
+  "alpha": "255 - 127 * glass",
+  "alphaFrom": null,
+  "packing": "next-fit",
+  "writeOrder": [
+   "front",
+   "window-front-end",
+   "window-front-return",
+   "window",
+   "window-rear-return",
+   "window-rear-end",
+   "rear",
+   "fireplace-rear-end",
+   "fireplace-rear-return",
+   "fireplace",
+   "fireplace-front-return",
+   "fireplace-front-end"
+  ]
+ },
+ "detail": {
+  "folder": "detail",
+  "texelMetres": 0.002,
+  "tileTexels": 512,
+  "gutterTexels": 8,
+  "tiles": 288,
+  "totalBytes": 4274182,
+  "index": {
+   "file": "index.json",
+   "bytes": 43937,
+   "sha256": "8dd473c359bfbbf42bedf58e2779ab952bc53d4f0287bf6f3fd1618b35812e24"
+  }
+ },
+ "walls": [
+  {
+   "id": "front",
+   "reliefId": "front",
+   "length": 7.008,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    0,
+    0,
+    1402,
+    1111
+   ]
+  },
+  {
+   "id": "window-front-end",
+   "reliefId": "win-f-end",
+   "length": 2.1599999999999997,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    1410,
+    0,
+    432,
+    1111
+   ]
+  },
+  {
+   "id": "window-front-return",
+   "reliefId": "win-f-ret",
+   "length": 0.23999999999999977,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    1850,
+    0,
+    48,
+    1111
+   ]
+  },
+  {
+   "id": "window",
+   "reliefId": "window",
+   "length": 7.77,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    1906,
+    0,
+    1554,
+    1111
+   ]
+  },
+  {
+   "id": "window-rear-return",
+   "reliefId": "win-r-ret",
+   "length": 0.19399999999999995,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    3468,
+    0,
+    39,
+    1111
+   ]
+  },
+  {
+   "id": "window-rear-end",
+   "reliefId": "win-r-end",
+   "length": 2.261,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    3515,
+    0,
+    453,
+    1111
+   ]
+  },
+  {
+   "id": "rear",
+   "reliefId": "rear",
+   "length": 7.101,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    0,
+    1119,
+    1421,
+    1111
+   ]
+  },
+  {
+   "id": "fireplace-rear-end",
+   "reliefId": "fire-r-end",
+   "length": 2.1990000000000003,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    1429,
+    1119,
+    440,
+    1111
+   ]
+  },
+  {
+   "id": "fireplace-rear-return",
+   "reliefId": "fire-r-ret",
+   "length": 0.17799999999999994,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    1877,
+    1119,
+    36,
+    1111
+   ]
+  },
+  {
+   "id": "fireplace",
+   "reliefId": "fireplace",
+   "length": 7.7829999999999995,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    1921,
+    1119,
+    1557,
+    1111
+   ]
+  },
+  {
+   "id": "fireplace-front-return",
+   "reliefId": "fire-f-ret",
+   "length": 0.2250000000000001,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    3486,
+    1119,
+    46,
+    1111
+   ]
+  },
+  {
+   "id": "fireplace-front-end",
+   "reliefId": "fire-f-end",
+   "length": 2.2089999999999996,
+   "height": 5.515,
+   "kind": "solid",
+   "atlas": [
+    3540,
+    1119,
+    442,
+    1111
+   ]
+  }
+ ],
+ "relief": {
+  "container": "GHR1",
+  "file": "walls-relief.bin",
+  "ppm": 100,
+  "vRange": [
+   0,
+   5.515
+  ],
+  "depthRange": [
+   -0.8,
+   0.9
+  ],
+  "simplifyError": 0.005,
+  "order": [
+   "front",
+   "win-f-end",
+   "win-f-ret",
+   "window",
+   "win-r-ret",
+   "win-r-end",
+   "rear",
+   "fire-r-end",
+   "fire-r-ret",
+   "fireplace",
+   "fire-f-ret",
+   "fire-f-end"
+  ]
+ },
+ "ceiling": {
+  "extent": {
+   "x": [
+    -6.096,
+    6.095
+   ],
+   "z": [
+    -3.734,
+    3.739
+   ]
+  },
+  "orientation": "columns planner +x, rows from planner +z",
+  "files": [
+   "ceiling-1829.webp",
+   "ceiling-915.webp"
+  ],
+  "relief": {
+   "file": "ceiling-relief.bin",
+   "id": "ceiling",
+   "ppm": 75,
+   "reference": 5.515,
+   "heightRange": [
+    5.4,
+    5.9
+   ],
+   "convention": "u = planner x, v = planner z, y = reference - depth"
+  }
+ },
+ "floor": {
+  "extent": {
+   "x": [
+    -6.096,
+    6.095667
+   ],
+   "z": [
+    -3.736,
+    3.739
+   ]
+  },
+  "orientation": "columns planner +x, rows from planner +z",
+  "files": [
+   "floor-1463.webp",
+   "floor-732.webp"
+  ]
+ },
+ "openings": [
+  {
+   "id": "window-front",
+   "wall": "window",
+   "glazing": "stained-backlit",
+   "planes": [
+    {
+     "depth": 0.546,
+     "below": 3.52,
+     "note": "Lower light, E57 X 2.20..2.23. It ends at the transom's top: on the mesh the plane changes at v 3.518 in this bay, 0 of 260 rows misassigned (measure/saloon/32_glass_split.py, 18 Oct); the 'about 3.6 m' seen before is where the mesh's ramp between the planes settles. Median depth on the mesh 0.542 (v 2.4-3.35)."
+    },
+    {
+     "depth": 0.596,
+     "note": "Upper light, E57 X 2.24..2.29; median depth on the mesh 0.610 (v 3.65-4.45, p10-p90 0.590-0.621)."
+    }
+   ],
+   "frostedBelow": null
+  },
+  {
+   "id": "window-centre",
+   "wall": "window",
+   "glazing": "stained-backlit",
+   "planes": [
+    {
+     "depth": 0.546,
+     "below": 3.52,
+     "note": "Lower light, E57 X 2.20..2.23. It ends at the transom's top: on the mesh the plane changes at v 3.513 in this bay, 0 of 260 rows misassigned (measure/saloon/32_glass_split.py, 18 Oct); the 'about 3.6 m' seen before is where the mesh's ramp between the planes settles. Median depth on the mesh 0.547 (v 2.4-3.35)."
+    },
+    {
+     "depth": 0.596,
+     "note": "Upper light, E57 X 2.24..2.29; median depth on the mesh 0.614 (v 3.65-4.45, p10-p90 0.588-0.625)."
+    }
+   ],
+   "frostedBelow": null
+  },
+  {
+   "id": "window-rear",
+   "wall": "window",
+   "glazing": "stained-backlit",
+   "planes": [
+    {
+     "depth": 0.546,
+     "below": 3.52,
+     "note": "Lower light, E57 X 2.20..2.23. It ends at the transom's top: on the mesh the plane changes at v 3.518 in this bay, 0 of 260 rows misassigned (measure/saloon/32_glass_split.py, 18 Oct); the 'about 3.6 m' seen before is where the mesh's ramp between the planes settles. Median depth on the mesh 0.534 (v 2.4-3.35)."
+    },
+    {
+     "depth": 0.596,
+     "note": "Upper light, E57 X 2.24..2.29; median depth on the mesh 0.592 (v 3.65-4.45, p10-p90 0.570-0.617)."
+    }
+   ],
+   "frostedBelow": null
+  }
+ ],
+ "files": {
+  "walls-4096.webp": {
+   "bytes": 941984,
+   "sha256": "9e6ddf0e21824af2b2d85887c50d9302d74ab8ae2dca79c80983157f43629e0f"
+  },
+  "walls-2048.webp": {
+   "bytes": 296788,
+   "sha256": "3a3db0754df991cb146ed313dfe172f25e9488375dbf828ed028c3f1ec20c54e"
+  },
+  "walls-relief.bin": {
+   "bytes": 189204,
+   "sha256": "35b58d6faadc9b5e4e135b930e2bdd2ae0878dece42850317cda3a6366ed1b89"
+  },
+  "ceiling-1829.webp": {
+   "bytes": 155902,
+   "sha256": "781c99cfde1bf45a0f83d160ff49f9a004a56e904f600f717d85a396b51e72d0"
+  },
+  "ceiling-915.webp": {
+   "bytes": 49592,
+   "sha256": "7543211cc40dc8a1732afbf31e47e6ffd0a4bf8b25892ab8a310875c53f7c79b"
+  },
+  "floor-1463.webp": {
+   "bytes": 336792,
+   "sha256": "7204a85907173be7a0bc6be8fbc20715d8acddfee38e03bc2223d5b424ec15c4"
+  },
+  "floor-732.webp": {
+   "bytes": 57456,
+   "sha256": "1b2d1cc937177554880bbd3afcd5f59bf8781e455d15d8a54c8ac38d085be438"
+  },
+  "ceiling-relief.bin": {
+   "bytes": 35724,
+   "sha256": "86e6ebf3a27891e269482673770919a44e965e0e2148a4ba4db80f9a65af29b9"
+  }
+ }
+}
