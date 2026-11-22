@@ -4,16 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
-import type {
-  BetaManagedAgentsAgentToolResultEvent,
-  BetaManagedAgentsAgentToolUseEvent,
-  BetaManagedAgentsSessionStatusIdleEvent,
-  BetaManagedAgentsSessionStatusRunningEvent,
-  BetaManagedAgentsSessionStatusTerminatedEvent,
-  BetaManagedAgentsSpanModelRequestEndEvent,
-  BetaManagedAgentsSpanOutcomeEvaluationEndEvent,
-  BetaManagedAgentsUserToolConfirmationEvent,
-} from "@anthropic-ai/sdk/resources/beta/sessions/events";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { gitEnv } from "../git.js";
 import { nightRulesFromAgentsMd } from "../project-rules.js";
@@ -74,6 +64,7 @@ import {
 } from "../sandbox/session.js";
 import { ensureSandbox } from "../sandbox/setup.js";
 import { MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
+import { bash, confirmation, happyEvents, idle, modelEnd, outputsOf, running, terminated, verifyLine } from "./events.js";
 import { FakeApi, PROJECT_RULES } from "./fake-api.js";
 import { BASE_FILES, FIX, PAGE_CHECK, PAGE_CHECK_TEST, patchFixture, type Commit, type PatchFixture } from "./patch-fixture.js";
 
@@ -103,90 +94,8 @@ const task = parseTask(
   "robots.md",
 );
 
-const AT = "2026-11-05T10:00:00.000Z";
 /** The sleep seam: back-off and polls take no time. */
 const instant = (): Promise<void> => Promise.resolve();
-
-function running(id: string): BetaManagedAgentsSessionStatusRunningEvent {
-  return { id, type: "session.status_running", processed_at: AT };
-}
-
-function modelEnd(id: string, input: number, output: number, cacheRead: number, cacheWrite: number): BetaManagedAgentsSpanModelRequestEndEvent {
-  return {
-    id,
-    type: "span.model_request_end",
-    processed_at: AT,
-    is_error: false,
-    model_request_start_id: `${id}-start`,
-    model_usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite },
-  };
-}
-
-function bash(id: string, command: string, permission: "allow" | "ask" = "allow"): BetaManagedAgentsAgentToolUseEvent {
-  return { id, type: "agent.tool_use", processed_at: AT, name: "bash", input: { command }, evaluated_permission: permission };
-}
-
-function toolResult(id: string, toolUseId: string, text: string): BetaManagedAgentsAgentToolResultEvent {
-  return { id, type: "agent.tool_result", processed_at: AT, tool_use_id: toolUseId, content: [{ type: "text", text }] };
-}
-
-function graded(id: string, result: string): BetaManagedAgentsSpanOutcomeEvaluationEndEvent {
-  return {
-    id,
-    type: "span.outcome_evaluation_end",
-    processed_at: AT,
-    result,
-    explanation: "All criteria met.",
-    iteration: 0,
-    outcome_evaluation_start_id: `${id}-start`,
-    outcome_id: "outc_1",
-    usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
-  };
-}
-
-function idle(id: string, reason: "end_turn" | "retries_exhausted" = "end_turn"): BetaManagedAgentsSessionStatusIdleEvent {
-  return { id, type: "session.status_idle", processed_at: AT, stop_reason: { type: reason }, stop_details: null };
-}
-
-function terminated(id: string): BetaManagedAgentsSessionStatusTerminatedEvent {
-  return { id, type: "session.status_terminated", processed_at: AT };
-}
-
-function confirmed(id: string, toolUseId: string): BetaManagedAgentsUserToolConfirmationEvent {
-  return { id, type: "user.tool_confirmation", tool_use_id: toolUseId, result: "deny", processed_at: AT };
-}
-
-/** The verifier's line for a fixture: what the real verify.mjs prints for that branch. */
-function verifyLine(fixture: PatchFixture, overrides: Record<string, unknown> = {}): string {
-  return `VERIFY_RESULT ${JSON.stringify({
-    ok: true,
-    head: fixture.head,
-    commits: fixture.commits,
-    problems: [],
-    flags: [],
-    changed: [`M ${PAGE_CHECK}`, `M ${PAGE_CHECK_TEST}`],
-    base: { mode: "revert-source", exitCode: 1, timedOut: false, tail: "expected true to be false\n1 failed" },
-    ...overrides,
-  })}`;
-}
-
-function happyEvents(fixture: PatchFixture, options: { command?: string; output?: string; end?: SessionEvent } = {}): SessionEvent[] {
-  return [
-    running("e1"),
-    modelEnd("e2", 100, 50, 1000, 200),
-    bash("e3", options.command ?? VERIFY_COMMAND),
-    toolResult("e4", "e3", options.output ?? `${verifyLine(fixture)}\n`),
-    modelEnd("e5", 10, 5, 2000, 0),
-    graded("e6", "satisfied"),
-    options.end ?? idle("e7"),
-  ];
-}
-
-/** A session's outputs for a fixture, as the Files API lists them. An override of null is listed but not served; undefined leaves it out. */
-function outputsOf(fixture: PatchFixture, overrides: Record<string, string | null | undefined> = {}): Record<string, string | null> {
-  const all = { "verify.mjs": null, ...fixture.patches, "diff.patch": fixture.diff, "report.md": "## Summary\nFixed.\n", "precondition.json": '{"ok":true}\n', ...overrides };
-  return Object.fromEntries(Object.entries(all).filter((entry): entry is [string, string | null] => entry[1] !== undefined));
-}
 
 /**
  * One line of Markdown read as CommonMark 0.31 reads code spans (section 6.1):
@@ -1364,7 +1273,7 @@ describe("sandbox launcher, when the session or the API misbehaves", () => {
       [
         { history: [], stream: events },
         // The deny arrived although its send reported a failure: the history holds its confirmation.
-        { history: [...events.slice(0, 2), confirmed("c1", "ask1")], stream: events },
+        { history: [...events.slice(0, 2), confirmation("c1", "ask1")], stream: events },
       ],
       outputsOf(happy),
     );

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { BetaManagedAgentsEventParams } from "@anthropic-ai/sdk/resources/beta/sessions/events";
 import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
+import { replaceFile } from "../atomic-file.js";
 import { describeError, MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES } from "../task.js";
 import { isAmbiguousFailure, type OutputFile, type SandboxApi, type SessionEvent, type SessionRef } from "./api.js";
 import { outcomeFor, type RunFacts, VERIFY_COMMAND, verifyTaskJson } from "./brief.js";
@@ -202,14 +204,66 @@ export function parseVerifyOutput(text: string): VerifyReport | null {
   }
 }
 
+/** What the launcher learns from a session's events, whoever gathered it. */
+export interface SessionFacts {
+  readonly stopReason: string | null;
+  readonly requests: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheCreationTokens: number;
+  readonly verify: VerifyReport | null;
+  readonly verifyRuns: number;
+  readonly outcome: SessionRunResult["outcome"];
+  readonly errors: readonly string[];
+  /** Approval asks seen in the whole history, each of which is denied. */
+  readonly deniedAsks: number;
+}
+
+/** What the agent was last seen doing, for a status board. */
+export interface Doing {
+  readonly at: string;
+  readonly text: string;
+}
+
+const DOING_LENGTH = 120;
+const DENY_MESSAGE = "This run is unattended, so calls that need approval are denied. Find another way or report the blocker.";
+
+const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Nobody is watching: a call that needs a person is denied, with the reason. */
+function denial(toolUseEventId: string): BetaManagedAgentsEventParams {
+  return { type: "user.tool_confirmation", tool_use_id: toolUseEventId, result: "deny", deny_message: DENY_MESSAGE };
+}
+
+interface Activity extends Doing {
+  /** Position in the history, to break a tie between equal timestamps. */
+  readonly order: number;
+}
+
+/** One line, whitespace collapsed, cut: fit for a status board. */
+function boardLine(text: string): string {
+  return text.replace(/\s+/gu, " ").trim().slice(0, DOING_LENGTH);
+}
+
+function firstLine(text: string): string {
+  return text.split(/\r?\n/u).find((line) => line.trim() !== "") ?? "";
+}
+
+function timeOf(at: string): number {
+  const time = Date.parse(at);
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+}
+
 /**
- * Everything the launcher learns from a session's events. The live stream and
- * a replay of the session's history feed the same tally; each event counts
- * once, however often it arrives, and only once its handler has succeeded: a
- * deny that could not be sent leaves its ask unseen, so the next connection's
- * replay sends it again.
+ * Everything the launcher learns from a session's events. The live stream, a
+ * replay of the session's history and followOnce feed the same tally; each
+ * event counts once, however often it arrives, and only once its handler has
+ * succeeded: a deny that could not be sent leaves its ask unseen, so the next
+ * connection's replay sends it again. `record` receives each event once, in
+ * order: the live loop appends it to the log, followOnce collects them.
  */
-class EventTally {
+class EventTally implements SessionFacts {
   readonly errors: string[] = [];
   requests = 0;
   inputTokens = 0;
@@ -224,19 +278,38 @@ class EventTally {
   finished = false;
   /** Events counted so far: a connection that raised this delivered something. */
   handled = 0;
+  /**
+   * The events the agent is blocked on, while the latest stop is a
+   * requires_action; null once it runs again or finishes.
+   */
+  waitingOn: readonly string[] | null = null;
   private readonly seen = new Set<string>();
   private readonly logged = new Set<string>();
   /** Asks that already have a user.tool_confirmation in the history. */
   private readonly answered = new Set<string>();
   private readonly bashCommands = new Map<string, string>();
+  private lastMessage: Activity | null = null;
+  private lastBash: Activity | null = null;
   /** Off from the deadline's interrupt on, and while the launcher stops a session: a confirmation then could wake an idle session waiting on it. */
   answering = true;
 
   constructor(
-    private readonly eventsFile: string,
+    private readonly record: (event: SessionEvent) => Promise<void>,
     private readonly onAsk: (toolUseEventId: string) => Promise<void>,
     private readonly log: (line: string) => void,
   ) {}
+
+  /** The newer of the latest agent message's first line and the latest bash command. */
+  get doing(): Doing | null {
+    const { lastMessage, lastBash } = this;
+    if (lastMessage === null || lastBash === null) {
+      const only = lastMessage ?? lastBash;
+      return only === null ? null : { at: only.at, text: only.text };
+    }
+    const bashIsNewer = timeOf(lastBash.at) - timeOf(lastMessage.at) || lastBash.order - lastMessage.order;
+    const newest = bashIsNewer > 0 ? lastBash : lastMessage;
+    return { at: newest.at, text: newest.text };
+  }
 
   /** The session's history: its confirmations are read first, so an ask that was answered is not answered twice. */
   async replay(events: AsyncIterable<SessionEvent>): Promise<void> {
@@ -252,7 +325,7 @@ class EventTally {
     if (!("id" in event) || typeof event.id !== "string" || event.id === "") return; // live previews carry no id of their own
     if (this.seen.has(event.id)) return;
     if (!this.logged.has(event.id)) {
-      await appendFile(this.eventsFile, `${JSON.stringify(event)}\n`, "utf8");
+      await this.record(event);
       this.logged.add(event.id);
     }
     switch (event.type) {
@@ -263,12 +336,20 @@ class EventTally {
         this.cacheReadTokens += event.model_usage.cache_read_input_tokens;
         this.cacheCreationTokens += event.model_usage.cache_creation_input_tokens;
         break;
+      case "agent.message": {
+        const text = boardLine(firstLine(textOf(event.content)));
+        if (text !== "") this.lastMessage = { at: event.processed_at, text, order: this.handled };
+        break;
+      }
       case "user.tool_confirmation":
         this.answered.add(event.tool_use_id);
         break;
       case "agent.tool_use": {
         const command = event.input.command;
-        if (event.name === "bash" && typeof command === "string") this.bashCommands.set(event.id, command);
+        if (event.name === "bash" && typeof command === "string") {
+          this.bashCommands.set(event.id, command);
+          this.lastBash = { at: event.processed_at, text: boardLine(command), order: this.handled };
+        }
         if (event.evaluated_permission === "ask" && (this.answering || this.answered.has(event.id))) {
           // May throw: the event then stays unseen and the deny is sent again on reconnect.
           if (!this.answered.has(event.id)) await this.onAsk(event.id);
@@ -292,13 +373,20 @@ class EventTally {
       case "session.error":
         this.errors.push(JSON.stringify(event.error));
         break;
+      case "session.status_running":
+        this.waitingOn = null;
+        break;
       case "session.status_idle":
-        if (event.stop_reason.type !== "requires_action") {
+        if (event.stop_reason.type === "requires_action") {
+          this.waitingOn = event.stop_reason.event_ids;
+        } else {
+          this.waitingOn = null;
           this.stopReason = event.stop_reason.type;
           this.finished = true;
         }
         break;
       case "session.status_terminated":
+        this.waitingOn = null;
         this.stopReason = this.stopReason ?? "terminated";
         this.finished = true;
         break;
@@ -310,24 +398,48 @@ class EventTally {
   }
 }
 
+const appendTo =
+  (file: string) =>
+  (event: SessionEvent): Promise<void> =>
+    appendFile(file, `${JSON.stringify(event)}\n`, "utf8");
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Idle (waiting for input, spending nothing) or terminated: the platform's cost figure is then final. */
+export function isStopped(status: string): boolean {
+  return status === "idle" || status === "terminated";
+}
+
+/** What stopping a session took. */
+export interface Stopping {
+  readonly archived: boolean;
+  /** The stream had said the session finished, and the platform's first status read said it was still running. */
+  readonly runningAfterFinish: boolean;
+  /** The launcher's own interrupt, when stopping needed one, reached the session. */
+  readonly interrupted: boolean;
+}
+
+/** Nothing had to be done: the session stopped by itself, or nobody stopped following it. */
+const NO_STOP: Stopping = { archived: false, runningAfterFinish: false, interrupted: false };
+
 /**
  * The platform's totals and the files the agent left, once the launcher has
- * stopped following the session. The totals come first: `onCostKnown` hears
- * them before any output is downloaded, so a download that stalls (up to
- * DOWNLOAD_TIMEOUT_MS each) or fails cannot hold back the booking.
+ * stopped following the session. `follow` is the live loop's own tally or
+ * what followOnce found; `stopping` is what stopping the session took. The
+ * totals come first: `onCostKnown` hears them before any output is
+ * downloaded, so a download that stalls (up to DOWNLOAD_TIMEOUT_MS each) or
+ * fails cannot hold back the booking.
  */
-async function finishRun(
+export async function finishSession(
   api: SandboxApi,
   sessionId: string,
   runDir: string,
-  tally: EventTally,
+  follow: SessionFacts,
   timedOut: boolean,
-  stopping: Stopping,
-  sleep: (ms: number) => Promise<void>,
+  sleep: (ms: number) => Promise<void> = defaultSleep,
+  stopping: Stopping = NO_STOP,
   caps: OutputCaps = OUTPUT_CAPS,
   onCostKnown?: (totals: RunTotals) => Promise<void>,
   signal?: AbortSignal,
@@ -342,25 +454,26 @@ async function finishRun(
     archived: stopping.archived,
     runningAfterFinish: stopping.runningAfterFinish,
     stopInterrupted: stopping.interrupted,
-    stopReason: tally.stopReason,
+    stopReason: follow.stopReason,
     timedOut,
     listCostUsd: listCostUsd(final),
     activeSeconds: final.usage.active_seconds ?? null,
-    requests: tally.requests,
-    inputTokens: final.usage.input_tokens ?? tally.inputTokens,
-    outputTokens: final.usage.output_tokens ?? tally.outputTokens,
-    cacheReadTokens: final.usage.cache_read_input_tokens ?? tally.cacheReadTokens,
+    requests: follow.requests,
+    inputTokens: final.usage.input_tokens ?? follow.inputTokens,
+    outputTokens: final.usage.output_tokens ?? follow.outputTokens,
+    cacheReadTokens: final.usage.cache_read_input_tokens ?? follow.cacheReadTokens,
     cacheCreationTokens:
       final.usage.cache_creation === undefined
-        ? tally.cacheCreationTokens
+        ? follow.cacheCreationTokens
         : (final.usage.cache_creation.ephemeral_5m_input_tokens ?? 0) + (final.usage.cache_creation.ephemeral_1h_input_tokens ?? 0),
-    verify: tally.verify,
-    verifyRuns: tally.verifyRuns,
-    outcome: tally.outcome,
-    errors: tally.errors,
-    deniedAsks: tally.deniedAsks,
+    verify: follow.verify,
+    verifyRuns: follow.verifyRuns,
+    outcome: follow.outcome,
+    errors: follow.errors,
+    deniedAsks: follow.deniedAsks,
   };
   await onCostKnown?.(totals);
+  await mkdir(path.join(runDir, "outputs"), { recursive: true });
   await writeFile(path.join(runDir, "session.json"), `${JSON.stringify(final, null, 2)}\n`, "utf8");
   // Stopped (the deadline's path, through the abort): booked above, and nothing more is fetched.
   const stopIfAborted = (): void => {
@@ -405,12 +518,79 @@ async function finishRun(
   return { ...totals, outputs, outputNames, refusedOutputs, leftOutputs: plan.left };
 }
 
-/** Idle (waiting for input, spending nothing) or terminated: the platform's cost figure is then final. */
-export function isStopped(status: string): boolean {
-  return status === "idle" || status === "terminated";
+export interface FollowResult extends SessionFacts {
+  readonly finished: boolean;
+  /** The tool_use event ids this call denied (none already denied or already answered). */
+  readonly newlyDenied: readonly string[];
+  readonly doing: Doing | null;
 }
 
-const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export interface FollowOptions {
+  /**
+   * False while a session is being stopped or collected: no ask is answered,
+   * since a confirmation could wake a session that is waiting on one. Default true.
+   */
+  readonly answering?: boolean;
+}
+
+/**
+ * Looks at the session's whole history once and holds nothing between calls:
+ * everything is rebuilt from the events, and events.jsonl is rewritten from
+ * them (temporary file, then rename). An approval ask is denied unless it is
+ * in `alreadyDenied` or the history already holds the answer, so a crash
+ * between sending a denial and saving it never sends a second one.
+ */
+export async function followOnce(
+  api: SandboxApi,
+  sessionId: string,
+  runDir: string,
+  alreadyDenied: readonly string[],
+  options: FollowOptions = {},
+): Promise<FollowResult> {
+  await mkdir(runDir, { recursive: true });
+  const counted: SessionEvent[] = [];
+  const asks: string[] = [];
+  const tally = new EventTally(
+    (event) => {
+      counted.push(event);
+      return Promise.resolve();
+    },
+    (toolUseEventId) => {
+      asks.push(toolUseEventId);
+      return Promise.resolve();
+    },
+    () => undefined,
+  );
+  tally.answering = options.answering ?? true;
+  // The replay reads every user.tool_confirmation first, so `asks` holds only asks nothing has answered yet.
+  await tally.replay(api.listEvents(sessionId));
+
+  // Only a session that is waiting on a person can be answered: one that has
+  // finished has nothing to deny, and the platform's own list of what it waits
+  // on (the latest requires_action) is the tightest guide when it has one.
+  const { waitingOn } = tally;
+  const newlyDenied = tally.finished ? [] : asks.filter((id) => !alreadyDenied.includes(id) && (waitingOn === null || waitingOn.includes(id)));
+  for (const id of newlyDenied) await api.sendEvents(sessionId, [denial(id)]);
+
+  await replaceFile(path.join(runDir, "events.jsonl"), counted.map((event) => `${JSON.stringify(event)}\n`).join(""));
+
+  return {
+    finished: tally.finished,
+    stopReason: tally.stopReason,
+    requests: tally.requests,
+    inputTokens: tally.inputTokens,
+    outputTokens: tally.outputTokens,
+    cacheReadTokens: tally.cacheReadTokens,
+    cacheCreationTokens: tally.cacheCreationTokens,
+    verify: tally.verify,
+    verifyRuns: tally.verifyRuns,
+    outcome: tally.outcome,
+    errors: tally.errors,
+    deniedAsks: tally.deniedAsks,
+    newlyDenied,
+    doing: tally.doing,
+  };
+}
 
 /** Connections in a row that deliver nothing new before the launcher stops following. */
 const MAX_IDLE_CONNECTIONS = 30;
@@ -432,73 +612,73 @@ export const DEFAULT_GRACE_MS = 10 * 60_000;
 export const MAX_GRACE_MS = 60 * 60_000;
 
 /** Sends the interrupt, retrying with back-off; false if every attempt failed. */
-async function sendInterrupt(api: SandboxApi, sessionId: string, tally: EventTally, sleep: (ms: number) => Promise<void>): Promise<boolean> {
+async function sendInterrupt(api: SandboxApi, sessionId: string, errors: string[], sleep: (ms: number) => Promise<void>): Promise<boolean> {
   for (let attempt = 0; attempt < INTERRUPT_ATTEMPTS; attempt += 1) {
     if (attempt > 0) await sleep(1000 * 2 ** (attempt - 1));
     try {
       await api.sendEvents(sessionId, [{ type: "user.interrupt" }]);
       return true;
     } catch (error) {
-      tally.errors.push(`interrupt failed: ${describe(error)}`);
+      errors.push(`interrupt failed: ${describe(error)}`);
     }
   }
   return false;
 }
 
-/** What stopping a session took. */
-interface Stopping {
-  readonly archived: boolean;
-  /** The stream had said the session finished, and the platform's first status read said it was still running. */
-  readonly runningAfterFinish: boolean;
-  /** The launcher's own interrupt, when stopping needed one, reached the session. */
-  readonly interrupted: boolean;
+/** What stopping a session needs from whoever followed it. */
+interface Followed {
+  /** The events seen so far include the session's stop. */
+  readonly finished: boolean;
+  readonly errors: string[];
+  /** Reads the session's history again once the platform says it has stopped, answering no ask. */
+  completeAfterStop(): Promise<void>;
 }
 
 /**
  * The launcher has stopped following a session (it saw it stop, gave up at the
  * deadline plus the grace period, ran out of reconnects, or hit an error).
  * Before anything is booked, the platform's own status decides: a session it
- * does not report idle or terminated is interrupted again, waited for and, if
- * it still runs, archived. A session that stops without the launcher having
- * seen it stop has its history replayed, so the tally is complete; that replay
- * answers no ask, since a confirmation could wake a session waiting on one.
- * Never throws.
+ * does not report idle or terminated is interrupted again, waited for (`polls`
+ * status reads) and, if it still runs, archived. A session that stops without
+ * the launcher having seen it stop has its history read again, so the record
+ * is complete; that reading answers no ask, since a confirmation could wake a
+ * session waiting on one. Never throws.
  */
 async function stopSession(
   api: SandboxApi,
   sessionId: string,
-  tally: EventTally,
+  followed: Followed,
   sleep: (ms: number) => Promise<void>,
   log: (line: string) => void,
+  polls: number = STOP_POLLS,
 ): Promise<Stopping> {
-  /** The platform's status: stopped (and the tally then completed), running, or unknown when the read failed. */
+  /** The platform's status: stopped (and the record then completed), running, or unknown when the read failed. */
   const read = async (): Promise<"stopped" | "running" | "unknown"> => {
     const status = await api.retrieveSession(sessionId).then(
       (session) => session.status,
       (error: unknown) => {
-        tally.errors.push(`status check failed: ${describe(error)}`);
+        followed.errors.push(`status check failed: ${describe(error)}`);
         return null;
       },
     );
     if (status === null) return "unknown";
     if (!isStopped(status)) return "running";
-    if (!tally.finished) {
-      tally.answering = false;
+    if (!followed.finished) {
       try {
-        await tally.replay(api.listEvents(sessionId));
+        await followed.completeAfterStop();
       } catch (error) {
-        tally.errors.push(`history after the stop: ${describe(error)}`);
+        followed.errors.push(`history after the stop: ${describe(error)}`);
       }
     }
     return "stopped";
   };
   const first = await read();
-  if (first === "stopped") return { archived: false, runningAfterFinish: false, interrupted: false };
+  if (first === "stopped") return NO_STOP;
   // Only a read that said running counts: a failed read says nothing about the session.
-  const runningAfterFinish = tally.finished && first === "running";
+  const runningAfterFinish = followed.finished && first === "running";
   log(`Session ${sessionId} has not been seen to stop; interrupting it again.`);
-  const interrupted = await sendInterrupt(api, sessionId, tally, sleep);
-  for (let poll = 0; poll < STOP_POLLS; poll += 1) {
+  const interrupted = await sendInterrupt(api, sessionId, followed.errors, sleep);
+  for (let poll = 0; poll < polls; poll += 1) {
     if (poll > 0) await sleep(STOP_POLL_MS);
     if ((await read()) === "stopped") return { archived: false, runningAfterFinish, interrupted };
   }
@@ -509,10 +689,28 @@ async function stopSession(
       log(`Session ${sessionId} would not stop; archived it.`);
       return { archived: true, runningAfterFinish, interrupted };
     } catch (error) {
-      tally.errors.push(`archive failed: ${describe(error)}`);
+      followed.errors.push(`archive failed: ${describe(error)}`);
     }
   }
   return { archived: false, runningAfterFinish, interrupted };
+}
+
+/**
+ * The launcher's stop (see stopSession) for a caller that keeps no tally of
+ * its own, such as the night shift's collect step, which reads the session's
+ * history again afterwards (followOnce). `finished` says whether the history
+ * it last read held the session's stop. `polls` defaults to the launcher's
+ * 18; a caller that must not wait long passes fewer. Never throws: what went
+ * wrong comes back in `errors`.
+ */
+export async function stopFollowedSession(
+  api: SandboxApi,
+  sessionId: string,
+  options: { readonly finished: boolean; readonly polls?: number; readonly sleep?: (ms: number) => Promise<void>; readonly log?: (line: string) => void },
+): Promise<Stopping & { readonly errors: readonly string[] }> {
+  const followed: Followed = { finished: options.finished, errors: [], completeAfterStop: () => Promise.resolve() };
+  const stopping = await stopSession(api, sessionId, followed, options.sleep ?? defaultSleep, options.log ?? (() => undefined), options.polls ?? STOP_POLLS);
+  return { ...stopping, errors: followed.errors };
 }
 
 /**
@@ -656,18 +854,24 @@ export function checkRunBounds(bounds: RunBounds): void {
   }
 }
 
+export interface StartOptions extends Omit<SessionRunOptions, "timeoutMinutes" | "graceMs"> {
+  /**
+   * After a create that fails without saying whether the session exists
+   * (isAmbiguousFailure), look it up by its metadata for up to 50 seconds
+   * before giving up (the launcher; the default). The night shift passes
+   * false and gets the create's own error: its next tick does the looking, so
+   * no tick waits on it.
+   */
+  readonly lookUpAfterUnclearCreate?: boolean;
+}
+
 /**
- * Runs one task in one Managed Agents session and collects what it left. The
- * session is created with its kickoff in `initial_events`, so it is running
- * before the stream opens; every (re)connection therefore reads the history
- * first and drops events it has already seen. However the following ends, a
- * session that has not reported a stop is interrupted, waited for and, if it
- * still runs, archived before the result is read.
+ * Uploads the verifier and the task and creates the session, with its kickoff
+ * in `initial_events` so it is running as soon as it exists. Nothing waits on
+ * the session.
  */
-export async function runSession(options: SessionRunOptions): Promise<SessionRunResult> {
-  const { api, state, facts, runDir, timeoutMinutes } = options;
-  checkRunBounds(options);
-  const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
+export async function startSession(options: StartOptions): Promise<{ readonly sessionId: string; readonly status: string }> {
+  const { api, state, facts, runDir } = options;
   const log = options.log ?? (() => undefined);
   const sleep = options.sleep ?? defaultSleep;
   const { signal } = options;
@@ -683,52 +887,55 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
   const runId = randomUUID();
   await writeFile(path.join(runDir, "kickoff.md"), `Run id (the session's metadata \`run\`): ${runId}\n\n${outcome.description}\n---\n\n${outcome.rubric}`, "utf8");
 
-  // A stop that came while the inputs uploaded: nothing is created. From the create on, it takes the deadline's path below.
+  // A stop that came while the inputs uploaded: nothing is created. From the create on, runSession takes the deadline's path.
   if (signal !== undefined && isAborted(signal)) throw new RunStoppedError(signal, null);
   options.beforeCreate?.(runId);
-  const session = await createOrFind(
-    api,
-    {
-      agent: { type: "agent", id: state.agentId, version: state.agentVersion },
-      environment_id: state.environmentId,
-      title: options.title,
-      metadata: { ...options.metadata, run: runId },
-      resources: [
-        { type: "file", file_id: verifyFileId, mount_path: "/verify.mjs" },
-        { type: "file", file_id: taskFileId, mount_path: "/task.json" },
-      ],
-      // SDK 0.131's create takes a spend cap but no time limit: a session whose launcher is killed runs until it stops or reaches this budget.
-      budget: { type: "limit", max_list_cost: { amount: centsString(options.budgetUsd), currency: "USD" } },
-      initial_events: [
-        {
-          type: "user.define_outcome",
-          description: outcome.description,
-          rubric: { type: "text", content: outcome.rubric },
-          max_iterations: options.maxIterations ?? 2,
-        },
-      ],
-    },
-    sleep,
-    log,
-  );
-  const sessionId = session.id;
-  options.onSessionCreated?.(sessionId);
-  log(`Session ${sessionId} is ${session.status}.`);
+  const params = {
+    agent: { type: "agent", id: state.agentId, version: state.agentVersion },
+    environment_id: state.environmentId,
+    title: options.title,
+    metadata: { ...options.metadata, run: runId },
+    resources: [
+      { type: "file", file_id: verifyFileId, mount_path: "/verify.mjs" },
+      { type: "file", file_id: taskFileId, mount_path: "/task.json" },
+    ],
+    // SDK 0.131's create takes a spend cap but no time limit: a session whose launcher is killed runs until it stops or reaches this budget.
+    budget: { type: "limit", max_list_cost: { amount: centsString(options.budgetUsd), currency: "USD" } },
+    initial_events: [
+      {
+        type: "user.define_outcome",
+        description: outcome.description,
+        rubric: { type: "text", content: outcome.rubric },
+        max_iterations: options.maxIterations ?? 2,
+      },
+    ],
+  } satisfies SessionCreateParams;
+  const session = options.lookUpAfterUnclearCreate === false ? await api.createSession(params) : await createOrFind(api, params, sleep, log);
+  options.onSessionCreated?.(session.id);
+  log(`Session ${session.id} is ${session.status}.`);
+  return { sessionId: session.id, status: session.status };
+}
 
-  const tally = new EventTally(
-    path.join(runDir, "events.jsonl"),
-    // Nobody is watching: a call that needs a person is denied, with the reason.
-    (toolUseEventId) =>
-      api.sendEvents(sessionId, [
-        {
-          type: "user.tool_confirmation",
-          tool_use_id: toolUseEventId,
-          result: "deny",
-          deny_message: "This run is unattended, so calls that need approval are denied. Find another way or report the blocker.",
-        },
-      ]),
-    log,
-  );
+/**
+ * Runs one task in one Managed Agents session and collects what it left. The
+ * session is created with its kickoff in `initial_events`, so it is running
+ * before the stream opens; every (re)connection therefore reads the history
+ * first and drops events it has already seen. However the following ends, a
+ * session that has not reported a stop is interrupted, waited for and, if it
+ * still runs, archived before the result is read. The live stream and
+ * followOnce share one EventTally.
+ */
+export async function runSession(options: SessionRunOptions): Promise<SessionRunResult> {
+  const { api, runDir, timeoutMinutes } = options;
+  checkRunBounds(options);
+  const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
+  const log = options.log ?? (() => undefined);
+  const sleep = options.sleep ?? defaultSleep;
+  const { signal } = options;
+  // startSession refuses a stop that came before the create; from the create on, a stop takes the deadline's path below.
+  const { sessionId } = await startSession(options);
+
+  const tally = new EventTally(appendTo(path.join(runDir, "events.jsonl")), (toolUseEventId) => api.sendEvents(sessionId, [denial(toolUseEventId)]), log);
 
   // Set by the timers, read by the loop: kept in one object so the compiler
   // does not narrow them to their first values.
@@ -744,7 +951,7 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
     // From the interrupt on, an ask is left unanswered: a confirmation would wake the interrupted agent.
     tally.answering = false;
     log(`Time limit reached; interrupting ${sessionId}.`);
-    void sendInterrupt(api, sessionId, tally, sleep);
+    void sendInterrupt(api, sessionId, tally.errors, sleep);
   }, timeoutMinutes * 60_000);
   const giveUpTimer = setTimeout(stopFollowing, timeoutMinutes * 60_000 + graceMs);
   // A stop (a signal to the launcher) takes that path at once: no ask is answered from here on, and stopSession does the rest.
@@ -759,7 +966,7 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
   const done = (): boolean => tally.finished || run.giveUp;
   const givenUp = (): boolean => run.giveUp;
 
-  let stopping: Stopping = { archived: false, runningAfterFinish: false, interrupted: false };
+  let stopping: Stopping = NO_STOP;
   try {
     // Only connections that deliver nothing new count towards the limit; one
     // that delivered events resets it.
@@ -794,10 +1001,25 @@ export async function runSession(options: SessionRunOptions): Promise<SessionRun
     clearTimeout(interruptTimer);
     clearTimeout(giveUpTimer);
     // Even a session the stream said had stopped is checked: one the platform still reports running is stopped too.
-    stopping = await stopSession(api, sessionId, tally, sleep, log);
+    stopping = await stopSession(
+      api,
+      sessionId,
+      {
+        get finished() {
+          return tally.finished;
+        },
+        errors: tally.errors,
+        completeAfterStop: async () => {
+          tally.answering = false;
+          await tally.replay(api.listEvents(sessionId));
+        },
+      },
+      sleep,
+      log,
+    );
   }
 
-  return finishRun(api, sessionId, runDir, tally, run.timedOut, stopping, sleep, options.outputCaps, options.onCostKnown, signal);
+  return finishSession(api, sessionId, runDir, tally, run.timedOut, sleep, stopping, options.outputCaps, options.onCostKnown, signal);
 }
 
 /**
@@ -810,8 +1032,8 @@ export async function recollectSession(api: SandboxApi, sessionId: string, runDi
   await mkdir(path.join(runDir, "outputs"), { recursive: true });
   const eventsFile = path.join(runDir, "events.jsonl");
   await rm(eventsFile, { force: true });
-  const tally = new EventTally(eventsFile, () => Promise.resolve(), log);
+  const tally = new EventTally(appendTo(eventsFile), () => Promise.resolve(), log);
   await tally.replay(api.listEvents(sessionId));
   if (!tally.finished) throw new Error(`session ${sessionId} has not stopped; nothing to collect yet`);
-  return finishRun(api, sessionId, runDir, tally, false, { archived: false, runningAfterFinish: false, interrupted: false }, defaultSleep);
+  return finishSession(api, sessionId, runDir, tally, false, defaultSleep, NO_STOP);
 }

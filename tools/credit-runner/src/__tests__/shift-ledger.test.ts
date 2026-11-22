@@ -1,0 +1,310 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  appendLedger,
+  committedCents,
+  dayCommittedCents,
+  readLedger,
+  type Ledger,
+  type LedgerLine,
+} from "../shift/ledger.js";
+
+// Midday UTC keeps the local calendar day the same in every runner time zone.
+const NOON = "2030-01-21T12:00:00Z";
+const NEXT_NOON = "2030-01-22T12:00:00Z";
+
+const reserve = (pot: string, cycle: string, job: string, amountCents: number, ts = NOON): LedgerLine => ({
+  v: 2,
+  kind: "reserve",
+  ts,
+  pot,
+  cycle,
+  job,
+  amountCents,
+});
+const settle = (pot: string, cycle: string, job: string, costCents: number, ts = NOON): LedgerLine => ({
+  v: 2,
+  kind: "settle",
+  ts,
+  pot,
+  cycle,
+  job,
+  sessionId: "sesn_example",
+  costCents,
+  costKnown: true,
+  model: "claude-example",
+  requests: 3,
+  inputTokens: 1000,
+  outputTokens: 200,
+});
+const release = (pot: string, cycle: string, job: string, ts = NOON): LedgerLine => ({
+  v: 2,
+  kind: "release",
+  ts,
+  pot,
+  cycle,
+  job,
+});
+const ledgerOf = (...lines: LedgerLine[]): Ledger => ({ lines, badLines: 0 });
+
+const oldLine = JSON.stringify({
+  ts: "2030-01-15T09:30:00.000Z",
+  lane: "sandbox",
+  job: "old-job",
+  model: "claude-example",
+  requests: 4,
+  inputTokens: 5000,
+  outputTokens: 800,
+  costUsd: 0.37,
+  batchId: "sesn_legacy_example",
+});
+
+let dir = "";
+let file = "";
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "shift-ledger-"));
+  file = path.join(dir, "ledger.jsonl");
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+const fileWith = async (text: string): Promise<string> => {
+  await writeFile(file, text, "utf8");
+  return file;
+};
+
+describe("committedCents", () => {
+  it("counts an open reserve, then only the settled cost", () => {
+    const open = ledgerOf(reserve("pot-1", "2030-01-01", "job-a", 600));
+    expect(committedCents(open, "pot-1", "2030-01-01")).toBe(600);
+    const done = ledgerOf(reserve("pot-1", "2030-01-01", "job-a", 600), settle("pot-1", "2030-01-01", "job-a", 37));
+    expect(committedCents(done, "pot-1", "2030-01-01")).toBe(37);
+  });
+
+  it("frees a released reserve", () => {
+    const l = ledgerOf(reserve("pot-1", "c", "job-a", 600), release("pot-1", "c", "job-a"));
+    expect(committedCents(l, "pot-1", "c")).toBe(0);
+  });
+
+  it("settles in the cycle the job was reserved in, leaving the new cycle at zero", () => {
+    const l = ledgerOf(reserve("pot-1", "2030-01-01", "job-a", 600), settle("pot-1", "2030-01-01", "job-a", 93));
+    expect(committedCents(l, "pot-1", "2030-02-01")).toBe(0);
+    expect(committedCents(l, "pot-1", "2030-01-01")).toBe(93);
+  });
+
+  it("opens a later reserve anew after a release (a requeued job)", () => {
+    const l = ledgerOf(
+      reserve("pot-1", "c", "job-a", 600),
+      release("pot-1", "c", "job-a"),
+      reserve("pot-1", "c", "job-a", 600),
+    );
+    expect(committedCents(l, "pot-1", "c")).toBe(600);
+  });
+
+  it("opens a later reserve anew after a settle, and counts both", () => {
+    const l = ledgerOf(
+      reserve("pot-1", "c", "job-a", 600),
+      settle("pot-1", "c", "job-a", 37),
+      reserve("pot-1", "c", "job-a", 600),
+    );
+    expect(committedCents(l, "pot-1", "c")).toBe(637);
+  });
+
+  it("lets a new reserve supersede the job's dead one in the same pot and cycle", () => {
+    const l = ledgerOf(reserve("pot-1", "c", "job-a", 600), reserve("pot-1", "c", "job-a", 600));
+    expect(committedCents(l, "pot-1", "c")).toBe(600);
+  });
+
+  it("lets a new reserve supersede the job's dead one in another pot", () => {
+    const l = ledgerOf(reserve("pot-1", "c", "job-a", 600), reserve("pot-2", "c", "job-a", 600));
+    expect(committedCents(l, "pot-1", "c")).toBe(0);
+    expect(committedCents(l, "pot-2", "c")).toBe(600);
+  });
+
+  it("closes the superseding reserve with a settle in its own pot", () => {
+    const l = ledgerOf(
+      reserve("pot-1", "c", "job-a", 600),
+      reserve("pot-2", "c", "job-a", 600),
+      settle("pot-2", "c", "job-a", 70),
+    );
+    expect(committedCents(l, "pot-1", "c")).toBe(0);
+    expect(committedCents(l, "pot-2", "c")).toBe(70);
+  });
+
+  it("counts a settle with no open reserve", () => {
+    expect(committedCents(ledgerOf(settle("pot-1", "c", "job-a", 250)), "pot-1", "c")).toBe(250);
+  });
+
+  it("lets only a settle or release in the reserve's own pot and cycle close it", () => {
+    // A release in another pot, and a settle in another cycle, must not free job-a's live reserve.
+    const l = ledgerOf(
+      reserve("pot-1", "c", "job-a", 600),
+      release("pot-2", "c", "job-a"),
+      settle("pot-1", "c2", "job-a", 70),
+    );
+    expect(committedCents(l, "pot-1", "c")).toBe(600);
+    expect(committedCents(l, "pot-2", "c")).toBe(0);
+    expect(committedCents(l, "pot-1", "c2")).toBe(70);
+  });
+
+  it("keeps different pots and jobs apart", () => {
+    const l = ledgerOf(
+      reserve("pot-1", "c", "job-a", 600),
+      reserve("pot-1", "c", "job-b", 400),
+      reserve("pot-2", "c", "job-c", 500),
+      release("pot-2", "c", "job-c"),
+      settle("pot-1", "c", "job-b", 50),
+    );
+    expect(committedCents(l, "pot-1", "c")).toBe(650);
+    expect(committedCents(l, "pot-2", "c")).toBe(0);
+  });
+
+  it("never lets a settle on one job close another job's reserve", () => {
+    const l = ledgerOf(reserve("pot-1", "c", "job-a", 600), settle("pot-1", "c", "job-b", 70));
+    expect(committedCents(l, "pot-1", "c")).toBe(670);
+  });
+});
+
+describe("dayCommittedCents", () => {
+  it("sums settles and open reserves of that local day over every pot", () => {
+    const l = ledgerOf(
+      reserve("pot-1", "c", "job-a", 600, NOON),
+      settle("pot-2", "c2", "job-b", 125, NOON),
+      reserve("pot-2", "c2", "job-c", 300, NOON),
+      release("pot-2", "c2", "job-c", NOON),
+    );
+    expect(dayCommittedCents(l, "2030-01-21")).toBe(725);
+    expect(dayCommittedCents(l, "2030-01-22")).toBe(0);
+  });
+
+  it("puts a settle on its own day and an open reserve on the reserve's day", () => {
+    const l = ledgerOf(
+      reserve("pot-1", "c", "job-a", 600, NOON),
+      settle("pot-1", "c", "job-a", 90, NEXT_NOON),
+      reserve("pot-1", "c", "job-b", 400, NEXT_NOON),
+    );
+    expect(dayCommittedCents(l, "2030-01-21")).toBe(0);
+    expect(dayCommittedCents(l, "2030-01-22")).toBe(490);
+  });
+
+  it("agrees: a superseded reserve counts nothing on any day", () => {
+    const same = ledgerOf(reserve("pot-1", "c", "job-a", 600, NOON), reserve("pot-1", "c", "job-a", 600, NEXT_NOON));
+    expect(dayCommittedCents(same, "2030-01-21")).toBe(0);
+    expect(dayCommittedCents(same, "2030-01-22")).toBe(600);
+    const other = ledgerOf(reserve("pot-1", "c", "job-a", 600, NOON), reserve("pot-2", "c", "job-a", 600, NOON));
+    expect(dayCommittedCents(other, "2030-01-21")).toBe(600);
+  });
+
+  it("counts legacy lines: spend is spend", async () => {
+    const l = await readLedger(await fileWith(`${oldLine}\n`));
+    expect(dayCommittedCents(l, "2030-01-15")).toBe(37);
+  });
+});
+
+describe("readLedger", () => {
+  it("reports an unreadable line instead of dropping it", async () => {
+    expect((await readLedger(await fileWith('{"v":2,"kind":"reserve"\n'))).badLines).toBe(1);
+  });
+
+  it("reads an old-format line as legacy", async () => {
+    const l = await readLedger(await fileWith(`${oldLine}\n`));
+    expect(l.badLines).toBe(0);
+    expect(l.lines[0]).toMatchObject({
+      v: 2,
+      kind: "settle",
+      pot: "legacy",
+      cycle: "legacy",
+      job: "old-job",
+      costCents: 37,
+      costKnown: true,
+      sessionId: "sesn_legacy_example",
+      model: "claude-example",
+      requests: 4,
+      inputTokens: 5000,
+      outputTokens: 800,
+      ts: "2030-01-15T09:30:00.000Z",
+    });
+  });
+
+  it("reads another lane's minimal spend line as a legacy settle", async () => {
+    const minimal = JSON.stringify({ ts: "2030-01-16T10:00:00.000Z", lane: "other", job: "j", costUsd: 1.006 });
+    const l = await readLedger(await fileWith(`${minimal}\n`));
+    expect(l.lines[0]).toMatchObject({ pot: "legacy", cycle: "legacy", sessionId: null, model: "unknown", requests: 0, costCents: 101 });
+  });
+
+  it("keeps an old line whose cost the launcher could not read marked unknown", async () => {
+    // The launcher writes costKnown false with the whole budget (or a higher figure) when the session may still have been spending.
+    const unknown = JSON.stringify({ ts: "2030-01-16T10:00:00.000Z", lane: "sandbox", job: "j", costUsd: 4.5, costKnown: false, batchId: null });
+    const l = await readLedger(await fileWith([unknown, oldLine, ""].join("\n")));
+    expect(l.badLines).toBe(0);
+    expect(l.lines.map((line) => (line.kind === "settle" ? [line.pot, line.costCents, line.costKnown] : null))).toEqual([
+      ["legacy", 450, false],
+      ["legacy", 37, true],
+    ]);
+  });
+
+  it("treats a missing file as an empty ledger", async () => {
+    expect(await readLedger(path.join(dir, "absent.jsonl"))).toEqual({ lines: [], badLines: 0 });
+  });
+
+  it("counts a v2 line missing a field, an unknown key, a fractional cent and a bad time as bad", async () => {
+    const good = reserve("pot-1", "c", "job-a", 600);
+    const lines = [
+      JSON.stringify({ v: 2, kind: "reserve", ts: NOON, pot: "pot-1", cycle: "c", job: "job-a" }),
+      JSON.stringify({ ...good, extra: 1 }),
+      JSON.stringify({ ...good, amountCents: 6.5 }),
+      JSON.stringify({ ...good, amountCents: -1 }),
+      JSON.stringify({ ...good, ts: "yesterday" }),
+      JSON.stringify({ ...good, pot: "" }),
+      JSON.stringify(good),
+    ];
+    const l = await readLedger(await fileWith(`${lines.join("\n")}\n`));
+    expect(l.badLines).toBe(6);
+    expect(l.lines).toEqual([good]);
+  });
+
+  it("skips blank lines without counting them", async () => {
+    const l = await readLedger(await fileWith(`\n${JSON.stringify(reserve("pot-1", "c", "job-a", 1))}\n\n`));
+    expect(l.badLines).toBe(0);
+    expect(l.lines).toHaveLength(1);
+  });
+});
+
+describe("appendLedger", () => {
+  it("writes one line ending in a newline and reads it back", async () => {
+    const line = settle("pot-1", "c", "job-a", 37);
+    await appendLedger(file, line);
+    const written = await readFile(file, "utf8");
+    expect(written.split("\n")).toHaveLength(2);
+    expect(written.endsWith("\n")).toBe(true);
+    expect(JSON.parse(written)).toEqual(line);
+    expect(await readLedger(file)).toEqual({ lines: [line], badLines: 0 });
+  });
+
+  it("refuses an invalid line and writes nothing", async () => {
+    await expect(appendLedger(file, reserve("pot-1", "c", "job-a", 6.5))).rejects.toThrow();
+    await expect(appendLedger(file, reserve("", "c", "job-a", 600))).rejects.toThrow();
+    await expect(readFile(file, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("does not glue a new line onto a half-written one", async () => {
+    await writeFile(file, `${JSON.stringify(reserve("pot-1", "c", "job-a", 600))}\n{"v":2,"kind":"settle","ts"`, "utf8");
+    const next = release("pot-1", "c", "job-a");
+    await appendLedger(file, next);
+    const l = await readLedger(file);
+    expect(l.badLines).toBe(1);
+    expect(l.lines).toEqual([reserve("pot-1", "c", "job-a", 600), next]);
+  });
+
+  it("adds no blank line to an empty file or after a complete line", async () => {
+    await writeFile(file, "", "utf8");
+    await appendLedger(file, reserve("pot-1", "c", "job-a", 600));
+    await appendLedger(file, release("pot-1", "c", "job-a"));
+    const text = await readFile(file, "utf8");
+    expect(text.split("\n")).toHaveLength(3);
+    expect(text.endsWith("\n")).toBe(true);
+    expect((await readLedger(file)).badLines).toBe(0);
+  });
+});

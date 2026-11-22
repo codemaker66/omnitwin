@@ -134,7 +134,10 @@ export interface SandboxApi {
   /** One attempt, no retries: see CREATE_SESSION_TIMEOUT_MS. */
   createSession(params: SessionCreateParams): Promise<SessionRef>;
   retrieveSession(id: string): Promise<SessionTotals>;
-  /** Every session created at or after `createdSince` (an ISO time), archived ones included, across all pages. */
+  /**
+   * Every session created at or after `createdSince` (an ISO time), archived ones included, newest first, across
+   * all pages. The list has no metadata filter: the launcher and the night shift match a session's metadata here.
+   */
   listSessions(createdSince: string): AsyncIterable<SessionListing>;
   /** Archives a session the launcher could not stop, so it cannot be resumed. */
   archiveSession(id: string): Promise<void>;
@@ -428,7 +431,8 @@ export function sdkSandboxApi(apiKey: string, fetchImpl?: Fetch, env: NodeJS.Pro
     },
     retrieveSession: (id) => client.beta.sessions.retrieve(id),
     async *listSessions(createdSince) {
-      for await (const session of client.beta.sessions.list({ "created_at[gte]": createdSince, include_archived: true })) {
+      // The SDK's page object fetches the next page as the loop reaches it.
+      for await (const session of client.beta.sessions.list({ "created_at[gte]": createdSince, include_archived: true, order: "desc" })) {
         yield { id: session.id, status: session.status, metadata: session.metadata };
       }
     },

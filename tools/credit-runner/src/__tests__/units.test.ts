@@ -163,8 +163,10 @@ describe("protected paths", () => {
         "docs/state/tasks.md",
         "docs/sessions/2026-10-19.md",
         "packages\\web\\.npmrc",
+        ".gitattributes",
+        "packages/web/.gitattributes",
       ]),
-    ).toHaveLength(11);
+    ).toHaveLength(13);
     expect(
       protectedPathViolations(["packages/web/src/env.ts", "docs/environment.md", "packages/api/src/railway-client.ts", "docs/agents/x.md"]),
     ).toEqual([]);

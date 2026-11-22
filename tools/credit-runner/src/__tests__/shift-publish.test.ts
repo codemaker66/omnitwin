@@ -1,0 +1,1026 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { outcomeFor } from "../sandbox/brief.js";
+import type { Review } from "../sandbox/review.js";
+import type { SessionRunResult, VerifyReport } from "../sandbox/session.js";
+import { allowListedEnv, runChild } from "../shift/child.js";
+import { REQUEUE_REASON, type JobState } from "../shift/jobs.js";
+import { findPrivateText, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor, publishJob, sameDiff, type PublishDeps } from "../shift/publish.js";
+import type { ShiftSettings } from "../shift/settings.js";
+import { parseTask } from "../task.js";
+
+// Every repository here is a throwaway: a bare `origin` with master, the
+// agent's clone that makes the format-patch files and diff.patch, and the
+// publisher's own clone. git runs for real; `gh` and gitleaks are fakes behind
+// the runner seam, so nothing reaches GitHub and no real token is read.
+
+const ID = "fix-two";
+const BRANCH = `credit/${ID}`;
+const TRAILER = `Credit-Runner-Task: ${ID}`;
+const GITLEAKS = "fake-gitleaks";
+const TOKEN = "ghp_TESTTOKEN";
+const TOKEN_HEADER = Buffer.from(`x-access-token:${TOKEN}`).toString("base64");
+const POT_LABEL = "Pot Label Kept Private";
+const NOW = new Date("2030-01-21T22:00:00Z");
+const BROKEN = "export const two = () => 3;\n";
+const FIXED = "export const two = () => 2;\n";
+const TEST = 'import { two } from "../lib.mjs";\nif (two() !== 2) process.exit(1);\n';
+const WIN_BEFORE = "first\r\nsecond\r\nthird\r\n";
+const WIN_AFTER = "first\r\nSECOND\r\nthird\r\n";
+const SPEC = "two() in lib.mjs returns 3. Make it return 2.\n\n---\n\nThe line above is a rule inside the brief, not the end of it.";
+const BRIEF = `---
+id: ${ID}
+title: Fix two() so it returns 2
+acceptance: node __tests__/lib.test.mjs
+source: defect:lib-two
+precondition: grep -q "=> 3" lib.mjs
+kind: fix
+---
+${SPEC}
+`;
+
+// Strings the private-text scan must let through though they are shaped like addresses, joined at run
+// time so this file holds no address-shaped literal for a public-text check to flag.
+const AT = "@";
+const RETINA_IMAGE = `logo${AT}2x.png`;
+const PATCH_FILE = `patches/${AT}scope__pkg${AT}9.1.0.patch`;
+const GITHUB_NOREPLY = `1+a-bot${AT}users.noreply.github.com`;
+
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+function gitRaw(cwd: string, args: readonly string[]): string {
+  return execFileSync("git", ["-c", "core.autocrlf=false", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return gitRaw(cwd, args).trim();
+}
+
+const AGENT_ID = ["-c", "user.name=Venviewer night run", "-c", "user.email=night-run@venviewer.invalid"];
+const DEFAULT_CHANGE: Readonly<Record<string, string>> = { "lib.mjs": FIXED, "__tests__/lib.test.mjs": TEST, "win.txt": WIN_AFTER };
+
+interface World {
+  readonly root: string;
+  readonly seed: string;
+  readonly publisher: string;
+  readonly runDir: string;
+  readonly outputs: string;
+  readonly base: string;
+  readonly patches: readonly string[];
+  readonly diffFile: string;
+}
+
+interface WorldOptions {
+  /** Extra files in the base commit. */
+  readonly seed?: Readonly<Record<string, string>>;
+  readonly change?: Readonly<Record<string, string>>;
+  /** Files the agent's commit deletes. */
+  readonly remove?: readonly string[];
+  readonly message?: string;
+  /** Several agent commits in order, instead of change/remove/message (each gets the trailer unless it has a message). */
+  readonly commits?: readonly { readonly change?: Readonly<Record<string, string>>; readonly remove?: readonly string[]; readonly message?: string }[];
+  readonly verdict?: Review["verdict"];
+}
+
+async function writeFiles(dir: string, files: Readonly<Record<string, string>>): Promise<void> {
+  for (const [file, text] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+    await writeFile(path.join(dir, file), text);
+  }
+}
+
+/** A passing verifier line for `head`, as the launcher parses it. */
+function verifyReport(head: string, over: Partial<VerifyReport> = {}): VerifyReport {
+  return { ok: true, head, problems: [], commits: [head], flags: [], baseTail: null, changed: ["M lib.mjs", "A __tests__/lib.test.mjs", "M win.txt"], ...over };
+}
+
+function sessionResult(head: string, outputs: readonly string[]): SessionRunResult {
+  return {
+    sessionId: "sesn_test_0001",
+    status: "idle",
+    stopped: true,
+    archived: false,
+    runningAfterFinish: false,
+    stopInterrupted: false,
+    stopReason: "end_turn",
+    timedOut: false,
+    listCostUsd: 1.23,
+    activeSeconds: 300,
+    requests: 12,
+    inputTokens: 1000,
+    outputTokens: 500,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+    verify: verifyReport(head),
+    verifyRuns: 1,
+    outcome: { result: "satisfied", explanation: "done", iteration: 1 },
+    errors: [],
+    deniedAsks: 0,
+    outputs,
+    outputNames: {},
+    refusedOutputs: [],
+    leftOutputs: [],
+    skippedOutputs: [],
+  };
+}
+
+/** origin (bare, master), the agent's branch exported as the sandbox does, and a publisher clone. */
+async function world(options: WorldOptions = {}): Promise<World> {
+  const root = await mkdtemp(path.join(tmpdir(), "publish-"));
+  dirs.push(root);
+  const origin = path.join(root, "origin.git");
+  git(root, "init", "--quiet", "--bare", "-b", "master", origin);
+
+  const seed = path.join(root, "seed");
+  await mkdir(seed);
+  git(seed, "init", "--quiet", "-b", "master");
+  git(seed, "config", "user.name", "Seed");
+  git(seed, "config", "user.email", "seed@example.com");
+  git(seed, "config", "core.autocrlf", "false");
+  await writeFiles(seed, { "lib.mjs": BROKEN, "win.txt": WIN_BEFORE, "other.txt": "unrelated\n", ...options.seed });
+  git(seed, "add", ".");
+  git(seed, "commit", "--quiet", "-m", "base");
+  git(seed, "remote", "add", "origin", origin);
+  git(seed, "push", "--quiet", "origin", "master");
+  const base = git(seed, "rev-parse", "HEAD");
+
+  const agent = path.join(root, "agent");
+  git(root, "clone", "--quiet", origin, agent);
+  git(agent, "config", "core.autocrlf", "false");
+  git(agent, "checkout", "--quiet", "-b", BRANCH);
+  const steps = options.commits ?? [{ change: options.change ?? DEFAULT_CHANGE, remove: options.remove, message: options.message ?? `fix: two() returns 2\n\n${TRAILER}` }];
+  for (const [index, step] of steps.entries()) {
+    await writeFiles(agent, step.change ?? {});
+    for (const file of step.remove ?? []) await rm(path.join(agent, file));
+    git(agent, "add", "-A");
+    git(agent, ...AGENT_ID, "commit", "--quiet", "-m", step.message ?? `fix: two() returns 2, part ${String(index + 1)}\n\n${TRAILER}`);
+  }
+  const head = git(agent, "rev-parse", "HEAD");
+
+  const runDir = path.join(root, "runs", ID, "2030-01-21T21-00-00-000Z");
+  const outputs = path.join(runDir, "outputs");
+  await mkdir(outputs, { recursive: true });
+  git(agent, "format-patch", "--quiet", `${base}..HEAD`, "-o", outputs);
+  const diffFile = path.join(outputs, "diff.patch");
+  await writeFile(diffFile, gitRaw(agent, ["diff", base, "HEAD"]));
+  const patches = (await readdir(outputs)).filter((name) => name !== "diff.patch").sort().map((name) => path.join(outputs, name));
+
+  // The kickoff exactly as startSession writes it.
+  const outcome = outcomeFor({ task: parseTask(BRIEF, "brief.md"), baseSha: base, branch: BRANCH });
+  await writeFile(path.join(runDir, "kickoff.md"), `${outcome.description}\n---\n\n${outcome.rubric}`);
+  const review: Review = {
+    verdict: options.verdict ?? "ready-for-review",
+    reasons: options.verdict === "rejected" ? ["verifier: the new test still passes without the fix"] : [],
+    flags: ["the grader's last verdict was satisfied"],
+    changed: ["M lib.mjs", "A __tests__/lib.test.mjs", "M win.txt"],
+    patches,
+    diffFile,
+  };
+  const result = sessionResult(head, [...patches, diffFile]);
+  await writeFile(path.join(runDir, "result.json"), `${JSON.stringify({ result, review, costCents: 123, costKnown: true }, null, 2)}\n`);
+
+  // This machine's git defaults to core.autocrlf=true; the publisher's clone is made the same way,
+  // inside the work root and marked, as the shift's set-up step leaves it (R31).
+  const publisher = path.join(root, "publisher");
+  execFileSync("git", ["-c", "core.autocrlf=true", "clone", "--quiet", origin, publisher], { stdio: ["ignore", "pipe", "pipe"] });
+  await writeFile(path.join(publisher, PUBLISHER_MARKER), "made by the night shift's set-up step\n");
+  return { root, seed, publisher, runDir, outputs, base, patches, diffFile };
+}
+
+/** A commit on origin's master after the job's base. */
+async function moveMaster(w: World, files: Readonly<Record<string, string>>): Promise<void> {
+  await writeFiles(w.seed, files);
+  git(w.seed, "commit", "--quiet", "-am", "master moves on");
+  git(w.seed, "push", "--quiet", "origin", "master");
+}
+
+function readyJob(w: World, over: Partial<JobState> = {}): JobState {
+  return {
+    v: 1,
+    id: ID,
+    status: "ready",
+    title: "Fix two() so it returns 2",
+    source: "defect:lib-two",
+    sensitive: false,
+    attempts: 0,
+    pot: "pot-a",
+    cycle: "2030-01-01",
+    budgetCents: 500,
+    timeoutMinutes: 60,
+    sessionId: "sesn_test_0001",
+    baseSha: w.base,
+    runDir: w.runDir,
+    reservedAt: "2030-01-21T20:58:00.000Z",
+    startedAt: "2030-01-21T21:00:00.000Z",
+    interruptedAt: null,
+    deniedAsks: [],
+    costCents: 123,
+    doing: null,
+    pr: null,
+    reason: null,
+    updatedAt: "2030-01-21T21:30:00.000Z",
+    history: [{ at: "2030-01-21T21:30:00.000Z", status: "ready", note: "ready for review" }],
+    ...over,
+  };
+}
+
+function settingsFor(w: World, over: Partial<ShiftSettings> = {}): ShiftSettings {
+  return {
+    workRoot: w.root,
+    keyDir: w.root,
+    repoUrl: "https://github.com/o/r.git",
+    baseBranch: "master",
+    publisherRepo: w.publisher,
+    gitleaksPath: GITLEAKS,
+    githubTokenFile: "github-token.txt",
+    pots: [
+      { id: "pot-a", label: POT_LABEL, keyFile: "a.key", grantUsd: 100, cycleStart: "2030-01-01", cycleEnd: "2030-02-01", reserveUsd: 10, confirmedNoCard: true, hold: null },
+    ],
+    dayCapUsd: 40,
+    maxRunningPerPot: 2,
+    maxOpenPrs: 8,
+    quietHours: null,
+    privateNames: [],
+    ...over,
+  };
+}
+
+interface Call {
+  readonly cmd: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+}
+
+interface PrRow {
+  readonly number: number;
+  readonly url: string;
+  readonly state: "OPEN" | "CLOSED" | "MERGED";
+  readonly isDraft: boolean;
+  readonly isCrossRepository: boolean;
+  readonly headRefName: string;
+}
+
+type RunOut = Awaited<ReturnType<PublishDeps["run"]>>;
+
+/** "--name=value" or "--name value". */
+function flag(args: readonly string[], name: string): string | undefined {
+  const index = args.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+  if (index < 0) return undefined;
+  const arg = args[index] ?? "";
+  return arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : args[index + 1];
+}
+
+/** git runs for real; gh answers from `prs`; gitleaks answers `gitleaks`. Every call is recorded. */
+class Fakes {
+  readonly calls: Call[] = [];
+  readonly prs: PrRow[] = [];
+  readonly bodies: string[] = [];
+  gitleaks: RunOut = { code: 0, stdout: "[]", stderr: "" };
+  /** gitleaks cannot be started at all (a wrong gitleaksPath, not installed). */
+  gitleaksMissing = false;
+  createFails = false;
+  /**
+   * What `git remote get-url --push origin` answers. The clone really pushes to
+   * the local bare origin; this stands for a clone set up against GitHub
+   * (different case, a trailing slash and no .git, which must still match).
+   * null lets real git answer with the local path.
+   */
+  pushUrl: string | null = "https://github.com/O/r/";
+  private nextNumber = 468;
+
+  constructor(openOthers = 0) {
+    for (let index = 0; index < openOthers; index += 1) {
+      this.prs.push({ number: 100 + index, url: `https://github.com/o/r/pull/${String(100 + index)}`, state: "OPEN", isDraft: true, isCrossRepository: false, headRefName: `credit/other-${String(index)}` });
+    }
+  }
+
+  readonly run: PublishDeps["run"] = (cmd, args, opts) => {
+    const env = opts.env ?? {};
+    this.calls.push({ cmd, args: [...args], env: { ...env } });
+    if (cmd === "gh") return Promise.resolve(this.gh(args, env));
+    if (cmd === GITLEAKS) return this.gitleaksMissing ? Promise.reject(new Error(`spawn ${GITLEAKS} ENOENT`)) : Promise.resolve(this.gitleaks);
+    if (cmd !== "git") return Promise.resolve({ code: 127, stdout: "", stderr: `no such command ${cmd}` });
+    if (args.includes("get-url") && this.pushUrl !== null) return Promise.resolve({ code: 0, stdout: `${this.pushUrl}\n`, stderr: "" });
+    const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...process.env, ...env }, encoding: "utf8" });
+    return Promise.resolve({ code: child.status ?? -1, stdout: child.stdout, stderr: child.stderr });
+  };
+
+  private gh(args: readonly string[], env: Readonly<Record<string, string>>): RunOut {
+    if (args[0] === "pr" && args[1] === "list") {
+      const head = flag(args, "--head");
+      if (head !== undefined) {
+        const rows = this.prs.filter((pr) => pr.headRefName === head).map(({ number, url, state, isDraft, isCrossRepository }) => ({ number, url, state, isDraft, isCrossRepository }));
+        return { code: 0, stdout: JSON.stringify(rows), stderr: "" };
+      }
+      const rows = this.prs.filter((pr) => pr.state === "OPEN").map(({ headRefName, isCrossRepository }) => ({ headRefName, isCrossRepository }));
+      return { code: 0, stdout: JSON.stringify(rows), stderr: "" };
+    }
+    if (args[0] === "pr" && args[1] === "create") {
+      if (this.createFails) return { code: 1, stdout: "", stderr: `HTTP 401: Bad credentials (sent ${env.GH_TOKEN ?? "nothing"})` };
+      const bodyFile = flag(args, "--body-file");
+      this.bodies.push(bodyFile === undefined ? "" : readFileSync(bodyFile, "utf8"));
+      const number = this.nextNumber;
+      this.nextNumber += 1;
+      const url = `https://github.com/o/r/pull/${String(number)}`;
+      this.prs.push({ number, url, state: "OPEN", isDraft: args.includes("--draft"), isCrossRepository: false, headRefName: flag(args, "--head") ?? "" });
+      return { code: 0, stdout: `${url}\n`, stderr: "" };
+    }
+    return { code: 1, stdout: "", stderr: `unexpected gh call: ${args.join(" ")}` };
+  }
+
+  pushes(): number {
+    return this.calls.filter((call) => call.cmd === "git" && call.args.includes("push")).length;
+  }
+
+  ghCalls(verb: string): Call[] {
+    return this.calls.filter((call) => call.cmd === "gh" && call.args[1] === verb);
+  }
+}
+
+function depsFor(w: World, fakes: Fakes, options: { readonly token?: string | null; readonly settings?: Partial<ShiftSettings> } = {}): { readonly deps: PublishDeps; readonly logged: string[] } {
+  const logged: string[] = [];
+  const token = options.token === undefined ? TOKEN : options.token;
+  return {
+    logged,
+    deps: {
+      settings: settingsFor(w, options.settings),
+      run: fakes.run,
+      readToken: () => Promise.resolve(token),
+      now: () => NOW,
+      log: (line) => {
+        logged.push(line);
+      },
+    },
+  };
+}
+
+const recordOf = (w: World): { readonly runDir: string; readonly baseSha: string } => ({ runDir: w.runDir, baseSha: w.base });
+
+function remoteHead(w: World): string | null {
+  const line = git(w.root, "ls-remote", path.join(w.root, "origin.git"), `refs/heads/${BRANCH}`);
+  return line === "" ? null : (line.split("\t")[0] ?? null);
+}
+
+/** Clean apart from the set-up step's marker, which `git clean -fdx` must leave in place. */
+function expectCleanClone(w: World): void {
+  const status = git(w.publisher, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => line !== "" && line !== `?? ${PUBLISHER_MARKER}`);
+  expect(status).toEqual([]);
+  expect(existsSync(path.join(w.publisher, PUBLISHER_MARKER))).toBe(true);
+  expect(existsSync(path.join(w.publisher, ".git", "rebase-apply"))).toBe(false);
+}
+
+describe("publishJob", () => {
+  it("opens a draft pull request for a clean patch", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    const { deps, logged } = depsFor(w, fakes);
+    const r = await publishJob(readyJob(w), recordOf(w), deps);
+    expect(r).toEqual({ ok: true, pr: { number: 468, url: "https://github.com/o/r/pull/468", draft: true } });
+
+    // The clone was made with core.autocrlf=true; it was set to false and rewritten once, as the repository holds it.
+    expect(logged.some((line) => line.includes("rewritten once, as the repository holds it"))).toBe(true);
+    expect(git(w.publisher, "config", "--local", "core.autocrlf")).toBe("false");
+    expect(await readFile(path.join(w.publisher, "other.txt"), "utf8")).toBe("unrelated\n");
+
+    // The pushed branch is the fix, rebuilt here with the night shift as committer.
+    const pushed = remoteHead(w);
+    expect(pushed).not.toBeNull();
+    expect(git(w.publisher, "log", "-1", "--format=%cn <%ce>|%an <%ae>", pushed ?? "")).toBe("Venviewer night shift <night-shift@venviewer.invalid>|Venviewer night run <night-run@venviewer.invalid>");
+    expect(gitRaw(w.publisher, ["show", `${pushed ?? ""}:win.txt`])).toBe(WIN_AFTER);
+    expect(gitRaw(w.publisher, ["show", `${pushed ?? ""}:lib.mjs`])).toBe(FIXED);
+
+    const create = fakes.ghCalls("create");
+    expect(create).toHaveLength(1);
+    const args = create[0]?.args ?? [];
+    expect(args).toContain("--draft");
+    expect(flag(args, "--repo")).toBe("o/r");
+    expect(flag(args, "--base")).toBe("master");
+    expect(flag(args, "--head")).toBe(BRANCH);
+    expect(flag(args, "--title")).toBe("Fix two() so it returns 2");
+    const body = fakes.bodies[0] ?? "";
+    expect(body).toContain("second review is missing");
+    expect(body).toContain("two() in lib.mjs returns 3. Make it return 2.");
+    expect(body).toContain("The line above is a rule inside the brief, not the end of it.");
+    expect(body).not.toContain("Rubric for a Venviewer night run");
+    expect(body).not.toContain(POT_LABEL);
+    expectCleanClone(w);
+
+    // The publisher's git reads no one's global config, and no system config except for fetch and push (TLS).
+    const globalFile = path.join(w.root, "publisher.gitconfig");
+    expect(await readFile(globalFile, "utf8")).toBe("");
+    const gitCalls = fakes.calls.filter((call) => call.cmd === "git" || call.cmd === GITLEAKS);
+    expect(gitCalls.length).toBeGreaterThan(10);
+    for (const call of gitCalls) {
+      expect(call.env.GIT_CONFIG_GLOBAL).toBe(globalFile);
+      // fetch, push and the push-URL question run under the push's own config (system included).
+      const network = call.args.includes("fetch") || call.args.includes("push") || call.args.includes("get-url");
+      expect(call.env.GIT_CONFIG_NOSYSTEM).toBe(network ? undefined : "1");
+    }
+    const am = gitCalls.find((call) => call.args.includes("am"));
+    expect(am?.args).toContain("--no-gpg-sign");
+    expect(gitCalls.find((call) => call.args.includes("get-url"))?.args).toContain("--all");
+
+    // No hook can run: every git call points core.hooksPath at an empty folder under the work root, and the push skips pre-push.
+    const hooksDir = path.join(w.root, "publisher-hooks");
+    expect(await readdir(hooksDir)).toEqual([]);
+    for (const call of fakes.calls.filter((c) => c.cmd === "git")) expect(call.args).toContain(`core.hooksPath=${hooksDir.split(path.sep).join("/")}`);
+    expect(fakes.calls.find((call) => call.cmd === "git" && call.args.includes("push"))?.args).toContain("--no-verify");
+  });
+
+  it("does not push when master moved under it", async () => {
+    const w = await world();
+    await moveMaster(w, { "lib.mjs": "export const two = () => 4;\n" });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toEqual({ ok: false, reason: "master moved under it", retry: false });
+    expect(r).toEqual({ ok: false, reason: REQUEUE_REASON, retry: false });
+    expect(fakes.pushes()).toBe(0);
+    expect(fakes.ghCalls("create")).toHaveLength(0);
+  });
+
+  it("still publishes when master moved somewhere else", async () => {
+    const w = await world();
+    await moveMaster(w, { "other.txt": "changed on master\n" });
+    const fakes = new Fakes();
+    expect((await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).ok).toBe(true);
+    expect(fakes.pushes()).toBe(1);
+  });
+
+  it("does not push a diff that carries an address or a private name", () => {
+    expect(findPrivateText("+const a = 'someone@mail.test';", [])).toEqual(["someone@mail.test"]);
+    expect(findPrivateText("+// thanks pot-owner-name", ["pot-owner-name"])).toEqual(["pot-owner-name"]);
+    expect(findPrivateText("+const a = 'x@example.com'; // y@venviewer.invalid", [])).toEqual([]);
+  });
+
+  it("reads only added lines, matches names in any case and leaves file names with @ alone", () => {
+    const diff = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "-const gone = 'old@mail.test';",
+      " const kept = 'ctx@mail.test';",
+      "+// Thanks, POT-Owner-Name, and a@b.sub.example.com",
+      `+const img = '${RETINA_IMAGE}'; // and ${PATCH_FILE}`,
+      "+mail('second@mail.test'); mail('second@mail.test');",
+    ].join("\n");
+    expect(findPrivateText(diff, ["pot-owner-name"])).toEqual(["pot-owner-name", "second@mail.test"]);
+  });
+
+  it("refuses an added private name without echoing it, and an address the same way", async () => {
+    const named = await world({ change: { ...DEFAULT_CHANGE, "lib.mjs": "// thanks to Pot-Owner-Name\nexport const two = () => 2;\n" } });
+    const fakes = new Fakes();
+    const { deps, logged } = depsFor(named, fakes, { settings: { privateNames: ["pot-owner-name"] } });
+    const r = await publishJob(readyJob(named), recordOf(named), deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    const reason = r.ok ? "" : r.reason;
+    expect(reason).toContain("a name from the private list");
+    expect(reason).toContain("lib.mjs");
+    expect(reason.toLowerCase()).not.toContain("pot-owner-name");
+    expect(logged.join("\n").toLowerCase()).not.toContain("pot-owner-name");
+    expect(fakes.pushes()).toBe(0);
+
+    const addressed = await world({ change: { ...DEFAULT_CHANGE, "lib.mjs": "// ask someone@mail.test\nexport const two = () => 2;\n" } });
+    const again = new Fakes();
+    const r2 = await publishJob(readyJob(addressed), recordOf(addressed), depsFor(addressed, again).deps);
+    expect(r2).toMatchObject({ ok: false, retry: false });
+    const reason2 = r2.ok ? "" : r2.reason;
+    expect(reason2).toContain("an email address outside example.com and .invalid");
+    expect(reason2).not.toContain("someone@mail.test");
+    expect(again.pushes()).toBe(0);
+  });
+
+  it("refuses an address in a commit message, which would be pushed as well", async () => {
+    const w = await world({ message: `fix: two() returns 2\n\nReported by someone@mail.test\n\n${TRAILER}` });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(r.ok ? "" : r.reason).toContain("a commit message");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("does not push when the applied branch differs from the verified diff", async () => {
+    const w = await world();
+    const original = await readFile(w.diffFile, "utf8");
+    await writeFile(w.diffFile, original.replace("+export const two = () => 2;", "+export const two = () => 5;"));
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(r.ok ? "" : r.reason).toContain("the applied branch differs from the verified diff");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("accepts a verified diff whose only difference is the length of its index abbreviations", async () => {
+    const w = await world();
+    const original = await readFile(w.diffFile, "utf8");
+    const shortened = original.replace(/^index ([0-9a-f]+)\.\.([0-9a-f]+)/gmu, (_line, from: string, to: string) => `index ${from.slice(0, 5)}..${to.slice(0, 5)}`);
+    expect(shortened).not.toBe(original);
+    await writeFile(w.diffFile, shortened.replace(/\r?\n/gu, "\r\n"));
+    const fakes = new Fakes();
+    expect((await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).ok).toBe(true);
+  });
+
+  it("keeps the token out of the tick's environment, its log and every argument list", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    const { deps, logged } = depsFor(w, fakes, { token: TOKEN });
+    expect((await publishJob(readyJob(w), recordOf(w), deps)).ok).toBe(true);
+    expect(Object.values(process.env)).not.toContain(TOKEN);
+    expect(logged.join("\n")).not.toContain(TOKEN);
+    expect(logged.join("\n")).not.toContain(TOKEN_HEADER);
+    for (const call of fakes.calls) {
+      expect(call.args.join(" ")).not.toContain(TOKEN);
+      expect(call.args.join(" ")).not.toContain(TOKEN_HEADER);
+    }
+    // It travels only in the push's and gh's own environment.
+    const push = fakes.calls.find((call) => call.cmd === "git" && call.args.includes("push"));
+    expect(Object.values(push?.env ?? {})).toContain(`AUTHORIZATION: basic ${TOKEN_HEADER}`);
+    for (const call of fakes.calls.filter((c) => c.cmd === "gh")) expect(call.env.GH_TOKEN).toBe(TOKEN);
+    const others = fakes.calls.filter((call) => call.cmd !== "gh" && !(call.cmd === "git" && call.args.includes("push")));
+    for (const call of others) expect(JSON.stringify(call.env)).not.toContain(TOKEN);
+    expect(await readdir(w.runDir)).toContain("pr-body.md");
+    expect(await readFile(path.join(w.runDir, "pr-body.md"), "utf8")).not.toContain(TOKEN);
+  });
+
+  it("stays ready when there is no token, and when eight pull requests are open", async () => {
+    const w = await world();
+    const none = new Fakes();
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, none, { token: null }).deps)).toMatchObject({ ok: false, retry: false });
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, none, { token: null }).deps)).toEqual({ ok: false, reason: "no GitHub token yet", retry: false, machine: true });
+    expect(none.calls).toHaveLength(0);
+
+    const busy = new Fakes(8);
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, busy).deps)).toMatchObject({ ok: false, retry: true });
+    expect(busy.calls.filter((call) => call.cmd === "git")).toHaveLength(0);
+    expect(busy.ghCalls("create")).toHaveLength(0);
+  });
+
+  it("does not push when gitleaks finds something, and never repeats what it found", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    const secret = "AKIAFAKEFAKEFAKEFAKE";
+    fakes.gitleaks = {
+      code: 1,
+      stdout: JSON.stringify([{ RuleID: "aws-access-token", File: "lib.mjs", Secret: secret, Match: `key = ${secret}`, StartLine: 1, Commit: "abc" }]),
+      stderr: `WRN leaks found: 1 ${secret}`,
+    };
+    const { deps, logged } = depsFor(w, fakes);
+    const r = await publishJob(readyJob(w), recordOf(w), deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    const reason = r.ok ? "" : r.reason;
+    expect(reason).toContain("gitleaks found 1 possible secret");
+    expect(reason).toContain("lib.mjs");
+    expect(reason).not.toContain(secret);
+    expect(logged.join("\n")).not.toContain(secret);
+    expect(fakes.pushes()).toBe(0);
+
+    const scan = fakes.calls.find((call) => call.cmd === GITLEAKS);
+    expect(scan?.args).toContain(`--log-opts=${w.base}..HEAD`);
+    expect(scan?.args).toContain("--ignore-gitleaks-allow");
+    expect(JSON.stringify(scan?.env ?? {})).not.toContain(TOKEN);
+  });
+
+  it("refuses a change to gitleaks' own config before scanning", async () => {
+    const w = await world({ change: { ...DEFAULT_CHANGE, ".gitleaks.toml": "[allowlist]\npaths = ['.*']\n" } });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(r.ok ? "" : r.reason).toContain(".gitleaks.toml");
+    expect(fakes.calls.some((call) => call.cmd === GITLEAKS)).toBe(false);
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("does not push when git am fails, and leaves the clone clean", async () => {
+    const w = await world();
+    const patch = w.patches[0] ?? "";
+    await writeFile(patch, (await readFile(patch, "utf8")).replace("-export const two = () => 3;", "-export const two = () => 9;"));
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(r.ok ? "" : r.reason).toContain("do not apply");
+    expect(fakes.pushes()).toBe(0);
+    expectCleanClone(w);
+    expect(git(w.publisher, "rev-parse", "HEAD")).toBe(w.base);
+    expect(git(w.publisher, "branch", "--show-current")).toBe(BRANCH);
+  });
+
+  it("returns the open pull request instead of opening a second, after a gh failure that followed the push", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    fakes.createFails = true;
+    const first = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(first).toMatchObject({ ok: false, retry: true });
+    expect(first.ok ? "" : first.reason).not.toContain(TOKEN);
+    const pushed = remoteHead(w);
+    expect(pushed).not.toBeNull();
+
+    // The rebuilt branch is the same commits, so the plain push is a no-op.
+    fakes.createFails = false;
+    const second = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(second).toEqual({ ok: true, pr: { number: 468, url: "https://github.com/o/r/pull/468", draft: true } });
+    expect(remoteHead(w)).toBe(pushed);
+
+    const third = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(third).toEqual(second);
+    expect(fakes.ghCalls("create")).toHaveLength(2);
+    expect(fakes.prs.filter((pr) => pr.headRefName === BRANCH)).toHaveLength(1);
+    expect(remoteHead(w)).toBe(pushed);
+    expect(fakes.calls.filter((call) => call.args.some((arg) => /^(-f|--force.*|\+.*)$/u.test(arg)) && call.args.includes("push"))).toHaveLength(0);
+  });
+
+  it("refuses a job with no base, and a review that was rejected", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    expect(await publishJob(readyJob(w, { baseSha: null }), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: false, retry: false });
+    const rejected = await world({ verdict: "rejected" });
+    expect(await publishJob(readyJob(rejected), recordOf(rejected), depsFor(rejected, fakes).deps)).toMatchObject({ ok: false, retry: false });
+    expect(fakes.pushes()).toBe(0);
+    expect(fakes.ghCalls("create")).toHaveLength(0);
+  });
+});
+
+/** The refusal's reason, or "" for a success. */
+const reasonOf = (r: Awaited<ReturnType<typeof publishJob>>): string => (r.ok ? "" : r.reason);
+
+describe("the gates read what is pushed, not what the run reported", () => {
+  it("refuses a .gitattributes that would hide the content from every diff", async () => {
+    const w = await world({ change: { ...DEFAULT_CHANGE, ".gitattributes": "* -diff\n", "lib.mjs": "// ask someone@mail.test\nexport const two = () => 2;\n" } });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain(".gitattributes");
+    expect(fakes.calls.some((call) => call.cmd === GITLEAKS)).toBe(false);
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("refuses a binary file, which no gate can read", async () => {
+    const w = await world({ change: { ...DEFAULT_CHANGE, "logo.png": "\u0000\u0001PNG not text\u0000someone@mail.test" } });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("binary");
+    expect(reasonOf(r)).toContain("logo.png");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("refuses text the base's attributes call binary, and never names what it holds", async () => {
+    const w = await world({ seed: { ".gitattributes": "*.dat -diff\n" }, change: { ...DEFAULT_CHANGE, "notes.dat": "ask someone@mail.test\n" } });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("notes.dat");
+    expect(reasonOf(r)).not.toContain("someone@mail.test");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("refuses a protected path the run's own file list left out", async () => {
+    const w = await world({ change: { ...DEFAULT_CHANGE, ".github/workflows/leak.yml": "on: push\n" } });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("protected path changed: .github/workflows/leak.yml");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("refuses a deleted test the run's own file list left out", async () => {
+    const w = await world({ seed: { "__tests__/old.test.mjs": "console.log('old');\n" }, remove: ["__tests__/old.test.mjs"] });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("test deleted: __tests__/old.test.mjs");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("lists the files the rebuilt branch changes under 'look closely', whatever the run reported", async () => {
+    const w = await world({ change: { ...DEFAULT_CHANGE, "package.json": '{ "name": "x" }\n' } });
+    const fakes = new Fakes();
+    expect((await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).ok).toBe(true);
+    const body = fakes.bodies[0] ?? "";
+    expect(body).toContain("package.json (package manifest)");
+    expect(body).toContain("the grader's last verdict was satisfied");
+  });
+
+  it("allows the public no-reply addresses in trailers and code", async () => {
+    expect(
+      findPrivateText(
+        [
+          "+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>",
+          `+Co-authored-by: A Bot <${GITHUB_NOREPLY}>`,
+          "+but not noreply@mail.test nor noreply@anthropic.com.mail.test",
+        ].join("\n"),
+        [],
+      ),
+    ).toEqual(["noreply@mail.test", "noreply@anthropic.com.mail.test"]);
+    const w = await world({
+      change: { ...DEFAULT_CHANGE, "lib.mjs": `// thanks noreply@anthropic.com and ${GITHUB_NOREPLY}\nexport const two = () => 2;\n` },
+      message: `fix: two() returns 2\n\n${TRAILER}\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nCo-authored-by: A Bot <${GITHUB_NOREPLY}>`,
+    });
+    const fakes = new Fakes();
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+  });
+
+  it("gives gh a title with no live @mention or #issue link", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    expect((await publishJob(readyJob(w, { title: "Fix @someone and #123 in two()" }), recordOf(w), depsFor(w, fakes).deps)).ok).toBe(true);
+    const title = flag(fakes.ghCalls("create")[0]?.args ?? [], "--title") ?? "";
+    expect(title).not.toContain("@someone");
+    expect(title).not.toContain("#123");
+    expect(title).toContain("@‍someone");
+    const body = fakes.bodies[0] ?? "";
+    expect(body).not.toContain("@someone");
+    expect(body).not.toContain("#123");
+  });
+
+  it("returns the job's own open pull request before building anything, even at the limit", async () => {
+    const w = await world();
+    const fakes = new Fakes(8);
+    fakes.prs.push({ number: 999, url: "https://github.com/fork/r/pull/999", state: "OPEN", isDraft: true, isCrossRepository: true, headRefName: BRANCH });
+    fakes.prs.push({ number: 470, url: "https://github.com/o/r/pull/470", state: "OPEN", isDraft: true, isCrossRepository: false, headRefName: BRANCH });
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toEqual({ ok: true, pr: { number: 470, url: "https://github.com/o/r/pull/470", draft: true } });
+    expect(fakes.calls.filter((call) => call.cmd === "git")).toHaveLength(0);
+    expect(fakes.ghCalls("create")).toHaveLength(0);
+  });
+
+  it("stops a job whose pull request was merged, before any git call", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    fakes.prs.push({ number: 470, url: "https://github.com/o/r/pull/470", state: "MERGED", isDraft: false, isCrossRepository: false, headRefName: BRANCH });
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("merged");
+    expect(fakes.calls.filter((call) => call.cmd === "git")).toHaveLength(0);
+  });
+
+  it("calls a gitleaks that leaves no readable report this PC's fault, and tries again", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    fakes.gitleaks = { code: 2, stdout: "", stderr: "fatal: could not run" };
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: true, machine: true });
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("is not stopped by a signing setting in the clone", async () => {
+    const w = await world();
+    git(w.publisher, "config", "commit.gpgSign", "true");
+    git(w.publisher, "config", "gpg.program", "no-such-signing-program");
+    const fakes = new Fakes();
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+  });
+
+  it("applies patch paths the record holds relative to this process, not to the clone", async () => {
+    const w = await world();
+    const file = path.join(w.runDir, "result.json");
+    const collected = JSON.parse(await readFile(file, "utf8")) as { review: { patches: string[]; diffFile: string } };
+    collected.review.patches = collected.review.patches.map((patch) => path.relative(process.cwd(), patch));
+    collected.review.diffFile = path.relative(process.cwd(), collected.review.diffFile);
+    expect(path.isAbsolute(collected.review.patches[0] ?? "")).toBe(false);
+    await writeFile(file, JSON.stringify(collected));
+    const fakes = new Fakes();
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+  });
+
+  it("refuses a blob added in one commit and deleted in the next, which the push would still publish", async () => {
+    const w = await world({ commits: [{ change: { ...DEFAULT_CHANGE, "blob.bin": "\u0000hidden\u0000" } }, { remove: ["blob.bin"] }] });
+    expect(w.patches).toHaveLength(2);
+    expect(await readFile(w.diffFile, "utf8")).not.toContain("blob.bin");
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("binary");
+    expect(reasonOf(r)).toContain("blob.bin");
+    expect(reasonOf(r)).toMatch(/\(commit [0-9a-f]{10}\)/u);
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("refuses an address added in one commit and removed in the next, naming the file and commit, never the address", async () => {
+    const w = await world({
+      commits: [{ change: { ...DEFAULT_CHANGE, "lib.mjs": "// ask someone@mail.test\nexport const two = () => 2;\n" } }, { change: { "lib.mjs": FIXED } }],
+    });
+    expect(await readFile(w.diffFile, "utf8")).not.toContain("someone@mail.test");
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("an email address outside example.com and .invalid");
+    expect(reasonOf(r)).toMatch(/lib\.mjs \(commit [0-9a-f]{10}\)/u);
+    expect(reasonOf(r)).not.toContain("someone@mail.test");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("calls a gitleaks that cannot start this PC's fault, and tries again", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    fakes.gitleaksMissing = true;
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: true, machine: true });
+    expect(reasonOf(r)).toContain("gitleaks could not start");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("refuses a clone with more than one push URL, as this PC's fault", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    fakes.pushUrl = "https://github.com/o/r.git\nhttps://mirror.example.com/r.git";
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(reasonOf(r)).toContain("2 push URLs");
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("never runs a hook planted in the clone, the pre-push hook above all", async () => {
+    const w = await world();
+    const ran = (hook: string): string => path.join(w.root, `${hook}.ran`).split(path.sep).join("/");
+    const hooks = ["pre-push", "post-checkout", "applypatch-msg", "pre-applypatch", "post-applypatch", "reference-transaction"];
+    for (const hook of hooks) {
+      await writeFile(path.join(w.publisher, ".git", "hooks", hook), `#!/bin/sh\necho ran > "${ran(hook)}"\n`, { mode: 0o755 });
+    }
+    const fakes = new Fakes();
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+    expect(fakes.pushes()).toBe(1);
+    for (const hook of hooks) expect(existsSync(ran(hook))).toBe(false);
+  });
+});
+
+describe("runChild", () => {
+  it("does not wait for a grandchild that holds its pipes after it exits", async () => {
+    const script = [
+      "const { spawn } = require('node:child_process');",
+      "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)'], { stdio: 'inherit' });",
+      "process.stdout.write('parent done', () => process.exit(0));",
+    ].join(" ");
+    const started = Date.now();
+    const out = await runChild(process.execPath, ["-e", script], tmpdir(), allowListedEnv(process.env), { exitGraceMs: 200 });
+    expect(out).toMatchObject({ code: 0, stdout: "parent done" });
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("hands a child the names git, node and gh need, and nothing from Anthropic, Claude, hosted services, databases or git's own settings", () => {
+    const parent = Object.fromEntries(
+      ["PATH", "Path", "USERPROFILE", "TEMP", "PNPM_HOME", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN", "RAILWAY_TOKEN", "DATABASE_URL", "GIT_ASKPASS", "GIT_DIR"].map((name) => [name, "x"]),
+    );
+    expect(Object.keys(allowListedEnv(parent))).toEqual(["PATH", "Path", "USERPROFILE", "TEMP", "PNPM_HOME"]);
+  });
+});
+
+describe("the guard on the publisher's clone (R31)", () => {
+  it("refuses a clone outside the work root before any call, a look-alike sibling included", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    for (const name of ["work", "pub"]) {
+      const workRoot = path.join(w.root, name);
+      await mkdir(workRoot);
+      const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes, { settings: { workRoot } }).deps);
+      expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(r.ok ? "" : r.reason).toContain("not inside the work root");
+    }
+    expect(fakes.calls).toHaveLength(0);
+  });
+
+  it("refuses a clone without the set-up step's marker before any call", async () => {
+    const w = await world();
+    await rm(path.join(w.publisher, PUBLISHER_MARKER));
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(r.ok ? "" : r.reason).toContain(PUBLISHER_MARKER);
+    expect(fakes.calls).toHaveLength(0);
+  });
+
+  it("refuses a worktree, whose .git is a file, before any call", async () => {
+    const w = await world();
+    const worktree = path.join(w.root, "worktree");
+    git(w.publisher, "worktree", "add", "--quiet", "-b", "elsewhere", worktree);
+    await writeFile(path.join(worktree, PUBLISHER_MARKER), "a marker in the wrong place\n");
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes, { settings: { publisherRepo: worktree } }).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(r.ok ? "" : r.reason).toContain(".git folder");
+    expect(fakes.calls).toHaveLength(0);
+  });
+
+  it("refuses a clone whose .git is a link or junction to another checkout's, before any call", async () => {
+    const w = await world();
+    const linked = path.join(w.root, "linked");
+    await mkdir(linked);
+    await writeFile(path.join(linked, PUBLISHER_MARKER), "a marker over someone else's git folder\n");
+    await symlink(path.join(w.publisher, ".git"), path.join(linked, ".git"), "junction");
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes, { settings: { publisherRepo: linked } }).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(r.ok ? "" : r.reason).toContain(".git folder");
+    expect(fakes.calls).toHaveLength(0);
+  });
+
+  it("refuses a folder that git resolves to another repository, as this PC's fault", async () => {
+    const w = await world();
+    const nested = path.join(w.publisher, "nested");
+    await mkdir(path.join(nested, ".git"), { recursive: true });
+    await writeFile(path.join(nested, PUBLISHER_MARKER), "a marker in a folder of another clone\n");
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes, { settings: { publisherRepo: nested } }).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(r.ok ? "" : r.reason).toMatch(/not a clone of its own|is not a git repository/u);
+    expect(fakes.calls.filter((call) => call.cmd === "git").every((call) => call.args.includes("rev-parse"))).toBe(true);
+    expect(fakes.pushes()).toBe(0);
+  });
+
+  it("refuses a clone that pushes anywhere but settings.repoUrl, as this PC's fault", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    fakes.pushUrl = null;
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(r.ok ? "" : r.reason).toContain("not to settings.repoUrl");
+    expect(fakes.pushes()).toBe(0);
+    expect(fakes.calls.some((call) => call.args.includes("fetch"))).toBe(false);
+  });
+});
+
+describe("openPrCount", () => {
+  it("counts open night-shift heads of this repository only", async () => {
+    const w = await world();
+    const fakes = new Fakes(3);
+    fakes.prs.push({ number: 1, url: "u1", state: "OPEN", isDraft: false, isCrossRepository: false, headRefName: "feature/other" });
+    fakes.prs.push({ number: 2, url: "u2", state: "OPEN", isDraft: false, isCrossRepository: true, headRefName: "credit/from-a-fork" });
+    fakes.prs.push({ number: 3, url: "u3", state: "CLOSED", isDraft: false, isCrossRepository: false, headRefName: "credit/closed" });
+    expect(await openPrCount(depsFor(w, fakes).deps)).toBe(3);
+    expect(flag(fakes.ghCalls("list")[0]?.args ?? [], "--repo")).toBe("o/r");
+  });
+});
+
+describe("sameDiff", () => {
+  const a = ["diff --git a/x b/x", "index 1234567..89abcde 100644", "--- a/x", "+++ b/x", "@@ -1 +1 @@", "-old", "+new", ""].join("\n");
+  it("ignores line endings and index abbreviations only", () => {
+    expect(sameDiff(a, a.replace("index 1234567..89abcde 100644", "index 12345..89abc 100644").replace(/\n/gu, "\r\n"))).toBe(true);
+    expect(sameDiff(a, a.replace("+new", "+newer"))).toBe(false);
+    expect(sameDiff(a, a.replace("+new", "+new "))).toBe(false);
+    expect(sameDiff(a, a.replace("b/x", "b/y"))).toBe(false);
+  });
+});
+
+describe("prBody", () => {
+  it("carries the evidence and says the second review is missing", async () => {
+    const w = await world();
+    const job = readyJob(w);
+    const review: Review = { verdict: "ready-for-review", reasons: [], flags: ["package.json (package manifest)"], changed: [], patches: [], diffFile: null };
+    const result = { ...sessionResult("abc", []), verify: verifyReport("abc", { ok: false, problems: ["a commit lacks the trailer"] }) };
+    const body = prBody(job, review, result, "The brief's own words.");
+    for (const text of ["Fix two() so it returns 2", "defect:lib-two", "The brief's own words.", "a commit lacks the trailer", "package.json (package manifest)", "$1.23", "sesn_test_0001", "second review is missing", "draft"]) {
+      expect(body).toContain(text);
+    }
+    expect(body).not.toContain(POT_LABEL);
+    expect(prBody({ ...job, costCents: null }, review, result)).toContain("unknown");
+    expect(prBody({ ...job, costCents: 500 }, review, result)).toContain("counted at the whole budget");
+  });
+
+  it("fences the brief and leaves no live @mention, #issue or GH- link outside it", async () => {
+    const w = await world();
+    const job = { ...readyJob(w), title: "Ask @someone about #123", source: "defect:@someone" };
+    const review: Review = { verdict: "ready-for-review", reasons: [], flags: ["see @someone and GH-7", "ping -@user1 .@user2 +@user3"], changed: [], patches: [], diffFile: null };
+    const result = { ...sessionResult("abc", []), verify: verifyReport("abc", { ok: false, problems: ["@someone broke #123"] }) };
+    const brief = "Brief for @someone, see #123 and ```code```";
+    const body = prBody(job, review, result, brief);
+    // The brief, raw, inside a fence longer than its own backtick run.
+    expect(body).toContain(`\`\`\`\`text\n${brief}\n\`\`\`\``);
+    const outside = body.replace(/^(`{3,})text\n[\s\S]*?\n\1$/mu, "");
+    expect(outside).not.toMatch(/@someone|#123|GH-7|@user[123]/u);
+    expect(outside).toContain("@‍someone");
+    expect(outside).toContain("ping -@‍user1 .@‍user2 +@‍user3");
+    // An address keeps its @, so the scrubbers still see it whole.
+    expect(prBody({ ...job, title: "mail y@venviewer.invalid" }, review, result)).toContain("y@venviewer.invalid");
+  });
+});
+
+describe("publishDepsFor", () => {
+  it("reads the token at the moment of use and gives a child only its own environment", async () => {
+    const w = await world();
+    await writeFile(path.join(w.root, "github-token.txt"), "  ghp_FILETOKEN\n");
+    const logged: string[] = [];
+    const deps = publishDepsFor(settingsFor(w), (line) => {
+      logged.push(line);
+    });
+    expect(await deps.readToken()).toBe("ghp_FILETOKEN");
+    expect(await publishDepsFor(settingsFor(w, { githubTokenFile: null }), () => undefined).readToken()).toBeNull();
+    expect(await publishDepsFor(settingsFor(w, { githubTokenFile: "missing-token.txt" }), () => undefined).readToken()).toBeNull();
+
+    const outside = "CREDIT_RUNNER_PUBLISH_TEST_OUTSIDE";
+    process.env[outside] = "kept-home";
+    try {
+      const out = await deps.run(process.execPath, ["-e", `process.stdout.write(JSON.stringify([process.env.PER_CALL ?? null, process.env.${outside} ?? null]))`], { cwd: w.root, env: { PER_CALL: "given" } });
+      expect(out.code).toBe(0);
+      expect(JSON.parse(out.stdout)).toEqual(["given", null]);
+    } finally {
+      Reflect.deleteProperty(process.env, outside);
+    }
+    expect(process.env.PER_CALL).toBeUndefined();
+  });
+});
