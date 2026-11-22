@@ -20,6 +20,7 @@ import {
   uploadRunFiles,
   type FollowResult,
   type RunFiles,
+  type RunTotals,
   type SessionRunResult,
 } from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
@@ -633,7 +634,7 @@ interface Usage {
   readonly outputTokens: number;
 }
 
-const usageOf = (result: SessionRunResult): Usage => ({
+const usageOf = (result: RunTotals): Usage => ({
   requests: result.requests,
   inputTokens: result.inputTokens + result.cacheReadTokens + result.cacheCreationTokens,
   outputTokens: result.outputTokens,
@@ -703,12 +704,16 @@ async function reviewOf(job: JobState, task: Task, result: SessionRunResult, dep
 /**
  * Collected: the session is stopped if the platform still reports it running
  * (the launcher's stop: interrupted again, a short wait, then archived), its
- * history rebuilt answering no ask, the platform's totals and the agent's
- * files fetched, the settle line written (once; a retried collect uses the
- * ledger's figure), the review, then result.json and review.md, then the job's
- * verdict. The settle comes before the review, which fetches the base from the
- * repository: a review that cannot run yet never holds up the booking. The
- * session is stopped even when its history cannot be read; a history that
+ * history rebuilt answering no ask, the platform's totals read and the settle
+ * line written at once (once per session; a retried collect uses the ledger's
+ * figure), then the agent's files fetched, the review, result.json and
+ * review.md, and the job's verdict. The settle comes before any download and
+ * before the review, which fetches the base from the repository: a download
+ * that stalls or fails, a tick that dies during one, or a review that cannot
+ * run yet never holds up the booking. When the totals cannot be read nothing
+ * is settled: the job stays collected, its reservation (the whole budget)
+ * stays open, and the next tick collects again. The session is stopped even
+ * when its history cannot be read; a history that
  * still cannot be read ten minutes after the interrupt, for any reason but an
  * outside failure (R6), is booked at the whole budget and thrown out.
  * Patches that change a path in a sensitive area raise the job to sensitive
@@ -739,8 +744,24 @@ export async function collectStep(job: JobState, deps: StepDeps): Promise<JobSta
       if (isOutsideFailure(error) || !pastGrace) throw error;
       return await historyUnreadable(job, run, api, deps, now, error);
     }
-    const result = await finishSession(api, run.sessionId, run.runDir, { ...follow, errors: [...follow.errors, ...stop.errors] }, job.interruptedAt !== null, deps.sleep, stop);
-    const cost = await settleOnce(job, run, usageOf(result), costOf(job, result, follow.finished), deps, now);
+    // Booked from the totals alone, before finishSession lists or downloads any output.
+    const booked: { cost: ReturnType<typeof costOf> | null } = { cost: null };
+    const bookTotals = async (totals: RunTotals): Promise<void> => {
+      booked.cost = await settleOnce(job, run, usageOf(totals), costOf(job, totals, follow.finished), deps, now);
+    };
+    const result = await finishSession(
+      api,
+      run.sessionId,
+      run.runDir,
+      { ...follow, errors: [...follow.errors, ...stop.errors] },
+      job.interruptedAt !== null,
+      deps.sleep,
+      stop,
+      undefined,
+      bookTotals,
+    );
+    const cost = booked.cost;
+    if (cost === null) throw new Error(`session ${run.sessionId}'s totals were never booked`);
     const defectGone = await preconditionFailed(result.outputs);
     const task = await readBrief(deps.queueDir, job.id);
     const review = await reviewOf(job, task, result, deps, defectGone);

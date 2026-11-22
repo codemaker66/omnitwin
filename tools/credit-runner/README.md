@@ -288,7 +288,7 @@ The work root holds:
 | Path | What it is |
 |---|---|
 | `queue/<id>/brief.md`, `queue/<id>/state.json` | One folder per job: the brief as admitted, and its state, written to a temporary name and renamed into place. |
-| `ledger.jsonl` | The money record: a reserve before a session starts, a settle at the platform's figure when it ends, a release when a reservation is given back. |
+| `ledger.jsonl` | The money record: a reserve before a session starts, a settle at the platform's figure when it ends (written as soon as that figure is read, before any of the run's files is downloaded, once per session), a release when a reservation is given back. |
 | `board.json` | The snapshot the dashboard reads; its shape is a contract with the dashboard's plan. |
 | `heartbeat.json` | What the next tick needs: since when a start has been due. |
 | `tick.lock` | Held by the running tick, its time refreshed while it works; a lock ten minutes old, or dated more than two minutes in the future (an allowance for clocks that drift), is taken over. |

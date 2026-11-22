@@ -32,7 +32,9 @@ export interface SessionRunOptions {
   /**
    * Called once, as soon as the platform's final status and cost are read and
    * before any output is downloaded, so the run can be booked even if a
-   * download then stalls or fails. A throw from it fails the run.
+   * download then stalls or fails. A throw from it fails the run. It is not
+   * called when the final status cannot be read: the run then fails, and the
+   * caller's failure path books it.
    */
   readonly onCostKnown?: (totals: RunTotals) => Promise<void>;
   /** Test seams: every wait (back-off, polls, lookups) goes through `sleep`. */
@@ -430,7 +432,9 @@ const NO_STOP: Stopping = { archived: false, runningAfterFinish: false, interrup
  * what followOnce found; `stopping` is what stopping the session took. The
  * totals come first: `onCostKnown` hears them before any output is
  * downloaded, so a download that stalls (up to DOWNLOAD_TIMEOUT_MS each) or
- * fails cannot hold back the booking.
+ * fails cannot hold back the booking. When the final status cannot be read,
+ * `onCostKnown` is not called and this throws: the caller's failure path
+ * books the run then.
  */
 export async function finishSession(
   api: SandboxApi,

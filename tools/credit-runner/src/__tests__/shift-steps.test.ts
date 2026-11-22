@@ -8,8 +8,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { APIConnectionError, APIConnectionTimeoutError, APIError, BadRequestError, InternalServerError, RateLimitError } from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { gitEnv } from "../git.js";
-import { ANTHROPIC_API_URL, isAmbiguousFailure, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
+import { ANTHROPIC_API_URL, DOWNLOAD_TIMEOUT_MS, isAmbiguousFailure, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
 import { OUTPUTS_DIR, outcomeFor, sandboxSystemPrompt } from "../sandbox/brief.js";
+import { OutputTimeoutError } from "../sandbox/outputs.js";
 import { buildBoard } from "../shift/board.js";
 import { admitBrief, listJobs, saveJob, type JobState, type JobStatus } from "../shift/jobs.js";
 import { appendLedger, committedCents, readLedger, type LedgerLine } from "../shift/ledger.js";
@@ -797,6 +798,86 @@ describe("collectStep", () => {
     const job = await collectStep(await collectedJob(), depsWith(fake(finished(), { listCostCents: null })));
     expect((await readLedger(ledgerFile)).lines[1]).toMatchObject({ kind: "settle", costCents: 450, costKnown: false });
     expect(job.costCents).toBe(450);
+  });
+
+  it("books the run as soon as the platform's figure is read, before any download, whether a download then stalls, fails or finishes", async () => {
+    for (const ending of ["stalls past its deadline", "fails", "finishes"] as const) {
+      await rm(path.join(queueDir, ID), { recursive: true, force: true });
+      await rm(ledgerFile, { force: true });
+      const api = fake();
+      let entered: () => void = () => undefined;
+      const atDownload = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      let finish: (error: Error | null) => void = () => undefined;
+      // diff.patch's download stays open until the test has read the ledger.
+      api.downloadGate = (name) =>
+        name !== "diff.patch"
+          ? Promise.resolve()
+          : new Promise<void>((resolve, reject) => {
+              finish = (error) => {
+                if (error === null) resolve();
+                else reject(error);
+              };
+              entered();
+            });
+      const collecting = collectStep(await collectedJob(), depsWith(api));
+      await atDownload;
+      // The download is still open, and the settle is already in the ledger, at the platform's figure, with the run's use.
+      expect(await settles(), ending).toEqual([
+        expect.objectContaining({ job: ID, sessionId: "sesn_1", costCents: 287, costKnown: true, requests: 2, inputTokens: 110 + 3000 + 200, outputTokens: 55 }),
+      ]);
+      finish(ending === "stalls past its deadline" ? new OutputTimeoutError(DOWNLOAD_TIMEOUT_MS) : ending === "fails" ? new Error("connection reset while downloading") : null);
+      const job = await collecting;
+      if (ending === "fails") {
+        // The job stays collected and is tried again; its booking stands.
+        expect([job.status, job.reason], ending).toEqual(["collected", expect.stringContaining("connection reset while downloading")]);
+      } else {
+        expect([job.status, job.costCents], ending).toEqual([ending === "finishes" ? "ready" : "thrown-out", 287]);
+      }
+      expect(await settles(), ending).toHaveLength(1);
+    }
+  });
+
+  it("books nothing twice when a tick dies between the booking and the downloads", async () => {
+    const collected = await collectedJob();
+    const folder = path.join(queueDir, ID);
+    const dies = fake();
+    // The tick dies while it downloads, after the booking: the job's folder goes, so not even its reason is saved.
+    dies.downloadGate = async () => {
+      await rename(folder, `${folder}-away`);
+      throw new Error("the tick died while downloading");
+    };
+    await expect(collectStep(collected, depsWith(dies))).rejects.toThrow();
+    await rename(`${folder}-away`, folder);
+    expect(await kinds()).toEqual(["reserve", "settle"]);
+    expect(await stateOf()).toEqual(collected);
+    // The next tick collects again from what was saved. The platform's figure now reads differently; the booking stands.
+    clock = at(2);
+    const done = await collectStep(collected, depsWith(fake(finished(), { listCostCents: 300 })));
+    expect([done.status, done.costCents]).toEqual(["ready", 287]);
+    expect(await kinds()).toEqual(["reserve", "settle"]);
+    const record = JSON.parse(await readFile(path.join(done.runDir!, "result.json"), "utf8")) as { costCents: number; costKnown: boolean };
+    expect([record.costCents, record.costKnown]).toEqual([287, true]);
+  });
+
+  it("settles nothing, and keeps the reservation, when the platform's totals cannot be read; the next tick books them", async () => {
+    const api = fake();
+    // The stop's own reads answer; the totals read after it does not.
+    const retrieve = api.retrieveSession;
+    let reads = 0;
+    api.retrieveSession = () => {
+      reads += 1;
+      return reads === 2 ? Promise.reject(new Error("status unavailable")) : retrieve();
+    };
+    const kept = await collectStep(await collectedJob(), depsWith(api));
+    expect([kept.status, kept.reason]).toEqual(["collected", expect.stringContaining("status unavailable")]);
+    expect(await kinds()).toEqual(["reserve"]);
+    expect(committedCents(await readLedger(ledgerFile), "pot-1", CYCLE)).toBe(450);
+    expect(api.downloads).toEqual([]);
+    const done = await collectStep(kept, depsWith(api));
+    expect([done.status, done.costCents]).toEqual(["ready", 287]);
+    expect(await kinds()).toEqual(["reserve", "settle"]);
   });
 
   it("settles once when a crash makes the collect run twice", async () => {
