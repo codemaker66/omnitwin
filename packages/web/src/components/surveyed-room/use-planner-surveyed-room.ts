@@ -39,7 +39,7 @@
 import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactElement } from "react";
 import type { SpaceDimensions } from "@omnitwin/types";
 import { useSurveyedRoomStore } from "../../stores/surveyed-room-store.js";
-import type { RoomOpeningPose } from "./room-opening-view.js";
+import type { RoomOpening } from "./room-opening-view.js";
 import { publicSurveyFolder, SURVEYED_ROOMS, surveyedRoomsEnabled, type SurveyedRoomEntry } from "./room-registry.js";
 import type { SurveyedRoomModelProps } from "./SurveyedRoomModel.js";
 
@@ -106,8 +106,11 @@ export interface PlannerSurveyedRoomRequest {
 export interface PlannerSurveyedRoomDrawn {
   /** The request it answers. */
   readonly request: PlannerSurveyedRoomRequest;
-  /** The camera's opening pose for the room (room-opening-view.ts): one object while the room and its data's numbers stand. */
-  readonly opening: RoomOpeningPose;
+  /**
+   * The camera's opening for the room (room-opening-view.ts): a pose, or a pose for each window's aspect, one
+   * object while the room, its entry's pose and its data's numbers stand.
+   */
+  readonly opening: RoomOpening;
   /** The room itself, for the scene to place inside its canvas. */
   readonly model: ReactElement<SurveyedRoomModelProps>;
 }
@@ -119,8 +122,8 @@ export interface PlannerSurveyedRoomSeam {
    * is none: none asked for, still arriving, or failed (the shell stays).
    */
   readonly model: ReactElement<SurveyedRoomModelProps> | null;
-  /** The camera's opening pose while that room is the one to draw; null otherwise, and the planner's own opening stands. */
-  readonly opening: RoomOpeningPose | null;
+  /** The camera's opening while that room is the one to draw; null otherwise, and the planner's own opening stands. */
+  readonly opening: RoomOpening | null;
   /**
    * What loads the survey, to mount once beside the canvas (it draws nothing):
    * null where no survey is asked for, and until its code has arrived.

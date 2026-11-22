@@ -25,6 +25,7 @@
 // ---------------------------------------------------------------------------
 
 import { isTradesHallVenueSlug } from "../../hooks/use-trades-hall-venue.js";
+import type { RoomOpeningPose } from "./room-opening-view.js";
 
 export interface SurveyedRoomEntry {
   /**
@@ -39,6 +40,14 @@ export interface SurveyedRoomEntry {
    * never pairs a new record with an old atlas or relief it kept.
    */
   readonly revision: number;
+  /**
+   * The room's own opening view, where one has been chosen on a render: the
+   * camera's position and target in the planner's frame, metres, as captured
+   * on a wide window. A narrower window backs the camera away along the same
+   * line until the room is in frame (room-opening-view.ts). Left out, the
+   * room opens on the planner's own composition from further back.
+   */
+  readonly opening?: RoomOpeningPose;
 }
 
 /** Trades Hall's surveyed rooms. None is listed yet. */

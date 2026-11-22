@@ -6,10 +6,10 @@ import type { SpaceDimensions } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from "vitest";
 import type { TradesHallVenueStatus } from "../../../hooks/use-trades-hall-venue.js";
 import { useSurveyedRoomStore } from "../../../stores/surveyed-room-store.js";
-import { surveyedRoomOpeningPose } from "../room-opening-view.js";
+import { surveyedRoomChosenOpening, surveyedRoomOpeningPose } from "../room-opening-view.js";
 import type { SurveyedRoomEntry } from "../room-registry.js";
 import { surveyedRoomCaption, surveyedRoomTrouble, surveyedRoomWorking, type SurveyedRoomStatus } from "../room-status.js";
-import type { PlannerRoomSpace, PlannerSurveyedRoomSeam } from "../use-planner-surveyed-room.js";
+import type { PlannerRoomSpace, PlannerSurveyedRoomDrawn, PlannerSurveyedRoomSeam } from "../use-planner-surveyed-room.js";
 import { encodeReliefFile, flatCeilingEntry, flatWallEntry } from "./fixtures/relief-file.js";
 
 // How a space's venue stands is read from the API; here it is set, and each asking is kept.
@@ -384,6 +384,25 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     expect(seam.opening).not.toEqual(opening);
     expect(seam.model).toBe(model);
     expect(fake.mock.calls.length).toBe(fetched);
+  });
+
+  it("hands over the room's own chosen view, fitted to each window, where its entry names one", async () => {
+    serveSaloon();
+    const { PlannerSurveyedRoom } = await import("../PlannerSurveyedRoom.js");
+    const chosen = { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] } as const;
+    const request = { entry: { slug: "saloon", base: FOLDER, revision: 1, opening: chosen }, venueId: SALOON_SPACE.venueId };
+    const drawn: { current: PlannerSurveyedRoomDrawn | null } = { current: null };
+    const onDrawn = (handed: PlannerSurveyedRoomDrawn | null): void => { drawn.current = handed; };
+    render(createElement(PlannerSurveyedRoom, { request, roomName: "Saloon", dimensions: DIMENSIONS, fovDeg: FOV, onDrawn }));
+    await waitFor(() => { expect(drawn.current).not.toBeNull(); });
+    const opening = drawn.current?.opening;
+    const room = drawn.current?.model.props.room;
+    if (typeof opening !== "function" || room === undefined) throw new Error("a chosen view is handed over as a pose for each window");
+    // The pose itself on the window it was chosen on; further back along its line on the narrowest the rig gives it.
+    expect(opening(1536 / 704)).toEqual(chosen);
+    expect(opening(1.2)).toEqual(surveyedRoomChosenOpening(room.geometry, chosen, DIMENSIONS, FOV)(1.2));
+    expect(opening(1.2)).not.toEqual(chosen);
+    act(() => { useSurveyedRoomStore.getState().publish(null); });
   });
 
   it("never draws a room handed over for an earlier request: another venue's room of the same slug has its shell from its first pass", async () => {
