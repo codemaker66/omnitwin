@@ -71,6 +71,18 @@ const queueDirOf = (settings: ShiftSettings): string => path.join(settings.workR
  */
 export const SHIFT_CLIENT_LIMITS = { timeout: 60_000, maxRetries: 1 } as const;
 
+/**
+ * The shift's client for one key: the launcher's sdkSandboxApi with the shift's
+ * limits. Every request goes through the launcher's key guard, which forwards
+ * only the header names the SDK itself builds and the key's own value, and
+ * refuses an identity header (Authorization, another X-Api-Key, a cookie)
+ * whatever the process environment's ANTHROPIC_CUSTOM_HEADERS says.
+ * `fetchImpl` and `env` are test seams, as in sdkSandboxApi.
+ */
+export function shiftClient(key: string, fetchImpl?: Parameters<typeof sdkSandboxApi>[1], env?: NodeJS.ProcessEnv): SandboxApi {
+  return sdkSandboxApi(key, fetchImpl, env, SHIFT_CLIENT_LIMITS);
+}
+
 const codeOf = (error: unknown): string | null => (error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : null);
 
 /**
@@ -102,7 +114,7 @@ export async function keyFileApi(settings: ShiftSettings, pot: Pot): Promise<San
   } catch (error) {
     throw cannot(codeOf(error) ?? "it does not hold an Anthropic API key");
   }
-  return sdkSandboxApi(key, undefined, undefined, SHIFT_CLIENT_LIMITS);
+  return shiftClient(key);
 }
 
 /** Appends one stamped line to `<workRoot>/logs/shift-<local day>.log`. Never throws: a log that cannot be written is lost, not fatal. */

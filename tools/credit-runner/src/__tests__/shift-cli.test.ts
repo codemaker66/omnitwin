@@ -4,15 +4,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { APIConnectionTimeoutError } from "@anthropic-ai/sdk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
 import { readBoard } from "../shift/board.js";
 import { readPause } from "../shift/controls.js";
 import { TICK_LOCK } from "../shift/tick-lock.js";
-import { keyFileApi, runShift, SETTINGS_ENV, SHIFT_CLIENT_LIMITS, type ShiftCliDeps } from "../shift/cli.js";
+import { keyFileApi, runShift, SETTINGS_ENV, SHIFT_CLIENT_LIMITS, shiftClient, type ShiftCliDeps } from "../shift/cli.js";
 import { admitBrief, readJobs, saveJob } from "../shift/jobs.js";
 import { appendLedger } from "../shift/ledger.js";
 import { loadSettings, type Pot, type ShiftSettings } from "../shift/settings.js";
+import { describeError } from "../task.js";
 import { exposeToEveryone, makePrivate } from "./key-files.js";
 
 const NOW = new Date(2030, 0, 21, 22, 0, 0);
@@ -171,6 +172,96 @@ describe("the shift's API client", () => {
     const error: unknown = await hanging.retrieveSession("sesn_x").catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(APIConnectionTimeoutError);
     expect(calls).toBe(2);
+  });
+});
+
+describe("the shift's client and the launcher's key guard", () => {
+  // Synthetic keys, built here so no key-shaped literal sits in the source.
+  const KEY = ["sk", "ant", "api03", "s".repeat(40)].join("-");
+  const OTHER_KEY = ["sk", "ant", "api03", "o".repeat(40)].join("-");
+
+  /** Runs `body` with ANTHROPIC_CUSTOM_HEADERS set to `value` (or unset) in this process, and puts it back afterwards. */
+  async function withCustomHeaders<T>(value: string | undefined, body: () => Promise<T>): Promise<T> {
+    const saved = process.env.ANTHROPIC_CUSTOM_HEADERS;
+    const put = (next: string | undefined): void => {
+      if (next === undefined) Reflect.deleteProperty(process.env, "ANTHROPIC_CUSTOM_HEADERS");
+      else process.env.ANTHROPIC_CUSTOM_HEADERS = next;
+    };
+    put(value);
+    try {
+      return await body();
+    } finally {
+      put(saved);
+    }
+  }
+
+  /** A fetch that records the headers of each request it is handed and answers like the API. */
+  function seam(): { readonly seen: Headers[]; readonly fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response> } {
+    const seen: Headers[] = [];
+    const fetch = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      seen.push(new Headers(init?.headers));
+      return Promise.resolve(new Response(JSON.stringify({ id: "sesn_1", status: "idle", usage: {} }), { status: 200, headers: { "content-type": "application/json" } }));
+    };
+    return { seen, fetch };
+  }
+
+  it("never lets an identity header from the process's ANTHROPIC_CUSTOM_HEADERS reach the fetch seam", async () => {
+    const identities = [
+      ["Authorization", "Bearer synthetic-identity"],
+      ["X-Api-Key", OTHER_KEY],
+      ["Proxy-Authorization", "Basic synthetic-identity"],
+      ["Cookie", "session=synthetic-identity"],
+    ] as const;
+    for (const [name, value] of identities) {
+      const wire = seam();
+      // The start check is handed an empty environment, so only the key guard stands between process.env and the wire.
+      const error = await withCustomHeaders(`${name}: ${value}`, () =>
+        shiftClient(KEY, wire.fetch, {})
+          .retrieveSession("sesn_1")
+          .then(
+            () => null,
+            (caught: unknown) => caught,
+          ),
+      );
+      expect(error, name).toBeInstanceOf(Error);
+      expect(wire.seen, name).toEqual([]);
+      expect(describeError(error), name).not.toContain(value);
+      expect(describeError(error), name).not.toContain(KEY);
+    }
+    // A header that names no identity is dropped, never sent; the key goes as the shift's own.
+    const wire = seam();
+    await withCustomHeaders("X-Unknown-Extra: synthetic-extra", () => shiftClient(KEY, wire.fetch, {}).retrieveSession("sesn_1"));
+    expect(wire.seen).toHaveLength(1);
+    expect(wire.seen[0]?.has("x-unknown-extra")).toBe(false);
+    expect(wire.seen[0]?.get("x-api-key")).toBe(KEY);
+  });
+
+  it("builds no client from a key file while the process sets ANTHROPIC_CUSTOM_HEADERS, and fetches nothing", async () => {
+    const settings = await loadSettings(settingsFile);
+    const pot = settings.pots[0];
+    if (pot === undefined) throw new Error("no pot");
+    await mkdir(path.join(root, "keys"), { recursive: true });
+    const file = path.join(root, "keys", "pot-1.key");
+    await writeFile(file, `${KEY}\n`);
+    await makePrivate(file);
+    const fetched = vi.fn(() => Promise.reject(new Error("no request may be made")));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      const refused = await withCustomHeaders("Authorization: Bearer synthetic-identity", () =>
+        keyFileApi(settings, pot).then(
+          () => "built a client",
+          (caught: unknown) => describeError(caught),
+        ),
+      );
+      expect(refused).toContain("ANTHROPIC_CUSTOM_HEADERS is set");
+      expect(refused).not.toContain("synthetic-identity");
+      expect(refused).not.toContain(KEY);
+      // Without the variable, the same key file builds the client.
+      expect(await withCustomHeaders(undefined, () => keyFileApi(settings, pot).then(() => "built a client"))).toBe("built a client");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(fetched).not.toHaveBeenCalled();
   });
 });
 
