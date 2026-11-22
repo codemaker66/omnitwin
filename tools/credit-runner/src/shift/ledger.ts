@@ -140,7 +140,7 @@ export async function appendLedger(file: string, line: LedgerLine): Promise<void
   }
 }
 
-interface Commitment {
+export interface Commitment {
   readonly pot: string;
   readonly cycle: string;
   readonly ts: string;
@@ -156,8 +156,9 @@ interface Commitment {
  * The next settle or release for J in the open reserve's own pot and cycle
  * closes it. A settle counts its cost, with or without an open reserve. A
  * reserve still open at the end counts its amount, on the day it was written.
+ * The board reads these for a pot's recent daily spend.
  */
-function commitments(ledger: Ledger): Commitment[] {
+export function commitments(ledger: Ledger): Commitment[] {
   const out: Commitment[] = [];
   const open = new Map<string, Commitment>();
   for (const line of ledger.lines) {

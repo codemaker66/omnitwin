@@ -1,0 +1,179 @@
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SandboxApi } from "../sandbox/api.js";
+import { readBoard } from "../shift/board.js";
+import { keyFileApi, runShift, SETTINGS_ENV, type ShiftCliDeps } from "../shift/cli.js";
+import { admitBrief, readJobs, saveJob } from "../shift/jobs.js";
+import { appendLedger } from "../shift/ledger.js";
+import { loadSettings, type Pot, type ShiftSettings } from "../shift/settings.js";
+
+const NOW = new Date(2030, 0, 21, 22, 0, 0);
+
+let root = "";
+let workRoot = "";
+let settingsFile = "";
+let printed: string[] = [];
+let clientsBuilt: string[] = [];
+
+beforeEach(async () => {
+  root = await mkdtemp(path.join(tmpdir(), "shift-cli-"));
+  workRoot = path.join(root, "work");
+  settingsFile = path.join(root, "settings.json");
+  await mkdir(workRoot, { recursive: true });
+  await writeFile(
+    settingsFile,
+    JSON.stringify({
+      workRoot,
+      keyDir: path.join(root, "keys"),
+      publisherRepo: path.join(workRoot, "publisher"),
+      gitleaksPath: path.join(root, "gitleaks"),
+      pots: [
+        { id: "pot-1", label: "Pot one", keyFile: "pot-1.key", grantUsd: 100, cycleStart: "2030-01-01", cycleEnd: "2030-02-01", confirmedNoCard: true, hold: null },
+        { id: "pot-2", label: "Pot two", keyFile: "pot-2.key", grantUsd: 100, cycleStart: "2030-01-01", cycleEnd: "2030-02-01", confirmedNoCard: false, hold: null },
+      ],
+    }),
+  );
+  printed = [];
+  clientsBuilt = [];
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+function deps(env: Record<string, string | undefined> = {}): ShiftCliDeps {
+  return {
+    env,
+    out: (line) => {
+      printed.push(line);
+    },
+    now: () => NOW,
+    apiFor: (_settings: ShiftSettings, pot: Pot): Promise<SandboxApi> => {
+      clientsBuilt.push(pot.id);
+      return Promise.reject(new Error("no client may be built in these tests"));
+    },
+  };
+}
+
+async function brief(id: string, front: Record<string, string> = {}): Promise<string> {
+  const merged: Record<string, string> = {
+    id,
+    title: `Tighten the bounds check (${id})`,
+    acceptance: '"pnpm test"',
+    source: "defect:bounds-check",
+    precondition: '"git grep -q boundsCheck"',
+    kind: "fix",
+    ...front,
+  };
+  const file = path.join(root, `${id}.md`);
+  await writeFile(file, ["---", ...Object.entries(merged).map(([key, value]) => `${key}: ${value}`), "---", "", "Tighten the bounds check.", ""].join("\n"));
+  return file;
+}
+
+describe("shift status", () => {
+  it("prints the board in words and never builds an API client", async () => {
+    const queueDir = path.join(workRoot, "queue");
+    const waiting = await admitBrief(queueDir, await brief("job-w"), NOW);
+    const building = await admitBrief(queueDir, await brief("job-b"), NOW);
+    if (!waiting.ok || !building.ok) throw new Error("test briefs refused");
+    await saveJob(queueDir, {
+      ...building.job,
+      status: "building",
+      pot: "pot-1",
+      cycle: "2030-01-01",
+      startedAt: NOW.toISOString(),
+      doing: { at: NOW.toISOString(), text: "running pnpm test" },
+      history: [...building.job.history, { at: NOW.toISOString(), status: "building", note: "session sesn_1 started in pot-1" }],
+    });
+    await appendLedger(path.join(workRoot, "ledger.jsonl"), { v: 2, kind: "reserve", ts: NOW.toISOString(), pot: "pot-1", cycle: "2030-01-01", job: "job-b", amountCents: 500 });
+
+    expect(await runShift(["status", "--settings", settingsFile], deps())).toBe(0);
+    expect(clientsBuilt).toEqual([]);
+    const text = printed.join("\n");
+    expect(text).toContain("No tick has written board.json yet");
+    expect(text).toContain("Today 2030-01-21: $5.00 committed of $40.00; 0 landed, 0 thrown out");
+    expect(text).toContain("Pot one (pot-1): spending, $95.00 of $100.00 left, cycle ends 2030-02-01");
+    expect(text).toContain("Pot two (pot-2): unconfirmed, $100.00 of $100.00 left, cycle ends 2030-02-01 (not linked)");
+    expect(text).toContain("Tighten the bounds check (job-b): building, running pnpm test");
+    expect(text).toContain("Waiting: 1. Next: Tighten the bounds check (job-w)");
+    // status writes nothing.
+    expect((await readdir(workRoot)).sort()).toEqual(["ledger.jsonl", "queue"]);
+  });
+
+  it("takes the settings path from NIGHT_SHIFT_SETTINGS, and never guesses one", async () => {
+    expect(SETTINGS_ENV).toBe("NIGHT_SHIFT_SETTINGS");
+    expect(await runShift(["status"], deps({ [SETTINGS_ENV]: settingsFile }))).toBe(0);
+    printed = [];
+    expect(await runShift(["status"], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("--settings <file> or NIGHT_SHIFT_SETTINGS");
+  });
+
+  it("shows the last tick's time once a tick has run", async () => {
+    expect(await runShift(["tick", "--settings", settingsFile], deps())).toBe(0);
+    printed = [];
+    expect(await runShift(["status", "--settings", settingsFile], deps())).toBe(0);
+    expect(printed.join("\n")).toContain(`Last tick: ${NOW.toISOString()}`);
+  });
+});
+
+describe("shift add", () => {
+  it("admits a brief into the queue, and prints the reason it refuses one", async () => {
+    expect(await runShift(["add", await brief("job-a"), "--settings", settingsFile], deps())).toBe(0);
+    expect(printed.join("\n")).toContain("Admitted job-a: Tighten the bounds check (job-a)");
+    expect((await readJobs(path.join(workRoot, "queue"))).jobs.map((job) => job.id)).toEqual(["job-a"]);
+
+    printed = [];
+    expect(await runShift(["add", await brief("job-b", { source: "a-hunch" }), "--settings", settingsFile], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("Refused: the brief's source must start with one of");
+    expect(clientsBuilt).toEqual([]);
+  });
+});
+
+describe("shift trial-frames", () => {
+  it("refuses a pot that is unknown or not confirmed, without building a client", async () => {
+    expect(await runShift(["trial-frames", "--pot", "pot-9", "--settings", settingsFile], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("no pot pot-9 in the settings");
+    printed = [];
+    expect(await runShift(["trial-frames", "--pot", "pot-2", "--settings", settingsFile], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("pot-2 is not confirmed as having no card");
+    expect(clientsBuilt).toEqual([]);
+  });
+});
+
+describe("keyFileApi", () => {
+  it("names the key file, never its folder or what it holds, when it cannot be used", async () => {
+    const settings = await loadSettings(settingsFile);
+    const pot = settings.pots[0];
+    if (pot === undefined) throw new Error("no pot");
+    await expect(keyFileApi(settings, pot)).rejects.toThrow("the key file pot-1.key for pot pot-1 cannot be used (ENOENT)");
+    await mkdir(path.join(root, "keys"), { recursive: true });
+    await writeFile(path.join(root, "keys", "pot-1.key"), "not-a-key-but-private-text\n");
+    const message = await keyFileApi(settings, pot).then(
+      () => "built a client",
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    expect(message).toBe("the key file pot-1.key for pot pot-1 cannot be used (it does not hold an Anthropic API key)");
+    expect(message).not.toContain(root);
+  });
+});
+
+describe("shift tick", () => {
+  it("writes board.json on an empty work root, building no client and calling no network", async () => {
+    expect(await runShift(["tick", "--settings", settingsFile], deps())).toBe(0);
+    expect(clientsBuilt).toEqual([]);
+    const board = await readBoard(workRoot);
+    expect(board).toMatchObject({ v: 1, writtenAt: NOW.toISOString(), waiting: { count: 0, next: [] } });
+    expect(board?.pots.map((p) => [p.id, p.state, p.note])).toEqual([
+      ["pot-1", "spending", null],
+      ["pot-2", "unconfirmed", "not linked"],
+    ]);
+    expect(printed.join("\n")).toContain("moved 0, started 0");
+  });
+
+  it("prints its usage for an unknown command", async () => {
+    expect(await runShift(["dance"], deps())).toBe(1);
+    expect(printed.join("\n")).toContain("shift tick");
+  });
+});

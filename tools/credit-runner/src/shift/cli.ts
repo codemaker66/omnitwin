@@ -1,0 +1,256 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { readKey } from "../keys.js";
+import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
+import { describeError } from "../task.js";
+import { buildBoard, readBoard, type Board } from "./board.js";
+import { admitBrief, readJobs } from "./jobs.js";
+import { readLedger } from "./ledger.js";
+import { publishDepsFor } from "./publish.js";
+import { dollars, localDay } from "./room.js";
+import { loadSettings, type Pot, type ShiftSettings } from "./settings.js";
+import { masterFactsFor, readEmptyUntil } from "./steps.js";
+import { keyFilesOf, ledgerAlarm, tick, unreadableJobAlarm } from "./tick.js";
+import { runFramesTrial } from "./trials/frames-trial.js";
+
+/** The environment variable that may name the settings file: a path, never a secret. */
+export const SETTINGS_ENV = "NIGHT_SHIFT_SETTINGS";
+
+const COMMANDS = ["tick", "status", "add", "trial-frames"] as const;
+type Command = (typeof COMMANDS)[number];
+
+const USAGE = `shift: the night shift's conveyor. Every command reads the private settings file,
+named by --settings <file> or the NIGHT_SHIFT_SETTINGS environment variable (a path, never a secret).
+
+From the repo root:
+  pnpm --filter @omnitwin/credit-runner shift tick
+      one pass under the lock: pull requests, collect, publish, follow, start, reserve; writes board.json
+  pnpm --filter @omnitwin/credit-runner shift status
+      the board in words, from the work root's files; calls no API and nothing on the network
+  pnpm --filter @omnitwin/credit-runner shift add <brief.md>
+      admits a brief into the queue, or prints why it is refused
+  pnpm --filter @omnitwin/credit-runner shift trial-frames --pot <id>
+      the one-off frames trial: real spend in a confirmed pot, for a person at the keyboard
+`;
+
+export interface ShiftCliDeps {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly out: (line: string) => void;
+  readonly now: () => Date;
+  /** Builds a pot's client from its key file at the moment of use. status and add never call it. */
+  readonly apiFor: (settings: ShiftSettings, pot: Pot) => Promise<SandboxApi>;
+}
+
+const isCommand = (value: string | undefined): value is Command => COMMANDS.some((command) => command === value);
+const ledgerFileOf = (settings: ShiftSettings): string => path.join(settings.workRoot, "ledger.jsonl");
+const queueDirOf = (settings: ShiftSettings): string => path.join(settings.workRoot, "queue");
+
+/**
+ * The real apiFor: the pot's key file read now, trimmed and shape-checked,
+ * straight into the SDK client. Never cached, never put in an environment
+ * variable; an error names the file's name only, never its folder or content.
+ */
+export async function keyFileApi(settings: ShiftSettings, pot: Pot): Promise<SandboxApi> {
+  let key: string;
+  try {
+    key = await readKey(path.join(settings.keyDir, pot.keyFile));
+  } catch (error) {
+    const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "it does not hold an Anthropic API key";
+    throw new Error(`the key file ${pot.keyFile} for pot ${pot.id} cannot be used (${code})`);
+  }
+  return sdkSandboxApi(key);
+}
+
+/** The tick's log: printed, and appended to `<workRoot>/logs/shift-<local day>.log` so an unattended night leaves a trail. */
+function tickLog(settings: ShiftSettings, deps: ShiftCliDeps): (line: string) => void {
+  const folder = path.join(settings.workRoot, "logs");
+  return (line) => {
+    const now = deps.now();
+    const stamped = `${now.toISOString()} ${line}`;
+    deps.out(stamped);
+    mkdirSync(folder, { recursive: true });
+    appendFileSync(path.join(folder, `shift-${localDay(now)}.log`), `${stamped}\n`, "utf8");
+  };
+}
+
+async function runTickCommand(settings: ShiftSettings, deps: ShiftCliDeps): Promise<number> {
+  const log = tickLog(settings, deps);
+  const report = await tick({
+    settings,
+    ledgerFile: ledgerFileOf(settings),
+    queueDir: queueDirOf(settings),
+    apiFor: (pot) => deps.apiFor(settings, pot),
+    masterFacts: masterFactsFor(settings, log),
+    now: deps.now,
+    log,
+    publish: publishDepsFor(settings, log, deps.now),
+  });
+  if (report.busy) {
+    // Printed only: a busy tick touches nothing under the work root.
+    deps.out("Another tick holds the lock; this one did nothing.");
+    return 0;
+  }
+  log(`tick done: moved ${String(report.moved)}, started ${String(report.started)}`);
+  return 0;
+}
+
+function describeBoard(board: Board, last: Board | null, lastProblem: string | null): string[] {
+  const yes = (value: boolean): string => (value ? "yes" : "no");
+  const lines = [`Night shift at ${board.writtenAt}. This reads the work root's files; it calls no API and nothing on the network.`];
+  if (lastProblem !== null) lines.push(`The last board.json cannot be read: ${lastProblem}`);
+  else if (last === null) lines.push("No tick has written board.json yet.");
+  else {
+    const beat = last.heartbeat;
+    lines.push(`Last tick: ${last.writtenAt} (work ${yes(beat.hadWork)}, credit ${yes(beat.hadCredit)}, room ${yes(beat.hadRoom)}; a start due since ${beat.lastStartAt ?? "never"})`);
+  }
+  if (board.paused !== null) lines.push(`Paused since ${board.paused.at}: ${board.paused.reason}`);
+  const { today, month } = board;
+  lines.push(`Today ${today.date}: ${dollars(today.spentCents)} committed of ${dollars(today.capCents)}; ${String(today.landed)} landed, ${String(today.thrownOut)} thrown out`);
+  lines.push(`This cycle: ${dollars(month.spentCents)} committed of ${dollars(month.grantCents)} granted, across the usable pots`);
+  lines.push("Pots:");
+  for (const pot of board.pots) {
+    lines.push(`  ${pot.label} (${pot.id}): ${pot.state}, ${dollars(pot.leftCents)} of ${dollars(pot.grantCents)} left, cycle ends ${pot.cycleEnds}${pot.note === null ? "" : ` (${pot.note})`}`);
+  }
+  lines.push(`In hand: ${String(board.inHand.length)}`);
+  for (const job of board.inHand) {
+    lines.push(`  ${job.title}: ${job.stage}${job.doing === null ? "" : `, ${job.doing}`}${job.costCents === null ? "" : `, ${dollars(job.costCents)}`}`);
+  }
+  lines.push(`Waiting: ${String(board.waiting.count)}${board.waiting.next.length === 0 ? "" : `. Next: ${board.waiting.next.join("; ")}`}`);
+  lines.push(board.needsYou.length === 0 ? "Needs you: nothing" : "Needs you:");
+  for (const entry of board.needsYou) lines.push(`  [${entry.kind}] ${entry.title}: ${entry.detail}`);
+  if (board.record.length > 0) lines.push("Record, newest first:");
+  for (const entry of board.record.slice(0, 15)) {
+    const pr = entry.pr === null ? "" : ` #${String(entry.pr)}${entry.prState === null ? "" : ` (${entry.prState})`}`;
+    const reason = entry.reason === null ? "" : `: ${entry.reason}`;
+    const cost = entry.costCents === null ? "" : `, ${dollars(entry.costCents)}`;
+    lines.push(`  ${entry.at} ${entry.kind}${pr} ${entry.title}${reason}${cost}`);
+  }
+  return lines;
+}
+
+/** The board as the files stand now, in words. Reads only: no API client, no gh, no git, no write. */
+async function runStatus(settings: ShiftSettings, deps: ShiftCliDeps): Promise<number> {
+  const read = await readJobs(queueDirOf(settings));
+  const ledger = await readLedger(ledgerFileOf(settings));
+  const notes: string[] = [];
+  const emptyUntil = await readEmptyUntil(settings.workRoot, (line) => {
+    notes.push(line);
+  });
+  const alarms = [...(ledger.badLines > 0 ? [ledgerAlarm(ledger.badLines, ledgerFileOf(settings))] : []), ...read.unreadable.map(unreadableJobAlarm)];
+  // The pause switch (Task 11) reaches status here too; until then the shift is never paused.
+  const board = buildBoard({ settings, jobs: read.jobs, ledger, paused: null, emptyUntil, now: deps.now(), alarms, keyFiles: await keyFilesOf(settings) });
+  let last: Board | null = null;
+  let lastProblem: string | null = null;
+  try {
+    last = await readBoard(settings.workRoot);
+  } catch (error) {
+    lastProblem = describeError(error);
+  }
+  for (const line of [...describeBoard(board, last, lastProblem), ...notes]) deps.out(line);
+  return 0;
+}
+
+async function runAdd(settings: ShiftSettings, briefFile: string | undefined, deps: ShiftCliDeps): Promise<number> {
+  if (briefFile === undefined) {
+    deps.out("add needs a brief: shift add <brief.md>");
+    return 1;
+  }
+  const admitted = await admitBrief(queueDirOf(settings), path.resolve(briefFile), deps.now());
+  if (!admitted.ok) {
+    deps.out(`Refused: ${admitted.reason}`);
+    return 1;
+  }
+  const { job } = admitted;
+  deps.out(`Admitted ${job.id}: ${job.title}${job.sensitive ? " (sensitive: held for a person before anything is published)" : ""}`);
+  return 0;
+}
+
+/** Wired, attended only: the trial spends real credit in the named pot, which must be confirmed and not held. */
+async function runTrialFrames(settings: ShiftSettings, potId: string | undefined, deps: ShiftCliDeps): Promise<number> {
+  if (potId === undefined) {
+    deps.out("trial-frames needs --pot <id>");
+    return 1;
+  }
+  const pot = settings.pots.find((candidate) => candidate.id === potId);
+  if (pot === undefined) {
+    deps.out(`There is no pot ${potId} in the settings.`);
+    return 1;
+  }
+  if (!pot.confirmedNoCard) {
+    deps.out(`${pot.id} is not confirmed as having no card; the trial spends real credit, so it runs only in a confirmed pot.`);
+    return 1;
+  }
+  if (pot.hold !== null) {
+    deps.out(`${pot.id} is held (${pot.hold}).`);
+    return 1;
+  }
+  const result = await runFramesTrial({ settings, pot, now: deps.now, log: deps.out, apiFor: (chosen) => deps.apiFor(settings, chosen) });
+  deps.out(`Frames trial: ${String(result.frames.length)} frame(s), ${dollars(result.costCents)}, ${String(result.minutes)} minutes${result.finished ? "" : ", given up on after the grace period"}.`);
+  for (const frame of result.frames) deps.out(`  ${frame}`);
+  return result.finished ? 0 : 2;
+}
+
+export async function runShift(argv: readonly string[], deps: ShiftCliDeps): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: argv.filter((arg) => arg !== "--"),
+      allowPositionals: true,
+      options: { settings: { type: "string" }, pot: { type: "string" }, help: { type: "boolean", short: "h" } },
+    });
+  } catch (error) {
+    deps.out(describeError(error));
+    deps.out(USAGE);
+    return 1;
+  }
+  const { values, positionals } = parsed;
+  const command = positionals[0];
+  if (values.help === true || !isCommand(command)) {
+    deps.out(USAGE);
+    return values.help === true ? 0 : 1;
+  }
+  const settingsFile = values.settings ?? deps.env[SETTINGS_ENV];
+  if (settingsFile === undefined || settingsFile === "") {
+    deps.out(`The settings file is required: --settings <file> or ${SETTINGS_ENV} (a path, never a secret). There is no default.`);
+    return 1;
+  }
+  try {
+    const settings = await loadSettings(settingsFile);
+    if (command === "tick") return await runTickCommand(settings, deps);
+    if (command === "status") return await runStatus(settings, deps);
+    if (command === "add") return await runAdd(settings, positionals[1], deps);
+    return await runTrialFrames(settings, values.pot, deps);
+  } catch (error) {
+    deps.out(`shift ${command}: ${describeError(error)}`);
+    return 1;
+  }
+}
+
+function invokedAsScript(): boolean {
+  const script = process.argv[1];
+  if (script === undefined) return false;
+  const fold = (file: string): string => (process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file));
+  return fold(script) === fold(fileURLToPath(import.meta.url));
+}
+
+if (invokedAsScript()) {
+  const deps: ShiftCliDeps = {
+    env: process.env,
+    out: (line) => {
+      process.stdout.write(`${line}\n`);
+    },
+    now: () => new Date(),
+    apiFor: keyFileApi,
+  };
+  runShift(process.argv.slice(2), deps).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error: unknown) => {
+      process.stderr.write(`shift: ${describeError(error)}\n`);
+      process.exitCode = 1;
+    },
+  );
+}

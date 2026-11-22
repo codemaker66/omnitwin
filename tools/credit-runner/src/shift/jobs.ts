@@ -164,8 +164,9 @@ const isMissing = (error: unknown): boolean => errorCode(error) === "ENOENT";
 /**
  * True once a requeue (thrown-out straight to waiting) is already in the
  * history. A waiting entry that directly follows a thrown-out one is the mark.
+ * The tick asks before it requeues, so a second conflict leaves the job thrown out.
  */
-function hasRequeued(job: JobState): boolean {
+export function hasRequeued(job: JobState): boolean {
   return job.history.some((entry, index) => entry.status === "waiting" && job.history[index - 1]?.status === "thrown-out");
 }
 

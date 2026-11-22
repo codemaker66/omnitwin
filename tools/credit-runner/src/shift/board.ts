@@ -1,0 +1,344 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import { replaceFile } from "../atomic-file.js";
+import type { JobState, JobStatus } from "./jobs.js";
+import { commitments, committedCents, dayCommittedCents, type Ledger } from "./ledger.js";
+import { choosePot, currentCycle, leftCents } from "./pots.js";
+import { DEFAULT_BUDGET_CENTS, dollars, isEmptyNow, isUsable, localDay, roomOf, runningPerPot, toCents, type Heartbeat } from "./room.js";
+import type { Pot, ShiftSettings } from "./settings.js";
+
+/**
+ * The snapshot the owner's local dashboard reads, `<workRoot>/board.json`.
+ * Its shape is a contract with the board plan (R18): the interface below is
+ * that contract, and writeBoard refuses anything off it. All times are ISO
+ * UTC, all money integer cents.
+ */
+export interface Board {
+  readonly v: 1;
+  readonly writtenAt: string;
+  readonly heartbeat: { readonly hadWork: boolean; readonly hadCredit: boolean; readonly hadRoom: boolean; readonly lastStartAt: string | null };
+  readonly paused: { readonly at: string; readonly reason: string } | null;
+  readonly today: { readonly date: string; readonly spentCents: number; readonly capCents: number; readonly landed: number; readonly thrownOut: number };
+  readonly month: { readonly spentCents: number; readonly grantCents: number };
+  readonly pots: readonly { readonly id: string; readonly label: string; readonly state: "spending" | "next" | "ready" | "held" | "empty" | "unconfirmed"; readonly grantCents: number; readonly leftCents: number; readonly cycleEnds: string; readonly note: string | null }[];
+  readonly inHand: readonly { readonly id: string; readonly title: string; readonly source: string; readonly stage: "starting" | "building" | "being-checked" | "opening-pr"; readonly doing: string | null; readonly costCents: number | null; readonly startedAt: string | null }[];
+  readonly waiting: { readonly count: number; readonly next: readonly string[] };
+  readonly record: readonly { readonly at: string; readonly kind: "pr" | "out" | "held" | "start" | "alarm"; readonly title: string; readonly pr: number | null; readonly prState: "draft" | "ready" | "merged" | "closed" | null; readonly reason: string | null; readonly costCents: number | null }[];
+  readonly needsYou: readonly { readonly kind: "look" | "pot" | "key" | "alarm"; readonly title: string; readonly detail: string }[];
+}
+
+export type NeedsYou = Board["needsYou"][number];
+type PotRow = Board["pots"][number];
+type InHand = Board["inHand"][number];
+type RecordEntry = Board["record"][number];
+
+export const BOARD_FILE = "board.json";
+const RECORD_LIMIT = 60;
+const WAITING_SHOWN = 8;
+const STUCK_MS = 30 * 60_000;
+/** The pot-loss warning looks this many days ahead, and averages the spend of this many days back. */
+const LOSS_DAYS = 7;
+const LOSS_WARNING_CENTS = 2000;
+const DAY_MS = 86_400_000;
+
+const isoTime = z.iso.datetime({ offset: true });
+const count = z.number().int().nonnegative();
+const cents = z.number().int();
+const text = z.string();
+
+const boardSchema = z.strictObject({
+  v: z.literal(1),
+  writtenAt: isoTime,
+  heartbeat: z.strictObject({ hadWork: z.boolean(), hadCredit: z.boolean(), hadRoom: z.boolean(), lastStartAt: isoTime.nullable() }),
+  paused: z.strictObject({ at: isoTime, reason: text }).nullable(),
+  today: z.strictObject({ date: z.iso.date(), spentCents: count, capCents: count, landed: count, thrownOut: count }),
+  month: z.strictObject({ spentCents: count, grantCents: count }),
+  pots: z.array(
+    z.strictObject({
+      id: text,
+      label: text,
+      state: z.enum(["spending", "next", "ready", "held", "empty", "unconfirmed"]),
+      grantCents: count,
+      leftCents: cents,
+      cycleEnds: z.iso.date(),
+      note: text.nullable(),
+    }),
+  ),
+  inHand: z.array(
+    z.strictObject({
+      id: text,
+      title: text,
+      source: text,
+      stage: z.enum(["starting", "building", "being-checked", "opening-pr"]),
+      doing: text.nullable(),
+      costCents: count.nullable(),
+      startedAt: isoTime.nullable(),
+    }),
+  ),
+  waiting: z.strictObject({ count, next: z.array(text).max(WAITING_SHOWN) }),
+  record: z
+    .array(
+      z.strictObject({
+        at: isoTime,
+        kind: z.enum(["pr", "out", "held", "start", "alarm"]),
+        title: text,
+        pr: z.number().int().positive().nullable(),
+        prState: z.enum(["draft", "ready", "merged", "closed"]).nullable(),
+        reason: text.nullable(),
+        costCents: count.nullable(),
+      }),
+    )
+    .max(RECORD_LIMIT),
+  needsYou: z.array(z.strictObject({ kind: z.enum(["look", "pot", "key", "alarm"]), title: text, detail: text })),
+});
+
+/** The contract's own check: a board off it is refused, never written. Its output keeps the contract's key order. */
+function parseBoard(raw: unknown): Board {
+  return boardSchema.parse(raw);
+}
+
+export interface BoardInput {
+  readonly settings: ShiftSettings;
+  readonly jobs: readonly JobState[];
+  readonly ledger: Ledger;
+  readonly paused: { readonly at: string; readonly reason: string } | null;
+  readonly emptyUntil: ReadonlyMap<string, string>;
+  readonly now: Date;
+  /** R32: the tick's heartbeat. Without one (the status command), it is worked out from the files alone. */
+  readonly heartbeat?: Heartbeat;
+  /** The tick's own alarms (R21, R33, R36), shown first, in the order given. */
+  readonly alarms?: readonly NeedsYou[];
+  /** Pot id -> whether its key file exists, checked without reading it (R36's "not linked"). */
+  readonly keyFiles?: ReadonlyMap<string, boolean>;
+}
+
+const STAGES: Partial<Record<JobStatus, InHand["stage"]>> = {
+  reserved: "starting",
+  building: "building",
+  collected: "being-checked",
+  ready: "opening-pr",
+};
+const STAGE_ORDER: readonly InHand["stage"][] = ["starting", "building", "being-checked", "opening-pr"];
+
+const byId = (a: JobState, b: JobState): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const lastMoveAt = (job: JobState): string => job.history.at(-1)?.at ?? job.updatedAt;
+const dayOf = (at: string): string => localDay(new Date(at));
+
+/** Whole days since 1970 for a YYYY-MM-DD date, free of time zones. */
+function dayNumber(ymd: string): number {
+  const [year = 1970, month = 1, day = 1] = ymd.split("-").map(Number);
+  return Date.UTC(year, month - 1, day) / DAY_MS;
+}
+
+const dayText = (day: number): string => new Date(day * DAY_MS).toISOString().slice(0, 10);
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/** "Fri 1 Feb" for 2030-02-01. */
+function dayName(ymd: string): string {
+  const date = new Date(dayNumber(ymd) * DAY_MS);
+  return `${WEEKDAYS[date.getUTCDay()] ?? ""} ${String(date.getUTCDate())} ${MONTHS[date.getUTCMonth()] ?? ""}`;
+}
+
+function heartbeatFromFiles(input: BoardInput): Heartbeat {
+  const room = roomOf({ ...input, openPrs: { kind: "not-asked" }, unreadableJobs: 0 });
+  const starts = input.jobs.flatMap((job) => (job.startedAt === null ? [] : [job.startedAt])).sort((a, b) => Date.parse(b) - Date.parse(a));
+  return { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: room.hadRoom, lastStartAt: starts[0] ?? null };
+}
+
+/**
+ * Pot states, first match wins: unconfirmed (note "not linked" when its key
+ * file is absent), held (the hold is the note), empty (until the marked day),
+ * spending (the pot choosePot would pick for a default-budget job now, or one
+ * running a job), next (the pick once those are set aside), ready.
+ */
+function potRows(input: BoardInput): PotRow[] {
+  const { settings, ledger, emptyUntil, now } = input;
+  const running = runningPerPot(input.jobs);
+  const pick = (pots: readonly Pot[]): string | null => {
+    const choice = choosePot({ pots, ledger, budgetCents: DEFAULT_BUDGET_CENTS, running, maxRunningPerPot: settings.maxRunningPerPot, emptyUntil, now });
+    return choice.ok ? choice.pot.id : null;
+  };
+  const spending = new Set<string>();
+  const chosen = pick(settings.pots);
+  if (chosen !== null) spending.add(chosen);
+  for (const pot of settings.pots) if ((running.get(pot.id) ?? 0) > 0) spending.add(pot.id);
+  const next = pick(settings.pots.filter((pot) => !spending.has(pot.id)));
+
+  return settings.pots.map((pot) => {
+    let state: PotRow["state"] = "ready";
+    let note: string | null = null;
+    if (!pot.confirmedNoCard) {
+      state = "unconfirmed";
+      note = input.keyFiles?.get(pot.id) === false ? "not linked" : null;
+    } else if (pot.hold !== null) {
+      state = "held";
+      note = pot.hold;
+    } else if (isEmptyNow(pot, emptyUntil, now)) {
+      state = "empty";
+      note = `empty until ${(emptyUntil.get(pot.id) ?? "").slice(0, 10)}`;
+    } else if (spending.has(pot.id)) {
+      state = "spending";
+    } else if (pot.id === next) {
+      state = "next";
+    }
+    return { id: pot.id, label: pot.label, state, grantCents: toCents(pot.grantUsd), leftCents: leftCents(pot, ledger, now), cycleEnds: currentCycle(pot, now).end, note };
+  });
+}
+
+/** Jobs in hand, in the order work flows (starting first), each stage oldest first. */
+function inHandOf(jobs: readonly JobState[]): InHand[] {
+  const rows: { readonly row: InHand; readonly since: string }[] = [];
+  for (const job of jobs) {
+    const stage = STAGES[job.status];
+    if (stage === undefined) continue;
+    rows.push({
+      since: lastMoveAt(job),
+      row: { id: job.id, title: job.title, source: job.source, stage, doing: job.doing?.text ?? null, costCents: job.costCents, startedAt: job.startedAt },
+    });
+  }
+  return rows
+    .sort((a, b) => STAGE_ORDER.indexOf(a.row.stage) - STAGE_ORDER.indexOf(b.row.stage) || Date.parse(a.since) - Date.parse(b.since))
+    .map(({ row }) => row);
+}
+
+function prStateOf(job: JobState): RecordEntry["prState"] {
+  if (job.pr === null) return null;
+  if (job.status === "merged") return "merged";
+  if (job.status === "closed") return "closed";
+  return job.pr.draft ? "draft" : "ready";
+}
+
+/**
+ * The night's record from every job's history, newest first, at most 60. A
+ * run's cost is the ledger's settle for it: the n-th collect of a job is its
+ * n-th settle, so a requeued job's first run keeps its own figure.
+ */
+function recordOf(jobs: readonly JobState[], ledger: Ledger): RecordEntry[] {
+  const settles = new Map<string, number[]>();
+  for (const line of ledger.lines) {
+    if (line.kind === "settle") settles.set(line.job, [...(settles.get(line.job) ?? []), line.costCents]);
+  }
+  const entries: RecordEntry[] = [];
+  for (const job of jobs) {
+    let runs = 0;
+    for (const entry of job.history) {
+      if (entry.status === "collected") runs += 1;
+      const costCents = runs > 0 ? (settles.get(job.id)?.[runs - 1] ?? null) : null;
+      const base = { at: entry.at, title: job.title, pr: null, prState: null, reason: null, costCents: null };
+      if (entry.status === "building") entries.push({ ...base, kind: "start" });
+      else if (entry.status === "pr-open") entries.push({ ...base, kind: "pr", pr: job.pr?.number ?? null, prState: prStateOf(job), costCents });
+      else if (entry.status === "thrown-out") entries.push({ ...base, kind: "out", reason: entry.note, costCents });
+      else if (entry.status === "held") entries.push({ ...base, kind: "held", reason: entry.note, costCents });
+      else if (entry.status === "failed") entries.push({ ...base, kind: "alarm", reason: entry.note, costCents });
+    }
+  }
+  return entries.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, RECORD_LIMIT);
+}
+
+/** A job that has held a reason for 30 minutes since its last move, in reserved, building or collected. */
+function stuckJobs(jobs: readonly JobState[], now: Date): NeedsYou[] {
+  const stuck: NeedsYou[] = [];
+  for (const job of jobs) {
+    if (job.reason === null || !(job.status === "reserved" || job.status === "building" || job.status === "collected")) continue;
+    const ms = now.getTime() - Date.parse(lastMoveAt(job));
+    if (ms < STUCK_MS) continue;
+    stuck.push({ kind: "alarm", title: "A job is stuck", detail: `${job.title} (${job.id}) has been ${job.status} for ${String(Math.floor(ms / 60_000))} minutes: ${job.reason}` });
+  }
+  return stuck;
+}
+
+/**
+ * For each usable pot whose cycle ends within seven days: the spend to the end
+ * of the cycle, projected at the last seven days' daily average. When what is
+ * left less that projection is over $20, the pot will lose about that much.
+ */
+function potLosses(input: BoardInput): NeedsYou[] {
+  const { settings, ledger, now } = input;
+  const today = dayNumber(localDay(now));
+  const window = new Set(Array.from({ length: LOSS_DAYS }, (_, back) => dayText(today - back)));
+  const losses: NeedsYou[] = [];
+  for (const pot of settings.pots) {
+    if (!isUsable(pot) || isEmptyNow(pot, input.emptyUntil, now)) continue;
+    const cycle = currentCycle(pot, now);
+    const daysLeft = dayNumber(cycle.end) - today;
+    if (daysLeft < 1 || daysLeft > LOSS_DAYS) continue;
+    const recent = commitments(ledger)
+      .filter((item) => item.pot === pot.id && item.cycle === cycle.start && window.has(dayOf(item.ts)))
+      .reduce((sum, item) => sum + item.cents, 0);
+    const projected = Math.round((recent / LOSS_DAYS) * daysLeft);
+    const left = leftCents(pot, ledger, now);
+    const loss = left - projected;
+    if (loss <= LOSS_WARNING_CENTS) continue;
+    losses.push({
+      kind: "pot",
+      title: `${pot.label} will lose about $${String(Math.round(loss / 100))} on ${dayName(cycle.end)}`,
+      detail: `${dollars(left)} is left in a cycle that ends ${cycle.end}; at the last ${String(LOSS_DAYS)} days' average of ${dollars(Math.round(recent / LOSS_DAYS))} a day, about ${dollars(projected)} more will be spent.`,
+    });
+  }
+  return losses;
+}
+
+function missingKeys(input: BoardInput): NeedsYou[] {
+  return input.settings.pots
+    .filter((pot) => isUsable(pot) && input.keyFiles?.get(pot.id) === false)
+    .map((pot) => ({ kind: "key" as const, title: `${pot.label} has no key file`, detail: `${pot.keyFile} is not in the key folder, so a job reserved in this pot cannot start.` }));
+}
+
+function once(entries: readonly NeedsYou[]): NeedsYou[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    const key = JSON.stringify([entry.kind, entry.title, entry.detail]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function buildBoard(input: BoardInput): Board {
+  const { settings, jobs, ledger, now } = input;
+  const today = localDay(now);
+  const usable = settings.pots.filter(isUsable);
+  const waiting = jobs.filter((job) => job.status === "waiting").sort(byId);
+  return {
+    v: 1,
+    writtenAt: now.toISOString(),
+    heartbeat: input.heartbeat ?? heartbeatFromFiles(input),
+    paused: input.paused,
+    today: {
+      date: today,
+      spentCents: dayCommittedCents(ledger, today),
+      capCents: toCents(settings.dayCapUsd),
+      landed: jobs.filter((job) => job.history.some((entry) => entry.status === "pr-open" && dayOf(entry.at) === today)).length,
+      thrownOut: jobs.filter((job) => job.status === "thrown-out" && dayOf(lastMoveAt(job)) === today).length,
+    },
+    month: {
+      spentCents: usable.reduce((sum, pot) => sum + committedCents(ledger, pot.id, currentCycle(pot, now).start), 0),
+      grantCents: usable.reduce((sum, pot) => sum + toCents(pot.grantUsd), 0),
+    },
+    pots: potRows(input),
+    inHand: inHandOf(jobs),
+    waiting: { count: waiting.length, next: waiting.slice(0, WAITING_SHOWN).map((job) => job.title) },
+    record: recordOf(jobs, ledger),
+    needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...potLosses(input), ...missingKeys(input)]),
+  };
+}
+
+/** `<workRoot>/board.json`, checked against the contract first and written atomically. */
+export async function writeBoard(workRoot: string, board: Board): Promise<void> {
+  const checked = parseBoard(board);
+  await replaceFile(path.join(workRoot, BOARD_FILE), `${JSON.stringify(checked, null, 2)}\n`);
+}
+
+/** The last board a tick wrote, or null when none has been. A file off the contract throws. */
+export async function readBoard(workRoot: string): Promise<Board | null> {
+  let raw: string;
+  try {
+    raw = await readFile(path.join(workRoot, BOARD_FILE), "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+  return parseBoard(JSON.parse(raw));
+}

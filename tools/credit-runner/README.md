@@ -203,6 +203,80 @@ Every key above `model` takes effect; the rest are accepted only at the value th
 - Pick an acceptance command that needs no network, GPU or browser. Unit tests, typecheck and lint work; the container has Postgres for the database suites.
 - Leave out anything that needs a person's judgement (design, copy, look) and anything that changes deployment, environment or install-time config, a package.json's install scripts or its `pnpm`, `resolutions`, `packageManager` or `devEngines` field, agent instructions or editor config: the review rejects those.
 
+## The night shift (`shift`)
+
+The night shift is the conveyor that runs specs without a person at the
+keyboard. A scheduled task runs `shift tick` every two minutes in a fresh
+process. A tick takes the work root's lock (a second tick finds it held and
+does nothing), reads every job folder, moves each job at most one step, writes
+`board.json` for the owner's local dashboard, and exits. Within a tick the order
+is: pull requests, collect, publish, follow, start, reserve, so money is freed
+before it is committed.
+
+```powershell
+pnpm --filter @omnitwin/credit-runner shift tick --settings <file>
+pnpm --filter @omnitwin/credit-runner shift status --settings <file>
+pnpm --filter @omnitwin/credit-runner shift add <brief.md> --settings <file>
+pnpm --filter @omnitwin/credit-runner shift trial-frames --pot <id> --settings <file>
+```
+
+- `tick`: one pass, as above. Its log lines are printed and appended to the work root's `logs` folder.
+- `status`: the board in words, read from the work root's files. It calls no API and nothing on the network, and writes nothing.
+- `add`: admits a brief into the queue, or prints why it is refused. A brief must name its `source`, `precondition` and `kind`.
+- `trial-frames`: the one-off frames trial. It spends real credit in a confirmed pot, so it is for a person at the keyboard.
+
+Every command needs the private settings file, named by `--settings <file>` or
+the `NIGHT_SHIFT_SETTINGS` environment variable (a path, never a secret). There
+is no default. The file lives outside the repository. Its fields:
+
+| Field | Meaning |
+|---|---|
+| `workRoot` | The shift's work root, where every state file lives. Required. |
+| `keyDir` | The folder holding the pots' key files and the GitHub token file. |
+| `pots` | Each pot: `id` (neutral, used in logs and the ledger), `label` (shown on the board only), `keyFile` (a bare file name in `keyDir`), `grantUsd`, `cycleStart`, `cycleEnd`, `reserveUsd` (default 10), `confirmedNoCard` and `hold` (a reason, or null). A pot is used only when `confirmedNoCard` is true and `hold` is null. |
+| `githubTokenFile` | A bare file name in `keyDir`, or null until there is a token. |
+| `publisherRepo` | The shift's own clone, inside the work root, made by its set-up step (it holds a `.night-shift-publisher` marker). Delivery runs no git command anywhere else. |
+| `gitleaksPath` | The gitleaks program delivery runs over every commit it would push. |
+| `repoUrl`, `baseBranch` | The repository and branch the work starts from and is delivered to (default: this repository's master). |
+| `dayCapUsd`, `maxRunningPerPot`, `maxOpenPrs` | The day's ceiling (default 40), sessions at once per pot (default 2), and the open night-shift pull requests at which new work waits (default 8). |
+| `quietHours` | `{ "from": "HH:MM", "to": "HH:MM" }` in local time, or null. Nothing is started in them; collecting and delivery go on. |
+| `privateNames` | Names that must never reach a pull request. |
+
+New work is not reserved in quiet hours, at the day's ceiling (what today has
+committed plus the next job's budget would pass it), at `maxOpenPrs` open
+night-shift pull requests, while every usable pot is at its running limit, or
+while the ledger has a line it cannot read or a job folder cannot be read.
+Quiet hours and those last two also stop starts of jobs already reserved; the
+last two, and every reason a person must act, are shown on the board.
+
+The work root holds:
+
+| Path | What it is |
+|---|---|
+| `queue/<id>/brief.md`, `queue/<id>/state.json` | One folder per job: the brief as admitted, and its state, written to a temporary name and renamed into place. |
+| `ledger.jsonl` | The money record: a reserve before a session starts, a settle at the platform's figure when it ends, a release when a reservation is given back. |
+| `board.json` | The snapshot the dashboard reads; its shape is a contract with the dashboard's plan. |
+| `heartbeat.json` | What the next tick needs: since when a start has been due. |
+| `tick.lock` | Held by the running tick; a lock ten minutes old is taken over. |
+| `pots/<id>.json` | A pot the platform said is out of credit, kept out until its cycle ends. |
+| `state/<pot>.json` | Each pot's sandbox environment and agent. |
+| `runs/<id>/<stamp>/` | Each run's events, outputs, `result.json` and `review.md`. |
+| `publisher.gitconfig`, `publisher-hooks/` | An empty git config and an empty hooks folder for the publisher's git, so no one's config or hooks reach a push. |
+| `logs/`, `trials/` | The ticks' logs, and the frames trial's runs. |
+
+Delivery is the only code that holds the GitHub token. The token is read from
+its file at the moment of use and reaches `git` and `gh` only through that
+child's own environment, never this process's environment, an argument, a URL,
+a file or a log line. It must be a **fine-grained** token limited to **this
+repository only**, with **contents** and **pull requests** permissions and
+nothing else; never give it the **workflows** permission. Each run is rebuilt
+in the shift's own clone from its format-patch files, checked again (the
+verified diff, protected paths, deleted tests, binary files, private text,
+gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
+draft pull request. A draft stays a draft: the tick only reads what GitHub says
+of it and follows it to merged or closed. **CI on the pull request is the
+acceptance authority**; the in-sandbox verifier is advisory.
+
 ## Tests
 
 ```powershell
@@ -211,4 +285,4 @@ pnpm --filter @omnitwin/credit-runner typecheck
 pnpm --filter @omnitwin/credit-runner lint
 ```
 
-`src/__tests__/sandbox.test.ts` drives the launcher against a fake API (`fake-api.ts`) and real format-patch files that `patch-fixture.ts` makes with git: the happy path; the review's rejections (a forged verifier line, a protected path, symlink, submodule link, binary change or secret that only the patches show, a deleted or renamed test, an incomplete or reordered patch set, patches that do not apply); `review.md`'s code spans, read as CommonMark reads them; reconnects; a session that never stops, a failing interrupt, create or deny; the ledger line written before any download, and once; stop signals (the first takes the deadline's path, a second books at once and only once, and no handler outlives the run); the startup check of unbooked lane sessions and `collect --book`, and a later booking that finds the line already written; the spend caps; collecting; agent versioning and the live boundary check (networking, model, effort, system prompt, tools); the output plan (names, sizes, caps, deadlines, outputs the API will not serve); and, through the real SDK client over a fake fetch, the create's one attempt and deadline, the lookup after an unclear create, and streamed downloads. `sandbox-keys.test.ts` covers the header allow-list, the redirect rule, refused requests not being retried, the refused key kinds, and the key-folder checks of the CLI and `setup-keys.ps1`. `units.test.ts` covers the front matter, the protected paths (every entry, letter case, short names, and nearby paths that pass), the ledger line's run id, git's limits and the key-file gate on a real file (its ACL on Windows, its mode elsewhere). `sandbox-gate.test.ts` holds the binary rule commit by commit (a NUL added then removed, a pure rename or mode change of a binary file) and runs every newly protected path, the install-time changes in any package.json, and nearby paths and changes that pass, through the real inspection. `sandbox-download.test.ts` covers the cap and the deadline on a body whose cancel never settles. `sandbox-verify.test.ts` runs the real verifier against temporary git repositories. `sandbox-cli.test.ts` covers, in real child processes, a launcher killed outright mid-session and caught at the next start (with a ledger, a missing one and an empty one) and, on Linux, one Ctrl-C delivered twice taken as one press; and the command-line limits, the CLI's own words, the key folder inside the repository, the example config and the master lookup. `project-rules.test.ts` covers the AGENTS.md filter, including on the real file, and that the brief names every protected path.
+`src/__tests__/sandbox.test.ts` drives the launcher against a fake API (`fake-api.ts`) and real format-patch files that `patch-fixture.ts` makes with git: the happy path; the review's rejections (a forged verifier line, a protected path, symlink, submodule link, binary change or secret that only the patches show, a deleted or renamed test, an incomplete or reordered patch set, patches that do not apply); `review.md`'s code spans, read as CommonMark reads them; reconnects; a session that never stops, a failing interrupt, create or deny; the ledger line written before any download, and once; stop signals (the first takes the deadline's path, a second books at once and only once, and no handler outlives the run); the startup check of unbooked lane sessions and `collect --book`, and a later booking that finds the line already written; the spend caps; collecting; agent versioning and the live boundary check (networking, model, effort, system prompt, tools); the output plan (names, sizes, caps, deadlines, outputs the API will not serve); and, through the real SDK client over a fake fetch, the create's one attempt and deadline, the lookup after an unclear create, and streamed downloads. `sandbox-keys.test.ts` covers the header allow-list, the redirect rule, refused requests not being retried, the refused key kinds, and the key-folder checks of the CLI and `setup-keys.ps1`. `units.test.ts` covers the front matter, the protected paths (every entry, letter case, short names, and nearby paths that pass), the ledger line's run id, git's limits and the key-file gate on a real file (its ACL on Windows, its mode elsewhere). `sandbox-gate.test.ts` holds the binary rule commit by commit (a NUL added then removed, a pure rename or mode change of a binary file) and runs every newly protected path, the install-time changes in any package.json, and nearby paths and changes that pass, through the real inspection. `sandbox-download.test.ts` covers the cap and the deadline on a body whose cancel never settles. `sandbox-verify.test.ts` runs the real verifier against temporary git repositories. `sandbox-cli.test.ts` covers, in real child processes, a launcher killed outright mid-session and caught at the next start (with a ledger, a missing one and an empty one) and, on Linux, one Ctrl-C delivered twice taken as one press; and the command-line limits, the CLI's own words, the key folder inside the repository, the example config and the master lookup. `project-rules.test.ts` covers the AGENTS.md filter, including on the real file, and that the brief names every protected path. The `shift-*.test.ts` files cover the night shift: its settings, ledger, pots, job folders, steps and delivery, and, in `shift-tick.test.ts`, whole ticks against a fake API per pot and a fake `gh` and gitleaks, with git run for real on throwaway repositories (the lock, the order of the passes, the stops, the board and the requeue after master moves).

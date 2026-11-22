@@ -295,6 +295,32 @@ export async function openPrCount(deps: PublishDeps): Promise<number> {
   return countOpen(deps, token, repoSlug(deps.settings.repoUrl), null);
 }
 
+const viewSchema = z.object({ state: z.enum(["OPEN", "CLOSED", "MERGED"]), isDraft: z.boolean() });
+
+export interface PullRequestView {
+  readonly state: "OPEN" | "CLOSED" | "MERGED";
+  readonly isDraft: boolean;
+}
+
+/**
+ * What GitHub says of one pull request: `gh pr view <n> --repo <owner/name>
+ * --json state,isDraft`, the token in that child's environment only. It only
+ * reads: marking a draft ready arrives with the reviewer's plan.
+ */
+export async function viewPullRequest(deps: PublishDeps, number: number): Promise<PullRequestView> {
+  const token = await deps.readToken();
+  if (token === null || token === "") throw new Error(NO_TOKEN_REASON);
+  const shown = `#${String(number)}`;
+  const out = await deps.run("gh", ["pr", "view", String(number), "--repo", repoSlug(deps.settings.repoUrl), "--json", "state,isDraft"], {
+    cwd: deps.settings.workRoot,
+    env: ghEnv(token),
+  });
+  if (out.code !== 0) throw new Error(`gh could not read pull request ${shown}: ${lastLines(scrubToken(out.stderr || out.stdout, token))}`);
+  const parsed = viewSchema.safeParse(jsonOrNull(out.stdout));
+  if (!parsed.success) throw new Error(`gh's answer about pull request ${shown} could not be read`);
+  return parsed.data;
+}
+
 const verifySchema = z.looseObject({
   ok: z.boolean(),
   head: z.string(),

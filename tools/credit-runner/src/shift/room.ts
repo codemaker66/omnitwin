@@ -1,0 +1,199 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import { replaceFile } from "../atomic-file.js";
+import { describeError } from "../task.js";
+import type { JobState, JobStatus } from "./jobs.js";
+import { dayCommittedCents, type Ledger } from "./ledger.js";
+import { choosePot } from "./pots.js";
+import type { Pot, ShiftSettings } from "./settings.js";
+
+/**
+ * Whether the conveyor may start new work now, and the heartbeat the board
+ * shows for it (R32). The tick acts on it; the board can work it out again
+ * from the files alone. Quiet hours, the pause switch and anything the
+ * conveyor cannot read stop both start and reserve. Reserve also stops at the
+ * day's ceiling, at the open pull request limit and when every usable pot is
+ * at its running limit. Start does not stop for those three: its money is
+ * already reserved, and the jobs it would start are the ones that hold the
+ * places.
+ */
+
+/** A job's budget when its brief names none: task.ts's default, $5. */
+export const DEFAULT_BUDGET_CENTS = 500;
+
+/** Statuses that hold one of a pot's running places; a collected session may still be stopping. */
+const HOLDS_A_PLACE: readonly JobStatus[] = ["reserved", "building", "collected"];
+
+export const toCents = (usd: number): number => Math.round(usd * 100);
+export const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** The machine's local calendar day, YYYY-MM-DD, as the ledger's day sums read it. */
+export function localDay(at: Date): string {
+  return `${String(at.getFullYear())}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
+const minutesOf = (clock: string): number => {
+  const [hours = 0, minutes = 0] = clock.split(":").map(Number);
+  return hours * 60 + minutes;
+};
+
+/** Local time inside quiet hours: `from` included, `to` not; a span past midnight wraps; equal ends are no quiet hours. */
+export function inQuietHours(quiet: ShiftSettings["quietHours"], now: Date): boolean {
+  if (quiet === null) return false;
+  const at = now.getHours() * 60 + now.getMinutes();
+  const from = minutesOf(quiet.from);
+  const to = minutesOf(quiet.to);
+  if (from === to) return false;
+  return from < to ? at >= from && at < to : at >= from || at < to;
+}
+
+/** Pot id -> how many jobs hold one of its places (reserved, building or collected). */
+export function runningPerPot(jobs: readonly JobState[]): Map<string, number> {
+  const running = new Map<string, number>();
+  for (const job of jobs) {
+    if (job.pot !== null && HOLDS_A_PLACE.includes(job.status)) running.set(job.pot, (running.get(job.pot) ?? 0) + 1);
+  }
+  return running;
+}
+
+/** Confirmed as having no card and not held: the only pots the shift spends (the global constraint). */
+export const isUsable = (pot: Pot): boolean => pot.confirmedNoCard && pot.hold === null;
+
+/** Marked empty until a day still ahead, compared exactly as choosePot compares it. */
+export function isEmptyNow(pot: Pot, emptyUntil: ReadonlyMap<string, string>, now: Date): boolean {
+  const until = emptyUntil.get(pot.id);
+  return until !== undefined && new Date(until).getTime() > now.getTime();
+}
+
+/** What the tick learnt of the open night-shift pull requests. */
+export type OpenPrs =
+  | { readonly kind: "counted"; readonly count: number }
+  | { readonly kind: "no-token" }
+  | { readonly kind: "failed"; readonly reason: string }
+  | { readonly kind: "not-asked" };
+
+export interface RoomInput {
+  readonly settings: ShiftSettings;
+  readonly jobs: readonly JobState[];
+  readonly ledger: Ledger;
+  readonly emptyUntil: ReadonlyMap<string, string>;
+  readonly now: Date;
+  readonly paused: { readonly at: string; readonly reason: string } | null;
+  readonly openPrs: OpenPrs;
+  readonly unreadableJobs: number;
+}
+
+export interface Room {
+  /** Why nothing may start now; empty when the start pass may run. */
+  readonly startStops: readonly string[];
+  /** Why nothing may be reserved now: the start stops and the reserve limits; empty when the reserve pass may run. */
+  readonly reserveStops: readonly string[];
+  readonly hadWork: boolean;
+  readonly hadCredit: boolean;
+  /** R32: false whenever the conveyor deliberately starts nothing new. */
+  readonly hadRoom: boolean;
+}
+
+/**
+ * Why reserving one more job of `budgetCents` would stop: the day's ceiling
+ * (what today has committed plus this job's budget passes dayCapUsd) or every
+ * usable pot at its running limit. Asked again before every reserve, with the
+ * ledger read again and the places counted again.
+ */
+export function reserveLimits(input: Pick<RoomInput, "settings" | "jobs" | "ledger" | "emptyUntil" | "now">, budgetCents: number): string[] {
+  const { settings, now } = input;
+  const limits: string[] = [];
+  const cap = toCents(settings.dayCapUsd);
+  const today = dayCommittedCents(input.ledger, localDay(now));
+  if (today + budgetCents > cap) {
+    limits.push(`the day's ceiling: ${dollars(today)} is committed today, the next job needs ${dollars(budgetCents)}, the ceiling is ${dollars(cap)}`);
+  }
+  const running = runningPerPot(input.jobs);
+  const open = settings.pots.filter((pot) => isUsable(pot) && !isEmptyNow(pot, input.emptyUntil, now));
+  if (open.length > 0 && open.every((pot) => (running.get(pot.id) ?? 0) >= settings.maxRunningPerPot)) {
+    limits.push(`every usable pot already runs ${String(settings.maxRunningPerPot)} job(s)`);
+  }
+  return limits;
+}
+
+export function roomOf(input: RoomInput): Room {
+  const { settings, jobs, ledger, now } = input;
+  const startStops: string[] = [];
+  if (inQuietHours(settings.quietHours, now)) startStops.push(`quiet hours (${settings.quietHours?.from ?? ""} to ${settings.quietHours?.to ?? ""})`);
+  if (input.paused !== null) startStops.push(`paused: ${input.paused.reason}`);
+  if (ledger.badLines > 0) startStops.push(`the ledger has ${String(ledger.badLines)} line(s) that cannot be read`);
+  if (input.unreadableJobs > 0) startStops.push(`${String(input.unreadableJobs)} job folder(s) cannot be read`);
+
+  const waiting = jobs.filter((job) => job.status === "waiting").sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const nextBudget = waiting[0]?.budgetCents ?? DEFAULT_BUDGET_CENTS;
+  const reserveStops = [...startStops, ...reserveLimits(input, nextBudget)];
+  const prs = input.openPrs;
+  if (prs.kind === "counted" && prs.count >= settings.maxOpenPrs) {
+    reserveStops.push(`${String(prs.count)} night-shift pull requests are open; the limit is ${String(settings.maxOpenPrs)}`);
+  }
+  if (prs.kind === "failed") reserveStops.push(`the open pull requests could not be counted: ${prs.reason}`);
+
+  // A reserved job's money is already held; otherwise some pot must be able to pay for the next job, places aside.
+  const reserved = jobs.some((job) => job.status === "reserved");
+  const canPay = choosePot({ pots: settings.pots, ledger, budgetCents: nextBudget, running: new Map(), maxRunningPerPot: Number.POSITIVE_INFINITY, emptyUntil: input.emptyUntil, now }).ok;
+  return {
+    startStops,
+    reserveStops,
+    hadWork: waiting.length > 0 || reserved,
+    hadCredit: reserved || canPay,
+    hadRoom: reserveStops.length === 0,
+  };
+}
+
+export interface Heartbeat {
+  readonly hadWork: boolean;
+  readonly hadCredit: boolean;
+  readonly hadRoom: boolean;
+  readonly lastStartAt: string | null;
+}
+
+/** `<workRoot>/heartbeat.json`: what the next tick needs to know about this one. */
+export const HEARTBEAT_FILE = "heartbeat.json";
+
+const heartbeatStateSchema = z.strictObject({
+  v: z.literal(1),
+  /** Since when a start has been due (R32). */
+  lastStartAt: z.iso.datetime({ offset: true }),
+  /** Whether this tick had work, credit and room. */
+  due: z.boolean(),
+});
+
+async function readHeartbeatState(file: string, log: (line: string) => void): Promise<z.infer<typeof heartbeatStateSchema> | null> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    return heartbeatStateSchema.parse(JSON.parse(text));
+  } catch (error) {
+    log(`${HEARTBEAT_FILE} cannot be read (${describeError(error)}); this tick counts as the first`);
+    return null;
+  }
+}
+
+/**
+ * R32. lastStartAt is "since when a start has been due": the later of the last
+ * real start and the moment work, credit and room most recently all became
+ * true. The first tick uses its own time, so it is never null once the shift
+ * has ticked; work that arrives after hours of nothing gives the tick it
+ * arrived in, never a time hours back. Written for the next tick with replaceFile.
+ */
+export async function nextHeartbeat(workRoot: string, room: Room, started: number, now: Date, log: (line: string) => void): Promise<Heartbeat> {
+  const file = path.join(workRoot, HEARTBEAT_FILE);
+  const previous = await readHeartbeatState(file, log);
+  const due = room.hadWork && room.hadCredit && room.hadRoom;
+  const at = now.toISOString();
+  const lastStartAt = started > 0 || previous === null || (due && !previous.due) ? at : previous.lastStartAt;
+  await replaceFile(file, `${JSON.stringify({ v: 1, lastStartAt, due })}\n`);
+  return { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: room.hadRoom, lastStartAt };
+}
