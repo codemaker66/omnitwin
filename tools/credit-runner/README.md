@@ -266,7 +266,14 @@ while the ledger has a line it cannot read or a job folder cannot be read.
 Quiet hours and the pause switch hold back only a start that would create a session; a job that
 already has a session, or may have one, is always moved on, so a live session is never left unwatched.
 A job whose own budget passes the day's ceiling is skipped, with an alarm, so it cannot hold up the others. The last two limits also stop starts; they, and every reason a person must act, are shown on the board.
-The board also names a job in hand (starting, building, being checked or opening its pull request) that has held a reason for thirty minutes since it last moved, and, for a day, a start that found more than one session naming its job: it follows the newest, and stops each other one and counts it at the whole budget.
+The board also names a job in hand (starting, building, being checked or opening its pull request) that has held a reason for thirty minutes since it last moved, and, for a day, a start that found a session naming its job that this start did not make: it is stopped and counted at the whole budget, never followed.
+
+A start saves its time and a new run id together before it creates the session, whose metadata carries that run id.
+A create that fails without saying whether a session was made (the launcher's rule: anything but a 4xx other than 408)
+leaves the job reserved, and later ticks look for the session that carries the run id, from ten minutes before the
+reservation or the start, whichever is earlier. Only that session is adopted. A look that fails is tried again on the
+next tick; only a look that answered and found nothing, ten minutes after the start, gives the reservation back and
+spends an attempt. A create the server refused gives it back at once.
 
 Once a local day, before the day's first reserve, the tick admits a control from
 `controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its

@@ -44,6 +44,12 @@ export interface JobState {
   readonly runDir: string | null;
   readonly reservedAt: string | null;
   readonly startedAt: string | null;
+  /**
+   * The start's own id, saved with `startedAt` before the create and put in the
+   * session's metadata as `run`: a later look adopts only the session that
+   * carries it. Cleared with `startedAt`; never shown on the board.
+   */
+  readonly runId: string | null;
   readonly interruptedAt: string | null;
   readonly deniedAsks: readonly string[];
   readonly costCents: number | null;
@@ -151,6 +157,7 @@ const jobSchema = z.strictObject({
   runDir: nullableText,
   reservedAt: timestamp.nullable(),
   startedAt: timestamp.nullable(),
+  runId: z.uuid().nullable(),
   interruptedAt: timestamp.nullable(),
   deniedAsks: z.array(z.string()),
   costCents: z.number().int().nonnegative().nullable(),
@@ -220,6 +227,7 @@ export function move(job: JobState, status: JobStatus, note: string, now: Date):
     costCents: null,
     reservedAt: null,
     startedAt: null,
+    runId: null,
     interruptedAt: null,
     deniedAsks: [],
     doing: null,
@@ -323,6 +331,7 @@ export async function admitBrief(queueDir: string, briefFile: string, now: Date)
     runDir: null,
     reservedAt: null,
     startedAt: null,
+    runId: null,
     interruptedAt: null,
     deniedAsks: [],
     costCents: null,

@@ -882,6 +882,13 @@ export interface StartOptions extends Omit<SessionRunOptions, "timeoutMinutes" |
    * is never mistaken for an unclear create. Left out, they are uploaded here.
    */
   readonly files?: RunFiles;
+  /**
+   * The id the session's metadata carries as `run` (kickoff.md holds it too).
+   * The night shift makes it and saves it with its start time before the
+   * create, so a later tick can find this session, and no other, by it. Left
+   * out, a new one is made here.
+   */
+  readonly runId?: string;
 }
 
 /**
@@ -902,7 +909,7 @@ export async function startSession(options: StartOptions): Promise<{ readonly se
   // `run` makes the metadata unique, so a lookup after an unclear create finds
   // this session and no other; kickoff.md keeps it, so a session that may have
   // started can be found by it later.
-  const runId = randomUUID();
+  const runId = options.runId ?? randomUUID();
   await writeFile(path.join(runDir, "kickoff.md"), `Run id (the session's metadata \`run\`): ${runId}\n\n${outcome.description}\n---\n\n${outcome.rubric}`, "utf8");
 
   // A stop that came while the inputs uploaded: nothing is created. From the create on, runSession takes the deadline's path.

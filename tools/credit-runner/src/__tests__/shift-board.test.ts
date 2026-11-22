@@ -12,6 +12,7 @@ import type { Pot, ShiftSettings } from "../shift/settings.js";
 const NOW = new Date(2030, 0, 21, 12, 0, 0);
 const CYCLE = "2030-01-01";
 const EMPTY: Ledger = { lines: [], badLines: 0 };
+const RUN_ID = "3e5a7c9b-0d2f-4b6a-8c1e-5f7a9b2d4c6e";
 
 const minutesBefore = (minutes: number, from: Date = NOW): string => new Date(from.getTime() - minutes * 60_000).toISOString();
 const localNoon = (day: number): string => new Date(2030, 0, day, 12, 0, 0).toISOString();
@@ -61,6 +62,7 @@ function job(id: string, steps: readonly (readonly [JobStatus, number, string?])
     runDir: null,
     reservedAt: null,
     startedAt: null,
+    runId: null,
     interruptedAt: null,
     deniedAsks: [],
     costCents: null,
@@ -296,13 +298,17 @@ describe("writeBoard", () => {
     const heartbeat = { hadWork: true, hadCredit: true, hadRoom: true, lastStartAt: minutesBefore(5) };
     const jobs = [
       job("landed", [["waiting", 90], ["reserved", 80], ["building", 70], ["collected", 30], ["ready", 20], ["pr-open", 10]], { pr: { number: 468, url: "https://github.com/o/r/pull/468", draft: true } }),
-      job("in-hand", [["waiting", 90], ["reserved", 80], ["building", 70]], { startedAt: minutesBefore(70) }),
+      job("in-hand", [["waiting", 90], ["reserved", 80], ["building", 70]], { startedAt: minutesBefore(70), runId: RUN_ID }),
       job("w", [["waiting", 10]]),
     ];
     const board = buildBoard({ ...potEndingInFourDaysWith(16000, { dailyAverageCents: 1000 }), jobs, heartbeat });
     await writeBoard(root, board);
     expect(await readdir(root)).toEqual(["board.json"]);
-    const raw = JSON.parse(await readFile(path.join(root, "board.json"), "utf8")) as Board;
+    const text = await readFile(path.join(root, "board.json"), "utf8");
+    // A start's run id is the shift's own bookkeeping: it never reaches the board.
+    expect(text).not.toContain(RUN_ID);
+    expect(text).not.toContain("runId");
+    const raw = JSON.parse(text) as Board;
     // R18: the shape is a contract with another session; these are its keys, in its order.
     expect(Object.keys(raw)).toEqual(["v", "writtenAt", "heartbeat", "paused", "today", "month", "pots", "inHand", "waiting", "record", "needsYou"]);
     expect(Object.keys(raw.heartbeat)).toEqual(["hadWork", "hadCredit", "hadRoom", "lastStartAt"]);

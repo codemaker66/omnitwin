@@ -5,10 +5,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { APIConnectionError, APIConnectionTimeoutError, BadRequestError, InternalServerError, RateLimitError } from "@anthropic-ai/sdk";
+import { APIConnectionError, APIConnectionTimeoutError, APIError, BadRequestError, InternalServerError, RateLimitError } from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { gitEnv } from "../git.js";
-import { ANTHROPIC_API_URL, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
+import { ANTHROPIC_API_URL, isAmbiguousFailure, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
 import { OUTPUTS_DIR, outcomeFor, sandboxSystemPrompt } from "../sandbox/brief.js";
 import { buildBoard } from "../shift/board.js";
 import { admitBrief, listJobs, saveJob, type JobState, type JobStatus } from "../shift/jobs.js";
@@ -39,6 +39,10 @@ const ID = "fix-bounds";
 const CYCLE = "2030-01-01";
 const LOOKING = "looking for a session the last start may have made";
 const SHIFT_METADATA = { lane: "shift", job: ID, task: ID };
+/** A start's run id, as startFresh saves it with startedAt; and one an earlier start of the same job used. */
+const RUN_ID = "7d1e2f3a-4b5c-4d6e-8f70-819a2b3c4d5e";
+const EARLIER_RUN = "run-of-an-earlier-attempt";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const POT: Pot = {
   id: "pot-1",
@@ -189,6 +193,9 @@ const runFields = (fields: Partial<JobState> = {}): Partial<JobState> => ({
 
 const buildingJob = (fields: Partial<JobState> = {}) => jobIn("building", runFields(fields));
 const collectedJob = (fields: Partial<JobState> = {}) => jobIn("collected", runFields(fields));
+/** A reserved job whose start saved its time and run id three minutes ago, and then lost track of the create. */
+const startedJob = (fields: Partial<JobState> = {}) =>
+  jobIn("reserved", { startedAt: iso(at(-3)), runId: RUN_ID, runDir: path.join(workRoot, "runs", ID, "r1"), baseSha: BASE, ...fields });
 
 async function stateOf(id = ID): Promise<JobState | undefined> {
   return (await listJobs(queueDir)).find((job) => job.id === id);
@@ -213,6 +220,9 @@ const creditGoneError = () =>
 const rateLimited = () => new RateLimitError(429, body("rate_limit_error", "Number of requests has exceeded your rate limit"), undefined, new Headers());
 const overloaded = () => new InternalServerError(529, body("overloaded_error", "Overloaded"), undefined, new Headers());
 const connectionLost = () => new APIConnectionError({ message: "Connection error." });
+/** The API's own error for an HTTP status, as the SDK builds it from a reply. */
+const apiError = (status: number): APIError => APIError.generate(status, body("api_error", `status ${String(status)}`), undefined, new Headers());
+const settles = async (): Promise<LedgerLine[]> => (await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle");
 
 function failingEvents(error: Error): AsyncIterable<SessionEvent> {
   return { [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(error) }) };
@@ -262,7 +272,7 @@ describe("startStep", () => {
     expect([job.status, job.sessionId, job.startedAt, api.created, api.sessions.length]).toEqual(["building", "sesn_existing", iso(NOW), 0, 0]);
   });
 
-  it("saves the start time, run folder and base before it creates the session, then the session id", async () => {
+  it("saves the start time, run id, run folder and base in one save before it creates the session, then the session id", async () => {
     const api = fake();
     const create = api.createSession;
     const onDiskAtCreate: (JobState | undefined)[] = [];
@@ -273,13 +283,15 @@ describe("startStep", () => {
     const job = await startStep(await jobIn("reserved"), depsWith(api));
 
     const runDir = path.join(workRoot, "runs", ID, "2030-01-21T22-00-00-000Z");
-    expect(onDiskAtCreate[0]).toMatchObject({ status: "reserved", sessionId: null, startedAt: iso(NOW), runDir, baseSha: BASE });
-    expect(job).toMatchObject({ status: "building", sessionId: "sesn_1", startedAt: iso(NOW), runDir, baseSha: BASE, reason: null });
+    expect(onDiskAtCreate[0]).toMatchObject({ status: "reserved", sessionId: null, startedAt: iso(NOW), runId: expect.stringMatching(UUID), runDir, baseSha: BASE });
+    const runId = onDiskAtCreate[0]?.runId;
+    expect(job).toMatchObject({ status: "building", sessionId: "sesn_1", startedAt: iso(NOW), runId, runDir, baseSha: BASE, reason: null });
     expect(await stateOf()).toEqual(job);
     const created = api.sessions[0];
     expect(api.sessions).toHaveLength(1);
-    // The launcher adds a per-run id, so a lookup after an unclear create finds this session and no other.
-    expect(created?.metadata).toEqual({ ...SHIFT_METADATA, run: expect.stringMatching(/^[0-9a-f-]{36}$/u) });
+    // The session carries the run id the job saved, so a later look finds this session and no other; kickoff.md holds it too.
+    expect(created?.metadata).toEqual({ ...SHIFT_METADATA, run: runId });
+    expect((await readFile(path.join(runDir, "kickoff.md"), "utf8")).split("\n")[0]).toContain(String(runId));
     expect(created?.title).toBe("shift: Tighten the bounds check");
     expect(created?.budget).toEqual({ type: "limit", max_list_cost: { amount: "450", currency: "USD" } });
     expect(JSON.parse(api.uploads[1]?.data ?? "{}")).toMatchObject({ id: ID, baseSha: BASE });
@@ -292,30 +304,79 @@ describe("startStep", () => {
     expect(api.sessions[0]?.title).toBe(`shift: ${"x".repeat(250)}`.slice(0, 200));
   });
 
-  it("adopts an orphan session by its metadata", async () => {
-    const api = fake(finished(), { sessions: [listing("sesn_orphan", SHIFT_METADATA)] });
-    const job = await startStep(await jobIn("reserved", { reservedAt: iso(at(-11)) }), depsWith(api));
-    expect([job.status, job.sessionId, api.created, api.sessions.length]).toEqual(["building", "sesn_orphan", 0, 0]);
-    expect(job.runDir).not.toBeNull();
-    // Only sessions made since the job was reserved can be its own; ten minutes' slack for the platform's clock.
-    expect(api.listedSince).toEqual([iso(at(-21))]);
+  it("adopts an orphan session by its metadata and this attempt's run id, keeping its start time", async () => {
+    // A tick died after saving startedAt and runId: the next look finds the session by both and creates nothing.
+    const api = fake(finished(), { sessions: [listing("sesn_orphan", { ...SHIFT_METADATA, run: RUN_ID })] });
+    const job = await startStep(await startedJob(), depsWith(api));
+    expect([job.status, job.sessionId, job.startedAt, job.runId, api.created, api.sessions.length]).toEqual(["building", "sesn_orphan", iso(at(-3)), RUN_ID, 0, 0]);
+    expect(job.history.at(-1)?.note).toBe("adopted session sesn_orphan, found by its metadata and run id");
+    expect(await stateOf()).toEqual(job);
+  });
+
+  it("never adopts an earlier attempt's session: the run id must match; that session is stopped and settled, not followed", async () => {
+    const api = fake(finished(), { sessions: [listing("sesn_earlier", { ...SHIFT_METADATA, run: EARLIER_RUN })] });
+    // The platform reports it running, so it needs the whole stop: interrupt, polls, archive.
+    api.statuses = ["running"];
+    const job = await startStep(await startedJob(), depsWith(api));
+    expect([job.status, job.sessionId, job.reason, job.runId, api.archived, api.created]).toEqual(["reserved", null, LOOKING, RUN_ID, ["sesn_earlier"], 0]);
+    // Settled once, at the whole budget as not known, under a ledger job of its own: the job's reservation stays open.
+    expect(await settles()).toEqual([
+      expect.objectContaining({ job: `${ID}:extra-session`, sessionId: "sesn_earlier", costCents: 450, costKnown: false }),
+    ]);
+    expect(committedCents(await readLedger(ledgerFile), "pot-1", CYCLE)).toBe(900);
+    expect(job.history.at(-1)?.note).toContain("none carries this start's run id");
+    expect(await stateOf()).toEqual(job);
+    // The next look settles nothing twice and still looks for this start's own session.
+    clock = at(2);
+    const again = await startStep(job, depsWith(api));
+    expect([again.status, again.reason]).toEqual(["reserved", LOOKING]);
+    expect(await settles()).toHaveLength(1);
+  });
+
+  it("looks up from no later than startedAt less the ten-minute clock-skew slack, or the reservation if that is earlier", async () => {
+    const started = fake();
+    // The reservation is later than the start here (a clock set back): the earlier of the two decides.
+    const job = await startStep(await startedJob({ reservedAt: iso(at(-2)), startedAt: iso(at(-3)) }), depsWith(started));
+    expect(started.listedSince).toEqual([iso(at(-13))]);
+    expect(Date.parse(started.listedSince[0] ?? "")).toBeLessThanOrEqual(Date.parse(job.startedAt ?? "") - 10 * 60_000);
+    const reserved = fake();
+    await rm(path.join(queueDir, ID), { recursive: true });
+    await startStep(await startedJob({ reservedAt: iso(at(-5)), startedAt: iso(at(-3)) }), depsWith(reserved));
+    expect(reserved.listedSince).toEqual([iso(at(-15))]);
+  });
+
+  it("keeps the reservation when the lookup throws, even past ten minutes, and gives it back only after a look that succeeded", async () => {
+    const api = fake();
+    api.listFailures = 1;
+    const job = await startStep(await startedJob({ startedAt: iso(at(-11)) }), depsWith(api));
+    expect([job.status, job.attempts, job.startedAt, job.runId]).toEqual(["reserved", 0, iso(at(-11)), RUN_ID]);
+    expect(job.reason).toContain("could not look for this job's session");
+    expect(await kinds()).toEqual(["reserve"]);
+    // A key file that cannot be read is no answer either.
+    const unread = await startStep(job, depsWith(api, { apiFor: () => Promise.reject(new Error("the key file cannot be read")) }));
+    expect([unread.status, unread.runId]).toEqual(["reserved", RUN_ID]);
+    expect(await kinds()).toEqual(["reserve"]);
+    // The next look answers and finds nothing: the reservation goes back, an attempt is spent, and the start's id goes with its time.
+    const freed = await startStep(unread, depsWith(api));
+    expect([freed.status, freed.attempts, freed.startedAt, freed.runId]).toEqual(["waiting", 1, null, null]);
+    expect(await kinds()).toEqual(["reserve", "release"]);
   });
 
   it("adopts the session a start made before it could save the id, keeping its start time", async () => {
-    const api = fake(finished(), { sessions: [listing("sesn_made", SHIFT_METADATA)] });
-    const job = await startStep(await jobIn("reserved", { startedAt: iso(at(-3)), runDir: path.join(workRoot, "runs", ID, "r1"), baseSha: BASE }), depsWith(api));
+    const api = fake(finished(), { sessions: [listing("sesn_made", { ...SHIFT_METADATA, run: RUN_ID })] });
+    const job = await startStep(await startedJob(), depsWith(api));
     expect([job.status, job.sessionId, job.startedAt, api.sessions.length]).toEqual(["building", "sesn_made", iso(at(-3)), 0]);
     expect(await stateOf()).toEqual(job);
   });
 
-  it("never adopts another job's session, another lane's, or one the ledger already settled", async () => {
+  it("never adopts another job's session, another lane's, or one the ledger already settled, whatever run id it carries", async () => {
     const sessions: SessionListing[] = [
-      listing("sesn_other_job", { lane: "shift", job: "other-job", task: "other-job" }),
-      listing("sesn_lane", { lane: "sandbox", job: ID, task: ID }),
-      listing("sesn_settled", SHIFT_METADATA),
+      listing("sesn_other_job", { lane: "shift", job: "other-job", task: "other-job", run: RUN_ID }),
+      listing("sesn_lane", { lane: "sandbox", job: ID, task: ID, run: RUN_ID }),
+      listing("sesn_settled", { ...SHIFT_METADATA, run: RUN_ID }),
     ];
     const api = fake(finished(), { sessions });
-    const job = await jobIn("reserved", { startedAt: iso(at(-3)) });
+    const job = await startedJob();
     await appendLedger(ledgerFile, {
       v: 2,
       kind: "settle",
@@ -345,8 +406,8 @@ describe("startStep", () => {
 
   it("gives the money back and queues the job again when no session turns up in ten minutes", async () => {
     const api = fake();
-    const job = await startStep(await jobIn("reserved", { startedAt: iso(at(-10)) }), depsWith(api));
-    expect([job.status, job.attempts, job.startedAt, job.pot, api.sessions.length]).toEqual(["waiting", 1, null, null, 0]);
+    const job = await startStep(await startedJob({ startedAt: iso(at(-10)) }), depsWith(api));
+    expect([job.status, job.attempts, job.startedAt, job.runId, job.pot, api.sessions.length]).toEqual(["waiting", 1, null, null, null, 0]);
     expect(await kinds()).toEqual(["reserve", "release"]);
     expect(committedCents(await readLedger(ledgerFile), "pot-1", CYCLE)).toBe(0);
     expect(await stateOf()).toEqual(job);
@@ -364,6 +425,17 @@ describe("startStep", () => {
     const job = await startStep(await jobIn("reserved", { reservedAt: iso(at(-11)) }), depsWith(api));
     expect([job.status, job.attempts, api.sessions.length]).toEqual(["waiting", 0, 0]);
     expect(await kinds()).toEqual(["reserve", "release"]);
+    // It still looked, from its reservation less the slack, for sessions that name it.
+    expect(api.listedSince).toEqual([iso(at(-21))]);
+  });
+
+  it("never adopts a session for a job whose start never began: no session can carry its run id", async () => {
+    // A tick died before it saved startedAt and runId, and a session naming the job (another start's) shows up.
+    const api = fake(finished(), { sessions: [listing("sesn_stray", { ...SHIFT_METADATA, run: EARLIER_RUN })] });
+    const job = await startStep(await jobIn("reserved", { reservedAt: iso(at(-11)) }), depsWith(api));
+    expect([job.status, job.sessionId, job.attempts, api.created]).toEqual(["waiting", null, 0, 0]);
+    expect(await settles()).toEqual([expect.objectContaining({ sessionId: "sesn_stray", job: `${ID}:extra-session`, costKnown: false })]);
+    expect(await kinds()).toEqual(["reserve", "settle", "release"]);
   });
 
   it("stays reserved with its start time when the create's connection drops, then adopts what it made", async () => {
@@ -377,19 +449,40 @@ describe("startStep", () => {
     // The tick never waits on a lookup after an unclear create: the next tick looks (R25 b).
     expect(api.listCalls).toBe(0);
 
-    api.platformSessions.push(listing("sesn_made", SHIFT_METADATA));
+    api.platformSessions.push(listing("sesn_made", { ...SHIFT_METADATA, run: String(first.runId) }));
     clock = at(2);
     const second = await startStep(first, deps);
     expect([second.status, second.sessionId, api.sessions.length]).toEqual(["building", "sesn_made", 1]);
   });
 
-  it.each([
-    ["a timeout", () => new APIConnectionTimeoutError()],
-    ["an overloaded server", overloaded],
-  ])("treats %s on create like a dropped connection", async (_name, error) => {
-    const job = await startStep(await jobIn("reserved"), depsWith(fake(finished(), { createFails: error() })));
-    expect([job.status, job.startedAt, job.attempts]).toEqual(["reserved", iso(NOW), 0]);
-    expect(await kinds()).toEqual(["reserve"]);
+  it("calls a failure unclear exactly when isAmbiguousFailure does: a broken body, a 408, a 5xx or no session id stays reserved; a 400 is refused", async () => {
+    const unclear: readonly (readonly [string, () => Error])[] = [
+      ["a 2xx whose body broke", () => new TypeError("terminated")],
+      ["a 408", () => apiError(408)],
+      ["a 503", () => apiError(503)],
+      ["an overloaded server", overloaded],
+      ["a timeout", () => new APIConnectionTimeoutError()],
+      ["a dropped connection", connectionLost],
+      ["a reply with no session id", () => new Error("the create response held no session id")],
+    ];
+    for (const [name, error] of unclear) {
+      await rm(path.join(queueDir, ID), { recursive: true, force: true });
+      await rm(ledgerFile, { force: true });
+      expect(isAmbiguousFailure(error()), name).toBe(true);
+      const job = await startStep(await jobIn("reserved"), depsWith(fake(finished(), { createFails: error() })));
+      expect([job.status, job.attempts, job.startedAt, job.runId], name).toEqual(["reserved", 0, iso(NOW), expect.stringMatching(UUID)]);
+      expect(job.reason, name).toContain("may or may not have reached the platform");
+      expect(await kinds(), name).toEqual(["reserve"]);
+    }
+    for (const status of [400, 401, 403, 404, 409, 422, 429]) {
+      await rm(path.join(queueDir, ID), { recursive: true, force: true });
+      await rm(ledgerFile, { force: true });
+      expect(isAmbiguousFailure(apiError(status)), String(status)).toBe(false);
+      const refused = await startStep(await jobIn("reserved"), depsWith(fake(finished(), { createFails: apiError(status) })));
+      // Refused: nothing was created, so the reservation goes back at once and the attempt counts.
+      expect([refused.status, refused.attempts, refused.startedAt, refused.runId], String(status)).toEqual(["waiting", 1, null, null]);
+      expect(await kinds(), String(status)).toEqual(["reserve", "release"]);
+    }
   });
 
   it("gives the money back and spends an attempt on a 429, and fails the job on the second", async () => {
@@ -426,17 +519,85 @@ describe("startStep", () => {
     await rename(`${folder}-away`, folder);
 
     const saved = await stateOf();
-    expect([saved?.status, saved?.sessionId, saved?.startedAt]).toEqual(["reserved", null, iso(NOW)]);
+    expect([saved?.status, saved?.sessionId, saved?.startedAt, saved?.runId]).toEqual(["reserved", null, iso(NOW), expect.stringMatching(UUID)]);
+    // The session the dead tick made carries the run id it had saved.
+    expect(api.platformSessions[0]?.metadata.run).toBe(saved?.runId);
     clock = at(2);
     const job = await startStep(saved!, depsWith(api));
     expect([job.status, job.sessionId, api.created, api.sessions.length]).toEqual(["building", "sesn_1", 1, 1]);
   });
 
+  it("never makes two sessions, however a tick dies around a start", async () => {
+    // Before the save of startedAt and runId: nothing was saved and nothing created, so the next tick starts afresh, once.
+    const beforeSave = fake();
+    const folder = path.join(queueDir, ID);
+    const reserved = await jobIn("reserved");
+    // The lock check runs just before that save; the folder vanishing there makes the save fail, as a dead tick's would.
+    const vanish = async (): Promise<boolean> => {
+      await rename(folder, `${folder}-away`);
+      return true;
+    };
+    await expect(startStep(reserved, depsWith(beforeSave, { stillHoldsLock: vanish }))).rejects.toThrow();
+    await rename(`${folder}-away`, folder);
+    expect([beforeSave.created, beforeSave.sessions.length]).toEqual([0, 0]);
+    expect(await stateOf()).toEqual(reserved);
+    clock = at(1);
+    const fresh = await startStep(reserved, depsWith(beforeSave));
+    expect([fresh.status, fresh.sessionId, beforeSave.created]).toEqual(["building", "sesn_1", 1]);
+    expect(beforeSave.sessions[0]?.metadata).toEqual({ ...SHIFT_METADATA, run: fresh.runId });
+
+    // Between that save and the create: the job holds a start and a run id, the platform holds nothing.
+    await rm(folder, { recursive: true });
+    await rm(ledgerFile, { force: true });
+    clock = NOW;
+    const beforeCreate = fake();
+    beforeCreate.createSession = async () => {
+      await rename(folder, `${folder}-away`);
+      throw new Error("the tick died here");
+    };
+    await expect(startStep(await jobIn("reserved"), depsWith(beforeCreate))).rejects.toThrow();
+    await rename(`${folder}-away`, folder);
+    const orphaned = await stateOf();
+    expect([orphaned?.status, orphaned?.startedAt, orphaned?.runId]).toEqual(["reserved", iso(NOW), expect.stringMatching(UUID)]);
+    // Later ticks only look: nothing for ten minutes, then the reservation goes back with an attempt spent.
+    clock = at(2);
+    const looking = await startStep(orphaned!, depsWith(beforeCreate));
+    expect([looking.status, looking.reason]).toEqual(["reserved", LOOKING]);
+    clock = at(11);
+    const freed = await startStep(looking, depsWith(beforeCreate));
+    expect([freed.status, freed.attempts, freed.runId, beforeCreate.created]).toEqual(["waiting", 1, null, 0]);
+    expect(await kinds()).toEqual(["reserve", "release"]);
+
+    // After an unclear create that did make the session: the next tick adopts it by its run id and makes no other.
+    await rm(folder, { recursive: true });
+    await rm(ledgerFile, { force: true });
+    clock = NOW;
+    const unclear = fake(finished(), { createFails: new TypeError("terminated") });
+    unclear.createdAnyway = true;
+    const first = await startStep(await jobIn("reserved"), depsWith(unclear));
+    expect([first.status, first.sessionId]).toEqual(["reserved", null]);
+    clock = at(2);
+    const adopted = await startStep(first, depsWith(unclear));
+    expect([adopted.status, adopted.sessionId, unclear.created, unclear.sessions.length]).toEqual(["building", "sesn_1", 1, 1]);
+    expect(unclear.sessions[0]?.metadata?.run).toBe(first.runId);
+  });
+
+  it("keeps a job reserved after an unclear create that made nothing, then releases it once the lookup has found nothing for ten minutes", async () => {
+    const api = fake(finished(), { createFails: new TypeError("terminated") });
+    const first = await startStep(await jobIn("reserved"), depsWith(api));
+    expect([first.status, first.startedAt === null, first.runId === null]).toEqual(["reserved", false, false]);
+    clock = at(10);
+    const later = await startStep(first, depsWith(api));
+    expect([later.status, later.attempts, later.runId]).toEqual(["waiting", 1, null]);
+    expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "release")).toHaveLength(1);
+    expect(api.created).toBe(0);
+  });
+
   it("stops every other unsettled session that names the job, settles it once at the whole budget, and says so on the board", async () => {
-    const api = fake(finished(), { sessions: [listing("sesn_newest", SHIFT_METADATA), listing("sesn_extra", SHIFT_METADATA)] });
+    const api = fake(finished(), { sessions: [listing("sesn_newest", { ...SHIFT_METADATA, run: RUN_ID }), listing("sesn_extra", { ...SHIFT_METADATA, run: EARLIER_RUN })] });
     // The platform reports every session running, so the extra one needs the whole stop: interrupt, polls, archive.
     api.statuses = ["running"];
-    const reserved = await jobIn("reserved", { startedAt: iso(at(-3)), runDir: path.join(workRoot, "runs", ID, "r1"), baseSha: BASE });
+    const reserved = await startedJob();
     const job = await startStep(reserved, depsWith(api));
     expect([job.status, job.sessionId, api.sessions.length]).toEqual(["building", "sesn_newest", 0]);
     expect([api.interrupts, api.archived]).toEqual([1, ["sesn_extra"]]);

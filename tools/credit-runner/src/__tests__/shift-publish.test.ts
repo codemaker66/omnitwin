@@ -226,6 +226,7 @@ function readyJob(w: World, over: Partial<JobState> = {}): JobState {
     runDir: w.runDir,
     reservedAt: "2030-01-21T20:58:00.000Z",
     startedAt: "2030-01-21T21:00:00.000Z",
+    runId: null,
     interruptedAt: null,
     deniedAsks: [],
     costCents: 123,

@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
-import type { SandboxApi } from "../sandbox/api.js";
+import { isAmbiguousFailure, type SandboxApi } from "../sandbox/api.js";
 import { sandboxSystemPrompt } from "../sandbox/brief.js";
 import { bookedCost, reviewMarkdown } from "../sandbox/launcher.js";
 import { masterFacts } from "../sandbox/master.js";
@@ -32,11 +33,12 @@ import type { Pot, ShiftSettings } from "./settings.js";
  * One function per move of a job. Each tick is a fresh process, so a step
  * reads everything it needs from the job's state and leaves everything the
  * next tick needs in it. Money is committed here, and the order of the writes
- * is the safety: a reserve line before the reserved job, `startedAt` saved
- * before any create (so a later tick looks for a session before it ever makes
- * one), the session id saved the moment it exists, a settle line written once
- * per session, and a release line before a reservation is given back. A job
- * that holds a session id is never moved back to waiting.
+ * is the safety: a reserve line before the reserved job, `startedAt` and the
+ * start's run id saved before any create (so a later tick looks for that
+ * session, and no other, before it ever makes one), the session id saved the
+ * moment it exists, a settle line written once per session, and a release line
+ * before a reservation is given back. A job that holds a session id is never
+ * moved back to waiting.
  */
 
 export interface StepDeps {
@@ -88,7 +90,7 @@ const GRACE_MS = 10 * MINUTE_MS;
  * already had its grace period.
  */
 const STOP_POLLS_IN_A_TICK = 3;
-/** Slack for the platform's clock when the shift lists the sessions created since a job was reserved. */
+/** Slack for the platform's clock when the shift lists the sessions created since a job was reserved or its start began (as the launcher's createOrFind). */
 const CLOCK_SLACK_MS = 10 * MINUTE_MS;
 const MAX_ATTEMPTS = 2;
 const LOOKING = "looking for a session the last start may have made";
@@ -207,7 +209,7 @@ async function readBrief(queueDir: string, id: string): Promise<Task> {
 async function giveBack(job: JobState, deps: StepDeps, now: Date, note: string, spendsAttempt: boolean): Promise<JobState> {
   if (job.pot === null || job.cycle === null) throw new Error(`job ${job.id} holds no reservation to give back`);
   await appendLedger(deps.ledgerFile, { v: 2, kind: "release", ts: iso(now), pot: job.pot, cycle: job.cycle, job: job.id });
-  const freed: JobState = { ...job, attempts: job.attempts + (spendsAttempt ? 1 : 0), startedAt: null };
+  const freed: JobState = { ...job, attempts: job.attempts + (spendsAttempt ? 1 : 0), startedAt: null, runId: null };
   if (spendsAttempt && freed.attempts >= MAX_ATTEMPTS) {
     deps.log(`job ${job.id}: failed: ${note}`);
     return save(deps, move(freed, "failed", note, now));
@@ -245,8 +247,9 @@ export async function reserveStep(
 /**
  * Reserved to building, never making a second session (R25): a job with a
  * session id moves on; a job that may already have one (a start began, or the
- * reservation is ten minutes old) is looked up by its metadata and never
- * created for; only a fresh job creates, after saving `startedAt`. With
+ * reservation is ten minutes old) is looked up by its metadata and its start's
+ * run id, and never created for; only a fresh job creates, after saving
+ * `startedAt` and a new run id together. With
  * `holdFresh` (why no session may be created now: quiet hours, the pause) a
  * job that would create is left as it is, and nothing else changes: a live
  * session is always moved on or looked for, never stranded.
@@ -278,23 +281,32 @@ export async function startStep(job: JobState, deps: StepDeps, holdFresh?: strin
   return startFresh(job, pot, deps, now);
 }
 
+/** A session whose metadata names this shift job, as the platform lists it. */
+interface NamedSession {
+  readonly id: string;
+  /** Its metadata's `run`: the start that made it. */
+  readonly run: string | undefined;
+}
+
 /**
  * The sessions in the pot whose metadata names this shift job and that the
  * ledger has not settled, newest first. A settled session belongs to an
  * earlier attempt (a requeued job keeps its id) or was already stopped as an
- * extra: it is never adopted. Archived sessions are listed too, so one that
- * spent is never left unsettled. Only sessions created since the job was
- * reserved (or, failing that, admitted), less some slack for the platform's
- * clock, can be this job's.
+ * extra: it is never looked at again. Archived sessions are listed too, so one
+ * that spent is never left unsettled. Only sessions created since the job was
+ * reserved or its start began, whichever is earlier (failing both, since it
+ * was admitted), less ten minutes' slack for the platform's clock, can be this
+ * job's.
  */
-async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Promise<string[]> {
+async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Promise<NamedSession[]> {
   const ledger = await readLedger(deps.ledgerFile);
   const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.sessionId !== null ? [line.sessionId] : [])));
-  const since = job.reservedAt ?? job.history[0]?.at ?? job.updatedAt;
-  const createdSince = new Date(Date.parse(since) - CLOCK_SLACK_MS).toISOString();
-  const matches: string[] = [];
+  const times = [job.reservedAt, job.startedAt].flatMap((at) => (at === null ? [] : [Date.parse(at)]));
+  const since = times.length > 0 ? Math.min(...times) : Date.parse(job.history[0]?.at ?? job.updatedAt);
+  const createdSince = new Date(since - CLOCK_SLACK_MS).toISOString();
+  const matches: NamedSession[] = [];
   for await (const session of api.listSessions(createdSince)) {
-    if (session.metadata.lane === "shift" && session.metadata.job === job.id && !settled.has(session.id)) matches.push(session.id);
+    if (session.metadata.lane === "shift" && session.metadata.job === job.id && !settled.has(session.id)) matches.push({ id: session.id, run: session.metadata.run });
   }
   return matches;
 }
@@ -307,12 +319,24 @@ async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Pro
 const extraLedgerJob = (job: JobState): string => `${job.id}:extra-session`;
 
 /**
- * Sessions that name the job beside the one it follows: each is stopped (the
- * launcher's stop: interrupted, a few status reads, archived) and settled once
- * (R26, by its session id) at its listed figure or the job's whole budget,
- * whichever is higher, as not known. Returns the history note.
+ * Sessions that name the job but are not the one its start made (an earlier
+ * start's, showing up late, or any without this start's run id): each is
+ * stopped (the launcher's stop: interrupted, a few status reads, archived) and
+ * settled once (R26, by its session id) at its listed figure or the job's
+ * whole budget, whichever is higher, as not known. None is ever followed.
+ * `followed` is the session the job follows, or null when none carries this
+ * start's run id. Returns the history note.
  */
-async function stopExtraSessions(job: JobState, pot: Pot, cycle: string, api: SandboxApi, followed: string, extras: readonly string[], deps: StepDeps, now: Date): Promise<string> {
+async function stopExtraSessions(
+  job: JobState,
+  pot: Pot,
+  cycle: string,
+  api: SandboxApi,
+  followed: string | null,
+  extras: readonly string[],
+  deps: StepDeps,
+  now: Date,
+): Promise<string> {
   const log = (line: string): void => {
     deps.log(`job ${job.id}: ${line}`);
   };
@@ -351,33 +375,49 @@ async function stopExtraSessions(job: JobState, pot: Pot, cycle: string, api: Sa
     const stopped = stop.archived ? "archived" : stop.errors.length === 0 ? "stopped" : `not confirmed stopped (${stop.errors.join("; ")})`;
     said.push(`${sessionId} ${stopped} and counted at ${dollars(settledAt)}, not known`);
   }
-  return `${EXTRA_SESSIONS_NOTE}following ${followed}; ${said.join("; ")}`;
+  const following = followed === null ? "none carries this start's run id, so none is followed" : `following ${followed}`;
+  return `${EXTRA_SESSIONS_NOTE}${following}; ${said.join("; ")}`;
 }
 
+/**
+ * Looks for the session this job's start may have made (R25 b), by the
+ * metadata every start puts on it: lane "shift", this job, and this start's run
+ * id. Only that session is adopted. Every other unsettled session that names
+ * the job (an earlier start's, showing up late) is stopped and settled, never
+ * followed. A look that fails is not "none found": the job keeps its
+ * reservation and looks again next tick. Only a look that succeeded and found
+ * nothing gives the reservation back: at once, with no attempt spent, for a job
+ * whose start never began (no session can carry its run id), and, for one whose
+ * start began, once ten minutes have passed since `startedAt`, spending an
+ * attempt.
+ */
 async function lookForSession(job: JobState, pot: Pot, cycle: string, deps: StepDeps, now: Date): Promise<JobState> {
-  let matches: string[];
+  let found: string | null = null;
   let extraNote: string | null = null;
   try {
     const api = await deps.apiFor(pot);
-    matches = await findSessions(job, api, deps);
-    const [newest, ...extras] = matches;
-    // Every session but the one followed is stopped and booked before the job is saved: a crash in between leaves
-    // them settled, so the next look finds only the one to follow.
-    if (newest !== undefined && extras.length > 0) extraNote = await stopExtraSessions(job, pot, cycle, api, newest, extras, deps, now);
+    const named = await findSessions(job, api, deps);
+    // Only the session that carries this start's run id is the job's; a job with no run id began no start.
+    found = job.runId === null ? null : (named.find((session) => session.run === job.runId)?.id ?? null);
+    const extras = named.filter((session) => session.id !== found).map((session) => session.id);
+    // Every other session is stopped and booked before the job is saved: a crash in between leaves them settled,
+    // so the next look finds only the one to follow.
+    if (extras.length > 0) extraNote = await stopExtraSessions(job, pot, cycle, api, found, extras, deps, now);
   } catch (error) {
     return keep(job, deps, now, `could not look for this job's session in ${pot.id}, tried again next tick: ${why(error)}`);
   }
-  const found = matches[0] ?? null;
+  const noted = (state: JobState): JobState => (extraNote === null ? state : { ...state, history: [...state.history, { at: iso(now), status: state.status, note: extraNote }] });
   if (found !== null) {
-    deps.log(`job ${job.id}: adopted session ${found}, found by its metadata in ${pot.id}`);
+    deps.log(`job ${job.id}: adopted session ${found}, found by its metadata and run id in ${pot.id}`);
     const runDir = job.runDir ?? newRunDir(deps.settings, job, now);
-    const adopted: JobState = { ...move(job, "building", `adopted session ${found}, found by its metadata`, now), sessionId: found, startedAt: job.startedAt ?? iso(now), runDir };
-    const noted = extraNote === null ? adopted : { ...adopted, history: [...adopted.history, { at: iso(now), status: adopted.status, note: extraNote }] };
-    return save(deps, noted);
+    const adopted: JobState = { ...move(job, "building", `adopted session ${found}, found by its metadata and run id`, now), sessionId: found, startedAt: job.startedAt ?? iso(now), runDir };
+    return save(deps, noted(adopted));
   }
-  if (job.startedAt !== null && ageMs(job.startedAt, now) < LOOK_MS) return keep(job, deps, now, LOOKING);
-  if (job.startedAt === null) return giveBack(job, deps, now, "reserved over ten minutes ago and no session names it", false);
-  return giveBack(job, deps, now, "no session turned up within ten minutes of the last start", true);
+  if (job.startedAt !== null && ageMs(job.startedAt, now) < LOOK_MS) {
+    return extraNote === null ? keep(job, deps, now, LOOKING) : save(deps, { ...noted(job), reason: LOOKING, updatedAt: iso(now) });
+  }
+  if (job.startedAt === null) return giveBack(noted(job), deps, now, "reserved over ten minutes ago and no start began", false);
+  return giveBack(noted(job), deps, now, "no session carrying this start's run id turned up within ten minutes of the start", true);
 }
 
 interface Prepared {
@@ -419,8 +459,10 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
     return job;
   }
   const runDir = newRunDir(deps.settings, job, now);
-  // From this save on a session may exist: every later tick looks before it creates.
-  const starting = await save(deps, { ...job, startedAt: iso(now), runDir, baseSha, reason: null, updatedAt: iso(now) });
+  // This start's own id, in the session's metadata: a later look adopts only the session that carries it.
+  const runId = randomUUID();
+  // From this save on a session may exist: every later tick looks for it, by its run id, before it creates.
+  const starting = await save(deps, { ...job, startedAt: iso(now), runId, runDir, baseSha, reason: null, updatedAt: iso(now) });
   let sessionId: string;
   try {
     ({ sessionId } = await startSession({
@@ -433,6 +475,7 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
       files,
       title: `shift: ${task.title}`.slice(0, 200),
       metadata: { lane: "shift", job: job.id, task: job.id },
+      runId,
       log: (line) => {
         deps.log(line);
       },
@@ -448,14 +491,20 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
   return building;
 }
 
+/**
+ * A create that failed. It is unclear exactly when the launcher's
+ * isAmbiguousFailure says so: anything but a 4xx other than 408 (a broken or
+ * timed-out connection, a 408 or 5xx, a 2xx whose body broke or held no
+ * session id) may have made the session, so the job stays reserved with its
+ * start time and run id, and the next tick looks for that session. A refusal
+ * (a 4xx other than 408) made nothing: a spent credit gives the reservation
+ * back and marks the pot empty, spending no attempt; any other refusal gives
+ * it back at once and spends one.
+ */
 async function createFailed(starting: JobState, pot: Pot, deps: StepDeps, now: Date, error: unknown): Promise<JobState> {
+  if (isAmbiguousFailure(error)) return keep(starting, deps, now, `the session create may or may not have reached the platform: ${why(error)}`);
   if (isCreditGone(error)) return creditGone(starting, pot, deps, now);
-  if (error instanceof APIError && error.status === 429) {
-    return giveBack(starting, deps, now, `the platform refused the session: ${describeError(error)}`, true);
-  }
-  // A lost connection, a timeout, a 5xx or anything unknown may have reached the
-  // platform: stay reserved with startedAt set, so the next tick looks first.
-  return keep(starting, deps, now, `the session create may or may not have reached the platform: ${why(error)}`);
+  return giveBack(starting, deps, now, `the platform refused the session: ${describeError(error)}`, true);
 }
 
 /**

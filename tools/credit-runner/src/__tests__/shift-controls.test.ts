@@ -224,6 +224,7 @@ function controlJobOf(day: string, fields: Partial<JobState> = {}): JobState {
     runDir: null,
     reservedAt: null,
     startedAt: null,
+    runId: null,
     interruptedAt: null,
     deniedAsks: [],
     costCents: null,
@@ -746,13 +747,17 @@ describe("no single job blocks the day", () => {
 });
 
 describe("a pause meets a start that may already have a session (R25 b)", () => {
+  /** The run id the start saved with its start time; the session it made carries it. */
+  const RUN_ID = "2a9c4e6f-8b1d-4f3a-9c5e-7d0b2f4a6c8e";
   const listed = (job: string): FakeApi =>
-    new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { sessions: [{ id: "sesn_orphan", status: "idle", metadata: { lane: "shift", job, task: job } }] });
+    new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), {
+      sessions: [{ id: "sesn_orphan", status: "idle", metadata: { lane: "shift", job, task: job, run: RUN_ID } }],
+    });
   const unlisted = (): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy));
 
   it("adopts the session a start began, though the shift is paused, and creates nothing", async () => {
     await pause(workRoot, PAUSE_REASON, new Date(clock));
-    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(11)), startedAt: iso(minutesAgo(11)) });
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(11)), startedAt: iso(minutesAgo(11)), runId: RUN_ID });
     const api = listed("job-r");
     await tick(tickDeps({ api }));
     expect(await jobById("job-r")).toMatchObject({ status: "building", sessionId: "sesn_orphan" });
