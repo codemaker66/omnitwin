@@ -51,12 +51,11 @@ kind: fix
 ${SPEC}
 `;
 
-// Strings the private-text scan must let through though they are shaped like addresses, joined at run
-// time so this file holds no address-shaped literal for a public-text check to flag.
-const AT = "@";
-const RETINA_IMAGE = `logo${AT}2x.png`;
-const PATCH_FILE = `patches/${AT}scope__pkg${AT}9.1.0.patch`;
-const GITHUB_NOREPLY = `1+a-bot${AT}users.noreply.github.com`;
+// Strings the private-text scan must let through though they are shaped like addresses: file names with
+// file-type endings, and a bot's GitHub no-reply address.
+const RETINA_IMAGE = "logo@2x.png";
+const PATCH_FILE = "patches/@scope__pkg@9.1.0.patch";
+const GITHUB_NOREPLY = "1+a-bot@users.noreply.github.com";
 
 const dirs: string[] = [];
 afterEach(async () => {
