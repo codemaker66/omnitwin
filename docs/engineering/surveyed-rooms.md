@@ -357,7 +357,8 @@ Version 2 adds to version 1, which the tools wrote before #452: `room`, each wal
 `kind`, `atlas.files`, the whole `floor` block and the largest-first rule. A version 1 record is
 refused saying that the tools write version 2 from #452 on, what a version 1 record lacks, and that
 the room must be built again with tools that include #452; it does not advise republishing, since
-tools from before #452 would write version 1 again. No version 2 record has been published yet.
+tools from before #452 would write version 1 again. The Saloon's is the first version 2 record
+published: its set is in the web's public files and its room is listed in the registry.
 Two things are assumptions the tools have yet to state, and the reader holds them:
 
 - **The floor photograph's orientation.** The ceiling photograph has its columns along planner +x
