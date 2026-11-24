@@ -5,8 +5,7 @@ import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessi
 import { APIError } from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { replaceFile } from "../../atomic-file.js";
-import { readKey } from "../../keys.js";
-import { type SandboxApi, sdkSandboxApi } from "../../sandbox/api.js";
+import type { SandboxApi } from "../../sandbox/api.js";
 import { REPO_DIR, REPO_URL, sandboxSystemPrompt } from "../../sandbox/brief.js";
 import { type FollowResult, finishSession, followOnce, listCostUsd, stopFollowedSession } from "../../sandbox/session.js";
 import { ensureSandbox, environmentParams, readState } from "../../sandbox/setup.js";
@@ -123,8 +122,12 @@ export interface FramesTrialDeps {
   readonly pot: Pot;
   readonly now: () => Date;
   readonly log: (line: string) => void;
-  /** Test seam; by default the pot's key file is read when needed and handed straight to the SDK client. */
-  readonly apiFor?: (pot: Pot) => Promise<SandboxApi>;
+  /**
+   * Builds the pot's client. The trial has no client of its own: the shift
+   * command hands it keyFileApi, so its key is read under the same checks and
+   * its client has the same limits as every other shift client.
+   */
+  readonly apiFor: (pot: Pot) => Promise<SandboxApi>;
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
@@ -141,10 +144,6 @@ export interface FramesTrialResult {
 const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const stampOf = (when: Date): string => when.toISOString().replace(/[-:]/gu, "").replace(/\.\d+Z$/u, "Z");
-
-async function defaultApiFor(settings: ShiftSettings, pot: Pot): Promise<SandboxApi> {
-  return sdkSandboxApi(await readKey(path.join(settings.keyDir, pot.keyFile)));
-}
 
 /**
  * Reserves $3 in the shift's ledger, makes one session, follows it by polling
@@ -164,7 +163,7 @@ export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrial
   const cycle = currentCycle(pot, started).start;
   await mkdir(runDir, { recursive: true });
 
-  const api = await (deps.apiFor === undefined ? defaultApiFor(settings, pot) : deps.apiFor(pot));
+  const api = await deps.apiFor(pot);
 
   // The pot's agent is reused as it is: its state file, if present, is read and left alone.
   const stateFile = path.join(settings.workRoot, "state", `${pot.id}.json`);

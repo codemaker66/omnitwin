@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionEvent } from "../sandbox/api.js";
 import { readLedger } from "../shift/ledger.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
-import { framesEnvironmentParams, framesSessionParams, FRAMES_ENVIRONMENT_NAME, runFramesTrial } from "../shift/trials/frames-trial.js";
+import { framesEnvironmentParams, framesSessionParams, FRAMES_ENVIRONMENT_NAME, runFramesTrial, type FramesTrialDeps } from "../shift/trials/frames-trial.js";
 import { idle, running } from "./events.js";
 import { DEFAULT_FILES, FakeApi } from "./fake-api.js";
 
@@ -156,6 +156,14 @@ describe("runFramesTrial's exits (no key, no network)", () => {
     expect(api.interrupts).toBe(1);
     const settle = (await ledger()).find((line) => line.kind === "settle");
     expect(settle?.kind === "settle" && settle.costCents === 300 && !settle.costKnown).toBe(true);
+  });
+
+  it("has no client of its own: apiFor is required, so the trial's client is built only where the shift command builds every client", async () => {
+    const { deps } = await setup(new FakeApi([{ history: [], stream: [] }]));
+    const { apiFor: _given, ...withoutApiFor } = deps;
+    // @ts-expect-error The trial builds no client by itself; the shift command hands it keyFileApi.
+    const missing: FramesTrialDeps = withoutApiFor;
+    expect(Object.keys(missing)).not.toContain("apiFor");
   });
 
   it("settles a finished session at the platform's figure, known", async () => {
