@@ -273,7 +273,8 @@ A create that fails without saying whether a session was made (the launcher's ru
 leaves the job reserved, and later ticks look for the session that carries the run id, from ten minutes before the
 reservation or the start, whichever is earlier. Only that session is adopted. A look that fails is tried again on the
 next tick; only a look that answered and found nothing, ten minutes after the start, gives the reservation back and
-spends an attempt. A create the server refused gives it back at once.
+spends an attempt. A create the server refused gives it back at once, and so does a start that failed on this machine
+before its create went out (the run folder or `kickoff.md` could not be written), with that reason; both spend an attempt.
 
 Once a local day, before the day's first reserve, the tick admits a control from
 `controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its

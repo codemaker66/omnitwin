@@ -652,6 +652,35 @@ describe("startStep", () => {
     expect(await kinds()).toEqual(["reserve", "release"]);
   });
 
+  it("releases at once, with its own reason and an attempt, when the run folder cannot be written before any create is sent", async () => {
+    const api = fake();
+    const job = await jobIn("reserved");
+    // The run folder's parent is a file, so startSession's mkdir of <runDir>/outputs fails before the create.
+    await mkdir(path.join(workRoot, "runs"), { recursive: true });
+    await writeFile(path.join(workRoot, "runs", ID), "not a folder");
+    const first = await startStep(job, depsWith(api));
+    // Nothing was sent, so nothing is looked for and nothing waits ten minutes.
+    expect([first.status, first.attempts, first.startedAt, first.runId, api.sessions.length, api.listCalls]).toEqual(["waiting", 1, null, null, 0, 0]);
+    expect(first.reason).toMatch(/^the start failed on this machine before any create was sent: /u);
+    expect(first.reason).not.toContain("may or may not");
+    expect(await kinds()).toEqual(["reserve", "release"]);
+    expect(await stateOf()).toEqual(first);
+  });
+
+  it("never releases a start whose create was sent, though something on this machine fails after it", async () => {
+    const api = fake();
+    const failingLog = (line: string): void => {
+      if (line.startsWith("Session sesn_1 is")) throw new Error("the log cannot be written");
+      logs.push(line);
+    };
+    const first = await startStep(await jobIn("reserved"), depsWith(api, { log: failingLog }));
+    // The create went out and made sesn_1: the job stays reserved with its run id, and the next look adopts it.
+    expect([first.status, first.sessionId, api.created, await kinds()]).toEqual(["reserved", null, 1, ["reserve"]]);
+    clock = at(1);
+    const next = await startStep(first, depsWith(api));
+    expect([next.status, next.sessionId, api.created]).toEqual(["building", "sesn_1", 1]);
+  });
+
   it("gives a reservation back without starting when its pot has since been held", async () => {
     const api = fake();
     const deps = depsWith(api, { settings: settings([{ ...POT, hold: "paused by hand" }]) });

@@ -464,10 +464,22 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
   const runId = randomUUID();
   // From this save on a session may exist: every later tick looks for it, by its run id, before it creates.
   const starting = await save(deps, { ...job, startedAt: iso(now), runId, runDir, baseSha, reason: null, updatedAt: iso(now) });
+  // startSession writes the run folder and kickoff.md before it sends the create. The create is marked as it
+  // goes out, so a failure before it (sent: false) is this machine's own, and nothing can have been made.
+  const create = { sent: false };
+  const marked = new Proxy(api, {
+    get(target, property, receiver): unknown {
+      if (property !== "createSession") return Reflect.get(target, property, receiver);
+      return (params: Parameters<SandboxApi["createSession"]>[0]) => {
+        create.sent = true;
+        return target.createSession(params);
+      };
+    },
+  });
   let sessionId: string;
   try {
     ({ sessionId } = await startSession({
-      api,
+      api: marked,
       state,
       facts: { task, baseSha, branch: branchOf(job) },
       budgetUsd: job.budgetCents / 100,
@@ -484,6 +496,10 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
       lookUpAfterUnclearCreate: false,
     }));
   } catch (error) {
+    // Nothing went out: the reservation is given back at once with this machine's own reason, spending an attempt
+    // as a refused create does, so a fault that stays (a full disk, a file where the run folder goes) fails the job.
+    if (!create.sent) return giveBack(starting, deps, now, `the start failed on this machine before any create was sent: ${describeError(error)}`, true);
+    // Once the create has gone out, whatever failed, the session may exist: createFailed decides.
     return createFailed(starting, pot, deps, now, error);
   }
   // Saved before anything else; if this save fails, the next tick finds the session by its metadata.
