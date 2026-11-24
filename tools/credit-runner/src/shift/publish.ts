@@ -22,7 +22,8 @@ export { findPrivateText } from "./private-text.js";
  * files it returned. It is checked again on what will actually be pushed:
  *
  * - the returned diff.patch;
- * - in every pushed commit: protected paths, deleted tests, files that steer git or gitleaks, binary files, private text;
+ * - in every pushed commit: protected paths, deleted tests, files that steer git or gitleaks, binary files, private text,
+ *   and a message that would link or close an issue or mention someone on GitHub;
  * - gitleaks;
  * - master.
  *
@@ -890,20 +891,58 @@ function refusePrivate(found: readonly Found[]): void {
 }
 
 /**
+ * What a pushed commit's message must not hold, by the rule each breaks: on
+ * push GitHub links an issue a message names (and adds a "referenced" event
+ * to it), a closing keyword closes the issue once the commit reaches master,
+ * and an @mention names a person or team. The patterns are inert()'s: an `@`
+ * after a word character (an address) is left alone.
+ */
+const GITHUB_LINK_RULES: readonly (readonly [string, RegExp])[] = [
+  ["a closing keyword with an issue reference", /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?[ \t]*(?:[\w.-]+\/[\w.-]+)?#\d/iu],
+  ["an issue reference", /#\d|\bGH-\d/iu],
+  ["an @mention", /(?<!\w)@[A-Za-z0-9-]/u],
+];
+
+/** The rules a commit message breaks, in GITHUB_LINK_RULES's order; empty when it acts on nothing on GitHub. */
+export function gitHubLinksIn(message: string): string[] {
+  return GITHUB_LINK_RULES.filter(([, pattern]) => pattern.test(message)).map(([rule]) => rule);
+}
+
+interface Link {
+  readonly rule: string;
+  readonly commit: Commit;
+}
+
+/** The reason names each rule and the commits that break it (ours, short), never the message's text. */
+function refuseLinks(links: readonly Link[]): void {
+  if (links.length === 0) return;
+  const parts = GITHUB_LINK_RULES.flatMap(([rule]) => {
+    const commits = unique(links.filter((link) => link.rule === rule).map((link) => `commit ${link.commit.short}`));
+    return commits.length === 0 ? [] : [`${rule} (${commits.join(", ")})`];
+  });
+  refuse(`commit messages would act on GitHub when pushed: ${parts.join("; ")}`, false);
+}
+
+/**
  * Every gate that reads content, run over each pushed commit on its own. The
  * plain push publishes every commit, so a blob, a line or a file name added in
  * one commit and removed in the next is published even though the net diff
- * never shows it.
+ * never shows it. Each commit's message goes to GitHub as it is written, so a
+ * message that would link or close an issue or mention someone is refused too.
  */
 async function checkEveryCommit(ctx: Publishing, base: string): Promise<void> {
   const found: Found[] = [];
+  const links: Link[] = [];
   for (const commit of await newCommits(ctx, base)) {
     const touched = await touchedBetween(ctx, `${commit.sha}^`, commit.sha);
     checkTouched(touched, commit);
     await refuseBinaries(ctx, commit, touched);
     found.push(...(await privateTextIn(ctx, commit, touched)));
+    const message = await gitMust(ctx, ["show", "--no-patch", "--format=%B", commit.sha], "could not read a new commit's message", true);
+    links.push(...gitHubLinksIn(message).map((rule) => ({ rule, commit })));
   }
   refusePrivate(found);
+  refuseLinks(links);
 }
 
 /** A clean merge with master as it is now, or the job goes back to waiting once (R30). */

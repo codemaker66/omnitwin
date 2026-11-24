@@ -11,7 +11,7 @@ import type { Review } from "../sandbox/review.js";
 import type { SessionRunResult, VerifyReport } from "../sandbox/session.js";
 import { allowListedEnv, runChild } from "../shift/child.js";
 import { REQUEUE_REASON, type JobState } from "../shift/jobs.js";
-import { findPrivateText, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor, publishJob, sameDiff, type PublishDeps } from "../shift/publish.js";
+import { findPrivateText, gitHubLinksIn, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor, publishJob, sameDiff, type PublishDeps } from "../shift/publish.js";
 import type { ShiftSettings } from "../shift/settings.js";
 import { parseTask } from "../task.js";
 import { exposeToEveryone, makePrivate } from "./key-files.js";
@@ -512,6 +512,50 @@ describe("publishJob", () => {
     expect(r).toMatchObject({ ok: false, retry: false });
     expect(r.ok ? "" : r.reason).toContain("a commit message");
     expect(fakes.pushes()).toBe(0);
+  });
+
+  it("knows the text in a commit message that would act on a GitHub issue or person, and leaves addresses and other text alone", () => {
+    const CLOSING = "a closing keyword with an issue reference";
+    const ISSUE = "an issue reference";
+    const MENTION = "an @mention";
+    const cases: readonly (readonly [string, readonly string[]])[] = [
+      ["Fixes #12", [CLOSING, ISSUE]],
+      ["closed: #3", [CLOSING, ISSUE]],
+      ["RESOLVES other-owner/other-repo#9", [CLOSING, ISSUE]],
+      ["fix #4 and close #5", [CLOSING, ISSUE]],
+      ["see #45 for the history", [ISSUE]],
+      ["prefixes #7", [ISSUE]],
+      ["as other-owner/other-repo#8 did", [ISSUE]],
+      ["as GH-7 asked", [ISSUE]],
+      ["thanks @someone", [MENTION]],
+      ["reviewed by (@a-team)", [MENTION]],
+      ["fix: two() returns 2", []],
+      ["fixes the C# example and item 3", []],
+      ["Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", []],
+      [`Co-authored-by: A Bot <${GITHUB_NOREPLY}>`, []],
+    ];
+    for (const [message, rules] of cases) expect(gitHubLinksIn(message), message).toEqual(rules);
+  });
+
+  it("refuses commit messages that would act on GitHub issues or people when pushed, naming the rule and the commit, never the text", async () => {
+    const w = await world({
+      commits: [
+        { change: { "lib.mjs": FIXED }, message: `fix: two() returns 2\n\nFixes #123\n\n${TRAILER}` },
+        { change: { "__tests__/lib.test.mjs": TEST }, message: `test: two() returns 2\n\nSee #456 and GH-789\n\n${TRAILER}` },
+        { change: { "win.txt": WIN_AFTER }, message: `chore: the second line\n\nThanks @someone\n\n${TRAILER}` },
+      ],
+    });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    const reason = r.ok ? "" : r.reason;
+    expect(reason).toMatch(/^commit messages would act on GitHub when pushed: /u);
+    expect(reason).toMatch(/a closing keyword with an issue reference \(commit [0-9a-f]{10}\)/u);
+    expect(reason).toMatch(/an issue reference \(commit [0-9a-f]{10}, commit [0-9a-f]{10}\)/u);
+    expect(reason).toMatch(/an @mention \(commit [0-9a-f]{10}\)/u);
+    for (const text of ["#123", "#456", "GH-789", "@someone"]) expect(reason).not.toContain(text);
+    expect(fakes.pushes()).toBe(0);
+    expect(fakes.ghCalls("create")).toHaveLength(0);
   });
 
   it("does not push when the applied branch differs from the returned diff.patch", async () => {

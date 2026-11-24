@@ -307,6 +307,7 @@ repository only**, with **contents** and **pull requests** permissions and
 nothing else; never give it the **workflows** permission. Each run is rebuilt
 in the shift's own clone from its format-patch files, checked again (the
 returned diff.patch, protected paths, deleted tests, binary files, private text,
+commit messages that would link or close an issue or mention someone on GitHub,
 gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
 draft pull request. In its description every string from the run (the verifier's
 result and problems, the review's flags and the file names in them, the session id)
