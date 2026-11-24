@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { APIConnectionTimeoutError } from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
+import type { SandboxApi } from "../sandbox/api.js";
 import { readBoard } from "../shift/board.js";
 import { readPause } from "../shift/controls.js";
 import { TICK_LOCK } from "../shift/tick-lock.js";
@@ -153,25 +153,43 @@ describe("relative paths", () => {
 });
 
 describe("the shift's API client", () => {
-  it("gives a call up after its own timeout and tries it once more, no more", async () => {
+  it("gives a call up after a minute and tries it once more, no more: shiftClient's own limits", async () => {
     expect(SHIFT_CLIENT_LIMITS).toEqual({ timeout: 60_000, maxRetries: 1 });
-    let calls = 0;
-    const hanging = sdkSandboxApi(
-      "stand-in-key",
-      (_input, init) => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const hanging = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
         calls += 1;
         return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => {
             reject(new DOMException("aborted", "AbortError"));
           });
         });
-      },
-      {},
-      { ...SHIFT_CLIENT_LIMITS, timeout: 50 },
-    );
-    const error: unknown = await hanging.retrieveSession("sesn_x").catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(APIConnectionTimeoutError);
-    expect(calls).toBe(2);
+      };
+      let settled = false;
+      const outcome = shiftClient(WELL_SHAPED_KEY, hanging, {})
+        .retrieveSession("sesn_x")
+        .then(
+          () => "answered",
+          (caught: unknown) => caught,
+        )
+        .finally(() => {
+          settled = true;
+        });
+      // Just short of a minute, the first call is still waited on.
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect([calls, settled]).toEqual([1, false]);
+      // Past it, the call is given up and tried once more (after the SDK's back-off of under a second), and that one is given up a minute later.
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect([calls, settled]).toEqual([2, true]);
+      expect(await outcome).toBeInstanceOf(APIConnectionTimeoutError);
+      // No third call, however long it waits.
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
