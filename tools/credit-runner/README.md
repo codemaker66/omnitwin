@@ -249,7 +249,7 @@ outside the repository. Its fields:
 | Field | Meaning |
 |---|---|
 | `workRoot` | The shift's work root, where every state file lives. Required. |
-| `keyDir` | The folder holding the pots' key files and the GitHub token file. As with the launcher, the shift refuses a key folder inside the repository (followed through junctions) and a key or token file anyone but its owner can read; `setup-keys.ps1` leaves them right. |
+| `keyDir` | The folder holding the pots' key files and the GitHub token file. As with the launcher, the shift refuses a key folder inside the repository or any other git work tree (a `.git` file or folder in it or in a folder above it, checked where the folder really is, through junctions and links, and as written) and a key or token file anyone but its owner can read; `setup-keys.ps1` leaves them right. |
 | `pots` | Each pot: `id` (neutral, used in logs and the ledger), `label` (shown on the board only), `keyFile` (a bare file name in `keyDir`), `grantUsd`, `cycleStart`, `cycleEnd`, `reserveUsd` (default 10), `confirmedNoCard` and `hold` (a reason, or null). A pot is used only when `confirmedNoCard` is true and `hold` is null. |
 | `githubTokenFile` | A bare file name in `keyDir`, or null until there is a token. |
 | `publisherRepo` | The shift's own clone, inside the work root, made by its set-up step (it holds a `.night-shift-publisher` marker). Delivery runs no git command anywhere else. |

@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { deletedTests, protectedPathViolations } from "../git.js";
-import { insideRepository, keyFileExposure } from "../keys.js";
+import { keyFileExposure, keyFolderProblem } from "../keys.js";
 import { inlineCode } from "../sandbox/launcher.js";
 import { carefulFlags, type Review } from "../sandbox/review.js";
 import type { SessionRunResult } from "../sandbox/session.js";
@@ -1041,13 +1041,18 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
 /**
  * The token from `<keyDir>/<githubTokenFile>`, or null when none is set up yet.
  * As the launcher does for a key, it refuses a key folder inside the
- * repository (followed through junctions) and a token file others can read.
- * An error names the file's name only, never its folder or content.
+ * repository or any other git work tree (keys.ts's keyFolderProblem) and a
+ * token file others can read. An error names the file's name only, never its
+ * folder or content.
  */
 async function readTokenFile(settings: ShiftSettings): Promise<string | null> {
   if (settings.githubTokenFile === null) return null;
   const name = settings.githubTokenFile;
-  if (await insideRepository(settings.keyDir)) throw new Error(`the GitHub token file ${name} is in a key folder inside the repository; keep the folder outside it`);
+  const folderProblem = await keyFolderProblem(settings.keyDir);
+  if (folderProblem === "repository") throw new Error(`the GitHub token file ${name} is in a key folder inside the repository; keep the folder outside it`);
+  if (folderProblem === "work-tree") {
+    throw new Error(`the GitHub token file ${name} is in a key folder inside a git work tree (a .git in it or a folder above it); keep the folder outside every repository`);
+  }
   const file = path.join(settings.keyDir, name);
   let exposure: string[];
   try {

@@ -1,11 +1,11 @@
-import { lstat, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { expandHome } from "../config.js";
 import { git } from "../git.js";
-import { insideRepository, keyFileExposure, keyFilePresent, readKey, realPathOf } from "../keys.js";
+import { keyFileExposure, keyFilePresent, keyFolderProblem, readKey } from "../keys.js";
 import { describeError, parseTask } from "../task.js";
 import { type SandboxApi, sdkSandboxApi } from "./api.js";
 import { sandboxSystemPrompt } from "./brief.js";
@@ -21,21 +21,6 @@ const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 // The key-folder checks live in keys.ts, shared with the night shift.
 export { isInsideFolder } from "../keys.js";
-
-/** Whether `folder` or any folder above it holds a `.git` entry: a checkout's folder, or the file a linked worktree or submodule has. */
-async function gitEntryAbove(folder: string): Promise<boolean> {
-  for (let current = folder; ; ) {
-    try {
-      await lstat(path.join(current, ".git"));
-      return true;
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR"))) throw error;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) return false;
-    current = parent;
-  }
-}
 
 /**
  * Said in the usage and printed at the start of every `run`: the launcher is
@@ -137,14 +122,14 @@ export async function main(argv: readonly string[], seams: { readonly api?: Sand
   const keyDir = path.resolve(expandHome(raw.keyDir));
   const keyFile = path.join(keyDir, raw.keyFile);
   const stateFile = path.join(config.workRoot, "state.json");
-  // A key folder in the repository, or in any git work tree, is one careless `git add` from a public record.
-  // Both where the folder really is and the path as written are checked: a link can lead into a work tree, or out of one.
-  const keyDirReal = await realPathOf(keyDir);
-  const keyDirProblem = (await insideRepository(keyDir))
-    ? `the key folder ${keyDir} is inside the repository; keep it outside (keyDir in the config, -KeyDir for setup-keys.ps1)`
-    : (await gitEntryAbove(keyDirReal)) || (await gitEntryAbove(keyDir))
-      ? `the key folder ${keyDir} is inside a git work tree (a .git in it or a folder above it); keep it outside every repository (keyDir in the config, -KeyDir for setup-keys.ps1)`
-      : null;
+  // A key folder in the repository, or in any git work tree, is one careless `git add` from a public record (keys.ts's rule, shared with the night shift).
+  const folderProblem = await keyFolderProblem(keyDir);
+  const keyDirProblem =
+    folderProblem === "repository"
+      ? `the key folder ${keyDir} is inside the repository; keep it outside (keyDir in the config, -KeyDir for setup-keys.ps1)`
+      : folderProblem === "work-tree"
+        ? `the key folder ${keyDir} is inside a git work tree (a .git in it or a folder above it); keep it outside every repository (keyDir in the config, -KeyDir for setup-keys.ps1)`
+        : null;
 
   if (command === "status") {
     const present = await keyFilePresent(keyFile);

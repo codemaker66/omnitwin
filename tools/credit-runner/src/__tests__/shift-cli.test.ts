@@ -274,6 +274,29 @@ describe("shift trial-frames", () => {
     expect(printed.join("\n")).toContain("pot-2 is not confirmed as having no card");
     expect(clientsBuilt).toEqual([]);
   });
+
+  it("refuses a private, well-shaped key in a folder inside another git work tree before any client is built, reserving nothing", async () => {
+    const trees = await otherWorkTrees();
+    const fetched = vi.fn(() => Promise.reject(new Error("no request may be made")));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      for (const keyDir of trees.keyDirs) {
+        await privateKeyIn(keyDir, "pot-1.key");
+        const settingsInTree = path.join(root, "settings-in-tree.json");
+        await writeFile(settingsInTree, JSON.stringify({ ...JSON.parse(await readFile(settingsFile, "utf8")), keyDir }));
+        printed = [];
+        // The shift command's own key reader, as processDeps wires it.
+        expect(await runShift(["trial-frames", "--pot", "pot-1", "--settings", settingsInTree], { ...deps(), apiFor: keyFileApi }), keyDir).toBe(1);
+        expect(printed.join("\n"), keyDir).toContain("its key folder is inside a git work tree");
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      await trees.unlink();
+    }
+    expect(fetched).not.toHaveBeenCalled();
+    // Nothing was reserved: the client is asked for before the trial's reserve line.
+    await expect(readFile(path.join(workRoot, "ledger.jsonl"), "utf8")).rejects.toThrow();
+  });
 });
 
 describe("keyFileApi", () => {
@@ -324,7 +347,66 @@ describe("keyFileApi", () => {
       await removeLink(link);
     }
   });
+
+  it("refuses a private, well-shaped key in a folder inside another git work tree, as the launcher does, before any client is built", async () => {
+    const settings = await loadSettings(settingsFile);
+    const pot = settings.pots[0];
+    if (pot === undefined) throw new Error("no pot");
+    const trees = await otherWorkTrees();
+    const fetched = vi.fn(() => Promise.reject(new Error("no request may be made")));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      for (const keyDir of trees.keyDirs) {
+        await privateKeyIn(keyDir, "pot-1.key");
+        const message = await messageOf({ ...settings, keyDir }, pot);
+        expect(message, path.relative(root, keyDir)).toBe(
+          "the key file pot-1.key for pot pot-1 cannot be used (its key folder is inside a git work tree (a .git in it or a folder above it); keep the folder outside every repository)",
+        );
+        expect(message).not.toContain(root);
+      }
+      // The same key, in a folder no work tree holds, builds the client: the folder alone was the reason.
+      await privateKeyIn(trees.outside, "pot-1.key");
+      expect(await messageOf({ ...settings, keyDir: trees.outside }, pot)).toBe("built a client");
+    } finally {
+      vi.unstubAllGlobals();
+      await trees.unlink();
+    }
+    expect(fetched).not.toHaveBeenCalled();
+  });
 });
+
+/** A synthetic workspace key of the shape the runner takes, built here so no key-shaped literal sits in the source. */
+const WELL_SHAPED_KEY = ["sk", "ant", "api03", "w".repeat(40)].join("-");
+
+/** Writes the synthetic key into `keyDir` (made if missing) as a file only its owner can read. */
+async function privateKeyIn(keyDir: string, name: string): Promise<void> {
+  await mkdir(keyDir, { recursive: true });
+  const file = path.join(keyDir, name);
+  await writeFile(file, `${WELL_SHAPED_KEY}\n`);
+  await makePrivate(file);
+}
+
+/**
+ * Key folders inside git work trees other than this repository: under a
+ * checkout's .git folder two levels up, in a linked worktree (whose .git is a
+ * file), and through a link from outside into the checkout (only the real path
+ * shows the .git); plus a folder no work tree holds.
+ */
+async function otherWorkTrees(): Promise<{ readonly keyDirs: readonly string[]; readonly outside: string; unlink(): Promise<void> }> {
+  const checkout = path.join(root, "other-checkout");
+  await mkdir(path.join(checkout, ".git"), { recursive: true });
+  await mkdir(path.join(checkout, "sub"), { recursive: true });
+  const worktree = path.join(root, "linked-worktree");
+  await mkdir(worktree, { recursive: true });
+  await writeFile(path.join(worktree, ".git"), "gitdir: ../other-checkout/.git/worktrees/w\n");
+  const intoCheckout = path.join(root, "into-checkout");
+  await symlink(path.join(checkout, "sub"), intoCheckout, process.platform === "win32" ? "junction" : "dir");
+  return {
+    keyDirs: [path.join(checkout, "deep", "keys"), worktree, path.join(intoCheckout, "keys")],
+    outside: path.join(root, "outside", "keys"),
+    unlink: () => removeLink(intoCheckout),
+  };
+}
 
 /** Removes a junction or symlink itself, never what it points at. */
 async function removeLink(link: string): Promise<void> {

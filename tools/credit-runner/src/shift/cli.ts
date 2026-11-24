@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { insideRepository, keyFileExposure, readKey } from "../keys.js";
+import { keyFileExposure, keyFolderProblem, readKey } from "../keys.js";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
 import { describeError } from "../task.js";
 import { buildBoard, readBoard, type Board } from "./board.js";
@@ -89,12 +89,15 @@ const codeOf = (error: unknown): string | null => (error instanceof Error && "co
  * The real apiFor: the pot's key file read now, trimmed and shape-checked,
  * straight into the SDK client. Never cached, never put in an environment
  * variable; an error names the file's name only, never its folder or content.
- * As the launcher does, it refuses first a key folder inside the repository
- * (followed through junctions) and then a key file others can read.
+ * It refuses first a key folder inside the repository or any other git work
+ * tree (keys.ts's keyFolderProblem, the launcher's own rule) and then a key
+ * file others can read.
  */
 export async function keyFileApi(settings: ShiftSettings, pot: Pot): Promise<SandboxApi> {
   const cannot = (why: string): Error => new Error(`the key file ${pot.keyFile} for pot ${pot.id} cannot be used (${why})`);
-  if (await insideRepository(settings.keyDir)) throw cannot("its key folder is inside the repository; keep the folder outside it");
+  const folderProblem = await keyFolderProblem(settings.keyDir);
+  if (folderProblem === "repository") throw cannot("its key folder is inside the repository; keep the folder outside it");
+  if (folderProblem === "work-tree") throw cannot("its key folder is inside a git work tree (a .git in it or a folder above it); keep the folder outside every repository");
   const file = path.join(settings.keyDir, pot.keyFile);
   try {
     await stat(file);

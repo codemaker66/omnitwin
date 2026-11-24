@@ -1138,4 +1138,54 @@ describe("publishDepsFor", () => {
       "the GitHub token file github-token.txt is in a key folder inside the repository; keep the folder outside it",
     );
   });
+
+  it("refuses a private, well-shaped token in a key folder inside another git work tree, as the launcher refuses a key there, naming the file only", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "publish-token-tree-"));
+    dirs.push(root);
+    // A checkout's .git folder above the key folder, and a linked worktree's .git file in it.
+    const checkout = path.join(root, "other-checkout");
+    await mkdir(path.join(checkout, ".git"), { recursive: true });
+    const worktree = path.join(root, "linked-worktree");
+    await mkdir(worktree);
+    await writeFile(path.join(worktree, ".git"), "gitdir: ../other-checkout/.git/worktrees/w\n");
+    // A synthetic token of the classic shape, built here so no token-shaped literal sits in the source.
+    const token = ["ghp", "t".repeat(36)].join("_");
+    const settingsIn = (keyDir: string): ShiftSettings => ({
+      workRoot: root,
+      keyDir,
+      repoUrl: "https://github.com/o/r.git",
+      baseBranch: "master",
+      publisherRepo: path.join(root, "publisher"),
+      gitleaksPath: GITLEAKS,
+      githubTokenFile: "github-token.txt",
+      pots: [],
+      dayCapUsd: 40,
+      maxRunningPerPot: 2,
+      maxOpenPrs: 8,
+      quietHours: null,
+      privateNames: [],
+    });
+    const readIn = async (keyDir: string): Promise<string> => {
+      await mkdir(keyDir, { recursive: true });
+      const file = path.join(keyDir, "github-token.txt");
+      await writeFile(file, `${token}\n`);
+      await makePrivate(file);
+      return publishDepsFor(settingsIn(keyDir), () => undefined)
+        .readToken()
+        .then(
+          (read) => (read === token ? "read the token" : `read ${String(read)}`),
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        );
+    };
+    for (const keyDir of [path.join(checkout, "deep", "keys"), worktree]) {
+      const message = await readIn(keyDir);
+      expect(message, keyDir).toBe(
+        "the GitHub token file github-token.txt is in a key folder inside a git work tree (a .git in it or a folder above it); keep the folder outside every repository",
+      );
+      expect(message).not.toContain(root);
+      expect(message).not.toContain(token);
+    }
+    // The same token, in a folder no work tree holds, is read: the folder alone was the reason.
+    expect(await readIn(path.join(root, "outside", "keys"))).toBe("read the token");
+  });
 });
