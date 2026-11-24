@@ -446,7 +446,8 @@ describe("the shift command", () => {
     } finally {
       await removeLink(link);
     }
-  }, 30_000);
+    // A cold tsx start on a loaded machine has taken over a minute; the launcher's matching test has two.
+  }, 120_000);
 
   it("is what the package's shift script runs", async () => {
     const manifest = JSON.parse(await readFile(path.join(PACKAGE_DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
