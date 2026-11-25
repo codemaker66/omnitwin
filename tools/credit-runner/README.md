@@ -320,7 +320,9 @@ in the shift's own clone from its format-patch files, checked again (the
 returned diff.patch, protected paths, deleted tests, binary files, private text,
 commit messages that would link or close an issue or mention someone on GitHub,
 gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
-draft pull request. In its description every string from the run (the verifier's
+draft pull request. A change that would need the hardware GPU run is never opened unattended, because that run executes the change on this PC; the shift asks the repository's own scope rule and holds such a job for a person.
+The rule is `.github/gpu/gpu-scope.mjs` as the job's base commit holds it (never the branch's copy), run with node
+in the shift's own clone; a job it cannot answer for is held too. In its description every string from the run (the verifier's
 result and problems, the review's flags and the file names in them, the session id)
 is one code span, as in `review.md`, so none renders as a link, an image, HTML or a
 mention; the brief is fenced. A draft stays a draft: the tick only reads what GitHub says

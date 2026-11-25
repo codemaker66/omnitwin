@@ -12,12 +12,12 @@ import { readBoard, type Board } from "../shift/board.js";
 import { pause, readPause } from "../shift/controls.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
 import { appendLedger, readLedger } from "../shift/ledger.js";
-import { NO_TOKEN_REASON, PUBLISH_CHILD_TIMEOUT_MS, PUBLISHER_MARKER, type PublishDeps } from "../shift/publish.js";
+import { GPU_SCOPE_RULE, NO_TOKEN_REASON, PUBLISH_CHILD_TIMEOUT_MS, PUBLISHER_MARKER, type PublishDeps } from "../shift/publish.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
 import { TICK_LOCK, TICK_LOCK_STALE_MS, tick, withTickLock, type TickDeps, type TickReport } from "../shift/tick.js";
 import { happyEvents, outputsOf } from "./events.js";
 import { FakeApi } from "./fake-api.js";
-import { FIX, patchFixture, type PatchFixture } from "./patch-fixture.js";
+import { BASE_FILES, FIX, patchFixture, type PatchFixture } from "./patch-fixture.js";
 
 // The tick against a FakeApi per pot and a fake gh and gitleaks. git runs for
 // real on throwaway repositories: collect's review fetches the base from the
@@ -52,7 +52,9 @@ let fixtureRoot = "";
 let happy: PatchFixture;
 beforeAll(async () => {
   fixtureRoot = await mkdtemp(path.join(tmpdir(), "shift-tick-fixture-"));
-  happy = await patchFixture(path.join(fixtureRoot, "happy"), [FIX]);
+  // The base holds the repository's own GPU scope rule, as master does: delivery asks it before every push.
+  const gpuRule = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..", GPU_SCOPE_RULE), "utf8");
+  happy = await patchFixture(path.join(fixtureRoot, "happy"), [FIX], { baseFiles: { ...BASE_FILES, [GPU_SCOPE_RULE]: gpuRule } });
 });
 afterAll(async () => {
   await rm(fixtureRoot, { recursive: true, force: true });
@@ -144,6 +146,8 @@ class FakeGitHub {
   headListFails = false;
   /** `gh pr view` fails for these numbers. */
   readonly viewFails = new Set<number>();
+  /** The GPU scope rule, which delivery runs with node, stops with an error. */
+  scopeRuleFails = false;
   private nextNumber = 468;
 
   constructor(openOthers = 0) {
@@ -157,6 +161,11 @@ class FakeGitHub {
     this.calls.push({ cmd, args: [...args], env: { ...env } });
     if (cmd === "gh") return Promise.resolve(this.gh(args));
     if (cmd === GITLEAKS) return Promise.resolve({ code: 0, stdout: "[]", stderr: "" });
+    if (cmd === process.execPath) {
+      if (this.scopeRuleFails) return Promise.resolve({ code: 1, stdout: "", stderr: "GPU scope rejected: unexpected git diff output" });
+      const child = spawnSync(cmd, [...args], { cwd: opts.cwd, env: { ...gitEnv(), ...env }, encoding: "utf8" });
+      return Promise.resolve({ code: child.status ?? -1, stdout: child.stdout, stderr: child.stderr });
+    }
     if (cmd !== "git") return Promise.resolve({ code: 127, stdout: "", stderr: `no such command ${cmd}` });
     // The clone really pushes to a local bare origin; this stands for one set up against GitHub.
     if (args.includes("get-url")) return Promise.resolve({ code: 0, stdout: `${GITHUB_URL}\n`, stderr: "" });
@@ -699,6 +708,21 @@ describe("tick: what delivery says (R33)", () => {
     await tick(tickDeps());
     expect(await jobById("bad-record")).toMatchObject({ status: "thrown-out", reason: expect.stringContaining("result.json") });
     expect((await board()).record[0]).toMatchObject({ kind: "out", reason: expect.stringContaining("result.json"), costCents: null });
+  });
+
+  it("holds a job for a person, pushing nothing, when the GPU scope rule cannot be asked", async () => {
+    const origin = await makePublisher();
+    const gh = new FakeGitHub();
+    gh.scopeRuleFails = true;
+    await waitingJob("job-gpu");
+    await runTicksUntilQuiet(tickDeps({ gh }));
+    expect(await jobById("job-gpu")).toMatchObject({
+      status: "held",
+      reason: expect.stringMatching(/^whether the change needs the hardware GPU run is not known: the repository's GPU scope rule stopped with exit code 1/u),
+    });
+    // Only the fixture's own branch, which the bare copy of its repository carries: nothing was pushed.
+    expect([gh.creates(), branchesIn(origin)]).toEqual([0, ["credit/fixture"]]);
+    expect((await board()).record[0]).toMatchObject({ kind: "held", reason: expect.stringContaining("hardware GPU run") });
   });
 
   it("throws out a ready job that holds no run folder", async () => {

@@ -11,7 +11,7 @@ import type { Review } from "../sandbox/review.js";
 import type { SessionRunResult, VerifyReport } from "../sandbox/session.js";
 import { allowListedEnv, runChild } from "../shift/child.js";
 import { REQUEUE_REASON, type JobState } from "../shift/jobs.js";
-import { findPrivateText, gitHubLinksIn, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor, publishJob, sameDiff, type PublishDeps } from "../shift/publish.js";
+import { findPrivateText, gitHubLinksIn, GPU_SCOPE_RULE, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor, publishJob, sameDiff, type PublishDeps } from "../shift/publish.js";
 import type { ShiftSettings } from "../shift/settings.js";
 import { parseTask } from "../task.js";
 import { exposeToEveryone, makePrivate } from "./key-files.js";
@@ -94,7 +94,12 @@ interface WorldOptions {
   /** Several agent commits in order, instead of change/remove/message (each gets the trailer unless it has a message). */
   readonly commits?: readonly { readonly change?: Readonly<Record<string, string>>; readonly remove?: readonly string[]; readonly message?: string }[];
   readonly verdict?: Review["verdict"];
+  /** False: the base commit holds no GPU scope rule. */
+  readonly gpuRule?: boolean;
 }
+
+/** The repository's own GPU scope rule, as this checkout holds it, put in each test base as master holds it. */
+const GPU_RULE_TEXT = readFileSync(path.join(REPO_ROOT, GPU_SCOPE_RULE), "utf8");
 
 async function writeFiles(dir: string, files: Readonly<Record<string, string>>): Promise<void> {
   for (const [file, text] of Object.entries(files)) {
@@ -150,7 +155,8 @@ async function world(options: WorldOptions = {}): Promise<World> {
   git(seed, "config", "user.name", "Seed");
   git(seed, "config", "user.email", "seed@example.com");
   git(seed, "config", "core.autocrlf", "false");
-  await writeFiles(seed, { "lib.mjs": BROKEN, "win.txt": WIN_BEFORE, "other.txt": "unrelated\n", ...options.seed });
+  // The base holds the repository's own GPU scope rule, as master does, unless the test takes it away.
+  await writeFiles(seed, { "lib.mjs": BROKEN, "win.txt": WIN_BEFORE, "other.txt": "unrelated\n", ...(options.gpuRule === false ? {} : { [GPU_SCOPE_RULE]: GPU_RULE_TEXT }), ...options.seed });
   git(seed, "add", ".");
   git(seed, "commit", "--quiet", "-m", "base");
   git(seed, "remote", "add", "origin", origin);
@@ -314,6 +320,11 @@ class Fakes {
     this.calls.push({ cmd, args: [...args], env: { ...env } });
     if (cmd === "gh") return Promise.resolve(this.gh(args, env));
     if (cmd === GITLEAKS) return this.gitleaksMissing ? Promise.reject(new Error(`spawn ${GITLEAKS} ENOENT`)) : Promise.resolve(this.gitleaks);
+    if (cmd === process.execPath) {
+      // The repository's GPU scope rule, which delivery runs with node: run for real.
+      const child = spawnSync(cmd, [...args], { cwd: opts.cwd, env: { ...gitEnv(), ...env }, encoding: "utf8" });
+      return Promise.resolve({ code: child.status ?? -1, stdout: child.stdout, stderr: child.stderr });
+    }
     if (cmd !== "git") return Promise.resolve({ code: 127, stdout: "", stderr: `no such command ${cmd}` });
     if (args.includes("get-url") && this.pushUrl !== null) return Promise.resolve({ code: 0, stdout: `${this.pushUrl}\n`, stderr: "" });
     const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...gitEnv(), ...env }, encoding: "utf8" });
@@ -914,6 +925,64 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
     expect(fakes.pushes()).toBe(1);
     for (const hook of hooks) expect(existsSync(ran(hook))).toBe(false);
+  });
+});
+
+describe("delivery asks the repository's own GPU scope rule, from the job's base", () => {
+  /** Publishes a run whose agent commit changes `change` on top of the default fix. */
+  async function publishChange(change: Readonly<Record<string, string>>, options: Omit<WorldOptions, "change"> = {}) {
+    const w = await world({ ...options, change: { ...DEFAULT_CHANGE, ...change } });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    return { w, fakes, r, reason: r.ok ? "" : r.reason };
+  }
+  const HELD = /^the change needs the hardware GPU run \(.+\), which executes the change on this PC, so it is never opened unattended$/u;
+
+  it("holds a change to the renderer's scene folder for a person, and pushes nothing", async () => {
+    const { r, reason, fakes } = await publishChange({ "packages/web/src/components/scene/Floor.tsx": "export const Floor = (): null => null;\n" });
+    expect(r).toMatchObject({ ok: false, retry: false, held: true });
+    expect(reason).toMatch(HELD);
+    expect(reason).toContain("renderer: packages/web/src/components/scene/Floor.tsx");
+    expect([fakes.pushes(), fakes.ghCalls("create").length]).toEqual([0, 0]);
+  });
+
+  it("holds a change that adds a three import to a web source file", async () => {
+    const { r, reason } = await publishChange(
+      { "packages/web/src/lib/format.ts": 'import { Color } from "three";\n\nexport const format = (value: number): string => new Color(value).getHexString();\n' },
+      { seed: { "packages/web/src/lib/format.ts": "export const format = (value: number): string => String(value);\n" } },
+    );
+    expect(r).toMatchObject({ ok: false, held: true });
+    expect(reason).toContain("imports three or React Three: packages/web/src/lib/format.ts");
+  });
+
+  it("holds a change to a renderer toolchain line in pnpm-lock.yaml", async () => {
+    const lock = "lockfileVersion: '9.0'\n\nimporters:\n\n  packages/web:\n    dependencies:\n      zod:\n        specifier: 4.6.7\n        version: 4.6.7\n";
+    const { r, reason } = await publishChange(
+      { "pnpm-lock.yaml": `${lock}      three:\n        specifier: 0.170.0\n        version: 0.170.0\n` },
+      { seed: { "pnpm-lock.yaml": lock } },
+    );
+    expect(r).toMatchObject({ ok: false, held: true });
+    expect(reason).toContain("renderer or benchmark toolchain dependency: pnpm-lock.yaml");
+  });
+
+  it("opens a plain API fix, running the rule exactly as the base holds it, from outside the clone", async () => {
+    const { r, w, fakes } = await publishChange({ "packages/api/src/routes/health.ts": "export const healthy = (): boolean => true;\n" });
+    expect(r).toMatchObject({ ok: true });
+    const asked = fakes.calls.filter((call) => call.cmd === process.execPath);
+    expect(asked).toHaveLength(1);
+    const ruleFile = asked[0]?.args[0] ?? "";
+    expect(path.dirname(ruleFile)).toBe(w.runDir);
+    expect(await readFile(ruleFile, "utf8")).toBe(GPU_RULE_TEXT);
+    expect(asked[0]?.args.slice(1, 3)).toEqual(["--base", w.base]);
+  });
+
+  it("holds the job when the rule cannot be asked: none at the job's base", async () => {
+    const { r, reason, fakes } = await publishChange({}, { gpuRule: false });
+    expect(r).toMatchObject({ ok: false, retry: false, held: true });
+    expect(reason).toBe(
+      `whether the change needs the hardware GPU run is not known: the repository's GPU scope rule (${GPU_SCOPE_RULE}) cannot be read at the job's base`,
+    );
+    expect(fakes.pushes()).toBe(0);
   });
 });
 

@@ -348,6 +348,7 @@ describe("move", () => {
     ["collected", "thrown-out"],
     ["ready", "pr-open"],
     ["ready", "thrown-out"],
+    ["ready", "held"],
     ["pr-open", "merged"],
     ["pr-open", "closed"],
   ] as const)("allows %s to %s", (from, to) => {

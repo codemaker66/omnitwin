@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
@@ -25,7 +25,9 @@ export { findPrivateText } from "./private-text.js";
  * - in every pushed commit: protected paths, deleted tests, files that steer git or gitleaks, binary files, private text,
  *   and a message that would link or close an issue or mention someone on GitHub;
  * - gitleaks;
- * - master.
+ * - master;
+ * - the repository's own GPU scope rule, from the job's base: a change that
+ *   would need the hardware GPU run is held for a person, never opened.
  *
  * No hook in the clone ever runs.
  *
@@ -59,7 +61,7 @@ export interface PublishDeps {
  */
 export type PublishResult =
   | { readonly ok: true; readonly pr: { readonly number: number; readonly url: string; readonly draft: true } }
-  | { readonly ok: false; readonly reason: string; readonly retry: boolean; readonly machine?: true };
+  | { readonly ok: false; readonly reason: string; readonly retry: boolean; readonly machine?: true; readonly held?: true };
 
 type RunOutput = Awaited<ReturnType<PublishDeps["run"]>>;
 type Env = Readonly<Record<string, string>>;
@@ -102,6 +104,7 @@ class Refusal extends Error {
     readonly reason: string,
     readonly retry: boolean,
     readonly machine = false,
+    readonly held = false,
   ) {
     super(reason);
     this.name = "Refusal";
@@ -118,7 +121,13 @@ function refuseMachine(reason: string, retry: boolean): never {
   throw new Refusal(reason, retry, true);
 }
 
-function failure(reason: string, retry: boolean, machine: boolean): PublishResult {
+/** The patch may well be sound, but a person must open it: the job is held for one, as collect holds a sensitive job. */
+function hold(reason: string): never {
+  throw new Refusal(reason, false, false, true);
+}
+
+function failure(reason: string, retry: boolean, machine: boolean, held = false): PublishResult {
+  if (held) return { ok: false, reason, retry: false, held: true };
   return machine ? { ok: false, reason, retry, machine: true } : { ok: false, reason, retry };
 }
 
@@ -945,6 +954,51 @@ async function checkEveryCommit(ctx: Publishing, base: string): Promise<void> {
   refuseLinks(links);
 }
 
+/** The repository's own rule for which changes the hardware GPU run must check, run from the job's base commit. */
+export const GPU_SCOPE_RULE = ".github/gpu/gpu-scope.mjs";
+
+const gpuDecisionSchema = z.object({
+  required: z.boolean(),
+  reasons: z.array(z.object({ path: z.string().nullable(), rule: z.string() })),
+});
+
+/**
+ * A change that would need the hardware GPU run is never opened unattended,
+ * because that run executes the change on this PC. The repository's own scope
+ * rule is asked, as the job's base commit holds it (the branch's copy is never
+ * run, and none of its patterns is copied here), about base..HEAD in the
+ * publisher's clone. A change it puts in scope, or a rule that cannot be asked,
+ * holds the job for a person.
+ */
+async function checkGpuScope(ctx: Publishing, base: string): Promise<void> {
+  function cannotAsk(why: string): never {
+    hold(`whether the change needs the hardware GPU run is not known: the repository's GPU scope rule ${why}`);
+  }
+  const head = (await gitMust(ctx, ["rev-parse", "HEAD"], "could not read the rebuilt branch's head", true)).trim();
+  const rule = await git(ctx, ["show", `${base}:${GPU_SCOPE_RULE}`]);
+  if (rule.code !== 0) cannotAsk(`(${GPU_SCOPE_RULE}) cannot be read at the job's base`);
+  const ruleFile = path.join(ctx.runDir, "gpu-scope-at-base.mjs");
+  const decisionFile = path.join(ctx.runDir, "gpu-scope.json");
+  await replaceFile(ruleFile, rule.stdout);
+  await rm(decisionFile, { force: true });
+  let out: RunOutput;
+  try {
+    out = await ctx.deps.run(process.execPath, [ruleFile, "--base", base, "--head", head, "--output", decisionFile], { cwd: ctx.repo, env: ctx.envs.local });
+  } catch (error) {
+    cannotAsk(`could not be run (${describeError(error)})`);
+  }
+  if (out.code !== 0) cannotAsk(`stopped with exit code ${String(out.code)}: ${outputOf(ctx, out)}`);
+  let decision: z.infer<typeof gpuDecisionSchema>;
+  try {
+    decision = gpuDecisionSchema.parse(JSON.parse(await readFile(decisionFile, "utf8")));
+  } catch (error) {
+    cannotAsk(`left no decision that can be read (${describeError(error)})`);
+  }
+  if (!decision.required) return;
+  const reasons = unique(decision.reasons.map((reason) => (reason.path === null ? reason.rule : `${reason.rule}: ${reason.path}`)));
+  hold(`the change needs the hardware GPU run (${reasons.join("; ")}), which executes the change on this PC, so it is never opened unattended`);
+}
+
 /** A clean merge with master as it is now, or the job goes back to waiting once (R30). */
 async function checkMerge(ctx: Publishing): Promise<void> {
   const out = await git(ctx, ["merge-tree", "--write-tree", `refs/remotes/origin/${ctx.deps.settings.baseBranch}`, "HEAD"]);
@@ -1061,6 +1115,7 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
     await checkEveryCommit(ctx, base);
     await scanForSecrets(ctx, base);
     await checkMerge(ctx);
+    await checkGpuScope(ctx, base);
     // The net change, for the pull request's "look closely" list.
     const touched = await touchedBetween(ctx, base, "HEAD");
     // Every refusal above happens before this line; nothing has been written to GitHub yet.
@@ -1072,8 +1127,8 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
   } catch (error) {
     const refusal = error instanceof Refusal ? error : new Refusal(`delivery stopped on an unexpected error: ${describeError(error)}`, true);
     const reason = safe(ctx, refusal.reason);
-    say(ctx, `not published${refusal.machine ? " (this PC's set-up)" : refusal.retry ? ", tried again next tick" : ""}: ${reason}`);
-    return failure(reason, refusal.retry, refusal.machine);
+    say(ctx, `not published${refusal.held ? ", held for a person" : refusal.machine ? " (this PC's set-up)" : refusal.retry ? ", tried again next tick" : ""}: ${reason}`);
+    return failure(reason, refusal.retry, refusal.machine, refusal.held);
   }
 }
 

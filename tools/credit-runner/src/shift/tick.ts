@@ -271,6 +271,8 @@ async function publishStep(job: JobState, deps: TickDeps, pass: Pass): Promise<J
   // A job with no base is refused by publishJob itself, before it reads the record's base.
   const result = await publishJob(job, { runDir: job.runDir, baseSha: job.baseSha ?? "" }, deps.publish);
   if (result.ok) return save(deps, { ...move(job, "pr-open", `draft pull request #${String(result.pr.number)} opened`, now), pr: result.pr });
+  // A change a person must open (the hardware GPU run's scope): held, as collect holds a sensitive job.
+  if (result.held === true) return save(deps, move(job, "held", result.reason, now));
   if (result.machine === true) {
     pass.raise(machineEntry(job, result.reason));
     return keepWithReason(job, deps, result.reason, now);

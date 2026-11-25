@@ -129,7 +129,8 @@ const LEGAL_MOVES: Readonly<Record<JobStatus, readonly JobStatus[]>> = {
   reserved: ["building", "waiting", "failed"],
   building: ["collected", "waiting", "failed"],
   collected: ["ready", "held", "thrown-out"],
-  ready: ["pr-open", "thrown-out"],
+  // A ready job delivery will not open unattended (the hardware GPU run's scope) is held for a person.
+  ready: ["pr-open", "thrown-out", "held"],
   "pr-open": ["merged", "closed"],
   merged: [],
   closed: [],
