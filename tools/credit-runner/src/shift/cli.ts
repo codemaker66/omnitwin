@@ -28,7 +28,7 @@ named by --settings <file> or the NIGHT_SHIFT_SETTINGS environment variable (a p
 
 From the repo root:
   pnpm --filter @omnitwin/credit-runner shift tick
-      one pass under the lock: pull requests, collect, the control's judgement, publish, follow, start, reserve; writes board.json
+      one pass under the lock: pull requests, collect, the control's judgement, publish, follow, start, the sweep, reserve; writes board.json
   pnpm --filter @omnitwin/credit-runner shift status
       the board in words, from the work root's files; calls no API and nothing on the network
   pnpm --filter @omnitwin/credit-runner shift add <brief.md>

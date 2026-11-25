@@ -24,8 +24,8 @@ import {
   type SessionRunResult,
 } from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
-import { AGENT_MODEL, describeError, parseTask, type Task } from "../task.js";
-import { EXTRA_SESSIONS_NOTE, move, saveJob, sensitivePath, type JobState } from "./jobs.js";
+import { AGENT_MODEL, describeError, MAX_BUDGET_USD, parseTask, type Task } from "../task.js";
+import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, move, saveJob, sensitivePath, type JobState } from "./jobs.js";
 import { appendLedger, readLedger, type Ledger } from "./ledger.js";
 import { choosePot, currentCycle } from "./pots.js";
 import type { Pot, ShiftSettings } from "./settings.js";
@@ -317,7 +317,81 @@ async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Pro
  * close the job's own reservation, which still covers the session the job
  * follows (a settle closes the open reserve of the job it names).
  */
-const extraLedgerJob = (job: JobState): string => `${job.id}:extra-session`;
+const extraLedgerJob = (jobId: string): string => `${jobId}${EXTRA_SESSION_SUFFIX}`;
+
+/** What stopping a session the shift does not follow found. */
+interface Unfollowed {
+  /** "archived", "stopped" or "not confirmed stopped (...)". */
+  readonly stopped: string;
+  /** The platform's list cost after the stop, 0 when it could not be read. */
+  readonly listedCents: number;
+  /** The session's own budget, when the platform's reply carries it. */
+  readonly budgetCents: number | null;
+}
+
+/**
+ * The session's own budget in cents. The platform's full session carries it;
+ * the launcher's SessionTotals type leaves it out, so it is read here from the
+ * reply as it came, and null when it is not there.
+ */
+function reportedBudgetCents(session: object): number | null {
+  if (!("budget" in session)) return null;
+  const budget: unknown = session.budget;
+  if (typeof budget !== "object" || budget === null || !("max_list_cost" in budget)) return null;
+  const limit: unknown = budget.max_list_cost;
+  if (typeof limit !== "object" || limit === null || !("amount" in limit) || typeof limit.amount !== "string") return null;
+  const cents = Number(limit.amount);
+  return Number.isFinite(cents) && cents >= 0 ? Math.ceil(cents) : null;
+}
+
+/** The launcher's stop (interrupted, a few status reads, archived), then the platform's figure; never throws for a figure it cannot read. */
+async function stopUnfollowed(api: SandboxApi, sessionId: string, deps: StepDeps, log: (line: string) => void): Promise<Unfollowed> {
+  const stop = await stopFollowedSession(api, sessionId, { finished: false, polls: STOP_POLLS_IN_A_TICK, ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }), log });
+  let listedCents = 0;
+  let budgetCents: number | null = null;
+  try {
+    const session = await api.retrieveSession(sessionId);
+    const usd = listCostUsd(session);
+    listedCents = usd === null ? 0 : Math.round(usd * 100);
+    budgetCents = reportedBudgetCents(session);
+  } catch (error) {
+    log(`session ${sessionId}'s figure could not be read (${describeError(error)}); the whole budget stands`);
+  }
+  const stopped = stop.archived ? "archived" : stop.errors.length === 0 ? "stopped" : `not confirmed stopped (${stop.errors.join("; ")})`;
+  return { stopped, listedCents, budgetCents };
+}
+
+/**
+ * Books a session stopped as an extra: one settle line per session id, whatever
+ * job name an earlier line for it carries, as not known, under the extra name
+ * of the job it names, so no job's own reservation is closed by it. Returns
+ * what the ledger books for the session (an earlier line's figure, if any).
+ */
+async function bookExtra(
+  deps: StepDeps,
+  entry: { readonly pot: string; readonly cycle: string; readonly jobId: string; readonly sessionId: string; readonly costCents: number },
+  now: Date,
+): Promise<number> {
+  const ledger = await readLedger(deps.ledgerFile);
+  const booked = ledger.lines.find((line) => line.kind === "settle" && line.sessionId === entry.sessionId);
+  if (booked?.kind === "settle") return booked.costCents;
+  await appendLedger(deps.ledgerFile, {
+    v: 2,
+    kind: "settle",
+    ts: iso(now),
+    pot: entry.pot,
+    cycle: entry.cycle,
+    job: extraLedgerJob(entry.jobId),
+    sessionId: entry.sessionId,
+    costCents: entry.costCents,
+    costKnown: false,
+    model: AGENT_MODEL,
+    requests: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+  });
+  return entry.costCents;
+}
 
 /**
  * Sessions that name the job but are not the one its start made (an earlier
@@ -344,36 +418,8 @@ async function stopExtraSessions(
   const said: string[] = [];
   for (const sessionId of extras) {
     log(`session ${sessionId} also names this job; stopping it and counting it at the whole budget`);
-    const stop = await stopFollowedSession(api, sessionId, { finished: false, polls: STOP_POLLS_IN_A_TICK, ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }), log });
-    let listedCents = 0;
-    try {
-      const usd = listCostUsd(await api.retrieveSession(sessionId));
-      listedCents = usd === null ? 0 : Math.round(usd * 100);
-    } catch (error) {
-      log(`session ${sessionId}'s figure could not be read (${describeError(error)}); the whole budget stands`);
-    }
-    const costCents = Math.max(listedCents, job.budgetCents);
-    const ledger = await readLedger(deps.ledgerFile);
-    const booked = ledger.lines.find((line) => line.kind === "settle" && line.sessionId === sessionId);
-    if (booked === undefined) {
-      await appendLedger(deps.ledgerFile, {
-        v: 2,
-        kind: "settle",
-        ts: iso(now),
-        pot: pot.id,
-        cycle,
-        job: extraLedgerJob(job),
-        sessionId,
-        costCents,
-        costKnown: false,
-        model: AGENT_MODEL,
-        requests: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-      });
-    }
-    const settledAt = booked?.kind === "settle" ? booked.costCents : costCents;
-    const stopped = stop.archived ? "archived" : stop.errors.length === 0 ? "stopped" : `not confirmed stopped (${stop.errors.join("; ")})`;
+    const { stopped, listedCents } = await stopUnfollowed(api, sessionId, deps, log);
+    const settledAt = await bookExtra(deps, { pot: pot.id, cycle, jobId: job.id, sessionId, costCents: Math.max(listedCents, job.budgetCents) }, now);
     said.push(`${sessionId} ${stopped} and counted at ${dollars(settledAt)}, not known`);
   }
   const following = followed === null ? "none carries this start's run id, so none is followed" : `following ${followed}`;
@@ -825,4 +871,125 @@ async function historyUnreadable(job: JobState, run: Run, api: SandboxApi, deps:
   const note = `the session's history could not be read ten minutes after its interrupt (${describeError(error)}); it was stopped and counted at ${dollars(cost.costCents)}, the whole budget or more`;
   deps.log(`job ${job.id}: thrown-out (${note})`);
   return save(deps, move({ ...job, costCents: cost.costCents }, "thrown-out", note, now));
+}
+
+/**
+ * How far before the last sweep that succeeded in a pot the next one lists: a
+ * day, many times the platform's listing lag. The ten-minute release in a
+ * start's look is a bet that a session shows in the list within ten minutes;
+ * this sweep is the backstop when the bet loses.
+ */
+export const SWEEP_LOOK_BACK_MS = 24 * 60 * MINUTE_MS;
+/** `<workRoot>/sweep.json`: pot id -> when a sweep last listed and settled everything in it. */
+export const SWEEP_FILE = "sweep.json";
+const sweepFileSchema = z.record(z.string(), z.iso.datetime());
+
+/** When each pot was last swept in full. A file that cannot be read counts as none, so the next sweep reaches back further. */
+async function readLastSwept(workRoot: string, log: (line: string) => void): Promise<Map<string, string>> {
+  try {
+    return new Map(Object.entries(sweepFileSchema.parse(JSON.parse(await readFile(path.join(workRoot, SWEEP_FILE), "utf8")))));
+  } catch (error) {
+    if (!isMissing(error)) log(`${SWEEP_FILE} cannot be read (${describeError(error)}); this sweep reaches back from the oldest job in the queue`);
+    return new Map();
+  }
+}
+
+export interface SweepInput {
+  readonly jobs: readonly JobState[];
+  /** The job folders whose state could not be read this tick (a folder's name is its job's id). */
+  readonly unreadable: readonly string[];
+  /** The pots to sweep: every pot whose key file is there. */
+  readonly pots: readonly Pot[];
+}
+
+/** A session the sweep stopped and booked. */
+export interface SweptSession {
+  readonly sessionId: string;
+  readonly pot: string;
+  /** The job its metadata names. */
+  readonly job: string;
+  readonly costCents: number;
+}
+
+/**
+ * The tick's sweep: in each pot, every unsettled session of lane "shift" that
+ * no job holds is stopped and booked, so a session listed too late for its
+ * start's look (or made by a job since gone) never runs unbooked.
+ *
+ * - Held, and left alone: a session a job has as its session id, or one that
+ *   carries the run id of its job's current start (that start's look adopts
+ *   it, even in a tick where the look failed). A session naming a job whose
+ *   folder could not be read this tick is left alone too: who holds it is
+ *   not known. Another lane's sessions are never touched, so a pot's key
+ *   must serve one shift work root only.
+ * - Unsettled: no settle line has its session id, whatever job it names.
+ * - Each is stopped (the launcher's stop) and booked as an extra (one line per
+ *   session id, its job's extra name, not known) in the pot's current cycle,
+ *   at the larger of its listed figure and the most it could have spent: its
+ *   job's budget, or, where the job is not in the queue, the session's own
+ *   budget if the platform reports it, else the highest budget a brief may ask.
+ * - The lock is asked before each stop; a tick that has lost it stops nothing more.
+ * - It lists sessions created since a day before the pot's last full sweep
+ *   (sweep.json), or, before the first, a day before the oldest job in the
+ *   queue: a shift that was off for longer reaches back to where it left off.
+ * - A pot whose sweep fails (no client, a listing or a booking that throws) is
+ *   logged and tried again next tick; nothing is released and the tick goes on.
+ */
+export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Promise<SweptSession[]> {
+  const now = deps.now();
+  const log = (line: string): void => {
+    deps.log(`sweep: ${line}`);
+  };
+  const byId = new Map(input.jobs.map((job) => [job.id, job]));
+  const held = new Set(input.jobs.flatMap((job) => (job.sessionId === null ? [] : [job.sessionId])));
+  const unreadable = new Set(input.unreadable);
+  const lastSwept = await readLastSwept(deps.settings.workRoot, log);
+  const oldestJob = Math.min(now.getTime(), ...input.jobs.map((job) => Date.parse(job.history[0]?.at ?? job.updatedAt)));
+  const swept: SweptSession[] = [];
+  const done = new Map(lastSwept);
+  for (const pot of input.pots) {
+    const last = lastSwept.get(pot.id);
+    const createdSince = new Date(Math.min(now.getTime(), last === undefined ? oldestJob : Date.parse(last)) - SWEEP_LOOK_BACK_MS).toISOString();
+    try {
+      const api = await deps.apiFor(pot);
+      const ledger = await readLedger(deps.ledgerFile);
+      const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.sessionId !== null ? [line.sessionId] : [])));
+      const unheld: { readonly id: string; readonly jobId: string }[] = [];
+      for await (const session of api.listSessions(createdSince)) {
+        if (session.metadata.lane !== "shift" || settled.has(session.id) || held.has(session.id)) continue;
+        const named = session.metadata.job;
+        const jobId = named === undefined || named === "" ? "unnamed-job" : named;
+        const job = byId.get(jobId);
+        if (job !== undefined && job.runId !== null && session.metadata.run === job.runId) continue;
+        if (unreadable.has(jobId)) {
+          log(`session ${session.id} in ${pot.id} names job ${jobId}, whose state cannot be read; left alone`);
+          continue;
+        }
+        unheld.push({ id: session.id, jobId });
+      }
+      for (const { id, jobId } of unheld) {
+        if (deps.stillHoldsLock !== undefined && !(await deps.stillHoldsLock())) {
+          log("this tick no longer holds the lock, so it stops nothing more");
+          return swept;
+        }
+        const job = byId.get(jobId);
+        log(`session ${id} in ${pot.id} names job ${jobId}, ${job === undefined ? "which is not in the queue" : "which does not hold it"}; stopping it and counting it at the most it could have spent`);
+        const { stopped, listedCents, budgetCents } = await stopUnfollowed(api, id, deps, log);
+        const most = job === undefined ? (budgetCents ?? MAX_BUDGET_USD * 100) : Math.max(job.budgetCents, budgetCents ?? 0);
+        const costCents = await bookExtra(deps, { pot: pot.id, cycle: currentCycle(pot, now).start, jobId, sessionId: id, costCents: Math.max(listedCents, most) }, now);
+        log(`session ${id} ${stopped} and counted at ${dollars(costCents)}, not known`);
+        swept.push({ sessionId: id, pot: pot.id, job: jobId, costCents });
+      }
+      done.set(pot.id, iso(now));
+    } catch (error) {
+      log(`could not sweep ${pot.id} for sessions no job holds; nothing was released, and the next tick tries again: ${why(error)}`);
+    }
+  }
+  if (done.size === lastSwept.size && [...done].every(([pot, at]) => lastSwept.get(pot) === at)) return swept;
+  try {
+    await replaceFile(path.join(deps.settings.workRoot, SWEEP_FILE), `${JSON.stringify(Object.fromEntries(done), null, 2)}\n`);
+  } catch (error) {
+    log(`${SWEEP_FILE} could not be written (${describeError(error)}); the next sweep reaches back further`);
+  }
+  return swept;
 }

@@ -580,6 +580,6 @@ describe("shift pause writes at once, and resume takes the tick lock", () => {
 describe("shift usage", () => {
   it("lists the control's judgement among the tick's passes", async () => {
     expect(await runShift(["dance"], deps())).toBe(1);
-    expect(printed.join("\n")).toContain("pull requests, collect, the control's judgement, publish, follow, start, reserve");
+    expect(printed.join("\n")).toContain("pull requests, collect, the control's judgement, publish, follow, start, the sweep, reserve");
   });
 });

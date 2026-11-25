@@ -2,14 +2,14 @@ import path from "node:path";
 import { keyFilePresent } from "../keys.js";
 import { describeError } from "../task.js";
 import { buildBoard, minimalBoard, writeBoard, type NeedsYou } from "./board.js";
-import { admitControl, admittedAgoMs, CONTROL_ALARM, CONTROL_FAILED, CONTROL_SOURCE, CONTROL_STALL_MS, CONTROL_STALLED, controlDue, judgeControlJob, needsJudging, PAUSE_UNREADABLE, pendingControl, readPause, type Pause } from "./controls.js";
-import { hasRequeued, move, readJobs, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
+import { admitControl, admittedAgoMs, CONTROL_ALARM, CONTROL_FAILED, CONTROL_SOURCE, CONTROL_STALL_MS, CONTROL_STALLED, controlDue, judgeControlJob, needsJudging, pause, PAUSE_UNREADABLE, pendingControl, readPause, type Pause } from "./controls.js";
+import { EXTRA_SESSION_SUFFIX, hasRequeued, move, readJobs, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
 import { readLedger, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { NO_TOKEN_REASON, openPrCount, publishJob, TOKEN_UNREADABLE_REASON, viewPullRequest, type PublishDeps } from "./publish.js";
 import { exceedsDayCap, nextHeartbeat, reserveLimits, roomOf, runningPerPot, storedLastStartAt, type OpenPrs, type RoomInput } from "./room.js";
 import type { ShiftSettings } from "./settings.js";
-import { collectStep, followStep, readEmptyUntil, reserveStep, startStep, type StepDeps } from "./steps.js";
+import { collectStep, followStep, readEmptyUntil, reserveStep, startStep, sweepUnheldSessions, type StepDeps } from "./steps.js";
 import { withTickLock, type TickLockHandle } from "./tick-lock.js";
 
 export { TICK_LOCK, TICK_LOCK_STALE_MS, withTickLock, type TickLockHandle } from "./tick-lock.js";
@@ -18,7 +18,8 @@ export { TICK_LOCK, TICK_LOCK_STALE_MS, withTickLock, type TickLockHandle } from
  * One tick: a fresh process takes the lock, reads every job folder, moves each
  * job at most one step, writes board.json and exits. Within a tick the order
  * is pull requests, collect, the control's judgement, publish, follow, start,
- * reserve, so money is freed before it is committed. The pause switch stops
+ * the sweep of sessions no job holds, reserve, so money is freed, and what the
+ * sweep books is counted, before it is committed. The pause switch stops
  * start and reserve only; everything already begun carries on. Each job's step has its own catch: a job that
  * cannot be advanced is named on the board and the others carry on. No step
  * begins once the tick's time is up or another tick has its lock. A tick that
@@ -344,6 +345,29 @@ async function admitDailyControl(deps: TickDeps, pass: Pass, input: RoomInput): 
   }
 }
 
+/** Sessions stopped as extras in one local day at which the tick pauses the shift: starts that keep leaving sessions behind need a person. */
+export const EXTRAS_TO_PAUSE = 3;
+
+/**
+ * After a sweep that booked something: once the local day's extra lines (the
+ * sweep's and the starts' looks' alike) reach EXTRAS_TO_PAUSE, the shift is
+ * paused with that reason and nothing more is reserved in this tick. Returns
+ * the reason, or null.
+ */
+async function pauseOnManyExtras(deps: TickDeps, ledger: Ledger, now: Date): Promise<string | null> {
+  const day = localDay(now);
+  const count = ledger.lines.filter((line) => line.kind === "settle" && line.job.endsWith(EXTRA_SESSION_SUFFIX) && localDay(new Date(line.ts)) === day).length;
+  if (count < EXTRAS_TO_PAUSE) return null;
+  const reason = `${String(count)} sessions that no job followed were stopped and counted today; look at the shift's starts before resuming`;
+  try {
+    await pause(deps.settings.workRoot, reason, deps.now());
+    deps.log(`paused: ${reason}`);
+  } catch (error) {
+    deps.log(`the shift could not pause itself (${describeError(error)}); nothing more is reserved in this tick: ${reason}`);
+  }
+  return reason;
+}
+
 async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: Pass | null }): Promise<TickReport> {
   const { settings } = deps;
   const now = deps.now();
@@ -383,7 +407,7 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   let lastRead = ledger;
   const emptyUntil = await readEmptyUntil(settings.workRoot, logOf(deps));
   // Read after the control's judgement, so a control that failed in this tick has already paused the shift.
-  const paused = await readPause(settings.workRoot);
+  let paused = await readPause(settings.workRoot);
   const pausedAlarm = pauseAlarm(paused);
   if (pausedAlarm !== null) pass.raise(pausedAlarm);
   await admitDailyControl(deps, pass, { settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs: { kind: "not-asked" }, unreadableJobs: read.unreadable.length });
@@ -404,6 +428,27 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   }
   await pass.checkpoint();
 
+  // The sweep, after the start pass (a look that ran this tick has had its say) and before reserve (what it books
+  // counts before new money is reserved). It runs while paused or gated too: it only stops and books.
+  let reserveHeld: string | null = null;
+  if (pass.stopped() === null) {
+    const keyFiles = await keyFilesOf(settings);
+    const swept = await sweepUnheldSessions(
+      { jobs: pass.all(), unreadable: read.unreadable.map((entry) => entry.folder), pots: settings.pots.filter((pot) => keyFiles.get(pot.id) === true) },
+      { ...deps, stillHoldsLock: () => lock.refresh() },
+    );
+    if (swept.length > 0) {
+      ledger = await readLedgerForGates(deps, pass);
+      if (ledger.badLines > 0) reserveHeld = "the ledger could not be read again after the sweep";
+      else lastRead = ledger;
+      const stoppedToday = await pauseOnManyExtras(deps, ledger, now);
+      if (stoppedToday !== null) {
+        reserveHeld = stoppedToday;
+        paused = await readPause(settings.workRoot);
+      }
+    }
+  }
+
   // A control that holds the day for half an hour is shown, or a start that keeps failing to prepare would stall the shift unseen.
   const pending = pendingControl(pass.all(), localDay(now));
   if (room.controlGate !== null && pending !== null && admittedAgoMs(pending, now) >= CONTROL_STALL_MS) {
@@ -415,9 +460,9 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
     });
   }
   // The control gate holds every job but a control; any other stop holds them all.
-  const blocking = room.reserveStops.filter((stop) => stop !== room.controlGate);
+  const blocking = [...room.reserveStops.filter((stop) => stop !== room.controlGate), ...(reserveHeld === null ? [] : [reserveHeld])];
   if (blocking.length > 0) {
-    if (pass.inStatus("waiting").length > 0) deps.log(`reserves nothing: ${room.reserveStops.join("; ")}`);
+    if (pass.inStatus("waiting").length > 0) deps.log(`reserves nothing: ${[...room.reserveStops, ...(reserveHeld === null ? [] : [reserveHeld])].join("; ")}`);
   } else {
     const waiting = pass.inStatus("waiting");
     if (room.controlGate !== null && waiting.some((job) => job.source !== CONTROL_SOURCE)) deps.log(`reserves no other job: ${room.controlGate}`);

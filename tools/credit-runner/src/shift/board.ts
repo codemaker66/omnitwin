@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { CONTROL_JUDGED } from "./controls.js";
-import { EXTRA_SESSIONS_NOTE, type JobState, type JobStatus } from "./jobs.js";
+import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, type JobState, type JobStatus } from "./jobs.js";
 import { commitments, committedCents, dayCommittedCents, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot, currentCycle, leftCents } from "./pots.js";
@@ -271,17 +271,25 @@ function stuckJobs(jobs: readonly JobState[], now: Date): NeedsYou[] {
 const EXTRA_SESSIONS_SHOWN_MS = DAY_MS;
 
 /**
- * For a day after a start found more than one unsettled session naming a job:
- * the others were stopped and counted at the whole budget, not known, so a
+ * For a day after a session was stopped as an extra, from the ledger's extra
+ * lines: one a start found beside the session it adopted, or one the tick's
+ * sweep found that no job held, whether or not its job's folder is still in
+ * the queue. Each was counted at the most it could have spent, not known, so a
  * person may want the platform's own figures.
  */
-function extraSessions(jobs: readonly JobState[], now: Date): NeedsYou[] {
+function extraSessions(jobs: readonly JobState[], ledger: Ledger, now: Date): NeedsYou[] {
+  const titles = new Map(jobs.map((job) => [job.id, job.title]));
   const found: NeedsYou[] = [];
-  for (const job of jobs) {
-    for (const entry of job.history) {
-      if (!entry.note.startsWith(EXTRA_SESSIONS_NOTE) || now.getTime() - Date.parse(entry.at) >= EXTRA_SESSIONS_SHOWN_MS) continue;
-      found.push({ kind: "alarm", title: "More than one session named a job", detail: `${job.title} (${job.id}): ${entry.note.slice(EXTRA_SESSIONS_NOTE.length)}` });
-    }
+  for (const line of ledger.lines) {
+    if (line.kind !== "settle" || !line.job.endsWith(EXTRA_SESSION_SUFFIX) || now.getTime() - Date.parse(line.ts) >= EXTRA_SESSIONS_SHOWN_MS) continue;
+    const jobId = line.job.slice(0, -EXTRA_SESSION_SUFFIX.length);
+    const title = titles.get(jobId);
+    const named = title === undefined ? `job ${jobId}, which is not in the queue` : `${title} (${jobId})`;
+    found.push({
+      kind: "alarm",
+      title: "A session no job followed was stopped",
+      detail: `${named}: session ${line.sessionId ?? "(no id)"} in ${line.pot} was stopped and counted at ${dollars(line.costCents)}, not known`,
+    });
   }
   return found;
 }
@@ -359,7 +367,7 @@ export function buildBoard(input: BoardInput): Board {
     inHand: inHandOf(jobs),
     waiting: { count: waiting.length, next: waiting.slice(0, WAITING_SHOWN).map((job) => job.title) },
     record: recordOf(jobs, ledger),
-    needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...extraSessions(jobs, now), ...potLosses(input), ...missingKeys(input)]),
+    needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...extraSessions(jobs, ledger, now), ...potLosses(input), ...missingKeys(input)]),
   };
 }
 

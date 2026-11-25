@@ -117,6 +117,13 @@ export const REQUEUE_REASON = "master moved under it";
  */
 export const EXTRA_SESSIONS_NOTE = "more than one session named this job: ";
 
+/**
+ * Ends the ledger's job name of a session stopped as an extra (beside the one
+ * a start adopted, or by the tick's sweep), so its settle never closes the
+ * job's own reservation. The board reads these lines for a day.
+ */
+export const EXTRA_SESSION_SUFFIX = ":extra-session";
+
 const LEGAL_MOVES: Readonly<Record<JobStatus, readonly JobStatus[]>> = {
   waiting: ["reserved"],
   reserved: ["building", "waiting", "failed"],

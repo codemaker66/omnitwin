@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { BadRequestError } from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { gitEnv } from "../git.js";
+import type { SessionListing } from "../sandbox/api.js";
 import { readBoard, type Board } from "../shift/board.js";
+import { pause, readPause } from "../shift/controls.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
 import { appendLedger, readLedger } from "../shift/ledger.js";
 import { NO_TOKEN_REASON, PUBLISH_CHILD_TIMEOUT_MS, PUBLISHER_MARKER, type PublishDeps } from "../shift/publish.js";
@@ -938,5 +940,87 @@ describe("tick: other fixes", () => {
     await tick(tickDeps({ settings: { maxRunningPerPot: 1 } }));
     expect((await jobById("job-w")).status).toBe("waiting");
     expect((await board()).heartbeat).toMatchObject({ hadWork: true, hadCredit: true, hadRoom: false });
+  });
+});
+
+describe("tick: the sweep of sessions no job holds", () => {
+  const shiftSession = (id: string, job: string, run: string, status: SessionListing["status"] = "idle"): SessionListing => ({ id, status, metadata: { lane: "shift", job, task: job, run } });
+  const apiListing = (sessions: readonly SessionListing[]): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { sessions });
+  const SWEPT_TITLE = "A session no job followed was stopped";
+
+  it("stops and books a session no job holds before the reserve pass, so its booking counts first, and the board shows it for a day", async () => {
+    await waitingJob("job-w");
+    const api = apiListing([shiftSession("sesn_gone", "gone-job", "run-of-a-gone-start", "running")]);
+    api.statuses = ["running"];
+    const deps = tickDeps({ apis: new Map([["pot-1", api]]) });
+    await tick(deps);
+    expect([api.interrupts, api.archived]).toEqual([1, ["sesn_gone"]]);
+    // Its job is not in the queue, and the platform reports no budget: the highest a brief may ask.
+    expect((await readLedger(ledgerFile)).lines).toEqual([
+      expect.objectContaining({ kind: "settle", pot: "pot-1", cycle: CYCLE, job: "gone-job:extra-session", sessionId: "sesn_gone", costCents: 5000, costKnown: false }),
+    ]);
+    // Booked before the reserve pass: the day's $40 ceiling is passed, so nothing is reserved.
+    expect((await jobById("job-w")).status).toBe("waiting");
+    expect(logs.some((line) => line.startsWith("reserves no more: the day's ceiling"))).toBe(true);
+    const shown = (await board()).needsYou.filter((entry) => entry.title === SWEPT_TITLE);
+    expect(shown).toEqual([{ kind: "alarm", title: SWEPT_TITLE, detail: "job gone-job, which is not in the queue: session sesn_gone in pot-1 was stopped and counted at $50.00, not known" }]);
+
+    // A day later it is booked once and no longer shown.
+    clock = new Date(clock.getTime() + 24 * 60 * 60_000 + 60_000);
+    await tick(deps);
+    expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle")).toHaveLength(1);
+    expect((await board()).needsYou.filter((entry) => entry.title === SWEPT_TITLE)).toEqual([]);
+  });
+
+  it("leaves a looking start's own session to its look, in a tick where the look failed and the sweep's listing worked", async () => {
+    const run = "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e";
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(5)), startedAt: iso(minutesAgo(3)), runId: run });
+    const api = apiListing([shiftSession("sesn_mine", "job-r", run, "running")]);
+    // The start pass's look lists first, and fails; the sweep's listing then works.
+    api.listFailures = 1;
+    const deps = tickDeps({ apis: new Map([["pot-1", api]]) });
+    await tick(deps);
+    expect(api.listCalls).toBe(2);
+    expect(await jobById("job-r")).toMatchObject({ status: "reserved", sessionId: null, reason: expect.stringMatching(/^could not look for this job's session in pot-1/u) });
+    expect([api.interrupts, api.archived]).toEqual([0, []]);
+    expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle")).toEqual([]);
+    // The next tick's look adopts it.
+    clock = new Date(clock.getTime() + TICK_MS);
+    await tick(deps);
+    expect(await jobById("job-r")).toMatchObject({ status: "building", sessionId: "sesn_mine" });
+  });
+
+  it("sweeps while the shift is paused: it only stops and books", async () => {
+    await pause(workRoot, "looking at the bill", new Date(clock));
+    const api = apiListing([shiftSession("sesn_gone", "gone-job", "run-of-a-gone-start", "running")]);
+    api.statuses = ["running"];
+    await tick(tickDeps({ apis: new Map([["pot-1", api]]) }));
+    expect(api.archived).toEqual(["sesn_gone"]);
+    expect((await readLedger(ledgerFile)).lines).toEqual([expect.objectContaining({ kind: "settle", job: "gone-job:extra-session", sessionId: "sesn_gone" })]);
+    expect(await readPause(workRoot)).toMatchObject({ reason: "looking at the bill" });
+  });
+
+  it("does not hold up the tick when its listing fails: it stops and books nothing, and the reserve pass still runs", async () => {
+    await waitingJob("job-w");
+    const api = apiListing([shiftSession("sesn_gone", "gone-job", "run-of-a-gone-start", "running")]);
+    // No job is reserved, so the sweep's listing is the tick's first, and it fails.
+    api.listFailures = 1;
+    await tick(tickDeps({ apis: new Map([["pot-1", api]]) }));
+    expect([api.interrupts, api.archived]).toEqual([0, []]);
+    expect((await jobById("job-w")).status).toBe("reserved");
+    expect(await kinds()).toEqual(["reserve"]);
+    expect(logs.some((line) => line.startsWith("sweep: could not sweep pot-1 for sessions no job holds; nothing was released"))).toBe(true);
+  });
+
+  it("pauses the shift once three sessions no job followed are booked in one local day, and reserves nothing more in that tick", async () => {
+    await waitingJob("job-w");
+    const api = apiListing(["sesn_a", "sesn_b", "sesn_c"].map((id) => shiftSession(id, "gone-job", `run-of-${id}`)));
+    // Room enough in the day and the pot, so only the pause holds the reserve back.
+    await tick(tickDeps({ apis: new Map([["pot-1", api]]), settings: { dayCapUsd: 1000, pots: [pot("pot-1", { grantUsd: 1000 })] } }));
+    const reason = "3 sessions that no job followed were stopped and counted today; look at the shift's starts before resuming";
+    expect(await readPause(workRoot)).toMatchObject({ reason });
+    expect((await board()).paused?.reason).toBe(reason);
+    expect((await jobById("job-w")).status).toBe("waiting");
+    expect((await readLedger(ledgerFile)).lines.map((line) => line.kind)).toEqual(["settle", "settle", "settle"]);
   });
 });

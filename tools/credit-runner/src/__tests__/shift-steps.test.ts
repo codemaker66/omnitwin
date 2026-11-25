@@ -25,7 +25,11 @@ import {
   RepositoryUnreachable,
   reserveStep,
   startStep,
+  SWEEP_FILE,
+  SWEEP_LOOK_BACK_MS,
+  sweepUnheldSessions,
   type StepDeps,
+  type SweepInput,
 } from "../shift/steps.js";
 import { parseTask } from "../task.js";
 import { bash, happyEvents, modelEnd, outputsOf, running, waitingOn } from "./events.js";
@@ -43,6 +47,8 @@ const SHIFT_METADATA = { lane: "shift", job: ID, task: ID };
 /** A start's run id, as startFresh saves it with startedAt; and one an earlier start of the same job used. */
 const RUN_ID = "7d1e2f3a-4b5c-4d6e-8f70-819a2b3c4d5e";
 const EARLIER_RUN = "run-of-an-earlier-attempt";
+/** The run id of another job's start, which a sweep must leave alone. */
+const BUILDING_RUN = "0f1e2d3c-4b5a-4968-8776-655443322110";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const POT: Pot = {
@@ -1054,6 +1060,165 @@ describe("collectStep", () => {
     expect([record.costCents, record.costKnown]).toEqual([287, true]);
     expect(await readFile(path.join(second.runDir!, "review.md"), "utf8")).toContain("$2.87");
     expect(await kinds()).toEqual(["reserve", "settle"]);
+  });
+});
+
+describe("the tick's sweep of sessions no job holds", () => {
+  const POT2: Pot = { ...POT, id: "pot-2", label: "Pot two", keyFile: "pot-2.key" };
+  const sweep = (api: FakeApi, jobs: readonly JobState[], over: Partial<SweepInput> = {}, deps: Partial<StepDeps> = {}) =>
+    sweepUnheldSessions({ jobs, unreadable: [], pots: [POT], ...over }, depsWith(api, deps));
+
+  it("stops and books an earlier attempt's session listed too late for its look, once a later create has succeeded (the review's probe P1)", async () => {
+    const api = fake(finished(), { createFails: new TypeError("terminated") });
+    api.createdAnyway = true;
+    const first = await startStep(await jobIn("reserved"), depsWith(api));
+    // The platform made sesn_1 at NOW, but does not list it for the next ten minutes.
+    const hidden = api.platformSessions.splice(0, api.platformSessions.length);
+    clock = at(10);
+    const freed = await startStep(first, depsWith(api));
+    expect([freed.status, freed.attempts]).toEqual(["waiting", 1]);
+    api.platformSessions.push(...hidden);
+    clock = at(12);
+    const reserved = await reserveStep(freed, depsWith(api), await readLedger(ledgerFile), new Map(), new Map());
+    api.createError = null;
+    const building = await startStep(reserved, depsWith(api));
+    expect([building.status, building.sessionId]).toEqual(["building", "sesn_2"]);
+    // The tick's sweep after its start pass: sesn_1 carries attempt one's run id, and no job holds it.
+    api.statuses = ["running"];
+    expect(await sweep(api, [building])).toEqual([{ sessionId: "sesn_1", pot: "pot-1", job: ID, costCents: 450 }]);
+    expect([api.archived, api.interrupts]).toEqual([["sesn_1"], 1]);
+    expect(await settles()).toEqual([expect.objectContaining({ pot: "pot-1", cycle: CYCLE, job: `${ID}:extra-session`, sessionId: "sesn_1", costCents: 450, costKnown: false })]);
+    // The live reservation stays open beside the booking.
+    expect(committedCents(await readLedger(ledgerFile), "pot-1", CYCLE)).toBe(900);
+
+    // Collect books sesn_2 under the job; a later sweep books nothing twice.
+    api.statuses = ["idle"];
+    const collected = { ...building, status: "collected" as const, baseSha: happy.base };
+    await saveJob(queueDir, collected);
+    clock = at(80);
+    await collectStep(collected, depsWith(api));
+    expect(await sweep(api, [await stateOf() ?? collected])).toEqual([]);
+    expect((await settles()).map((line) => [line.job, line.kind === "settle" ? line.sessionId : null])).toEqual([
+      [`${ID}:extra-session`, "sesn_1"],
+      [ID, "sesn_2"],
+    ]);
+  });
+
+  it("stops and books it while a later unclear create's look lists from too late to see it (the review's probe P1b)", async () => {
+    const api = fake(finished(), { createFails: new TypeError("terminated") });
+    api.createdAnyway = true;
+    const first = await startStep(await jobIn("reserved"), depsWith(api));
+    const hidden = api.platformSessions.splice(0, api.platformSessions.length);
+    clock = at(10);
+    const freed = await startStep(first, depsWith(api));
+    api.platformSessions.push(...hidden);
+    clock = at(12);
+    const reserved = await reserveStep(freed, depsWith(api), await readLedger(ledgerFile), new Map(), new Map());
+    api.createdAnyway = false;
+    const second = await startStep(reserved, depsWith(api));
+    expect(second.status).toBe("reserved");
+    clock = at(14);
+    const looking = await startStep(second, depsWith(api));
+    // The look listed from two minutes in, after sesn_1 was made; the sweep lists from a day before the oldest job.
+    expect(api.listedSince.at(-1)).toBe(iso(at(2)));
+    expect(await sweep(api, [looking])).toEqual([{ sessionId: "sesn_1", pot: "pot-1", job: ID, costCents: 450 }]);
+    expect(api.listedSince.at(-1)).toBe(iso(new Date(NOW.getTime() - SWEEP_LOOK_BACK_MS)));
+    clock = at(23);
+    const failed = await startStep(looking, depsWith(api));
+    expect([failed.status, failed.attempts]).toEqual(["failed", 2]);
+    expect(await settles()).toEqual([expect.objectContaining({ job: `${ID}:extra-session`, sessionId: "sesn_1", costCents: 450, costKnown: false })]);
+  });
+
+  it("books a requeued job's earlier session as an extra, so the live reservation stays whole beside it", async () => {
+    // The first attempt was collected and booked, then thrown out because master moved, requeued, reserved again and started.
+    const job = await jobIn("building", {
+      ...runFields({ sessionId: "sesn_live", runId: RUN_ID }),
+      attempts: 1,
+      history: [
+        { at: iso(at(-90)), status: "waiting", note: "admitted" },
+        { at: iso(at(-40)), status: "thrown-out", note: "master moved under it" },
+        { at: iso(at(-40)), status: "waiting", note: "queued once more: master moved under it, so it starts again from a fresh base" },
+        { at: iso(at(-20)), status: "building", note: "session sesn_live started in pot-1" },
+      ],
+    });
+    const api = fake(finished(), {
+      sessions: [listing("sesn_live", { ...SHIFT_METADATA, run: RUN_ID }), listing("sesn_late", { ...SHIFT_METADATA, run: EARLIER_RUN })],
+      listCostCents: 150,
+    });
+    expect(await sweep(api, [job])).toEqual([{ sessionId: "sesn_late", pot: "pot-1", job: ID, costCents: 450 }]);
+    expect(api.archived).not.toContain("sesn_live");
+    // The whole live budget (its reserve, still open) plus the swept booking at the most it could have spent.
+    expect(committedCents(await readLedger(ledgerFile), "pot-1", CYCLE)).toBe(450 + 450);
+  });
+
+  it("sweeps a session in another pot than the one its job now holds, booked in that pot's current cycle", async () => {
+    const job = await jobIn("reserved", { pot: "pot-2" });
+    const near = fake();
+    const far = fake(finished(), { sessions: [listing("sesn_far", { ...SHIFT_METADATA, run: EARLIER_RUN })] });
+    const apiFor = (pot: Pot): Promise<FakeApi> => Promise.resolve(pot.id === "pot-1" ? far : near);
+    const swept = await sweepUnheldSessions({ jobs: [job], unreadable: [], pots: [POT, POT2] }, depsWith(near, { apiFor, settings: settings([POT, POT2]) }));
+    expect(swept).toEqual([{ sessionId: "sesn_far", pot: "pot-1", job: ID, costCents: 450 }]);
+    expect(await settles()).toEqual([expect.objectContaining({ pot: "pot-1", cycle: CYCLE, job: `${ID}:extra-session`, sessionId: "sesn_far" })]);
+    expect(near.archived).toEqual([]);
+  });
+
+  it("leaves alone a held session, a looking start's own, one naming an unreadable job folder, and every other lane's", async () => {
+    const building = await jobIn("building", runFields({ sessionId: "sesn_held", runId: BUILDING_RUN }));
+    const looking: JobState = { ...building, id: "fix-looking", status: "reserved", sessionId: null, runId: RUN_ID, startedAt: iso(at(-3)) };
+    const api = fake(finished(), {
+      sessions: [
+        listing("sesn_held", { ...SHIFT_METADATA, run: BUILDING_RUN }),
+        listing("sesn_looking", { lane: "shift", job: "fix-looking", task: "fix-looking", run: RUN_ID }),
+        listing("sesn_unread", { lane: "shift", job: "fix-unread", task: "fix-unread", run: EARLIER_RUN }),
+        listing("sesn_trial", { lane: "trial", job: "frames-trial" }),
+      ],
+    });
+    api.statuses = ["running"];
+    expect(await sweep(api, [building, looking], { unreadable: ["fix-unread"] })).toEqual([]);
+    expect([api.interrupts, api.archived, await settles()]).toEqual([0, [], []]);
+    expect(logs).toContain("sweep: session sesn_unread in pot-1 names job fix-unread, whose state cannot be read; left alone");
+  });
+
+  it("books a session whose job is not in the queue at its own budget when the platform reports one, else at the highest a brief may ask", async () => {
+    const api = fake(finished(), { sessions: [listing("sesn_gone", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN })] });
+    expect(await sweep(api, [])).toEqual([{ sessionId: "sesn_gone", pot: "pot-1", job: "gone-job", costCents: 5000 }]);
+    const reporting = fake(finished(), { sessions: [listing("sesn_budgeted", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN })] });
+    const retrieve = reporting.retrieveSession;
+    // The platform's full session carries its budget; the launcher's type leaves it out.
+    reporting.retrieveSession = async () => Object.assign(await retrieve(), { budget: { type: "limit", max_list_cost: { amount: "700", currency: "USD" } } });
+    expect(await sweep(reporting, [])).toEqual([{ sessionId: "sesn_budgeted", pot: "pot-1", job: "gone-job", costCents: 700 }]);
+  });
+
+  it("lists from a day before the last full sweep, so a shift that was off longer reaches back to where it left off", async () => {
+    const job = await waitingJob();
+    const api = fake();
+    await sweep(api, [job]);
+    // Before the first, from a day before the oldest job in the queue.
+    expect(api.listedSince.at(-1)).toBe(iso(new Date(NOW.getTime() - SWEEP_LOOK_BACK_MS)));
+    expect(JSON.parse(await readFile(path.join(workRoot, SWEEP_FILE), "utf8"))).toEqual({ "pot-1": iso(NOW) });
+    // Three days off: the next sweep reaches a day before the last one that succeeded.
+    clock = at(3 * 24 * 60);
+    await sweep(api, [job]);
+    expect(api.listedSince.at(-1)).toBe(iso(new Date(NOW.getTime() - SWEEP_LOOK_BACK_MS)));
+    expect(JSON.parse(await readFile(path.join(workRoot, SWEEP_FILE), "utf8"))).toEqual({ "pot-1": iso(clock) });
+  });
+
+  it("changes nothing when its listing or its client fails, and stops nothing once the tick has lost its lock", async () => {
+    const job = await jobIn("building", runFields({ sessionId: "sesn_live", runId: RUN_ID }));
+    const unheld = (): FakeApi => fake(finished(), { sessions: [listing("sesn_late", { ...SHIFT_METADATA, run: EARLIER_RUN })] });
+    const before = await readFile(ledgerFile, "utf8");
+    const failing = unheld();
+    failing.listFailures = 1;
+    expect(await sweep(failing, [job])).toEqual([]);
+    expect(await sweep(unheld(), [job], {}, { apiFor: () => Promise.reject(new Error("the key file cannot be used")) })).toEqual([]);
+    const lockLost = unheld();
+    expect(await sweep(lockLost, [job], {}, { stillHoldsLock: () => Promise.resolve(false) })).toEqual([]);
+    expect([failing.interrupts, failing.archived, lockLost.interrupts, lockLost.archived]).toEqual([0, [], 0, []]);
+    expect(await readFile(ledgerFile, "utf8")).toBe(before);
+    expect(await stateOf()).toEqual(job);
+    await expect(readFile(path.join(workRoot, SWEEP_FILE), "utf8")).rejects.toThrow();
+    expect(logs.filter((line) => line.startsWith("sweep: could not sweep pot-1"))).toHaveLength(2);
+    expect(logs).toContain("sweep: this tick no longer holds the lock, so it stops nothing more");
   });
 });
 

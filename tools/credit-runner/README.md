@@ -250,7 +250,7 @@ outside the repository. Its fields:
 |---|---|
 | `workRoot` | The shift's work root, where every state file lives. Required. |
 | `keyDir` | The folder holding the pots' key files and the GitHub token file. As with the launcher, the shift refuses a key folder inside the repository or any other git work tree (a `.git` file or folder in it or in a folder above it, checked where the folder really is, through junctions and links, and as written) and a key or token file anyone but its owner can read; `setup-keys.ps1` leaves them right. |
-| `pots` | Each pot: `id` (neutral, used in logs and the ledger), `label` (shown on the board only), `keyFile` (a bare file name in `keyDir`), `grantUsd`, `cycleStart`, `cycleEnd`, `reserveUsd` (default 10), `confirmedNoCard` and `hold` (a reason, or null). A pot is used only when `confirmedNoCard` is true and `hold` is null. |
+| `pots` | Each pot: `id` (neutral, used in logs and the ledger), `label` (shown on the board only), `keyFile` (a bare file name in `keyDir`), `grantUsd`, `cycleStart`, `cycleEnd`, `reserveUsd` (default 10), `confirmedNoCard` and `hold` (a reason, or null). A pot is used only when `confirmedNoCard` is true and `hold` is null. A pot's key serves one shift work root only: each tick's sweep stops every lane `shift` session in the pot that no job of this work root holds. |
 | `githubTokenFile` | A bare file name in `keyDir`, or null until there is a token. |
 | `publisherRepo` | The shift's own clone, inside the work root, made by its set-up step (it holds a `.night-shift-publisher` marker). Delivery runs no git command anywhere else. |
 | `gitleaksPath` | The gitleaks program delivery runs over every commit it would push. |
@@ -266,7 +266,7 @@ while the ledger has a line it cannot read or a job folder cannot be read.
 Quiet hours and the pause switch hold back only a start that would create a session; a job that
 already has a session, or may have one, is always moved on, so a live session is never left unwatched.
 A job whose own budget passes the day's ceiling is skipped, with an alarm, so it cannot hold up the others. The last two limits also stop starts; they, and every reason a person must act, are shown on the board.
-The board also names a job in hand (starting, building, being checked or opening its pull request) that has held a reason for thirty minutes since it last moved, and, for a day, a start that found a session naming its job that this start did not make: it is stopped and counted at the whole budget, never followed.
+The board also names a job in hand (starting, building, being checked or opening its pull request) that has held a reason for thirty minutes since it last moved, and, for a day, every session stopped and counted as an extra (read from the ledger, whether or not its job's folder is still there): one a start found naming its job that the start did not make, or one the tick's sweep found that no job held. Each is counted at the most it could have spent, never followed.
 
 A start saves its time and a new run id together before it creates the session, whose metadata carries that run id.
 A create that fails without saying whether a session was made (the launcher's rule: anything but a 4xx other than 408)
@@ -275,6 +275,16 @@ reservation or the start, whichever is earlier. Only that session is adopted. A 
 next tick; only a look that answered and found nothing, ten minutes after the start, gives the reservation back and
 spends an attempt. A create the server refused gives it back at once, and so does a start that failed on this machine
 before its create went out (the run folder or `kickoff.md` could not be written), with that reason; both spend an attempt.
+
+The ten-minute release is a bet that a start's session shows in the platform's list within ten minutes. Each tick's
+sweep is its backstop: after the start pass and before reserve, in every pot that has a key file, each session of lane
+`shift` that the ledger has not settled and that no job holds (as its session id, or by the run id of its job's
+current start) is stopped and counted as an extra at the most it could have spent: its job's budget, or, when its job
+is not in the queue, its own budget if the platform reports it, else the highest a brief may ask. It lists from a day
+before the pot's last full sweep (`sweep.json`), so a shift that was off for longer reaches back to where it left off.
+A session naming a job whose folder cannot be read is left alone, a sweep that fails is tried again next tick and
+releases nothing, and it runs while paused. Because the sweep stops every lane `shift` session it does not know,
+**a pot's key must serve one shift work root only**. Three sessions counted as extras in one local day pause the shift.
 
 Once a local day, before the day's first reserve, the tick admits a control from
 `controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its
@@ -294,6 +304,7 @@ The work root holds:
 | `heartbeat.json` | What the next tick needs: since when a start has been due. |
 | `tick.lock` | Held by the running tick, its time refreshed while it works; a lock ten minutes old, or dated more than two minutes in the future (an allowance for clocks that drift), is taken over. |
 | `pots/<id>.json` | A pot the platform said is out of credit, kept out until its cycle ends. |
+| `sweep.json` | When each pot was last swept in full; the next sweep lists from a day before it. |
 | `state/<pot>.json` | Each pot's sandbox environment and agent. |
 | `runs/<id>/<stamp>/` | Each run's events, outputs, `result.json` and `review.md`. |
 | `publisher.gitconfig`, `publisher-hooks/` | An empty git config and an empty hooks folder for the publisher's git, so no one's config or hooks reach a push. |
