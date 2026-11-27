@@ -973,6 +973,22 @@ describe("collectStep", () => {
     }
   });
 
+  it("throws out, through the launcher's own review, a series that adds a package.json install script in one commit and takes it out in the next", async () => {
+    // Every commit stays in the branch's history, where a checkout of it installs what it holds.
+    const manifest = (scripts: Readonly<Record<string, string>>): string => `${JSON.stringify({ name: "fixture", private: true, scripts }, null, 2)}\n`;
+    const fixture = await patchFixture(
+      path.join(root, "added-then-removed"),
+      [
+        { ...FIX, write: { ...FIX.write, "package.json": manifest({ test: "vitest run", postinstall: "node ./x.mjs" }) } },
+        { subject: "Tidy the manifest", write: { "package.json": manifest({ test: "vitest run" }) } },
+      ],
+      { baseFiles: { ...BASE_FILES, "package.json": manifest({ test: "vitest run" }) } },
+    );
+    const deps = depsWith(fake(happyEvents(fixture), {}, outputsOf(fixture)), { settings: { ...settings(), repoUrl: fixture.url } });
+    const job = await collectStep(await collectedJob({ baseSha: fixture.base }), deps);
+    expect([job.status, job.reason]).toEqual(["thrown-out", expect.stringContaining("package.json: adds scripts.postinstall, which pnpm runs on install, after ")]);
+  });
+
   it("throws out a job whose defect is no longer there", async () => {
     const job = await collectStep(await collectedJob(), depsWith(fake(finished(), { outputs: { "precondition.json": '{"ok":false}' } })));
     expect([job.status, job.reason]).toEqual(["thrown-out", "the defect is no longer there"]);
