@@ -816,7 +816,7 @@ describe("sandbox launcher", () => {
       refusedOutputs: [],
       leftOutputs: [],
     };
-    const review: Review = { verdict: "rejected", reasons: [], flags: [], changed: [], patches: [], diffFile: null };
+    const review: Review = { verdict: "rejected", reasons: [], flags: [], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
     const markdown = reviewMarkdown(task, { kind: "ran", taskId: task.id, runDir: "run", branch: "credit/robots-wildcards", baseSha: BASE, costUsd: 2.87, costKnown: true, result, review });
     const blocks = markdown.split("\n```\n").filter((_, index) => index % 2 === 1);
     expect(blocks).toHaveLength(2);

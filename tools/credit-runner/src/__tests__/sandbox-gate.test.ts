@@ -648,6 +648,7 @@ describe("review.md's words on building the branch", () => {
         changed: ["M AGENTS.md"],
         patches: ["patch-0001.patch"],
         diffFile: "diff.patch",
+        repositoryUnreachable: false,
       };
       const lines = reviewMarkdown(task, { kind: "ran", taskId: task.id, runDir: "run", branch: "credit/gate-check", baseSha, costUsd: 1, costKnown: true, result: sessionResult([], head, [head]), review }).split("\n");
       const heading = lines.indexOf("## Building the branch");
