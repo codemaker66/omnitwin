@@ -12,7 +12,7 @@ import type { PublishDeps } from "../shift/publish.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
 import { OVER_CAP_ALARM, tick, type TickDeps, type TickReport } from "../shift/tick.js";
 import { happyEvents, outputsOf } from "./events.js";
-import { FakeApi } from "./fake-api.js";
+import { FakeApi, LAUNCHER_SESSION } from "./fake-api.js";
 import { FIX, patchFixture, type PatchFixture } from "./patch-fixture.js";
 
 // The pause switch and the daily control. The unit cases need no files; the tick
@@ -107,10 +107,10 @@ interface DepsOptions {
 
 /** An API whose session finds the defect already gone: no patch file, the precondition record only. */
 const stoppedApi = (costCents: number | null = 31): FakeApi =>
-  new FakeApi([{ history: happyEvents(happy), stream: [] }], { "verify.mjs": null, "precondition.json": '{"ok":false}', "report.md": "Stopped at the precondition.\n" }, { listCostCents: costCents });
+  new FakeApi([{ history: happyEvents(happy), stream: [] }], { "verify.mjs": null, "precondition.json": '{"ok":false}', "report.md": "Stopped at the precondition.\n" }, { listCostCents: costCents, otherLaneSession: LAUNCHER_SESSION });
 
 /** An API whose session carries on and returns patches: what a control must never do. */
-const patchingApi = (): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy));
+const patchingApi = (): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { otherLaneSession: LAUNCHER_SESSION });
 
 function tickDeps(options: DepsOptions = {}): TickDeps {
   const settings = settingsWith(options.settings);
@@ -752,8 +752,9 @@ describe("a pause meets a start that may already have a session (R25 b)", () => 
   const listed = (job: string): FakeApi =>
     new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), {
       sessions: [{ id: "sesn_orphan", status: "idle", metadata: { lane: "shift", job, task: job, run: RUN_ID } }],
+      otherLaneSession: LAUNCHER_SESSION,
     });
-  const unlisted = (): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy));
+  const unlisted = (): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { otherLaneSession: LAUNCHER_SESSION });
 
   it("adopts the session a start began, though the shift is paused, and creates nothing", async () => {
     await pause(workRoot, PAUSE_REASON, new Date(clock));

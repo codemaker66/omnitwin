@@ -16,7 +16,7 @@ import { GPU_SCOPE_RULE, NO_TOKEN_REASON, PUBLISH_CHILD_TIMEOUT_MS, PUBLISHER_MA
 import type { Pot, ShiftSettings } from "../shift/settings.js";
 import { TICK_LOCK, TICK_LOCK_STALE_MS, tick, withTickLock, type TickDeps, type TickReport } from "../shift/tick.js";
 import { happyEvents, outputsOf } from "./events.js";
-import { FakeApi } from "./fake-api.js";
+import { FakeApi, LAUNCHER_SESSION } from "./fake-api.js";
 import { BASE_FILES, FIX, patchFixture, type PatchFixture } from "./patch-fixture.js";
 
 // The tick against a FakeApi per pot and a fake gh and gitleaks. git runs for
@@ -212,7 +212,8 @@ class FakeGitHub {
   }
 }
 
-const finishedApi = (overrides: Record<string, string | null> = {}): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy, overrides));
+const finishedApi = (overrides: Record<string, string | null> = {}): FakeApi =>
+  new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy, overrides), { otherLaneSession: LAUNCHER_SESSION });
 
 interface DepsOptions {
   readonly settings?: Partial<ShiftSettings>;
@@ -927,7 +928,7 @@ describe("tick: other fixes", () => {
       undefined,
       new Headers(),
     );
-    const apis = new Map([["pot-1", new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { createFails: creditGone })]]);
+    const apis = new Map([["pot-1", new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { createFails: creditGone, otherLaneSession: LAUNCHER_SESSION })]]);
     await jobIn("job-a", "reserved", { reservedAt: iso(minutesAgo(1)) });
     await waitingJob("job-w");
     await tick(tickDeps({ apis }));
@@ -969,7 +970,7 @@ describe("tick: other fixes", () => {
 
 describe("tick: the sweep of sessions no job holds", () => {
   const shiftSession = (id: string, job: string, run: string, status: SessionListing["status"] = "idle"): SessionListing => ({ id, status, metadata: { lane: "shift", job, task: job, run } });
-  const apiListing = (sessions: readonly SessionListing[]): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { sessions });
+  const apiListing = (sessions: readonly SessionListing[]): FakeApi => new FakeApi([{ history: happyEvents(happy), stream: [] }], outputsOf(happy), { sessions, otherLaneSession: LAUNCHER_SESSION });
   const SWEPT_TITLE = "A session no job followed was stopped";
 
   it("stops and books a session no job holds before the reserve pass, so its booking counts first, and the board shows it for a day", async () => {

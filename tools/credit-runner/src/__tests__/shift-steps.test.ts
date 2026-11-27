@@ -33,7 +33,7 @@ import {
 } from "../shift/steps.js";
 import { parseTask } from "../task.js";
 import { bash, happyEvents, modelEnd, outputsOf, running, waitingOn } from "./events.js";
-import { FakeApi, type FakeOptions } from "./fake-api.js";
+import { FakeApi, type FakeOptions, LAUNCHER_SESSION } from "./fake-api.js";
 import { FIX, PAGE_CHECK, patchFixture, type PatchFixture } from "./patch-fixture.js";
 
 const NOW = new Date("2030-01-21T22:00:00.000Z");
@@ -139,7 +139,7 @@ function depsWith(api: FakeApi, overrides: Partial<StepDeps> = {}): StepDeps {
 
 // The platform's clock is the test's, so a session the fake makes is listed from the time the test says it was made.
 const fake = (history: readonly SessionEvent[] = finished(), options: FakeOptions = {}, files: Record<string, string | null> = outputsOf(happy)): FakeApi =>
-  new FakeApi([{ history, stream: [] }], files, { clock: () => clock, ...options });
+  new FakeApi([{ history, stream: [] }], files, { clock: () => clock, otherLaneSession: LAUNCHER_SESSION, ...options });
 const listing = (id: string, metadata: Readonly<Record<string, string>>): SessionListing => ({ id, status: "idle", metadata });
 /** A repository address nothing answers at, as when the network or the repository is away. */
 const unreachable = (): string => pathToFileURL(path.join(root, "no-such-repository")).href;

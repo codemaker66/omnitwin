@@ -142,10 +142,17 @@ export const DEFAULT_FILES: Record<string, string | null> = {
 export type SendOutcome = "ok" | "fail" | "fail-after-delivery";
 
 /**
- * A session another lane made, the night shift's, still running: every listing holds it, so the launcher's checks
- * must pass it by, and a lookup must match the metadata, not take the first.
+ * A session the night shift made, still running: by default every listing holds it first, so the launcher's checks
+ * must pass it by (its lane is not theirs), and a lookup must match the metadata, not take the first.
  */
-export const OTHER_SESSION: SessionListing = { id: "sesn_other", status: "running", metadata: { lane: "shift", job: "other" } };
+export const SHIFT_SESSION: SessionListing = { id: "sesn_other", status: "running", metadata: { lane: "shift", job: "other" } };
+
+/**
+ * A session the launcher's lane made: the night shift's tests have every listing hold it first instead
+ * (FakeOptions.otherLaneSession), so the shift's looks and its sweep must pass it by. A shift session listed in a
+ * shift test is one the sweep stops.
+ */
+export const LAUNCHER_SESSION: SessionListing = { id: "sesn_other", status: "idle", metadata: { lane: "sandbox", job: "other" } };
 
 /**
  * Starting values for the public fields below, for tests that build the fake in
@@ -163,6 +170,8 @@ export interface FakeOptions {
   readonly outputs?: Record<string, string | null>;
   /** The platform's clock, which stamps each session createSession makes: a test on a fixed clock passes its own. Default: real time. */
   readonly clock?: () => Date;
+  /** Another lane's session, which every listing holds first. Default SHIFT_SESSION; the night shift's tests pass LAUNCHER_SESSION. */
+  readonly otherLaneSession?: SessionListing;
 }
 
 export class FakeApi implements SandboxApi {
@@ -174,11 +183,13 @@ export class FakeApi implements SandboxApi {
   readonly uploads: { name: string; data: string }[] = [];
   readonly archived: string[] = [];
   /**
-   * The sessions listSessions returns after another lane's (OTHER_SESSION, always listed first, so a lookup that
+   * The sessions listSessions returns after another lane's (otherLaneSession, always listed first, so a lookup that
    * took the first listing would find the wrong session): every session this fake made, newest first, then the
    * given ones (then earlierSessions).
    */
   readonly platformSessions: SessionListing[];
+  /** Another lane's session, listed first by every listing (FakeOptions.otherLaneSession). */
+  readonly otherLaneSession: SessionListing;
   /** Sessions createSession actually made, numbered sesn_1, sesn_2, ... */
   created = 0;
   agentUpdates = 0;
@@ -254,6 +265,7 @@ export class FakeApi implements SandboxApi {
   ) {
     this.files = { ...files, ...options.outputs };
     this.platformSessions = [...(options.sessions ?? [])];
+    this.otherLaneSession = options.otherLaneSession ?? SHIFT_SESSION;
     this.createError = options.createFails ?? null;
     this.listCostCents = options.listCostCents === undefined ? "287" : options.listCostCents === null ? null : String(options.listCostCents);
     this.clock = options.clock ?? (() => new Date());
@@ -358,7 +370,7 @@ export class FakeApi implements SandboxApi {
       .filter((session) => !made.has(session.id) && session.createdAt >= createdSince)
       .map(({ id, status, metadata }) => ({ id, status, metadata }));
     const earlier = this.earlierSessions.filter((session) => session.createdAt === undefined || session.createdAt >= createdSince).map(({ id, status, metadata }) => ({ id, status, metadata }));
-    const sessions: SessionListing[] = [OTHER_SESSION, ...this.platformSessions.filter(listed), ...persisted, ...earlier];
+    const sessions: SessionListing[] = [this.otherLaneSession, ...this.platformSessions.filter(listed), ...persisted, ...earlier];
     return (async function* () {
       await Promise.resolve();
       if (fail) throw new Error("connection reset");
