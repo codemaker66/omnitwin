@@ -239,6 +239,19 @@ A tick that fails anywhere outside a job's own
 step still writes `board.json`, with the alarm "The tick could not finish" and
 the reason, and the reason goes to the day's log.
 
+`shift` runs in one node process, as `sandbox` does, and a tick has no stop
+handler: Ctrl-C, Ctrl-Break, closing the window or a hard kill during a
+`shift tick` ends it at once, wherever it is, and the next tick finds what it
+left. Each state file (a job's state, `board.json`, `sweep.json`,
+`heartbeat.json`) is replaced whole or not at all. The lock stays until it is
+ten minutes old, and the next tick then takes it over. A reserve written before
+its job was saved is superseded when the job is reserved again. A start ended
+between saving its time and saving the session's id is looked up by its run id,
+and a session no job ever records is stopped and counted by the sweep. A settle
+is written once per session, so a collect ended after it books nothing twice. A
+delivery ended inside `git am` is aborted and rebuilt at the next try, and one
+ended after its push opens no second pull request.
+
 Every command needs the private settings file, named by `--settings <file>` or
 the `NIGHT_SHIFT_SETTINGS` environment variable (a path, never a secret). There
 is no default. Relative paths on the command line (the settings file, a brief)

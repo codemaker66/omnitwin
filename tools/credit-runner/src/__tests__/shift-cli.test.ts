@@ -433,14 +433,19 @@ async function removeLink(link: string): Promise<void> {
 }
 
 describe("the shift command", () => {
-  it("runs when started through a junction or a symlinked folder", async () => {
+  it("runs as the package's shift script runs it, in one node process with tsx's loader, also when started through a junction or a symlinked folder", async () => {
+    // One process, as the launcher's sandbox script: tsx's own CLI would run the tick as the child of a relay
+    // parent, which Ctrl-Break or a closed window ends at once on Windows.
+    const manifest = JSON.parse(await readFile(path.join(PACKAGE_DIR, "package.json"), "utf8")) as { readonly scripts: Readonly<Record<string, string>> };
+    const script = manifest.scripts.shift ?? "";
+    expect(script).toBe("node --import tsx src/shift/cli-entry.ts");
+    const [command, ...args] = script.split(" ");
+    expect(command).toBe("node");
     const link = path.join(root, "package");
     await symlink(PACKAGE_DIR, link, process.platform === "win32" ? "junction" : "dir");
     try {
-      const child = spawnSync(process.execPath, [path.join(PACKAGE_DIR, "node_modules", "tsx", "dist", "cli.mjs"), path.join(link, "src", "shift", "cli-entry.ts"), "--help"], {
-        encoding: "utf8",
-        windowsHide: true,
-      });
+      // From the package folder, as pnpm runs a script, here reached through the link: tsx and the entry are found through it.
+      const child = spawnSync(process.execPath, [...args, "--help"], { cwd: link, encoding: "utf8", windowsHide: true });
       expect(child.status).toBe(0);
       expect(child.stdout).toContain("shift: the night shift's conveyor");
     } finally {
@@ -448,11 +453,6 @@ describe("the shift command", () => {
     }
     // A cold tsx start on a loaded machine has taken over a minute; the launcher's matching test has two.
   }, 120_000);
-
-  it("is what the package's shift script runs", async () => {
-    const manifest = JSON.parse(await readFile(path.join(PACKAGE_DIR, "package.json"), "utf8")) as { scripts: Record<string, string> };
-    expect(manifest.scripts.shift).toBe("tsx src/shift/cli-entry.ts");
-  });
 });
 
 describe("shift tick", () => {

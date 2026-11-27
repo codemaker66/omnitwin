@@ -695,6 +695,23 @@ describe("publishJob", () => {
     expect(git(w.publisher, "branch", "--show-current")).toBe(BRANCH);
   });
 
+  it("aborts a git am that a tick ended outright left half done in the clone, then builds the branch and opens the pull request", async () => {
+    const w = await world();
+    // A manual tick killed inside git am leaves the am's state in the clone: here, a copy of the patch that stops part way.
+    const stopped = path.join(w.root, "stopped.patch");
+    await writeFile(stopped, (await readFile(w.patches[0] ?? "", "utf8")).replace("-export const two = () => 3;", "-export const two = () => 9;"));
+    const am = spawnSync("git", ["-c", "user.name=Night Run", "-c", "user.email=night-run@example.invalid", "am", "--quiet", stopped], { cwd: w.publisher, encoding: "utf8", env: gitEnv() });
+    expect(am.status).not.toBe(0);
+    expect(existsSync(path.join(w.publisher, ".git", "rebase-apply"))).toBe(true);
+    const fakes = new Fakes();
+    const { deps, logged } = depsFor(w, fakes);
+    const r = await publishJob(readyJob(w), recordOf(w), deps);
+    expect(r).toEqual({ ok: true, pr: { number: 468, url: "https://github.com/o/r/pull/468", draft: true } });
+    expect(logged.some((line) => line.includes("aborted a half-done git am in the publisher's clone"))).toBe(true);
+    expect(existsSync(path.join(w.publisher, ".git", "rebase-apply"))).toBe(false);
+    expect(fakes.pushes()).toBe(1);
+  });
+
   it("returns the open pull request instead of opening a second, after a gh failure that followed the push", async () => {
     const w = await world();
     const fakes = new Fakes();

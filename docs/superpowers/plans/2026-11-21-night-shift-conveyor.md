@@ -575,7 +575,7 @@ it("stays ready when there is no token, and when eight pull requests are open", 
 
 **Files:**
 - Create: `src/shift/tick.ts`, `src/shift/board.ts`, `src/shift/cli.ts`
-- Modify: `package.json` (script `"shift": "tsx src/shift/cli.ts"`)
+- Modify: `package.json` (script `"shift": "node --import tsx src/shift/cli-entry.ts"`: one node process, as the `sandbox` script; `cli-entry.ts` runs the command and `cli.ts` only defines it)
 - Test: `src/__tests__/shift-tick.test.ts`, `src/__tests__/shift-board.test.ts`
 
 **Interfaces:**
