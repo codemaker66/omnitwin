@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
-import { isAmbiguousFailure, type SandboxApi } from "../sandbox/api.js";
+import { isAmbiguousFailure, type SandboxApi, type SessionTotals } from "../sandbox/api.js";
 import { sandboxSystemPrompt } from "../sandbox/brief.js";
 import { bookedCost, reviewMarkdown } from "../sandbox/launcher.js";
 import { masterFacts } from "../sandbox/master.js";
@@ -24,6 +24,7 @@ import {
   type RunFiles,
   type RunTotals,
   type SessionRunResult,
+  usdFromCents,
 } from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
 import { AGENT_MODEL, describeError, MAX_BUDGET_USD, parseTask, type Task } from "../task.js";
@@ -331,18 +332,14 @@ interface Unfollowed {
 }
 
 /**
- * The session's own budget in cents. The platform's full session carries it;
- * the launcher's SessionTotals type leaves it out, so it is read here from the
- * reply as it came, and null when it is not there.
+ * The session's own budget in cents, read as the launcher's collect --book
+ * reads it (usdFromCents: whole cents in USD), or null when the platform
+ * reports none, or one it cannot be read in: the caller then counts the
+ * highest a brief may ask.
  */
-function reportedBudgetCents(session: object): number | null {
-  if (!("budget" in session)) return null;
-  const budget: unknown = session.budget;
-  if (typeof budget !== "object" || budget === null || !("max_list_cost" in budget)) return null;
-  const limit: unknown = budget.max_list_cost;
-  if (typeof limit !== "object" || limit === null || !("amount" in limit) || typeof limit.amount !== "string") return null;
-  const cents = Number(limit.amount);
-  return Number.isFinite(cents) && cents >= 0 ? Math.ceil(cents) : null;
+function reportedBudgetCents(session: SessionTotals): number | null {
+  const usd = usdFromCents(session.budget?.max_list_cost);
+  return usd === null ? null : Math.round(usd * 100);
 }
 
 /** The launcher's stop (interrupted, a few status reads, archived), then the platform's figure; never throws for a figure it cannot read. */

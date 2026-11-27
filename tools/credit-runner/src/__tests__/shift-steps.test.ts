@@ -1024,6 +1024,20 @@ describe("collectStep", () => {
     expect(record.result).toMatchObject({ status: "running", stopped: false, archived: true, runningAfterFinish: true, stopInterrupted: true });
   });
 
+  it("counts a session the platform will not archive while it runs at its whole budget, never as stopped, and throws the job out", async () => {
+    // The platform refuses to archive a running session (#462 found it): the stop's archive fails every time.
+    const api = fake();
+    api.statuses = ["running"];
+    api.failArchive = true;
+    const job = await collectStep(await collectedJob(), depsWith(api));
+    expect([api.interrupts, api.archived]).toEqual([1, []]);
+    expect([job.status, job.costCents]).toEqual(["thrown-out", 450]);
+    expect(job.reason).toContain("the session had not stopped when the launcher stopped following it; its cost is counted at the whole budget");
+    expect(await settles()).toEqual([expect.objectContaining({ job: ID, sessionId: "sesn_1", costCents: 450, costKnown: false })]);
+    const record = JSON.parse(await readFile(path.join(job.runDir!, "result.json"), "utf8")) as { result: Record<string, unknown> };
+    expect(record.result).toMatchObject({ status: "running", stopped: false, archived: false, stopInterrupted: true });
+  });
+
   it("answers no ask while it collects, so a confirmation cannot wake a session waiting on one", async () => {
     const api = fake([running("e1"), bash("ask1", "rm -rf /", "ask"), waitingOn("e3", ["ask1"])]);
     const job = await collectStep(await collectedJob({ interruptedAt: iso(at(-11)) }), depsWith(api));
@@ -1233,10 +1247,25 @@ describe("the tick's sweep of sessions no job holds", () => {
     const api = fake(finished(), { sessions: [listing("sesn_gone", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN })] });
     expect(await sweep(api, [])).toEqual([{ sessionId: "sesn_gone", pot: "pot-1", job: "gone-job", costCents: 5000 }]);
     const reporting = fake(finished(), { sessions: [listing("sesn_budgeted", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN })] });
-    const retrieve = reporting.retrieveSession;
-    // The platform's full session carries its budget; the launcher's type leaves it out.
-    reporting.retrieveSession = async () => Object.assign(await retrieve(), { budget: { type: "limit", max_list_cost: { amount: "700", currency: "USD" } } });
+    reporting.sessionBudget = { type: "limit", max_list_cost: { amount: "700", currency: "USD" } };
     expect(await sweep(reporting, [])).toEqual([{ sessionId: "sesn_budgeted", pot: "pot-1", job: "gone-job", costCents: 700 }]);
+    // A budget the platform reports in a form it cannot be read in (not whole cents in USD) counts as none: the highest a brief may ask.
+    const odd = fake(finished(), { sessions: [listing("sesn_odd", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN })] });
+    odd.sessionBudget = { type: "limit", max_list_cost: { amount: "700.5", currency: "USD" } };
+    expect(await sweep(odd, [])).toEqual([{ sessionId: "sesn_odd", pot: "pot-1", job: "gone-job", costCents: 5000 }]);
+  });
+
+  it("counts a session the platform will not archive while it runs at the most it could have spent, says it was not confirmed stopped, and books it once", async () => {
+    // The platform refuses to archive a running session (#462 found it): the stop's archive fails every time.
+    const api = fake(finished(), { sessions: [listing("sesn_running", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN })] });
+    api.statuses = ["running"];
+    api.failArchive = true;
+    expect(await sweep(api, [])).toEqual([{ sessionId: "sesn_running", pot: "pot-1", job: "gone-job", costCents: 5000 }]);
+    expect([api.interrupts, api.archived]).toEqual([1, []]);
+    expect(logs.some((line) => line.includes("session sesn_running not confirmed stopped (") && line.includes("archive failed"))).toBe(true);
+    expect(await settles()).toEqual([expect.objectContaining({ job: "gone-job:extra-session", sessionId: "sesn_running", costCents: 5000, costKnown: false })]);
+    expect(await sweep(api, [])).toEqual([]);
+    expect(await settles()).toHaveLength(1);
   });
 
   it("lists from a day before the last full sweep, so a shift that was off longer reaches back to where it left off", async () => {
