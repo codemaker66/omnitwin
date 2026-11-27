@@ -11,6 +11,7 @@ import { bookedCost, reviewMarkdown } from "../sandbox/launcher.js";
 import { masterFacts } from "../sandbox/master.js";
 import { BASE_FETCH_FAILED } from "../sandbox/patches.js";
 import { reviewRun, type Review } from "../sandbox/review.js";
+import { SHIFT_LANE } from "../sandbox/sandbox-config.js";
 import {
   finishSession,
   followOnce,
@@ -307,7 +308,7 @@ async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Pro
   const createdSince = new Date(since - LOOKUP_CLOCK_SKEW_MS).toISOString();
   const matches: NamedSession[] = [];
   for await (const session of api.listSessions(createdSince)) {
-    if (session.metadata.lane === "shift" && session.metadata.job === job.id && !settled.has(session.id)) matches.push({ id: session.id, run: session.metadata.run });
+    if (session.metadata.lane === SHIFT_LANE && session.metadata.job === job.id && !settled.has(session.id)) matches.push({ id: session.id, run: session.metadata.run });
   }
   return matches;
 }
@@ -533,7 +534,7 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
       verifyScript,
       files,
       title: `shift: ${task.title}`.slice(0, 200),
-      metadata: { lane: "shift", job: job.id, task: job.id },
+      metadata: { lane: SHIFT_LANE, job: job.id, task: job.id },
       runId,
       log: (line) => {
         deps.log(line);
@@ -956,7 +957,7 @@ export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Pr
       const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.sessionId !== null ? [line.sessionId] : [])));
       const unheld: { readonly id: string; readonly jobId: string }[] = [];
       for await (const session of api.listSessions(createdSince)) {
-        if (session.metadata.lane !== "shift" || settled.has(session.id) || held.has(session.id)) continue;
+        if (session.metadata.lane !== SHIFT_LANE || settled.has(session.id) || held.has(session.id)) continue;
         const named = session.metadata.job;
         const jobId = named === undefined || named === "" ? "unnamed-job" : named;
         const job = byId.get(jobId);

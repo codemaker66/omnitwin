@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { gitEnv } from "../git.js";
 import { ANTHROPIC_API_URL, DOWNLOAD_TIMEOUT_MS, isAmbiguousFailure, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
 import { OUTPUTS_DIR, outcomeFor, sandboxSystemPrompt } from "../sandbox/brief.js";
+import { unbookedSessions } from "../sandbox/launcher.js";
 import { OutputTimeoutError } from "../sandbox/outputs.js";
 import { buildBoard } from "../shift/board.js";
 import { admitBrief, listJobs, saveJob, type JobState, type JobStatus } from "../shift/jobs.js";
@@ -1175,6 +1176,20 @@ describe("the tick's sweep of sessions no job holds", () => {
     expect(swept).toEqual([{ sessionId: "sesn_far", pot: "pot-1", job: ID, costCents: 450 }]);
     expect(await settles()).toEqual([expect.objectContaining({ pot: "pot-1", cycle: CYCLE, job: `${ID}:extra-session`, sessionId: "sesn_far" })]);
     expect(near.archived).toEqual([]);
+  });
+
+  it("keeps to its own lane, as the launcher's startup check keeps to the launcher's: each passes the other's sessions by", async () => {
+    // One platform listing both lanes' sessions, none booked in either ledger. LAUNCHER_SESSION is listed first too.
+    const launcher = listing("sesn_launcher", { lane: "sandbox", job: "trial-1", task: "x", run: "run-launcher" });
+    const night = listing("sesn_night", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN });
+    const api = fake(finished(), { sessions: [launcher, night] });
+    api.statuses = ["running"];
+    const unbooked = await unbookedSessions(api, path.join(root, "launcher-ledger.jsonl"), "sandbox", NOW);
+    expect(unbooked.sessions.map((session) => session.id)).toEqual(["sesn_other", "sesn_launcher"]);
+    expect((await sweep(api, [])).map((swept) => swept.sessionId)).toEqual(["sesn_night"]);
+    // Only the shift's own session was interrupted, archived and booked.
+    expect([api.interrupts, api.archived]).toEqual([1, ["sesn_night"]]);
+    expect((await settles()).map((line) => (line.kind === "settle" ? line.sessionId : null))).toEqual(["sesn_night"]);
   });
 
   it("leaves alone a held session, a looking start's own, one naming an unreadable job folder, and every other lane's", async () => {
