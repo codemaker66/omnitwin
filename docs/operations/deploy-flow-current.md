@@ -80,9 +80,17 @@ dashboards before a release.
     unless #389 is rolled back first. A web build without #388 opens a guest
     plan's link through the public read, which under #389 withholds the
     guest's notes, and venue staff's next save through the signed-in batch
-    then stores every piece without its note, erasing them all. Until the
-    signed-in batch refuses such a save itself (T-759), only this rule
-    prevents it.
+    then would store every piece without its note, erasing them all. The API
+    now also guards it (T-759): a signed-in save of a guest plan that does not
+    say it was read with the notes keeps every note it sends no word of, and
+    is refused whole if it would change a note or remove a piece that holds
+    one.
+  - With that API guard live, a web rolled back past the build that says so
+    on its signed-in saves (T-759's web half, the `notesIncluded` flag) gets
+    venue staff's changes to guest plans' notes, and their removals of pieces
+    that hold one, refused or left undone until it returns. That is safe, not
+    destructive: every note stays as stored, and their other edits to guest
+    plans still save.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 
