@@ -354,4 +354,17 @@ describe("one file holding the launcher's lines and the shift's", () => {
     expect(committedCents(shift, "pot-1", "c")).toBe(287);
     expect(dayCommittedCents(shift, "2030-01-21")).toBe(250 + 287);
   });
+
+  it("never glues one side's next line onto a line the other side left torn", async () => {
+    const launcherLine = { ts: NOON, lane: "sandbox", job: "trial-1:x", model: "claude-example", requests: 1, inputTokens: 10, outputTokens: 5, costUsd: 2.5, batchId: "sesn_launcher", runId: "run-launcher" };
+    // A hard kill tore the shift's last line; the launcher's booking still starts a line of its own.
+    await writeFile(file, `${JSON.stringify(reserve("pot-1", "c", "job-a", 450))}\n{"v":2,"kind":"settle","ts"`, "utf8");
+    appendCreditLineSync(file, launcherLine);
+    expect((await readCreditLedger(file)).lines.map((line) => line.job)).toEqual(["trial-1:x"]);
+    // A torn launcher line: the shift's next line starts a line of its own too.
+    await writeFile(file, `${JSON.stringify(launcherLine)}\n{"ts":"${NOON}","lane":"sandbox","job"`, "utf8");
+    await appendLedger(file, release("pot-1", "c", "job-a"));
+    const shift = await readLedger(file);
+    expect([shift.badLines, shift.lines.map((line) => line.kind)]).toEqual([1, ["settle", "release"]]);
+  });
 });
