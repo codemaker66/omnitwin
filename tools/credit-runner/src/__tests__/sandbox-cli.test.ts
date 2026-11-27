@@ -35,6 +35,16 @@ describe("the example config", () => {
     expect(config.lane).toBe("sandbox");
     expect(config.laneCapUsd).toBeLessThanOrEqual(config.orgCapUsd);
   });
+
+  it("refuses the night shift's lane in any letter case or spacing, so a launcher never counts the shift's sessions as its own nor has its own stopped by the shift's sweep", () => {
+    const config = { workRoot: "work", ledgerFile: "ledger.jsonl", keyDir: "keys", keyFile: "pot-1.key", laneCapUsd: 1, orgCapUsd: 2 };
+    for (const lane of ["shift", "Shift", " SHIFT "]) {
+      const parsed = sandboxConfigSchema.safeParse({ ...config, lane });
+      expect(parsed.success, lane).toBe(false);
+      expect(parsed.error?.issues.map((issue) => [issue.path.join("."), issue.message]), lane).toEqual([["lane", expect.stringMatching(/^lane 'shift' is the night shift's/u)]]);
+    }
+    for (const lane of ["sandbox", "shifts", "night-shift"]) expect(sandboxConfigSchema.safeParse({ ...config, lane }).success, lane).toBe(true);
+  });
 });
 
 describe("the CLI's own words", () => {
