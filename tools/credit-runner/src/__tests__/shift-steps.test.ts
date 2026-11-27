@@ -1273,6 +1273,8 @@ describe("the kickoff's precondition rule", () => {
 });
 
 describe("sdkSandboxApi against a stand-in server", () => {
+  // Synthetic, in the workspace-key shape keyGuard requires before it builds a client.
+  const KEY = ["sk", "ant", "api03", "n".repeat(40)].join("-");
   type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 
   async function serve(handler: Handler): Promise<{ readonly url: string; readonly close: () => Promise<void> }> {
@@ -1291,7 +1293,7 @@ describe("sdkSandboxApi against a stand-in server", () => {
   }
 
   /**
-   * The client sends only to api.anthropic.com (keyOnlyToAnthropic); this fetch seam carries each of its requests,
+   * The client sends only to api.anthropic.com (keyGuard); this fetch seam carries each of its requests,
    * unchanged but for the origin, to the stand-in. An empty environment keeps the shell's ANTHROPIC_* out of it.
    */
   function viaStandIn(serverUrl: string): typeof fetch {
@@ -1319,7 +1321,7 @@ describe("sdkSandboxApi against a stand-in server", () => {
     });
     try {
       const listed: SessionListing[] = [];
-      for await (const session of sdkSandboxApi("stand-in-key", viaStandIn(server.url), {}).listSessions(since)) listed.push(session);
+      for await (const session of sdkSandboxApi(KEY, viaStandIn(server.url), {}).listSessions(since)) listed.push(session);
       expect(listed).toEqual([
         { id: "sesn_b", status: "running", metadata: SHIFT_METADATA },
         { id: "sesn_a", status: "idle", metadata: {} },
@@ -1342,7 +1344,7 @@ describe("sdkSandboxApi against a stand-in server", () => {
       reply(response, 503, body("api_error", "down for a moment"));
     });
     try {
-      const api = sdkSandboxApi("stand-in-key", viaStandIn(server.url), {});
+      const api = sdkSandboxApi(KEY, viaStandIn(server.url), {});
       await expect(
         api.createSession({ agent: { type: "agent", id: "agent_1", version: 1 }, environment_id: "env_1", title: "t", metadata: SHIFT_METADATA }),
       ).rejects.toBeInstanceOf(InternalServerError);
