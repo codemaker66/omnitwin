@@ -2,6 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { appendCreditLineSync, checkSpend, readCreditLedger } from "../sandbox/credit-ledger.js";
+import { UNBOOKED_LOOKBACK_MS, unbookedSessions } from "../sandbox/launcher.js";
 import {
   appendLedger,
   committedCents,
@@ -10,6 +12,7 @@ import {
   type Ledger,
   type LedgerLine,
 } from "../shift/ledger.js";
+import { FakeApi } from "./fake-api.js";
 
 // Midday UTC keeps the local calendar day the same in every runner time zone.
 const NOON = "2030-01-21T12:00:00Z";
@@ -306,5 +309,49 @@ describe("appendLedger", () => {
     expect(text.split("\n")).toHaveLength(3);
     expect(text.endsWith("\n")).toBe(true);
     expect((await readLedger(file)).badLines).toBe(0);
+  });
+});
+
+describe("one file holding the launcher's lines and the shift's", () => {
+  // They never share a file by default: the shift writes <workRoot>/ledger.jsonl, the launcher its config's
+  // ledgerFile. This is a launcher config pointed at the shift's ledger, each side writing with its own writer.
+  it("keeps each side's checks right: the launcher refuses to spend rather than under-count, its startup check finds its own unbooked session only, and the shift's pots count only their own lines", async () => {
+    appendCreditLineSync(file, {
+      ts: NOON,
+      lane: "sandbox",
+      job: "trial-1:x",
+      model: "claude-example",
+      requests: 1,
+      inputTokens: 10,
+      outputTokens: 5,
+      costUsd: 2.5,
+      batchId: "sesn_launcher",
+      runId: "run-launcher",
+    });
+    await appendLedger(file, reserve("pot-1", "c", "job-a", 450));
+    const shiftSettle: LedgerLine = { v: 2, kind: "settle", ts: NOON, pot: "pot-1", cycle: "c", job: "job-a", sessionId: "sesn_shift", costCents: 287, costKnown: true, model: "claude-example", requests: 3, inputTokens: 1000, outputTokens: 200 };
+    await appendLedger(file, shiftSettle);
+
+    // The launcher: the shift's lines are lines it cannot read, so it spends nothing until they are gone.
+    const launcher = await readCreditLedger(file);
+    expect([launcher.lines.length, launcher.badLines]).toEqual([1, 2]);
+    expect(checkSpend(launcher, "sandbox", 1, { laneCapUsd: 100, orgCapUsd: 100 })).toEqual({ ok: false, reason: "the credit ledger has 2 unreadable line(s); fix it before spending" });
+    // Its startup check still lists from its own earliest line and names only its own lane's unbooked session.
+    const api = new FakeApi([], undefined, {
+      sessions: [
+        { id: "sesn_launcher", status: "idle", metadata: { lane: "sandbox", job: "trial-1", task: "x", run: "run-launcher" } },
+        { id: "sesn_unbooked", status: "idle", metadata: { lane: "sandbox", job: "trial-2", task: "y", run: "run-unbooked" } },
+        { id: "sesn_shift", status: "idle", metadata: { lane: "shift", job: "job-a", task: "job-a", run: "run-shift" } },
+      ],
+    });
+    const unbooked = await unbookedSessions(api, file, "sandbox", new Date(NEXT_NOON));
+    expect(unbooked).toEqual({ since: new Date(Date.parse(NOON) - UNBOOKED_LOOKBACK_MS).toISOString(), sessions: [{ id: "sesn_unbooked", status: "idle" }] });
+
+    // The shift: the launcher's line is spend in the pot "legacy", never in a live cycle, and counts on its day.
+    const shift = await readLedger(file);
+    expect(shift.badLines).toBe(0);
+    expect(shift.lines[0]).toMatchObject({ kind: "settle", pot: "legacy", cycle: "legacy", sessionId: "sesn_launcher", costCents: 250 });
+    expect(committedCents(shift, "pot-1", "c")).toBe(287);
+    expect(dayCommittedCents(shift, "2030-01-21")).toBe(250 + 287);
   });
 });
