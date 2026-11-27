@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,10 +19,11 @@ import { ensureSandbox, readState } from "../sandbox/setup.js";
 import { MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
 import { FakeApi, PROJECT_RULES } from "./fake-api.js";
 
-// Every file write goes through this spy (the real writeFile unless a test says otherwise), so a test can cut one off part way.
+// Every file write and rename goes through these spies (the real ones unless a test says otherwise), so a test can
+// cut a write off part way, or have a rename refused for a moment as a scanner holding the file makes it on Windows.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, writeFile: vi.fn(actual.writeFile) };
+  return { ...actual, writeFile: vi.fn(actual.writeFile), rename: vi.fn(actual.rename) };
 });
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -386,6 +387,20 @@ describe("the sandbox state file", () => {
       expect(await readState(stateFile)).toEqual(first);
       // A write that completes replaces it, and leaves nothing beside it.
       expect(await ensureSandbox(api, stateFile, system, () => undefined)).toEqual(first);
+      expect(await readdir(path.dirname(stateFile))).toEqual(["state.json"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("is still written when the rename into place is refused for a moment, as a scanner or an indexer holding a file makes it on Windows", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "credit-runner-state-"));
+    try {
+      const stateFile = path.join(root, "work", "state.json");
+      const busy = Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+      vi.mocked(rename).mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+      const state = await ensureSandbox(new FakeApi([]), stateFile, sandboxSystemPrompt(PROJECT_RULES), () => undefined);
+      expect(await readState(stateFile)).toEqual(state);
       expect(await readdir(path.dirname(stateFile))).toEqual(["state.json"]);
     } finally {
       await rm(root, { recursive: true, force: true });
