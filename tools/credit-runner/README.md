@@ -318,7 +318,8 @@ repository only**, with **contents** and **pull requests** permissions and
 nothing else; never give it the **workflows** permission. Each run is rebuilt
 in the shift's own clone from its format-patch files, checked again (the
 returned diff.patch, protected paths, deleted tests, binary files, private text,
-commit messages that would link or close an issue or mention someone on GitHub,
+commit messages that would link or close an issue or mention someone on GitHub
+(this repository's own scoped packages, such as `@omnitwin/web`, are names, not mentions),
 gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
 draft pull request. A change that would need the hardware GPU run is never opened unattended, because that run executes the change on this PC; the shift asks the repository's own scope rule and holds such a job for a person.
 The rule is `.github/gpu/gpu-scope.mjs` as the job's base commit holds it (never the branch's copy), run with node

@@ -544,8 +544,28 @@ describe("publishJob", () => {
       ["fixes the C# example and item 3", []],
       ["Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", []],
       [`Co-authored-by: A Bot <${GITHUB_NOREPLY}>`, []],
+      // This repository's own scoped packages are package names, not mentions.
+      ["test(@omnitwin/web): the planner's undo", []],
+      ["pnpm --filter @omnitwin/credit-runner test, then @omnitwin/api", []],
+      ["bump @omnitwin/types@0.0.1", []],
+      // Every other @: the scope alone, another spelling or scope, a team-shaped name, a mention beside a package.
+      ["thanks @omnitwin", [MENTION]],
+      ["see @omnitwin/ for the rest", [MENTION]],
+      ["as @Omnitwin/web says", [MENTION]],
+      ["@omnitwin/Web", [MENTION]],
+      ["@omnitwin-team/web", [MENTION]],
+      ["needs @types/node", [MENTION]],
+      ["@omnitwin/web, reviewed by @someone", [MENTION]],
     ];
     for (const [message, rules] of cases) expect(gitHubLinksIn(message), message).toEqual(rules);
+  });
+
+  it("publishes a commit whose message names this repository's own scoped packages", async () => {
+    const w = await world({ message: `fix(@omnitwin/web): two() returns 2\n\nRun with pnpm --filter @omnitwin/credit-runner test.\n\n${TRAILER}` });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toEqual({ ok: true, pr: { number: 468, url: "https://github.com/o/r/pull/468", draft: true } });
+    expect(fakes.pushes()).toBe(1);
   });
 
   it("refuses commit messages that would act on GitHub issues or people when pushed, naming the rule and the commit, never the text", async () => {
