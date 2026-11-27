@@ -15,6 +15,7 @@ import {
   finishSession,
   followOnce,
   listCostUsd,
+  LOOKUP_CLOCK_SKEW_MS,
   startSession,
   stopFollowedSession,
   uploadRunFiles,
@@ -91,8 +92,6 @@ const GRACE_MS = 10 * MINUTE_MS;
  * already had its grace period.
  */
 const STOP_POLLS_IN_A_TICK = 3;
-/** Slack for the platform's clock when the shift lists the sessions created since a job was reserved or its start began (as the launcher's createOrFind). */
-const CLOCK_SLACK_MS = 10 * MINUTE_MS;
 const MAX_ATTEMPTS = 2;
 const LOOKING = "looking for a session the last start may have made";
 /** The note and reason of a job thrown out because its precondition failed; the daily control is judged on it. */
@@ -296,15 +295,16 @@ interface NamedSession {
  * extra: it is never looked at again. Archived sessions are listed too, so one
  * that spent is never left unsettled. Only sessions created since the job was
  * reserved or its start began, whichever is earlier (failing both, since it
- * was admitted), less ten minutes' slack for the platform's clock, can be this
- * job's.
+ * was admitted), less the launcher's own slack for the platform's clock
+ * (LOOKUP_CLOCK_SKEW_MS, ten minutes, which its createOrFind lists back by too),
+ * can be this job's.
  */
 async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Promise<NamedSession[]> {
   const ledger = await readLedger(deps.ledgerFile);
   const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.sessionId !== null ? [line.sessionId] : [])));
   const times = [job.reservedAt, job.startedAt].flatMap((at) => (at === null ? [] : [Date.parse(at)]));
   const since = times.length > 0 ? Math.min(...times) : Date.parse(job.history[0]?.at ?? job.updatedAt);
-  const createdSince = new Date(since - CLOCK_SLACK_MS).toISOString();
+  const createdSince = new Date(since - LOOKUP_CLOCK_SKEW_MS).toISOString();
   const matches: NamedSession[] = [];
   for await (const session of api.listSessions(createdSince)) {
     if (session.metadata.lane === "shift" && session.metadata.job === job.id && !settled.has(session.id)) matches.push({ id: session.id, run: session.metadata.run });

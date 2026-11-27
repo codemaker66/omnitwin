@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { APIConnectionError, APIConnectionTimeoutError, APIError, BadRequestError, InternalServerError, RateLimitError } from "@anthropic-ai/sdk";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitEnv } from "../git.js";
 import { ANTHROPIC_API_URL, DOWNLOAD_TIMEOUT_MS, isAmbiguousFailure, sdkSandboxApi, type SessionEvent, type SessionListing } from "../sandbox/api.js";
 import { OUTPUTS_DIR, outcomeFor, sandboxSystemPrompt } from "../sandbox/brief.js";
@@ -350,6 +350,21 @@ describe("startStep", () => {
     await rm(path.join(queueDir, ID), { recursive: true });
     await startStep(await startedJob({ reservedAt: iso(at(-5)), startedAt: iso(at(-3)) }), depsWith(reserved));
     expect(reserved.listedSince).toEqual([iso(at(-15))]);
+  });
+
+  it("takes that slack from the launcher's LOOKUP_CLOCK_SKEW_MS, so one constant decides both lookups", async () => {
+    // steps.ts as it would be built were the launcher's constant seven minutes: the shift's lookup must follow it.
+    vi.resetModules();
+    vi.doMock("../sandbox/session.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../sandbox/session.js")>()), LOOKUP_CLOCK_SKEW_MS: 7 * 60_000 }));
+    try {
+      const steps = await import("../shift/steps.js");
+      const api = fake();
+      await steps.startStep(await startedJob({ reservedAt: iso(at(-2)), startedAt: iso(at(-3)) }), depsWith(api));
+      expect(api.listedSince).toEqual([iso(at(-10))]);
+    } finally {
+      vi.doUnmock("../sandbox/session.js");
+      vi.resetModules();
+    }
   });
 
   it("keeps the reservation when the lookup throws, even past ten minutes, and gives it back only after a look that succeeded", async () => {
