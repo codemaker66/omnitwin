@@ -3,15 +3,15 @@
  "slug": "saloon",
  "revision": 1,
  "captured": "2026-07-11",
- "configSha256": "910b241d755bbbd7527ae9cb1cd528def5fc988f2ff1d56101f6626d5d2b3518",
+ "configSha256": "671c8374afe261f00581ab257106cea05c1427dd9e47aa7267b0d5123fa9fb69",
  "methodRevision": 2,
  "tools": {
-  "commit": "4291f3dfe0f3c91faaf4181e447f186d7b514ea4",
+  "commit": "269c91584bda2b7e38bfb5e09ce6d6c4fd7a5fe7",
   "dirty": false,
   "relief": {
    "walls": {
     "out": "proj/walls-relief.bin",
-    "bytes": 189204,
+    "bytes": 188880,
     "nodeRoot": null,
     "node": "v22.18.0",
     "meshoptimizer": {
@@ -948,11 +948,11 @@
   "tileTexels": 512,
   "gutterTexels": 8,
   "tiles": 288,
-  "totalBytes": 4274182,
+  "totalBytes": 4273040,
   "index": {
    "file": "index.json",
    "bytes": 43937,
-   "sha256": "8dd473c359bfbbf42bedf58e2779ab952bc53d4f0287bf6f3fd1618b35812e24"
+   "sha256": "f4b2404fc9f83e78f30813c2eac0fea465341b11cda5888fade110bd621b5ee4"
   }
  },
  "walls": [
@@ -1241,16 +1241,16 @@
  ],
  "files": {
   "walls-4096.webp": {
-   "bytes": 941984,
-   "sha256": "9e6ddf0e21824af2b2d85887c50d9302d74ab8ae2dca79c80983157f43629e0f"
+   "bytes": 941832,
+   "sha256": "ead8b06405f87d09ca416815d95d4a208de3e222666739b2e7781e5546e71ea6"
   },
   "walls-2048.webp": {
-   "bytes": 296788,
-   "sha256": "3a3db0754df991cb146ed313dfe172f25e9488375dbf828ed028c3f1ec20c54e"
+   "bytes": 296726,
+   "sha256": "b0199fd3d2966aaf644a1c82ed44d095e2b8c0eef0dd33ca7d147a73adfa75f7"
   },
   "walls-relief.bin": {
-   "bytes": 189204,
-   "sha256": "35b58d6faadc9b5e4e135b930e2bdd2ae0878dece42850317cda3a6366ed1b89"
+   "bytes": 188880,
+   "sha256": "c73ce2dc79aa112e7fe3a4c413a8a2289c477f3c2dca60c3596cfdd53b26de65"
   },
   "ceiling-1829.webp": {
    "bytes": 155902,
