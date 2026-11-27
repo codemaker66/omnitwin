@@ -35,7 +35,7 @@ import {
 import { parseTask } from "../task.js";
 import { bash, happyEvents, modelEnd, outputsOf, running, waitingOn } from "./events.js";
 import { FakeApi, type FakeOptions, LAUNCHER_SESSION } from "./fake-api.js";
-import { FIX, PAGE_CHECK, patchFixture, type PatchFixture } from "./patch-fixture.js";
+import { BASE_FILES, FIX, PAGE_CHECK, patchFixture, type PatchFixture } from "./patch-fixture.js";
 
 const NOW = new Date("2030-01-21T22:00:00.000Z");
 const at = (minutes: number): Date => new Date(NOW.getTime() + minutes * 60_000);
@@ -951,6 +951,26 @@ describe("collectStep", () => {
     expect([job.status, job.sensitive]).toEqual(["held", true]);
     expect(job.reason).toContain(limits);
     expect(await stateOf()).toEqual(job);
+  });
+
+  it("throws out, through the launcher's own review, a run that changes a path the review newly protects or adds a package.json install script", async () => {
+    const manifest = (scripts: Readonly<Record<string, string>>): string => `${JSON.stringify({ name: "fixture", private: true, scripts }, null, 2)}\n`;
+    const cases: readonly { readonly name: string; readonly write: Readonly<Record<string, string>>; readonly base: Readonly<Record<string, string>>; readonly reason: string }[] = [
+      { name: "npmrc", write: { ".npmrc": "ignore-scripts=false\n" }, base: BASE_FILES, reason: "protected path changed: .npmrc (npm config)" },
+      {
+        name: "install",
+        write: { "package.json": manifest({ test: "vitest run", postinstall: "node ./x.mjs" }) },
+        base: { ...BASE_FILES, "package.json": manifest({ test: "vitest run" }) },
+        reason: "package.json: adds scripts.postinstall, which pnpm runs on install",
+      },
+    ];
+    for (const { name, write, base, reason } of cases) {
+      const fixture = await patchFixture(path.join(root, name), [{ ...FIX, write: { ...FIX.write, ...write } }], { baseFiles: base });
+      const deps = depsWith(fake(happyEvents(fixture), {}, outputsOf(fixture)), { settings: { ...settings(), repoUrl: fixture.url } });
+      const job = await collectStep(await collectedJob({ baseSha: fixture.base }), deps);
+      expect([job.status, job.reason], name).toEqual(["thrown-out", expect.stringContaining(reason)]);
+      await rm(path.join(queueDir, ID), { recursive: true });
+    }
   });
 
   it("throws out a job whose defect is no longer there", async () => {

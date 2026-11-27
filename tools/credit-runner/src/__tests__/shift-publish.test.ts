@@ -790,6 +790,15 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(fakes.pushes()).toBe(0);
   });
 
+  it("refuses a path the launcher's review newly protects, from the review's own list, the run's file list leaving it out", async () => {
+    const w = await world({ change: { ...DEFAULT_CHANGE, ".npmrc": "ignore-scripts=false\n" } });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false });
+    expect(reasonOf(r)).toContain("protected path changed: .npmrc (npm config)");
+    expect(fakes.pushes()).toBe(0);
+  });
+
   it("refuses a deleted test the run's own file list left out", async () => {
     const w = await world({ seed: { "__tests__/old.test.mjs": "console.log('old');\n" }, remove: ["__tests__/old.test.mjs"] });
     const fakes = new Fakes();
