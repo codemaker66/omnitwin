@@ -147,6 +147,22 @@ export interface Commitment {
   readonly cycle: string;
   readonly ts: string;
   readonly cents: number;
+  /** A reservation no settle or release has closed yet (money in flight), not a settled cost. */
+  readonly open: boolean;
+}
+
+/** Job -> its reservation still open, by the rules of `commitments`: the latest reserve, until a settle or release in its own pot and cycle. */
+function openReserves(ledger: Ledger): Map<string, Commitment> {
+  const open = new Map<string, Commitment>();
+  for (const line of ledger.lines) {
+    if (line.kind === "reserve") {
+      open.set(line.job, { pot: line.pot, cycle: line.cycle, ts: line.ts, cents: line.amountCents, open: true });
+      continue;
+    }
+    const held = open.get(line.job);
+    if (held !== undefined && held.pot === line.pot && held.cycle === line.cycle) open.delete(line.job);
+  }
+  return open;
 }
 
 /**
@@ -161,19 +177,8 @@ export interface Commitment {
  * The board reads these for a pot's recent daily spend.
  */
 export function commitments(ledger: Ledger): Commitment[] {
-  const out: Commitment[] = [];
-  const open = new Map<string, Commitment>();
-  for (const line of ledger.lines) {
-    if (line.kind === "reserve") {
-      open.set(line.job, { pot: line.pot, cycle: line.cycle, ts: line.ts, cents: line.amountCents });
-      continue;
-    }
-    const held = open.get(line.job);
-    if (held !== undefined && held.pot === line.pot && held.cycle === line.cycle) open.delete(line.job);
-    if (line.kind === "settle") out.push({ pot: line.pot, cycle: line.cycle, ts: line.ts, cents: line.costCents });
-  }
-  out.push(...open.values());
-  return out;
+  const settled = ledger.lines.flatMap((line) => (line.kind === "settle" ? [{ pot: line.pot, cycle: line.cycle, ts: line.ts, cents: line.costCents, open: false }] : []));
+  return [...settled, ...openReserves(ledger).values()];
 }
 
 /**
@@ -186,9 +191,20 @@ export function committedCents(ledger: Ledger, pot: string, cycle: string): numb
     .reduce((sum, item) => sum + item.cents, 0);
 }
 
-/** The same sum over every pot, for lines whose time falls on that local day (YYYY-MM-DD). */
+/**
+ * What the day's ceiling counts against a local day (YYYY-MM-DD), over every
+ * pot: each settle written on that day, plus every reservation still open,
+ * whatever day it was written on. The ceiling and the board ask about today.
+ * Never under the truth: a session's spend is either settled (its whole
+ * figure, on the day it was booked) or still held by its job's open
+ * reservation (the whole budget, the most it may spend), and a reservation
+ * open across midnight counts against the new day too, so a job reserved late
+ * and settled after midnight cannot let the new day commit past its ceiling.
+ * It is never less than the old rule (an open reserve on its own day only)
+ * gave for today: that rule's sum is part of this one.
+ */
 export function dayCommittedCents(ledger: Ledger, localDayText: string): number {
   return commitments(ledger)
-    .filter((item) => localDay(new Date(item.ts)) === localDayText)
+    .filter((item) => item.open || localDay(new Date(item.ts)) === localDayText)
     .reduce((sum, item) => sum + item.cents, 0);
 }

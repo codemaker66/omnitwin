@@ -12,11 +12,30 @@ import {
   type Ledger,
   type LedgerLine,
 } from "../shift/ledger.js";
+import { reserveLimits } from "../shift/room.js";
+import type { ShiftSettings } from "../shift/settings.js";
 import { FakeApi } from "./fake-api.js";
 
 // Midday UTC keeps the local calendar day the same in every runner time zone.
 const NOON = "2030-01-21T12:00:00Z";
 const NEXT_NOON = "2030-01-22T12:00:00Z";
+const CYCLE = "2030-01-01";
+/** One pot with room for far more than a day's ceiling of $40, so only the ceiling stops a reserve. */
+const CAP_SETTINGS: ShiftSettings = {
+  workRoot: "work-root.invalid",
+  keyDir: "key-folder.invalid",
+  repoUrl: "https://example.com/o/r.git",
+  baseBranch: "master",
+  publisherRepo: "publisher.invalid",
+  gitleaksPath: "gitleaks.invalid",
+  githubTokenFile: null,
+  pots: [{ id: "pot-1", label: "Pot one", keyFile: "pot-1.key", grantUsd: 1000, cycleStart: CYCLE, cycleEnd: "2030-02-01", reserveUsd: 10, confirmedNoCard: true, hold: null }],
+  dayCapUsd: 40,
+  maxRunningPerPot: 100,
+  maxOpenPrs: 8,
+  quietHours: null,
+  privateNames: [],
+};
 
 const reserve = (pot: string, cycle: string, job: string, amountCents: number, ts = NOON): LedgerLine => ({
   v: 2,
@@ -171,7 +190,7 @@ describe("committedCents", () => {
 });
 
 describe("dayCommittedCents", () => {
-  it("sums settles and open reserves of that local day over every pot", () => {
+  it("sums the day's settles and every reserve still open, over every pot", () => {
     const l = ledgerOf(
       reserve("pot-1", "c", "job-a", 600, NOON),
       settle("pot-2", "c2", "job-b", 125, NOON),
@@ -179,25 +198,46 @@ describe("dayCommittedCents", () => {
       release("pot-2", "c2", "job-c", NOON),
     );
     expect(dayCommittedCents(l, "2030-01-21")).toBe(725);
-    expect(dayCommittedCents(l, "2030-01-22")).toBe(0);
+    // job-a's reservation is still open: it may yet land on the next day, so that day counts it too.
+    expect(dayCommittedCents(l, "2030-01-22")).toBe(600);
   });
 
-  it("puts a settle on its own day and an open reserve on the reserve's day", () => {
+  it("puts a settle on its own day, and counts a reserve still open on whatever day is asked about", () => {
     const l = ledgerOf(
       reserve("pot-1", "c", "job-a", 600, NOON),
       settle("pot-1", "c", "job-a", 90, NEXT_NOON),
       reserve("pot-1", "c", "job-b", 400, NEXT_NOON),
     );
-    expect(dayCommittedCents(l, "2030-01-21")).toBe(0);
+    expect(dayCommittedCents(l, "2030-01-21")).toBe(400);
     expect(dayCommittedCents(l, "2030-01-22")).toBe(490);
   });
 
   it("agrees: a superseded reserve counts nothing on any day", () => {
     const same = ledgerOf(reserve("pot-1", "c", "job-a", 600, NOON), reserve("pot-1", "c", "job-a", 600, NEXT_NOON));
-    expect(dayCommittedCents(same, "2030-01-21")).toBe(0);
+    expect(dayCommittedCents(same, "2030-01-21")).toBe(600);
     expect(dayCommittedCents(same, "2030-01-22")).toBe(600);
     const other = ledgerOf(reserve("pot-1", "c", "job-a", 600, NOON), reserve("pot-2", "c", "job-a", 600, NOON));
     expect(dayCommittedCents(other, "2030-01-21")).toBe(600);
+  });
+
+  it("keeps the day's ceiling across local midnight: a reservation still open counts against the new day (the review's PROBE-B)", () => {
+    const local = (day: number, hours: number, minutes: number): string => new Date(2030, 0, day, hours, minutes, 0).toISOString();
+    const lines: LedgerLine[] = [reserve("pot-1", CYCLE, "late-a", 500, local(21, 23, 55)), reserve("pot-1", CYCLE, "late-b", 500, local(21, 23, 56))];
+    const cap = 4000;
+    let admitted = 0;
+    for (let index = 0; index < 20; index += 1) {
+      const now = new Date(2030, 0, 22, 0, 1 + index, 0);
+      if (reserveLimits({ settings: CAP_SETTINGS, jobs: [], ledger: ledgerOf(...lines), emptyUntil: new Map(), now }, 500).length > 0) break;
+      lines.push(reserve("pot-1", CYCLE, `new-${String(index)}`, 500, now.toISOString()));
+      admitted += 1;
+      expect(dayCommittedCents(ledgerOf(...lines), "2030-01-22")).toBeLessThanOrEqual(cap);
+    }
+    // The two jobs still in flight from the 21st hold $10 of the 22nd's $40, so six more of $5 fit, not eight.
+    expect(admitted).toBe(6);
+    lines.push(settle("pot-1", CYCLE, "late-a", 500, local(22, 0, 30)), settle("pot-1", CYCLE, "late-b", 500, local(22, 0, 31)));
+    expect(dayCommittedCents(ledgerOf(...lines), "2030-01-22")).toBe(cap);
+    // Before midnight the 21st counted them as well.
+    expect(dayCommittedCents(ledgerOf(...lines.slice(0, 2)), "2030-01-21")).toBe(1000);
   });
 
   it("counts legacy lines: spend is spend", async () => {
