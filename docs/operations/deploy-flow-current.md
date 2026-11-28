@@ -81,16 +81,18 @@ dashboards before a release.
     plan's link through the public read, which under #389 withholds the
     guest's notes, and venue staff's next save through the signed-in batch
     then would store every piece without its note, erasing them all. The API
-    now also guards it (T-759): a signed-in save of a guest plan that does not
-    say it was read with the notes keeps every note it sends no word of, and
-    is refused whole if it would change a note or remove a piece that holds
-    one.
-  - With that API guard live, a web rolled back past the build that says so
-    on its signed-in saves (T-759's web half, the `notesIncluded` flag) gets
-    venue staff's changes to guest plans' notes, and their removals of pieces
-    that hold one, refused or left undone until it returns. That is safe, not
-    destructive: every note stays as stored, and their other edits to guest
-    plans still save.
+    now also guards it (T-759): a signed-in write to a guest plan's pieces
+    that does not say it was read with the notes keeps every note it sends no
+    word of, and is refused whole if it would change a note or remove a piece
+    that holds one.
+  - With that API guard live, a planner page on a build without the flag
+    (#505, T-759's web half), whether a tab opened before #505's deploy or a
+    web rolled back past it, loses no note: every note stays as stored, and a
+    note it clears is answered as saved but kept. A save from that page that
+    carries a note change, or the removal of a piece that holds a note, is
+    refused whole, so the page's other unsaved edits wait until the person
+    takes their words off the note or undoes the removal. After a reload,
+    undoing discards the work the page kept.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 
