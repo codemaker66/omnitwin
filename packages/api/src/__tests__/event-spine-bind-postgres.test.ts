@@ -5,7 +5,7 @@ import { BookingSchema, VENUE_ACCESS_ENQUIRY_TYPE, type Booking } from "@omnitwi
 import { bookingRoutes } from "../routes/bookings.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { transitionBookingCore, updateBookingCore } from "../services/booking-mutations.js";
-import { bindBookingToEvent, createEventFor } from "../services/event-binding.js";
+import { createEventFor } from "../services/event-binding.js";
 import {
   deal as dealIn,
   enquiry as enquiryIn,
@@ -499,106 +499,6 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     expect(await questionsOn(fresh)).toEqual([]);
     expect(await enquiryEvent(inOne)).toBe(only);
     expect(await enquiryEvent(fresh)).toBe(made.eventId);
-  });
-
-  // The join's step 2 joins an open deal with no event, whose enquiry it has
-  // not settled, to the one event the deal's own proposals reach, locking
-  // only the deal (FOR NO KEY UPDATE SKIP LOCKED); a bind of the enquiry at
-  // that moment would otherwise write the enquiry's link to another event.
-  // The bind takes the enquiry's open deals with no event FOR SHARE after the
-  // enquiry (holdEnquiryOpenDeals): the join leaves a deal so held, and a bind
-  // that meets a deal the join holds waits for its run.
-
-  /** An open enquiry with an open deal of its own whose sent proposal, carrying no enquiry, has a plan linked to one event. */
-  async function dealReachingElsewhere(v: SpineVenue): Promise<{ readonly enquiryId: string; readonly dealId: string; readonly reached: string }> {
-    const enquiryId = await enquiryIn(pool, v.venueId);
-    const dealId = await dealIn(pool, v.venueId, "qualified", enquiryId);
-    const reached = await datelessEvent(v.venueId, "The event the deal's proposal reaches");
-    await proposalIn(pool, v.venueId, "sent", { opportunityId: dealId, configurationId: await planLinkedTo(v, reached) });
-    return { enquiryId, dealId, reached };
-  }
-
-  async function dealEvent(dealId: string): Promise<string | null> {
-    const [row] = (await pool.query<{ event_id: string | null }>("SELECT event_id FROM opportunities WHERE id = $1", [dealId])).rows;
-    if (row === undefined) throw new Error("Missing deal");
-    return row.event_id;
-  }
-
-  /** Passes once a statement of the suite's pool like `pattern` waits on a lock; fails, as an assertion, when none does in time. */
-  async function waitsOnLock(pattern: string): Promise<void> {
-    await expect.poll(async () => Number((await pool.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock' AND query ILIKE $2",
-      [APPLICATION_NAME, pattern],
-    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
-  }
-
-  it("a bind holding an enquiry's open deal with no event makes the join's run leave the deal; its next run joins the deal to the event the bind gave the enquiry", { timeout: 30_000 }, async () => {
-    // Relies on step 2's rules: a deal it cannot lock at once is left for the
-    // next run (SKIP LOCKED), and an open deal whose enquiry's link names a
-    // live event joins that event.
-    const v = await venue("the bind first, the join beside it");
-    const { enquiryId, dealId, reached } = await dealReachingElsewhere(v);
-    let bound: ((eventId: string) => void) | undefined;
-    let release: (() => void) | undefined;
-    const held = new Promise<string>((resolve) => { bound = resolve; });
-    const released = new Promise<void>((resolve) => { release = resolve; });
-    const binding = spine.db.transaction(async (tx) => {
-      const outcome = await bindBookingToEvent(tx, {
-        venueId: v.venueId, title: "Held date", eventType: "wedding",
-        startsAt: new Date(at("18:00")), endsAt: new Date(at("23:00")), createdBy: v.admin.id,
-      }, { join: "enquiry", enquiryId });
-      if (!outcome.ok) throw new Error(`The bind refused: ${outcome.code}`);
-      bound?.(outcome.eventId);
-      await released;
-      return outcome.eventId;
-    });
-    let boundTo: string;
-    try {
-      boundTo = await Promise.race([held, binding.then((): never => { throw new Error("The bind ended before it was held"); })]);
-      await joinOldRecords();
-      expect(await dealEvent(dealId)).toBeNull();
-    } finally {
-      release?.();
-      await binding;
-    }
-    expect(boundTo).not.toBe(reached);
-    expect(await enquiryEvent(enquiryId)).toBe(boundTo);
-    await joinOldRecords();
-    expect(await dealEvent(dealId)).toBe(boundTo);
-  });
-
-  it("a bind meeting the join's run as it joins the enquiry's open deal waits for the run, then reads the deal's event and writes no link", { timeout: 30_000 }, async () => {
-    // Relies on step 1 leaving an enquiry it cannot lock at once (SKIP LOCKED);
-    // on step 2 joining an open deal whose enquiry it has not settled to the
-    // one event the deal's own proposals reach, locking only the deal; and on
-    // the run holding the deal when it first writes a row naming the venue
-    // (its record of the join), where a holder of the venue's row stops it.
-    const v = await venue("the join first, a bind beside it");
-    const { enquiryId, dealId, reached } = await dealReachingElsewhere(v);
-    const venueHolder = await pool.connect();
-    let joining: Promise<void> = Promise.resolve();
-    let holding: Promise<Booking> | null = null;
-    try {
-      await venueHolder.query("BEGIN");
-      await venueHolder.query("SELECT id FROM venues WHERE id = $1 FOR UPDATE", [v.venueId]);
-      // Step 1 meets the enquiry held and leaves it; step 2 holds the deal and waits on the venue.
-      await withLockedEnquiry(enquiryId, "NO KEY UPDATE", async () => {
-        joining = joinOldRecords();
-        await waitsOnLock("%spine_join_old_records%");
-      });
-      holding = holdFromEnquiry(v.admin, holdBody(v, enquiryId));
-      // The bind holds the enquiry and waits for the deal the run holds.
-      await waitsOnLock("%from opportunities%for share%");
-    } finally {
-      await venueHolder.query("COMMIT");
-      venueHolder.release();
-    }
-    await joining;
-    if (holding === null) throw new Error("No hold was made");
-    const hold = await holding;
-    expect(await dealEvent(dealId)).toBe(reached);
-    expect(hold.eventId).not.toBe(reached);
-    expect(await enquiryEvent(enquiryId)).toBeNull();
   });
 
   it("a platform admin reopening a lost deal the join filed beside an open one is refused plainly, naming the open deal, and nothing changes", async () => {

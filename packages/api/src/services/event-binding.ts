@@ -4,7 +4,6 @@ import {
   EVENT_CONFIRMED_STATUSES,
   EVENT_PIPELINE_STATUSES,
   EventStatusSchema,
-  OPEN_OPPORTUNITY_STAGES,
   SENT_PROPOSAL_STATUSES,
   bookingKindNeedsEvent,
   defaultEventPhaseInputs,
@@ -63,10 +62,8 @@ import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.j
 // emptied (a database trigger holds that).
 //
 // Lock order: a booking path locks its bookings first, then the enquiry, then
-// the enquiry's open deals with no event FOR SHARE (holdEnquiryOpenDeals:
-// the join of old records skips a deal so held, and a deal it holds is
-// waited for), then the event (syncEventStatus), and takes the enquiry and
-// the event FOR NO KEY UPDATE, never FOR UPDATE: a row written with a key to either (a
+// the event (syncEventStatus), and takes the enquiry and the event FOR NO
+// KEY UPDATE, never FOR UPDATE: a row written with a key to either (a
 // booking, a viewing) takes FOR KEY SHARE on it through the foreign key, and
 // FOR UPDATE waits on that share, then deadlocks when its holder wants the
 // same row. The enquiry is locked before any row referencing it is inserted
@@ -306,9 +303,6 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
     .limit(1)
     .for("no key update");
   if (enquiry === undefined || enquiry.venueId !== seed.venueId) return { ok: false, code: "ENQUIRY_VENUE_MISMATCH" };
-  // Its open deals with no event, held before anything of the enquiry's is
-  // read, so the join of old records cannot join one elsewhere meanwhile.
-  await holdEnquiryOpenDeals(conn, enquiry);
   const joined = await enquiryEventOf(conn, enquiry);
   // A new event is named from the booking's title, unless that is only the
   // enquiry's email cut short (eventNameFor sees any other address).
@@ -320,27 +314,6 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
     await setEnquiryEvent(conn, enquiry.id, eventId);
   }
   return { ok: true, eventId, created: joined === null };
-}
-
-/**
- * Takes the enquiry's undeleted open deals that have no event FOR SHARE.
- * Call it with the enquiry row locked, before reading what of the enquiry
- * reaches an event: the enquiry, then its deals, as the bind and every other
- * writer of both take them. The join of old records takes such a deal FOR NO
- * KEY UPDATE SKIP LOCKED before it joins it to the one event the deal's own
- * proposals reach, locking only the deal: while these are held it leaves
- * them for its next run, and one it holds now is waited for, so what the
- * caller reads of the enquiry's deals is what they will hold when it
- * commits. Returns nothing to interpret.
- */
-export async function holdEnquiryOpenDeals(conn: BindConn, enquiry: { readonly id: string; readonly venueId: string }): Promise<void> {
-  await conn.execute(sql`
-    SELECT o.id FROM opportunities o
-    WHERE o.source_enquiry_id = ${enquiry.id} AND o.venue_id = ${enquiry.venueId}
-      AND o.deleted_at IS NULL AND o.event_id IS NULL AND o.stage IN (${sqlList(OPEN_OPPORTUNITY_STAGES)})
-    ORDER BY o.id
-    FOR SHARE
-  `);
 }
 
 /**
