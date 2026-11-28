@@ -2,9 +2,20 @@ import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { enquiryRoutes, writeEnquiryEdit } from "../routes/enquiries.js";
-import { ErasureMovedOn, eraseLockedPerson, findPersonRecords, type ErasureOutcome } from "../services/people-erasure.js";
+import { opportunityRoutes } from "../routes/opportunities.js";
+import { enquiryTitleName } from "../services/enquiry-event.js";
+import { createEventFor } from "../services/event-binding.js";
+import {
+  ErasureMovedOn,
+  eraseLockedPerson,
+  findPersonRecords,
+  holdsWrittenName,
+  writtenCopyOf,
+  type ErasureOutcome,
+} from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
 import { eraseLapsedPeople } from "../services/people-retention.js";
 import { link, openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase, type SpineVenue } from "./helpers/event-spine-fixtures.js";
@@ -53,6 +64,7 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     db = spine.db;
     server = Fastify();
     await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+    await server.register(opportunityRoutes, { db, prefix: "/opportunities" });
     await server.ready();
   }, 180_000);
   afterAll(async () => {
@@ -60,11 +72,15 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     await spine?.close();
   });
 
-  /** PATCH /enquiries/:id as a platform admin of the venue, who may edit an enquiry in any state. */
+  /** A platform admin of the venue, who may edit an enquiry in any state. */
+  function adminOf(v: SpineVenue): { authorization: string } {
+    return { authorization: `Bearer ${JSON.stringify({ ...v.admin, platformRole: "admin", email: `${v.admin.id}@people-links.invalid` })}` };
+  }
+
+  /** PATCH /enquiries/:id as a platform admin of the venue. */
   async function edit(v: SpineVenue, enquiryId: string, body: Record<string, unknown>): Promise<LightMyRequestResponse> {
     if (server === undefined) throw new Error("No server");
-    return server.inject({ method: "PATCH", url: `/enquiries/${enquiryId}`, payload: body,
-      headers: { authorization: `Bearer ${JSON.stringify({ ...v.admin, platformRole: "admin", email: `${v.admin.id}@people-links.invalid` })}` } });
+    return server.inject({ method: "PATCH", url: `/enquiries/${enquiryId}`, payload: body, headers: adminOf(v) });
   }
 
   async function id(text: string, values: readonly unknown[]): Promise<string> {
@@ -260,10 +276,12 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     }
   }
 
-  /** Every row of the join's two record tables whose text, any column, holds the given text. */
+  /** Every row of the join's two record tables whose text, any column, holds the given text, and every event whose
+   *  record of what a live writer made it for (its two columns) holds it. */
   async function recordRowsHolding(text: string): Promise<unknown> {
     return value(`SELECT (SELECT count(*)::int FROM event_link_joins j WHERE strpos(row_to_json(j)::text, $1) > 0)
-      + (SELECT count(*)::int FROM event_link_reviews r WHERE strpos(row_to_json(r)::text, $1) > 0) AS value`, [text]);
+      + (SELECT count(*)::int FROM event_link_reviews r WHERE strpos(row_to_json(r)::text, $1) > 0)
+      + (SELECT count(*)::int FROM events e WHERE strpos(concat_ws(' ', e.made_for_kind, e.made_for_id::text), $1) > 0) AS value`, [text]);
   }
 
   it("the reviewer's scenario: an event the join made for a worked enquiry loses the person's name with them", async () => {
@@ -716,7 +734,7 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await namedAnywhere(v, "Fiona Waitwell")).toBe(0);
   });
 
-  it("the join's two record tables hold no text from a person's records: an erased person's listed enquiry and deal keep their questions, nameless", async () => {
+  it("the join's two record tables, and an event's record of what it was made for, hold no text from a person's records: an erased person's listed enquiry and deal keep their questions, nameless", async () => {
     const v = await venueIn(pool, "erasure, the record tables");
     const eilidh = await person(v, "Eilidh Listholder");
     // Her enquiry's released holds sit in two events: listed (reaches_many_events).
@@ -733,8 +751,11 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     const joinedEnquiry = await enquiry(v, { contactId: eilidh, name: "Eilidh Listholder", replied: true });
     await link(pool, "enquiries", joinedEnquiry, taken);
     const listedDeal = await deal(v, { title: "Dinner for Eilidh Listholder", leadId: eilidh, enquiryId: joinedEnquiry });
-    // And a worked enquiry of hers the join makes an event for (a join row).
+    // And a worked enquiry of hers the join makes an event for (a join row), and one opened as an event by the live
+    // writer (the event's own record of what it was made for).
     const made = await enquiry(v, { contactId: eilidh, name: "Eilidh Listholder", replied: true });
+    const opened = await openAsEvent(v, await enquiry(v, { contactId: eilidh, name: "Eilidh Listholder" }));
+    expect(await madeForOf(opened)).toMatchObject({ made_for_kind: "enquiry" });
     await join();
     const open = `event_link_reviews WHERE subject_kind = $1 AND subject_id = $2 AND resolved_at IS NULL AND binding_review_id IS NULL`;
     expect(await count(open, ["enquiry", listed])).toBe(1);
@@ -1513,6 +1534,314 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await names(made)).toEqual({ name: "Event", client_name: null });
     expect(await namedAnywhere(v, "Oldname")).toBe(0);
     expect(await namedAnywhere(v, "Newname")).toBe(0);
+  });
+
+  // -- The events a live writer makes ------------------------------------------
+  // Opening an enquiry as an event (makeEnquiryEvent) and making a deal with an
+  // event of its own (eventOfItsOwn) name the event, and its client, from the
+  // record, as the join does, and record on the event what it was made for
+  // (made_for_kind, made_for_id). Every rule above follows those events as it
+  // follows the join's: through the one definition (eventsMadeFor), and by the
+  // copy in either maker's form.
+
+  /** POST /enquiries/:id/event: the live writer makes the enquiry's event, named from it. */
+  async function openAsEvent(v: SpineVenue, enquiryId: string): Promise<string> {
+    if (server === undefined) throw new Error("No server");
+    const response = await server.inject({ method: "POST", url: `/enquiries/${enquiryId}/event`, headers: adminOf(v) });
+    expect(response.statusCode, response.body).toBe(200);
+    const made = response.json<{ data: { eventId?: unknown; created?: unknown } }>().data;
+    expect(made.created).toBe(true);
+    if (typeof made.eventId !== "string") throw new Error("No event made");
+    return made.eventId;
+  }
+
+  /** POST /opportunities: the deal writer makes a deal, and its event. */
+  async function madeDeal(v: SpineVenue, body: Record<string, unknown>): Promise<{ readonly dealId: string; readonly eventId: string }> {
+    if (server === undefined) throw new Error("No server");
+    const response = await server.inject({ method: "POST", url: "/opportunities", headers: adminOf(v), payload: { venueId: v.venueId, ...body } });
+    expect(response.statusCode, response.body).toBe(201);
+    const deal = response.json<{ data: { opportunity: { id?: unknown; eventId?: unknown } } }>().data.opportunity;
+    if (typeof deal.id !== "string" || typeof deal.eventId !== "string") throw new Error("No deal, or no event");
+    return { dealId: deal.id, eventId: deal.eventId };
+  }
+
+  /** What the event records it was made for. */
+  async function madeForOf(eventId: string): Promise<unknown> {
+    return value("SELECT row_to_json(e) AS value FROM (SELECT made_for_kind, made_for_id FROM events WHERE id = $1) e", [eventId]);
+  }
+
+  /** A record a writer has just written, set back two years and more, as the pass's cases need it. */
+  async function longSince(table: "enquiries" | "opportunities", recordId: string): Promise<void> {
+    await pool.query(`UPDATE ${table} SET created_at = $2, updated_at = $2 WHERE id = $1`, [recordId, longAgo]);
+  }
+
+  /** A kept person's enquiry that never became a booking, opened as an event by the live writer. */
+  async function spareOpened(v: SpineVenue, personId: string, name: string): Promise<{ readonly spare: string; readonly made: string }> {
+    const spare = await enquiry(v, { contactId: personId, name, at: longAgo });
+    const made = await openAsEvent(v, spare);
+    await longSince("enquiries", spare);
+    expect(await names(made)).toEqual({ name: `${name} — Wedding`, client_name: name });
+    return { spare, made };
+  }
+
+  it("erasure finds the events a live writer made for a person's enquiry, deal and proposal after each record's link has moved, and takes their name out", async () => {
+    const v = await venueIn(pool, "erasure, a writer's events left behind");
+    const wren = await person(v, "Wren Writerson");
+    const asked = await enquiry(v, { contactId: wren, name: "Wren Writerson" });
+    const opened = await openAsEvent(v, asked);
+    // A request of hers (it books nothing) with a deal of hers: the deal's event is its own, named by the deal.
+    const request = await enquiry(v, { contactId: wren, name: "Wren Writerson", eventType: "venue-enquiry" });
+    const { dealId, eventId: dealsOwn } = await madeDeal(v, { title: "Dinner for Wren Writerson", sourceEnquiryId: request, primaryContactId: wren });
+    // An event for a proposal of hers through the writers' own INSERT, as a proposal's writer makes one.
+    const proposalId = await proposal(v, { title: "TEST ONLY a reception", status: "sent", enquiryId: asked });
+    const forProposal = await createEventFor(db, {
+      venueId: v.venueId, title: "TEST ONLY a reception", eventType: null, startsAt: null, endsAt: null, createdBy: null,
+      clientName: "Wren Writerson", madeFor: { kind: "proposal", id: proposalId },
+    });
+    expect(await names(opened)).toEqual({ name: "Wren Writerson — Wedding", client_name: "Wren Writerson" });
+    expect(await names(dealsOwn)).toEqual({ name: "Dinner for Wren Writerson", client_name: "Wren Writerson" });
+    expect(await madeForOf(opened)).toEqual({ made_for_kind: "enquiry", made_for_id: asked });
+    expect(await madeForOf(dealsOwn)).toEqual({ made_for_kind: "opportunity", made_for_id: dealId });
+    // Each link moves to another event (as a Diary edit that moves an enquiry's last booking moves it).
+    await link(pool, "enquiries", asked, await event(v, "TEST ONLY where her enquiry went", null));
+    await link(pool, "opportunities", dealId, await event(v, "TEST ONLY where her deal went", null));
+
+    expect((await classified(v, wren)).own).toEqual(expect.arrayContaining([opened, dealsOwn, forProposal]));
+    expect(await erase(v, wren)).toMatchObject({ ok: true });
+    expect(await namedAnywhere(v, "Wren Writerson")).toBe(0);
+  });
+
+  /** How many people, at every venue, the pass reads as due before any step (a dry run that looks at nobody). */
+  async function dueByReading(): Promise<number> {
+    return (await eraseLapsedPeople(db, { now: passNow, dryRun: true, limits: { examined: 0 } })).deferred.people;
+  }
+
+  it("the 24-month pass reads an event a live writer made for a person's deal as erasure does: a confirmed booking there keeps them after the deal's link has moved", async () => {
+    const v = await venueIn(pool, "retention, a writer's deal event left behind");
+    const rowan = await person(v, "Rowan Keptbyits", longAgo);
+    // His deal, made with no enquiry: the deal's writer makes it an event of its own, made for the deal.
+    const { dealId, eventId: dealsOwn } = await madeDeal(v, { title: "Dinner for Rowan Keptbyits", primaryContactId: rowan });
+    expect(await madeForOf(dealsOwn)).toEqual({ made_for_kind: "opportunity", made_for_id: dealId });
+    await link(pool, "opportunities", dealId, await event(v, "TEST ONLY where his deal went", null));
+    await longSince("opportunities", dealId);
+    await pool.query("UPDATE activities SET created_at = $2 WHERE opportunity_id = $1", [dealId, longAgo]);
+    await booking(v, { eventId: dealsOwn, kind: "ink", at: longAgo });
+
+    expect(await keptByReading(v)).toEqual([rowan]);
+    expect(await erase(v, rowan)).toEqual({ ok: false, refusal: "has_booking" });
+  });
+
+  it("the 24-month pass reads an event a live writer made for a person's enquiry as erasure does: a booking held there since keeps them in touch after the enquiry's link has moved", async () => {
+    const v = await venueIn(pool, "retention, a writer's enquiry event left behind");
+    const roisin = await person(v, "Roisin Intouchby", longAgo);
+    const asked = await enquiry(v, { contactId: roisin, name: "Roisin Intouchby", at: longAgo });
+    const opened = await openAsEvent(v, asked);
+    expect(await madeForOf(opened)).toEqual({ made_for_kind: "enquiry", made_for_id: asked });
+    await link(pool, "enquiries", asked, await event(v, "TEST ONLY where her enquiry went", null));
+    await longSince("enquiries", asked);
+    // Out of touch, and due: her enquiry may be one to remove, which only her step decides (a booking in the event
+    // made for it could not list her as kept before her step either).
+    const due = await dueByReading();
+    // A date held since in the event made for her enquiry, which nothing of hers points at now.
+    await booking(v, { eventId: opened, kind: "hold" });
+
+    expect(await dueByReading()).toBe(due - 1);
+  });
+
+  it("the 24-month pass gives an event a live writer made for a removed enquiry, that nothing points at, the house's own name and no client, whatever it holds", async () => {
+    const v = await venueIn(pool, "retention, a writer's events nobody uses");
+    const { personId: nell } = await keptByAnInk(v, "Nell Writtenfor");
+    const { spare, made } = await spareOpened(v, nell, "Nell Writtenfor");
+    // Staff typed this one's name and client since.
+    const { spare: typedSpare, made: typed } = await spareOpened(v, nell, "Nell Writtenfor");
+    await pool.query("UPDATE events SET name = 'TEST ONLY Nell Writtenfor supper', client_name = 'TEST ONLY Nell W' WHERE id = $1", [typed]);
+
+    await passKeeps(v, nell);
+    expect(await count("enquiries WHERE id = ANY($1::uuid[])", [[spare, typedSpare]])).toBe(0);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+    expect(await names(typed)).toEqual({ name: "Wedding", client_name: null });
+    expect(await namedAnywhere(v, "Nell")).toBe(0);
+  });
+
+  it("the 24-month pass takes the copied name in the writers' form, and the client name, out of a live writer's event something points at", async () => {
+    const v = await venueIn(pool, "retention, a writer's event in use");
+    const { personId: ines } = await keptByAnInk(v, "Ines Writtenfor");
+    const { made } = await spareOpened(v, ines, "Ines Writtenfor");
+    await planOn(v, made);
+
+    await passKeeps(v, ines);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+    expect(await namedAnywhere(v, "Ines")).toBe(0);
+  });
+
+  it("the 24-month pass leaves a name staff typed since on a live writer's event something points at, and clears the client name the writer copied", async () => {
+    const v = await venueIn(pool, "retention, a writer's event renamed by staff");
+    const { personId: jura } = await keptByAnInk(v, "Jura Writtenfor");
+    const { made } = await spareOpened(v, jura, "Jura Writtenfor");
+    await pool.query("UPDATE events SET name = 'TEST ONLY spring dance' WHERE id = $1", [made]);
+    await planOn(v, made);
+
+    await passKeeps(v, jura);
+    expect(await names(made)).toEqual({ name: "TEST ONLY spring dance", client_name: null });
+  });
+
+  it("the 24-month pass leaves a client name staff typed since on a live writer's event something points at, and gives it the house's own name", async () => {
+    const v = await venueIn(pool, "retention, a writer's event's client typed by staff");
+    const { personId: kesi } = await keptByAnInk(v, "Kesi Writtenfor");
+    const { made } = await spareOpened(v, kesi, "Kesi Writtenfor");
+    await pool.query("UPDATE events SET client_name = 'TEST ONLY the club' WHERE id = $1", [made]);
+    await planOn(v, made);
+
+    await passKeeps(v, kesi);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: "TEST ONLY the club" });
+  });
+
+  it("the 24-month pass clears only the client name a live writer copied onto the event of a deal made from the removed enquiry; its name is the deal's", async () => {
+    const v = await venueIn(pool, "retention, a writer's deal event");
+    const { personId: lior } = await keptByAnInk(v, "Lior Writtenfor");
+    // A request of hers (it books nothing), a deal made from it: the deal's own event, named by the deal (whose
+    // title is her name too).
+    const request = await enquiry(v, { contactId: lior, name: "Lior Writtenfor", eventType: "venue-enquiry", at: longAgo });
+    const { dealId, eventId: dealsOwn } = await madeDeal(v, { title: "Lior Writtenfor", sourceEnquiryId: request });
+    await longSince("enquiries", request);
+    await longSince("opportunities", dealId);
+    expect(await names(dealsOwn)).toEqual({ name: "Lior Writtenfor", client_name: "Lior Writtenfor" });
+
+    await passKeeps(v, lior);
+    expect(await count("enquiries WHERE id = $1", [request])).toBe(0);
+    expect(await names(dealsOwn)).toEqual({ name: "Lior Writtenfor", client_name: null });
+  });
+
+  it("the 24-month pass compares a live writer's copy as the writer made it: a padded name's client, as stored", async () => {
+    const v = await venueIn(pool, "retention, a writer's padded copy");
+    const { personId: maia } = await keptByAnInk(v, "Maia Writtenfor");
+    const spare = await enquiry(v, { contactId: maia, name: "  Maia Writtenfor  ", at: longAgo });
+    const made = await openAsEvent(v, spare);
+    await longSince("enquiries", spare);
+    await planOn(v, made);
+    expect(await names(made)).toEqual({ name: "Maia Writtenfor — Wedding", client_name: "  Maia Writtenfor  " });
+
+    await passKeeps(v, maia);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+  });
+
+  it("an edit of an enquiry's name carries a live writer's copy: the new who takes the old one's place, what followed it stays, and the client follows", async () => {
+    const v = await venueIn(pool, "edit, a writer's copy follows");
+    const asked = await enquiry(v, { name: "Maren Oldname" });
+    const made = await openAsEvent(v, asked);
+    expect((await edit(v, asked, { name: "Maren Newname" })).statusCode).toBe(200);
+    expect(await names(made)).toEqual({ name: "Maren Newname — Wedding", client_name: "Maren Newname" });
+    // Staff add words after the occasion: they stay with the next name.
+    await pool.query("UPDATE events SET name = 'Maren Newname — Wedding at the hall' WHERE id = $1", [made]);
+    expect((await edit(v, asked, { name: "Maren Thirdname" })).statusCode).toBe(200);
+    expect(await names(made)).toEqual({ name: "Maren Thirdname — Wedding at the hall", client_name: "Maren Thirdname" });
+  });
+
+  it("an edit of an enquiry's name carries a live writer's copy in the writers' form where the join's would differ: a name with an at sign, a padded name", async () => {
+    const v = await venueIn(pool, "edit, the writers' form first");
+    // No occasion, so the writers name the event after her alone, as the join would.
+    const asked = await enquiry(v, { name: "Bo Oldname" });
+    await pool.query("UPDATE enquiries SET event_type = NULL WHERE id = $1", [asked]);
+    const made = await openAsEvent(v, asked);
+    expect(await names(made)).toEqual({ name: "Bo Oldname", client_name: "Bo Oldname" });
+    // The join would copy nothing of a name holding an @; the writers name the event by it.
+    expect((await edit(v, asked, { name: "Bo @ the Hall" })).statusCode).toBe(200);
+    expect(await names(made)).toEqual({ name: "Bo @ the Hall", client_name: "Bo @ the Hall" });
+    // The writers copy a name as stored for the client; the join trims it.
+    await db.transaction(async (tx) => { await writeEnquiryEdit(tx, asked, { name: "  Bo Padded  " }); });
+    expect(await names(made)).toEqual({ name: "Bo Padded", client_name: "  Bo Padded  " });
+  });
+
+  it("an edit to a name the live writers would not copy gives their event the house's own name and no client", async () => {
+    const v = await venueIn(pool, "edit, a name the writers would not copy");
+    const asked = await enquiry(v, { name: "Noor Oldname" });
+    const made = await openAsEvent(v, asked);
+    expect((await edit(v, asked, { name: "noor@people-links.invalid" })).statusCode).toBe(200);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+  });
+
+  it("an edit of an enquiry's name leaves the event a live writer made for another enquiry of the same name", async () => {
+    const v = await venueIn(pool, "edit, a same-named enquiry's writer event");
+    const edited = await enquiry(v, { name: "Orla Samename" });
+    const other = await enquiry(v, { name: "Orla Samename" });
+    await openAsEvent(v, edited);
+    const othersEvent = await openAsEvent(v, other);
+    expect((await edit(v, edited, { name: "Orla Newname" })).statusCode).toBe(200);
+    expect(await names(othersEvent)).toEqual({ name: "Orla Samename — Wedding", client_name: "Orla Samename" });
+  });
+
+  it("an edit of an enquiry's occasion alone carries nothing: its event keeps what the writer named it, and is not written", async () => {
+    const v = await venueIn(pool, "edit, the occasion alone");
+    const asked = await enquiry(v, { name: "Pia Samename" });
+    const made = await openAsEvent(v, asked);
+    const before = await versionOf(made);
+    expect((await edit(v, asked, { eventType: "dinner" })).statusCode).toBe(200);
+    expect(await names(made)).toEqual({ name: "Pia Samename — Wedding", client_name: "Pia Samename" });
+    expect(await versionOf(made)).toBe(before);
+  });
+
+  it("an edit of an enquiry's name carries the client name a live writer copied onto the event of a deal made from it, never the deal's name", async () => {
+    const v = await venueIn(pool, "edit, a writer's deal event");
+    const request = await enquiry(v, { name: "Quin Oldname", eventType: "venue-enquiry" });
+    const { eventId: dealsOwn } = await madeDeal(v, { title: "Quin Oldname tasting", sourceEnquiryId: request });
+    expect((await edit(v, request, { name: "Quin Newname" })).statusCode).toBe(200);
+    expect(await names(dealsOwn)).toEqual({ name: "Quin Oldname tasting", client_name: "Quin Newname" });
+  });
+
+  it("the whole way: a live writer names the event, staff rename the enquiry, and the 24-month pass removing it leaves the event neither name", async () => {
+    const v = await venueIn(pool, "edit, then the pass, a writer's event");
+    const { personId: rhona } = await keptByAnInk(v, "Rhona Keptwell");
+    const { spare, made } = await spareOpened(v, rhona, "Rhona Oldname");
+    await planOn(v, made);
+    expect((await edit(v, spare, { name: "Rhona Newname" })).statusCode).toBe(200);
+    expect(await names(made)).toEqual({ name: "Rhona Newname — Wedding", client_name: "Rhona Newname" });
+    await longSince("enquiries", spare);
+
+    await passKeeps(v, rhona);
+    expect(await count("enquiries WHERE id = $1", [spare])).toBe(0);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+    expect(await namedAnywhere(v, "Oldname")).toBe(0);
+    expect(await namedAnywhere(v, "Newname")).toBe(0);
+  });
+
+  it("an event of another venue whose record names the same enquiry is never found, renamed or carried", async () => {
+    const v = await venueIn(pool, "tenancy, a writer's event");
+    const elsewhere = await venueIn(pool, "tenancy, another venue");
+    const { personId: tess } = await keptByAnInk(v, "Tess Tenant");
+    const { spare, made } = await spareOpened(v, tess, "Tess Tenant");
+    // Another venue's event naming the same record: only SQL by hand can write one, as made_for_id has no key.
+    const theirs = await id(`INSERT INTO events (venue_id, name, client_name, status, made_for_kind, made_for_id)
+      VALUES ($1, 'Tess Tenant — Wedding', 'Tess Tenant', 'draft', 'enquiry', $2) RETURNING id`, [elsewhere.venueId, spare]);
+    const untouched = { name: "Tess Tenant — Wedding", client_name: "Tess Tenant" };
+
+    expect((await classified(v, tess)).own).not.toContain(theirs);
+    expect((await edit(v, spare, { name: "Tess Renamed" })).statusCode).toBe(200);
+    expect(await names(made)).toEqual({ name: "Tess Renamed — Wedding", client_name: "Tess Renamed" });
+    expect(await names(theirs)).toEqual(untouched);
+    await longSince("enquiries", spare);
+    await passKeeps(v, tess);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+    expect(await names(theirs)).toEqual(untouched);
+  });
+
+  it("the writers' form of a copied name is the live writers' own: each event the writers make, for every kind of name, is recognised by it, name and client", async () => {
+    const v = await venueIn(pool, "the writers' form");
+    const long = (length: number): string => "Long".repeat(60).slice(0, length);
+    const probes = ["Sian Formwell", "  Padded Formwell  ", "Ann @ the Hall", "ann@people-links.invalid", "", "— Dashwell",
+      long(200), long(199), long(198), long(197), long(196)];
+    for (const name of probes) {
+      const asked = await enquiry(v, { name });
+      const email = await value("SELECT email AS value FROM enquiries WHERE id = $1", [asked]);
+      if (typeof email !== "string") throw new Error("No email");
+      const made = await openAsEvent(v, asked);
+      const held = await value("SELECT row_to_json(e) AS value FROM (SELECT name, client_name FROM events WHERE id = $1) e", [made]);
+      const event = z.object({ name: z.string(), client_name: z.string().nullable() }).parse(held);
+      const copy = writtenCopyOf({ name, email });
+      // Whatever the writer wrote, the form says the same: the event holds the name when it starts with who the
+      // writer titled it after, and the client is the writer's copy.
+      expect(holdsWrittenName(event.name, copy), `${JSON.stringify(name)}: ${event.name}`).toBe(event.name.startsWith(enquiryTitleName({ name, email })));
+      expect(copy.client, JSON.stringify(name)).toBe(event.client_name);
+    }
   });
 
   it("the join's own records of an erased enquiry stay as ids: the nightly join and the undo still run cleanly afterwards", async () => {

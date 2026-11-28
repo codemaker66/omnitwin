@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.js";
+import type { MadeForKind } from "./events-made-for.js";
 
 // ---------------------------------------------------------------------------
 // The bind (event-spine Phase A, migration 0090; the enquiry's link, the
@@ -88,6 +89,10 @@ export interface EventSeed {
   readonly clientName?: string | null;
   /** Set only by the seed, as on its bookings (migration 0073). */
   readonly fixtureSource?: string | null;
+  /** The record a live writer makes the event for and names it from (makeEnquiryEvent, eventOfItsOwn), kept on
+   *  the event (made_for_kind, made_for_id) so every rule that follows a copied name finds it (eventsMadeFor). A
+   *  booking's event (the bind) is made for no record. */
+  readonly madeFor?: { readonly kind: MadeForKind; readonly id: string };
 }
 
 export type BindTarget =
@@ -133,6 +138,18 @@ export function defaultEventPhaseRows(eventId: string): (typeof eventPhases.$inf
 /** events.event_type holds this many characters; an enquiry's may hold 100. */
 const EVENT_TYPE_LENGTH = 80;
 
+/** The name and occasion createEventFor stores for an event made from a seed: the occasion trimmed (as
+ *  JavaScript trims), none when blank, then cut by characters to the column, as the join's left() cuts it; the
+ *  name eventNameFor makes from the seed's title, that occasion and the venue's day of its start. */
+export function eventNameOfSeed(
+  seed: Pick<EventSeed, "title" | "eventType" | "startsAt">,
+  timeZone: string,
+): { readonly name: string; readonly eventType: string | null } {
+  const occasion = seed.eventType?.trim() ?? "";
+  const eventType = occasion === "" ? null : Array.from(occasion).slice(0, EVENT_TYPE_LENGTH).join("");
+  return { name: eventNameFor({ title: seed.title, eventType, startsAt: seed.startsAt, timeZone }), eventType };
+}
+
 /** A new event for a booking or an enquiry. Headcounts stay unknown (0 and
  *  null) until someone enters them; nothing is copied that nobody stated. It
  *  is named by the seed's title, or, when it has none it can use, by its
@@ -147,20 +164,21 @@ const EVENT_TYPE_LENGTH = 80;
 export async function createEventFor(conn: BindConn, seed: EventSeed): Promise<string> {
   const [venue] = await conn.select({ timeZone: venues.timezone }).from(venues).where(eq(venues.id, seed.venueId)).limit(1);
   if (venue === undefined) throw new Error("A new event's venue is missing");
-  const occasion = seed.eventType?.trim() ?? "";
-  // Cut by characters, as the column and the join's left() count them.
-  const eventType = occasion === "" ? null : Array.from(occasion).slice(0, EVENT_TYPE_LENGTH).join("");
+  const named = eventNameOfSeed(seed, venue.timeZone);
   const [created] = await conn.insert(events).values({
     venueId: seed.venueId,
     createdBy: seed.createdBy,
-    name: eventNameFor({ title: seed.title, eventType, startsAt: seed.startsAt, timeZone: venue.timeZone }),
-    eventType,
+    name: named.name,
+    eventType: named.eventType,
     status: "draft",
     startsAt: seed.startsAt,
     endsAt: seed.endsAt,
     guestCount: 0,
     clientName: seed.clientName ?? null,
     fixtureSource: seed.fixtureSource ?? null,
+    // What a live writer made it for, in the same INSERT; none for a booking's event.
+    madeForKind: seed.madeFor?.kind ?? null,
+    madeForId: seed.madeFor?.id ?? null,
   }).returning({ id: events.id });
   if (created === undefined) throw new Error("Event insert returned no row");
   await conn.insert(eventPhases).values(defaultEventPhaseRows(created.id));

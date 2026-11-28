@@ -7,12 +7,13 @@ import { describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 
 // ---------------------------------------------------------------------------
-// The join of old records copies an enquiry's name onto the events it makes
-// (their name and client name), and the 24-month pass and an edit compare
-// those copies with the enquiry's name as it stands. So every write that can
-// change an enquiry's name after it is made carries the copies with it
-// (followEnquiryName, services/people-erasure.ts). Today that is the edit
-// alone (writeEnquiryEdit, routes/enquiries.ts).
+// The join of old records and the live writers copy an enquiry's name onto
+// the events they make (their name and client name, each maker in its own
+// form), and the 24-month pass and an edit compare those copies with the
+// enquiry's name as it stands. So every write that can change an enquiry's
+// name after it is made carries the copies with it (followEnquiryName,
+// services/people-erasure.ts). Today that is the edit alone
+// (writeEnquiryEdit, routes/enquiries.ts).
 //
 // This reads the production code as TypeScript, not as text, and the
 // migrations as SQL text, and finds every write to the enquiries table:

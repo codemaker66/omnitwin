@@ -421,10 +421,11 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     return { enquiryId, configurationId: planId, olderDealId };
   }
 
-  /** The deal the deal's writer makes, as the deal routes insert it: new, from the enquiry, with the event chosen for it. */
-  function insertDeal(c: PoolClient, seeded: Seeded, eventId: string | null): Promise<string> {
-    return one(c, `INSERT INTO opportunities (venue_id, title, stage, source_enquiry_id, event_id, owner_user_id)
-      VALUES ($1, 'Fixture deal', 'new', $2, $3, $4) RETURNING id`, [fixed.venue.venueId, seeded.enquiryId, eventId, fixed.venue.admin.id]);
+  /** The deal the deal's writer makes, as the deal routes insert it: new, from the enquiry, with the event chosen for
+   *  it, and the id chosen before its event. */
+  function insertDeal(c: PoolClient, seeded: Seeded, eventId: string | null, dealId: string = randomUUID()): Promise<string> {
+    return one(c, `INSERT INTO opportunities (id, venue_id, title, stage, source_enquiry_id, event_id, owner_user_id)
+      VALUES ($1, $2, 'Fixture deal', 'new', $3, $4, $5) RETURNING id`, [dealId, fixed.venue.venueId, seeded.enquiryId, eventId, fixed.venue.admin.id]);
   }
 
   // -- Where records stand ---------------------------------------------------
@@ -499,11 +500,13 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       }
       return { answer: "wrote", standing: await where(c, seeded, null), dealId: null };
     }
+    const newDealId = randomUUID();
     const outcome = await eventForNewDeal(conn, {
+      id: newDealId,
       venueId: fixed.venue.venueId, sourceEnquiryId: seeded.enquiryId, title: "Fixture deal", eventType: null, createdBy: fixed.venue.admin.id,
     });
     if (!outcome.ok) return { answer: "refused", code: outcome.code, namedDealId: outcome.dealId };
-    const dealId = await insertDeal(c, seeded, outcome.eventId);
+    const dealId = await insertDeal(c, seeded, outcome.eventId, newDealId);
     // Made with no event while its enquiry's records reach several: what it left is read back (no link, no event).
     if (outcome.eventId === null) return { answer: "abstained", standing: await where(c, seeded, dealId), dealId };
     return { answer: "wrote", standing: await where(c, seeded, dealId), dealId };

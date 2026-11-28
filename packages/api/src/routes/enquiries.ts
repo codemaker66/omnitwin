@@ -138,9 +138,9 @@ export type EnquiryEdit = Record<string, unknown> & { name?: string };
  * given, so the lock below lasts until the edit commits. When the changes give
  * a name, the enquiry row is locked FOR NO KEY UPDATE first, as the writers
  * take an enquiry before any of its events, and the name it holds is read
- * under that lock; once the row is written, the events the join of old records
- * named from the old name follow the new one while they still hold the old one
- * (followEnquiryName). The name is read from the changes it writes, so no
+ * under that lock; once the row is written, the events named from the old
+ * name (by a live writer or by the join of old records) follow the new one
+ * while they still hold a copy of the old one (followEnquiryName). The name is read from the changes it writes, so no
  * caller writes a name without the lock and the copies. Exported for the cases
  * that hold an edit open beside the join or another edit.
  */
@@ -150,11 +150,11 @@ export async function writeEnquiryEdit(
   changes: EnquiryEdit,
 ): Promise<EnquiryRow | undefined> {
   const name = changes.name;
-  const [held] = name === undefined ? [] : await tx.select({ name: enquiries.name }).from(enquiries)
+  const [held] = name === undefined ? [] : await tx.select({ name: enquiries.name, email: enquiries.email }).from(enquiries)
     .where(eq(enquiries.id, enquiryId)).for("no key update");
   const [row] = await tx.update(enquiries).set(changes).where(eq(enquiries.id, enquiryId)).returning();
   if (held !== undefined && row !== undefined && held.name !== row.name) {
-    await followEnquiryName(tx, { enquiryId: row.id, venueId: row.venueId, from: held.name, to: row.name });
+    await followEnquiryName(tx, { enquiryId: row.id, venueId: row.venueId, from: held, to: { name: row.name, email: row.email } });
   }
   return row;
 }

@@ -163,20 +163,39 @@ export interface EnquiryForEvent {
  * the enquiry row locked, once nothing of its own reaches an event.
  */
 export async function makeEnquiryEvent(conn: BindConn, enquiry: EnquiryForEvent, byUserId: string | null): Promise<string> {
-  const naming = enquiryEventNaming(enquiry);
+  const seed = enquiryEventSeed(enquiry);
   const eventId = await createEventFor(conn, {
     venueId: enquiry.venueId,
-    // A title that is only the enquiry's email cut short names nothing (eventNameFor sees any other address).
-    title: titleWithoutEnquiryEmail(naming.title, enquiry.email),
-    eventType: enquiry.eventType,
+    title: seed.title,
+    eventType: seed.eventType,
     startsAt: null,
     endsAt: null,
     createdBy: byUserId,
-    clientName: naming.clientName,
+    clientName: seed.clientName,
     fixtureSource: enquiry.fixtureSource,
+    // Named from the enquiry, so made for it: the rules that follow its name find the event by this.
+    madeFor: { kind: "enquiry", id: enquiry.id },
   });
   await setEnquiryEvent(conn, enquiry.id, eventId);
   return eventId;
+}
+
+/**
+ * What makeEnquiryEvent gives createEventFor from an enquiry: the title its
+ * first hold would have (enquiryEventNaming), its occasion, and its client's
+ * name. A title that is only the enquiry's email cut short names nothing
+ * (titleWithoutEnquiryEmail; eventNameFor sees any other address). The
+ * copied name's forms (writtenCopyOf, services/people-erasure.ts) are read
+ * off this and createEventFor's naming (eventNameOfSeed), so they cannot
+ * drift from what is written.
+ */
+export function enquiryEventSeed(enquiry: { readonly name: string; readonly email: string; readonly eventType: string | null }): {
+  readonly title: string;
+  readonly eventType: string | null;
+  readonly clientName: string | null;
+} {
+  const naming = enquiryEventNaming(enquiry);
+  return { title: titleWithoutEnquiryEmail(naming.title, enquiry.email), eventType: enquiry.eventType, clientName: naming.clientName };
 }
 
 /**

@@ -15,6 +15,7 @@ import {
 import { bookingRoutes } from "../routes/bookings.js";
 import { crmRoutes } from "../routes/crm.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
+import { eventRoutes } from "../routes/events.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { quoteRoutes } from "../routes/quotes.js";
 import { enquiryEventNaming } from "../services/enquiry-event.js";
@@ -137,6 +138,7 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     await server.register(quoteRoutes, { db: spine.db, prefix: "/quotes" });
     await server.register(crmRoutes, { db: spine.db, prefix: "/crm" });
     await server.register(opportunityRoutes, { db: spine.db, prefix: "/opportunities" });
+    await server.register(eventRoutes, { db: spine.db, prefix: "/events" });
     await server.ready();
   }, 180_000);
   // Closing the pool and dropping the migrated throwaway database (DROP DATABASE ... WITH (FORCE)) can pass
@@ -1622,5 +1624,52 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(response?.json<unknown>()).toEqual({ error: OPEN_DEAL_REFUSAL, code: "EVENT_HAS_OPEN_DEAL", dealId: theirs });
       expect(await dealsOf(enquiryId)).toBe(0);
     }, 30_000);
+
+    // What a live writer made an event for, recorded in the INSERT that makes it.
+
+    async function madeForOf(eventId: string): Promise<{ readonly made_for_kind: string | null; readonly made_for_id: string | null }> {
+      const [row] = (await pool.query<{ made_for_kind: string | null; made_for_id: string | null }>(
+        "SELECT made_for_kind, made_for_id FROM events WHERE id = $1", [eventId])).rows;
+      if (row === undefined) throw new Error("Missing event");
+      return row;
+    }
+
+    it("an event a live writer makes records what it was made for: an enquiry opened as an event, an enquiry a deal is made from, a deal's own event", async () => {
+      const v = await venue("made for, the writers");
+      const openedEnquiry = await enquiry(v);
+      const itsEvent = opened(await openAsEvent(v.admin, openedEnquiry)).eventId;
+      // One event made for a fresh enquiry and its new deal together: made for the enquiry it is named from.
+      const fresh = await enquiry(v);
+      const withEnquiry = made(await fromEnquiry(v, fresh));
+      // A deal with no enquiry, and one from a draft enquiry: each an event of its own, named by the deal.
+      const alone = made(await createDeal(v, { title: "Burns supper" }));
+      const draft = await enquiry(v, { state: "draft" });
+      const fromDraft = made(await createDeal(v, { title: "Draft supper", sourceEnquiryId: draft }));
+
+      expect(await madeForOf(itsEvent)).toEqual({ made_for_kind: "enquiry", made_for_id: openedEnquiry });
+      expect(await madeForOf(known(withEnquiry.eventId))).toEqual({ made_for_kind: "enquiry", made_for_id: fresh });
+      expect(await madeForOf(known(alone.eventId))).toEqual({ made_for_kind: "opportunity", made_for_id: alone.id });
+      expect(await madeForOf(known(fromDraft.eventId))).toEqual({ made_for_kind: "opportunity", made_for_id: fromDraft.id });
+    });
+
+    it("an event the bind makes for a hold, one staff make, and one the join makes record nothing", async () => {
+      const v = await venue("made for nothing");
+      const held = await holdFromEnquiry(v, await enquiry(v, { eventType: null }));
+      const bound = held.eventId;
+      if (bound === null) throw new Error("The hold has no event");
+      const staffs = await post(v.admin, "/events", { venueId: v.venueId, name: "TEST ONLY staff event" });
+      expect(staffs.statusCode, staffs.body).toBe(201);
+      const [staffEvent] = (await pool.query<{ id: string }>("SELECT id FROM events WHERE venue_id = $1 AND name = 'TEST ONLY staff event'",
+        [v.venueId])).rows;
+      const worked = await enquiry(v);
+      await pool.query("UPDATE enquiries SET first_response_at = now(), first_response_channel = 'email', first_response_recorded_at = now() WHERE id = $1", [worked]);
+      await joinOldRecords();
+      const joinsEvent = known(await enquiryEvent(worked));
+      expect(await joinsRecordedFor(worked)).toBe(1);
+
+      for (const eventId of [bound, staffEvent?.id ?? "", joinsEvent]) {
+        expect(await madeForOf(eventId), eventId).toEqual({ made_for_kind: null, made_for_id: null });
+      }
+    });
   });
 });

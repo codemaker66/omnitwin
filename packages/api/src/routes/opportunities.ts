@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -243,8 +244,11 @@ export async function opportunityRoutes(
       const refusal = await refuseLinks(tx, parsed.data.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
       // Its event, in this transaction (services/event-links.ts); a refusal
-      // rolls the whole write back.
+      // rolls the whole write back. The deal's id is chosen first: an event
+      // made for the deal records it.
+      const dealId = randomUUID();
       const linked = await eventForNewDeal(tx, {
+        id: dealId,
         venueId: parsed.data.venueId,
         sourceEnquiryId: parsed.data.sourceEnquiryId ?? null,
         title: parsed.data.title,
@@ -255,6 +259,7 @@ export async function opportunityRoutes(
       joining.eventId = linked.eventId;
       const nextAction = parsed.data.nextAction ?? nextActionForStage("new");
       const [opportunity] = await tx.insert(opportunities).values({
+        id: dealId,
         venueId: parsed.data.venueId,
         clientAccountId: parsed.data.clientAccountId ?? null,
         primaryContactId: parsed.data.primaryContactId ?? null,

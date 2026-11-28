@@ -1717,8 +1717,18 @@ export const events = pgTable("events", {
   // source, which is what makes a demo week identifiable without matching
   // titles that a real client could also have.
   fixtureSource: varchar("fixture_source", { length: 40 }),
+  // What a live writer made the event for (migration *_event_made_for): an
+  // enquiry, a deal or a proposal, by id, written in the INSERT that makes it
+  // (createEventFor), NULL otherwise. No key: the record outlives an enquiry
+  // that is removed, as the join's own record (event_link_joins) does. Read
+  // only through eventsMadeFor (services/events-made-for.ts).
+  madeForKind: varchar("made_for_kind", { length: 20 }),
+  madeForId: uuid("made_for_id"),
 }, (table) => [
   unique("events_id_venue_unique").on(table.id, table.venueId),
+  check("events_made_for_check", sql`(${table.madeForKind} IS NULL) = (${table.madeForId} IS NULL)
+    AND (${table.madeForKind} IS NULL OR ${table.madeForKind} IN ('enquiry', 'opportunity', 'proposal'))`),
+  index("events_made_for_idx").on(table.madeForId).where(sql`${table.madeForId} IS NOT NULL`),
   foreignKey({ columns: [table.clientAccountId, table.venueId], foreignColumns: [clientAccounts.id, clientAccounts.venueId], name: "events_client_account_venue_fk" }),
   index("events_venue_status_idx").on(table.venueId, table.status),
   index("events_created_by_idx").on(table.createdBy),

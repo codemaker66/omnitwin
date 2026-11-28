@@ -37,6 +37,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-spine-reach-parity-postgres.test.ts",
   // ...and the count: records without their event, nine numbers that must read zero.
   "src/__tests__/event-spine-invariant-postgres.test.ts",
+  // ...and what an event was made for (`*_event_made_for`), on a database of its own: its locks, its columns, its check.
+  "src/__tests__/event-made-for-migration-postgres.test.ts",
   // ...and the operator's read the nightly run and a run by hand make: the join, both counts, one line of JSON.
   "src/__tests__/event-rules-check-postgres.test.ts",
   "src/__tests__/enquiry-bookings-postgres.test.ts",

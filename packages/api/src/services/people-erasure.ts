@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { proposalVersionPayloadDigest, type RecordMergeSnapshot } from "@omnitwin/types";
+import { eventNameFor, proposalVersionPayloadDigest, type RecordMergeSnapshot } from "@omnitwin/types";
+import { z } from "zod";
 import {
   accountMemberships,
   activities,
@@ -15,7 +16,6 @@ import {
   emailSends,
   enquiries,
   eventConfigurationLinks,
-  eventLinkJoins,
   eventPlanChangeAcknowledgements,
   eventPlanChanges,
   eventPlanNotifications,
@@ -36,8 +36,12 @@ import {
   recordMerges,
   requests,
   threads,
+  venues,
 } from "../db/schema.js";
 import { outerColumn } from "../utils/outer-column.js";
+import { enquiryEventSeed } from "./enquiry-event.js";
+import { eventNameOfSeed } from "./event-binding.js";
+import { eventsMadeFor, type MadeBy, type MadeForRecords } from "./events-made-for.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
 import { ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleTx } from "./people-records.js";
@@ -570,12 +574,13 @@ function uuidArray(ids: readonly string[]): SQL {
 
 /** The events the enquiries, deals and proposals point at themselves (the
  *  spine's links: enquiries.event_id, opportunities.event_id,
- *  proposals.event_id), and those the join of old records made for one of
- *  them (event_link_joins: made, in force), which the join named from the
- *  record and which keep that name when a writer or a repair by hand has
- *  moved the record's link since. */
+ *  proposals.event_id), and those made for one of them, of the venue
+ *  (eventsMadeFor: by a live writer or by the join of old records), which
+ *  were named from the record and keep that name when a writer or a repair
+ *  by hand has moved the record's link since. */
 async function linkedEvents(
   tx: PeopleTx,
+  venueId: string,
   enquiryIds: readonly string[],
   dealIds: readonly string[],
   proposalIds: readonly string[],
@@ -586,16 +591,15 @@ async function linkedEvents(
     .where(inArray(opportunities.id, [...dealIds]));
   const fromProposals = proposalIds.length === 0 ? [] : await tx.select({ id: proposals.eventId }).from(proposals)
     .where(inArray(proposals.id, [...proposalIds]));
-  const madeFor = (kind: "enquiry" | "opportunity" | "proposal", ids: readonly string[]): SQL =>
-    allOf(eq(eventLinkJoins.subjectKind, kind), among(eventLinkJoins.subjectId, ids));
-  const made = enquiryIds.length + dealIds.length + proposalIds.length === 0 ? [] : await tx
-    .select({ id: eventLinkJoins.eventId }).from(eventLinkJoins)
-    .innerJoin(events, eq(events.id, eventLinkJoins.eventId))
-    .where(allOf(
-      eq(eventLinkJoins.eventMade, true),
-      isNull(eventLinkJoins.undoneAt),
-      or(madeFor("enquiry", enquiryIds), madeFor("opportunity", dealIds), madeFor("proposal", proposalIds)) ?? sql`false`,
-    ));
+  const made = enquiryIds.length + dealIds.length + proposalIds.length === 0 ? [] : (await tx.execute<{ id: string }>(sql`
+    select distinct "made"."event_id" as "id" from (${eventsMadeFor({
+      venueId: sql`${venueId}::uuid`,
+      records: {
+        enquiry: (id) => among(id, enquiryIds),
+        opportunity: (id) => among(id, dealIds),
+        proposal: (id) => among(id, proposalIds),
+      },
+    })}) as "made"`)).rows;
   return idsOf([...fromEnquiries, ...fromDeals, ...fromProposals, ...made]);
 }
 
@@ -782,21 +786,21 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   const ownEvent = (event: { readonly dealId: string | null; readonly accountId: string | null }): boolean =>
     (event.accountId !== null && accounts.has(event.accountId)) || onOwnDeal(event.dealId);
   // The events their enquiries, deals and proposals point at themselves (the
-  // spine's links), their own records' and the nearby ones': one the join of
-  // old records made and named from the record, or one a writer linked,
-  // whether or not event_link_joins records it; and one the join made for
-  // such a record whose link has moved since (linkedEvents). Such an event is
+  // spine's links), their own records' and the nearby ones': one made and
+  // named from the record, or one a writer linked, whether or not anything
+  // records it; and one made for such a record (by a live writer or the join
+  // of old records) whose link has moved since (linkedEvents). Such an event is
   // another live person's when a record of theirs points at it too (the
   // nearby deal and its proposals among them); otherwise it is theirs.
   const dealsFound = [...dealIds, ...nearDealIds];
   const proposalsFound = proposalRows.map((row) => row.id);
-  const linked = await linkedEvents(tx, enquiryIds, dealsFound, proposalsFound);
+  const linked = await linkedEvents(tx, base.venueId, enquiryIds, dealsFound, proposalsFound);
   // What they answered on proposals not theirs, locked with the proposals.
   // Those proposals' events (their links, and one the join made from such a
   // proposal's title, which their names are taken out of) are near them,
   // unless theirs by another path.
   const elsewhere = await findAnswersElsewhere(tx, base, proposalIds);
-  const answeredOn = (await linkedEvents(tx, [], [], elsewhere.proposalIds)).map((id) => ({ id }));
+  const answeredOn = (await linkedEvents(tx, base.venueId, [], [], elsewhere.proposalIds)).map((id) => ({ id }));
   const tied = linked.length === 0 ? [] : (await tx.select({ id: events.id }).from(events)
     .where(allOf(inArray(events.id, [...linked]), tiedToAnotherPerson(outerColumn(events.id), uuidArray([...theirs])))))
     .map((row) => row.id);
@@ -882,7 +886,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     // its run commits) would leave its event unlocked and its name in place:
     // the erasure is tried again instead (RETRY), as for a booking below.
     const lockedEvents = new Set([...eventIds, ...nearEventIds]);
-    if ((await linkedEvents(tx, enquiryIds, dealsFound, [...proposalsFound, ...elsewhere.proposalIds])).some((id) => !lockedEvents.has(id))) {
+    if ((await linkedEvents(tx, base.venueId, enquiryIds, dealsFound, [...proposalsFound, ...elsewhere.proposalIds])).some((id) => !lockedEvents.has(id))) {
       throw new ErasureMovedOn();
     }
     await lockRows(tx, "events", [...eventIds, ...nearEventIds]);
@@ -1338,13 +1342,14 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const reworded = changed.size;
 
-  // The names as the rows held them when removed (the person's own erasure
+  // The names (and the addresses a live writer names by when a name is
+  // blank) as the rows held them when removed (the person's own erasure
   // attempt holds each of their enquiries FOR UPDATE).
   const deleted = enquiryIds.length === 0 ? [] : await tx.delete(enquiries)
     .where(inArray(enquiries.id, enquiryIds))
-    .returning({ id: enquiries.id, name: enquiries.name });
-  // A kept person's spare enquiries go with nothing reworded; an event the
-  // join made from one loses what it still holds of the name it copied.
+    .returning({ id: enquiries.id, name: enquiries.name, email: enquiries.email });
+  // A kept person's spare enquiries go with nothing reworded; an event made
+  // from one loses what it still holds of the name copied from it.
   const unnamed = ofAKeptPerson(records) ? await unnameLeftEvents(tx, records, deleted) : [];
 
   // A lead has no venue. Its address is one of theirs, or one their deleted
@@ -1392,13 +1397,114 @@ const UNNAMED_EVENT = "Event";
 
 /** What the join of old records named an event made for an enquiry, and its
  *  client, from the enquiry's name: the name trimmed as JavaScript's trim()
- *  trims (the join's js_whitespace is that set) and cut by the database to
- *  200 characters (left(), as the join cuts it). None when the name is blank
- *  or holds an "@": the join then named the event "Event" and gave it no
- *  client. */
-function joinedNameOf(name: string): readonly SQL[] {
+ *  trims (the join's js_whitespace is that set) and cut to 200 characters (the
+ *  join's left() counts characters, as Array.from does). None when the name is
+ *  blank or holds an "@": the join then named the event "Event" and gave it
+ *  no client. */
+export function joinedNameOf(name: string): string | null {
   const trimmed = name.trim();
-  return trimmed === "" || name.includes("@") ? [] : [sql`left(${trimmed}, 200)`];
+  return trimmed === "" || name.includes("@") ? null : Array.from(trimmed).slice(0, 200).join("");
+}
+
+/** An enquiry's name as the live writers copy it onto an event made for it (writtenCopyOf). */
+export interface WrittenCopy {
+  /** The event's name when made with no occasion; null when the writers' title names nobody. */
+  readonly alone: string | null;
+  /** Made with an occasion, the name starts with `startsWith` and goes on; when the occasion is cut away, it is
+   *  `cut`; null when the writers' title names nobody. */
+  readonly withOccasion: { readonly startsWith: string } | { readonly cut: string } | null;
+  /** The event's client name, or null. */
+  readonly client: string | null;
+}
+
+/** An occasion no enquiry has: where the writers' title puts it shows what comes before it. */
+const PROBE_OCCASION = "\u0000";
+
+/** The name makeEnquiryEvent gives an event it makes for this enquiry with this occasion: the writers' own seed
+ *  (enquiryEventSeed) through createEventFor's own naming (eventNameOfSeed), with no day. */
+function writersName(enquiry: { readonly name: string; readonly email: string }, eventType: string | null): string {
+  const seed = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, eventType });
+  return eventNameOfSeed({ title: seed.title, eventType: seed.eventType, startsAt: null }, "UTC").name;
+}
+
+/** The house's own name for an event with this occasion and no title, with no day. */
+function untitledName(eventType: string | null): string {
+  return eventNameOfSeed({ title: "", eventType, startsAt: null }, "UTC").name;
+}
+
+/**
+ * What the live writers name an event they make for an enquiry of this name
+ * and email, and its client. Never written out: read off the writers' own
+ * functions (the title enquiryEventNaming gives, "<who> — <occasion>" cut to a
+ * booking title's length, through eventNameFor, which reads a title holding
+ * an email address as none; the client the name as stored, or none), by
+ * naming an event with no occasion and one with a probe occasion. What follows
+ * the who is the occasion the event was made with, which is not known here
+ * (an event made with a new deal takes the deal's): any text there is taken
+ * as part of the copy.
+ */
+export function writtenCopyOf(enquiry: { readonly name: string; readonly email: string }): WrittenCopy {
+  const client = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, eventType: null }).clientName;
+  const alone = writersName(enquiry, null);
+  if (alone === untitledName(null)) return { alone: null, withOccasion: null, client };
+  const probed = writersName(enquiry, PROBE_OCCASION);
+  const at = probed.indexOf(PROBE_OCCASION);
+  return { alone, withOccasion: at > 0 ? { startsWith: probed.slice(0, at) } : { cut: probed }, client };
+}
+
+/** Whether an event's name holds the live writers' copy of the name: the who alone, or the who and an occasion as
+ *  the writers cut it. */
+export function holdsWrittenName(name: string, copy: WrittenCopy): boolean {
+  if (copy.alone === null) return false;
+  if (name === copy.alone) return true;
+  const after = copy.withOccasion;
+  if (after === null) return false;
+  return "cut" in after ? name === after.cut : name.startsWith(after.startsWith) && name.length > after.startsWith.length;
+}
+
+/** An event the pass or an edit may change, as read under the erasure's or the edit's lock on it. */
+const ChangeableEvent = z.object({
+  id: z.string(),
+  name: z.string(),
+  client_name: z.string().nullable(),
+  event_type: z.string().nullable(),
+  starts_at: z.union([z.date(), z.string()]).nullable(),
+});
+type ChangeableEvent = z.infer<typeof ChangeableEvent>;
+
+/** The house's own name for the event with no title (eventNameFor): its occasion and the venue's day of its start,
+ *  or the occasion alone. What a live writer's event is called once the copied name leaves it. */
+function untitledEventName(event: ChangeableEvent, timeZone: string): string {
+  return eventNameFor({ title: "", eventType: event.event_type, startsAt: event.starts_at, timeZone });
+}
+
+/** Whether the event "ev" (an alias of the statement it is used in) is made for these records of the venue
+ *  (eventsMadeFor), by this maker. */
+function madeIn(venueId: string, records: MadeForRecords, by: MadeBy): SQL {
+  return sql`exists (select 1 from (${eventsMadeFor({ venueId: sql`${venueId}::uuid`, records })}) as "made"
+    where "made"."event_id" = "ev"."id" and "made"."made_by" = ${by})`;
+}
+
+/** The venue's clock, on which an event's day is named. */
+async function venueClock(tx: PeopleTx, venueId: string): Promise<string> {
+  const [venue] = await tx.select({ timeZone: venues.timezone }).from(venues).where(eq(venues.id, venueId)).limit(1);
+  if (venue === undefined) throw new Error("The venue is missing");
+  return venue.timeZone;
+}
+
+/** Writes the events' new names and client names, each row as given. Returns the events changed. */
+async function renameEvents(
+  tx: PeopleTx,
+  changes: readonly { readonly id: string; readonly name: string; readonly client: string | null }[],
+): Promise<readonly string[]> {
+  if (changes.length === 0) return [];
+  const rows = sql.join(changes.map((change) => sql`(${change.id}::uuid, ${change.name}::varchar, ${change.client}::varchar)`), sql`, `);
+  const renamed = await tx.execute<{ id: string }>(sql`
+    update "events" as "ev" set "name" = "v"."name", "client_name" = "v"."client_name"
+    from (values ${rows}) as "v"("id", "name", "client_name")
+    where "ev"."id" = "v"."id"
+    returning "ev"."id"`);
+  return renamed.rows.map((row) => row.id);
 }
 
 /** Whether any row points at the event "ev" (an alias of the statement it is
@@ -1429,102 +1535,179 @@ async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
 
 /**
  * A kept person's enquiry that never became a booking is deleted with nothing
- * reworded. The join of old records named an event it made for an enquiry,
- * and the event's client, from the enquiry's name; it gave an event it made
- * for the enquiry's deal or proposal the enquiry's name as its client
- * (event_link_joins: made, in force). Once the enquiry is gone a later erasure
- * of the person may not find those events, so, after the delete, among the
- * records' events (all of which the person's own erasure attempt holds FOR
- * UPDATE):
+ * reworded. An event made for an enquiry, by a live writer or by the join of
+ * old records, was named, with its client, from the enquiry's name; an event
+ * made for the enquiry's deal or proposal took the enquiry's name as its
+ * client (eventsMadeFor finds both makers' events). Once the enquiry is gone a
+ * later erasure of the person may not find those events, so, after the
+ * delete, among the records' events (all of which the person's own erasure
+ * attempt holds FOR UPDATE):
  *   - an event made for an enquiry that no longer exists, that nothing points
  *     at any more (no row of a table with a key to it or to one of its phases,
- *     and no deal or client account of its own), is named "Event" and its
- *     client cleared, whatever they hold;
+ *     and no deal or client account of its own), loses its name and its
+ *     client name, whatever they hold;
  *   - one something still points at may be in use, so a name typed on it
- *     since stays: its name becomes "Event" while it equals the name of an
- *     enquiry removed here as the join wrote it, and its client name is
- *     cleared while it equals that;
+ *     since stays: it loses its name while that holds a copy of the name of
+ *     an enquiry removed here, in either maker's form (the join's: the name
+ *     trimmed and cut; a live writer's: writtenCopyOf), and its client name
+ *     while that is such a copy;
  *   - an event made for a deal or a proposal of the removed enquiry loses only
- *     its client name, while that equals the removed enquiry's name as the
- *     join wrote it; its own name is the deal's or the proposal's.
- * The names compared are those the removed rows held when removed. An edit of
- * an enquiry's name carries the copies with it (followEnquiryName), so they
- * equal what the join wrote from the name as it now stands. Returns the
- * events changed.
+ *     its client name, on the same test; its own name is the deal's or the
+ *     proposal's.
+ * An event the join made is then named "Event", as the join names one; an
+ * event a live writer made takes the house's own name for an event with no
+ * title (its occasion and day, untitledEventName), computed here from the row
+ * this holds, as the writers' naming is computed. The names compared are those
+ * the removed rows held when removed. An edit of an enquiry's name carries the
+ * copies with it (followEnquiryName), so they are what each maker wrote from
+ * the name as it now stands. Returns the events changed.
  */
 async function unnameLeftEvents(
   tx: PeopleTx,
   records: ErasureRecords,
-  removed: readonly { readonly id: string; readonly name: string }[],
+  removed: readonly { readonly id: string; readonly name: string; readonly email: string }[],
 ): Promise<readonly string[]> {
   const reached = distinct([...records.eventIds, ...records.nearby.eventIds]);
   if (reached.length === 0) return [];
-  const copied = removed.flatMap((row) => joinedNameOf(row.name));
-  const holdsCopy = (column: SQL): SQL => (copied.length === 0 ? sql`false` : sql`${column} in (${sql.join(copied, sql`, `)})`);
-  const madeIn = (subject: SQL): SQL => sql`exists (select 1 from "event_link_joins" as "made"
-    where "made"."event_id" = "ev"."id" and "made"."venue_id" = ${records.venueId}
-      and "made"."event_made" and "made"."undone_at" is null and ${subject})`;
+  const copies = removed.map((row) => ({ joined: joinedNameOf(row.name), written: writtenCopyOf(row) }));
+  const holdsName = (name: string): boolean => copies.some((copy) => name === copy.joined || holdsWrittenName(name, copy.written));
+  const holdsClient = (client: string | null): boolean =>
+    client !== null && copies.some((copy) => client === copy.joined || client === copy.written.client);
   // Made for an enquiry that no longer exists: one removed here, or one that went before it.
-  const forGoneEnquiry = madeIn(sql`"made"."subject_kind" = 'enquiry' and not exists (select 1 from "enquiries" as "gone" where "gone"."id" = "made"."subject_id")`);
-  const forItsDealOrProposal = madeIn(sql`(("made"."subject_kind" = 'opportunity' and ${among(sql`"made"."subject_id"`, [...records.dealIds, ...records.nearby.dealIds])})
-    or ("made"."subject_kind" = 'proposal' and ${among(sql`"made"."subject_id"`, [...records.proposalIds, ...records.nearby.proposalIds])}))`);
+  const goneEnquiry: MadeForRecords = { enquiry: (id) => sql`not exists (select 1 from "enquiries" as "gone" where "gone"."id" = ${id})` };
+  const itsDealsAndProposals: MadeForRecords = {
+    opportunity: (id) => among(id, [...records.dealIds, ...records.nearby.dealIds]),
+    proposal: (id) => among(id, [...records.proposalIds, ...records.nearby.proposalIds]),
+  };
   const ownsNothing = sql`"ev"."opportunity_id" is null and "ev"."client_account_id" is null`;
   const unused = sql`(${ownsNothing} and not (${await pointedAtEvent(tx)}))`;
-  const orphan = sql`(${forGoneEnquiry} and ${unused})`;
-  const nameGoes = sql`(${orphan} or (${forGoneEnquiry} and ${holdsCopy(sql`"ev"."name"`)}))`;
-  const clientGoes = sql`(${orphan} or ((${forGoneEnquiry} or ${forItsDealOrProposal}) and ${holdsCopy(sql`"ev"."client_name"`)}))`;
-  const unnamed = await tx.execute<{ id: string }>(sql`
-    update "events" as "ev" set
-      "name" = case when ${nameGoes} then ${UNNAMED_EVENT} else "ev"."name" end,
-      "client_name" = case when ${clientGoes} then null else "ev"."client_name" end
-    where "ev"."id" in (${sql.join(reached.map((id) => sql`${id}::uuid`), sql`, `)})
-      and ((${nameGoes} and "ev"."name" <> ${UNNAMED_EVENT}) or (${clientGoes} and "ev"."client_name" is not null))
-    returning "ev"."id"`);
-  return unnamed.rows.map((row) => row.id);
+  const read = await tx.execute(sql`
+    select "ev"."id", "ev"."name", "ev"."client_name", "ev"."event_type", "ev"."starts_at",
+      ${madeIn(records.venueId, goneEnquiry, "writer")} as "gone_by_writer",
+      ${madeIn(records.venueId, goneEnquiry, "join")} as "gone_by_join",
+      (${madeIn(records.venueId, itsDealsAndProposals, "writer")} or ${madeIn(records.venueId, itsDealsAndProposals, "join")}) as "for_deal_or_proposal",
+      ${unused} as "unused"
+    from "events" as "ev"
+    where "ev"."id" in (${sql.join(reached.map((id) => sql`${id}::uuid`), sql`, `)})`);
+  const rows = z.array(ChangeableEvent.extend({
+    gone_by_writer: z.boolean(), gone_by_join: z.boolean(), for_deal_or_proposal: z.boolean(), unused: z.boolean(),
+  })).parse(read.rows);
+  const timeZone = await venueClock(tx, records.venueId);
+  const changes = rows.flatMap((row) => {
+    const forGone = row.gone_by_writer || row.gone_by_join;
+    const orphan = forGone && row.unused;
+    const nameGoes = orphan || (forGone && holdsName(row.name));
+    const clientGoes = orphan || ((forGone || row.for_deal_or_proposal) && holdsClient(row.client_name));
+    const name = !nameGoes ? row.name : row.gone_by_join ? UNNAMED_EVENT : untitledEventName(row, timeZone);
+    const client = clientGoes ? null : row.client_name;
+    return name === row.name && client === row.client_name ? [] : [{ id: row.id, name, client }];
+  });
+  return renameEvents(tx, changes);
+}
+
+/** An enquiry's name and email, as an edit reads them before and after. */
+export interface EnquiryNaming {
+  readonly name: string;
+  readonly email: string;
 }
 
 /**
- * Staff changed an enquiry's name: the copies the join of old records made of
- * the old name follow it, so what the events hold stays what the join would
- * write from the name as it now stands. Called in the edit's transaction
- * after the enquiry row was locked FOR NO KEY UPDATE and written (the writers'
- * order: the enquiry before its events), with the name the row held under
- * that lock. Only events of the enquiry's venue the join made (a made row in
- * force: event_made, not undone, of that venue) change, each column only
- * while it still holds the old name as the join wrote it, so a name typed
- * since stays:
+ * Staff changed an enquiry's name: the copies made of the old name follow it,
+ * so what the events hold stays what each maker would write from the name as
+ * it now stands. Called in the edit's transaction after the enquiry row was
+ * locked FOR NO KEY UPDATE and written (the writers' order: the enquiry
+ * before its events), with the name and email the row held under that lock
+ * and those it holds now. Only events of the enquiry's venue made for the
+ * enquiry, or for a deal or a proposal made from it, by a live writer or by
+ * the join (eventsMadeFor), change; they are locked FOR NO KEY UPDATE, then
+ * each column changes only while it still holds a copy of the old name, so a
+ * name typed since stays:
  *   - an event made for the enquiry: its name and its client name;
  *   - an event made for a deal or a proposal of the enquiry: its client name.
- * They take the new name as the join would write it, or "Event" and no
- * client when the join would copy none. Nothing changes when the old name
- * gave no copy (blank, or holding an "@"): an event the join named "Event"
- * keeps that name. Returns the events changed.
+ * A copy in the join's form (the name trimmed and cut) takes the new name in
+ * that form, or "Event" and no client when the join would copy none. A name
+ * in a live writer's form (writtenCopyOf) takes the new who and keeps what
+ * followed the old one (the occasion, or what staff typed after it), cut to
+ * the column as an event is named; the house's own name for an event with no
+ * title when the writers' title would name nobody. A client name in that form
+ * takes the new name as the writers copy it, or none. Where a column holds a
+ * copy in both forms (a name with no occasion), the form of the event's maker
+ * decides. Nothing changes when the old name gave no copy in either form.
+ * Since what follows the who is kept, an edit of the enquiry's occasion alone
+ * carries nothing (writeEnquiryEdit calls this only when the name changes).
+ * Returns the events changed.
  */
 export async function followEnquiryName(
   tx: PeopleTx,
-  input: { readonly enquiryId: string; readonly venueId: string; readonly from: string; readonly to: string },
+  input: { readonly enquiryId: string; readonly venueId: string; readonly from: EnquiryNaming; readonly to: EnquiryNaming },
 ): Promise<readonly string[]> {
-  const [before] = joinedNameOf(input.from);
-  if (before === undefined) return [];
-  const [after] = joinedNameOf(input.to);
+  const joinedBefore = joinedNameOf(input.from.name);
+  const writtenBefore = writtenCopyOf(input.from);
+  if (joinedBefore === null && writtenBefore.alone === null && writtenBefore.client === null) return [];
+  const joinedAfter = joinedNameOf(input.to.name);
+  const writtenAfter = writtenCopyOf(input.to);
   const enquiryId = sql`${input.enquiryId}::uuid`;
-  const inForce = sql`"made"."event_id" = "ev"."id" and "made"."venue_id" = ${input.venueId}
-      and "made"."event_made" and "made"."undone_at" is null`;
-  const forIt = sql`exists (select 1 from "event_link_joins" as "made" where ${inForce}
-      and "made"."subject_kind" = 'enquiry' and "made"."subject_id" = ${enquiryId})`;
-  const forItsDealOrProposal = sql`exists (select 1 from "event_link_joins" as "made" where ${inForce} and (
-      ("made"."subject_kind" = 'opportunity' and "made"."subject_id" in (select d."id" from "opportunities" as d where d."source_enquiry_id" = ${enquiryId}))
-      or ("made"."subject_kind" = 'proposal' and "made"."subject_id" in (select p."id" from "proposals" as p where p."enquiry_id" = ${enquiryId}))))`;
-  const nameFollows = sql`(${forIt} and "ev"."name" = ${before})`;
-  const clientFollows = sql`((${forIt} or ${forItsDealOrProposal}) and "ev"."client_name" = ${before})`;
-  const followed = await tx.execute<{ id: string }>(sql`
-    update "events" as "ev" set
-      "name" = case when ${nameFollows} then ${after ?? UNNAMED_EVENT} else "ev"."name" end,
-      "client_name" = case when ${clientFollows} then ${after ?? null} else "ev"."client_name" end
-    where "ev"."venue_id" = ${input.venueId}
-      and (${nameFollows} or ${clientFollows})
-    returning "ev"."id"`);
-  return followed.rows.map((row) => row.id);
+  const forIt: MadeForRecords = { enquiry: (id) => sql`${id} = ${enquiryId}` };
+  const forItsDealOrProposal: MadeForRecords = {
+    opportunity: (id) => sql`${id} in (select d."id" from "opportunities" as d where d."source_enquiry_id" = ${enquiryId})`,
+    proposal: (id) => sql`${id} in (select p."id" from "proposals" as p where p."enquiry_id" = ${enquiryId})`,
+  };
+  const read = await tx.execute(sql`
+    select "ev"."id", "ev"."name", "ev"."client_name", "ev"."event_type", "ev"."starts_at",
+      ${madeIn(input.venueId, forIt, "writer")} as "it_by_writer",
+      ${madeIn(input.venueId, forIt, "join")} as "it_by_join",
+      ${madeIn(input.venueId, forItsDealOrProposal, "writer")} as "deal_by_writer",
+      ${madeIn(input.venueId, forItsDealOrProposal, "join")} as "deal_by_join"
+    from "events" as "ev"
+    where "ev"."id" in (select "made"."event_id" from (${eventsMadeFor({
+      venueId: sql`${input.venueId}::uuid`, records: { ...forIt, ...forItsDealOrProposal },
+    })}) as "made")
+    order by "ev"."id"
+    for no key update of "ev"`);
+  const rows = z.array(ChangeableEvent.extend({
+    it_by_writer: z.boolean(), it_by_join: z.boolean(), deal_by_writer: z.boolean(), deal_by_join: z.boolean(),
+  })).parse(read.rows);
+  if (rows.length === 0) return [];
+  const timeZone = await venueClock(tx, input.venueId);
+  const changes = rows.flatMap((row) => {
+    const forTheEnquiry = row.it_by_writer || row.it_by_join;
+    const byTheJoin = forTheEnquiry ? row.it_by_join : row.deal_by_join;
+    let name = row.name;
+    if (forTheEnquiry) {
+      const inJoined = joinedBefore !== null && row.name === joinedBefore;
+      const inWritten = holdsWrittenName(row.name, writtenBefore);
+      if (inJoined && (byTheJoin || !inWritten)) name = joinedAfter ?? UNNAMED_EVENT;
+      else if (inWritten) name = writtenRename(row, writtenBefore, input.to, timeZone);
+    }
+    let client = row.client_name;
+    const inJoinedClient = joinedBefore !== null && row.client_name === joinedBefore;
+    const inWrittenClient = writtenBefore.client !== null && row.client_name === writtenBefore.client;
+    if (inJoinedClient && (byTheJoin || !inWrittenClient)) client = joinedAfter;
+    else if (inWrittenClient) client = writtenAfter.client;
+    return name === row.name && client === row.client_name ? [] : [{ id: row.id, name, client }];
+  });
+  return renameEvents(tx, changes);
+}
+
+/**
+ * The name an edit gives an event whose name holds a live writer's copy of the
+ * old name: the new who in its place, with what followed the old who kept,
+ * named as an event is named (eventNameFor: trimmed and cut to the column); the
+ * writers' own name for the new name with the event's occasion when the old
+ * copy's occasion was cut away; the house's own name for an event with no
+ * title when the writers' title would name nobody.
+ */
+function writtenRename(event: ChangeableEvent, before: WrittenCopy, to: EnquiryNaming, timeZone: string): string {
+  const after = writtenCopyOf(to);
+  if (after.alone === null) return untitledEventName(event, timeZone);
+  if (event.name === before.alone) return after.alone;
+  const was = before.withOccasion;
+  const now = after.withOccasion;
+  if (was !== null && "startsWith" in was && now !== null && "startsWith" in now) {
+    return eventNameFor({ title: `${now.startsWith}${event.name.slice(was.startsWith.length)}`, eventType: event.event_type,
+      startsAt: event.starts_at, timeZone });
+  }
+  return writersName(to, event.event_type);
 }
 
 /** Whether a layout's day-of contact is them: their name (as a field that is

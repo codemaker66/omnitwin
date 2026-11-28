@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -155,8 +156,11 @@ export async function crmRoutes(
       }, ownerUserId);
       // The deal's event (services/event-links.ts): its enquiry taken next,
       // after the person and before the organisation the deal joins, as the
-      // order above has it. A refusal rolls the whole press back.
+      // order above has it. A refusal rolls the whole press back. The deal's
+      // id is chosen first: an event made for the deal records it.
+      const dealId = randomUUID();
       const linked = await eventForNewDeal(tx, {
+        id: dealId,
         venueId: enquiry.venueId,
         sourceEnquiryId: enquiry.id,
         title,
@@ -183,6 +187,7 @@ export async function crmRoutes(
       if (contact === undefined) throw new Error("The enquiry's person could not be updated");
 
       const [opportunity] = await tx.insert(opportunities).values({
+        id: dealId,
         venueId: enquiry.venueId,
         clientAccountId: account.id,
         primaryContactId: contact.id,

@@ -103,6 +103,8 @@ export type DealEventOutcome =
 
 /** What a new deal brings to the choice of its event. */
 export interface NewDeal {
+  /** The id the deal will be inserted with, after its event: an event of the deal's own is made for it. */
+  readonly id: string;
   readonly venueId: string;
   readonly sourceEnquiryId: string | null;
   readonly title: string;
@@ -291,6 +293,9 @@ async function eventOfItsOwn(conn: BindConn, deal: NewDeal, enquiry: DealEnquiry
     createdBy: deal.createdBy,
     clientName: enquiry === undefined ? null : enquiryEventNaming(enquiry).clientName,
     fixtureSource: enquiry?.fixtureSource ?? null,
+    // Named by the deal, so made for it. The deal's row is inserted after this, in the same transaction, with
+    // this id: no other transaction can see either before both commit.
+    madeFor: { kind: "opportunity", id: deal.id },
   });
 }
 
