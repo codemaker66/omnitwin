@@ -213,7 +213,9 @@ now a tick runs only when someone starts it. A tick takes the work root's lock (
 does nothing), reads every job folder, moves each job at most one step, writes
 `board.json` for the owner's local dashboard, and exits. Within a tick the order
 is: pull requests, collect, the control's judgement, publish, follow, start,
-reserve, so money is freed before it is committed.
+the sweep of sessions no job holds, the day's count of extra sessions, reserve,
+so money is freed, and what the starts and the sweep book is counted, before
+new money is committed.
 
 ```powershell
 pnpm --filter @omnitwin/credit-runner shift tick --settings <file>
@@ -226,9 +228,9 @@ pnpm --filter @omnitwin/credit-runner shift resume --settings <file>
 
 - `tick`: one pass, as above. Its log lines are printed and appended to the work root's `logs` folder.
 - `status`: the board in words, read from the work root's files. It calls no API and nothing on the network, and writes nothing.
-- `add`: admits a brief into the queue, or prints why it is refused. A brief must name its `source`, `precondition` and `kind`.
-- `trial-frames`: the one-off frames trial. It spends real credit in a confirmed pot, so it is for a person at the keyboard.
-- `pause` and `resume`: the pause switch, a `paused.json` file in the work root. While it stands nothing new is reserved or started, and collect, follow and delivery carry on. A `paused.json` that cannot be read counts as a pause. `pause` writes at once even while a tick runs; `resume` waits a few seconds for the tick lock and then refuses, so it cannot undo a pause a running tick is making. A person's pause keeps a control failure that is already in the file: its reason stays, with yours added. Only a pause written in the same moment as the failure, between the moment it reads the file and the moment it writes it, can replace it.
+- `add`: admits a brief into the queue, or prints why it is refused. A brief must name its `source`, `precondition` and `kind`. Its title, its source and its own text must hold no path on this machine (a drive path, a network share or a home folder), since the pull request publishes all three; the refusal names which of them holds one, and what kind, never the path.
+- `trial-frames`: the one-off frames trial. It spends real credit in a confirmed pot, so it is for a person at the keyboard. It books the session first, then brings back only the six PNG frames its kickoff names, under its own output plan: each found by its exact name, at most 8 MiB, 48 MiB for the six, saved under that name in the trial's `frames` folder, and removed if it does not begin as a PNG does. Every other output stays in the sandbox, and the command names each frame it refused and each the sandbox did not leave.
+- `pause` and `resume`: the pause switch, a `paused.json` file in the work root. While it stands nothing new is reserved or started, and collect, follow and delivery carry on. A `paused.json` that cannot be read counts as a pause. `pause` writes at once even while a tick runs; `resume` waits a few seconds for the tick lock and then refuses, so it cannot undo a pause a running tick is making. A person's pause keeps a control failure that is already in the file: its reason stays, with yours added. Only a pause written in the same moment as the failure, between the moment it reads the file and the moment it writes it, can replace it. The tick's own pause for extra sessions (see the sweep below) is lifted the same way, and a resume holds until three more extras are booked that local day.
 
 A tick begins no job step after six minutes, leaving the rest for the next
 tick. Its lock's time is refreshed between passes and on a one-minute timer,
@@ -244,7 +246,15 @@ the reason, and the reason goes to the day's log.
 handler: Ctrl-C, Ctrl-Break, closing the window or a hard kill during a
 `shift tick` ends it at once, wherever it is, and the next tick finds what it
 left. Each state file (a job's state, `board.json`, `sweep.json`,
-`heartbeat.json`) is replaced whole or not at all. The lock stays until it is
+`heartbeat.json`) is replaced whole or not at all. What money and the stops
+rest on is also flushed to the disk before the shift acts on it, so a power cut
+leaves each written whole or not at all: every ledger line, a job's state (and
+the brief and state `add` writes), `sweep.json`, `pots/<id>.json`, `paused.json`
+and `extras-pause.json`. `board.json`, `heartbeat.json`, the lock and a run
+folder's files are not flushed: none of them holds money the ledger does not. A
+folder is not flushed after a rename, since node cannot open a folder to flush it on Windows. The tests
+show the flush is asked for, in order; they prove nothing about a real power cut.
+The lock stays until it is
 ten minutes old, and the next tick then takes it over. A reserve written before
 its job was saved is superseded when the job is reserved again. A start ended
 between saving its time and saving the session's id is looked up by its run id,
@@ -262,19 +272,22 @@ outside the repository. Its fields:
 
 | Field | Meaning |
 |---|---|
-| `workRoot` | The shift's work root, where every state file lives. Required. |
+| `workRoot` | The shift's work root, where every state file lives. Required. It must lie outside every git work tree: the settings are refused when it is inside the repository or any other git work tree (a `.git` file or folder in it or in a folder above it), by the same rule as a key folder, since one careless `git add` would publish its ledger, runs and board. |
 | `keyDir` | The folder holding the pots' key files and the GitHub token file. As with the launcher, the shift refuses a key folder inside the repository or any other git work tree (a `.git` file or folder in it or in a folder above it, checked where the folder really is, through junctions and links, and as written) and a key or token file anyone but its owner can read; `setup-keys.ps1` leaves them right. |
 | `pots` | Each pot: `id` (neutral, used in logs and the ledger), `label` (shown on the board only), `keyFile` (a bare file name in `keyDir`), `grantUsd`, `cycleStart`, `cycleEnd`, `reserveUsd` (default 10), `confirmedNoCard` and `hold` (a reason, or null). A pot is used only when `confirmedNoCard` is true and `hold` is null. A pot's key serves one shift work root only: each tick's sweep stops every lane `shift` session in the pot that no job of this work root holds. |
 | `githubTokenFile` | A bare file name in `keyDir`, or null until there is a token. |
-| `publisherRepo` | The shift's own clone, inside the work root, made by its set-up step (it holds a `.night-shift-publisher` marker). Delivery runs no git command anywhere else. |
-| `gitleaksPath` | The gitleaks program delivery runs over every commit it would push. |
-| `repoUrl`, `baseBranch` | The repository and branch the work starts from and is delivered to (default: this repository's master). |
+| `publisherRepo` | The shift's own clone, inside the work root. No command makes it: a person clones `repoUrl` there once and puts an empty `.night-shift-publisher` file at its top. Before any git or gh call, delivery refuses, as this PC's set-up, a clone outside the work root, one without that file, and one whose `.git` is not a folder of its own (a worktree's `.git` file, a link or a junction); then one that is not its own top level, or that pushes to anything but `repoUrl` alone. It sets the clone's `core.autocrlf` to false itself the first time, and keeps the marker file through its cleans. Delivery runs no git command anywhere else. |
+| `gitleaksPath` | The gitleaks program delivery runs over every commit it would push, by its absolute path; delivery refuses one inside the work root. |
+| `repoUrl`, `baseBranch` | The repository and branch the work starts from and is delivered to (default: this repository's master). `repoUrl` takes only `https://github.com/<owner>/<repo>`, with or without `.git` or a trailing slash, and no credentials in it: the token is a header only an https push sends, and an SSH address would push with this PC's own SSH identity instead. Any other form is refused when the settings are read. |
 | `dayCapUsd`, `maxRunningPerPot`, `maxOpenPrs` | The day's ceiling (default 40), sessions at once per pot (default 2), and the open night-shift pull requests at which new work waits (default 8). |
 | `quietHours` | `{ "from": "HH:MM", "to": "HH:MM" }` in local time, or null. Nothing is started in them; collecting and delivery go on. |
 | `privateNames` | Names that must never reach a pull request. |
 
 New work is not reserved in quiet hours, at the day's ceiling (what today has
-committed plus the next job's budget would pass it), at `maxOpenPrs` open
+committed plus the next job's budget would pass it; today has committed every
+settle written on this local day and every reservation still open, whatever day
+it was made on, so a job reserved before midnight and settled after it counts
+against the new day until it settles), at `maxOpenPrs` open
 night-shift pull requests, while every usable pot is at its running limit, or
 while the ledger has a line it cannot read or a job folder cannot be read.
 Quiet hours and the pause switch hold back only a start that would create a session; a job that
@@ -285,20 +298,34 @@ The board also names a job in hand (starting, building, being checked or opening
 A start saves its time and a new run id together before it creates the session, whose metadata carries that run id.
 A create that fails without saying whether a session was made (the launcher's rule: anything but a 4xx other than 408)
 leaves the job reserved, and later ticks look for the session that carries the run id, from ten minutes before the
-reservation or the start, whichever is earlier. Only that session is adopted. A look that fails is tried again on the
+reservation or the start, whichever is earlier. Only that session is adopted, and only with the job's reservation open in
+its pot and cycle: when a tick ended between giving the reservation back and saving the job, the look reserves the
+job's budget again first, and a ledger read or write that fails leaves the job reserved for the next tick's look. Any
+other session that names the job is stopped and booked as an extra at the largest of its listed figure, the job's
+budget and the session's own budget where the platform reports one. A look that fails is tried again on the
 next tick; only a look that answered and found nothing, ten minutes after the start, gives the reservation back and
 spends an attempt. A create the server refused gives it back at once, and so does a start that failed on this machine
 before its create went out (the run folder or `kickoff.md` could not be written), with that reason; both spend an attempt.
+Once the time limit's interrupt has been sent, the follow step answers no ask, as the launcher does from its deadline:
+a denial would wake the interrupted agent.
 
 The ten-minute release is a bet that a start's session shows in the platform's list within ten minutes. Each tick's
 sweep is its backstop: after the start pass and before reserve, in every pot that has a key file, each session of lane
 `shift` that the ledger has not settled and that no job holds (as its session id, or by the run id of its job's
 current start) is stopped and counted as an extra at the most it could have spent: its job's budget, or, when its job
 is not in the queue, its own budget if the platform reports it, else the highest a brief may ask. It lists from a day
-before the pot's last full sweep (`sweep.json`), so a shift that was off for longer reaches back to where it left off.
-A session naming a job whose folder cannot be read is left alone, a sweep that fails is tried again next tick and
-releases nothing, and it runs while paused. Because the sweep stops every lane `shift` session it does not know,
-**a pot's key must serve one shift work root only**. Three sessions counted as extras in one local day pause the shift.
+before the pot's last full sweep (`sweep.json`), so a shift that was off for longer reaches back to where it left off,
+and that point never passes a session it left alone unsettled: such a session, held by a job or naming a job folder
+that cannot be read, keeps the next sweep listing from early enough to find it again, so it is still booked once
+nothing holds it. A session naming a job whose folder cannot be read is left alone, a sweep that fails is tried again next tick and
+releases nothing, and it runs while paused. It also leaves alone, for the rest of the tick, the sessions this tick's own
+starts sent creates for, even when a start's save after its create failed: the next tick's look adopts such a session
+by its run id. Because the sweep stops every lane `shift` session it does not know,
+**a pot's key must serve one shift work root only**. Three sessions counted as extras in one local day pause the shift,
+and so does each three more: every tick, after its starts and its sweep, reads the ledger again and counts the local
+day's extras, however they were booked (by a start's look or by the sweep), and its reserve pass weighs the limits
+with that reading. `extras-pause.json` keeps the count the tick last paused at that day, so a person's `shift resume`
+holds until three more are booked; a record that cannot be read counts as none, and the shift pauses again.
 
 Once a local day, before the day's first reserve, the tick admits a control from
 `controls/already-fixed.md`: a job whose defect is known not to exist, which must stop at its
@@ -319,9 +346,10 @@ The work root holds:
 | `tick.lock` | Held by the running tick, its time refreshed while it works; a lock ten minutes old, or dated more than two minutes in the future (an allowance for clocks that drift), is taken over. |
 | `pots/<id>.json` | A pot the platform said is out of credit, kept out until its cycle ends. |
 | `sweep.json` | When each pot was last swept in full; the next sweep lists from a day before it. |
+| `extras-pause.json` | The local day, and that day's count of extra sessions, at which the tick last paused the shift for them. |
 | `state/<pot>.json` | Each pot's sandbox environment and agent. |
 | `runs/<id>/<stamp>/` | Each run's events, outputs, `result.json` and `review.md`. |
-| `publisher.gitconfig`, `publisher-hooks/` | An empty git config and an empty hooks folder for the publisher's git, so no one's config or hooks reach a push. |
+| `publisher.gitconfig`, `publisher-hooks/` | An empty file every git call in the publisher's clone reads as its global config, and an empty folder it is given as its hooks folder, so no user's global config and no hook reaches a push. git's local calls there read no system config either; the fetch, the push and the question of where the clone pushes keep the system config (its network settings), as the push sees it. gh is not given these: it runs from the work root, outside every work tree, with the gh and git settings of the user the tick runs as, and pushes nothing. |
 | `logs/`, `trials/` | The ticks' logs, and the frames trial's runs. |
 
 Delivery is the only code that holds the GitHub token. The token is read from
@@ -329,21 +357,88 @@ its file at the moment of use and reaches `git` and `gh` only through that
 child's own environment, never this process's environment, an argument, a URL,
 a file or a log line. It must be a **fine-grained** token limited to **this
 repository only**, with **contents** and **pull requests** permissions and
-nothing else; never give it the **workflows** permission. Each run is rebuilt
+nothing else; never give it the **workflows** permission. Delivery pushes only
+over https (see `repoUrl`), so the token is the only credential a push sends.
+
+Delivery starts git and gh at the absolute paths it finds for them, once a tick,
+in PATH's own absolute folders, and any other program (gitleaks, node) only by
+its absolute path. A program it cannot find there, one named by a relative path,
+or one inside the work root, where the clone holds the agent's files, is refused
+as this PC's set-up, so a `git.exe` in the clone's working tree is never the one
+that runs (Windows looks in the current folder first when it starts a program by
+name). Every child gets a PATH of the absolute folders outside the work root and
+`NoDefaultCurrentDirectoryInExePath=1`, which tells Windows not to look in the
+current folder first when the child starts programs of its own, and gh runs from
+the work root, never inside the clone.
+
+A brief whose title, source or own text holds a path on this machine is held for
+a person before any call, should one reach delivery (one admitted before `add`
+refused them, or a brief changed since). Each run is rebuilt
 in the shift's own clone from its format-patch files with `git am`, as `review.md`
 says it must be, and checked again (the returned diff.patch, which is only
 compared with the rebuilt branch and never applied, protected paths, deleted tests, binary files, private text,
-commit messages that would link or close an issue or mention someone on GitHub
+commit messages that would link or close an issue or mention someone on GitHub,
+a full issue or pull request URL on github.com among them, with or without a closing keyword
 (this repository's own scoped packages, such as `@omnitwin/web`, are names, not mentions),
 gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
 draft pull request. A change that would need the hardware GPU run is never opened unattended, because that run executes the change on this PC; the shift asks the repository's own scope rule and holds such a job for a person.
 The rule is `.github/gpu/gpu-scope.mjs` as the job's base commit holds it (never the branch's copy), run with node
-in the shift's own clone; a job it cannot answer for is held too. In its description every string from the run (the verifier's
-result and problems, the review's flags and the file names in them, the session id)
-is one code span, as in `review.md`, so none renders as a link, an image, HTML or a
-mention; the brief is fenced. A draft stays a draft: the tick only reads what GitHub says
+in the shift's own clone, about the job's base to the rebuilt head. Once master has moved past the job's base, it is
+asked again, as master holds it, about master to the merge of the branch into master, which is what CI asks on the
+pull request; that merge is a commit in the clone that nothing names and nothing pushes. Either answer that needs the
+GPU run holds the job, and so does a rule that cannot answer. A master that moves after delivery is not seen here; CI
+asks again.
+
+The pull request's title and description are made before the push and fitted to
+GitHub's limits (256 characters for the title, 65,536 for the description,
+counted in UTF-16 units, never fewer than GitHub counts): the title is cut at a
+whole character and ends in `...`, the brief is cut to the lines that fit, with
+a line inside its fence that says so, and a description that still does not fit
+holds the job with nothing pushed. In the description every string from the run (the verifier's
+result and problems, the review's flags and the file names in them)
+is one code span, as in `review.md`, and so are the brief's title and source, so none renders as a link, an image, HTML or a
+mention; the brief is fenced. Of the cost it says only whether the run stayed
+within its budget: within it or over it by the platform's final figure, booked
+at its whole budget because the figure was not final, or not known because no
+cost was recorded. It never holds a dollar figure, since the drafts together
+would publish the account's spend, nor the session id; the figure stays on the
+board, and both stay in the run's `result.json`. That is a reversible default: `budgetLine` in
+`src/shift/publish.ts` is the one place to change it. A draft stays a draft: the tick only reads what GitHub says
 of it and follows it to merged or closed. **CI on the pull request is the
 acceptance authority**; the in-sandbox verifier is advisory.
+
+### Limits of the night shift
+
+- A second session that carries a job's current run id (the platform making two
+  sessions from one create) is held by that job whatever the job's status, as
+  its own start's session is: it is neither stopped nor booked while the job is
+  in the queue, and it holds the sweep's look-back at that job's start, so the
+  listing grows until the job leaves the queue and the sweep books it.
+- Two ticks around a lock takeover (a tick that stalled past the lock's stale
+  age) can book one session twice, once as the job's own settle and once as an
+  extra. That counts too much, never too little.
+- A pot's cycle is known by its start date as written. Correcting a pot's
+  `cycleStart` leaves the lines already booked under the old cycle, so the pot
+  shows its whole grant again; and an end day earlier in the month than the
+  start day books the days between to the cycle that has ended. The platform's
+  prepaid limit is the backstop.
+- A clock that goes backwards resets the day and the cycle, and takes over a
+  lock written at the right time as one from the future. Every reservation still
+  open is still counted against today, so a reservation dated in the future is
+  not lost, but settles and the cycle are reset.
+- A push URL in the publisher's clone that carries a credential (a user name
+  and secret before the host) is not refused: delivery sets the credential aside
+  when it compares the URL with `repoUrl`, and then they match. Keep the clone's
+  push URL plain.
+- `taskkill` (to end a stuck child of delivery) and `icacls` (to read a key or
+  token file's permissions) are started by bare name, not by absolute path. They
+  start from the tick's own folder, never from an agent's working tree.
+- A new dependency, or a lockfile entry, is only flagged, as in the launcher's
+  own limits: pnpm runs a dependency's own install script when the branch is
+  installed, so the person reviewing reads the lockfile change.
+- `board.json`'s `today.spentCents` is the day's ceiling sum, so it includes
+  reservations opened before today: just after midnight it can read higher than
+  what has settled today.
 
 ## Tests
 
