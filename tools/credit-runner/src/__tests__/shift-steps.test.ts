@@ -770,6 +770,13 @@ describe("followStep", () => {
     expect([twice.status, api.interrupts]).toEqual(["building", 1]);
   });
 
+  it("answers no ask once the time-limit interrupt is sent, as the launcher does, so a denial cannot wake the interrupted agent", async () => {
+    const api = fake([running("e1"), bash("ask1", "rm -rf /", "ask"), waitingOn("e3", ["ask1"])]);
+    const job = await followStep(await buildingJob({ startedAt: iso(at(-61)), interruptedAt: iso(at(-1)) }), depsWith(api));
+    expect([job.status, job.deniedAsks]).toEqual(["building", []]);
+    expect(api.sendAttempts.filter((event) => event.type === "user.tool_confirmation")).toEqual([]);
+  });
+
   it("gives up ten minutes after the interrupt, and collects the run as timed out at its whole budget", async () => {
     const api = fake(runningHistory);
     const stillGoing = await followStep(await buildingJob({ startedAt: iso(at(-70)), interruptedAt: iso(at(-9)) }), depsWith(api));

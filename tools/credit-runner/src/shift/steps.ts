@@ -647,8 +647,10 @@ function runOf(job: JobState, settings: ShiftSettings): Run {
  * interrupt (one a tick, until one is sent); ten minutes later it is collected
  * as timed out whether or not it stopped. Both are decided from the job's own
  * times, so a history that cannot be read never holds them up: the reason
- * records why it could not be read. Any other failure leaves the job and its
- * session where they are.
+ * records why it could not be read. From the interrupt on no ask is answered,
+ * as the launcher stops answering at its own deadline: a denial would wake the
+ * interrupted agent. Any other failure leaves the job and its session where
+ * they are.
  */
 export async function followStep(job: JobState, deps: StepDeps): Promise<JobState> {
   if (job.status !== "building") return job;
@@ -659,7 +661,7 @@ export async function followStep(job: JobState, deps: StepDeps): Promise<JobStat
     let follow: FollowResult | null = null;
     let unread: string | null = null;
     try {
-      follow = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks);
+      follow = await followOnce(api, run.sessionId, run.runDir, job.deniedAsks, { answering: job.interruptedAt === null });
     } catch (error) {
       unread = `following session ${run.sessionId} failed, tried again next tick: ${why(error)}`;
       deps.log(`job ${job.id}: ${unread}`);
