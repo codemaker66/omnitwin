@@ -149,6 +149,8 @@ export async function appendLedger(file: string, line: LedgerLine): Promise<void
 export interface Commitment {
   readonly pot: string;
   readonly cycle: string;
+  /** The job the line names. */
+  readonly job: string;
   readonly ts: string;
   readonly cents: number;
   /** A reservation no settle or release has closed yet (money in flight), not a settled cost. */
@@ -160,7 +162,7 @@ function openReserves(ledger: Ledger): Map<string, Commitment> {
   const open = new Map<string, Commitment>();
   for (const line of ledger.lines) {
     if (line.kind === "reserve") {
-      open.set(line.job, { pot: line.pot, cycle: line.cycle, ts: line.ts, cents: line.amountCents, open: true });
+      open.set(line.job, { pot: line.pot, cycle: line.cycle, job: line.job, ts: line.ts, cents: line.amountCents, open: true });
       continue;
     }
     const held = open.get(line.job);
@@ -186,7 +188,7 @@ export function openReserveOf(ledger: Ledger, job: string): Commitment | null {
  * The board reads these for a pot's recent daily spend.
  */
 export function commitments(ledger: Ledger): Commitment[] {
-  const settled = ledger.lines.flatMap((line) => (line.kind === "settle" ? [{ pot: line.pot, cycle: line.cycle, ts: line.ts, cents: line.costCents, open: false }] : []));
+  const settled = ledger.lines.flatMap((line) => (line.kind === "settle" ? [{ pot: line.pot, cycle: line.cycle, job: line.job, ts: line.ts, cents: line.costCents, open: false }] : []));
   return [...settled, ...openReserves(ledger).values()];
 }
 
@@ -201,19 +203,66 @@ export function committedCents(ledger: Ledger, pot: string, cycle: string): numb
 }
 
 /**
- * What the day's ceiling counts against a local day (YYYY-MM-DD), over every
- * pot: each settle written on that day, plus every reservation still open,
- * whatever day it was written on. The ceiling and the board ask about today.
- * Never under the truth: a session's spend is either settled (its whole
- * figure, on the day it was booked) or still held by its job's open
- * reservation (the whole budget, the most it may spend), and a reservation
- * open across midnight counts against the new day too, so a job reserved late
- * and settled after midnight cannot let the new day commit past its ceiling.
- * It is never less than the old rule (an open reserve on its own day only)
- * gave for today: that rule's sum is part of this one.
+ * How long a reservation whose job is not in the queue at all still counts on
+ * the days after the one it was made on: a day. Its job folder was removed
+ * while the job held a place (the tick's sweep books any session it left,
+ * normally in that same tick), or it is the frames trial's, whose own run
+ * lasts 40 minutes at most. Either way it ends, so no such reservation holds
+ * the ceiling for good.
  */
-export function dayCommittedCents(ledger: Ledger, localDayText: string): number {
+export const UNQUEUED_RESERVATION_MS = 24 * 60 * 60_000;
+
+/** What the day's sum must know of the queue to weigh a reservation made on an earlier day (dayCommittedCents). */
+export interface QueueView {
+  /** Every job in the queue: true when it holds one of a pot's places (reserved, building or collected). */
+  readonly holdsPlace: ReadonlyMap<string, boolean>;
+  /** The job folders whose state cannot be read: what each holds is not known. */
+  readonly unreadable: ReadonlySet<string>;
+  /** Now, to judge how old a reservation of a job not in the queue is. */
+  readonly now: Date;
+  /** The job about to be reserved: its own open reservation counts nothing, since the new one supersedes it (R19). */
+  readonly reserving?: string;
+}
+
+/**
+ * What the day's ceiling counts against a local day (YYYY-MM-DD), over every
+ * pot: each settle written on that day, each reservation still open that was
+ * made on that day, and each reservation still open that was made on an
+ * earlier day while it may still pay for a session: its job holds a place in
+ * the queue (reserved, building or collected), its job's folder cannot be
+ * read, or its job is not in the queue and it is less than a day old
+ * (UNQUEUED_RESERVATION_MS). The ceiling and the board ask about today, with
+ * the queue as it stands.
+ *
+ * Never under the truth for a reservation that may pay for a session: a
+ * session's spend is either settled (its whole figure, on the day it was
+ * booked) or still held by its job's open reservation (the whole budget, the
+ * most it may spend), and that reservation counts on every day its job holds
+ * a place, so a job reserved late and settled after midnight cannot let the
+ * new day commit past its ceiling. A job in the queue that holds no place has
+ * no session that reservation pays for: it never began a start on it (the
+ * save after its reserve line failed, or the tick was killed between the two),
+ * and its next reserve supersedes it; so from the next day on it counts
+ * nothing, and can never hold the ceiling for good. A job no longer in the
+ * queue may have left a session: its reservation counts for a day, and the
+ * sweep, which runs before every reserve pass, books that session as an extra
+ * on the day it stops it.
+ *
+ * Without `queue` every reservation still open counts, whatever day it was
+ * made on: the strictest reading.
+ */
+export function dayCommittedCents(ledger: Ledger, localDayText: string, queue?: QueueView): number {
+  const counts = (item: Commitment): boolean => {
+    if (item.open && queue?.reserving === item.job) return false;
+    if (localDay(new Date(item.ts)) === localDayText) return true;
+    if (!item.open) return false;
+    if (queue === undefined) return true;
+    const holds = queue.holdsPlace.get(item.job);
+    if (holds !== undefined) return holds;
+    if (queue.unreadable.has(item.job)) return true;
+    return queue.now.getTime() - Date.parse(item.ts) < UNQUEUED_RESERVATION_MS;
+  };
   return commitments(ledger)
-    .filter((item) => item.open || localDay(new Date(item.ts)) === localDayText)
+    .filter(counts)
     .reduce((sum, item) => sum + item.cents, 0);
 }

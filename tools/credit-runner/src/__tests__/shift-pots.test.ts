@@ -199,4 +199,16 @@ describe("choosePot", () => {
   it("says so when there are no pots", () => {
     expect(choosePot(input([]))).toEqual({ ok: false, reason: "no pot can pay: no pots" });
   });
+
+  it("weighs a job without its own open reservation, which the new one supersedes, and every other job with it (the review's R1)", () => {
+    // $40 granted, $10 kept: room for one $25 job. job-a's reserve line was written and its save failed, so job-a waits.
+    const dead: LedgerLine = { v: 2, kind: "reserve", ts: "2030-01-20T12:00:00Z", pot: "pot-a", cycle: "2030-01-01", job: "job-a", amountCents: 2500 };
+    const ledger: Ledger = { lines: [dead], badLines: 0 };
+    const forJob = (reserving: string) => choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger }), reserving });
+    expect(forJob("job-a")).toMatchObject({ ok: true, cycle: "2030-01-01" });
+    // Another job is weighed with it: no job holds it, but the pot keeps its room until the cycle ends.
+    expect(forJob("job-b")).toEqual({ ok: false, reason: "no pot can pay: pot-a: $15.00 left, keeps $10.00, job needs $25.00" });
+    // In the next cycle it counts against nothing.
+    expect(choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger, now: day(2030, 2, 2) }), reserving: "job-b" }).ok).toBe(true);
+  });
 });

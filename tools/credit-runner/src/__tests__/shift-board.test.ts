@@ -227,6 +227,24 @@ describe("buildBoard", () => {
     expect(b.today).toEqual({ date: "2030-01-21", spentCents: 1200, capCents: 4000, landed: 1, thrownOut: 1 });
   });
 
+  it("counts on today's spend a reservation made on an earlier day only while a job holds it, while its folder cannot be read, or for a day when its job is not in the queue (the review's R1)", () => {
+    const reserve = (jobId: string, amountCents: number, ts: string): LedgerLine => ({ v: 2, kind: "reserve", ts, pot: "pot-1", cycle: CYCLE, job: jobId, amountCents });
+    const yesterdayAt = (hours: number): string => new Date(2030, 0, 20, hours, 0, 0).toISOString();
+    const ledger: Ledger = {
+      lines: [
+        reserve("held", 450, yesterdayAt(10)),
+        reserve("dead", 2500, yesterdayAt(10)),
+        reserve("unread", 300, yesterdayAt(10)),
+        reserve("gone", 700, yesterdayAt(10)),
+        reserve("gone-late", 600, yesterdayAt(20)),
+        reserve("fresh", 200, minutesBefore(60)),
+      ],
+      badLines: 0,
+    };
+    const jobs = [job("held", [["waiting", 27 * 60], ["reserved", 26 * 60], ["building", 25 * 60]]), job("dead", [["waiting", 30 * 60]]), job("fresh", [["waiting", 120]])];
+    expect(buildBoard(input({ jobs, ledger, unreadable: ["unread"] })).today.spentCents).toBe(450 + 300 + 600 + 200);
+  });
+
   it("sums the month over usable pots' current cycles only", () => {
     const pots = [pot(), pot({ id: "pot-2", label: "Pot two", keyFile: "pot-2.key", hold: "kept for another use", grantUsd: 50 })];
     const lastCycle = settle("old", 999, new Date(2029, 11, 20, 12).toISOString(), "pot-1", "2029-12-01");

@@ -256,7 +256,9 @@ folder is not flushed after a rename, since node cannot open a folder to flush i
 show the flush is asked for, in order; they prove nothing about a real power cut.
 The lock stays until it is
 ten minutes old, and the next tick then takes it over. A reserve written before
-its job was saved is superseded when the job is reserved again. A start ended
+its job was saved is superseded when the job is reserved again: the job is
+weighed without it, and until then it counts against its pot's cycle and the
+day it was made on, not against a later day while its job waits. A start ended
 between saving its time and saving the session's id is looked up by its run id,
 and a session no job ever records is stopped and counted by the sweep. A settle
 is written once per session, so a collect ended after it books nothing twice. A
@@ -285,9 +287,14 @@ outside the repository. Its fields:
 
 New work is not reserved in quiet hours, at the day's ceiling (what today has
 committed plus the next job's budget would pass it; today has committed every
-settle written on this local day and every reservation still open, whatever day
-it was made on, so a job reserved before midnight and settled after it counts
-against the new day until it settles), at `maxOpenPrs` open
+settle written on this local day, every reservation still open that was made
+today, and every reservation still open from an earlier day that may still pay
+for a session: its job holds a place (reserved, building or collected), its
+job's folder cannot be read, or its job is no longer in the queue and it is
+less than a day old; so a job reserved before midnight and settled after it
+counts against the new day until it settles, and a reservation no job holds
+never holds the ceiling past a day; the job weighed is weighed without its own
+reservation still open, which its new one replaces), at `maxOpenPrs` open
 night-shift pull requests, while every usable pot is at its running limit, or
 while the ledger has a line it cannot read or a job folder cannot be read.
 Quiet hours and the pause switch hold back only a start that would create a session; a job that
@@ -436,9 +443,12 @@ acceptance authority**; the in-sandbox verifier is advisory.
 - A new dependency, or a lockfile entry, is only flagged, as in the launcher's
   own limits: pnpm runs a dependency's own install script when the branch is
   installed, so the person reviewing reads the lockfile change.
-- `board.json`'s `today.spentCents` is the day's ceiling sum, so it includes
-  reservations opened before today: just after midnight it can read higher than
-  what has settled today.
+- `board.json`'s `today.spentCents` is the day's ceiling sum, so it can read
+  higher than what has settled today: it includes the reservations made before
+  today that a job still holds, or whose job folder cannot be read, and, for a
+  day after it was made, one whose job is no longer in the queue. A
+  reservation's own pot keeps its room for the rest of its cycle whether or not
+  a job holds it, since a pot's sum guards its real credit.
 
 ## Tests
 

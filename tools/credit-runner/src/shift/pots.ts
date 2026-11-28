@@ -1,4 +1,4 @@
-import { committedCents, type Ledger } from "./ledger.js";
+import { committedCents, openReserveOf, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import type { Pot } from "./settings.js";
 
@@ -63,6 +63,12 @@ export type PotChoice =
  * The pot that pays for the next job: among pots that are confirmed, not held, not marked empty, under the
  * running limit and with room for the job above their reserve, the one whose cycle ends soonest (its
  * credit is the next to expire), ties by id. Otherwise says why each pot was refused.
+ *
+ * A reservation still open in a pot's cycle keeps its room for the rest of that cycle, whether or not a
+ * job holds it: the cycle's sum guards the pot's real credit, and a reservation no job holds (a job
+ * folder removed while it ran, the frames trial's unclear create) may be all that records a session's
+ * spend. Only the job being reserved is weighed without its own open reservation, since its new one
+ * supersedes it (R19).
  */
 export function choosePot(input: {
   readonly pots: readonly Pot[];
@@ -73,15 +79,19 @@ export function choosePot(input: {
   /** Pot id -> ISO time; set when the API says the credit is gone. */
   readonly emptyUntil: ReadonlyMap<string, string>;
   readonly now: Date;
+  /** The job the pot is chosen for, when there is one: its own open reservation is set aside. */
+  readonly reserving?: string;
 }): PotChoice {
   const eligible: { readonly pot: Pot; readonly start: string; readonly end: string }[] = [];
   const reasons: string[] = [];
+  const own = input.reserving === undefined ? null : openReserveOf(input.ledger, input.reserving);
 
   for (const pot of input.pots) {
     const cycle = currentCycle(pot, input.now);
     const emptyUntil = input.emptyUntil.get(pot.id);
     const running = input.running.get(pot.id) ?? 0;
-    const left = toCents(pot.grantUsd) - committedCents(input.ledger, pot.id, cycle.start);
+    const superseded = own !== null && own.pot === pot.id && own.cycle === cycle.start ? own.cents : 0;
+    const left = toCents(pot.grantUsd) - committedCents(input.ledger, pot.id, cycle.start) + superseded;
     const reserve = toCents(pot.reserveUsd);
 
     if (!pot.confirmedNoCard) {

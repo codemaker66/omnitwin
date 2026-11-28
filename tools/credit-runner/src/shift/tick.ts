@@ -158,6 +158,8 @@ class Pass {
     private readonly deps: TickDeps,
     private readonly lock: TickLockHandle,
     jobs: readonly JobState[],
+    /** The job folders whose state could not be read at the tick's start (a folder's name is its job's id). */
+    readonly unreadable: readonly string[],
   ) {
     this.jobs = new Map(jobs.map((job) => [job.id, job]));
     this.deadline = deps.now().getTime() + (deps.tickBudgetMs ?? TICK_BUDGET_MS);
@@ -403,7 +405,8 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   const { settings } = deps;
   const now = deps.now();
   const read = await readJobs(deps.queueDir);
-  const pass = new Pass(deps, lock, read.jobs);
+  const unreadable = read.unreadable.map((entry) => entry.folder);
+  const pass = new Pass(deps, lock, read.jobs, unreadable);
   started.pass = pass;
   for (const entry of read.unreadable) pass.raise(unreadableJobAlarm(entry));
   // A job whose own budget passes the ceiling is skipped by the reserve pass; a person is told, or it would wait for ever unseen.
@@ -441,9 +444,9 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   let paused = await readPause(settings.workRoot);
   const pausedAlarm = pauseAlarm(paused);
   if (pausedAlarm !== null) pass.raise(pausedAlarm);
-  await admitDailyControl(deps, pass, { settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs: { kind: "not-asked" }, unreadableJobs: read.unreadable.length });
+  await admitDailyControl(deps, pass, { settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs: { kind: "not-asked" }, unreadable });
   const openPrs: OpenPrs = pass.inStatus("waiting").length > 0 && pass.stopped() === null ? await countOpenPrs(deps, pass) : { kind: "not-asked" };
-  const room = roomOf({ settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs, unreadableJobs: read.unreadable.length });
+  const room = roomOf({ settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs, unreadable });
 
   // What this tick's starts send creates for, held for this tick's sweep even when a start's last save fails.
   const madeThisTick: MadeThisTick = { runIds: new Set(), sessionIds: new Set() };
@@ -467,7 +470,7 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   if (pass.stopped() === null) {
     const keyFiles = await keyFilesOf(settings);
     await sweepUnheldSessions(
-      { jobs: pass.all(), unreadable: read.unreadable.map((entry) => entry.folder), pots: settings.pots.filter((pot) => keyFiles.get(pot.id) === true), madeThisTick },
+      { jobs: pass.all(), unreadable, pots: settings.pots.filter((pot) => keyFiles.get(pot.id) === true), madeThisTick },
       { ...deps, stillHoldsLock: () => lock.refresh() },
     );
   }
@@ -511,7 +514,7 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
         pass.skipped += 1;
         break;
       }
-      const limits = reserveLimits({ settings, jobs: pass.all(), ledger, emptyUntil: emptyForReserve, now }, job.budgetCents);
+      const limits = reserveLimits({ settings, jobs: pass.all(), unreadable, ledger, emptyUntil: emptyForReserve, now }, job.budgetCents, job.id);
       if (limits.length > 0) {
         deps.log(`reserves no more: ${limits.join("; ")}`);
         break;
@@ -539,6 +542,7 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   const board = buildBoard({
     settings,
     jobs: pass.all(),
+    unreadable,
     ledger: await readLedger(deps.ledgerFile).catch((): Ledger => lastRead),
     paused,
     emptyUntil: await readEmptyUntil(settings.workRoot, logOf(deps)),
@@ -561,16 +565,18 @@ async function writeFailureBoard(deps: TickDeps, pass: Pass | null, error: unkno
   const now = deps.now();
   const alarm: NeedsYou = { kind: "alarm", title: TICK_FAILED, detail: `${describeError(error)}; the next tick tries again.` };
   try {
-    const jobs = pass?.all() ?? (await readJobs(deps.queueDir)).jobs;
+    const read = pass === null ? await readJobs(deps.queueDir) : null;
+    const jobs = pass?.all() ?? read?.jobs ?? [];
+    const unreadable = pass?.unreadable ?? read?.unreadable.map((entry) => entry.folder) ?? [];
     const ledger = await readLedger(deps.ledgerFile).catch((): Ledger => ({ lines: [], badLines: 0 }));
     const emptyUntil = await readEmptyUntil(settings.workRoot, logOf(deps)).catch((): Map<string, string> => new Map());
     const paused = await readPause(settings.workRoot);
-    const room = roomOf({ settings, jobs, ledger, emptyUntil, now, paused, openPrs: { kind: "not-asked" }, unreadableJobs: 0 });
+    const room = roomOf({ settings, jobs, ledger, emptyUntil, now, paused, openPrs: { kind: "not-asked" }, unreadable });
     const heartbeat = { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: false, lastStartAt: await storedLastStartAt(settings.workRoot) };
     // The board drops an alarm that appears twice, so the pause's can be added whether or not the pass got as far as raising it.
     const pausedAlarm = pauseAlarm(paused);
     const alarms = [alarm, ...(pass?.needsYou() ?? []), ...(pausedAlarm === null ? [] : [pausedAlarm])];
-    await writeBoard(settings.workRoot, buildBoard({ settings, jobs, ledger, paused, emptyUntil, now, heartbeat, alarms, keyFiles: await keyFilesOf(settings) }));
+    await writeBoard(settings.workRoot, buildBoard({ settings, jobs, unreadable, ledger, paused, emptyUntil, now, heartbeat, alarms, keyFiles: await keyFilesOf(settings) }));
   } catch (buildError) {
     deps.log(`the full board could not be written (${describeError(buildError)}); writing the minimal one`);
     await writeBoard(settings.workRoot, minimalBoard(settings, now, alarm));

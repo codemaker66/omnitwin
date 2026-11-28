@@ -968,6 +968,38 @@ describe("tick: other fixes", () => {
     expect((await jobById("job-w")).status).toBe("waiting");
     expect((await board()).heartbeat).toMatchObject({ hadWork: true, hadCredit: true, hadRoom: false });
   });
+
+  it("reserves, the next day, a job whose reserve line was written but whose save failed: its own dead reservation never stands in its way (the review's R1)", async () => {
+    await waitingJob("job-a");
+    await waitingJob("job-b");
+    const api = finishedApi();
+    const list = api.listSessions;
+    const folder = path.join(queueDir, "job-a");
+    // The sweep lists the pot just before the reserve pass: job-a's folder goes away then, so job-a's reserve line is
+    // written and the save of the reserved job that follows it fails.
+    api.listSessions = (createdSince) => {
+      renameSync(folder, `${folder}-away`);
+      api.listSessions = list;
+      return list(createdSince);
+    };
+    // An $8 ceiling: one job of $4.50 a day.
+    const deps = (): TickDeps => tickDeps({ apis: new Map([["pot-1", api]]), settings: { dayCapUsd: 8 } });
+    await tick(deps());
+    renameSync(`${folder}-away`, folder);
+    expect(await kinds()).toEqual(["reserve"]);
+    expect([(await jobById("job-a")).status, (await jobById("job-b")).status]).toEqual(["waiting", "waiting"]);
+    expect((await board()).needsYou).toContainEqual(expect.objectContaining({ title: NOT_ADVANCED, detail: expect.stringContaining("job-a") }));
+
+    clock = new Date(2030, 0, 22, 10, 0, 0);
+    await tick(deps());
+    // job-a's new reserve supersedes the dead one; job-b then meets the ceiling, which job-a's live reservation fills.
+    expect([(await jobById("job-a")).status, (await jobById("job-b")).status]).toEqual(["reserved", "waiting"]);
+    expect((await readLedger(ledgerFile)).lines.map((line) => [line.kind, line.job])).toEqual([
+      ["reserve", "job-a"],
+      ["reserve", "job-a"],
+    ]);
+    expect((await board()).today.spentCents).toBe(450);
+  });
 });
 
 describe("tick: the sweep of sessions no job holds", () => {

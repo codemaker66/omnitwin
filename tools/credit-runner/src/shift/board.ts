@@ -7,7 +7,7 @@ import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, type JobState, type JobStatu
 import { commitments, committedCents, dayCommittedCents, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot, currentCycle, leftCents } from "./pots.js";
-import { DEFAULT_BUDGET_CENTS, isEmptyNow, isUsable, roomOf, runningPerPot, type Heartbeat } from "./room.js";
+import { DEFAULT_BUDGET_CENTS, isEmptyNow, isUsable, queueView, roomOf, runningPerPot, type Heartbeat } from "./room.js";
 import type { Pot, ShiftSettings } from "./settings.js";
 
 /**
@@ -104,6 +104,8 @@ function parseBoard(raw: unknown): Board {
 export interface BoardInput {
   readonly settings: ShiftSettings;
   readonly jobs: readonly JobState[];
+  /** The job folders whose state cannot be read (a folder's name is its job's id); left out, none. */
+  readonly unreadable?: readonly string[];
   readonly ledger: Ledger;
   readonly paused: { readonly at: string; readonly reason: string } | null;
   readonly emptyUntil: ReadonlyMap<string, string>;
@@ -149,7 +151,7 @@ function dayName(ymd: string): string {
 
 /** Without the tick's heartbeat: work, credit and room from the files, and no lastStartAt (only the tick knows it). */
 function heartbeatFromFiles(input: BoardInput): Heartbeat {
-  const room = roomOf({ ...input, openPrs: { kind: "not-asked" }, unreadableJobs: 0 });
+  const room = roomOf({ ...input, openPrs: { kind: "not-asked" }, unreadable: input.unreadable ?? [] });
   return { hadWork: room.hadWork, hadCredit: room.hadCredit, hadRoom: room.hadRoom, lastStartAt: null };
 }
 
@@ -354,7 +356,7 @@ export function buildBoard(input: BoardInput): Board {
     paused: input.paused === null ? null : { at: utc(input.paused.at), reason: input.paused.reason },
     today: {
       date: today,
-      spentCents: dayCommittedCents(ledger, today),
+      spentCents: dayCommittedCents(ledger, today, queueView(jobs, input.unreadable ?? [], now)),
       capCents: toCents(settings.dayCapUsd),
       landed: jobs.filter((job) => job.history.some((entry) => entry.status === "pr-open" && dayOf(entry.at) === today)).length,
       thrownOut: jobs.filter((job) => job.status === "thrown-out" && dayOf(lastMoveAt(job)) === today).length,

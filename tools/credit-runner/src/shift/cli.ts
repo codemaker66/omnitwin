@@ -212,7 +212,7 @@ async function runStatus(settings: ShiftSettings, deps: ShiftCliDeps): Promise<n
   const paused = await readPause(settings.workRoot);
   const pausedAlarm = pauseAlarm(paused);
   const alarms = [...(pausedAlarm === null ? [] : [pausedAlarm]), ...(ledger.badLines > 0 ? [ledgerAlarm(ledger.badLines, ledgerFileOf(settings))] : []), ...read.unreadable.map(unreadableJobAlarm)];
-  const board = buildBoard({ settings, jobs: read.jobs, ledger, paused, emptyUntil, now: deps.now(), alarms, keyFiles: await keyFilesOf(settings) });
+  const board = buildBoard({ settings, jobs: read.jobs, unreadable: read.unreadable.map((entry) => entry.folder), ledger, paused, emptyUntil, now: deps.now(), alarms, keyFiles: await keyFilesOf(settings) });
   let last: Board | null = null;
   let lastProblem: string | null = null;
   try {

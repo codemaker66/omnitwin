@@ -152,8 +152,11 @@ export function appendLedger(file: string, line: LedgerLine): Promise<void>;
  * the same job (a retry or a requeue) opens again.
  */
 export function committedCents(ledger: Ledger, pot: string, cycle: string): number;
-/** The same sum over every pot, for lines whose time falls on that local day (YYYY-MM-DD). */
-export function dayCommittedCents(ledger: Ledger, localDay: string): number;
+/**
+ * Over every pot, for a local day (YYYY-MM-DD): its settles, the reservations still open made on it, and those
+ * made earlier that may still pay for a session, judged by the queue (Task 10); without the queue, every one open.
+ */
+export function dayCommittedCents(ledger: Ledger, localDay: string, queue?: QueueView): number;
 ```
 `cycle` is the cycle's start day. A line in the launcher's own format (`src/sandbox/credit-ledger.ts`: `ts`, `lane`, `job`, `costUsd`, and `costKnown: false` when the cost is a booking at its whole budget, or its last cost figure if higher, with no `v`) is read as a settle for pot `"legacy"` in cycle `"legacy"` (carrying its `costKnown`), so it never counts against a live cycle.
 
@@ -205,6 +208,7 @@ export function choosePot(input: {
   readonly running: ReadonlyMap<string, number>; readonly maxRunningPerPot: number;
   readonly emptyUntil: ReadonlyMap<string, string>;   // pot id -> ISO time; set when the API says the credit is gone
   readonly now: Date;
+  readonly reserving?: string;   // the job chosen for: its own open reservation, which the new one supersedes, is set aside
 }): PotChoice;
 ```
 Rule: among pots that are confirmed, not held, not marked empty, under the running limit, and with `leftCents - reserve >= budget`, pick the one whose current cycle ends soonest; break ties by id.
@@ -594,7 +598,7 @@ export function tick(deps: TickDeps): Promise<TickReport>;
 export function buildBoard(input: { readonly settings: ShiftSettings; readonly jobs: readonly JobState[]; readonly ledger: Ledger; readonly paused: { readonly at: string; readonly reason: string } | null; readonly emptyUntil: ReadonlyMap<string, string>; readonly now: Date }): Board;
 export function writeBoard(workRoot: string, board: Board): Promise<void>;   // <workRoot>/board.json
 ```
-Within a tick the order is: pull requests, collect, the control's judgement (Task 11), publish, follow, start, the sweep of sessions no job holds (Task 7), the day's count of extra sessions (Task 7's pause), reserve. Money is freed before it is committed, and what the starts and the sweep book counts before anything is reserved: the ledger is read again after the sweep every tick. Quiet hours and the pause switch stop `reserve`, and of `start` only a start that would create a session: a job that has a session, or may have one, is still moved on or looked for (the Task 11 ruling). `reserve` also stops at the day ceiling and at the open pull request limit. The day's ceiling counts, for the local day, every settle written on it and every reservation still open, whatever day it was made on (`dayCommittedCents`), so a job reserved before midnight and settled after it counts against the new day until it settles; the board's `today.spentCents` is the same sum, so it can include reservations opened before today.
+Within a tick the order is: pull requests, collect, the control's judgement (Task 11), publish, follow, start, the sweep of sessions no job holds (Task 7), the day's count of extra sessions (Task 7's pause), reserve. Money is freed before it is committed, and what the starts and the sweep book counts before anything is reserved: the ledger is read again after the sweep every tick. Quiet hours and the pause switch stop `reserve`, and of `start` only a start that would create a session: a job that has a session, or may have one, is still moved on or looked for (the Task 11 ruling). `reserve` also stops at the day ceiling and at the open pull request limit. The day's ceiling counts, for the local day, every settle written on it, every reservation still open that was made on it, and every reservation still open from an earlier day that may still pay for a session: its job holds a place (reserved, building or collected), its job's folder cannot be read, or its job is not in the queue and it is less than a day old (`dayCommittedCents` with the queue, `queueView`), so a job reserved before midnight and settled after it counts against the new day until it settles, and a reservation no job holds never holds the ceiling past a day. The job weighed for a reserve is weighed without its own reservation still open, which its new one supersedes (R19), by the ceiling and by `choosePot`; a pot's cycle sum still counts every open reservation. The board's `today.spentCents` is the same sum, so it can include reservations made before today.
 
 The pull request pass reads each `pr-open` job's pull request with `gh pr view <number> --json state,isDraft` and moves the job to `merged` or `closed` when GitHub says so. It never marks a draft ready: that arrives with the reviewer's plan. A job thrown out for "master moved under it" returns to waiting once, with a fresh base.
 

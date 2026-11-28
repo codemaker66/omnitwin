@@ -5,7 +5,7 @@ import { replaceFile } from "../atomic-file.js";
 import { describeError } from "../task.js";
 import { controlGate } from "./controls.js";
 import type { JobState, JobStatus } from "./jobs.js";
-import { dayCommittedCents, type Ledger } from "./ledger.js";
+import { dayCommittedCents, type Ledger, type QueueView } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot } from "./pots.js";
 import type { Pot, ShiftSettings } from "./settings.js";
@@ -54,6 +54,21 @@ export function runningPerPot(jobs: readonly JobState[]): Map<string, number> {
   return running;
 }
 
+/**
+ * The queue as the day's ceiling weighs a reservation made on an earlier day
+ * (dayCommittedCents): which jobs hold a place, which folders cannot be read
+ * (their reservations count, failing closed), and the job about to be
+ * reserved, if any, whose own reservation its new one supersedes.
+ */
+export function queueView(jobs: readonly JobState[], unreadable: readonly string[], now: Date, reserving?: string): QueueView {
+  return {
+    holdsPlace: new Map(jobs.map((job) => [job.id, HOLDS_A_PLACE.includes(job.status)])),
+    unreadable: new Set(unreadable),
+    now,
+    ...(reserving === undefined ? {} : { reserving }),
+  };
+}
+
 /** A job whose own budget passes the day's ceiling can never be reserved; it must not hold up the others. */
 export const exceedsDayCap = (settings: Pick<ShiftSettings, "dayCapUsd">, job: Pick<JobState, "budgetCents">): boolean => job.budgetCents > toCents(settings.dayCapUsd);
 
@@ -81,7 +96,8 @@ export interface RoomInput {
   readonly now: Date;
   readonly paused: { readonly at: string; readonly reason: string } | null;
   readonly openPrs: OpenPrs;
-  readonly unreadableJobs: number;
+  /** The job folders whose state cannot be read this tick (a folder's name is its job's id). */
+  readonly unreadable: readonly string[];
 }
 
 export interface Room {
@@ -106,13 +122,20 @@ export interface Room {
  * Why reserving one more job of `budgetCents` would stop: the day's ceiling
  * (what today has committed plus this job's budget passes dayCapUsd) or every
  * usable pot at its running limit. Asked again before every reserve, with the
- * ledger read again and the places counted again.
+ * ledger read again and the places counted again. `reserving` is the job
+ * weighed, when one is: a reservation it still holds open is left out, since
+ * its new one supersedes it (R19). Without `unreadable`, no job folder is
+ * taken as unreadable.
  */
-export function reserveLimits(input: Pick<RoomInput, "settings" | "jobs" | "ledger" | "emptyUntil" | "now">, budgetCents: number): string[] {
+export function reserveLimits(
+  input: Pick<RoomInput, "settings" | "jobs" | "ledger" | "emptyUntil" | "now"> & { readonly unreadable?: readonly string[] },
+  budgetCents: number,
+  reserving?: string,
+): string[] {
   const { settings, now } = input;
   const limits: string[] = [];
   const cap = toCents(settings.dayCapUsd);
-  const today = dayCommittedCents(input.ledger, localDay(now));
+  const today = dayCommittedCents(input.ledger, localDay(now), queueView(input.jobs, input.unreadable ?? [], now, reserving));
   if (today + budgetCents > cap) {
     limits.push(`the day's ceiling: ${dollars(today)} is committed today, the next job needs ${dollars(budgetCents)}, the ceiling is ${dollars(cap)}`);
   }
@@ -131,12 +154,13 @@ export function roomOf(input: RoomInput): Room {
   if (input.paused !== null) freshStops.push(`paused: ${input.paused.reason}`);
   const startStops: string[] = [];
   if (ledger.badLines > 0) startStops.push(`the ledger has ${String(ledger.badLines)} line(s) that cannot be read`);
-  if (input.unreadableJobs > 0) startStops.push(`${String(input.unreadableJobs)} job folder(s) cannot be read`);
+  if (input.unreadable.length > 0) startStops.push(`${String(input.unreadable.length)} job folder(s) cannot be read`);
 
   const waiting = jobs.filter((job) => job.status === "waiting").sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const reservable = waiting.filter((job) => !exceedsDayCap(settings, job));
-  const nextBudget = reservable[0]?.budgetCents ?? DEFAULT_BUDGET_CENTS;
-  const reserveStops = [...freshStops, ...startStops, ...reserveLimits(input, nextBudget)];
+  const next = reservable[0];
+  const nextBudget = next?.budgetCents ?? DEFAULT_BUDGET_CENTS;
+  const reserveStops = [...freshStops, ...startStops, ...reserveLimits(input, nextBudget, next?.id)];
   const prs = input.openPrs;
   if (prs.kind === "counted" && prs.count >= settings.maxOpenPrs) {
     reserveStops.push(`${String(prs.count)} night-shift pull requests are open; the limit is ${String(settings.maxOpenPrs)}`);
@@ -147,7 +171,16 @@ export function roomOf(input: RoomInput): Room {
 
   // A reserved job's money is already held; otherwise some pot must be able to pay for the next job, places aside.
   const reserved = jobs.some((job) => job.status === "reserved");
-  const canPay = choosePot({ pots: settings.pots, ledger, budgetCents: nextBudget, running: new Map(), maxRunningPerPot: Number.POSITIVE_INFINITY, emptyUntil: input.emptyUntil, now }).ok;
+  const canPay = choosePot({
+    pots: settings.pots,
+    ledger,
+    budgetCents: nextBudget,
+    running: new Map(),
+    maxRunningPerPot: Number.POSITIVE_INFINITY,
+    emptyUntil: input.emptyUntil,
+    now,
+    ...(next === undefined ? {} : { reserving: next.id }),
+  }).ok;
   return {
     startStops,
     freshStops,

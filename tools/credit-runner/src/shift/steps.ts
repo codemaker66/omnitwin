@@ -241,7 +241,8 @@ async function giveBack(job: JobState, deps: StepDeps, now: Date, note: string, 
 /**
  * Waiting to reserved. The reserve line is written first: a crash before the
  * save leaves a reserve that the job's next reserve supersedes (R19), never a
- * job holding a pot the ledger does not know about.
+ * job holding a pot the ledger does not know about. The pot is chosen as if
+ * that dead reserve were gone, since this reserve replaces it.
  */
 export async function reserveStep(
   job: JobState,
@@ -253,7 +254,7 @@ export async function reserveStep(
   if (job.status !== "waiting" || job.sessionId !== null) return job;
   const now = deps.now();
   const { settings } = deps;
-  const choice = choosePot({ pots: settings.pots, ledger, budgetCents: job.budgetCents, running, maxRunningPerPot: settings.maxRunningPerPot, emptyUntil, now });
+  const choice = choosePot({ pots: settings.pots, ledger, budgetCents: job.budgetCents, running, maxRunningPerPot: settings.maxRunningPerPot, emptyUntil, now, reserving: job.id });
   if (!choice.ok) {
     if (job.reason === choice.reason) return job;
     return save(deps, { ...job, reason: choice.reason, updatedAt: iso(now) });
