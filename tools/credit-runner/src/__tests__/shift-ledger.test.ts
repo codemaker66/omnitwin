@@ -1,7 +1,8 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdtemp, open, readFile, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendCreditLineSync, checkSpend, readCreditLedger } from "../sandbox/credit-ledger.js";
 import { UNBOOKED_LOOKBACK_MS, unbookedSessions } from "../sandbox/launcher.js";
 import {
@@ -339,6 +340,26 @@ describe("appendLedger", () => {
     const l = await readLedger(file);
     expect(l.badLines).toBe(1);
     expect(l.lines).toEqual([reserve("pot-1", "c", "job-a", 600), next]);
+  });
+
+  it("flushes the line to the disk before it returns, so a power cut cannot lose a line the shift then acted on", async () => {
+    const probe = await open(path.join(dir, "probe"), "w");
+    const prototype = Object.getPrototypeOf(probe) as FileHandle;
+    await probe.close();
+    // Each flush is recorded with what the file held at that moment; the test needs no real flush.
+    const seenAtSync: string[] = [];
+    const sync = vi.spyOn(prototype, "sync").mockImplementation(() => {
+      seenAtSync.push(readFileSync(file, "utf8"));
+      return Promise.resolve();
+    });
+    try {
+      const line = reserve("pot-1", "c", "job-a", 600);
+      await appendLedger(file, line);
+      // Flushed once, after the whole line was written, and before appendLedger returned.
+      expect(seenAtSync.map((text) => [text.endsWith("\n"), JSON.parse(text) as unknown])).toEqual([[true, line]]);
+    } finally {
+      sync.mockRestore();
+    }
   });
 
   it("adds no blank line to an empty file or after a complete line", async () => {

@@ -28,7 +28,7 @@ import {
 } from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
 import { AGENT_MODEL, describeError, MAX_BUDGET_USD, parseTask, type Task } from "../task.js";
-import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, move, saveJob, sensitivePath, type JobState } from "./jobs.js";
+import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, move, replaceFileSynced, saveJob, sensitivePath, type JobState } from "./jobs.js";
 import { appendLedger, readLedger, type Ledger } from "./ledger.js";
 import { choosePot, currentCycle } from "./pots.js";
 import type { Pot, ShiftSettings } from "./settings.js";
@@ -167,7 +167,7 @@ async function markPotEmpty(deps: StepDeps, pot: Pot, now: Date): Promise<void> 
   const emptyUntil = currentCycle(pot, now).end;
   const folder = path.join(deps.settings.workRoot, "pots");
   await mkdir(folder, { recursive: true });
-  await replaceFile(path.join(folder, `${pot.id}.json`), `${JSON.stringify({ emptyUntil })}\n`);
+  await replaceFileSynced(path.join(folder, `${pot.id}.json`), `${JSON.stringify({ emptyUntil })}\n`);
   deps.log(`pot ${pot.id}: the credit is gone; kept out until ${emptyUntil}`);
 }
 
@@ -985,7 +985,7 @@ export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Pr
   }
   if (done.size === lastSwept.size && [...done].every(([pot, at]) => lastSwept.get(pot) === at)) return swept;
   try {
-    await replaceFile(path.join(deps.settings.workRoot, SWEEP_FILE), `${JSON.stringify(Object.fromEntries(done), null, 2)}\n`);
+    await replaceFileSynced(path.join(deps.settings.workRoot, SWEEP_FILE), `${JSON.stringify(Object.fromEntries(done), null, 2)}\n`);
   } catch (error) {
     log(`${SWEEP_FILE} could not be written (${describeError(error)}); the next sweep reaches back further`);
   }

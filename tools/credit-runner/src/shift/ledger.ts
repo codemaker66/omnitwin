@@ -121,9 +121,12 @@ export async function readLedger(file: string): Promise<Ledger> {
 }
 
 /**
- * Validates, then writes exactly one line ending in a newline. A crash can
- * leave the file ending in a half-written line; a newline goes first so the
- * new line is never glued onto it. The broken line then stays one bad line.
+ * Validates, then writes exactly one line ending in a newline, flushed to the
+ * disk before it returns: the shift acts on a line as soon as it is written (a
+ * job is saved as reserved after its reserve line), so a power cut must not
+ * take the line and leave what was done on it. A crash can leave the file
+ * ending in a half-written line; a newline goes first so the new line is never
+ * glued onto it. The broken line then stays one bad line.
  */
 export async function appendLedger(file: string, line: LedgerLine): Promise<void> {
   const json = JSON.stringify(lineSchema.parse(line));
@@ -137,6 +140,7 @@ export async function appendLedger(file: string, line: LedgerLine): Promise<void
       if (last[0] !== 0x0a) lead = "\n";
     }
     await handle.appendFile(`${lead}${json}\n`, "utf8");
+    await handle.sync();
   } finally {
     await handle.close();
   }

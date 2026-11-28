@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { describeError } from "../task.js";
-import { admitBrief, hasRequeued, move, REQUEUE_REASON, saveJob, type Admission, type JobState, type JobStatus } from "./jobs.js";
+import { admitBrief, hasRequeued, move, replaceFileSynced, REQUEUE_REASON, saveJob, type Admission, type JobState, type JobStatus } from "./jobs.js";
 import { dollars, localDay } from "./measures.js";
 import { DEFECT_GONE } from "./steps.js";
 
@@ -90,7 +90,8 @@ export async function readPause(workRoot: string): Promise<Pause | null> {
  * Pauses the shift: the newest reason replaces an older one, except that a
  * person's pause never replaces a control failure (the failure stays, with the
  * hand reason added, and keeps its time), so its alarm cannot vanish before
- * anyone has seen it. Written whole, so a reader never sees half a file.
+ * anyone has seen it. Written whole and flushed to the disk, so a reader never
+ * sees half a file and a power cut does not lift the pause.
  */
 export async function pause(workRoot: string, reason: string, now: Date): Promise<void> {
   const why = reason.trim();
@@ -106,7 +107,7 @@ export async function pause(workRoot: string, reason: string, now: Date): Promis
     }
   }
   await mkdir(workRoot, { recursive: true });
-  await replaceFile(path.join(workRoot, PAUSE_FILE), `${JSON.stringify({ v: 1, at, reason: text })}\n`);
+  await replaceFileSynced(path.join(workRoot, PAUSE_FILE), `${JSON.stringify({ v: 1, at, reason: text })}\n`);
 }
 
 /** Clears the pause, whether or not the file can be read. Nothing to clear is not an error. */

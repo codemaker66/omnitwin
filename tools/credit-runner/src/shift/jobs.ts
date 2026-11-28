@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { renameWithRetry, replaceFile } from "../atomic-file.js";
+import { renameWithRetry } from "../atomic-file.js";
 import { unhonouredSpecKeys } from "../sandbox/launcher.js";
 import { describeError, MAX_BUDGET_USD, MAX_TIMEOUT_MINUTES, parseTask } from "../task.js";
 
@@ -274,6 +274,38 @@ function serialise(job: JobState): string {
   return `${JSON.stringify(jobSchema.parse(job), null, 2)}\n`;
 }
 
+/** Writes `text` to a new file and flushes it to the disk before closing it. */
+async function writeFileSynced(file: string, text: string): Promise<void> {
+  const handle = await open(file, "w");
+  try {
+    await handle.writeFile(text, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * atomic-file's replaceFile, with the new text flushed to the disk before the
+ * rename, so a power cut leaves the old file or the new one whole, never a
+ * renamed file whose text never reached the disk. For the small files the
+ * shift's money and its stops rest on: a job's state, the sweep's record, a
+ * pot's empty mark, the pause and the extras-pause record. The folder is not
+ * flushed after the rename (Node cannot open a folder to flush it on Windows);
+ * NTFS journals the rename itself, so the folder shows the old file or the new.
+ * The temporary file never survives a failure.
+ */
+export async function replaceFileSynced(target: string, text: string): Promise<void> {
+  const temp = `${target}.tmp-${randomSuffix()}`;
+  try {
+    await writeFileSynced(temp, text);
+    await renameWithRetry(temp, target);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+}
+
 export type Admission = { readonly ok: true; readonly job: JobState } | { readonly ok: false; readonly reason: string };
 
 /**
@@ -355,8 +387,8 @@ export async function admitBrief(queueDir: string, briefFile: string, now: Date)
   const building = path.join(queueDir, `.admit-${task.id}-${randomSuffix()}`);
   await mkdir(building);
   try {
-    await writeFile(path.join(building, BRIEF_FILE), text, "utf8");
-    await writeFile(path.join(building, STATE_FILE), state, "utf8");
+    await writeFileSynced(path.join(building, BRIEF_FILE), text);
+    await writeFileSynced(path.join(building, STATE_FILE), state);
     try {
       await renameWithRetry(building, finalDir);
     } catch (error) {
@@ -375,14 +407,14 @@ export async function admitBrief(queueDir: string, briefFile: string, now: Date)
 }
 
 /**
- * Writes the job's state next to the old one and renames it into place, so a
- * reader sees the old file or the new one, never half of either. The job's
- * folder must already exist (admitBrief makes it). The temporary file never
- * survives a failure.
+ * Writes the job's state next to the old one, flushed to the disk, and renames
+ * it into place, so a reader sees the old file or the new one, never half of
+ * either, after a crash or a power cut alike. The job's folder must already
+ * exist (admitBrief makes it). The temporary file never survives a failure.
  */
 export async function saveJob(queueDir: string, job: JobState): Promise<void> {
   const folder = path.join(queueDir, job.id);
-  await replaceFile(path.join(folder, STATE_FILE), serialise(job));
+  await replaceFileSynced(path.join(folder, STATE_FILE), serialise(job));
 }
 
 export interface JobsRead {

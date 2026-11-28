@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, open, readdir, readFile, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { admitBrief, listJobs, move, NEVER_HINTS, readJobs, saveJob, SENSITIVE_HINTS, type JobState } from "../shift/jobs.js";
 
 const now = new Date("2030-01-21T22:00:00.000Z");
@@ -244,6 +245,29 @@ describe("saveJob", () => {
     await expect(saveJob(queue, { ...job, updatedAt: "yesterday" })).rejects.toThrow();
     expect((await readdir(path.join(queue, job.id))).sort()).toEqual(["brief.md", "state.json"]);
     expect(await listJobs(queue)).toEqual([job]);
+  });
+
+  it("flushes the new state to the disk before it renames it into place, so a power cut leaves the old state or the new one", async () => {
+    const job = await admitted();
+    const file = path.join(queue, job.id, "state.json");
+    const before = await readFile(file, "utf8");
+    const probe = await open(path.join(root, "probe"), "w");
+    const prototype = Object.getPrototypeOf(probe) as FileHandle;
+    await probe.close();
+    // Each flush is recorded with what state.json held at that moment; the test needs no real flush.
+    const seenAtSync: string[] = [];
+    const sync = vi.spyOn(prototype, "sync").mockImplementation(() => {
+      seenAtSync.push(readFileSync(file, "utf8"));
+      return Promise.resolve();
+    });
+    try {
+      await saveJob(queue, move(job, "reserved", "a pot has room", later));
+    } finally {
+      sync.mockRestore();
+    }
+    // The new text was flushed while state.json still held the old one: before the rename.
+    expect(seenAtSync).toEqual([before]);
+    expect((await listJobs(queue))[0]?.status).toBe("reserved");
   });
 });
 
