@@ -87,9 +87,10 @@ import { liveContact, type PeopleTx } from "./people-records.js";
 // waits for the erasure or is seen by it. Residues the doc names: a decision
 // prepared on one of their bookings in the same moment keeps its reason; an
 // answer on someone else's proposal written after the reads counts as written
-// after the erasure; a booking written, or one of their records linked to an
-// event, between the reads and the locks makes the erasure answer RETRY
-// itself (ErasureMovedOn, not a deadlock); and these
+// after the erasure; a booking written, one of their records linked to an
+// event, or one of their enquiries edited (its name, an address, its guest's
+// details, whose it is), between the reads and the locks makes the erasure
+// answer RETRY itself (ErasureMovedOn, not a deadlock); and these
 // can still meet it in a circle, which PostgreSQL ends by rolling one side
 // back: two erasures of one household's members at once, the demo layout
 // review, and an enquiry the person sends from their own public-preview
@@ -194,6 +195,8 @@ export interface EnquiryRef {
   /** The layout the guest drew with the enquiry, if any. */
   readonly configurationId: string | null;
   readonly guestPhone: string | null;
+  /** The person it belongs to, if any. */
+  readonly contactId: string | null;
 }
 
 export const ENQUIRY_FIELDS = {
@@ -206,7 +209,22 @@ export const ENQUIRY_FIELDS = {
   createdAt: enquiries.createdAt,
   configurationId: enquiries.configurationId,
   guestPhone: enquiries.guestPhone,
+  contactId: enquiries.contactId,
 } as const;
+
+/** Whether an enquiry read before the erasure's locks was written since, read
+ *  again under its lock: its name, an address, its guest's name or phone, or
+ *  the person it belongs to (each is what the erasure removes, or decides
+ *  whose the enquiry is by), or it is gone. */
+function enquiryMovedOn(read: EnquiryRef, now: EnquiryRef | undefined): boolean {
+  if (now === undefined) return true;
+  return now.name !== read.name
+    || now.email !== read.email
+    || now.guestName !== read.guestName
+    || now.guestEmail !== read.guestEmail
+    || now.guestPhone !== read.guestPhone
+    || now.contactId !== read.contactId;
+}
 
 /** Deals, proposals, events and bookings. */
 export interface WorkRecords {
@@ -599,14 +617,15 @@ async function linkedEvents(
   return idsOf([...fromEnquiries, ...fromDeals, ...fromProposals, ...made]);
 }
 
-/** A booking was written, or one of their records was linked to an event,
- *  between the erasure's reads and its locks: it would be locked out of
- *  order, so the erasure is rolled back and answered RETRY (SQLSTATE 40001,
- *  as lockConflictOf reads it), or tried again the next night. */
+/** A booking was written, one of their records was linked to an event, or one
+ *  of their enquiries was edited, between the erasure's reads and its locks:
+ *  it would be locked out of order, or its text missed, so the erasure is
+ *  rolled back and answered RETRY (SQLSTATE 40001, as lockConflictOf reads
+ *  it), or tried again the next night. */
 export class ErasureMovedOn extends Error {
   readonly code = "40001";
   constructor() {
-    super("A booking or an event link of theirs was written while the erasure was finding their records; try again");
+    super("A booking, an event link or an enquiry of theirs was written while the erasure was finding their records; try again");
     this.name = "ErasureMovedOn";
   }
 }
@@ -876,6 +895,16 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     await lockRows(tx, "bookings", bookingsFound);
     await lockRows(tx, "proposals", [...proposalsFound, ...elsewhere.proposalIds]);
     await lockRows(tx, "enquiries", enquiryIds);
+    // Read again under that lock: an edit committed between the reads and
+    // the lock (a name it carried onto the events the join made, an address,
+    // a guest's details, the person the enquiry belongs to) would leave text
+    // the names and addresses read before cannot find. The erasure is tried
+    // again instead (RETRY), and the retry reads what the edit wrote.
+    if (enquiryIds.length > 0) {
+      const now = new Map((await tx.select(ENQUIRY_FIELDS).from(enquiries).where(inArray(enquiries.id, [...enquiryIds])))
+        .map((row) => [row.id, row]));
+      if (base.enquiries.some((read) => enquiryMovedOn(read, now.get(read.id)))) throw new ErasureMovedOn();
+    }
     await lockRows(tx, "opportunities", dealsFound);
     // Held now, their records cannot be linked anew. One linked between the
     // reads and these locks (the nightly join holds an enquiry it links until

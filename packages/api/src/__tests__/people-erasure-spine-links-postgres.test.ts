@@ -546,6 +546,164 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await names(given)).toEqual({ name: "Erased", client_name: "Erased" });
   });
 
+  // An edit of an enquiry beside an erasure. The erasure reads the person's
+  // enquiries (the names, addresses, guest's details and whose each is) before
+  // it locks them; an edit committed between the two would leave text the
+  // names read before cannot find (a name the edit carried onto the event the
+  // join made). Read again under the enquiries' lock, any change answers
+  // RETRY, and the retry reads what was written.
+
+  it("an edit of an enquiry's name held open across the erasure's reads answers RETRY, and the retry leaves neither name on the event the join made", async () => {
+    const v = await venueIn(pool, "erasure, an edit held across its reads");
+    const ishbel = await person(v, "Ishbel Heldwell");
+    const asked = await enquiry(v, { contactId: ishbel, name: "Ishbel Heldwell", replied: true });
+    await join();
+    const made = await eventOf("enquiries", asked);
+    expect(await names(made)).toEqual({ name: "Ishbel Heldwell", client_name: "Ishbel Heldwell" });
+    const editing = heldEdit(asked, "Ishbel Newheld");
+    let settled: Settled;
+    try {
+      await editing.held;
+      // The erasure reads her records, then waits for her enquiry, which the edit holds.
+      const erasing: Promise<Settled> = erase(v, ishbel)
+        .then((outcome): Settled => ({ ok: true, outcome }), (error: unknown): Settled => ({ ok: false, error }));
+      try {
+        await waitForLockWait(`%from "enquiries"%for update%`);
+      } finally {
+        await editing.commit();
+      }
+      settled = await erasing;
+    } finally {
+      await editing.commit();
+    }
+    expect(settled.ok).toBe(false);
+    if (!settled.ok) expect(settled.error).toBeInstanceOf(ErasureMovedOn);
+    expect(await names(made)).toEqual({ name: "Ishbel Newheld", client_name: "Ishbel Newheld" });
+    expect(await count("contacts WHERE id = $1 AND erased_at IS NULL", [ishbel])).toBe(1);
+    // Tried again, the erasure reads the new name and leaves neither.
+    expect(await erase(v, ishbel)).toMatchObject({ ok: true, counts: { people: 1, enquiries: 1 } });
+    expect(await namedAnywhere(v, "Ishbel")).toBe(0);
+  });
+
+  it("an edit of an enquiry's name committed through the route while the erasure waits on an earlier lock answers RETRY, and the retry leaves neither name", async () => {
+    const v = await venueIn(pool, "erasure, an edit through the route meanwhile");
+    const fiona = await person(v, "Fiona Waitwell");
+    const asked = await enquiry(v, { contactId: fiona, name: "Fiona Waitwell", replied: true });
+    await join();
+    const made = await eventOf("enquiries", asked);
+    // A released hold from her enquiry, in that event: the erasure locks it before her enquiry.
+    const held = await booking(v, { eventId: made, enquiryId: asked, kind: "hold", status: "released" });
+    const holder = await pool.connect();
+    let open = false;
+    let settled: Settled;
+    try {
+      await holder.query("BEGIN");
+      open = true;
+      await holder.query("SELECT 1 FROM bookings WHERE id = $1 FOR UPDATE", [held]);
+      const erasing: Promise<Settled> = erase(v, fiona)
+        .then((outcome): Settled => ({ ok: true, outcome }), (error: unknown): Settled => ({ ok: false, error }));
+      try {
+        // The erasure has read her records and waits on the hold; an admin corrects her name now.
+        await waitForLockWait(`%from "bookings"%for update%`);
+        expect((await edit(v, asked, { name: "Fiona Newwait" })).statusCode).toBe(200);
+        expect(await names(made)).toEqual({ name: "Fiona Newwait", client_name: "Fiona Newwait" });
+      } finally {
+        await holder.query("COMMIT");
+        open = false;
+      }
+      settled = await erasing;
+    } finally {
+      if (open) await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect(settled.ok).toBe(false);
+    if (!settled.ok) expect(settled.error).toBeInstanceOf(ErasureMovedOn);
+    expect(await count("contacts WHERE id = $1 AND erased_at IS NULL", [fiona])).toBe(1);
+    expect(await erase(v, fiona)).toMatchObject({ ok: true, counts: { people: 1, enquiries: 1 } });
+    expect(await namedAnywhere(v, "Fiona")).toBe(0);
+  });
+
+  it("an enquiry's name, addresses, guest's details or person written while the erasure waits for it answers RETRY, column by column", async () => {
+    const v = await venueIn(pool, "erasure, an enquiry written meanwhile, by column");
+    const someoneElse = await person(v, "TEST ONLY someone else");
+    const writes: readonly { readonly column: string; readonly who: string; readonly value: string }[] = [
+      { column: "name", who: "Gail Byname", value: "Gail Renamed" },
+      { column: "email", who: "Hana Byemail", value: `hana-${randomUUID()}@people-links.invalid` },
+      { column: "guest_name", who: "Iris Byguest", value: "Jack Guestwell" },
+      { column: "guest_email", who: "Kate Byguestmail", value: `guest-${randomUUID()}@people-links.invalid` },
+      { column: "guest_phone", who: "Lena Byphone", value: "07700 900123" },
+      { column: "contact_id", who: "Mona Byperson", value: someoneElse },
+    ];
+    for (const { column, who, value } of writes) {
+      const theirs = await person(v, who);
+      const asked = await enquiry(v, { contactId: theirs, name: who });
+      const writer = await pool.connect();
+      let committed = false;
+      try {
+        await writer.query("BEGIN");
+        await writer.query(`UPDATE enquiries SET ${column} = $2 WHERE id = $1`, [asked, value]);
+        const erasing: Promise<Settled> = erase(v, theirs)
+          .then((outcome): Settled => ({ ok: true, outcome }), (error: unknown): Settled => ({ ok: false, error }));
+        try {
+          await waitForLockWait(`%from "enquiries"%for update%`);
+        } finally {
+          await writer.query("COMMIT");
+          committed = true;
+        }
+        const settled = await erasing;
+        expect(settled.ok, column).toBe(false);
+        if (!settled.ok) expect(settled.error, column).toBeInstanceOf(ErasureMovedOn);
+      } finally {
+        if (!committed) await writer.query("ROLLBACK");
+        writer.release();
+      }
+      // Tried again, the erasure reads what was written and finishes.
+      expect(await erase(v, theirs), column).toMatchObject({ ok: true });
+    }
+  });
+
+  it("an edit of a lone enquiry's name while the 24-month pass waits for its booking answers RETRY, counted, and the run goes on; a later night removes it and the name the edit carried", async () => {
+    const v = await venueIn(pool, "retention, a lone enquiry edited meanwhile");
+    const lone = await enquiry(v, { name: "Lorna Loneedit", replied: true, at: longAgo });
+    await join();
+    const made = await eventOf("enquiries", lone);
+    const held = await booking(v, { eventId: made, enquiryId: lone, kind: "hold", status: "released", at: longAgo });
+    // Due after it in the same run.
+    const after = await enquiry(v, { name: "Otto Alsodue", at: new Date(longAgo.getTime() + 86_400_000) });
+    const startsOn = new Date("2024-01-01T00:00:00Z");
+    const holder = await pool.connect();
+    let open = false;
+    let night: Awaited<ReturnType<typeof eraseLapsedPeople>>;
+    try {
+      await holder.query("BEGIN");
+      open = true;
+      await holder.query("SELECT 1 FROM bookings WHERE id = $1 FOR UPDATE", [held]);
+      const passing = eraseLapsedPeople(db, { now: passNow, startsOn });
+      try {
+        // The pass's step has read the enquiry and waits on its booking; an admin corrects the name now.
+        await waitForLockWait(`%from "bookings"%for update%`);
+        expect((await edit(v, lone, { name: "Lorna Newlone" })).statusCode).toBe(200);
+      } finally {
+        await holder.query("COMMIT");
+        open = false;
+      }
+      night = await passing;
+    } finally {
+      if (open) await holder.query("ROLLBACK");
+      holder.release();
+    }
+    // Counted as a RETRY, as any other, and the run went on.
+    expect(night).toMatchObject({ off: false, failed: 1, failedStates: ["40001"] });
+    expect(await count("enquiries WHERE id = $1", [after])).toBe(0);
+    expect(await count("enquiries WHERE id = $1", [lone])).toBe(1);
+    expect(await names(made)).toEqual({ name: "Lorna Newlone", client_name: "Lorna Newlone" });
+    // Two years and more pass with nothing else said: a later night removes it.
+    await pool.query("UPDATE enquiries SET updated_at = $2 WHERE id = $1", [lone, longAgo]);
+    expect(await eraseLapsedPeople(db, { now: passNow, startsOn })).toMatchObject({ off: false, failed: 0 });
+    expect(await count("enquiries WHERE id = $1", [lone])).toBe(0);
+    expect(await namedAnywhere(v, "Lorna")).toBe(0);
+  });
+
   // The join names an event it makes, and its client, from rows it read; an
   // erasure can run beside it. Every value it copies into an event it makes is
   // read from a row it holds locked at that moment: a row it writes is
