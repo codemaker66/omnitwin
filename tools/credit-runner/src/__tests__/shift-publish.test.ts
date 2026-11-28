@@ -544,7 +544,16 @@ describe("publishJob", () => {
     const CLOSING = "a closing keyword with an issue reference";
     const ISSUE = "an issue reference";
     const MENTION = "an @mention";
+    const URL = "an issue or pull request URL";
     const cases: readonly (readonly [string, readonly string[]])[] = [
+      // An issue's or pull request's full URL is a reference too, with or without a closing keyword (the review's probe).
+      ["Fixes https://github.com/codemaker-example/repo/issues/12", [CLOSING, URL]],
+      ["See https://github.com/o/r/pull/7", [URL]],
+      ["closes https://github.com/o/r/issues/9#issuecomment-1", [CLOSING, URL]],
+      ["resolved: http://www.github.com/o/r/pull/3/files", [CLOSING, URL]],
+      ["as HTTPS://GITHUB.COM/O/R/ISSUES/4 says", [URL]],
+      ["the guide at https://github.com/o/r/blob/master/README.md", []],
+      ["https://github.com/o/r/pulls and https://github.com/o/r/issues/new", []],
       ["Fixes #12", [CLOSING, ISSUE]],
       ["closed: #3", [CLOSING, ISSUE]],
       ["RESOLVES other-owner/other-repo#9", [CLOSING, ISSUE]],
@@ -589,6 +598,7 @@ describe("publishJob", () => {
         { change: { "lib.mjs": FIXED }, message: `fix: two() returns 2\n\nFixes #123\n\n${TRAILER}` },
         { change: { "__tests__/lib.test.mjs": TEST }, message: `test: two() returns 2\n\nSee #456 and GH-789\n\n${TRAILER}` },
         { change: { "win.txt": WIN_AFTER }, message: `chore: the second line\n\nThanks @someone\n\n${TRAILER}` },
+        { change: { "other.txt": "related\n" }, message: `chore: the other file\n\nSee https://github.com/o/r/pull/7\n\n${TRAILER}` },
       ],
     });
     const fakes = new Fakes();
@@ -598,8 +608,9 @@ describe("publishJob", () => {
     expect(reason).toMatch(/^commit messages would act on GitHub when pushed: /u);
     expect(reason).toMatch(/a closing keyword with an issue reference \(commit [0-9a-f]{10}\)/u);
     expect(reason).toMatch(/an issue reference \(commit [0-9a-f]{10}, commit [0-9a-f]{10}\)/u);
+    expect(reason).toMatch(/an issue or pull request URL \(commit [0-9a-f]{10}\)/u);
     expect(reason).toMatch(/an @mention \(commit [0-9a-f]{10}\)/u);
-    for (const text of ["#123", "#456", "GH-789", "@someone"]) expect(reason).not.toContain(text);
+    for (const text of ["#123", "#456", "GH-789", "@someone", "github.com/o/r/pull/7"]) expect(reason).not.toContain(text);
     expect(fakes.pushes()).toBe(0);
     expect(fakes.ghCalls("create")).toHaveLength(0);
   });
