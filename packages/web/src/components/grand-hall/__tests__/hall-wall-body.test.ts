@@ -6,7 +6,7 @@ import { HALL_CUTS } from "../GrandHallModel.js";
 import { buildHallGeometry, buildHallThresholdGeometry, buildHallWallGeometry } from "../hall-geometry.js";
 import { parseWallRelief, type WallRelief } from "../hall-relief.js";
 import { SECTION_PRESETS, buildPlinthRing, elevationFinish } from "../hall-section.js";
-import { REVEAL_SIDE_DEPTH, drawnRelief, sharedNeighbour } from "../hall-walls.js";
+import { CORNER_CASE_TOP, REVEAL_SIDE_DEPTH, SHARED_MIN_PROUD, SHARED_REACH_MARGIN, drawnRelief, sharedNeighbour } from "../hall-walls.js";
 import { DOOR_WALLS, buildHallDoorGeometry, doorTarget, leafVertex, swingDirection } from "../hall-doors.js";
 import { sashExtent, type SashExtent } from "../hall-glazing.js";
 import {
@@ -168,6 +168,24 @@ function local(wall: HallWall, p: Vec3): { u: number; d: number } {
   const rx = p[0] - wall.origin[0];
   const rz = p[2] - wall.origin[2];
   return { u: rx * wall.tangent[0] + rz * wall.tangent[2], d: rx * wall.normal[0] + rz * wall.normal[2] };
+}
+
+/** How near a corner a neighbouring wall's fittings can reach, metres (the survey's corner zone, wall-depth.py). */
+const CORNER_REACH = 0.9;
+
+/**
+ * How far along `wall` the span u0..u1 starts from the wall's corner with the
+ * door wall: for the two walls whose radiator cases run into that corner, and
+ * a span nearer it than the wall's other corner. Null otherwise.
+ */
+function fromDoorCorner(wall: HallWall, u0: number, u1: number): number | null {
+  if (wall.id !== "end" && wall.id !== "fireplace") return null;
+  const low = Math.min(u0, u1);
+  const high = Math.max(u0, u1);
+  // In HALL_WALLS' order the end wall meets the door wall at its far end, the fireplace wall at its start.
+  const toDoor = wall.id === "end" ? wall.length - high : low;
+  const toOther = wall.id === "end" ? low : wall.length - high;
+  return toDoor <= toOther ? toDoor : null;
 }
 
 /** Whether a triangle's projection onto two coordinates contains the point. */
@@ -650,6 +668,7 @@ describe("the walls' bodies against the scanned relief", () => {
   it("gives what stands in a corner against the neighbouring wall that wall's cut too", () => {
     let shared = 0;
     let missed = 0;
+    let cases = 0;
     HALL_WALLS.forEach((wall, index) => {
       const mesh = relief.get(wall.id);
       if (mesh === undefined) return;
@@ -663,12 +682,99 @@ describe("the walls' bodies against the scanned relief", () => {
           // Only in a corner.
           expect(nearCorner).toBeLessThan(0.85);
         } else if (Math.max(...corners.map((c) => c[2])) > 0.4 && nearCorner < 0.3) {
-          missed += 1;
+          // The end walls' own radiator cases, where they run into the door wall's corners (CORNER_CASE_TOP).
+          const ownCase = fromDoorCorner(wall, Math.min(...us), Math.max(...us)) !== null && Math.max(...corners.map((c) => c[1])) < CORNER_CASE_TOP;
+          if (ownCase) cases += 1;
+          else missed += 1;
         }
       }
     });
     expect(shared).toBeGreaterThan(50);
     expect(missed).toBe(0);
+    expect(cases).toBeGreaterThan(20);
+  });
+
+  it("leaves the end walls' radiator cases to their own walls in the door wall's corners", () => {
+    const door = wallIndex("door");
+    for (const id of ["end", "fireplace"] as const) {
+      const index = wallIndex(id);
+      const wall = hallWall(id);
+      const mesh = drawn.get(id);
+      expect(mesh).toBeDefined();
+      if (mesh === undefined) continue;
+      const { positions: p, indices } = mesh;
+      // What stands under the cases' height: in the corner, and clear of it, where it can only be the wall's own.
+      const corner = { proud: -Infinity, top: -Infinity };
+      const along = { proud: -Infinity, top: -Infinity };
+      for (let i = 0; i < p.length; i += 3) {
+        const u = p[i] ?? 0;
+        const v = p[i + 1] ?? 0;
+        const depth = p[i + 2] ?? 0;
+        const from = fromDoorCorner(wall, u, u);
+        if (from === null || v >= CORNER_CASE_TOP || from >= 3) continue;
+        const zone = from < CORNER_REACH ? corner : along;
+        zone.proud = Math.max(zone.proud, depth);
+        if (depth > 0.3) zone.top = Math.max(zone.top, v);
+      }
+      // A case stands there, well under the height that parts it from what is the door wall's.
+      expect(along.proud).toBeGreaterThan(0.6);
+      expect(along.top).toBeGreaterThan(0.5);
+      expect(along.top).toBeLessThan(CORNER_CASE_TOP - 0.3);
+      // And the corner holds that case's own profile and nothing more of the door wall's.
+      expect(corner.proud).toBeLessThan(along.proud + 0.03);
+      expect(corner.top).toBeLessThan(along.top + 0.03);
+      let own = 0;
+      let longest = 0;
+      let lowShared = 0;
+      for (let t = 0; t < indices.length; t += 3) {
+        const corners = [indices[t] ?? 0, indices[t + 1] ?? 0, indices[t + 2] ?? 0].map((i) => [p[i * 3] ?? 0, p[i * 3 + 1] ?? 0, p[i * 3 + 2] ?? 0] as const);
+        const us = corners.map((c) => c[0]);
+        const from = fromDoorCorner(wall, Math.min(...us), Math.max(...us));
+        if (from === null || Math.max(...corners.map((c) => c[1])) >= CORNER_CASE_TOP) continue;
+        const neighbour = sharedNeighbour(index, wall.length, corners);
+        if (neighbour === door) lowShared += 1;
+        // The triangles the corner rule would have handed to the door wall: as proud as they are near.
+        const proud = Math.max(...corners.map((c) => c[2]));
+        if (proud > SHARED_MIN_PROUD && proud > from + SHARED_REACH_MARGIN) {
+          expect(neighbour).toBe(-1);
+          own += 1;
+          // How far from the corner the triangle reaches (the end wall meets the door wall at its far end).
+          longest = Math.max(longest, id === "end" ? wall.length - Math.min(...us) : Math.max(...us));
+        }
+      }
+      expect(lowShared).toBe(0);
+      // Recorded 28 November 2026 on the shipped relief: 88 on the end wall (the longest reaching 3.51 m from
+      // the corner) and 67 on the fireplace wall (3.14 m).
+      expect(own).toBeGreaterThan(50);
+      expect(longest).toBeGreaterThan(2.5);
+    }
+    // The door wall's own depth map saw the fireplace wall's case end-on: that copy still goes with its wall.
+    const doorMesh = drawn.get("door");
+    expect(doorMesh).toBeDefined();
+    if (doorMesh === undefined) return;
+    let copies = 0;
+    for (let t = 0; t < doorMesh.indices.length; t += 3) {
+      const corners = [doorMesh.indices[t] ?? 0, doorMesh.indices[t + 1] ?? 0, doorMesh.indices[t + 2] ?? 0]
+        .map((i) => [doorMesh.positions[i * 3] ?? 0, doorMesh.positions[i * 3 + 1] ?? 0, doorMesh.positions[i * 3 + 2] ?? 0] as const);
+      if (Math.max(...corners.map((c) => c[1])) < CORNER_CASE_TOP && sharedNeighbour(door, hallWall("door").length, corners) === wallIndex("fireplace")) copies += 1;
+    }
+    expect(copies).toBeGreaterThan(100);
+  });
+
+  it("keeps the corner rule for everything else", () => {
+    const end = wallIndex("end");
+    const length = hallWall("end").length;
+    // A case's top by the door wall's corner (the end wall meets the door wall at its far end): its own wall's.
+    const low = (u0: number, u1: number, top: number): readonly (readonly [number, number, number])[] => [[u0, top - 0.4, 0.1], [u1, top - 0.4, 0.7], [u1, top, 0.7]];
+    expect(sharedNeighbour(end, length, low(length - 3, length - 0.1, 0.81))).toBe(-1);
+    // The same shape reaching above the cases' height is shared, as before.
+    expect(sharedNeighbour(end, length, low(length - 3, length - 0.1, CORNER_CASE_TOP + 0.1))).toBe(wallIndex("door"));
+    // By the window wall's corner (the end wall's start) nothing is its own by this rule.
+    expect(sharedNeighbour(end, length, low(0.1, 3, 0.81))).toBe(wallIndex("window"));
+    // And the door wall's relief in its corners is shared at any height.
+    const doorLength = hallWall("door").length;
+    expect(sharedNeighbour(wallIndex("door"), doorLength, low(doorLength - 3, doorLength - 0.1, 0.81))).toBe(wallIndex("fireplace"));
+    expect(sharedNeighbour(wallIndex("door"), doorLength, low(0.1, 3, 0.81))).toBe(end);
   });
 
   it("puts no two surfaces in the same plane over the same ground", () => {

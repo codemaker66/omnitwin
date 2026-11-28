@@ -308,6 +308,32 @@ export const SHARED_MIN_PROUD = 0.1;
 export const SHARED_REACH_MARGIN = 0.05;
 
 /**
+ * The end and fireplace walls' radiator cases run along those walls into
+ * their corners with the door wall, up to 0.79 m proud and 0.81 m high. By the
+ * rule above they would be the door wall's as well: every triangle of a case
+ * within its own depth of the corner, and each long triangle of its top and
+ * front that touches there (some reach 3.5 m along the wall). Lowered with the
+ * door wall, they left the cases torn open over two metres and more wherever
+ * that wall is cut below them: where the hall is shown as a stage
+ * (hall-stage-cuts.ts), and for a low camera behind the door wall.
+ *
+ * They are their own walls'. Nothing of the door wall's stands in those two
+ * corners under this height: the shipped relief holds the cases' own profile
+ * there, the same from the corner to three metres along (and above the cases
+ * nothing proud of the panelling until past this height). So a triangle of
+ * either wall wholly under it is not shared with the door wall. The door
+ * wall's own depth map saw the fireplace wall's case end-on; that copy stays
+ * the fireplace wall's too.
+ */
+export const CORNER_CASE_TOP = 1.48;
+
+/** Whether `wallIndex`'s radiator case runs into its corner with `neighbour` (CORNER_CASE_TOP). */
+function ownsCaseAgainst(wallIndex: number, neighbour: number): boolean {
+  const own = HALL_WALLS[wallIndex]?.id;
+  return (own === "end" || own === "fireplace") && HALL_WALLS[neighbour]?.id === "door";
+}
+
+/**
  * The neighbouring wall a relief triangle shares (its index in HALL_WALLS), or
  * -1. `corners` are its wall-local (u, v, depth) points.
  */
@@ -315,24 +341,29 @@ export function sharedNeighbour(wallIndex: number, wallLength: number, corners: 
   let proud = -Infinity;
   let low = Infinity;
   let high = -Infinity;
+  let top = -Infinity;
   for (const c of corners) {
     proud = Math.max(proud, c[2]);
     low = Math.min(low, c[0]);
     high = Math.max(high, c[0]);
+    top = Math.max(top, c[1]);
   }
-  return sharedNeighbourOf(wallIndex, wallLength, proud, low, high);
+  return sharedNeighbourOf(wallIndex, wallLength, proud, low, high, top);
 }
 
-/** sharedNeighbour from a triangle's furthest proud and its u extent. */
-function sharedNeighbourOf(wallIndex: number, wallLength: number, proud: number, low: number, high: number): number {
+/** sharedNeighbour from a triangle's furthest proud, its u extent and its highest point. */
+function sharedNeighbourOf(wallIndex: number, wallLength: number, proud: number, low: number, high: number, top: number): number {
   if (proud <= SHARED_MIN_PROUD) return -1;
   // The wall before this one meets its start (u = 0), the next its end.
   const fromStart = low;
   const fromEnd = wallLength - high;
   const count = HALL_WALLS.length;
-  if (fromStart <= fromEnd && proud > fromStart + SHARED_REACH_MARGIN) return (wallIndex + count - 1) % count;
-  if (fromEnd < fromStart && proud > fromEnd + SHARED_REACH_MARGIN) return (wallIndex + 1) % count;
-  return -1;
+  let neighbour = -1;
+  if (fromStart <= fromEnd && proud > fromStart + SHARED_REACH_MARGIN) neighbour = (wallIndex + count - 1) % count;
+  else if (fromEnd < fromStart && proud > fromEnd + SHARED_REACH_MARGIN) neighbour = (wallIndex + 1) % count;
+  // A wall's own radiator case in the door wall's corner keeps its own wall's cut.
+  if (neighbour >= 0 && top < CORNER_CASE_TOP && ownsCaseAgainst(wallIndex, neighbour)) return -1;
+  return neighbour;
 }
 
 /**
@@ -477,7 +508,7 @@ function* reliefWall(hb: HallBuilders, wall: HallWall, wallIndex: number, mesh: 
       const centreU = (u0 + u1 + u2) / 3;
       const centreV = (v0 + v1 + v2) / 3;
       const key = wallMaterial(centreV);
-      const neighbour = sharedNeighbourOf(wallIndex, wall.length, proud, Math.min(u0, u1, u2), Math.max(u0, u1, u2));
+      const neighbour = sharedNeighbourOf(wallIndex, wall.length, proud, Math.min(u0, u1, u2), Math.max(u0, u1, u2), Math.max(v0, v1, v2));
       const opening = openingAt(wall.id, centreU, centreV);
       const builder = hb.get(key);
       const remapKey = ((key === "wallPhotoGloss" ? 1 : 0) * neighbours + neighbour + 1) * openings + opening + 1;
