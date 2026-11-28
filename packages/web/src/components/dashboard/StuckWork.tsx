@@ -57,7 +57,9 @@ function ago(milliseconds: number): string {
 function workerSentence(work: StuckWorkReading): string {
   const { worker } = work;
   if ("worker" in worker) return "The worker is switched off.";
-  if (worker.fault === "database") return "The worker cannot reach the database.";
+  // A database fault is any failed call of the worker's own: an unreachable database, or one that answers and
+  // refuses a lock wait or ends a slow statement. The alert's text says which.
+  if (worker.fault === "database") return "The worker's calls to the database are failing.";
   if (worker.fault === "loop") return "The worker has stopped after an error.";
   if (worker.lastPassAt === null) return "The worker has not run yet.";
   return `The worker last ran ${ago(work.serverNowMs - worker.lastPassAt)}.`;
@@ -117,6 +119,8 @@ export function StuckWork(): ReactElement {
   const [news, setNews] = useState("");
   const [refocus, setRefocus] = useState<{ readonly id: string; readonly request: RefocusRequest } | null>(null);
   const [headingRequests, setHeadingRequests] = useState(0);
+  /** Counts the self-tests that have settled: each asks once for focus back on its button. */
+  const [selfTestsSettled, setSelfTestsSettled] = useState(0);
 
   const controller = useRef<AbortController | null>(null);
   const newest = useRef<Promise<ReadResult> | null>(null);
@@ -126,6 +130,7 @@ export function StuckWork(): ReactElement {
   const selfTestRunning = useRef(false);
   const jobIds = useRef<ReadonlySet<string>>(new Set());
   const heading = useRef<HTMLHeadingElement | null>(null);
+  const selfTestButton = useRef<HTMLButtonElement | null>(null);
   /** Read through a call: after an await, a property read would stay narrowed to what it was before. */
   const mounted = (): boolean => active.current;
 
@@ -191,6 +196,14 @@ export function StuckWork(): ReactElement {
     if (focusIsLost()) heading.current?.focus();
   }, [headingRequests]);
 
+  // The self-test's button was disabled while it ran, and Chromium then lets focus go to the page's body. Once it
+  // has settled (verdict or failure) the button is enabled again, and focus goes back to it if focus was lost;
+  // focus the person moved elsewhere meanwhile stays where it is.
+  useEffect(() => {
+    if (selfTestsSettled === 0) return;
+    if (focusIsLost()) selfTestButton.current?.focus();
+  }, [selfTestsSettled]);
+
   const runRowAction = useCallback(async (job: StuckJob, work: RowWork, run: () => Promise<void>): Promise<boolean> => {
     if (busyIds.current.has(job.id)) return false;
     busyIds.current.add(job.id);
@@ -253,6 +266,7 @@ export function StuckWork(): ReactElement {
     const worker = latestReading.current?.work.worker;
     setSelfTest(failed);
     if (answer !== null) setNews(verdictSentence(answer, worker !== undefined && "worker" in worker));
+    setSelfTestsSettled((count) => count + 1);
   };
 
   const anyWork = busy.size > 0 || selfTest?.state === "running";
@@ -280,7 +294,7 @@ export function StuckWork(): ReactElement {
           </div>
         </div>
         <div>
-          <button type="button" className="admin-panel-button admin-panel-button--secondary"
+          <button type="button" className="admin-panel-button admin-panel-button--secondary" ref={selfTestButton}
             disabled={selfTest?.state === "running"} aria-busy={selfTest?.state === "running"}
             onClick={() => { void startSelfTest(); }}>
             Run the self-test

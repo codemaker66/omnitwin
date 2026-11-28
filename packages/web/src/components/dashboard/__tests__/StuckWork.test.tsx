@@ -152,7 +152,7 @@ describe("StuckWork", () => {
 
   it.each([
     ["off", { worker: "off" as const }, "The worker is switched off."],
-    ["a database fault", { started: true, lastPassAt: 1, nextWakeAt: null, currentJob: null, abandonedHandlers: 0, fault: "database" as const, passRunning: false }, "The worker cannot reach the database."],
+    ["a database fault", { started: true, lastPassAt: 1, nextWakeAt: null, currentJob: null, abandonedHandlers: 0, fault: "database" as const, passRunning: false }, "The worker's calls to the database are failing."],
     ["a loop fault", { started: true, lastPassAt: 1, nextWakeAt: null, currentJob: null, abandonedHandlers: 0, fault: "loop" as const, passRunning: false }, "The worker has stopped after an error."],
     ["not yet run", { started: true, lastPassAt: null, nextWakeAt: null, currentJob: null, abandonedHandlers: 0, fault: null, passRunning: false }, "The worker has not run yet."],
   ])("says when the worker is %s", async (_state, worker, sentence) => {
@@ -676,7 +676,9 @@ describe("StuckWork", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run the self-test" }));
     await screen.findByRole("row", { name: /^alpha\.send/ });
     await waitFor(() => { expect(mocks.getStuckWork).toHaveBeenCalledTimes(4); });
-    expect(document.activeElement).toBe(document.body);
+    // Not the row's button again: focus, lost while the self-test ran, goes back to Run the self-test.
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Run the self-test" })); });
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Try again" }));
   });
 
   it("keeps the newer list and shows no error when the older read fails last", async () => {
@@ -775,6 +777,45 @@ describe("StuckWork", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("Platform administrators only.")).toBeDefined();
     expect(screen.queryByText("The self-test ran.")).toBeNull();
+  });
+
+  it.each(["a verdict", "a refusal"] as const)(
+    "gives focus back to Run the self-test once it settles with %s, when focus was lost while it ran",
+    async (ending) => {
+      const running = deferred<SelfTestResult>();
+      mocks.getStuckWork.mockResolvedValue(stuck());
+      mocks.runSelfTest.mockReturnValue(ending === "a verdict" ? running.promise : running.promise.then(() => {
+        throw new ApiError(403, "Platform administrators only.", "FORBIDDEN");
+      }));
+      render(<StuckWork />);
+      await screen.findByText("Nothing is stuck.");
+      const button = screen.getByRole<HTMLButtonElement>("button", { name: "Run the self-test" });
+      // Chromium lets focus go to the page's body when a focused button is disabled. happy-dom keeps it on the
+      // disabled button and will not blur it there, so the test lets focus go just before the press.
+      button.focus();
+      button.blur();
+      expect(document.activeElement).toBe(document.body);
+      fireEvent.click(button);
+      expect(button.disabled).toBe(true);
+      await act(async () => { running.resolve(selfTestAnswer("done")); await running.promise.catch(() => undefined); });
+      await screen.findByText(ending === "a verdict" ? "The self-test ran." : "Platform administrators only.");
+      await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Run the self-test" })); });
+      expect(button.disabled).toBe(false);
+    },
+  );
+
+  it("leaves focus where the person moved it while the self-test ran", async () => {
+    const running = deferred<SelfTestResult>();
+    mocks.getStuckWork.mockResolvedValue(stuck({ jobs: [job(J1)] }));
+    mocks.runSelfTest.mockReturnValue(running.promise);
+    render(<StuckWork />);
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    fireEvent.click(screen.getByRole("button", { name: "Run the self-test" }));
+    tryAgain.focus();
+    await act(async () => { running.resolve(selfTestAnswer("done")); await running.promise; });
+    await screen.findByText("The self-test ran.");
+    await act(async () => { await Promise.resolve(); });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Try again" }));
   });
 
   // ---- The review's page items ------------------------------------------------
