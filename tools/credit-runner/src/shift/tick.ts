@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { z } from "zod";
 import { keyFilePresent } from "../keys.js";
 import { describeError } from "../task.js";
 import { buildBoard, minimalBoard, writeBoard, type NeedsYou } from "./board.js";
 import { admitControl, admittedAgoMs, CONTROL_ALARM, CONTROL_FAILED, CONTROL_SOURCE, CONTROL_STALL_MS, CONTROL_STALLED, controlDue, judgeControlJob, needsJudging, pause, PAUSE_UNREADABLE, pendingControl, readPause, type Pause } from "./controls.js";
-import { EXTRA_SESSION_SUFFIX, hasRequeued, move, readJobs, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
+import { EXTRA_SESSION_SUFFIX, hasRequeued, move, readJobs, replaceFileSynced, REQUEUE_REASON, saveJob, type JobsRead, type JobState, type JobStatus } from "./jobs.js";
 import { readLedger, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { NO_TOKEN_REASON, openPrCount, publishJob, TOKEN_UNREADABLE_REASON, viewPullRequest, type PublishDeps } from "./publish.js";
@@ -18,8 +20,9 @@ export { TICK_LOCK, TICK_LOCK_STALE_MS, withTickLock, type TickLockHandle } from
  * One tick: a fresh process takes the lock, reads every job folder, moves each
  * job at most one step, writes board.json and exits. Within a tick the order
  * is pull requests, collect, the control's judgement, publish, follow, start,
- * the sweep of sessions no job holds, reserve, so money is freed, and what the
- * sweep books is counted, before it is committed. The pause switch stops
+ * the sweep of sessions no job holds, the day's count of extra sessions,
+ * reserve, so money is freed, and what the starts and the sweep book is
+ * counted, before it is committed. The pause switch stops
  * start and reserve only; everything already begun carries on. Each job's step has its own catch: a job that
  * cannot be advanced is named on the board and the others carry on. No step
  * begins once the tick's time is up or another tick has its lock. A tick that
@@ -350,22 +353,48 @@ async function admitDailyControl(deps: TickDeps, pass: Pass, input: RoomInput): 
 /** Sessions stopped as extras in one local day at which the tick pauses the shift: starts that keep leaving sessions behind need a person. */
 export const EXTRAS_TO_PAUSE = 3;
 
+/** `<workRoot>/extras-pause.json`: the local day, and the day's count of extra sessions, at which the tick last paused the shift for them. */
+export const EXTRAS_PAUSE_FILE = "extras-pause.json";
+const extrasPauseSchema = z.strictObject({ v: z.literal(1), day: z.iso.date(), count: z.number().int().nonnegative() });
+
+/** The last extras pause, or null when there is none. One that cannot be read counts as none, so the tick pauses again rather than not at all. */
+async function readExtrasPause(deps: TickDeps): Promise<{ readonly day: string; readonly count: number } | null> {
+  const file = path.join(deps.settings.workRoot, EXTRAS_PAUSE_FILE);
+  try {
+    const { day, count } = extrasPauseSchema.parse(JSON.parse(await readFile(file, "utf8")));
+    return { day, count };
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) deps.log(`${EXTRAS_PAUSE_FILE} cannot be read (${describeError(error)}); today's extra sessions are counted from none`);
+    return null;
+  }
+}
+
 /**
- * After a sweep that booked something: once the local day's extra lines (the
- * sweep's and the starts' looks' alike) reach EXTRAS_TO_PAUSE, the shift is
- * paused with that reason and nothing more is reserved in this tick. Returns
- * the reason, or null.
+ * Every tick, after the start pass and the sweep: once the local day's extra
+ * lines (the starts' looks' and the sweep's alike) are EXTRAS_TO_PAUSE more
+ * than when the tick last paused for them that day, the shift is paused with
+ * that reason and nothing more is reserved in this tick. The count it paused
+ * at is kept, so a person's resume holds on that day's later ticks until
+ * EXTRAS_TO_PAUSE more are booked. Returns the reason, or null.
  */
 async function pauseOnManyExtras(deps: TickDeps, ledger: Ledger, now: Date): Promise<string | null> {
   const day = localDay(now);
   const count = ledger.lines.filter((line) => line.kind === "settle" && line.job.endsWith(EXTRA_SESSION_SUFFIX) && localDay(new Date(line.ts)) === day).length;
-  if (count < EXTRAS_TO_PAUSE) return null;
+  const last = await readExtrasPause(deps);
+  const pausedAt = last !== null && last.day === day ? last.count : 0;
+  if (count - pausedAt < EXTRAS_TO_PAUSE) return null;
   const reason = `${String(count)} sessions that no job followed were stopped and counted today; look at the shift's starts before resuming`;
   try {
     await pause(deps.settings.workRoot, reason, deps.now());
     deps.log(`paused: ${reason}`);
   } catch (error) {
     deps.log(`the shift could not pause itself (${describeError(error)}); nothing more is reserved in this tick: ${reason}`);
+    return reason;
+  }
+  try {
+    await replaceFileSynced(path.join(deps.settings.workRoot, EXTRAS_PAUSE_FILE), `${JSON.stringify({ v: 1, day, count })}\n`);
+  } catch (error) {
+    deps.log(`${EXTRAS_PAUSE_FILE} could not be written (${describeError(error)}); the next tick pauses again for the same sessions`);
   }
   return reason;
 }
@@ -437,19 +466,22 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   let reserveHeld: string | null = null;
   if (pass.stopped() === null) {
     const keyFiles = await keyFilesOf(settings);
-    const swept = await sweepUnheldSessions(
+    await sweepUnheldSessions(
       { jobs: pass.all(), unreadable: read.unreadable.map((entry) => entry.folder), pots: settings.pots.filter((pot) => keyFiles.get(pot.id) === true), madeThisTick },
       { ...deps, stillHoldsLock: () => lock.refresh() },
     );
-    if (swept.length > 0) {
-      ledger = await readLedgerForGates(deps, pass);
-      if (ledger.badLines > 0) reserveHeld = "the ledger could not be read again after the sweep";
-      else lastRead = ledger;
-      const stoppedToday = await pauseOnManyExtras(deps, ledger, now);
-      if (stoppedToday !== null) {
-        reserveHeld = stoppedToday;
-        paused = await readPause(settings.workRoot);
-      }
+  }
+  // The starts' looks may have booked extra sessions (and given reservations back), and the sweep may have booked
+  // more: the ledger is read again whatever they did, so the day's extras are counted every tick, however they were
+  // booked, and the reserve pass weighs the limits with them.
+  if (pass.stopped() !== "lock") {
+    ledger = await readLedgerForGates(deps, pass);
+    if (ledger.badLines > 0) reserveHeld = "the ledger could not be read again after the start pass and the sweep";
+    else lastRead = ledger;
+    const stoppedToday = await pauseOnManyExtras(deps, ledger, now);
+    if (stoppedToday !== null) {
+      reserveHeld = stoppedToday;
+      paused = await readPause(settings.workRoot);
     }
   }
 

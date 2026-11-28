@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { gitEnv } from "../git.js";
 import type { SessionListing } from "../sandbox/api.js";
 import { readBoard, type Board } from "../shift/board.js";
-import { pause, readPause } from "../shift/controls.js";
+import { pause, readPause, resume } from "../shift/controls.js";
 import { admitBrief, readJobs, saveJob, type JobState } from "../shift/jobs.js";
 import { appendLedger, readLedger } from "../shift/ledger.js";
 import { GPU_SCOPE_RULE, NO_TOKEN_REASON, PUBLISH_CHILD_TIMEOUT_MS, PUBLISHER_MARKER, type PublishDeps } from "../shift/publish.js";
@@ -1061,6 +1061,50 @@ describe("tick: the sweep of sessions no job holds", () => {
     expect(Date.parse(api.listedSince[0] ?? "")).toBeLessThanOrEqual(Date.parse(api.createTimes[0] ?? ""));
     expect([api.interrupts, api.archived]).toEqual([0, []]);
     expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle")).toEqual([]);
+  });
+
+  it("pauses the shift once three extras are booked in a local day, though a start's look booked them all and the sweep booked none (the review's PROBE-D)", async () => {
+    const run = "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e";
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(5)), startedAt: iso(minutesAgo(3)), runId: run });
+    await waitingJob("job-w");
+    const api = apiListing(["sesn_a", "sesn_b", "sesn_c"].map((id) => shiftSession(id, "job-r", `run-of-${id}`, "running")));
+    await tick(tickDeps({ apis: new Map([["pot-1", api]]), settings: { dayCapUsd: 1000, pots: [pot("pot-1", { grantUsd: 1000 })] } }));
+    const booked = (await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle");
+    expect(booked.map((line) => line.job)).toEqual(["job-r:extra-session", "job-r:extra-session", "job-r:extra-session"]);
+    expect(await readPause(workRoot)).toMatchObject({ reason: "3 sessions that no job followed were stopped and counted today; look at the shift's starts before resuming" });
+    expect((await jobById("job-w")).status).toBe("waiting");
+  });
+
+  it("pauses once for three extras, so a person's resume holds on that day's later ticks, and pauses again only after three more", async () => {
+    await waitingJob("job-w");
+    const api = apiListing(["sesn_a", "sesn_b", "sesn_c"].map((id) => shiftSession(id, "gone-job", `run-of-${id}`)));
+    const deps = tickDeps({ apis: new Map([["pot-1", api]]), settings: { dayCapUsd: 1000, pots: [pot("pot-1", { grantUsd: 1000 })] } });
+    await tick(deps);
+    expect(await readPause(workRoot)).toMatchObject({ reason: expect.stringMatching(/^3 sessions that no job followed/u) });
+    await resume(workRoot);
+    clock = new Date(clock.getTime() + TICK_MS);
+    await tick(deps);
+    expect(await readPause(workRoot)).toBeNull();
+    expect((await jobById("job-w")).status).toBe("reserved");
+    api.platformSessions.push(...["sesn_d", "sesn_e", "sesn_f"].map((id) => shiftSession(id, "gone-job", `run-of-${id}`)));
+    clock = new Date(clock.getTime() + TICK_MS);
+    await tick(deps);
+    expect(await readPause(workRoot)).toMatchObject({ reason: expect.stringMatching(/^6 sessions that no job followed/u) });
+  });
+
+  it("weighs the day's ceiling with the extras a start's look booked in this tick, though the sweep booked none", async () => {
+    const run = "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e";
+    await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(5)), startedAt: iso(minutesAgo(3)), runId: run });
+    await waitingJob("job-w");
+    const api = apiListing([shiftSession("sesn_a", "job-r", "run-of-sesn_a", "running")]);
+    // A $9 ceiling: job-r's $4.50 and the extra session's $4.50 fill it, so job-w's $4.50 cannot be reserved today.
+    await tick(tickDeps({ apis: new Map([["pot-1", api]]), settings: { dayCapUsd: 9 } }));
+    expect((await readLedger(ledgerFile)).lines.map((line) => [line.kind, line.job])).toEqual([
+      ["reserve", "job-r"],
+      ["settle", "job-r:extra-session"],
+    ]);
+    expect((await jobById("job-w")).status).toBe("waiting");
+    expect(logs.some((line) => line.startsWith("reserves no more: the day's ceiling"))).toBe(true);
   });
 
   it("leaves alone, in the same tick, the session a start made though saving the job after the create failed, and the next tick adopts it", async () => {
