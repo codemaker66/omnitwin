@@ -39,6 +39,20 @@ export function isLocalDatabaseUrl(databaseUrl: string): boolean {
 // suspension are never handed out.
 export const NEON_POOL_IDLE_TIMEOUT_MS = 60_000;
 
+/** A code safe to log: a SQLSTATE or a socket's errno code, never text that could hold a value. */
+const LOGGABLE_ERROR_CODE = /^[0-9A-Z_]{1,32}$/u;
+
+/** The code on an error, read without trusting the error: "none" when there is no such code. Never throws. */
+function errorCodeOf(error: unknown): string {
+  try {
+    if (typeof error !== "object" || error === null) return "none";
+    const code: unknown = Reflect.get(error, "code");
+    return typeof code === "string" && LOGGABLE_ERROR_CODE.test(code) ? code : "none";
+  } catch {
+    return "none";
+  }
+}
+
 /**
  * Owns the pool alongside the database, for API shutdown hooks and short-lived
  * scripts. Construction is lazy: queries establish the connection.
@@ -61,6 +75,37 @@ export function createDbConnection(databaseUrl: string): DatabaseConnection {
   pool.on("error", (error) => {
     // eslint-disable-next-line no-console -- no request logger exists at pool scope; this replaces a process crash
     console.error("[db] idle client error:", error.message);
+  });
+  // A client lent out needs a listener of its own. The pool takes the one
+  // above off a client while it is lent out (from connect() until release(),
+  // so for every transaction) and puts it back on release; the Neon driver
+  // bundles the same pool. A session the server ends in that time (a restart,
+  // a proxy or pooler closing it, a terminated backend) makes the client emit
+  // 'error', and with no listener that too ended the process, between two
+  // statements of a transaction and during one (measured on pg against
+  // PostgreSQL 16). So every client gets this listener when it first
+  // connects, for its whole life. It logs fixed words and the error's code
+  // only, never the message (a driver's message can carry a query's values),
+  // once per client and only while the client is lent out: an idle client's
+  // error is the listener above's. The query that was waiting still rejects
+  // to its caller, and the pool discards the client when it is released, as
+  // it no longer takes queries. The listener never throws: a throw from an
+  // 'error' listener is itself uncaught.
+  const lentOut = new WeakSet();
+  pool.on("acquire", (client) => { lentOut.add(client); });
+  pool.on("release", (_error, client) => { lentOut.delete(client); });
+  pool.on("connect", (client) => {
+    let logged = false;
+    client.on("error", (error: unknown) => {
+      if (logged || !lentOut.has(client)) return;
+      logged = true;
+      try {
+        // eslint-disable-next-line no-console -- no request logger exists at pool scope; this replaces a process crash
+        console.error("[db] in-use client error:", errorCodeOf(error));
+      } catch {
+        // The log itself failed: nothing is left to tell.
+      }
+    });
   });
   const db: Database = pool instanceof PgPool
     ? pgDrizzle(pool, { schema })
