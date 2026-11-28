@@ -1,15 +1,15 @@
 import { appendFileSync, mkdirSync } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { keyFileExposure, keyFolderProblem, readKey } from "../keys.js";
 import { sdkSandboxApi, type SandboxApi } from "../sandbox/api.js";
-import { describeError } from "../task.js";
+import { describeError, parseTask } from "../task.js";
 import { buildBoard, readBoard, type Board } from "./board.js";
 import { CONTROL_BRIEF, pause, readPause, resume } from "./controls.js";
 import { admitBrief, readJobs } from "./jobs.js";
 import { readLedger } from "./ledger.js";
-import { publishDepsFor } from "./publish.js";
+import { machinePathReason, publishDepsFor } from "./publish.js";
 import { dollars, localDay } from "./measures.js";
 import { loadSettings, type Pot, type ShiftSettings } from "./settings.js";
 import { masterFactsFor, readEmptyUntil } from "./steps.js";
@@ -266,12 +266,31 @@ async function runResume(settings: ShiftSettings, deps: ShiftCliDeps): Promise<n
   return 0;
 }
 
+/**
+ * Why a brief's title or source may not go into a public pull request (a path
+ * on this machine), or null. A brief that cannot be read or parsed is left to
+ * admitBrief, which says why. Delivery holds such a job too, should one reach it.
+ */
+async function machinePathsOfBrief(file: string): Promise<string | null> {
+  try {
+    return machinePathReason(parseTask(await readFile(file, "utf8"), file));
+  } catch {
+    return null;
+  }
+}
+
 async function runAdd(settings: ShiftSettings, briefFile: string | undefined, deps: ShiftCliDeps): Promise<number> {
   if (briefFile === undefined) {
     deps.out("add needs a brief: shift add <brief.md>");
     return 1;
   }
-  const admitted = await admitBrief(queueDirOf(settings), fromCaller(deps, briefFile), deps.now());
+  const file = fromCaller(deps, briefFile);
+  const exposed = await machinePathsOfBrief(file);
+  if (exposed !== null) {
+    deps.out(`Refused: ${exposed}; write the brief's title and source without them`);
+    return 1;
+  }
+  const admitted = await admitBrief(queueDirOf(settings), file, deps.now());
   if (!admitted.ok) {
     deps.out(`Refused: ${admitted.reason}`);
     return 1;

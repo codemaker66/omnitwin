@@ -138,6 +138,23 @@ describe("shift add", () => {
     expect(printed.join("\n")).toContain("Refused: the brief's source must start with one of");
     expect(clientsBuilt).toEqual([]);
   });
+
+  it("refuses a brief whose title or source names a path on this machine, which its pull request would make public, never echoing the path", async () => {
+    const cases: readonly Record<string, string>[] = [
+      { title: "Read E:\\work\\notes.md" },
+      { title: "Read \\\\files.invalid\\share\\notes.md" },
+      { source: "error:/home/u/app.log" },
+      { source: "defect:~/notes.md" },
+    ];
+    for (const front of cases) {
+      printed = [];
+      expect(await runShift(["add", await brief("job-path", front), "--settings", settingsFile], deps()), JSON.stringify(front)).toBe(1);
+      const said = printed.join("\n");
+      expect(said).toMatch(/^Refused: the pull request would make a path on this machine public: its (title|source) holds an? [a-zA-Z -]+ path; /u);
+      for (const text of ["notes", "app.log", "files.invalid"]) expect(said).not.toContain(text);
+    }
+    expect((await readJobs(path.join(workRoot, "queue"))).jobs).toEqual([]);
+  });
 });
 
 describe("relative paths", () => {

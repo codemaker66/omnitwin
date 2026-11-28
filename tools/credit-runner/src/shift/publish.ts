@@ -208,8 +208,8 @@ function costLine(job: JobState, result: SessionRunResult): string {
  * carry, the session id) is one inline code span, fenced longer than any
  * backtick run in it (the launcher's inlineCode, as review.md does), so none
  * renders as a tag, a link, an image, a comment, a mention or an issue link.
- * The brief's title and source stay outside code and are made inert. `brief`
- * is the brief's own text when the run kept it.
+ * So are the brief's title and source, which a scout may have copied from text
+ * that is not ours. `brief` is the brief's own text when the run kept it.
  */
 export function prBody(job: JobState, review: Review, result: SessionRunResult, brief?: string): string {
   const verify = result.verify;
@@ -217,11 +217,11 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
     "> [!IMPORTANT]",
     `> ${SECOND_REVIEW_MISSING}`,
     "",
-    `Opened by the night shift from a cloud sandbox run: job \`${job.id}\`, source ${inert(job.source)}.`,
+    `Opened by the night shift from a cloud sandbox run: job \`${job.id}\`, source ${inlineCode(job.source)}.`,
     "",
     "## The brief",
     "",
-    `**${inert(job.title)}**`,
+    `**${inlineCode(job.title)}**`,
     "",
     brief === undefined || brief.trim() === "" ? "_The run did not keep the brief's text; its title and source are above._" : fenced(brief.trim()),
     "",
@@ -252,6 +252,34 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
     `Credit-Runner-Task: ${job.id}`,
   );
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Paths that name this machine, by kind: a drive path (`C:\`, `d:/`), a UNC
+ * share (`\\host\share\`), or a home folder (`~/`, `/home/name`,
+ * `/Users/name`, `%USERPROFILE%`, `$HOME`).
+ */
+const MACHINE_PATHS: readonly (readonly [string, RegExp])[] = [
+  ["a drive path", /(?<![A-Za-z0-9])[A-Za-z]:[\\/]/u],
+  ["a UNC path", /\\\\[^\\\s]+\\/u],
+  ["a home-folder path", /(?<![\w.~-])~[\\/]|(?<![\w.-])\/(?:home|Users)\/[^/\s]|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE)%|\$(?:HOME\b|\{HOME\})/u],
+];
+
+/** The kind of machine path `text` holds (MACHINE_PATHS), or null. */
+export function machinePathIn(text: string): string | null {
+  return MACHINE_PATHS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+}
+
+/**
+ * Why a brief's title and source may not be made public, or null: the kind of
+ * machine path each holds, never the path. Both reach the pull request whole.
+ */
+export function machinePathReason(brief: { readonly title: string; readonly source?: string | undefined }): string | null {
+  const found = (["title", "source"] as const).flatMap((field) => {
+    const kind = machinePathIn(brief[field] ?? "");
+    return kind === null ? [] : [`its ${field} holds ${kind}`];
+  });
+  return found.length === 0 ? null : `the pull request would make a path on this machine public: ${found.join(" and ")}`;
 }
 
 /** owner/name from the settings' repository URL, for gh's --repo. */
@@ -1092,6 +1120,9 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
     hooksDir: path.resolve(settings.workRoot, PUBLISHER_HOOKS),
   };
   try {
+    // A brief admitted before `shift add` refused machine paths, or changed after it, is held here, before any call.
+    const exposed = machinePathReason(job);
+    if (exposed !== null) hold(exposed);
     await guardClone(settings);
     await ensureEmptyFile(ctx.envs.globalFile);
     await ensureEmptyDir(ctx.hooksDir);

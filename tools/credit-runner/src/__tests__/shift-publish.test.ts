@@ -16,6 +16,7 @@ import {
   findPrivateText,
   gitHubLinksIn,
   GPU_SCOPE_RULE,
+  machinePathIn,
   openPrCount,
   prBody,
   PUBLISHER_MARKER,
@@ -858,9 +859,42 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(title).not.toContain("@someone");
     expect(title).not.toContain("#123");
     expect(title).toContain("@‍someone");
-    const body = fakes.bodies[0] ?? "";
-    expect(body).not.toContain("@someone");
-    expect(body).not.toContain("#123");
+    // In the body the title is one code span, inside which GitHub links nothing.
+    const read = outsideFences(fakes.bodies[0] ?? "");
+    expect(read.spans).toContain("Fix @someone and #123 in two()");
+    expect(read.lines.map(({ outside }) => outside).join("\n")).not.toMatch(/@someone|#123/u);
+  });
+
+  it("holds a job whose title or source names a path on this machine, before any call", async () => {
+    const w = await world();
+    for (const over of [{ title: "Read E:\\work\\notes.md" }, { source: "error:/home/u/app.log" }, { title: "See ~/notes.md", source: "defect:\\\\files.invalid\\share\\a" }]) {
+      const fakes = new Fakes();
+      const r = await publishJob(readyJob(w, over), recordOf(w), depsFor(w, fakes).deps);
+      expect(r, JSON.stringify(over)).toMatchObject({ ok: false, retry: false, held: true });
+      expect(reasonOf(r)).toMatch(/^the pull request would make a path on this machine public: its (title|source) holds an? [a-zA-Z -]+ path( and its source holds a UNC path)?$/u);
+      for (const text of ["notes", "app.log", "files.invalid"]) expect(reasonOf(r)).not.toContain(text);
+      expect(fakes.calls).toHaveLength(0);
+    }
+  });
+
+  it("knows a path on this machine, and leaves URLs, repository paths and routes alone", () => {
+    const cases: readonly (readonly [string, string | null])[] = [
+      ["Read C:\\Users\\example\\notes.md", "a drive path"],
+      ["see e:/work/a.log", "a drive path"],
+      ["error:D:\\work\\x.log", "a drive path"],
+      ["\\\\files.invalid\\share\\a.md", "a UNC path"],
+      ["~/notes/a.md", "a home-folder path"],
+      ["error:/home/u/app.log", "a home-folder path"],
+      ["defect:/Users/name/x", "a home-folder path"],
+      ["%USERPROFILE%\\x", "a home-folder path"],
+      ["$HOME/x", "a home-folder path"],
+      ["https://github.com/o/r/issues/12", null],
+      ["defect:packages/web/src/home/index.ts", null],
+      ["Fix GET /users/me/settings paging", null],
+      ["a~/b at 2:30, ratio 3:4", null],
+      ["audit", null],
+    ];
+    for (const [text, kind] of cases) expect(machinePathIn(text), text).toBe(kind);
   });
 
   it("returns the job's own open pull request before building anything, even at the limit", async () => {
@@ -1332,17 +1366,42 @@ describe("prBody", () => {
     const body = prBody(job, review, result, brief);
     // The brief, raw, inside a fence longer than its own backtick run.
     expect(body).toContain(`\`\`\`\`text\n${brief}\n\`\`\`\``);
-    // Outside the fence and the code spans, nothing links: the title and source are made inert.
+    // Outside the fence and the code spans, nothing links.
     const read = outsideFences(body);
     expect(read.unclosed).toBe(false);
     const outside = read.lines.map(({ outside: text }) => text).join("\n");
     expect(outside).not.toMatch(/@someone|#123|GH-7|@user[123]/u);
-    expect(outside).toContain("Ask @‍someone about #‍123");
-    expect(outside).toContain("defect:@‍someone");
-    // The run's own strings are code spans, whole and as written: GitHub links nothing inside one.
-    expect(read.spans).toEqual(expect.arrayContaining(["see @someone and GH-7", "ping -@user1 .@user2 +@user3", "@someone broke #123"]));
+    // The title, the source and the run's own strings are code spans, whole and as written: GitHub links nothing inside one.
+    expect(read.spans).toEqual(
+      expect.arrayContaining(["Ask @someone about #123", "defect:@someone", "see @someone and GH-7", "ping -@user1 .@user2 +@user3", "@someone broke #123"]),
+    );
     // An address keeps its @, so the scrubbers still see it whole.
     expect(prBody({ ...job, title: "mail y@venviewer.invalid" }, review, result)).toContain("y@venviewer.invalid");
+  });
+
+  it("shows the brief's title and source as code, so neither renders as a tag, a link, an image or a live reference", () => {
+    // The review's probe: what a scout might copy into a title or source from text that is not ours.
+    const titles = [
+      "Tighten the bounds <img src=https://x.invalid/t.png>",
+      "Tighten [the bounds](https://x.invalid/phish)",
+      "Tighten ![x](https://x.invalid/i.png)",
+      "Tighten https://x.invalid/bare",
+      "Fixes https://github.com/o/r/issues/12",
+      "Tighten <details open><summary>s</summary>hidden</details>",
+      "Tighten <!-- hidden --> bounds",
+      "Tighten ** bounds `with` ``ticks",
+    ];
+    const sources = ["defect:<img src=https://x.invalid/s.png>", "defect:[x](https://x.invalid)", "error:https://x.invalid/a"];
+    const review: Review = { verdict: "ready-for-review", reasons: [], flags: [], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
+    const job = readyJob({ base: "0".repeat(40), runDir: "run" } as World);
+    for (const title of titles) {
+      for (const source of sources) {
+        const read = outsideFences(prBody({ ...job, title, source }, review, sessionResult("abc", []), "The brief's own words."));
+        expect(read.unclosed).toBe(false);
+        expect(read.spans, title).toEqual(expect.arrayContaining([title, source]));
+        expect(read.lines.map(({ outside }) => outside).join("\n"), `${title} | ${source}`).not.toMatch(/<|x\.invalid|github\.com/u);
+      }
+    }
   });
 
   it("shows every string from the run as code, so none renders as a tag, a link, an image, a comment or emphasis", async () => {
