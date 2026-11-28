@@ -970,13 +970,17 @@ function refusePrivate(found: readonly Found[]): void {
  * to it), a closing keyword closes the issue once the commit reaches master,
  * and an @mention names a person or team. An issue's or pull request's full
  * URL is a reference as `#N` is (GitHub's autolinked references), with or
- * without a closing keyword before it. The patterns are inert()'s: an `@`
- * after a word character (an address) is left alone. So is this repository's
+ * without a closing keyword before it, and with or without its scheme: GitHub
+ * links a `www.github.com/...` address as it does a full URL, and the bare
+ * `github.com/...` is refused as well. The host must not follow a word
+ * character, a dot or a dash, so `api.github.com` and the like pass. The
+ * patterns are inert()'s: an `@` after a word character (an address) is left
+ * alone. So is this repository's
  * own package scope followed by a slash and a package name (`@omnitwin/web`),
  * which agents write in their messages as a matter of course; the scope alone,
  * any other spelling of it and every other scope are still mentions.
  */
-const ISSUE_URL = String.raw`https?://(?:www\.)?github\.com/[^/\s]+/[^/\s]+/(?:issues|pull)/\d`;
+const ISSUE_URL = String.raw`(?<![\w.-])(?:https?://)?(?:www\.)?github\.com/[^/\s]+/[^/\s]+/(?:issues|pull)/\d`;
 const GITHUB_LINK_RULES: readonly (readonly [string, RegExp])[] = [
   ["a closing keyword with an issue reference", new RegExp(String.raw`\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?[ \t]*(?:(?:[\w.-]+/[\w.-]+)?#\d|${ISSUE_URL})`, "iu")],
   ["an issue reference", /#\d|\bGH-\d/iu],
