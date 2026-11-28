@@ -140,7 +140,7 @@ async function pieceUnderLock(
 // hundreds of KB that no object route needs.
 // ---------------------------------------------------------------------------
 
-type ConfigAccessRow = Pick<typeof configurations.$inferSelect, "userId" | "venueId" | "spaceId" | "revision">;
+type ConfigAccessRow = Pick<typeof configurations.$inferSelect, "userId" | "venueId" | "spaceId" | "revision" | "isPublicPreview">;
 
 async function verifyConfigAccess(
   db: Database,
@@ -152,6 +152,7 @@ async function verifyConfigAccess(
     venueId: configurations.venueId,
     spaceId: configurations.spaceId,
     revision: configurations.revision,
+    isPublicPreview: configurations.isPublicPreview,
   })
     .from(configurations)
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
@@ -447,6 +448,25 @@ export async function placedObjectRoutes(
     const saveResult = await writeOrRefuse<SignedInSaveOutcome>(db, async (tx, refuse) => {
       const txResults: (typeof placedObjects.$inferSelect)[] = [];
 
+      // A save that will be settled note by note (a guest plan's, not saying
+      // it was read with the notes) holds the layout FOR UPDATE first, before
+      // it reads the stored notes. The retention pass
+      // (services/piece-note-retention.ts) takes the layout FOR KEY SHARE,
+      // which the revision advance below (FOR NO KEY UPDATE) does not wait on,
+      // so a note the pass took off between this save's read and its write
+      // was written back. FOR UPDATE conflicts with FOR KEY SHARE: the pass
+      // waits for this save, or this save for the pass, and the note this save
+      // reads is the one it writes. Taken first, so this save never holds a
+      // weaker lock on the row while it waits for the stronger. The cost: for
+      // the rest of this save, any other transaction that inserts or updates a
+      // row referencing this layout (a foreign-key check, FOR KEY SHARE) waits
+      // behind it. A plan claimed since the access read is locked for nothing.
+      if (result.config.isPublicPreview && parsed.data.notesIncluded !== true) {
+        await tx.select({ id: configurations.id }).from(configurations)
+          .where(eq(configurations.id, configId))
+          .for("update");
+      }
+
       const [advanced] = await tx.update(configurations)
         .set({
           revision: sql`${configurations.revision} + 1`,
@@ -477,9 +497,10 @@ export async function placedObjectRoutes(
       }
 
       // A guest plan's notes are taken as sent only from a save that says it
-      // was read with them (BatchBody.notesIncluded), read here, under the
-      // row this save has just advanced, so no note lands between the two.
-      // Every other layout's save is taken as sent, as before.
+      // was read with them (BatchBody.notesIncluded). The others are read
+      // here, under the layout held FOR UPDATE above: no other write lands a
+      // note between this read and the batch, and the retention pass cannot
+      // take one off. Every other layout's save is taken as sent, as before.
       const settled: SettledNotes = advanced.isPublicPreview && parsed.data.notesIncluded !== true
         ? await settledNotes(tx, configId, parsed.data.objects)
         : { pieces: parsed.data.objects, refused: [], omitted: [] };

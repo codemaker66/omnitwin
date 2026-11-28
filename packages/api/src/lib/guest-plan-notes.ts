@@ -12,10 +12,13 @@ import type { PlacedObjectBatchItem } from "./placed-object-batch.js";
 // venue staff, through the signed-in routes (routes/public-configs.ts says who
 // reads what). A copy read without them is sent back without them, so a save
 // of it would clear every note. A guest plan's notes are therefore taken as
-// sent only from a save that says the document was read with them; every other
-// save of a guest plan is settled here, note by note, against the notes the
-// plan holds, on every route that writes its pieces, and refused in the same
-// words wherever it would lose one.
+// sent only from a write that says the document was read with them. Every
+// other write of a guest plan's pieces holds to the notes the plan holds, and
+// is refused in the same words wherever it would lose one: the public and
+// signed-in batches and the single-piece change are settled here, note by
+// note; the single-piece removal and the planner socket's removals refuse to
+// take a piece that holds a note. The socket's updates cannot touch a note:
+// they carry no details and keep the stored ones.
 // ---------------------------------------------------------------------------
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -81,8 +84,13 @@ export function settledMetadata(
  *
  * Must run inside the save's transaction, after the revision is advanced, so
  * the notes read are the ones this save replaces: every route that writes a
- * plan's pieces holds the plan's row first, so no note can land between this
- * read and the batch.
+ * plan's notes holds the plan's row first, so no note can be written between
+ * this read and the batch. The retention pass (services/piece-note-retention.ts),
+ * which takes the layout FOR KEY SHARE, which a revision advance does not wait
+ * on, may still remove one in between, and the batch would then write it back.
+ * The signed-in batch closes that by holding the layout FOR UPDATE before it
+ * reads (routes/placed-objects.ts). The public save does not: there a later
+ * pass removes the note again.
  */
 export async function settledNotes(
   tx: Transaction,

@@ -92,6 +92,14 @@ describe("auto-save message schemas", () => {
     expect(DeleteObjectMessage.safeParse({ type: "delete_object", objectId: "00000000-0000-4000-8000-000000000001" }).success).toBe(false);
   });
 
+  it("delete_object may say it was read with the plan's notes, and a frame that says nothing reads as before", async () => {
+    const { DeleteObjectMessage } = await import("../ws/auto-save.js");
+    const frame = { type: "delete_object", expectedRevision: 1, objectId: "00000000-0000-4000-8000-000000000001" };
+    expect(DeleteObjectMessage.safeParse(frame).data?.notesIncluded).toBeUndefined();
+    expect(DeleteObjectMessage.safeParse({ ...frame, notesIncluded: true }).data?.notesIncluded).toBe(true);
+    expect(DeleteObjectMessage.safeParse({ ...frame, notesIncluded: "yes" }).success).toBe(false);
+  });
+
   it("ping message is valid", async () => {
     const { z } = await import("zod");
     const PingSchema = z.object({ type: z.literal("ping") });

@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { FastifyInstance } from "fastify";
-import { Pool } from "pg";
+import Fastify, { type FastifyInstance } from "fastify";
+import websocket from "@fastify/websocket";
+import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
+import { registerAutoSave } from "../ws/auto-save.js";
 
 // ---------------------------------------------------------------------------
 // A guest plan's notes through the signed-in routes (T-759; the release
@@ -45,6 +47,9 @@ const HELD_PIECE_OMITTED = { code: "HELD_PIECE_OMITTED", error: "Nothing was sav
 describe.skipIf(target === undefined)("a guest plan's notes through the signed-in routes, through the whole app", () => {
   let pool: Pool;
   let server: FastifyInstance;
+  /** The planner socket alone (/ws/configurations), with what it logs at error level kept. */
+  let socketServer: FastifyInstance;
+  const socketLogs: string[] = [];
   const venueId = randomUUID();
   const spaceId = randomUUID();
   const chairId = randomUUID();
@@ -54,7 +59,7 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
 
   beforeAll(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
-    pool = new Pool({ connectionString: target, application_name: `signed_in_guest_notes_${randomUUID()}`, max: 3 });
+    pool = new Pool({ connectionString: target, application_name: `signed_in_guest_notes_${randomUUID()}`, max: 4 });
     expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name).toBe("venviewer_platform_test");
     const db = drizzle(pool, { schema });
     await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY signed-in notes venue", slug: venueId, address: "Disposable fixture" });
@@ -66,9 +71,14 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
     process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
     const { buildServer } = await import("../index.js");
     server = await buildServer();
+    socketServer = Fastify({ logger: { level: "error", stream: { write: (line: string) => { socketLogs.push(line); } } } });
+    await socketServer.register(websocket);
+    await registerAutoSave(socketServer, db);
+    await socketServer.ready();
   }, 180_000);
 
   afterAll(async () => {
+    await socketServer?.close();
     await server?.close();
     await pool?.end();
   });
@@ -344,6 +354,184 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
     } finally {
       if (open) await holder.query("ROLLBACK");
       holder.release();
+    }
+  }, 60_000);
+
+  // -------------------------------------------------------------------------
+  // The planner socket (/ws/configurations). Its updates cannot touch a note
+  // (they carry no details and keep the stored ones); its removals can. No
+  // planner sends them, but they go as the single-piece removal does. On a
+  // migrated database no socket save commits: the revision log's source check
+  // has never admitted the socket's (the planner saves through the batch), so
+  // a removal let through goes on to that insert and stops there.
+  // -------------------------------------------------------------------------
+
+  interface Frame { readonly type: string; readonly code?: string; readonly message?: string; readonly [key: string]: unknown }
+
+  /** A socket signed in as the venue's staff member on the plan, keeping every frame. */
+  async function staffSocket(planId: string): Promise<{ send: (frame: Record<string, unknown>) => void; next: (type: string) => Promise<Frame>; close: () => void }> {
+    const ws = await socketServer.injectWS(`/ws/configurations/${planId}`);
+    const frames: Frame[] = [];
+    const waiters: { type: string; resolve: (frame: Frame) => void }[] = [];
+    ws.on("message", (raw: Buffer) => {
+      const frame = JSON.parse(raw.toString("utf-8")) as Frame;
+      const at = waiters.findIndex((waiter) => waiter.type === frame.type);
+      if (at === -1) { frames.push(frame); return; }
+      waiters.splice(at, 1)[0]?.resolve(frame);
+    });
+    const socket = {
+      send: (frame: Record<string, unknown>) => { ws.send(JSON.stringify(frame)); },
+      next: (type: string): Promise<Frame> => {
+        const at = frames.findIndex((frame) => frame.type === type);
+        if (at !== -1) return Promise.resolve(frames.splice(at, 1)[0] as Frame);
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => { reject(new Error(`No ${type} frame; received ${JSON.stringify(frames)}`)); }, 10_000);
+          waiters.push({ type, resolve: (frame) => { clearTimeout(timer); resolve(frame); } });
+        });
+      },
+      close: () => { ws.terminate(); },
+    };
+    socket.send({ type: "auth", token: JSON.stringify({ id: staffId, role: "staff", platformRole: "none", venueId }) });
+    await socket.next("authenticated");
+    return socket;
+  }
+
+  it("refuses a socket removal of a guest plan's noted piece that does not say it read the note, and keeps the piece", async () => {
+    const { plan, withNote } = await guestPlan();
+    const before = await history(plan.id);
+    const socket = await staffSocket(plan.id);
+    try {
+      socket.send({ type: "delete_object", expectedRevision: plan.revision, objectId: withNote.id });
+      socket.send({ type: "flush" });
+      expect(await socket.next("error")).toMatchObject({ code: HELD_PIECE_OMITTED.code, message: HELD_PIECE_OMITTED.error });
+      expect(await notesNow(plan.id)).toEqual({ 2: ALLERGY, 4: null });
+      expect(await history(plan.id)).toEqual(before);
+    } finally {
+      socket.close();
+    }
+  }, 60_000);
+
+  it("lets through a socket removal that says it read the note, and one on a layout that is not a guest plan", async () => {
+    const said = await guestPlan();
+    const own = await ownLayout();
+    for (const [fixture, word] of [[said, { notesIncluded: true }], [own, {}]] as const) {
+      socketLogs.length = 0;
+      const socket = await staffSocket(fixture.plan.id);
+      try {
+        socket.send({ type: "delete_object", expectedRevision: fixture.plan.revision, objectId: fixture.withNote.id, ...word });
+        socket.send({ type: "flush" });
+        // Not refused for the note: it goes on past the removal to the revision
+        // log, where every socket save on a migrated database stops.
+        expect(await socket.next("error")).toMatchObject({ code: "AUTOSAVE_FAILED" });
+        expect(socketLogs.join("\n")).toContain("configuration_layout_revisions");
+      } finally {
+        socket.close();
+      }
+    }
+  }, 60_000);
+
+  // -------------------------------------------------------------------------
+  // The retention pass (services/piece-note-retention.ts) takes the layout FOR
+  // KEY SHARE, finds the pieces holding a note and takes the note off them.
+  // These mirror its statements on a connection of their own, beside a staff
+  // save from a copy read without the notes (R8X2), which sends the noted chair
+  // without its note: the save keeps the stored note, so the note it reads is
+  // the one it writes.
+  // -------------------------------------------------------------------------
+
+  const RETENTION_LAYOUT = "SELECT id FROM configurations WHERE id = $1 FOR KEY SHARE";
+  const RETENTION_PIECES = "SELECT id FROM placed_objects WHERE configuration_id = $1 AND coalesce(metadata ->> 'notes', '') <> ''";
+  const RETENTION_REMOVE = "UPDATE placed_objects SET metadata = metadata - 'notes' WHERE id = ANY($1::uuid[])";
+
+  async function backendPid(client: PoolClient): Promise<number> {
+    const pid = (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+    if (pid === undefined) throw new Error("No backend pid");
+    return pid;
+  }
+
+  /** Whether, within ten seconds, some other backend comes to wait on `pid`. */
+  async function someoneWaitsOn(pid: number): Promise<boolean> {
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      const waiting = await pool.query<{ n: string }>("SELECT count(*)::text AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", [pid]);
+      if (Number(waiting.rows[0]?.n) > 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  }
+
+  /** Whether, within two seconds, backend `pid` comes to wait on another. */
+  async function waitsOnSomeone(pid: number): Promise<boolean> {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const blocked = await pool.query<{ blocked: boolean }>("SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked", [pid]);
+      if (blocked.rows[0]?.blocked === true) return true;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return false;
+  }
+
+  it("lets a retention pass that started first finish before the save reads the notes, so the note it removed stays removed", async () => {
+    const { plan, withNote, bare } = await guestPlan();
+    const retention = await pool.connect();
+    let open = false;
+    try {
+      await retention.query("BEGIN");
+      open = true;
+      await retention.query(RETENTION_LAYOUT, [plan.id]);
+      const held = (await retention.query<{ id: string }>(RETENTION_PIECES, [plan.id])).rows.map((row) => row.id);
+      expect(held).toEqual([withNote.id]);
+      await retention.query(RETENTION_REMOVE, [held]);
+      const retentionPid = await backendPid(retention);
+
+      const pending = staffSave({ ...plan }, [piece(2, undefined, withNote.id), piece(6, undefined, bare.id)]);
+      expect(await someoneWaitsOn(retentionPid), "the save never waited for the retention pass").toBe(true);
+      await retention.query("COMMIT");
+      open = false;
+
+      expect((await pending).statusCode).toBe(200);
+      expect(await notesNow(plan.id)).toEqual({ 2: null, 6: null });
+    } finally {
+      if (open) await retention.query("ROLLBACK");
+      retention.release();
+    }
+  }, 60_000);
+
+  it("makes a retention pass that starts during the save wait for it, then remove the note the save kept", async () => {
+    const { plan, withNote, bare } = await guestPlan();
+    // Holds the save once it has read and written the pieces: its revision log
+    // insert waits for this lock.
+    const pause = await pool.connect();
+    const retention = await pool.connect();
+    let pausing = false;
+    let open = false;
+    try {
+      await pause.query("BEGIN");
+      pausing = true;
+      await pause.query("LOCK TABLE configuration_layout_revisions IN SHARE MODE");
+      const pending = staffSave({ ...plan }, [piece(2, undefined, withNote.id), piece(6, undefined, bare.id)]);
+      expect(await someoneWaitsOn(await backendPid(pause)), "the save never reached its revision log").toBe(true);
+
+      await retention.query("BEGIN");
+      open = true;
+      const retentionPid = await backendPid(retention);
+      const layoutHeld = retention.query(RETENTION_LAYOUT, [plan.id]);
+      expect(await waitsOnSomeone(retentionPid), "the retention pass did not wait for the save").toBe(true);
+
+      await pause.query("COMMIT");
+      pausing = false;
+      expect((await pending).statusCode).toBe(200);
+      await layoutHeld;
+      // The save kept the note; the pass, let in after it, finds it and takes it off.
+      const held = (await retention.query<{ id: string }>(RETENTION_PIECES, [plan.id])).rows.map((row) => row.id);
+      expect(held).toEqual([withNote.id]);
+      await retention.query(RETENTION_REMOVE, [held]);
+      await retention.query("COMMIT");
+      open = false;
+      expect(await notesNow(plan.id)).toEqual({ 2: null, 6: null });
+    } finally {
+      if (pausing) await pause.query("ROLLBACK");
+      if (open) await retention.query("ROLLBACK");
+      pause.release();
+      retention.release();
     }
   }, 60_000);
 });
