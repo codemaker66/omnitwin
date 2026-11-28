@@ -252,6 +252,12 @@ export interface ErasureRecords extends WorkRecords {
    *  (tiedToAnotherPerson) is not among them: a booking from their own
    *  enquiry there stays theirs, and a live one keeps them. */
   readonly dealEventIds: readonly string[];
+  /** The events whose live bookings and deposit requests keep them
+   *  (keptRecord): their own events, and every event a booking from their
+   *  enquiries sits in that is not another live person's deal's. Another live
+   *  person's record pointing at such an event too makes it near, for what is
+   *  reworded and kept, and leaves it here. */
+  readonly guardEventIds: readonly string[];
   /** What they answered on proposals that are not theirs, found before the
    *  locks so those proposals are locked in order with the rest. */
   readonly elsewhere: Elsewhere;
@@ -502,8 +508,8 @@ async function ownHouseholds(
   return { householdIds, sharedHouseholdIds, handedOver };
 }
 
-type RecordsBase = Omit<ErasureRecords, keyof WorkRecords | "nearby" | "dealEventIds" | "layoutIds" | "pieceIds" | "revisionIds" | "elsewhere"
-  | "decisionIds">;
+type RecordsBase = Omit<ErasureRecords, keyof WorkRecords | "nearby" | "dealEventIds" | "guardEventIds" | "layoutIds" | "pieceIds"
+  | "revisionIds" | "elsewhere" | "decisionIds">;
 
 function idsOf(rows: readonly { readonly id: string | null }[]): readonly string[] {
   return distinct(rows.flatMap((row) => (row.id === null ? [] : [row.id])));
@@ -817,6 +823,13 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   // only by a record tied to it; in another live person's deal's event it is
   // that person's.
   const dealEventIds = nearEventIds.filter((id) => othersDealEvents.has(id));
+  // What keeps them: their own events, and an event a booking from their
+  // enquiry sits in unless it is another live person's deal's, whoever else
+  // points at it. Each of these is locked below with the rest.
+  const guardEventIds = distinct([
+    ...eventIds,
+    ...booked.flatMap((row) => (row.id === null || othersDealEvents.has(row.id) ? [] : [row.id])),
+  ]);
   const ownBooking = ownBookings(enquiryIds, eventIds, dealEventIds);
   const nearBooking = among(bookings.eventId, nearEventIds);
   const bookingsFound = (await tx.select({ id: bookings.id }).from(bookings).where(or(ownBooking, nearBooking)))
@@ -908,6 +921,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
       bookingIds: nearBookingIds,
     },
     dealEventIds,
+    guardEventIds,
   };
 }
 
@@ -1020,7 +1034,7 @@ export async function findEnquiryRecords(
 export async function keptRecord(tx: PeopleTx, records: ErasureRecords): Promise<ErasureRefusal | null> {
   const enquiryIds = records.enquiries.map((row) => row.id);
   const [booked] = await tx.select({ id: bookings.id }).from(bookings).where(allOf(
-    ownBookings(enquiryIds, records.eventIds, records.dealEventIds),
+    ownBookings(enquiryIds, records.guardEventIds, records.dealEventIds),
     isNull(bookings.deletedAt),
     or(eq(bookings.kind, "ink"), allOf(eq(bookings.kind, "hold"), eq(bookings.status, "active"))) ?? sql`false`,
   )).limit(1);
@@ -1029,7 +1043,7 @@ export async function keptRecord(tx: PeopleTx, records: ErasureRecords): Promise
     .where(among(proposalContractVersions.proposalId, records.proposalIds)).limit(1);
   if (contract !== undefined) return "has_contract";
   const [deposit] = await tx.select({ id: proposalDepositRequests.id }).from(proposalDepositRequests)
-    .where(or(among(proposalDepositRequests.proposalId, records.proposalIds), among(proposalDepositRequests.eventId, records.eventIds)))
+    .where(or(among(proposalDepositRequests.proposalId, records.proposalIds), among(proposalDepositRequests.eventId, records.guardEventIds)))
     .limit(1);
   return deposit === undefined ? null : "has_contract";
 }
@@ -1168,8 +1182,8 @@ async function rewordVersions(tx: PeopleTx, proposalIds: readonly string[], name
 /**
  * Deletes the enquiries and everything that copies what the client wrote,
  * and takes the names out of the rows the venue keeps. For a kept person's
- * enquiries nothing is reworded, and an event the join made for one of them
- * that nothing points at any more is named "Event" (unnameLeftEvents). The
+ * enquiries nothing is reworded, and an event the join made for an enquiry
+ * gone loses the name it copied from one removed here (unnameLeftEvents). The
  * caller has found the records with this transaction and checked keptRecord.
  */
 export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords): Promise<RemovedCounts> {
@@ -1324,12 +1338,14 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const reworded = changed.size;
 
+  // The names as the rows held them when removed (the person's own erasure
+  // attempt holds each of their enquiries FOR UPDATE).
   const deleted = enquiryIds.length === 0 ? [] : await tx.delete(enquiries)
     .where(inArray(enquiries.id, enquiryIds))
-    .returning({ id: enquiries.id });
+    .returning({ id: enquiries.id, name: enquiries.name });
   // A kept person's spare enquiries go with nothing reworded; an event the
-  // join made for one of them that nothing points at any more loses the name.
-  const unnamed = ofAKeptPerson(records) ? await unnameLeftEvents(tx, records) : [];
+  // join made from one loses what it still holds of the name it copied.
+  const unnamed = ofAKeptPerson(records) ? await unnameLeftEvents(tx, records, deleted) : [];
 
   // A lead has no venue. Its address is one of theirs, or one their deleted
   // enquiries were sent from, that no other live person here holds; another
@@ -1374,33 +1390,22 @@ function ofAKeptPerson(records: ErasureRecords): boolean {
 /** The name the join gives an event when its record gives none. */
 const UNNAMED_EVENT = "Event";
 
-/**
- * A kept person's enquiry that never became a booking is deleted with nothing
- * reworded. The join of old records named an event it made for one, and its
- * client, from the enquiry (event_link_joins: made, in force), and once the
- * enquiry is gone a later erasure of the person can no longer find that
- * event. So, after the delete, each such event that nothing points at any
- * more is named "Event" and its client cleared: no row of any table with a
- * key to the event or to one of its phases (its own phases, made with it,
- * apart), read from pg_constraint as the undo reads it (spine_undo_joins), so
- * a table added later counts too; and it names no deal or client account of
- * its own. An event something still points at is left alone. Only events
- * among the records', which the person's own erasure attempt locked, are
- * touched. Returns their ids.
- */
-async function unnameLeftEvents(tx: PeopleTx, records: ErasureRecords): Promise<readonly string[]> {
-  const enquiryIds = records.enquiries.map((row) => row.id);
-  const found = distinct([...records.eventIds, ...records.nearby.eventIds]);
-  if (enquiryIds.length === 0 || found.length === 0) return [];
-  const made = (await tx.selectDistinct({ id: eventLinkJoins.eventId }).from(eventLinkJoins).where(allOf(
-    eq(eventLinkJoins.venueId, records.venueId),
-    eq(eventLinkJoins.subjectKind, "enquiry"),
-    inArray(eventLinkJoins.subjectId, enquiryIds),
-    eq(eventLinkJoins.eventMade, true),
-    isNull(eventLinkJoins.undoneAt),
-    inArray(eventLinkJoins.eventId, [...found]),
-  ))).map((row) => row.id);
-  if (made.length === 0) return [];
+/** What the join of old records named an event made for an enquiry, and its
+ *  client, from the enquiry's name: the name trimmed as JavaScript's trim()
+ *  trims (the join's js_whitespace is that set) and cut by the database to
+ *  200 characters (left(), as the join cuts it). None when the name is blank
+ *  or holds an "@": the join then named the event "Event" and gave it no
+ *  client. */
+function joinedNameOf(name: string): readonly SQL[] {
+  const trimmed = name.trim();
+  return trimmed === "" || name.includes("@") ? [] : [sql`left(${trimmed}, 200)`];
+}
+
+/** Whether any row points at the event "ev" (an alias of the statement it is
+ *  used in): a row of any table with a key to the event or to one of its
+ *  phases, the event's own phases apart, read from pg_constraint as it stands
+ *  (as the undo, spine_undo_joins, reads it), so a table added later counts. */
+async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
   const keys = await tx.execute<{ schema: string; table: string; column: string; toEvent: boolean }>(sql`
     select n."nspname" as "schema", t."relname" as "table", a."attname" as "column",
       c."confrelid" = '"events"'::regclass as "toEvent"
@@ -1415,17 +1420,111 @@ async function unnameLeftEvents(tx: PeopleTx, records: ErasureRecords): Promise<
   const pointing = keys.rows.map((key): SQL => {
     const from = sql`${sql.identifier(key.schema)}.${sql.identifier(key.table)} as "ref"`;
     const column = sql`"ref".${sql.identifier(key.column)}`;
-    return key.toEvent
-      ? sql`exists (select 1 from ${from} where ${column} = "ev"."id")`
-      : sql`exists (select 1 from ${from} where ${column} in (select ph."id" from "event_phases" as ph where ph."event_id" = "ev"."id"))`;
+    const onEvent = sql`exists (select 1 from ${from} where ${column} = "ev"."id")`;
+    const onPhase = sql`exists (select 1 from ${from} where ${column} in (select ph."id" from "event_phases" as ph where ph."event_id" = "ev"."id"))`;
+    return key.toEvent ? onEvent : onPhase;
   });
-  const left = sql.join(made.map((id) => sql`${id}::uuid`), sql`, `);
+  return or(...pointing) ?? sql`false`;
+}
+
+/**
+ * A kept person's enquiry that never became a booking is deleted with nothing
+ * reworded. The join of old records named an event it made for an enquiry,
+ * and the event's client, from the enquiry's name; it gave an event it made
+ * for the enquiry's deal or proposal the enquiry's name as its client
+ * (event_link_joins: made, in force). Once the enquiry is gone a later erasure
+ * of the person may not find those events, so, after the delete, among the
+ * records' events (all of which the person's own erasure attempt holds FOR
+ * UPDATE):
+ *   - an event made for an enquiry that no longer exists, that nothing points
+ *     at any more (no row of a table with a key to it or to one of its phases,
+ *     and no deal or client account of its own), is named "Event" and its
+ *     client cleared, whatever they hold;
+ *   - one something still points at may be in use, so a name typed on it
+ *     since stays: its name becomes "Event" while it equals the name of an
+ *     enquiry removed here as the join wrote it, and its client name is
+ *     cleared while it equals that;
+ *   - an event made for a deal or a proposal of the removed enquiry loses only
+ *     its client name, while that equals the removed enquiry's name as the
+ *     join wrote it; its own name is the deal's or the proposal's.
+ * The names compared are those the removed rows held when removed. An edit of
+ * an enquiry's name carries the copies with it (followEnquiryName), so they
+ * equal what the join wrote from the name as it now stands. Returns the
+ * events changed.
+ */
+async function unnameLeftEvents(
+  tx: PeopleTx,
+  records: ErasureRecords,
+  removed: readonly { readonly id: string; readonly name: string }[],
+): Promise<readonly string[]> {
+  const reached = distinct([...records.eventIds, ...records.nearby.eventIds]);
+  if (reached.length === 0) return [];
+  const copied = removed.flatMap((row) => joinedNameOf(row.name));
+  const holdsCopy = (column: SQL): SQL => (copied.length === 0 ? sql`false` : sql`${column} in (${sql.join(copied, sql`, `)})`);
+  const madeIn = (subject: SQL): SQL => sql`exists (select 1 from "event_link_joins" as "made"
+    where "made"."event_id" = "ev"."id" and "made"."venue_id" = ${records.venueId}
+      and "made"."event_made" and "made"."undone_at" is null and ${subject})`;
+  // Made for an enquiry that no longer exists: one removed here, or one that went before it.
+  const forGoneEnquiry = madeIn(sql`"made"."subject_kind" = 'enquiry' and not exists (select 1 from "enquiries" as "gone" where "gone"."id" = "made"."subject_id")`);
+  const forItsDealOrProposal = madeIn(sql`(("made"."subject_kind" = 'opportunity' and ${among(sql`"made"."subject_id"`, [...records.dealIds, ...records.nearby.dealIds])})
+    or ("made"."subject_kind" = 'proposal' and ${among(sql`"made"."subject_id"`, [...records.proposalIds, ...records.nearby.proposalIds])}))`);
+  const ownsNothing = sql`"ev"."opportunity_id" is null and "ev"."client_account_id" is null`;
+  const unused = sql`(${ownsNothing} and not (${await pointedAtEvent(tx)}))`;
+  const orphan = sql`(${forGoneEnquiry} and ${unused})`;
+  const nameGoes = sql`(${orphan} or (${forGoneEnquiry} and ${holdsCopy(sql`"ev"."name"`)}))`;
+  const clientGoes = sql`(${orphan} or ((${forGoneEnquiry} or ${forItsDealOrProposal}) and ${holdsCopy(sql`"ev"."client_name"`)}))`;
   const unnamed = await tx.execute<{ id: string }>(sql`
-    update "events" as "ev" set "name" = ${UNNAMED_EVENT}, "client_name" = null
-    where "ev"."id" in (${left}) and "ev"."opportunity_id" is null and "ev"."client_account_id" is null
-      and not (${or(...pointing) ?? sql`false`})
+    update "events" as "ev" set
+      "name" = case when ${nameGoes} then ${UNNAMED_EVENT} else "ev"."name" end,
+      "client_name" = case when ${clientGoes} then null else "ev"."client_name" end
+    where "ev"."id" in (${sql.join(reached.map((id) => sql`${id}::uuid`), sql`, `)})
+      and ((${nameGoes} and "ev"."name" <> ${UNNAMED_EVENT}) or (${clientGoes} and "ev"."client_name" is not null))
     returning "ev"."id"`);
   return unnamed.rows.map((row) => row.id);
+}
+
+/**
+ * Staff changed an enquiry's name: the copies the join of old records made of
+ * the old name follow it, so what the events hold stays what the join would
+ * write from the name as it now stands. Called in the edit's transaction
+ * after the enquiry row was locked FOR NO KEY UPDATE and written (the writers'
+ * order: the enquiry before its events), with the name the row held under
+ * that lock. Only events of the enquiry's venue the join made (a made row in
+ * force: event_made, not undone, of that venue) change, each column only
+ * while it still holds the old name as the join wrote it, so a name typed
+ * since stays:
+ *   - an event made for the enquiry: its name and its client name;
+ *   - an event made for a deal or a proposal of the enquiry: its client name.
+ * They take the new name as the join would write it, or "Event" and no
+ * client when the join would copy none. Nothing changes when the old name
+ * gave no copy (blank, or holding an "@"): an event the join named "Event"
+ * keeps that name. Returns the events changed.
+ */
+export async function followEnquiryName(
+  tx: PeopleTx,
+  input: { readonly enquiryId: string; readonly venueId: string; readonly from: string; readonly to: string },
+): Promise<readonly string[]> {
+  const [before] = joinedNameOf(input.from);
+  if (before === undefined) return [];
+  const [after] = joinedNameOf(input.to);
+  const enquiryId = sql`${input.enquiryId}::uuid`;
+  const inForce = sql`"made"."event_id" = "ev"."id" and "made"."venue_id" = ${input.venueId}
+      and "made"."event_made" and "made"."undone_at" is null`;
+  const forIt = sql`exists (select 1 from "event_link_joins" as "made" where ${inForce}
+      and "made"."subject_kind" = 'enquiry' and "made"."subject_id" = ${enquiryId})`;
+  const forItsDealOrProposal = sql`exists (select 1 from "event_link_joins" as "made" where ${inForce} and (
+      ("made"."subject_kind" = 'opportunity' and "made"."subject_id" in (select d."id" from "opportunities" as d where d."source_enquiry_id" = ${enquiryId}))
+      or ("made"."subject_kind" = 'proposal' and "made"."subject_id" in (select p."id" from "proposals" as p where p."enquiry_id" = ${enquiryId}))))`;
+  const nameFollows = sql`(${forIt} and "ev"."name" = ${before})`;
+  const clientFollows = sql`((${forIt} or ${forItsDealOrProposal}) and "ev"."client_name" = ${before})`;
+  const followed = await tx.execute<{ id: string }>(sql`
+    update "events" as "ev" set
+      "name" = case when ${nameFollows} then ${after ?? UNNAMED_EVENT} else "ev"."name" end,
+      "client_name" = case when ${clientFollows} then ${after ?? null} else "ev"."client_name" end
+    where "ev"."venue_id" = ${input.venueId}
+      and (${nameFollows} or ${clientFollows})
+    returning "ev"."id"`);
+  return followed.rows.map((row) => row.id);
 }
 
 /** Whether a layout's day-of contact is them: their name (as a field that is
