@@ -166,8 +166,8 @@ export interface FakeOptions {
   readonly createFails?: Error;
   /** retrieveSession's list cost in cents; null leaves the figure out. Default 287. */
   readonly listCostCents?: number | null;
-  /** Output files laid over the constructor's `files`. */
-  readonly outputs?: Record<string, string | null>;
+  /** Output files laid over the constructor's `files`: text, or bytes (a PNG frame). */
+  readonly outputs?: Record<string, string | Buffer | null>;
   /** The platform's clock, which stamps each session createSession makes: a test on a fixed clock passes its own. Default: real time. */
   readonly clock?: () => Date;
   /** Another lane's session, which every listing holds first. Default SHIFT_SESSION; the night shift's tests pass LAUNCHER_SESSION. */
@@ -250,7 +250,7 @@ export class FakeApi implements SandboxApi {
   /** Every retrieveSession call, failed or not: how often the platform's status was read. */
   statusReads = 0;
   sendOutcome: (event: BetaManagedAgentsEventParams, attempt: number) => SendOutcome = () => "ok";
-  private readonly files: Record<string, string | null>;
+  private readonly files: Record<string, string | Buffer | null>;
   private readonly clock: () => Date;
   /** When each session this fake created was made, as an ISO time: listSessions filters on it. */
   private readonly createdAt = new Map<string, string>();
@@ -260,7 +260,7 @@ export class FakeApi implements SandboxApi {
 
   constructor(
     private readonly connections: readonly Connection[],
-    files: Record<string, string | null> = DEFAULT_FILES,
+    files: Record<string, string | Buffer | null> = DEFAULT_FILES,
     options: FakeOptions = {},
   ) {
     this.files = { ...files, ...options.outputs };
@@ -441,7 +441,7 @@ export class FakeApi implements SandboxApi {
     const text = this.files[filename];
     if (text === null || text === undefined) return "not-downloadable";
     if (this.stalledDownloads.includes(filename)) throw new OutputTimeoutError(DOWNLOAD_TIMEOUT_MS);
-    await writeCapped([Buffer.from(text, "utf8")], destination, maxBytes);
+    await writeCapped([typeof text === "string" ? Buffer.from(text, "utf8") : text], destination, maxBytes);
     return "saved";
   };
 }
