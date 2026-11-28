@@ -2455,4 +2455,74 @@ describe("the guest paper page: the Print button holds its print while another t
     expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
     expect(state().notice).toBeNull();
   });
+
+  it("the browser's own Print command, used while the button's record waits, keeps its record and its word when that save gives way and the next meets a busy tab", async () => {
+    const backend = memoryBackend();
+    const real = await storeHolding(list180(), backend);
+    const lockWait = deferred<undefined>();
+    let holdNext = false;
+    let gaveWay = false;
+    let finished = false;
+    const save = vi.fn<GuestListStore["save"]>(async (list, loaded, opts) => {
+      if (holdNext) {
+        holdNext = false;
+        await lockWait.promise;
+      }
+      // Once a save here has given way to the other tab's copy, a tab holds the list's lock past the bound, until it has finished.
+      if (gaveWay && !finished) return { kind: "busy" };
+      const answer = await real.save(list, loaded, opts);
+      if (answer.kind === "other-kept") gaveWay = true;
+      return answer;
+    });
+    open(`${PAPER}?kit=on`, { ...real, save });
+    await paper("table-plan");
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    try {
+      // Print: the press records version 1, and the save of that record waits for the lock.
+      holdNext = true;
+      fireEvent.click(button);
+      await turnsUntil(() => save.mock.calls.length === 1);
+      expect(currentList().paperVersion).toBe(1);
+
+      // Another tab saves; the press's save, still waiting, will find that copy.
+      await otherTabSaves(backend, (theirs) => ({ ...theirs, title: "Theirs", changedSincePrint: true, updatedAt: "2026-11-15T09:59:00.000Z" }));
+      // Nothing seems to happen, so the planner uses the browser's own Print: a sheet goes out as version 1.
+      vi.setSystemTime(new Date("2026-11-15T10:00:05.000Z"));
+      act(() => {
+        window.dispatchEvent(new Event("beforeprint"));
+      });
+      expect([currentList().paperVersion, currentList().printedAt]).toEqual([1, "2026-11-15T10:00:05.000Z"]);
+
+      // The press's save gets the lock and gives way to the other tab's list; the next try is answered busy.
+      lockWait.resolve(undefined);
+      await turnsUntil(() => button.getAttribute("aria-busy") === "false");
+
+      // The button opens no dialog. The press was told that a sheet went out, so it takes nothing
+      // back and says nothing of a print not made: the word that the printout was made from an
+      // older copy stays, and the record of that sheet still waits, on their list.
+      expect(printSpy).not.toHaveBeenCalled();
+      expect(within(tools()).getByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
+      expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+      expect(state().changeWaiting()).toBe(true);
+      expect([currentList().title, currentList().paperVersion, currentList().printedAt, currentList().changedSincePrint])
+        .toEqual(["Theirs", 1, "2026-11-15T10:00:05.000Z", true]);
+
+      // The other tab finishes, and the page tries again: the device holds the print.
+      finished = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_MS); });
+      await act(async () => { await state().flush(); });
+      expect(state().changeWaiting()).toBe(false);
+      const kept = await memoryStore(backend).open(PLAN_ID);
+      expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion, kept.list.printedAt, kept.list.changedSincePrint] : null)
+        .toEqual(["Theirs", 1, "2026-11-15T10:00:05.000Z", true]);
+      expect(within(tools()).getByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
+      expect(printSpy).not.toHaveBeenCalled();
+    } finally {
+      // Let go even when a check above failed, so the next case is not left waiting on this save.
+      lockWait.resolve(undefined);
+      vi.useRealTimers();
+    }
+  });
 });

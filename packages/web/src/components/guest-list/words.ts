@@ -127,15 +127,16 @@ export const NOT_DELETED = "This list could not be deleted from this browser jus
  * Another tab is at work on this list and has not finished: the change made here waits, and is
  * tried again for as long as a kit page is open. Once the kit's pages have gone, nothing tries
  * again: the change stays in this tab's memory until a kit page is back, and the browser is asked
- * before the tab is closed or reloaded over it. So the words say to stay.
+ * before the tab is closed or reloaded over it. Opening another plan's list drops the change, and
+ * this plan says so when it is next opened. So the words say to stay.
  */
 export const OTHER_TAB_BUSY =
   "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
 
 /**
  * The Print button stopped before the dialog, and nothing of its press is left waiting: another
- * tab was busy with this list, or changed it under each record the press made. No sheet went out;
- * the next press prints.
+ * tab was busy with this list or changed it under each record the press made, or a delete asked
+ * for in this tab was still going. No sheet went out; the next press prints.
  */
 export const PRINT_HELD = "Another tab is busy with this list, so nothing was printed. Press Print again in a moment.";
 

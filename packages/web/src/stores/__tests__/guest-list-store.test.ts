@@ -2206,6 +2206,37 @@ describe("guest list page state: the browser is asked before the tab goes while 
     expect(asked()).toBe(true);
   });
 
+  it("asks while a repair made on opening is on its way to the device, though the planner has changed nothing", async () => {
+    const { backend, store } = device();
+    const table = { id: uuid(1), number: 1, name: "", seats: 2 };
+    // A guest is kept at a table that is not on the list: opening puts that guest back to seat, and keeps the repair at once.
+    await withBackend<unknown>(backend).put(PLAN_A, {
+      ...emptyGuestList(PLAN_A, START),
+      tables: [table],
+      guests: [guest(1, table.id, 1), guest(2, uuid(99), 1)],
+    });
+    const lockWait = aLockWait();
+    const real = store.save.bind(store);
+    const save = vi.spyOn(store, "save").mockImplementationOnce(async (list, loaded, opts) => {
+      await lockWait.promise;
+      return real(list, loaded, opts);
+    });
+    expect(asked()).toBe(false);
+
+    await state().open(PLAN_A, store, clock());
+    expect(state().notice).toEqual({ kind: "repaired", unseated: 1 });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(state().changeWaiting()).toBe(true);
+    expect(asked()).toBe(true);
+
+    lockWait.resolve(undefined);
+    await state().flush();
+    expect(state().changeWaiting()).toBe(false);
+    expect(asked()).toBe(false);
+    const kept = await reopened(backend, PLAN_A);
+    expect(kept.kind === "ready" ? kept.repaired : -1).toBe(0);
+  });
+
   it("listens for the browser's question only while something waits: not for an open plan, from a change until its save lands, and not after a reset", async () => {
     const added = vi.spyOn(window, "addEventListener");
     const removed = vi.spyOn(window, "removeEventListener");
@@ -3005,6 +3036,31 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
   });
 
+  it("a held press the browser's own Print command printed during is not followed by the word that nothing was printed, though nothing is left waiting", async () => {
+    const { backend, store } = device();
+    const { waits } = answering(store);
+    await openedWith(waits);
+    const noticed = noticing();
+
+    // The press records and its record is kept. The browser's own command prints too, and that record is kept as well.
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: false });
+    state().browserPrinting();
+    printAt("2026-11-14T10:00:01.000Z")();
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(press.otherPrint).toBe(true);
+    expect(state().changeWaiting()).toBe(false);
+
+    // The button then stops with the paper still on the screen. Nothing waits, but a sheet did go out.
+    await state().printNotMade(press, true);
+    expect(state().notice).toBeNull();
+    expect(noticed.kinds).not.toContain("print-held");
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.paperVersion, stored.list.printedAt] : null).toEqual([1, "2026-11-14T10:00:01.000Z"]);
+    noticed.stop();
+  });
+
   it("reads the press again after its wait: a print the browser's own command recorded during that wait is not taken back, and its word is not put away", async () => {
     const { backend, store } = device();
     const first = aLockWait();
@@ -3127,6 +3183,9 @@ describe("guest list page state: a press of the Print button", () => {
     state().recordPress(press, printAt(PRESSED_AT));
     expect(await state().flush()).toEqual({ busy: true });
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    // A kit page is here (the planner went from the paper to the list), so the busy answer left a
+    // retry scheduled: a record left waiting would be tried again, and would show below.
+    expect(vi.getTimerCount()).toBe(1);
 
     await state().printNotMade(press, false);
     expect(state().list).toBe(before);
@@ -3134,6 +3193,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(state().notice).toBeNull();
     expect(noticed.kinds).not.toContain("print-held");
+    // With that page still here, no save is tried again however long.
     const tried = tries();
     await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS);
     expect(tries()).toBe(tried);

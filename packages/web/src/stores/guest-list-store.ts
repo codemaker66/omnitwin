@@ -45,7 +45,7 @@ export type KitNotice =
   | { readonly kind: "not-deleted" }
   /** Another tab is at work on the list: a change here is not kept yet. It is tried again while a kit page is open. */
   | { readonly kind: "other-tab-busy" }
-  /** The Print button stopped before the dialog, as another tab was busy with the list or kept changing it: nothing was printed, and nothing of the press is left waiting. */
+  /** The Print button stopped before the dialog, as another tab was busy with the list or kept changing it, or a delete asked for here was still going: nothing was printed, and nothing of the press is left waiting. */
   | { readonly kind: "print-held" }
   /** The page left this plan with a change waiting while another tab was busy with the list: that change was not kept. */
   | { readonly kind: "last-change-not-kept" };
@@ -91,9 +91,11 @@ export interface PrintPress {
 
 /**
  * How a run of saves ended. `busy` is true only when it ended on another tab
- * being busy with the list: nothing was written, and the change still waits.
- * It is false at every other end: kept, not kept, the list found gone, nothing
- * to save, or the list being erased.
+ * being busy with the list: the run's last save wrote nothing, and the change
+ * still waits. Earlier saves of the same run may have landed: a run saves
+ * again when a change is made while one of its saves is on its way. It is
+ * false at every other end: kept, not kept, the list found gone, nothing to
+ * save, or the list being erased.
  */
 interface SaveEnd {
   readonly busy: boolean;
@@ -194,7 +196,8 @@ export interface GuestListState {
   /**
    * The press ended and no dialog opened. `held` is true when the button
    * stopped with the paper still on the screen (a save of the press found
-   * another tab busy, or it reached its limit of records); false when the
+   * another tab busy, something still waited behind a delete asked for in
+   * this tab, or the press reached its limit of records); false when the
    * planner left the paper or the list was found gone.
    *
    * Nothing was printed, so what this press alone left is taken back or put
@@ -278,7 +281,9 @@ interface Session {
    * The last time a save here gave way to another tab's list: `theirs` is that
    * list as the device answered it, and `shown` the very list the page took in
    * its place (theirs, with what the waiting change means on it). It is only
-   * ever compared by identity with the page's list, so it is never cleared.
+   * ever compared by identity with the page's list, so a stale one does no
+   * harm; it is dropped when the list is deleted here or found gone, so that
+   * it keeps no name of a removed list in memory.
    */
   gaveWay: { readonly theirs: GuestList; readonly shown: GuestList } | null;
   timer: ReturnType<typeof setTimeout> | null;
@@ -466,6 +471,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       session.sweptHere = false;
       clearTimer(session);
       nothingWaiting(session);
+      // The lists remembered from the last give-way go too: no name of a removed list stays in memory here.
+      session.gaveWay = null;
       session.loaded = null;
       session.undo = [];
       set({
@@ -859,9 +866,11 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           session.erasedHere = after.kind === "new";
           if (after.kind === "ready") stillKept = after.list;
         }
-        // Anything changed while erasing is dropped with the rest of the list.
+        // Anything changed while erasing is dropped with the rest of the list, and so are the lists
+        // remembered from the last give-way: no name of a deleted list stays in memory here.
         clearTimer(session);
         nothingWaiting(session);
+        session.gaveWay = null;
         session.erasing = false;
         if (!isCurrent(session)) return gone;
         session.undo = [];
