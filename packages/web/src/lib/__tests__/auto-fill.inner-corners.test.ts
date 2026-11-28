@@ -7,6 +7,7 @@ import { DEFAULT_PLANNER_ROUND_TABLE_SLUG } from "../furniture-defaults.js";
 import { computeRotatedFootprint } from "../placement.js";
 import {
   INNER_CORNER_CLEARANCE_M,
+  PIER_RUNS,
   bandedWalls,
   discKeepsBand,
   discWithinFloor,
@@ -21,7 +22,9 @@ import { footprintInsideWalls, insideWalls, TOUCHING, type Walls } from "./walls
 // T-760. A banquet fill in the Saloon, the Reception Room and the Robert Adam
 // Room keeps the 0.6 m band along every run of wall and comes no nearer than
 // INNER_CORNER_CLEARANCE_M to a pier or step corner (Blake's decision, 26
-// November 2026), and it leaves no room for one more group: after the fill, a
+// November 2026), nor to the runs of wall that count as piers along their
+// whole length (PIER_RUNS: the Reception Room's step walls, Blake's decision,
+// 28 November 2026), and it leaves no room for one more group: after the fill, a
 // search of the floor finds nowhere another round could stand under the same
 // rules. Where a piece may stand is judged here the slow way (walls sampled a
 // centimetre at a time, lib/__tests__/walls-the-slow-way), not by the
@@ -82,8 +85,12 @@ function innerCornersSlow(walls: Walls): Point[] {
   return corners;
 }
 
-/** Every centimetre of every wall, with the clearance a group keeps from it: `corner` within the band of an inner corner, the band elsewhere. */
-function wallSamples(walls: Walls, band: number, corner: number): { readonly x: number; readonly z: number; readonly clearance: number }[] {
+/**
+ * Every centimetre of every wall, with the clearance a group keeps from it:
+ * `corner` along the whole of a pier run (`piers`, run i joining corner i to
+ * corner i + 1) and within the band of an inner corner, the band elsewhere.
+ */
+function wallSamples(walls: Walls, band: number, corner: number, piers: readonly number[]): { readonly x: number; readonly z: number; readonly clearance: number }[] {
   const corners = innerCornersSlow(walls);
   const samples: { x: number; z: number; clearance: number }[] = [];
   walls.forEach(([ax, az], i) => {
@@ -92,11 +99,16 @@ function wallSamples(walls: Walls, band: number, corner: number): { readonly x: 
     for (let s = 0; s <= steps; s += 1) {
       const x = ax + ((bx - ax) * s) / steps;
       const z = az + ((bz - az) * s) / steps;
-      const nearCorner = corners.some(([cx, cz]) => Math.hypot(x - cx, z - cz) <= band + 1e-9);
+      const nearCorner = piers.includes(i) || corners.some(([cx, cz]) => Math.hypot(x - cx, z - cz) <= band + 1e-9);
       samples.push({ x, z, clearance: nearCorner ? corner : band });
     }
   });
   return samples;
+}
+
+/** A room's pier runs, as PIER_RUNS names them. */
+function piersOf(name: string): readonly number[] {
+  return PIER_RUNS[name] ?? [];
 }
 
 /** Whether a round of `radius` centred at (x, z) stands inside the walls, keeping each sample's clearance from it. */
@@ -142,7 +154,7 @@ describe("the inner corners a fill may come near (INNER_CORNER_CLEARANCE_M)", ()
     expect(adam.some(([x, z]) => x !== undefined && z !== undefined && x < -4.4 && z > 4.1 && z < 8.3)).toBe(false);
   });
 
-  it("let a round come to the clearance across a step corner, and keep the band along the run of wall beside it", () => {
+  it("let a round come to the clearance across a step corner and along the step's walls, and keep the band along a run of wall that is not one", () => {
     const floor = floorOf("Reception Room");
     const radius = 1.5;
     const band = toRenderSpace(BANQUET_CHAIR_CLEARANCE_M);
@@ -154,10 +166,42 @@ describe("the inner corners a fill may come near (INNER_CORNER_CLEARANCE_M)", ()
     };
     expect(across(INNER_CORNER_CLEARANCE_M + 0.001)).toBe(true);
     expect(across(INNER_CORNER_CLEARANCE_M - 0.001)).toBe(false);
-    // Facing the lower section's side wall (x = 3.65) halfway down it: the band, not the corner's clearance.
-    const facing = (gap: number): boolean => discKeepsBand(floor, toRenderSpace(3.65 - radius - gap), toRenderSpace(3.5), toRenderSpace(radius), band, corner);
-    expect(facing(BANQUET_CHAIR_CLEARANCE_M + 0.001)).toBe(true);
-    expect(facing(BANQUET_CHAIR_CLEARANCE_M - 0.001)).toBe(false);
+    // Facing the lower section's side wall (x = 3.65, a step wall) halfway down it, 2.5 m from the step corner: the corner's clearance.
+    const facingStep = (gap: number): boolean => discKeepsBand(floor, toRenderSpace(3.65 - radius - gap), toRenderSpace(3.5), toRenderSpace(radius), band, corner);
+    expect(facingStep(INNER_CORNER_CLEARANCE_M + 0.001)).toBe(true);
+    expect(facingStep(INNER_CORNER_CLEARANCE_M - 0.001)).toBe(false);
+    // Facing the upper section's side wall (x = 4.8), 4 m from the step corner: the band.
+    const facingSide = (gap: number): boolean => discKeepsBand(floor, toRenderSpace(4.8 - radius - gap), toRenderSpace(-3.0), toRenderSpace(radius), band, corner);
+    expect(facingSide(BANQUET_CHAIR_CLEARANCE_M + 0.001)).toBe(true);
+    expect(facingSide(BANQUET_CHAIR_CLEARANCE_M - 0.001)).toBe(false);
+  });
+
+  it("count the Reception Room's step walls as piers, the runs that meet at its step corners, and keep the band on every other run beyond the corners' stretch", () => {
+    const walls = wallsOf("Reception Room");
+    const corners = innerCornersSlow(walls);
+    const piers = piersOf("Reception Room");
+    // Each step corner and the two runs that meet there: run i joins corner i to corner i + 1.
+    const meeting = walls.flatMap((corner, i) => (corners.some(([x, z]) => x === corner[0] && z === corner[1]) ? [(i - 1 + walls.length) % walls.length, i] : []));
+    expect([...piers].sort((a, b) => a - b)).toEqual([...meeting].sort((a, b) => a - b));
+    expect(piers).toHaveLength(4);
+    // No other room has pier runs.
+    expect(Object.keys(PIER_RUNS)).toEqual(["Reception Room"]);
+    // On the planner's floor, every stretch of a run that is not a step wall keeps the band, but within the band of a corner.
+    const floor = floorOf("Reception Room");
+    const band = toRenderSpace(BANQUET_CHAIR_CLEARANCE_M);
+    const corner = toRenderSpace(INNER_CORNER_CLEARANCE_M);
+    const onRun = (run: number, x: number, z: number): boolean => {
+      const [ax, az] = walls[run] ?? [0, 0];
+      const [bx, bz] = walls[(run + 1) % walls.length] ?? [0, 0];
+      return Math.abs((bx - ax) * (z - az) - (bz - az) * (x - ax)) < 1e-9 && x >= Math.min(ax, bx) - 1e-9 && x <= Math.max(ax, bx) + 1e-9 && z >= Math.min(az, bz) - 1e-9 && z <= Math.max(az, bz) + 1e-9;
+    };
+    for (const stretch of bandedWalls(floor, band, corner)) {
+      const run = walls.findIndex((_corner, i) => onRun(i, stretch.ax, stretch.az) && onRun(i, stretch.bx, stretch.bz));
+      expect(run, `stretch (${String(stretch.ax)}, ${String(stretch.az)})-(${String(stretch.bx)}, ${String(stretch.bz)})`).toBeGreaterThanOrEqual(0);
+      const middle = [(stretch.ax + stretch.bx) / 2, (stretch.az + stretch.bz) / 2] as const;
+      const nearCorner = corners.some(([x, z]) => Math.hypot(middle[0] - x, middle[1] - z) <= band + 1e-9);
+      expect(stretch.clearance, `run ${String(run)} at (${middle[0].toFixed(2)}, ${middle[1].toFixed(2)})`).toBe(piers.includes(run) || nearCorner ? corner : band);
+    }
   });
 
   it("with the clearance set to the band, keep the band from every wall, as a disc on the floor did before", () => {
@@ -192,7 +236,8 @@ function judgeTheFill(fill: typeof planBanquetFill, corner: number): void {
     // More guests than the room takes, so the fill is the room's whole fill.
     expect(plan.meetsTarget, name).toBe(false);
     const centres: Point[] = plan.tables.map((t) => [toRenderSpace(t.xM), toRenderSpace(t.zM)] as const);
-    const samples = wallSamples(walls, toRenderSpace(BANQUET_CHAIR_CLEARANCE_M), toRenderSpace(corner));
+    // The step walls keep the corners' clearance, whatever it is set to: they count as piers.
+    const samples = wallSamples(walls, toRenderSpace(BANQUET_CHAIR_CLEARANCE_M), toRenderSpace(corner), piersOf(name));
 
     // Every round keeps the walls' clearances, and the aisle between rings is kept.
     for (const [x, z] of centres) expect(roundKeeps(walls, samples, x, z, toRenderSpace(radius)), `${name}: the round at (${x.toFixed(2)}, ${z.toFixed(2)})`).toBe(true);
@@ -240,8 +285,15 @@ describe("a banquet fill on a shaped room's floor", () => {
     }, 120_000);
   }
 
-  it("seats what the rooms' floors take: 40 in the Saloon, 50 in the Reception Room and 50 in the Robert Adam Room", () => {
+  it("seats what the rooms' floors take: 40 in the Saloon, 60 in the Reception Room and 50 in the Robert Adam Room", () => {
     const seated = Object.fromEntries(SHAPED_ROOMS.map(({ name, guests }) => [name, fillOf(name, guests)?.chairs ?? 0]));
-    expect(seated).toEqual({ Saloon: 40, "Reception Room": 50, "Robert Adam Room": 50 });
+    expect(seated).toEqual({ Saloon: 40, "Reception Room": 60, "Robert Adam Room": 50 });
+  });
+
+  it("sets the Saloon's and the Robert Adam Room's rounds where it set them before the step walls counted as piers", () => {
+    // To the millimetre, and with no negative zero.
+    const centres = (name: string, guests: number): number[][] => (fillOf(name, guests)?.tables ?? []).map((t) => [Number(t.xM.toFixed(3)) + 0, Number(t.zM.toFixed(3)) + 0]);
+    expect(centres("Saloon", 60)).toEqual([[1.35, -1.25], [-4.35, -1.1], [4.15, 1.2], [-1.45, 1.25]]);
+    expect(centres("Robert Adam Room", 60)).toEqual([[-3.541, -1.541], [3.541, -1.541], [0, 0.555], [-3.541, 2.65], [-2.35, 6.4]]);
   });
 });

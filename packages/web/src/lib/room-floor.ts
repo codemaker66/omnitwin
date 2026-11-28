@@ -1,6 +1,6 @@
 import type { SpaceDimensions } from "@omnitwin/types";
 import { scaleForRendering, toRenderSpace } from "../constants/scale.js";
-import { computeBoundingBox, isPointInPolygon } from "../data/room-geometries.js";
+import { computeBoundingBox, isPointInPolygon, roomGeometries } from "../data/room-geometries.js";
 
 // ---------------------------------------------------------------------------
 // A room's floor: where furniture may stand.
@@ -65,6 +65,8 @@ export interface RoomFloor {
   readonly maxZ: number;
   readonly edges: readonly FloorEdge[];
   readonly walls: readonly FloorWall[];
+  /** Which of `edges` count as piers along their whole length (PIER_RUNS); none when absent. */
+  readonly pierEdges?: readonly number[];
 }
 
 /**
@@ -86,8 +88,12 @@ const FLUSH = 1e-6;
 /** Under this, a wall's direction has no part along an axis. */
 const STRAIGHT = 1e-9;
 
-/** The floor of an outline, render space. Fewer than three corners enclose nothing. */
-export function floorOfOutline(outline: readonly (readonly [number, number])[]): RoomFloor | undefined {
+/**
+ * The floor of an outline, render space. Fewer than three corners enclose
+ * nothing. `pierRuns` names the runs that count as piers along their whole
+ * length (PIER_RUNS), run i joining corner i to corner i + 1.
+ */
+export function floorOfOutline(outline: readonly (readonly [number, number])[], pierRuns: readonly number[] = []): RoomFloor | undefined {
   if (outline.length < 3) return undefined;
   let twiceArea = 0;
   outline.forEach(([x, z], i) => {
@@ -99,6 +105,7 @@ export function floorOfOutline(outline: readonly (readonly [number, number])[]):
   const turn = twiceArea > 0 ? 1 : -1;
   const edges: FloorEdge[] = [];
   const walls: FloorWall[] = [];
+  const pierEdges: number[] = [];
   outline.forEach(([ax, az], i) => {
     const [bx, bz] = outline[(i + 1) % outline.length] ?? [ax, az];
     const dx = bx - ax;
@@ -107,12 +114,14 @@ export function floorOfOutline(outline: readonly (readonly [number, number])[]):
     if (length === 0) return;
     const nx = (turn * -dz) / length;
     const nz = (turn * dx) / length;
+    if (pierRuns.includes(i)) pierEdges.push(edges.length);
     edges.push({ ax, az, bx, bz, nx, nz });
     if (Math.abs(dx) <= STRAIGHT) walls.push({ axis: "x", at: ax, from: Math.min(az, bz), to: Math.max(az, bz), roomSide: nx > 0 ? 1 : -1 });
     else if (Math.abs(dz) <= STRAIGHT) walls.push({ axis: "z", at: az, from: Math.min(ax, bx), to: Math.max(ax, bx), roomSide: nz > 0 ? 1 : -1 });
   });
   const box = computeBoundingBox(outline);
-  return { outline, minX: box.minX, maxX: box.maxX, minZ: box.minZ, maxZ: box.maxZ, edges, walls };
+  const floor: RoomFloor = { outline, minX: box.minX, maxX: box.maxX, minZ: box.minZ, maxZ: box.maxZ, edges, walls };
+  return pierEdges.length === 0 ? floor : { ...floor, pierEdges };
 }
 
 /** Whether an outline is the four corners of a rectangle centred on the origin: the room the dimensions alone describe. */
@@ -140,7 +149,7 @@ export function roomFloorOf(wallPolygon: readonly (readonly [number, number])[])
   if (floors.has(wallPolygon)) return floors.get(wallPolygon);
   const floor = isCentredRectangle(wallPolygon)
     ? undefined
-    : floorOfOutline(wallPolygon.map(([x, z]) => [toRenderSpace(x), toRenderSpace(z)] as const));
+    : floorOfOutline(wallPolygon.map(([x, z]) => [toRenderSpace(x), toRenderSpace(z)] as const), pierRunsOf(wallPolygon));
   floors.set(wallPolygon, floor);
   return floor;
 }
@@ -242,16 +251,43 @@ export function discWithinFloor(floor: RoomFloor, x: number, z: number, radius: 
  * a curve is a run of wall, so it keeps the full band.
  *
  * How far: this clearance holds for every point of the walls within one
- * band's width of an inner corner, measured straight from the corner; every
- * other point of every wall keeps the full band (bandedWalls). A ring this
- * near a corner is nearer than the band to every wall point within the band
- * less this clearance of it, so the stretch can be no shorter than that; one
- * band's width serves any clearance up to the band and lets the planner's
+ * band's width of an inner corner, measured straight from the corner, and
+ * along the whole length of a run of wall that counts as a pier (PIER_RUNS);
+ * every other point of every wall keeps the full band (bandedWalls). A ring
+ * this near a corner is nearer than the band to every wall point within the
+ * band less this clearance of it, so the stretch can be no shorter than that;
+ * one band's width serves any clearance up to the band and lets the planner's
  * round reach this clearance across the corner.
  *
  * Set to the band itself, every wall keeps the band, as before this rule.
  */
 export const INNER_CORNER_CLEARANCE_M = 0.15;
+
+/**
+ * The runs of wall that count as piers along their whole length: they keep
+ * INNER_CORNER_CLEARANCE_M from end to end, not only within a band's width of
+ * an inner corner, and follow it wherever it is set. Blake's decision, 28
+ * November 2026: the Reception Room's step walls count as piers, at 15 cm.
+ *
+ * Each run is named by its room and its place in that room's drawn outline
+ * (data/room-geometries): run i joins corner i to corner i + 1. Only the
+ * drawn outline itself carries them (roomFloorOf), so a room drawn from a
+ * stored outline has none. Every other run keeps the band beyond its
+ * corners' stretch.
+ */
+export const PIER_RUNS: Readonly<Record<string, readonly number[]>> = {
+  // The two runs that meet at each of the room's step corners (corners 3 and 6):
+  // the step's own short run and the lower section's side wall.
+  "Reception Room": [2, 3, 5, 6],
+};
+
+/** The pier runs of a drawn outline (PIER_RUNS), by the room it is drawn for; none for any other outline. */
+function pierRunsOf(wallPolygon: readonly (readonly [number, number])[]): readonly number[] {
+  for (const [name, runs] of Object.entries(PIER_RUNS)) {
+    if (roomGeometries[name]?.wallPolygon === wallPolygon) return runs;
+  }
+  return [];
+}
 
 /** The least turn back into the room that makes a vertex an inner corner. */
 const INNER_CORNER_TURN_RAD = Math.PI / 4;
@@ -294,16 +330,22 @@ const bandedWallCache = new WeakMap<RoomFloor, Map<string, readonly BandedWall[]
 
 /**
  * The floor's walls cut into stretches, each with the clearance a laid-out
- * group keeps from it (INNER_CORNER_CLEARANCE_M): `cornerClearance` within
- * `band` of an inner corner, `band` everywhere else. Render space.
+ * group keeps from it (INNER_CORNER_CLEARANCE_M): `cornerClearance` along a
+ * pier run (PIER_RUNS) and within `band` of an inner corner, `band`
+ * everywhere else. Render space.
  */
 export function bandedWalls(floor: RoomFloor, band: number, cornerClearance: number): readonly BandedWall[] {
   const key = `${String(band)}|${String(cornerClearance)}`;
   const known = bandedWallCache.get(floor)?.get(key);
   if (known !== undefined) return known;
   const corners = band > 0 ? innerCornersOf(floor) : [];
+  const piers = band > 0 ? floor.pierEdges ?? [] : [];
   const stretches: BandedWall[] = [];
-  for (const { ax, az, bx, bz } of floor.edges) {
+  for (const [index, { ax, az, bx, bz }] of floor.edges.entries()) {
+    if (piers.includes(index)) {
+      stretches.push({ ax, az, bx, bz, clearance: cornerClearance });
+      continue;
+    }
     const dx = bx - ax;
     const dz = bz - az;
     const lengthSq = dx * dx + dz * dz;
