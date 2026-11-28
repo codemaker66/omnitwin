@@ -24,11 +24,13 @@ export { isInsideFolder } from "../keys.js";
 
 /**
  * Said in the usage and printed at the start of every `run`: the launcher is
- * not safe to schedule until the conveyor's ledger reserves a budget before the
+ * never safe to schedule, since it books a session only after stopping it; the
+ * conveyor's shift lane is the one whose ledger reserves a budget before the
  * session starts.
  */
-export const ATTENDED = `Run it by hand and attended until the night-shift conveyor's ledger v2 lands. A run
-books its session once, after stopping it and reading its cost. Ctrl-C or Ctrl-Break (or a SIGTERM
+export const ATTENDED = `Run it by hand and attended, never on a schedule. The conveyor's \`shift tick\`
+reserves its budget before a session starts; a run books its session once, after stopping it and
+reading its cost. Ctrl-C or Ctrl-Break (or a SIGTERM
 on Linux and macOS) stops the run the same way: it interrupts the session and waits for it, and
 books the platform's figure once it has stopped; a session it has to archive is booked at its
 whole budget as unknown. One press that reaches the launcher twice (from the terminal and from

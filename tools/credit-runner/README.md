@@ -11,9 +11,10 @@ the part that turns such a pot into reviewed patches.
 
 ## Status: run it by hand, attended
 
-`sandbox run` is for a person at the keyboard until the night-shift conveyor's
-ledger v2 lands. Until then a session's ledger line is written once the launcher
-has stopped it and read its cost, and nothing locks the check-then-spend step, so
+`sandbox run` is for a person at the keyboard, never a schedule. Unlike the
+conveyor's `shift tick`, whose ledger reserves the budget before a session starts,
+it writes a session's ledger line once it has stopped it and read its cost, and
+nothing locks the check-then-spend step, so
 two launchers started at once can both pass the spend check.
 
 A graceful stop is booked before the launcher ends. Ctrl-C or Ctrl-Break (or a

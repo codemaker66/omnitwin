@@ -52,7 +52,7 @@ describe("the CLI's own words", () => {
   it("says in its usage that the launcher is run by hand and attended, with a neutral job label", () => {
     // The words as printed, whatever the line breaks.
     const said = ATTENDED.replace(/\s+/gu, " ");
-    expect(said).toContain("Run it by hand and attended until the night-shift conveyor's ledger v2 lands");
+    expect(said).toContain("Run it by hand and attended, never on a schedule. The conveyor's `shift tick` reserves its budget before a session starts; a run books its session once, after stopping it and reading its cost.");
     expect(said).toContain("Do not schedule or loop `sandbox run`");
     // What a stop does: the platform's figure once the session has stopped, the whole budget when it had to be archived.
     expect(said).toContain(
