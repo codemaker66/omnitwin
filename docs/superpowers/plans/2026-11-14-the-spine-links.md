@@ -113,6 +113,14 @@ erasure module's own rule (`tiedToAnotherPerson`, one expression for both). Whoe
 to an event teaches erasure and the 24-month pass the same day. The note #436 adds,
 `docs/engineering/the-spine.md`, describes it as built (the design's section 5.8 carries the amendment).
 
+**Amended 28 November 2026, after the review of #436's fix round.** Three additions to the amendment above,
+built in #436 and set out in the design's section 5.8 under the same date. What refuses an erasure is read apart
+from own and near, so the links never make erasure, or the 24-month pass's reading of who is kept, refuse less
+than before them. When the pass removes a kept person's enquiry, the name the join copied from it leaves the
+events the join made. And `PATCH /enquiries/:id` (`writeEnquiryEdit` in `packages/api/src/routes/enquiries.ts`,
+`followEnquiryName` in `packages/api/src/services/people-erasure.ts`) carries an edit of an enquiry's name to
+those copies: a write to events this plan did not list, which that amendment approves and bounds.
+
 ## Global Constraints
 
 - **One definition of "must have an event"** (Task 1). The writers, the SQL join and the count each follow it,

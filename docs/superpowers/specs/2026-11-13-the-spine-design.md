@@ -493,6 +493,40 @@ treats 0 as "not stated", never as a fact. Piece C shows them.
 > Whoever adds a new way to tie a record to an event teaches erasure and the 24-month pass the same day. The
 > note #436 adds, `docs/engineering/the-spine.md`, describes it as built.
 
+> **Amended 28 November 2026, after the review of #436's fix round: what keeps a person, the name the join
+> copies, and one new write path.** This adds to the amendment above; its words stand.
+>
+> - **What refuses an erasure is read apart from own and near.** The links never make erasure refuse less than
+>   it did before them. A confirmed booking or live hold, or a deposit request naming the event, keeps the
+>   person in an event of theirs: an own event, or any event a booking from their enquiry sits in, unless it is
+>   the event of a deal made from their enquiry that another live person leads, or one laid out from that
+>   deal's proposal. That holds whoever made the booking and whoever else points at the event. Another person's
+>   record pointing at such an event makes it near for what is reworded and kept, never for what keeps the
+>   person. The 24-month pass reads who is kept the same way.
+> - **The copied name leaves with the enquiry.** When the 24-month pass keeps a person for a booking and
+>   removes their enquiries that never became one, an event the join made for an enquiry that no longer exists
+>   loses what the join copied. If nothing points at the event any more, it is renamed `Event` and its client
+>   name cleared, whatever they hold. If something still points at it, it may be in use, so a name typed on it
+>   since stays: each of its name and its client name goes only while it still equals the removed enquiry's
+>   name as the join wrote it. An event the join made for a deal or a proposal of the removed enquiry loses its
+>   client name on the same test and keeps its own name.
+> - **A new write path, approved here: an edit of an enquiry's name carries to the join's copies.** This is a
+>   write to events that the design did not list; it is approved within these bounds. `PATCH /enquiries/:id`
+>   is the one place an enquiry's name changes after the enquiry is made. When it changes the name, in the same
+>   transaction, it locks the enquiry row before any event row (the writers' order, in the amendment of
+>   22 November on the full lock order above), reads the old name under that lock and writes the enquiry. It
+>   then updates only events of the enquiry's own venue that the join made and still stands behind (a row of
+>   `event_link_joins` for that venue: made, not undone), for that enquiry or for a deal or a proposal made from
+>   it, and only a column that still holds the old name as the join wrote it: the name and the client name of
+>   an event made for the enquiry, the client name of one made for its deal or proposal. They take what the
+>   join would write from the new name. When the old name gave the join nothing to copy, the edit follows
+>   nothing. What a person sees: an event the join named from an enquiry follows the enquiry's name until staff
+>   change the event's name. With that, the pass compares with what the event holds. A test fails when
+>   production code gains another write of an enquiry's name, in a form the test can read, that does not carry
+>   the copies.
+>
+> The note `docs/engineering/the-spine.md` describes all three as built, with the cases that prove each.
+
 ## 6. The rule in the database, and the check that proves it
 
 The definition of which records must have an event is in section 5.1. There is one.
