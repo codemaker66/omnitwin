@@ -23,9 +23,13 @@ import { openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase
 // case runs, on the same starting rows (a savepoint puts them back between):
 //   - the join alone;
 //   - the writer alone, which must arrive where the join alone does;
-//   - except on the one row where a writer abstains (writerAbstains, below):
-//     there the writer must write nothing, and the join run after it must
-//     arrive where the join alone does.
+//   - except where a writer abstains: it answers that the enquiry's records
+//     reach several events (where the join lists the enquiry), the deal's
+//     writer refuses a deal an older open deal of its enquiry waits beside, or
+//     the one row writerAbstains names (below). There what the writer left is
+//     read back from the database, never taken from its answer: it must have
+//     written nothing, and the join run after it must arrive where the join
+//     alone does.
 // (Elsewhere the join run after the writer can add nothing: the join never
 // touches a record that has its link, and where the writer writes nothing
 // the rows are the join's own. It is run there only to show, when the two
@@ -450,8 +454,9 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
 
   /** What the writer answered, and where it left the case's records. */
   type Written =
-    /** It wrote what it decided (or abstained): the records as it left them, and the deal it made. */
-    | { readonly answer: "wrote"; readonly standing: Standing; readonly dealId: string | null }
+    /** It wrote what it decided, or abstained (its records reach several events): the records as it left them, read
+     *  back from the database, and the deal it made. */
+    | { readonly answer: "wrote" | "abstained"; readonly standing: Standing; readonly dealId: string | null }
     /** The deal's writer refused the deal (EVENT_HAS_OPEN_DEAL), naming a deal. */
     | { readonly answer: "refused"; readonly code: string; readonly namedDealId: string };
 
@@ -461,9 +466,9 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     if (k.writer === "ensureEnquiryEvent") {
       if (seeded.enquiryId === null) throw new Error("The enquiry's writer needs an enquiry");
       const outcome = await ensureEnquiryEvent(conn, seeded.enquiryId, fixed.venue.admin.id);
-      // Refused because its records reach several events: nothing is written, and the enquiry is for the join's list.
+      // Refused because its records reach several events: what it left is read back (it must be nothing).
       if (!outcome.ok && outcome.code === "ENQUIRY_REACHES_SEVERAL_EVENTS") {
-        return { answer: "wrote", standing: { enquiry: "listed", deal: null, olderDeal: null }, dealId: null };
+        return { answer: "abstained", standing: await where(c, seeded, null), dealId: null };
       }
       return { answer: "wrote", standing: await where(c, seeded, null), dealId: null };
     }
@@ -472,8 +477,8 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     });
     if (!outcome.ok) return { answer: "refused", code: outcome.code, namedDealId: outcome.dealId };
     const dealId = await insertDeal(c, seeded, outcome.eventId);
-    // Made with no event while its enquiry's records reach several: the join lists the enquiry and the deal waits.
-    if (outcome.eventId === null) return { answer: "wrote", standing: { enquiry: "listed", deal: "no event", olderDeal: null }, dealId };
+    // Made with no event while its enquiry's records reach several: what it left is read back (no link, no event).
+    if (outcome.eventId === null) return { answer: "abstained", standing: await where(c, seeded, dealId), dealId };
     return { answer: "wrote", standing: await where(c, seeded, dealId), dealId };
   }
 
@@ -518,7 +523,7 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       const written = await write(c, k, seeded);
       const left = `${shown(await where(c, seeded, null))}; ${await counted(c)}`;
       const base = { olderDealId: seeded.olderDealId, joinAlone, written, found, left, proposals };
-      const dealId = written.answer === "wrote" ? written.dealId : null;
+      const dealId = written.answer === "refused" ? null : written.dealId;
       const agrees = written.answer === "wrote" && shown(written.standing, ["enquiry", "deal"]) === shown(joinAlone, ["enquiry", "deal"]);
       if (!writerAbstains(k) && agrees && seeded.olderDealId === null) return { ...base, joinAfterWriter: null };
       await join(c);
@@ -557,6 +562,13 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         expect(result.left, "what the refusal left").toBe(result.found);
         expect(joinAlone.deal, "the new deal, by the join alone").toMatch(/^(?:listed|no event)$/u);
         expect(after, "the join, run after the refusal").toBe(shown(joinAlone, ["enquiry", "olderDeal"]));
+      } else if (written.answer === "abstained") {
+        // Its records reach several events: the writer wrote nothing, the join alone lists the enquiry, and the join
+        // after the writer arrives where the join alone does.
+        expect(shown(written.standing, ["enquiry", "deal"]), "what the writer left")
+          .toBe(k.writer === "eventForNewDeal" ? "enquiry: no event; deal: no event" : "enquiry: no event");
+        expect(joinAlone.enquiry, "the enquiry, by the join alone").toBe("listed");
+        expect(after, "the join, run after the writer").toBe(shown(joinAlone));
       } else if (writerAbstains(k)) {
         expect(shown(written.standing, ["enquiry"]), "the writer alone, which abstains").toBe("enquiry: no event");
         expect(after, "the join, run after the writer").toBe(shown(joinAlone));
