@@ -457,10 +457,22 @@ export async function placedObjectRoutes(
       // was written back. FOR UPDATE conflicts with FOR KEY SHARE: the pass
       // waits for this save, or this save for the pass, and the note this save
       // reads is the one it writes. Taken first, so this save never holds a
-      // weaker lock on the row while it waits for the stronger. The cost: for
-      // the rest of this save, any other transaction that inserts or updates a
-      // row referencing this layout (a foreign-key check, FOR KEY SHARE) waits
-      // behind it. A plan claimed since the access read is locked for nothing.
+      // weaker lock on the row while it waits for the stronger.
+      //
+      // So this save takes the layout's row before migration 0058's root lock,
+      // which the advance's statement trigger takes, as a submit, a claim and
+      // an erasure already do. Planner writes take the root lock shared, so
+      // they never wait on one another for it; but a queued exclusive taker of
+      // it (the kill switch, a foundry write) can make this save wait behind it
+      // for up to deadlock_timeout, which PostgreSQL resolves by reordering its
+      // queue. Nothing aborts, and no note is at risk. No cycle forms because
+      // the only exclusive holders of the root lock never lock a layout row; if
+      // one ever did, the deadlock is answered 409 RETRY (the catch below).
+      //
+      // The cost: for the rest of this save, any other transaction that
+      // inserts or updates a row referencing this layout (a foreign-key check,
+      // FOR KEY SHARE) waits behind it. A plan claimed since the access read is
+      // locked for nothing.
       if (result.config.isPublicPreview && parsed.data.notesIncluded !== true) {
         await tx.select({ id: configurations.id }).from(configurations)
           .where(eq(configurations.id, configId))
@@ -528,8 +540,12 @@ export async function placedObjectRoutes(
       };
     }).catch((error: unknown) => {
       // A deadlock or serialisation failure rolled the whole save back. A
-      // submit locks the layout's row before migration 0058's global lock,
-      // which this save takes first, so the two can deadlock.
+      // declared save takes migration 0058's root lock (its advance's
+      // statement trigger) before the layout's row; an undeclared save of a
+      // guest plan takes the row first (above), as a submit does. Writes that
+      // hold them in opposite orders can deadlock, behind a queued exclusive
+      // taker of the root lock; PostgreSQL usually resolves that by reordering
+      // its queue, and a deadlock it does not is asked to try again here.
       const pgCode = lockConflictOf(error);
       if (pgCode === null) throw error;
       request.log.warn({ event: "placed_objects.batch.retry", configId, pgCode }, "layout save met a lock conflict");

@@ -378,8 +378,8 @@ export async function persistAutoSaveSnapshot(
       // A guest plan's piece that holds a note goes only with a removal that
       // says it was read with the notes, as on the single-piece removal
       // (lib/guest-plan-notes.ts); the whole snapshot is refused otherwise.
-      // Its updates cannot touch a note: they carry no details and keep the
-      // stored ones (metadataForObject). Read under the row this snapshot has
+      // Its updates cannot touch a note: they never carry one, and keep the
+      // stored note (metadataForObject). Read under the row this snapshot has
       // just advanced, and under the pieces' own locks.
       const declared = new Set(snapshot.deletesReadWithNotes ?? []);
       const undeclared = snapshot.deletes.filter((id) => !declared.has(id));

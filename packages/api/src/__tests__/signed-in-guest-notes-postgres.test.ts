@@ -17,8 +17,8 @@ import { registerAutoSave } from "../ws/auto-save.js";
 // next save then went through the signed-in batch, which stored each piece as
 // sent: every note on the plan was erased. #388's web reads the plan again
 // through the signed-in route, which shows staff every note, before it saves
-// there, and says so on the save (`notesIncluded`). A save that does not say
-// so is settled note by note, as #389 settles a guest's.
+// there, and #505's (T-759 part 2a) says so on the save (`notesIncluded`). A
+// save that does not say so is settled note by note, as #389 settles a guest's.
 //
 // This drives the whole app on the migrated database. Opt-in, disposable
 // PostgreSQL only; .env is never consulted.
@@ -134,7 +134,8 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
   }
 
   /** A save through the signed-in batch, as venue staff. `notesIncluded`: the
-   *  document was read with the plan's notes (#388's web, read again signed in). */
+   *  document was read with the plan's notes (#388's web reads it again signed
+   *  in; #505's, T-759 part 2a, says so on the save). */
   async function staffSave(plan: Plan, pieces: readonly Record<string, unknown>[], notesIncluded?: boolean): Promise<Answer> {
     const response = await server.inject({
       method: "POST", url: `/configurations/${plan.id}/objects/batch`, headers: staff,
@@ -218,8 +219,9 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
   }, 60_000);
 
   // -------------------------------------------------------------------------
-  // #388's web: read again through the signed-in route, which shows staff
-  // every note, and saved saying so. Every change staff make there lands.
+  // The planner since #505 (T-759 part 2a): read again through the signed-in
+  // route (#388), which shows staff every note, and saved saying so. Every
+  // change staff make there lands.
   // -------------------------------------------------------------------------
 
   it("takes a staff save that says it read the notes as sent: a note cleared, a note rewritten, a noted piece removed, the floor cleared", async () => {
