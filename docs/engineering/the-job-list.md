@@ -311,7 +311,8 @@ server wakes then, or a poke comes), and then waits out its 5 minutes. At each p
 that plans such a claim, the worker logs a warning that names up to 10 of them by job
 id and kind (never a payload) and says how many more there are
 (`STANDING_CLAIMS_NAMED`): a log line, not an alert, because it comes again at every
-recheck a minute apart, while the alerts each say one event once. A due queued row that
+pass that plans the claim (the recheck a minute later, or sooner when a poke or another
+job's time brings a pass), while the alerts each say one event once. A due queued row that
 another server's claim has written but not yet committed is not planned that way: it
 reads as due, so every other server passes every 250 ms until that claim commits or the
 server ends it, which with a stalled client is at the worker's call limit (below). The
@@ -406,7 +407,8 @@ then moves focus to the page's body) or is still in the row that acted. After an
 it goes back to that row's own control if the job is still listed, and otherwise to the
 heading; after a read a person asked for, to the heading; after the self-test (its
 verdict or its failure), to "Run the self-test", which is enabled again by then, unless
-a row's action is still out, whose own control gets focus back when it ends. Focus the
+a row's action is still out, whose own control, or the heading if its row has gone, gets
+focus back when it ends. Focus the
 person has moved elsewhere meanwhile is left where it is. The self-test's verdict
 and each action that went through ("Put back on the list: jobs.selftest, The platform."
 or "Closed: jobs.daily, The platform.") are said in one polite live region in the
@@ -471,6 +473,7 @@ described by its row, so two open note forms have two Cancel buttons that sound 
 "Run the self-test" has no line saying what it does (it adds one harmless job and says
 what became of it), unlike Try again and Close; and "Your note is kept with it." does not
 say for how long (an abandoned job and its note are deleted 90 days after it was closed).
+When the heading takes focus it shows the browser's own focus ring, not the house's.
 
 The routes behind it are in `routes/admin-jobs.ts`, mounted at `/admin/jobs`. All four
 are for platform administrators only, and none returns a job's payload.
@@ -609,7 +612,8 @@ migration).
   source, not run, and it is not known whether Neon's proxy passes the server's own
   message on before it closes the connection. The pooled rehearsal (Switch the worker
   on, step 1) runs it.
-- Stuck work in a browser: the walk on this head read the browser's accessibility tree;
+- Stuck work in a browser: the stage-1 walk (28 November, at 6039f3e9) read the browser's
+  accessibility tree;
   no screen reader was run. It used one browser engine, on a development build, and did
   not test reduced motion, zoom or high contrast.
 - What an alert carries in Sentry: seen only against a stand-in ingest in the tests,
@@ -627,7 +631,13 @@ settled before email relies on them:
   issues. Cap them or group them.
 - **A handler's own error text** reaches the alert, the log and `last_error`.
   `jobErrorText` removes query parameters and email addresses, not a name or an amount,
-  so a handler must not put one in an error's message.
+  so a handler must not put one in an error's message. A handler's own failed statement
+  is still recorded as Drizzle's "Failed query:" with the statement's text (its
+  parameters removed): give handlers the worker's rule, the server's code or fixed
+  words, before one runs a statement of its own.
+- **Try again on a job that sends email.** Before an email kind is on the list, Try
+  again on its row names who is emailed and what is sent, and asks for confirmation when
+  it would email a guest.
 - **Who pressed Try again or Close.** The only record is the job's own `resolved_by`,
   `resolved_at` and `resolution`: the next action overwrites it, and the daily tidy
   deletes it with the row after 90 days. It needs an audit record of its own. The Close
@@ -694,6 +704,11 @@ newest entry on master: drizzle's migrator applies a migration only when its `wh
 later than the newest one recorded as applied, and would skip an older one. See
 [deploy ordering](deploy-ordering.md).
 
+Renumbering changes these together: the file's name; the number in its header (two lines);
+the journal entry's `tag` and its `when`; the two comments in `db/schema.ts`; the places in
+this note that name the number; the T-702 row; and the three places in the pull request's
+description that name it.
+
 The same migration changes `email_sends`, for the next stage; nothing writes the new
 columns yet. It adds nine nullable columns (`venue_id`, `event_id`, `enquiry_id`,
 `from_header`, `reply_to`, `html`, `first_tried_at`, `delivered_at`, `expires_at`) and
@@ -741,7 +756,7 @@ would deadlock with the opposite writer and stall email traffic behind every wai
 this one is kept, and the merge is made with no erasure in progress and outside the
 nightly clean-up run (02:00 UTC).
 
-This pull request builds on T-774, a change of its own that merged to master first (#508,
-28 November): `createDbConnection`'s listener for a client the server ends while it is
+Stage 1 builds on T-774 (#508, merged 28 November): `createDbConnection`'s listener for a
+client the server ends while it is
 lent out (see How the worker runs). The worker's idle limit ends such sessions, and
 without that listener ending one would end the API process.
