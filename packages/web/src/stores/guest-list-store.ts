@@ -73,8 +73,9 @@ export interface MountRead {
 
 /**
  * One press of the Print button: what it recorded, what it met, and what it saw just before it
- * recorded. The page state makes one as the press begins (`beginPrint`) and reads it as the press
- * ends; the page sets `otherPrint`.
+ * recorded. The page state makes one as the press begins (`beginPrint`), sets `otherPrint` when
+ * the browser's own Print command prints meanwhile (`browserPrinting`), and reads it as the press
+ * ends.
  */
 export interface PrintPress {
   /** The page's list just before the press last recorded its print, and just after. Null until it records. */
@@ -174,6 +175,14 @@ export interface GuestListState {
    * (once noted, that stands), and the page's list just before and just after.
    */
   recordPress(press: PrintPress, record: () => void): void;
+  /**
+   * The browser's own Print command is about to record a print: a sheet is
+   * going out now. Every press of the Print button still going on this plan
+   * is told so (`otherPrint`), wherever the planner is by then: a press
+   * outlives the paper it was pressed on. And a showing word that nothing was
+   * printed is put away, as that stops being so.
+   */
+  browserPrinting(): void;
   /**
    * The press's dialog is about to open. The sheet it prints is the one to
    * use, so a showing word that a printout was made from an older copy is put
@@ -338,6 +347,13 @@ let pagesHere = 0;
  * takes nothing back on a plan it did not begin on.
  */
 const pressSession = new WeakMap<PrintPress, Session>();
+/**
+ * The presses of the Print button begun and not yet ended. A press outlives
+ * the paper it was pressed on (the planner can leave and come back while its
+ * save waits), so they are kept here, where every mount of the paper reaches
+ * them through `browserPrinting`.
+ */
+const pressesGoing = new Set<PrintPress>();
 
 /**
  * Whether anything is waiting to be kept, or being kept: on the page's plan,
@@ -527,10 +543,10 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             session.ordinary = since.ordinary || waiting.ordinary;
             session.ifOther = since.ifOther ?? waiting.ifOther;
             // The word that a printout was made from an older copy is never put away for this one:
-            // the planner still has that sheet in hand. Nor is the word that a print was held: it
-            // says the same of the other tab, and what to do about the print.
-            const showing = get().notice?.kind;
-            if (showing !== "print-of-older-copy" && showing !== "print-held") set({ notice: { kind: "other-tab-busy" } });
+            // the planner still has that sheet in hand. Every other word gives way to it, the word
+            // that nothing was printed included: that one is said only when nothing waits, so this
+            // answer is about a later change, which is not kept yet.
+            if (get().notice?.kind !== "print-of-older-copy") set({ notice: { kind: "other-tab-busy" } });
             if (pagesHere > 0) scheduleSave(session);
             return BUSY;
           }
@@ -591,7 +607,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           if (isCurrent(session)) {
             set({ kept: true });
             // The change that was waiting on another tab is kept now. The word that a print was
-            // held is left showing: it still says what to do, and the Print button puts it away.
+            // held is left showing: it still says what to do, and the next print puts it away.
             if (get().notice?.kind === "other-tab-busy") set({ notice: null });
             // This save went over a copy another tab had kept, and the page says so. The word that
             // a printout was made from an older copy is never put away for it: it still holds, and
@@ -890,7 +906,18 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       beginPrint() {
         const press: PrintPress = { before: null, recorded: null, waitingBefore: false, olderCopySaid: false, otherPrint: false };
         if (current !== null) pressSession.set(press, current);
+        pressesGoing.add(press);
         return press;
+      },
+
+      browserPrinting() {
+        const session = current;
+        if (session === null) return;
+        for (const press of pressesGoing) {
+          if (pressSession.get(press) === session) press.otherPrint = true;
+        }
+        // A sheet is going out now, so "nothing was printed" stops being so.
+        if (get().notice?.kind === "print-held") set({ notice: null });
       },
 
       recordPress(press, record) {
@@ -903,56 +930,69 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       },
 
       printMade(press) {
-        const session = current;
-        if (session === null || pressSession.get(press) !== session) return;
-        if (!press.otherPrint && get().notice?.kind === "print-of-older-copy") set({ notice: null });
+        try {
+          const session = current;
+          if (session === null || pressSession.get(press) !== session) return;
+          if (!press.otherPrint && get().notice?.kind === "print-of-older-copy") set({ notice: null });
+        } finally {
+          // The press has ended, whichever way this returned.
+          pressesGoing.delete(press);
+        }
       },
 
       async printNotMade(press, held) {
-        const session = current;
-        if (session === null || pressSession.get(press) !== session) return;
-        // Only what this press alone left can be taken back or put away.
-        const alone = press.recorded !== null && !press.waitingBefore && !press.otherPrint;
-        if (alone) {
-          // A try another caller started just as this press's own answered is waited for: what it
-          // leaves is what counts.
-          while (session.running !== null) await session.running;
-          if (!isCurrent(session)) return;
-        }
-        let tookBack = false;
-        if (alone && session.unsaved && !session.ordinary && session.running === null) {
-          const onPage = get().list;
-          const gaveWay = session.gaveWay;
-          let back: GuestList | null = null;
-          if (onPage === press.recorded) {
-            // The record is all that waits: the list from before the press is the page's list again.
-            back = press.before;
-          } else if (gaveWay !== null && onPage === gaveWay.shown) {
-            // Or the record gave way and is waiting on their list: their list, as the device holds it.
-            back = gaveWay.theirs;
+        try {
+          const session = current;
+          if (session === null || pressSession.get(press) !== session) return;
+          // Only what this press alone left can be taken back or put away.
+          const isAlone = (): boolean => press.recorded !== null && !press.waitingBefore && !press.otherPrint;
+          if (isAlone()) {
+            // A try another caller started just as this press's own answered is waited for: what it
+            // leaves is what counts.
+            while (session.running !== null) await session.running;
+            if (!isCurrent(session)) return;
           }
-          if (back !== null) {
-            clearTimer(session);
-            nothingWaiting(session);
-            set({ list: back });
-            tookBack = true;
+          // Read again, and everything below goes by this reading: the browser's own Print command
+          // may have recorded a print during that wait.
+          const alone = isAlone();
+          let tookBack = false;
+          if (alone && session.unsaved && !session.ordinary && session.running === null) {
+            const onPage = get().list;
+            const gaveWay = session.gaveWay;
+            let back: GuestList | null = null;
+            if (onPage === press.recorded) {
+              // The record is all that waits: the list from before the press is the page's list again.
+              back = press.before;
+            } else if (gaveWay !== null && onPage === gaveWay.shown) {
+              // Or the record gave way and is waiting on their list: their list, as the device holds it.
+              back = gaveWay.theirs;
+            }
+            if (back !== null) {
+              clearTimer(session);
+              nothingWaiting(session);
+              set({ list: back });
+              tookBack = true;
+            }
           }
-        }
-        const showing = get().notice?.kind;
-        // The older-copy word is of no printout when this press alone caused it.
-        const ownOlderCopy = showing === "print-of-older-copy" && alone && !press.olderCopySaid;
-        const nothingWaits = !session.unsaved && session.running === null;
-        if (held) {
-          // An earlier print's word, or one a sheet of the browser's own command may be owed, is never put away.
-          if (showing === "print-of-older-copy" && !ownOlderCopy) return;
-          // "Nothing was printed" is said only when it is so and nothing is left waiting. While a
-          // change still waits (the planner's own, or the record of a sheet that did go out), the
-          // busy word the save set stands: it says the change is not kept yet.
-          if (nothingWaits && !press.otherPrint) set({ notice: { kind: "print-held" } });
-          else if (ownOlderCopy) set({ notice: null });
-        } else if (ownOlderCopy || (tookBack && showing === "other-tab-busy")) {
-          // The planner left the paper: nothing is said, and a word about what no longer waits is put away.
-          set({ notice: null });
+          const showing = get().notice?.kind;
+          // The older-copy word is of no printout when this press alone caused it.
+          const ownOlderCopy = showing === "print-of-older-copy" && alone && !press.olderCopySaid;
+          const nothingWaits = !session.unsaved && session.running === null;
+          if (held) {
+            // An earlier print's word, or one a sheet of the browser's own command may be owed, is never put away.
+            if (showing === "print-of-older-copy" && !ownOlderCopy) return;
+            // "Nothing was printed" is said only when it is so and nothing is left waiting. While a
+            // change still waits (the planner's own, or the record of a sheet that did go out), the
+            // busy word the save set stands: it says the change is not kept yet.
+            if (nothingWaits && !press.otherPrint) set({ notice: { kind: "print-held" } });
+            else if (ownOlderCopy) set({ notice: null });
+          } else if (ownOlderCopy || (tookBack && showing === "other-tab-busy")) {
+            // The planner left the paper: nothing is said, and a word about what no longer waits is put away.
+            set({ notice: null });
+          }
+        } finally {
+          // The press has ended, whichever way this returned.
+          pressesGoing.delete(press);
         }
       },
 
@@ -1030,6 +1070,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         if (current !== null) retire(current, false);
         current = null;
         watchLeaving();
+        pressesGoing.clear();
         pagesHere = 0;
         wentOverAnother.clear();
         notKeptOnLeaving.clear();

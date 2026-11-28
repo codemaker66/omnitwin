@@ -16,7 +16,7 @@ import { KIT_PARAM } from "../lib/guest-list/kit-switch.js";
 import { printedFromOlderCopy, type GuestList } from "../lib/guest-list/model.js";
 import { byTable, covers, markPrinted, placeCards, tablePlanAZ, type Sheet } from "../lib/guest-list/paper.js";
 import { guestListStore, type GuestListStore } from "../lib/guest-list/store.js";
-import { useGuestListStore, type GuestListState, type PrintPress } from "../stores/guest-list-store.js";
+import { useGuestListStore, type GuestListState } from "../stores/guest-list-store.js";
 import "./GuestPaperPage.css";
 
 // ---------------------------------------------------------------------------
@@ -275,8 +275,6 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
   const ours = useRef(false);
   /** False once the planner has left the paper: what is on screen then is another page. */
   const here = useRef(false);
-  /** The press of the Print button that is running, if one is. */
-  const pressing = useRef<PrintPress | null>(null);
   const [printing, setPrinting] = useState(false);
 
   // The browser's own Print command (a menu, a keyboard shortcut) records the
@@ -299,18 +297,21 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
   // this tab's version was kept, the two sheets share the number, and the next
   // print takes the next one.
   //
-  // When it is used while a press of the Print button is running, the press is
-  // told: a sheet did go out. A press that then ends with no dialog of its own
-  // takes nothing back and puts no word away, and the record of that sheet
-  // stays waiting until it is kept.
+  // The page state is told first that a sheet is going out. A press of the
+  // Print button that is still going is told through it, wherever it was
+  // pressed: the planner can leave the paper and come back while a press's save
+  // waits, so this mount may not be the one that press began on. A press that
+  // then ends with no dialog of its own takes nothing back and puts no word
+  // away, and the record of that sheet stays waiting until it is kept. A word
+  // that nothing was printed is put away, as it stops being so.
   useEffect(() => {
     here.current = true;
     const onBeforePrint = (): void => {
       // The button records its own print before it opens the dialog. Every other print is recorded
-      // here, one asked of the browser while a press of the button is running included: the press
-      // is told first, then the print is recorded like any other.
+      // here, one asked of the browser while a press of the button is going included: the page
+      // state is told first, then the print is recorded like any other.
       if (ours.current) return;
-      if (pressing.current !== null) pressing.current.otherPrint = true;
+      useGuestListStore.getState().browserPrinting();
       recordPrint();
       void useGuestListStore.getState().flush();
     };
@@ -349,7 +350,6 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       return s.changeWaiting() && s.kept && !s.unread;
     };
     const press = page().beginPrint();
-    pressing.current = press;
     /** The dialog opened. */
     let made = false;
     /** The button stopped with the paper still on the screen. */
@@ -429,7 +429,6 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
         // taken back or put away, and a press stopped on the paper says so when nothing waits.
         if (!made) await page().printNotMade(press, held);
       } finally {
-        pressing.current = null;
         busy.current = false;
         setPrinting(false);
       }

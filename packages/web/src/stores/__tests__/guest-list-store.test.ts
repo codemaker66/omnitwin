@@ -92,6 +92,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * A wait for the lock that a case holds a save on. Each is let go as its case
+ * ends, so a case that fails before letting go cannot leave every later case
+ * waiting on that save.
+ */
+const lockWaits: { readonly resolve: (value: undefined) => void }[] = [];
+function aLockWait(): { readonly promise: Promise<undefined>; readonly resolve: (value: undefined) => void } {
+  const wait = deferred<undefined>();
+  lockWaits.push(wait);
+  return wait;
+}
+afterEach(() => {
+  for (const wait of lockWaits.splice(0)) wait.resolve(undefined);
+});
+
 describe("guest list page state: constants", () => {
   it("saves within 600 ms and keeps thirty undo steps", () => {
     expect(AUTOSAVE_MS).toBe(600);
@@ -2072,17 +2087,6 @@ describe("guest list page state: the browser is asked before the tab goes while 
     return leaving.defaultPrevented;
   }
 
-  /** The waits for the lock a case began. Each is let go as the case ends, so a case that fails cannot leave the next one waiting on its save. */
-  const lockWaits: { readonly resolve: (value: undefined) => void }[] = [];
-  function aLockWait(): { readonly promise: Promise<undefined>; readonly resolve: (value: undefined) => void } {
-    const wait = deferred<undefined>();
-    lockWaits.push(wait);
-    return wait;
-  }
-  afterEach(() => {
-    for (const wait of lockWaits.splice(0)) wait.resolve(undefined);
-  });
-
   /**
    * A device on which another tab holds the list's lock past the bound: every
    * save answers busy until that tab has finished. A save made after
@@ -2686,7 +2690,7 @@ describe("guest list page state: a press of the Print button", () => {
 
   it("takes nothing back when a print was already waiting to be kept as the press recorded: that sheet's number is kept once the other tab has finished", async () => {
     const { backend, store } = device();
-    const gate = deferred<undefined>();
+    const gate = aLockWait();
     let busy = false;
     let holdNext = false;
     const waits: GuestListStore = {
@@ -2913,7 +2917,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
   });
 
-  it("a later busy answer leaves the print-held words showing, and so does the save that lands", async () => {
+  it("a later busy answer puts the busy words in place of the print-held words; a save that lands leaves the print-held words showing", async () => {
     const { backend, store } = device();
     const { waits, say } = answering(store);
     await openedWith(waits);
@@ -2925,19 +2929,159 @@ describe("guest list page state: a press of the Print button", () => {
     await state().printNotMade(press, true);
     expect(state().notice).toEqual({ kind: "print-held" });
 
-    // A change made while the other tab is still at work: the words are not put away for the plainer ones.
+    // A change made while the other tab is still at work is not kept yet, and the page says that:
+    // "nothing was printed" never stands in front of the words that a change is not kept.
     state().apply(titled("Waiting"));
     expect(await state().flush()).toEqual({ busy: true });
     expect(state().changeWaiting()).toBe(true);
-    expect(state().notice).toEqual({ kind: "print-held" });
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
 
-    // The other tab finishes and the change is kept. The words still say what to do: press Print again.
+    // The other tab finishes and the change is kept: the busy words go.
     say("as-kept");
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     expect(await state().flush()).toEqual({ busy: false });
     expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
     expect(state().changeWaiting()).toBe(false);
+    expect(state().notice).toBeNull();
+
+    // A press is held again, and then a change is kept at once: the print-held words still say what to do.
+    say("busy");
+    const again = state().beginPrint();
+    state().recordPress(again, printAt("2026-11-14T10:05:00.000Z"));
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(again, true);
     expect(state().notice).toEqual({ kind: "print-held" });
+    say("as-kept");
+    state().apply(titled("Kept at once"));
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Kept at once");
+    expect(state().notice).toEqual({ kind: "print-held" });
+  });
+
+  it("the browser's own Print command marks every press still going on this plan, and none that has ended or began on another plan", async () => {
+    const { backend, store } = device();
+    const { waits } = answering(store);
+    // A press begun with no plan open, and one begun on another plan.
+    const orphan = state().beginPrint();
+    expect((await otherTabOn(backend).save({ ...emptyGuestList(PLAN_B, START), title: "Another plan" }, null)).kind).toBe("saved");
+    await state().open(PLAN_B, waits, clock());
+    const elsewhere = state().beginPrint();
+    await openedWith(waits);
+
+    const going = state().beginPrint();
+    const recorded = state().beginPrint();
+    state().recordPress(recorded, printAt(PRESSED_AT));
+    // Two presses that have ended: one whose dialog opened, and one that opened none.
+    const made = state().beginPrint();
+    state().printMade(made);
+    const notMade = state().beginPrint();
+    await state().printNotMade(notMade, false);
+
+    state().browserPrinting();
+    expect([going.otherPrint, recorded.otherPrint]).toEqual([true, true]);
+    expect([made.otherPrint, notMade.otherPrint, elsewhere.otherPrint, orphan.otherPrint]).toEqual([false, false, false, false]);
+  });
+
+  it("the browser's own Print command puts away the word that nothing was printed, as a sheet is going out now; any other word is left", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(press, true);
+    expect(state().notice).toEqual({ kind: "print-held" });
+
+    state().browserPrinting();
+    expect(state().notice).toBeNull();
+
+    // The words that a change is not kept yet are not its to put away.
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    state().browserPrinting();
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+  });
+
+  it("reads the press again after its wait: a print the browser's own command recorded during that wait is not taken back, and its word is not put away", async () => {
+    const { backend, store } = device();
+    const first = aLockWait();
+    const second = aLockWait();
+    let busy = false;
+    let tries = 0;
+    // Once busy: the first save waits for the lock and is answered busy; the second waits, then gets
+    // the lock (and meets what another tab has kept by then); every save after it is answered busy.
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (!busy) return store.save(list, loaded, opts);
+        tries += 1;
+        if (tries === 1) {
+          await first.promise;
+          return { kind: "busy" };
+        }
+        if (tries === 2) {
+          await second.promise;
+          return store.save(list, loaded, opts);
+        }
+        return { kind: "busy" };
+      },
+    };
+    await openedWith(waits);
+    const LATER = "2026-11-14T10:00:05.000Z";
+
+    busy = true;
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    // Flush A is the press's own; flush B is another caller's, made while A's save runs.
+    const a = state().flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const b = state().flush();
+    first.resolve(undefined);
+    expect(await a).toEqual({ busy: true });
+    expect(tries).toBe(2);
+
+    // The planner has left the paper; the press, alone so far, waits for B's try before it ends.
+    let ended = false;
+    const ending = state().printNotMade(press, false).then(() => {
+      ended = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ended).toBe(false);
+
+    // During that wait another tab saves, and the browser's own Print command records a print:
+    // a sheet goes out, and its record is what waits now.
+    await otherTabChanges(backend, PLAN_A);
+    state().browserPrinting();
+    printAt(LATER)();
+    const c = state().flush();
+    expect(press.otherPrint).toBe(true);
+
+    // B's try gets the lock and gives way to the other tab's list, with the browser print's record
+    // on it; the next try is answered busy.
+    second.resolve(undefined);
+    await ending;
+    await b;
+    await c;
+
+    // Nothing is taken back: the record of the sheet that went out still waits, on their list.
+    expect(state().changeWaiting()).toBe(true);
+    expect([state().list?.title, state().list?.paperVersion, state().list?.printedAt, state().list?.changedSincePrint])
+      .toEqual(["Theirs", 1, LATER, true]);
+    // And the word that a printout was made from an older copy stays: it is true of that sheet.
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+
+    // The other tab finishes: the device holds the print the browser's own command made.
+    busy = false;
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(state().changeWaiting()).toBe(false);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt, stored.list.changedSincePrint] : null)
+      .toEqual(["Theirs", 1, LATER, true]);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
   });
 
   it("answers not busy once a later try is refused by the device instead: such a device goes on printing", async () => {
@@ -3161,8 +3305,8 @@ describe("guest list page state: a press of the Print button", () => {
 
   it("waits for a try another caller started just as the press's own answered, and only then takes the record back", async () => {
     const { backend, store } = device();
-    const first = deferred<undefined>();
-    const second = deferred<undefined>();
+    const first = aLockWait();
+    const second = aLockWait();
     let busy = false;
     let tries = 0;
     // Once busy, each save waits for the lock until the bound runs out, then answers busy.

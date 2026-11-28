@@ -2337,4 +2337,122 @@ describe("the guest paper page: the Print button holds its print while another t
     });
     expect(printSpy).not.toHaveBeenCalled();
   });
+
+  // A press outlives the paper it was pressed on: the planner can leave and come back while its
+  // save waits. The browser's own Print command, used on the paper they came back to, is a print
+  // that press must be told of, or its ending would take that sheet's record back.
+
+  it("a press the planner left is told of the browser's own Print on the paper they came back to: that sheet's record and its word stay", async () => {
+    const backend = memoryBackend();
+    const real = await storeHolding(list180(), backend);
+    const lockWait = deferred<undefined>();
+    let holdNext = false;
+    let gaveWay = false;
+    let finished = false;
+    const save = vi.fn<GuestListStore["save"]>(async (list, loaded, opts) => {
+      if (holdNext) {
+        holdNext = false;
+        await lockWait.promise;
+      }
+      // Once a save here has given way to the other tab's copy, a tab holds the list's lock past the bound, until it has finished.
+      if (gaveWay && !finished) return { kind: "busy" };
+      const answer = await real.save(list, loaded, opts);
+      if (answer.kind === "other-kept") gaveWay = true;
+      return answer;
+    });
+    open(`${PAPER}?kit=on`, { ...real, save });
+    await paper("table-plan");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    try {
+      // Print: the press records version 1, and the save of that record waits for the lock.
+      holdNext = true;
+      fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+      await turnsUntil(() => save.mock.calls.length === 1);
+      expect(currentList().paperVersion).toBe(1);
+
+      // The planner goes back to the list and returns: the paper is mounted anew, with the press still going.
+      fireEvent.click(within(tools()).getByRole("link", { name: "Back to the list" }));
+      expect(screen.getByTestId("list")).toBeTruthy();
+      fireEvent.click(screen.getByRole("link", { name: "Back to the paper" }));
+      await turnsUntil(() => screen.queryByTestId("guest-paper-sheet") !== null);
+
+      // Another tab saves; the press's save, still waiting, will find that copy.
+      await otherTabSaves(backend, (theirs) => ({ ...theirs, title: "Theirs", changedSincePrint: true, updatedAt: "2026-11-15T09:59:00.000Z" }));
+      // On the paper they came back to, the planner uses the browser's own Print: a sheet goes out as version 1.
+      vi.setSystemTime(new Date("2026-11-15T10:00:05.000Z"));
+      act(() => {
+        window.dispatchEvent(new Event("beforeprint"));
+      });
+      expect([currentList().paperVersion, currentList().printedAt]).toEqual([1, "2026-11-15T10:00:05.000Z"]);
+
+      // The press's save gets the lock and gives way to the other tab's list; the next try is answered busy.
+      lockWait.resolve(undefined);
+      await settle();
+
+      // The press has ended with no dialog. It was told of that sheet: the word that the printout
+      // was made from an older copy stays, and the record of that sheet still waits, on their list.
+      expect(printSpy).not.toHaveBeenCalled();
+      expect(within(tools()).getByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
+      expect(state().changeWaiting()).toBe(true);
+      expect([currentList().title, currentList().paperVersion, currentList().printedAt, currentList().changedSincePrint])
+        .toEqual(["Theirs", 1, "2026-11-15T10:00:05.000Z", true]);
+      const before = await memoryStore(backend).open(PLAN_ID);
+      expect(before.kind === "ready" ? [before.list.title, before.list.paperVersion] : null).toEqual(["Theirs", 0]);
+
+      // The other tab finishes, and the page tries again: the device holds the print the browser's own command made.
+      finished = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_MS); });
+      await act(async () => { await state().flush(); });
+      expect(state().changeWaiting()).toBe(false);
+      const kept = await memoryStore(backend).open(PLAN_ID);
+      expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion, kept.list.printedAt, kept.list.changedSincePrint] : null)
+        .toEqual(["Theirs", 1, "2026-11-15T10:00:05.000Z", true]);
+      expect(within(tools()).getByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
+      expect(printSpy).not.toHaveBeenCalled();
+    } finally {
+      // Let go even when a check above failed, so the next case is not left waiting on this save.
+      lockWait.resolve(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  it("after a held press, the browser's own Print command puts away the word that nothing was printed, and the busy words say its record is not kept yet", async () => {
+    const backend = memoryBackend();
+    const { store, setBusy } = sometimesBusy(await storeHolding(list180(), backend));
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    // Another tab holds the list's lock past the bound: the press is held, and the page says nothing was printed.
+    setBusy(true);
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+    expect(within(tools()).getByText(PRINT_HELD_WORDS)).toBeTruthy();
+    expect(printSpy).not.toHaveBeenCalled();
+
+    // The planner uses the browser's own Print instead: a sheet goes out as version 1, and its record meets the busy tab.
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    await act(async () => {
+      await state().flush();
+    });
+    expect(currentList().paperVersion).toBe(1);
+    expect(state().changeWaiting()).toBe(true);
+    // A sheet did go out, and its record is not kept yet: the page says that, and to stay.
+    expect(within(tools()).getByText(OTHER_TAB_BUSY_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+
+    // The other tab finishes and the record is kept: the busy words go, and nothing says that nothing was printed.
+    setBusy(false);
+    await act(async () => {
+      await state().flush();
+    });
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? kept.list.paperVersion : null).toBe(1);
+    expect(state().changeWaiting()).toBe(false);
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+    expect(state().notice).toBeNull();
+  });
 });
