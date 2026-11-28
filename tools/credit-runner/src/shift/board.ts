@@ -4,7 +4,7 @@ import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { CONTROL_JUDGED } from "./controls.js";
 import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, type JobState, type JobStatus } from "./jobs.js";
-import { commitments, committedCents, dayCommittedCents, type Ledger } from "./ledger.js";
+import { commitments, committedCents, dayCommittedCents, UNQUEUED_RESERVATION_MS, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot, currentCycle, leftCents } from "./pots.js";
 import { DEFAULT_BUDGET_CENTS, isEmptyNow, isUsable, queueView, roomOf, runningPerPot, type Heartbeat } from "./room.js";
@@ -296,6 +296,48 @@ function extraSessions(jobs: readonly JobState[], ledger: Ledger, now: Date): Ne
   return found;
 }
 
+/** The alarm for a reservation that today's spend counts though no job holds it. */
+export const UNHELD_RESERVATION = "Today's spend counts a reservation no job holds";
+
+/**
+ * Each open reservation that today's spend counts though no job in the queue
+ * holds a place for it: one made today whose job waits (the save after its
+ * reserve line did not land, or the tick was killed between the two), and one
+ * whose job is no longer in the queue (dayCommittedCents counts it for a day).
+ * It counts against the day's ceiling all the same, so a shift that it stops
+ * from reserving says why. A reservation a job holds is not named, nor one that
+ * no longer counts, nor an unreadable folder's: that folder has its own alarm.
+ */
+function unheldReservations(input: BoardInput): NeedsYou[] {
+  const { jobs, ledger, now } = input;
+  const today = localDay(now);
+  const queue = queueView(jobs, input.unreadable ?? [], now);
+  const queued = new Map(jobs.map((job) => [job.id, job]));
+  const found: NeedsYou[] = [];
+  for (const item of commitments(ledger)) {
+    if (!item.open || queue.unreadable.has(item.job)) continue;
+    const made = `${dollars(item.cents)} in ${item.pot}, made at ${utc(item.ts)}`;
+    const job = queued.get(item.job);
+    if (job !== undefined) {
+      if (queue.holdsPlace.get(job.id) === true || dayOf(item.ts) !== today) continue;
+      found.push({
+        kind: "alarm",
+        title: UNHELD_RESERVATION,
+        detail: `${job.title} (${job.id}) is ${job.status}, but its reservation of ${made}, is still open: the save after it was written did not land. It counts against today's ceiling until the job is reserved again or the day ends.`,
+      });
+      continue;
+    }
+    const until = Date.parse(item.ts) + UNQUEUED_RESERVATION_MS;
+    if (dayOf(item.ts) !== today && until <= now.getTime()) continue;
+    found.push({
+      kind: "alarm",
+      title: UNHELD_RESERVATION,
+      detail: `${item.job} is not in the queue, but its reservation of ${made}, is still open: its folder was removed while it held a place, or it is a frames trial's (running, or unsure whether its session was made). It counts against the day's ceiling until ${new Date(until).toISOString()}.`,
+    });
+  }
+  return found;
+}
+
 /**
  * For each usable pot whose cycle ends within seven days: the spend to the end
  * of the cycle, projected at the last seven days' daily average. When what is
@@ -369,7 +411,7 @@ export function buildBoard(input: BoardInput): Board {
     inHand: inHandOf(jobs),
     waiting: { count: waiting.length, next: waiting.slice(0, WAITING_SHOWN).map((job) => job.title) },
     record: recordOf(jobs, ledger),
-    needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...extraSessions(jobs, ledger, now), ...potLosses(input), ...missingKeys(input)]),
+    needsYou: once([...(input.alarms ?? []), ...stuckJobs(jobs, now), ...extraSessions(jobs, ledger, now), ...unheldReservations(input), ...potLosses(input), ...missingKeys(input)]),
   };
 }
 

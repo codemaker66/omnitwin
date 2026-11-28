@@ -446,9 +446,13 @@ acceptance authority**; the in-sandbox verifier is advisory.
 - `board.json`'s `today.spentCents` is the day's ceiling sum, so it can read
   higher than what has settled today: it includes the reservations made before
   today that a job still holds, or whose job folder cannot be read, and, for a
-  day after it was made, one whose job is no longer in the queue. A
-  reservation's own pot keeps its room for the rest of its cycle whether or not
-  a job holds it, since a pot's sum guards its real credit.
+  day after it was made, one whose job is no longer in the queue. Each
+  reservation it counts that no job holds (one made today whose job waits, or
+  one whose job is no longer in the queue) is named on the board, with the
+  alarm "Today's spend counts a reservation no job holds", so a shift it stops
+  from reserving says why. A reservation's own pot keeps its room for the rest
+  of its cycle whether or not a job holds it, since a pot's sum guards its real
+  credit.
 
 ## Tests
 

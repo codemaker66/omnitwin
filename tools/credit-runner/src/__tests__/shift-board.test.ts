@@ -242,7 +242,22 @@ describe("buildBoard", () => {
       badLines: 0,
     };
     const jobs = [job("held", [["waiting", 27 * 60], ["reserved", 26 * 60], ["building", 25 * 60]]), job("dead", [["waiting", 30 * 60]]), job("fresh", [["waiting", 120]])];
-    expect(buildBoard(input({ jobs, ledger, unreadable: ["unread"] })).today.spentCents).toBe(450 + 300 + 600 + 200);
+    const b = buildBoard(input({ jobs, ledger, unreadable: ["unread"] }));
+    expect(b.today.spentCents).toBe(450 + 300 + 600 + 200);
+    // What today counts though no job holds it is named, so a shift it stops from reserving says why. A reservation
+    // a job holds is not, nor one that no longer counts, nor an unreadable folder's, which has an alarm of its own.
+    expect(b.needsYou.filter((entry) => entry.title === "Today's spend counts a reservation no job holds")).toEqual([
+      {
+        kind: "alarm",
+        title: "Today's spend counts a reservation no job holds",
+        detail: `gone-late is not in the queue, but its reservation of $6.00 in pot-1, made at ${yesterdayAt(20)}, is still open: its folder was removed while it held a place, or it is a frames trial's (running, or unsure whether its session was made). It counts against the day's ceiling until ${new Date(2030, 0, 21, 20, 0, 0).toISOString()}.`,
+      },
+      {
+        kind: "alarm",
+        title: "Today's spend counts a reservation no job holds",
+        detail: `Title of fresh (fresh) is waiting, but its reservation of $2.00 in pot-1, made at ${minutesBefore(60)}, is still open: the save after it was written did not land. It counts against today's ceiling until the job is reserved again or the day ends.`,
+      },
+    ]);
   });
 
   it("sums the month over usable pots' current cycles only", () => {

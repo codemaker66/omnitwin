@@ -626,7 +626,7 @@ describe("tick", () => {
   }, 240_000);
 });
 
-/** A ready job whose run folder holds a collected record that passes publishJob's own reading of it. */
+/** A ready job whose run folder holds a collected record that passes publishJob's own reading of it, its session settled as collect settles it. */
 async function readyJobWithRecord(id: string): Promise<JobState> {
   const runDir = path.join(workRoot, "runs", id, "r1");
   const outputs = path.join(runDir, "outputs");
@@ -663,7 +663,10 @@ async function readyJobWithRecord(id: string): Promise<JobState> {
   };
   const review = { verdict: "ready-for-review", reasons: [], flags: [], changed: ["M x"], patches: [patch], diffFile, repositoryUnreachable: false };
   await writeFile(path.join(runDir, "result.json"), JSON.stringify({ result, review, costCents: 287, costKnown: true }));
-  return jobIn(id, "ready", { sessionId: "sesn_1", runDir, baseSha: "c".repeat(40), costCents: 287 });
+  const job = await jobIn(id, "ready", { sessionId: "sesn_1", runDir, baseSha: "c".repeat(40), costCents: 287 });
+  // Collect's settle closed the reservation before the job went ready: no reservation stays open for it.
+  await appendLedger(ledgerFile, { v: 2, kind: "settle", ts: iso(clock), pot: "pot-1", cycle: CYCLE, job: id, sessionId: "sesn_1", costCents: 287, costKnown: true, model: "m", requests: 2, inputTokens: 10, outputTokens: 5 });
+  return job;
 }
 
 /** A folder that passes delivery's guard (R31) without being a clone of anything. */
@@ -989,6 +992,10 @@ describe("tick: other fixes", () => {
     expect(await kinds()).toEqual(["reserve"]);
     expect([(await jobById("job-a")).status, (await jobById("job-b")).status]).toEqual(["waiting", "waiting"]);
     expect((await board()).needsYou).toContainEqual(expect.objectContaining({ title: NOT_ADVANCED, detail: expect.stringContaining("job-a") }));
+    // The reservation no job holds is named: it counts against today's ceiling, and it is what kept job-b out today.
+    expect((await board()).needsYou).toContainEqual(
+      expect.objectContaining({ kind: "alarm", title: "Today's spend counts a reservation no job holds", detail: expect.stringContaining("(job-a) is waiting, but its reservation of $4.50 in pot-1") }),
+    );
 
     clock = new Date(2030, 0, 22, 10, 0, 0);
     await tick(deps());
@@ -999,6 +1006,7 @@ describe("tick: other fixes", () => {
       ["reserve", "job-a"],
     ]);
     expect((await board()).today.spentCents).toBe(450);
+    expect((await board()).needsYou.map((entry) => entry.title)).not.toContain("Today's spend counts a reservation no job holds");
   });
 });
 
