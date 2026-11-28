@@ -257,10 +257,10 @@ describe("a floor's main body (mainBodyCentre)", () => {
   });
 
   it("is found in milliseconds on outlines of 96 to 134 corners, and is the middle of the bounds where the walls give it no lines or more than its budget", () => {
-    const ellipse = floorOfOutline(tracedEllipse(128));
-    const scattered = floorOfOutline(scatteredRectangle(96));
-    const overBudget = floorOfOutline(steppedAndCurved(30, 70));
-    const atBudget = floorOfOutline(steppedAndCurved(15, 100));
+    const ellipse = floorOf(tracedEllipse(128));
+    const scattered = floorOf(scatteredRectangle(96));
+    const overBudget = floorOf(steppedAndCurved(30, 70));
+    const atBudget = floorOf(steppedAndCurved(15, 100));
     expect(wallLines(ellipse)).toEqual([0, 0]);
     expect(wallLines(scattered)).toEqual([0, 0]);
     expect(Math.min(...wallLines(overBudget))).toBeGreaterThan(MAIN_BODY_MAX_LINES);
