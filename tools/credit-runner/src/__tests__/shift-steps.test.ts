@@ -1315,6 +1315,45 @@ describe("the tick's sweep of sessions no job holds", () => {
     expect(logs.filter((line) => line.startsWith("sweep: could not sweep pot-1"))).toHaveLength(2);
     expect(logs).toContain("sweep: this tick no longer holds the lock, so it stops nothing more");
   });
+
+  it("never moves its look-back past a session it left alone for an unreadable job folder, so a day later it still books that session (the review's PROBE-A)", async () => {
+    const api = fake();
+    api.earlierSessions.push({ id: "sesn_orphan", status: "running", metadata: { lane: "shift", job: "fix-unread", task: "fix-unread", run: EARLIER_RUN }, createdAt: iso(NOW) });
+    api.statuses = ["running"];
+    expect(await sweep(api, [], { unreadable: ["fix-unread"] })).toEqual([]);
+    clock = at(25 * 60);
+    expect(await sweep(api, [], { unreadable: ["fix-unread"] })).toEqual([]);
+    clock = at(26 * 60);
+    // The folder is mended or removed: no job in the queue holds the session now.
+    expect(await sweep(api, [])).toEqual([{ sessionId: "sesn_orphan", pot: "pot-1", job: "fix-unread", costCents: 5000 }]);
+    expect(api.listedSince.at(-1)).toBe(iso(new Date(NOW.getTime() - SWEEP_LOOK_BACK_MS)));
+    expect([api.interrupts, api.archived]).toEqual([1, ["sesn_orphan"]]);
+    expect(await settles()).toEqual([expect.objectContaining({ job: "fix-unread:extra-session", sessionId: "sesn_orphan", costCents: 5000, costKnown: false })]);
+    // With nothing left alone, the look-back moves on.
+    expect(JSON.parse(await readFile(path.join(workRoot, SWEEP_FILE), "utf8"))).toEqual({ "pot-1": iso(clock) });
+  });
+
+  it("keeps its look-back at the start of a job that holds its session unsettled for over a day, so the session is booked once the job leaves the queue", async () => {
+    // A collected job whose platform totals could not be read for a day: its session is held, unsettled.
+    const job = await jobIn("collected", runFields({ sessionId: "sesn_held", runId: RUN_ID }));
+    const api = fake();
+    api.earlierSessions.push({ id: "sesn_held", status: "idle", metadata: { ...SHIFT_METADATA, run: RUN_ID }, createdAt: job.startedAt ?? iso(NOW) });
+    expect(await sweep(api, [job])).toEqual([]);
+    clock = at(25 * 60);
+    expect(await sweep(api, [job])).toEqual([]);
+    clock = at(26 * 60);
+    // A person removes the job's folder.
+    expect(await sweep(api, [])).toEqual([{ sessionId: "sesn_held", pot: "pot-1", job: ID, costCents: 5000 }]);
+    // It listed from no later than the job's earliest time less the platform's clock slack.
+    expect(api.listedSince.at(-1)).toBe(iso(at(-40)));
+  });
+
+  it("books a session once though its listing yields it twice in one sweep", async () => {
+    const twice = listing("sesn_twice", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN });
+    const api = fake(finished(), { sessions: [twice, twice] });
+    await sweep(api, []);
+    expect(await settles()).toEqual([expect.objectContaining({ job: "gone-job:extra-session", sessionId: "sesn_twice", costCents: 5000, costKnown: false })]);
+  });
 });
 
 describe("pot marks", () => {

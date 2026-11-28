@@ -283,6 +283,19 @@ export async function startStep(job: JobState, deps: StepDeps, holdFresh?: strin
   return startFresh(job, pot, deps, now);
 }
 
+/**
+ * The earliest time, by the platform's clock, at which a session this job's
+ * current reservation made can have been created: when it was reserved or its
+ * start began, whichever is earlier (failing both, when it was admitted), less
+ * the launcher's slack for the platform's clock. The look lists from here, and
+ * the sweep never lets its look-back pass it while the job holds a session.
+ */
+function earliestSessionOf(job: JobState): number {
+  const times = [job.reservedAt, job.startedAt].flatMap((at) => (at === null ? [] : [Date.parse(at)]));
+  const since = times.length > 0 ? Math.min(...times) : Date.parse(job.history[0]?.at ?? job.updatedAt);
+  return since - LOOKUP_CLOCK_SKEW_MS;
+}
+
 /** A session whose metadata names this shift job, as the platform lists it. */
 interface NamedSession {
   readonly id: string;
@@ -304,9 +317,7 @@ interface NamedSession {
 async function findSessions(job: JobState, api: SandboxApi, deps: StepDeps): Promise<NamedSession[]> {
   const ledger = await readLedger(deps.ledgerFile);
   const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.sessionId !== null ? [line.sessionId] : [])));
-  const times = [job.reservedAt, job.startedAt].flatMap((at) => (at === null ? [] : [Date.parse(at)]));
-  const since = times.length > 0 ? Math.min(...times) : Date.parse(job.history[0]?.at ?? job.updatedAt);
-  const createdSince = new Date(since - LOOKUP_CLOCK_SKEW_MS).toISOString();
+  const createdSince = new Date(earliestSessionOf(job)).toISOString();
   const matches: NamedSession[] = [];
   for await (const session of api.listSessions(createdSince)) {
     if (session.metadata.lane === SHIFT_LANE && session.metadata.job === job.id && !settled.has(session.id)) matches.push({ id: session.id, run: session.metadata.run });
@@ -930,6 +941,12 @@ export interface SweptSession {
  * - It lists sessions created since a day before the pot's last full sweep
  *   (sweep.json), or, before the first, a day before the oldest job in the
  *   queue: a shift that was off for longer reaches back to where it left off.
+ * - It never lets that look-back pass a session it left alone unsettled, so a
+ *   session held a day or more and then given up (its job folder removed or
+ *   mended) is still listed and booked. The time a pot is recorded at is
+ *   then earlier than now: a day after the earliest such a session can have
+ *   been made, which for a job's own session is its earliestSessionOf, and
+ *   for one naming an unreadable job folder is where this sweep listed from.
  * - A pot whose sweep fails (no client, a listing or a booking that throws) is
  *   logged and tried again next tick; nothing is released and the tick goes on.
  */
@@ -939,7 +956,7 @@ export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Pr
     deps.log(`sweep: ${line}`);
   };
   const byId = new Map(input.jobs.map((job) => [job.id, job]));
-  const held = new Set(input.jobs.flatMap((job) => (job.sessionId === null ? [] : [job.sessionId])));
+  const holderOf = new Map(input.jobs.flatMap((job) => (job.sessionId === null ? [] : [[job.sessionId, job] as const])));
   const unreadable = new Set(input.unreadable);
   const lastSwept = await readLastSwept(deps.settings.workRoot, log);
   const oldestJob = Math.min(now.getTime(), ...input.jobs.map((job) => Date.parse(job.history[0]?.at ?? job.updatedAt)));
@@ -947,20 +964,34 @@ export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Pr
   const done = new Map(lastSwept);
   for (const pot of input.pots) {
     const last = lastSwept.get(pot.id);
-    const createdSince = new Date(Math.min(now.getTime(), last === undefined ? oldestJob : Date.parse(last)) - SWEEP_LOOK_BACK_MS).toISOString();
+    const listedFrom = Math.min(now.getTime(), last === undefined ? oldestJob : Date.parse(last)) - SWEEP_LOOK_BACK_MS;
+    const createdSince = new Date(listedFrom).toISOString();
     try {
       const api = await deps.apiFor(pot);
       const ledger = await readLedger(deps.ledgerFile);
       const settled = new Set(ledger.lines.flatMap((line) => (line.kind === "settle" && line.sessionId !== null ? [line.sessionId] : [])));
       const unheld: { readonly id: string; readonly jobId: string }[] = [];
+      /** The earliest a session this sweep passed by unsettled can have been made: the next sweep lists from no later. */
+      let keepFrom = Number.POSITIVE_INFINITY;
       for await (const session of api.listSessions(createdSince)) {
-        if (session.metadata.lane !== SHIFT_LANE || settled.has(session.id) || held.has(session.id)) continue;
+        if (session.metadata.lane !== SHIFT_LANE || settled.has(session.id)) continue;
+        const { run } = session.metadata;
+        const holder = holderOf.get(session.id);
+        if (holder !== undefined) {
+          keepFrom = Math.min(keepFrom, earliestSessionOf(holder));
+          continue;
+        }
         const named = session.metadata.job;
         const jobId = named === undefined || named === "" ? "unnamed-job" : named;
         const job = byId.get(jobId);
-        if (job !== undefined && job.runId !== null && session.metadata.run === job.runId) continue;
+        if (job !== undefined && job.runId !== null && run === job.runId) {
+          keepFrom = Math.min(keepFrom, earliestSessionOf(job));
+          continue;
+        }
         if (unreadable.has(jobId)) {
           log(`session ${session.id} in ${pot.id} names job ${jobId}, whose state cannot be read; left alone`);
+          // Who holds it is not known, nor when it was made: the look-back stays where this sweep listed from.
+          keepFrom = Math.min(keepFrom, listedFrom);
           continue;
         }
         unheld.push({ id: session.id, jobId });
@@ -978,7 +1009,8 @@ export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Pr
         log(`session ${id} ${stopped} and counted at ${dollars(costCents)}, not known`);
         swept.push({ sessionId: id, pot: pot.id, job: jobId, costCents });
       }
-      done.set(pot.id, iso(now));
+      // The next sweep lists from a day before this: now, or early enough to list again what this one passed by.
+      done.set(pot.id, iso(new Date(Math.min(now.getTime(), keepFrom + SWEEP_LOOK_BACK_MS))));
     } catch (error) {
       log(`could not sweep ${pot.id} for sessions no job holds; nothing was released, and the next tick tries again: ${why(error)}`);
     }
