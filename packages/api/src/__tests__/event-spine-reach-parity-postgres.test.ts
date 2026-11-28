@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SENT_PROPOSAL_STATUSES } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ensureEnquiryEvent } from "../services/enquiry-event.js";
@@ -61,8 +60,8 @@ const LABEL = "reach_parity";
 type Live = "E1" | "E2";
 type Reached = readonly Live[];
 
-/** How held dates, deals or proposals already in an event put the enquiry in it. */
-const HELD_PATHS = ["booking", "deal", "proposal"] as const;
+/** How held dates, deals or proposals already in an event put the enquiry in it (two rows of the last into each event). */
+const HELD_PATHS = ["booking", "deal", "proposal", "a booking and a deal"] as const;
 type HeldPath = (typeof HELD_PATHS)[number];
 
 /** How one proposal of the enquiry with no event reaches one event. */
@@ -76,6 +75,8 @@ const BOTH_PATHS = [
   "a plan reaching both, with an agreement",
   "a plan reaching both, with a deposit request naming none",
   "a plan reaching both, a draft",
+  "a plan reaching both, accepted",
+  "a plan reaching both, changes requested",
 ] as const;
 type BothPath = (typeof BOTH_PATHS)[number];
 
@@ -86,6 +87,7 @@ const NOTHING_PATHS = [
   "a deleted proposal's deposit request",
   "a withdrawn deposit request",
   "a deal in a deleted event",
+  "a deposit request naming the deleted event",
 ] as const;
 type NothingPath = (typeof NOTHING_PATHS)[number];
 
@@ -227,6 +229,8 @@ interface Fixed {
   readonly events: Readonly<Record<Live | "deleted", string>>;
   readonly plans: Readonly<Record<Live | "both", string>>;
   readonly reachText: string;
+  /** The status list the stored function itself holds as sent (its sent_proposal_statuses), passed to its reach text. */
+  readonly sentStatuses: readonly string[];
 }
 
 /** One row written through the case's connection, and its id. */
@@ -278,7 +282,10 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         "SELECT prosrc AS source FROM pg_proc WHERE proname = 'spine_join_old_records'")).rows;
       const reachText = /proposals_reach CONSTANT text := \$reach\$([\s\S]+?)\$reach\$;/u.exec(stored?.source ?? "")?.[1];
       if (reachText === undefined) throw new Error("The join's reading of what a proposal reaches is not in the stored function");
-      fixed = { venue: v, events, plans, reachText };
+      const statusList = /sent_proposal_statuses CONSTANT text\[\] := ARRAY\[([^\]]*)\];/u.exec(stored?.source ?? "")?.[1];
+      if (statusList === undefined) throw new Error("The join's list of sent statuses is not in the stored function");
+      const sentStatuses = [...statusList.matchAll(/'([^']*)'/gu)].map((match) => match[1] ?? "");
+      fixed = { venue: v, events, plans, reachText, sentStatuses };
     } finally {
       c.release();
     }
@@ -300,7 +307,7 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         VALUES ($1, 'Fixture deal', $2, $3, $4, CASE WHEN $5 THEN now() END, CASE WHEN $6 THEN now() - interval '1 hour' ELSE now() END)
         RETURNING id`,
       [venueId, stage, enquiryId, eventId, stage === "lost", earlier]);
-    const proposal = (status: "draft" | "sent" | "declined", links: {
+    const proposal = (status: "draft" | "sent" | "changes_requested" | "accepted" | "declined", links: {
       readonly enquiryId?: string; readonly dealId?: string; readonly planId?: string; readonly eventId?: string; readonly deleted?: boolean;
     }): Promise<string> => one(c,
       `INSERT INTO proposals (venue_id, title, status, sent_at, opportunity_id, enquiry_id, configuration_id, event_id, deleted_at)
@@ -342,6 +349,12 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       } else if (held.path === "deal") {
         // A lost deal: it puts the enquiry in its event and leaves the event free for a new open deal.
         await deal("lost", enquiryId, eventOf(live));
+      } else if (held.path === "a booking and a deal") {
+        // Two rows put the enquiry in one event: it is held there once.
+        await c.query(`INSERT INTO bookings (venue_id, space_id, kind, title, starts_at, ends_at, event_id, enquiry_id, created_by)
+          VALUES ($1, $2, 'prospect', 'Interest only', '2031-08-09T12:00:00Z', '2031-08-09T14:00:00Z', $3, $4, $5)`,
+        [venueId, rooms[live], eventOf(live), enquiryId, v.admin.id]);
+        await deal("lost", enquiryId, eventOf(live));
       } else {
         await proposal("sent", { enquiryId, eventId: eventOf(live) });
       }
@@ -366,6 +379,10 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         await agreement(await proposal("declined", { enquiryId, planId: fixed.plans.both }));
       } else if (path === "a plan reaching both, with a deposit request naming none") {
         await depositRequest(await proposal("declined", { enquiryId, planId: fixed.plans.both }), null);
+      } else if (path === "a plan reaching both, accepted") {
+        await proposal("accepted", { enquiryId, planId: fixed.plans.both });
+      } else if (path === "a plan reaching both, changes requested") {
+        await proposal("changes_requested", { enquiryId, planId: fixed.plans.both });
       } else {
         await proposal("draft", { enquiryId, planId: fixed.plans.both });
       }
@@ -379,6 +396,8 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         await depositRequest(await proposal("declined", { enquiryId }), fixed.events.E2, true);
       } else if (path === "a deal in a deleted event") {
         await proposal("declined", { enquiryId, dealId: await deal("lost", null, fixed.events.deleted) });
+      } else if (path === "a deposit request naming the deleted event") {
+        await depositRequest(await proposal("sent", { enquiryId }), fixed.events.deleted);
       }
     }
 
@@ -487,7 +506,7 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     if (seeded.enquiryId === null) return { join: [], writers: [] };
     const name = namer(fixed);
     const [row] = (await c.query<{ reached: string[] }>(`SELECT r::text[] AS reached FROM (${fixed.reachText}) AS t(r)`,
-      [fixed.venue.venueId, seeded.enquiryId, null, [...SENT_PROPOSAL_STATUSES]])).rows;
+      [fixed.venue.venueId, seeded.enquiryId, null, [...fixed.sentStatuses]])).rows;
     if (row === undefined) throw new Error("The join's reading answered nothing");
     const conn: Database = drizzle(c, { schema });
     const reach = await readEnquiryReach(conn, { id: seeded.enquiryId, venueId: fixed.venue.venueId, configurationId: seeded.configurationId });
@@ -537,11 +556,11 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
   const cases = generate();
 
   it("generates every combination of the join's dimensions, each once", () => {
-    // ensureEnquiryEvent: 18 proposal paths x 3 held sets x 4 plans, and 2 more held paths x 2 held sets x 4 plans x
-    // 4 proposal sets (280); 48 sets x 2 states x 4 carriers (384, of which the 48 open with no carrier are among
+    // ensureEnquiryEvent: 21 proposal paths x 3 held sets x 4 plans, and 3 more held paths x 2 held sets x 4 plans x
+    // 4 proposal sets (348); 48 sets x 2 states x 4 carriers (384, of which the 48 open with no carrier are among
     // the paths); 48 sets x 3 gates (144). eventForNewDeal: 48 sets x 6 enquiries x 4 carriers, and a deal with no
     // enquiry.
-    expect(cases.filter((k) => k.writer === "ensureEnquiryEvent")).toHaveLength(280 + 384 - 48 + 144);
+    expect(cases.filter((k) => k.writer === "ensureEnquiryEvent")).toHaveLength(348 + 384 - 48 + 144);
     expect(cases.filter((k) => k.writer === "eventForNewDeal")).toHaveLength(48 * 6 * CARRIERS.length + 1);
     expect(cases.filter(writerAbstains)).toHaveLength(3);
     expect(new Set(cases.map(caseName)).size).toBe(cases.length);
