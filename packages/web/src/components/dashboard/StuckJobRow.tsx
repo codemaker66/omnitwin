@@ -141,6 +141,7 @@ export function StuckJobRow({ job, working, failure, refocus, onRefocusHandled, 
             )}
             {editing && (
               <form
+                className="admin-panel-form-grid"
                 onSubmit={submitNote}
                 onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && working === undefined) cancelNote(); }}
               >
@@ -150,12 +151,17 @@ export function StuckJobRow({ job, working, failure, refocus, onRefocusHandled, 
                     aria-describedby={`${closeMeansId} ${hintId}`} disabled={working !== undefined}
                     onChange={(event) => { setNote(event.target.value); }} />
                 </label>
-                <p id={closeMeansId}>Closing stops this job for good. It will not run again. Your note is kept with it.</p>
-                <p id={hintId}>
-                  {note.trim().length > 0 && !parsedNote.success
-                    ? "The note holds a character that cannot be stored."
-                    : `1 to ${String(NOTE_MAX_LENGTH)} characters.`}
-                </p>
+                {/* The panel's field notes: the page's reset leaves a bare paragraph no margin and a tight line. */}
+                <div>
+                  <p id={closeMeansId} className="admin-panel-field-note">
+                    Closing stops this job for good. It will not run again. Your note is kept with it.
+                  </p>
+                  <p id={hintId} className="admin-panel-field-note">
+                    {note.trim().length > 0 && !parsedNote.success
+                      ? "The note holds a character that cannot be stored."
+                      : `1 to ${String(NOTE_MAX_LENGTH)} characters.`}
+                  </p>
+                </div>
                 <div className="admin-panel-row-actions">
                   <button type="submit" className="admin-panel-button admin-panel-button--primary"
                     aria-describedby={`${kindId} ${venueId} ${closeMeansId}`}

@@ -190,8 +190,8 @@ describe("StuckWork", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Nothing is stuck.")).toBeDefined();
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("This job is already back on the list.")).toBeDefined();
-    expect(within(alert).getByText(/email\.send/)).toBeDefined();
+    // One run of text, at the start of the alert: the server's words exactly, a space, the kind in brackets.
+    expect([...alert.childNodes].map((node) => node.textContent)).toEqual(["This job is already back on the list. (email.send)"]);
   });
 
   it("after a refusal because the server cannot run the kind, the row stays and Close with a note works", async () => {
@@ -818,6 +818,30 @@ describe("StuckWork", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Try again" }));
   });
 
+  it("leaves to a row action still out the focus it gives back, when the self-test settles first", async () => {
+    const running = deferred<SelfTestResult>();
+    const refused = deferred<undefined>();
+    mocks.getStuckWork.mockResolvedValue(stuck({ jobs: [job(J1)] }));
+    mocks.runSelfTest.mockReturnValue(running.promise);
+    mocks.retryStuckJob.mockReturnValueOnce(refused.promise.then(() => {
+      throw new ApiError(409, "This server can no longer run this kind of job. Close it with a note.", "JOB_KIND_UNREADABLE");
+    }));
+    render(<StuckWork />);
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    // Focus is lost, as it is in Chromium once the pressed button is disabled.
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(tryAgain);
+    fireEvent.click(screen.getByRole("button", { name: "Run the self-test" }));
+    await act(async () => { running.resolve(selfTestAnswer("done")); await running.promise; });
+    await screen.findByText("The self-test ran.");
+    await act(async () => { await Promise.resolve(); });
+    // The row's action is still out: the self-test leaves focus for it.
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => { refused.resolve(undefined); await refused.promise; });
+    await screen.findByText("This server can no longer run this kind of job. Close it with a note.");
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Try again" })); });
+  });
+
   // ---- The review's page items ------------------------------------------------
 
   it("a job someone has already closed says so, in the server's words, and not that it is back on the list", async () => {
@@ -827,9 +851,8 @@ describe("StuckWork", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Nothing is stuck.")).toBeDefined();
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("Someone has already closed this job.")).toBeDefined();
-    expect(within(alert).getByText(/email\.send/)).toBeDefined();
-    expect(screen.queryByText("This job is already back on the list.")).toBeNull();
+    expect([...alert.childNodes].map((node) => node.textContent)).toEqual(["Someone has already closed this job. (email.send)"]);
+    expect(screen.queryByText(/This job is already back on the list\./)).toBeNull();
   });
 
   it("counts how long ago the worker ran on the server's own clock, and says when the list was read", async () => {
