@@ -306,6 +306,9 @@ function flag(args: readonly string[], name: string): string | undefined {
   return arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : args[index + 1];
 }
 
+/** How many characters GitHub counts in `text`: code points, not UTF-16 units. */
+const characters = (text: string): number => Array.from(text).length;
+
 /** git runs for real; gh answers from `prs`; gitleaks answers `gitleaks`. Every call is recorded. */
 class Fakes {
   readonly calls: Call[] = [];
@@ -359,7 +362,11 @@ class Fakes {
     if (args[0] === "pr" && args[1] === "create") {
       if (this.createFails) return { code: 1, stdout: "", stderr: `HTTP 401: Bad credentials (sent ${env.GH_TOKEN ?? "nothing"})` };
       const bodyFile = flag(args, "--body-file");
-      this.bodies.push(bodyFile === undefined ? "" : readFileSync(bodyFile, "utf8"));
+      const body = bodyFile === undefined ? "" : readFileSync(bodyFile, "utf8");
+      // GitHub's own limits, in characters: a longer title or description fails the create.
+      if (characters(flag(args, "--title") ?? "") > 256) return { code: 1, stdout: "", stderr: "GraphQL: Title is too long (maximum is 256 characters) (createPullRequest)" };
+      if (characters(body) > 65_536) return { code: 1, stdout: "", stderr: "GraphQL: Body is too long (maximum is 65536 characters) (createPullRequest)" };
+      this.bodies.push(body);
       const number = this.nextNumber;
       this.nextNumber += 1;
       const url = `https://github.com/o/r/pull/${String(number)}`;
@@ -1030,6 +1037,56 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
     expect(fakes.pushes()).toBe(1);
     for (const hook of hooks) expect(existsSync(ran(hook))).toBe(false);
+  });
+});
+
+describe("the pull request's title and description fit GitHub's limits before anything is pushed", () => {
+  /** The run's kickoff.md with `brief` as the task's text, as startSession writes it. */
+  async function kickoffWith(w: World, brief: string): Promise<void> {
+    await writeFile(path.join(w.runDir, "kickoff.md"), `Run id (the session's metadata \`run\`): ${RUN_ID}\n\n## The task\n\n${brief}\n\n---\n\n# Rubric for a Venviewer night run\n`);
+  }
+
+  it("cuts a brief too long for the description to the lines that fit, inside its fence, and opens the draft", async () => {
+    const w = await world();
+    const lines = Array.from({ length: 2000 }, (_, index) => `Line ${String(index + 1)}: tighten the bounds check, then test it again.`);
+    await kickoffWith(w, lines.join("\n"));
+    const fakes = new Fakes();
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+    const body = fakes.bodies[0] ?? "";
+    expect(characters(body)).toBeLessThanOrEqual(65_536);
+    const cut = /\[The brief is cut here, after (\d+) of its 2000 lines: the rest is longer than a pull request can show\.\]/u.exec(body);
+    const kept = Number(cut?.[1] ?? "0");
+    expect(kept).toBeGreaterThan(1000);
+    expect(body).toContain(`${lines[kept - 1] ?? ""}\n`);
+    expect(body).not.toContain(lines[kept] ?? "");
+    expect(outsideFences(body).unclosed).toBe(false);
+    expect(body).toContain("## Cost");
+    expect(fakes.pushes()).toBe(1);
+  });
+
+  it("cuts a title too long for GitHub, at a whole character", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    const title = `Tighten ${"the bounds check and ".repeat(16)}its test`;
+    expect(title.length).toBeGreaterThan(256);
+    expect(await publishJob(readyJob(w, { title }), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+    const sent = flag(fakes.ghCalls("create")[0]?.args ?? [], "--title") ?? "";
+    expect(sent.length).toBeLessThanOrEqual(256);
+    expect(sent).toMatch(/^Tighten the bounds check and .*\.\.\.$/u);
+    expect(title.startsWith(sent.slice(0, -3))).toBe(true);
+  });
+
+  it("holds a job whose description does not fit even with the brief cut, and pushes nothing", async () => {
+    const w = await world();
+    const file = path.join(w.runDir, "result.json");
+    const collected = JSON.parse(await readFile(file, "utf8")) as { review: { flags: string[] } };
+    collected.review.flags = Array.from({ length: 3000 }, (_, index) => `verifier: file ${String(index)} changed in a way to read closely`);
+    await writeFile(file, JSON.stringify(collected));
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, held: true });
+    expect(reasonOf(r)).toMatch(/^the pull request's description would be \d+ characters even with the brief cut, over GitHub's 65536; nothing was pushed$/u);
+    expect([fakes.pushes(), fakes.ghCalls("create").length]).toEqual([0, 0]);
   });
 });
 

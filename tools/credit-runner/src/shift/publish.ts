@@ -1071,12 +1071,44 @@ async function push(ctx: Publishing): Promise<void> {
 }
 
 /**
- * A new draft for the pushed branch. Every text in it is scrubbed of the
- * token, private names, private addresses and pot labels before prBody sets it
- * in a code span or makes it inert, and its "look closely" list also covers the
- * files the rebuilt branch really changes.
+ * GitHub's limits on a pull request's title and description, in characters.
+ * Lengths here are UTF-16 units, never fewer than GitHub's count.
  */
-async function openPullRequest(ctx: Publishing, repo: string, evidence: Evidence, touched: readonly Touched[]): Promise<PublishResult> {
+export const MAX_PR_TITLE = 256;
+export const MAX_PR_BODY = 65_536;
+
+/** A title cut to MAX_PR_TITLE, whole characters only, ending "..." when cut. */
+function fitTitle(title: string): string {
+  if (title.length <= MAX_PR_TITLE) return title;
+  let kept = "";
+  for (const char of title) {
+    if (kept.length + char.length > MAX_PR_TITLE - 3) break;
+    kept += char;
+  }
+  return `${kept.trimEnd()}...`;
+}
+
+/** The brief's first `lines` lines, and a line that says it is cut there (inside its fence, so inert). */
+function cutBrief(brief: string, lines: number): string {
+  const all = brief.split("\n");
+  return [...all.slice(0, lines), "", `[The brief is cut here, after ${String(lines)} of its ${String(all.length)} lines: the rest is longer than a pull request can show.]`].join("\n");
+}
+
+interface Draft {
+  readonly title: string;
+  readonly body: string;
+}
+
+/**
+ * The new draft's title and description, made before anything is pushed. Every
+ * text in it is scrubbed of the token, private names, private addresses and
+ * pot labels before prBody sets it in a code span or makes it inert, and its
+ * "look closely" list also covers the files the rebuilt branch really changes.
+ * Neither may pass GitHub's limits, or gh would fail after the push and every
+ * tick would push again: the title is cut, the brief is cut to the lines that
+ * fit, and a description that still does not fit holds the job for a person.
+ */
+function draftPullRequest(ctx: Publishing, evidence: Evidence, touched: readonly Touched[]): Draft {
   const { settings } = ctx.deps;
   const labels = settings.pots.map((pot) => pot.label);
   const clean = (text: string): string => scrubPrivate(scrubToken(text, ctx.token), settings.privateNames, labels);
@@ -1084,18 +1116,33 @@ async function openPullRequest(ctx: Publishing, repo: string, evidence: Evidence
   const { review, result } = evidence;
   const flags = unique([...review.flags, ...carefulFlags(touched.map(({ file }) => file))]).map(clean);
   const verify = result.verify === null ? null : { ...result.verify, problems: result.verify.problems.map(clean) };
-  const body = clean(
-    prBody(
-      { ...job, title: clean(job.title), source: clean(job.source) },
-      { ...review, flags },
-      { ...result, verify },
-      evidence.brief === undefined ? undefined : clean(evidence.brief),
-    ),
-  );
+  const bodyWith = (brief: string | undefined): string =>
+    clean(prBody({ ...job, title: clean(job.title), source: clean(job.source) }, { ...review, flags }, { ...result, verify }, brief));
+  const brief = evidence.brief === undefined ? undefined : clean(evidence.brief).trim();
+  let body = bodyWith(brief);
+  if (body.length > MAX_PR_BODY && brief !== undefined) {
+    // The most lines of the brief that fit, found by halving.
+    let low = 0;
+    let high = brief.split("\n").length;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (bodyWith(cutBrief(brief, middle)).length <= MAX_PR_BODY) low = middle;
+      else high = middle - 1;
+    }
+    body = bodyWith(cutBrief(brief, low));
+  }
+  if (body.length > MAX_PR_BODY) {
+    hold(`the pull request's description would be ${String(body.length)} characters even with the brief cut, over GitHub's ${String(MAX_PR_BODY)}; nothing was pushed`);
+  }
+  return { title: fitTitle(inert(clean(job.title))), body };
+}
+
+/** A new draft for the pushed branch, from the title and description made before the push. */
+async function openPullRequest(ctx: Publishing, repo: string, draft: Draft): Promise<PublishResult> {
+  const { settings } = ctx.deps;
   const bodyFile = path.join(ctx.runDir, "pr-body.md");
-  await replaceFile(bodyFile, body);
-  const title = inert(clean(job.title));
-  const created = await gh(ctx, ["pr", "create", `--repo=${repo}`, "--draft", `--base=${settings.baseBranch}`, `--head=${ctx.branch}`, `--title=${title}`, `--body-file=${bodyFile}`]);
+  await replaceFile(bodyFile, draft.body);
+  const created = await gh(ctx, ["pr", "create", `--repo=${repo}`, "--draft", `--base=${settings.baseBranch}`, `--head=${ctx.branch}`, `--title=${draft.title}`, `--body-file=${bodyFile}`]);
   if (created.code !== 0) refuse(`gh could not open the pull request (the branch is pushed; the next try looks for one first): ${outputOf(ctx, created)}`, true);
   const match = PR_URL.exec(created.stdout);
   if (match === null) refuse(`gh printed no pull request link (the next try looks for one first): ${outputOf(ctx, created)}`, true);
@@ -1166,10 +1213,11 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
     await checkGpuScope(ctx, base);
     // The net change, for the pull request's "look closely" list.
     const touched = await touchedBetween(ctx, base, "HEAD");
+    const draft = draftPullRequest(ctx, evidence, touched);
     // Every refusal above happens before this line; nothing has been written to GitHub yet.
     await push(ctx);
     say(ctx, `pushed ${ctx.branch}`);
-    const result = await openPullRequest(ctx, repo, evidence, touched);
+    const result = await openPullRequest(ctx, repo, draft);
     if (result.ok) say(ctx, `draft pull request #${String(result.pr.number)} is open: ${result.pr.url}`);
     return result;
   } catch (error) {
