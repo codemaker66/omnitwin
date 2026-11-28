@@ -63,8 +63,10 @@ import {
 // API's requests share; only a connection that stalls so that nothing reaches
 // the client keeps it lent out until it is closed (the server has freed the
 // rows by then). When a call fails, its fault names the server's SQLSTATE, or
-// says in fixed words that the connection was ended, never the statement
-// (`databaseFailure`). When a limit wins, the worker stops waiting, aborts
+// says in fixed words that the connection was ended, or, for an error that is
+// neither, gives the error's own text through `jobErrorText`; never the
+// statement (`databaseFailure`). When a limit wins, the worker stops
+// waiting, aborts
 // the handler's signal, records the try as failed and moves on. Whatever the
 // loser does later is caught: the API has no last-resort handler for a stray
 // rejection, so one left loose would end the server. A call of its own that

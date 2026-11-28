@@ -198,8 +198,8 @@ export function StuckWork(): ReactElement {
 
   // The self-test's button was disabled while it ran, and Chromium then lets focus go to the page's body. Once it
   // has settled (verdict or failure) the button is enabled again, and focus goes back to it if focus was lost;
-  // focus the person moved elsewhere meanwhile stays where it is. Not while a row's action is still out: that
-  // row gives focus back to its own control when the action ends, and would find it taken.
+  // focus the person moved elsewhere meanwhile stays where it is. Not while a row's action is still out: when
+  // it ends, that row's own control, or the heading if its row has gone, gets focus back, and would find it taken.
   useEffect(() => {
     if (selfTestsSettled === 0 || busyIds.current.size > 0) return;
     if (focusIsLost()) selfTestButton.current?.focus();
