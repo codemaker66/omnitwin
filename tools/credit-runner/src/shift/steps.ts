@@ -424,8 +424,9 @@ async function bookExtra(
  * Sessions that name the job but are not the one its start made (an earlier
  * start's, showing up late, or any without this start's run id): each is
  * stopped (the launcher's stop: interrupted, a few status reads, archived) and
- * settled once (R26, by its session id) at its listed figure or the job's
- * whole budget, whichever is higher, as not known. None is ever followed.
+ * settled once (R26, by its session id) at the highest of its listed figure,
+ * the job's whole budget and the session's own budget where the platform
+ * reports one (as the sweep books), as not known. None is ever followed.
  * `followed` is the session the job follows, or null when none carries this
  * start's run id. Returns the history note.
  */
@@ -445,8 +446,10 @@ async function stopExtraSessions(
   const said: string[] = [];
   for (const sessionId of extras) {
     log(`session ${sessionId} also names this job; stopping it and counting it at the whole budget`);
-    const { stopped, listedCents } = await stopUnfollowed(api, sessionId, deps, log);
-    const settledAt = await bookExtra(deps, { pot: pot.id, cycle, jobId: job.id, sessionId, costCents: Math.max(listedCents, job.budgetCents) }, now);
+    const { stopped, listedCents, budgetCents } = await stopUnfollowed(api, sessionId, deps, log);
+    // An earlier attempt's session may carry a larger budget than the job holds now (the brief admitted again with less).
+    const most = Math.max(job.budgetCents, budgetCents ?? 0);
+    const settledAt = await bookExtra(deps, { pot: pot.id, cycle, jobId: job.id, sessionId, costCents: Math.max(listedCents, most) }, now);
     said.push(`${sessionId} ${stopped} and counted at ${dollars(settledAt)}, not known`);
   }
   const following = followed === null ? "none carries this start's run id, so none is followed" : `following ${followed}`;

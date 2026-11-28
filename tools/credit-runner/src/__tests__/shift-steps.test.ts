@@ -408,6 +408,15 @@ describe("startStep", () => {
     expect(logs).toContain("job fix-bounds: no reservation was open for it in pot-1, so $4.50 is reserved again before session sesn_late is adopted");
   });
 
+  it("books an extra session a look stops at the session's own reported budget when that is above the job's, as the sweep does", async () => {
+    // An earlier attempt of a brief since admitted again with a lower budget: the platform reports that session's own $9.
+    const api = fake(finished(), { sessions: [listing("sesn_bigger", { ...SHIFT_METADATA, run: EARLIER_RUN })] });
+    api.sessionBudget = { type: "limit", max_list_cost: { amount: "900", currency: "USD" } };
+    const job = await startStep(await startedJob(), depsWith(api));
+    expect([job.status, job.sessionId]).toEqual(["reserved", null]);
+    expect(await settles()).toEqual([expect.objectContaining({ job: `${ID}:extra-session`, sessionId: "sesn_bigger", costCents: 900, costKnown: false })]);
+  });
+
   it("never adopts another job's session, another lane's, or one the ledger already settled, whatever run id it carries", async () => {
     const sessions: SessionListing[] = [
       listing("sesn_other_job", { lane: "shift", job: "other-job", task: "other-job", run: RUN_ID }),
