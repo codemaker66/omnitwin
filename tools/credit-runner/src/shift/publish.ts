@@ -274,8 +274,11 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
  *   before the letter must not follow a word character, a dot, a slash or a
  *   dash, so a repository path (`src/a/b.ts`, `./a/b`) or a URL's own path
  *   (`https://example.com/a/b`) is not one, nor is a route whose next segment
- *   is a parameter (`/v/:venueSlug`); another route of one letter between
- *   slashes is taken for one, which only refuses more.
+ *   is a parameter (`/v/:venueSlug`). Git Bash's `/v/` is never taken for the
+ *   V: drive: it begins the web app's venue routes (`/v/<venue>/plan`,
+ *   `/v/<venue>/editor`), which planner briefs cite; `/mnt/v/` and
+ *   `/cygdrive/v/` still are. Another route of one letter between slashes is
+ *   taken for a drive, which only refuses more.
  * - a UNC share: `\\host\share\`, or with forward slashes `//host/share`, the
  *   two slashes following neither a word character, a colon nor a slash, so a
  *   URL's `scheme://` is not one.
@@ -286,7 +289,7 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
  *   `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `$env:USERPROFILE` and the like.
  */
 const MACHINE_PATHS: readonly (readonly [string, readonly RegExp[]])[] = [
-  ["a drive path", [/(?<![A-Za-z0-9])[A-Za-z]:[\\/]/u, /(?<![\w./-])\/(?:mnt\/|cygdrive\/)?[A-Za-z]\/(?=[^/\s:])/u]],
+  ["a drive path", [/(?<![A-Za-z0-9])[A-Za-z]:[\\/]/u, /(?<![\w./-])\/(?:(?:mnt|cygdrive)\/[A-Za-z]|(?!v\/)[A-Za-z])\/(?=[^/\s:])/u]],
   ["a UNC path", [/\\\\[^\\\s]+\\/u, /(?<![\w:/])\/\/[^/\s]+\/[^/\s]/u]],
   [
     "a home-folder path",

@@ -953,6 +953,13 @@ describe("the gates read what is pushed, not what the run reported", () => {
       ["// the comment, then a // b", null],
       ["the /api/v1/rooms route, /x/ and /c", null],
       ["the planner at /v/:venueSlug/plan", null],
+      // The web app's venue routes, which a planner brief cites, are never the V: drive in Git Bash's spelling (the review's S1);
+      // that drive spelled the Cygwin or WSL way still is.
+      ["dragging a chair on /v/trades-hall/plan leaves it floating", null],
+      ["open `/v/city-rooms/plan?space=ballroom`, then /v/city-rooms/editor", null],
+      ["(/v/example-venue/hallkeeper/sheet)", null],
+      ["/mnt/v/work/x.log", "a drive path"],
+      ["see /cygdrive/v/work/a.md", "a drive path"],
       ["https://github.com/o/r/blob/master/docs/a.md", null],
       ["the template `${home}/x` and $homeDir", null],
     ];
