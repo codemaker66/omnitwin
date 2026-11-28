@@ -86,13 +86,21 @@ dashboards before a release.
     word of, and is refused whole if it would change a note or remove a piece
     that holds one.
   - With that API guard live, a planner page on a build without the flag
-    (#505, T-759's web half), whether a tab opened before #505's deploy or a
-    web rolled back past it, loses no note: every note stays as stored, and a
-    note it clears is answered as saved but kept. A save from that page that
-    carries a note change, or the removal of a piece that holds a note, is
-    refused whole, so the page's other unsaved edits wait until the person
-    takes their words off the note or undoes the removal. After a reload,
-    undoing discards the work the page kept.
+    (#505, T-759's web half) cannot lose a note it did not change: every
+    other note stays as stored, and a note it clears is answered as saved but
+    kept. A save from that page that carries a note change, or the removal of
+    a piece that holds a note, is refused whole, so the page's other unsaved
+    edits wait until the person takes their words off the note or undoes the
+    removal. What a reload then does depends on why the page has no flag:
+    - a tab opened before #505's deploy: the reload opens #505's planner,
+      which saves the work the tab kept as it stands, the refused change
+      included. To keep the piece or the note, undo the change in the tab
+      before reloading;
+    - a web rolled back past #505: the reload meets the same refusal, and
+      undoing then discards the work the page kept.
+
+    No note is exposed either way: staff on the signed-in routes always read
+    the notes.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 
