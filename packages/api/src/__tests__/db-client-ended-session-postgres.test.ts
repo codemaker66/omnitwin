@@ -32,8 +32,15 @@ const testUrl = process.env["VENVIEWER_DB_CLIENT_TEST_DATABASE_URL"];
 const IN_USE_WORDS = "[db] in-use client error:";
 /** The words the pool's own listener logs for an idle client. */
 const IDLE_WORDS = "[db] idle client error:";
-/** A code as the listener logs it: a SQLSTATE or a socket's errno code, never text. */
-const CODE_SHAPE = /^[0-9A-Z_]{1,32}$/u;
+// What the listener logs for an ended session depends on the transport, not on the listener. Ended BETWEEN
+// statements on a direct connection, the server's message reaches the client before the connection ends, so
+// the line carries the server's code (seen on Windows and on Linux). That holds for a direct connection, as
+// this suite's is; a proxy or pooler that forwards no message would give none.
+const SERVER_CODE = /^[0-9A-Z_]{1,32}$/u;
+// Ended DURING a statement, the server's error goes to the statement that was running, and the client's error
+// is then the connection ending: a socket's code where the socket is reset, and no code where it is closed,
+// for which the listener logs its own word.
+const CODE_OR_NONE = /^(?:[0-9A-Z_]{1,32}|none)$/u;
 /** A URL the unit cases build a pool from; nothing connects to it. */
 const UNUSED_URL = "postgresql://postgres@127.0.0.1:1/venviewer_db_client_test";
 
@@ -253,7 +260,7 @@ describe.skipIf(testUrl === undefined)("a session the server ends while the pool
     const nextPid = await backendPid(connection.db);
     expect(nextPid).not.toBe(heldPid);
     expect(counts()).toEqual({ total: 1, idle: 1 });
-    expect(logged).toEqual([[IN_USE_WORDS, expect.stringMatching(CODE_SHAPE)]]);
+    expect(logged).toEqual([[IN_USE_WORDS, expect.stringMatching(SERVER_CODE)]]);
   }, 30_000);
 
   it("during a statement of a held transaction: the process lives, the statement and its transaction reject, the dead client is discarded and the next query has a new backend", async () => {
@@ -272,7 +279,34 @@ describe.skipIf(testUrl === undefined)("a session the server ends while the pool
     const nextPid = await backendPid(connection.db);
     expect(nextPid).not.toBe(heldPid);
     expect(counts()).toEqual({ total: 1, idle: 1 });
-    expect(logged).toEqual([[IN_USE_WORDS, expect.stringMatching(CODE_SHAPE)]]);
+    expect(logged).toEqual([[IN_USE_WORDS, expect.stringMatching(CODE_OR_NONE)]]);
+  }, 30_000);
+
+  it("gives a pooled client its listener once for its whole life: the same backend across uses, and a fixed listener count when idle", async () => {
+    const lent = lentClients();
+    const pids: number[] = [];
+    const listenersWhenIdle: number[] = [];
+    // A transaction, a one-shot query and a transaction again: both ways the pool lends a client out.
+    const uses: readonly (() => Promise<number>)[] = [
+      () => connection.db.transaction((tx) => backendPid(tx)),
+      () => backendPid(connection.db),
+      () => connection.db.transaction((tx) => backendPid(tx)),
+    ];
+    for (const use of uses) {
+      pids.push(await use());
+      await until(() => Promise.resolve(pool.idleCount === 1), "the client going back to the pool");
+      const client = lent[lent.length - 1];
+      if (client === undefined) throw new Error("The pool lent out no client");
+      listenersWhenIdle.push(client.listenerCount("error"));
+    }
+
+    expect(new Set(pids).size).toBe(1);
+    expect(new Set(lent).size).toBe(1);
+    // The pool's own listener for an idle client, and the factory's: two, however often the client is lent out.
+    expect(listenersWhenIdle).toEqual([2, 2, 2]);
+    expect(counts()).toEqual({ total: 1, idle: 1 });
+    expect(logged).toEqual([]);
+    expect(uncaught).toEqual([]);
   }, 30_000);
 
   it("an idle client's ended session is logged once, by the pool's own listener, and the pool replaces the client", async () => {
