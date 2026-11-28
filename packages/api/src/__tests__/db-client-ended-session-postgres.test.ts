@@ -34,6 +34,10 @@ const IN_USE_WORDS = "[db] in-use client error:";
 const IDLE_WORDS = "[db] idle client error:";
 /** A code as the listener logs it: a SQLSTATE or a socket's errno code, never text. */
 const CODE_SHAPE = /^[0-9A-Z_]{1,32}$/u;
+// What the listener logs when a session ends DURING a statement differs by platform: the server's own error
+// goes to the statement that was running, and the client's error is then the connection ending, which carries
+// a socket code where the socket is reset and none where it is closed (the listener then logs "none").
+const CODE_OR_NONE = /^(?:none|[0-9A-Z_]{1,32})$/u;
 /** A URL the unit cases build a pool from; nothing connects to it. */
 const UNUSED_URL = "postgresql://postgres@127.0.0.1:1/venviewer_db_client_test";
 
@@ -272,7 +276,7 @@ describe.skipIf(testUrl === undefined)("a session the server ends while the pool
     const nextPid = await backendPid(connection.db);
     expect(nextPid).not.toBe(heldPid);
     expect(counts()).toEqual({ total: 1, idle: 1 });
-    expect(logged).toEqual([[IN_USE_WORDS, expect.stringMatching(CODE_SHAPE)]]);
+    expect(logged).toEqual([[IN_USE_WORDS, expect.stringMatching(CODE_OR_NONE)]]);
   }, 30_000);
 
   it("an idle client's ended session is logged once, by the pool's own listener, and the pool replaces the client", async () => {
