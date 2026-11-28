@@ -215,9 +215,11 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     // A booking enquiry finds or makes its person in the People Book (T-665).
     schema.clientAccounts, schema.contacts, schema.contactPoints, schema.accountMemberships,
     // An approval works the enquiry, which gets its event (services/enquiry-event.ts): what of the
-    // enquiry's own reaches an event is read, and a new event is made with its phases and linked.
+    // enquiry's own reaches an event is read (its held dates, deals and proposals, its floor plan, and
+    // what its proposals with no event reach through their deposit requests and agreements), and a new
+    // event is made with its phases and linked.
     schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
-    schema.eventConfigurationLinks,
+    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
   ];
   const savedTwinSlugs = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
 
@@ -252,7 +254,8 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
   beforeEach(async () => {
     await pool.query(
       `TRUNCATE venues, spaces, configurations, enquiries, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
-        bookings, opportunities, proposals, events, event_phases, event_configuration_links`,
+        bookings, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
+        proposal_contract_versions`,
     );
     // The venue's clock, as the real column's default gives it (a new event is made on it).
     await pool.query(
