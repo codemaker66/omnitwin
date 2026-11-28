@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { expandHome } from "../config.js";
+import { keyFolderProblem } from "../keys.js";
 import { REPO_URL } from "../sandbox/brief.js";
 import { describeError } from "../task.js";
 
@@ -117,11 +118,24 @@ export function parseSettings(raw: unknown): ShiftSettings {
   };
 }
 
+/**
+ * The settings file, parsed, with a work root outside every git work tree:
+ * keys.ts's keyFolderProblem rule, as for a key folder. The work root holds
+ * the ledger, the runs' outputs, the board and the token's neighbours, so a
+ * work root inside a checkout is one careless `git add` from a public record.
+ */
 export async function loadSettings(file: string): Promise<ShiftSettings> {
   const raw: unknown = JSON.parse(await readFile(file, "utf8"));
+  let settings: ShiftSettings;
   try {
-    return parseSettings(raw);
+    settings = parseSettings(raw);
   } catch (error) {
     throw new Error(`settings file ${file}: ${describeError(error)}`);
   }
+  const problem = await keyFolderProblem(settings.workRoot);
+  if (problem === "repository") throw new Error(`settings file ${file}: workRoot is inside the repository; keep it outside every git work tree, where no git add can reach its ledger, runs and board`);
+  if (problem === "work-tree") {
+    throw new Error(`settings file ${file}: workRoot is inside a git work tree (a .git in it or a folder above it); keep it outside every git work tree, where no git add can reach its ledger, runs and board`);
+  }
+  return settings;
 }

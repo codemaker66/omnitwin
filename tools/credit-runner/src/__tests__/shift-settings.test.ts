@@ -1,9 +1,12 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { REPO_URL } from "../sandbox/brief.js";
 import { loadSettings, parseSettings } from "../shift/settings.js";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 const pot = {
   id: "pot-1",
@@ -131,7 +134,31 @@ describe("loadSettings", () => {
   it("reads and validates a JSON file", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "shift-settings-"));
     const file = path.join(dir, "settings.json");
-    await writeFile(file, JSON.stringify(minimal), "utf8");
+    // A work root that exists nowhere yet, outside every git work tree (a relative one would resolve inside the checkout).
+    await writeFile(file, JSON.stringify({ ...minimal, workRoot: path.join(dir, "shift") }), "utf8");
     expect((await loadSettings(file)).pots).toHaveLength(1);
+  });
+
+  it("refuses a work root inside this repository or inside any other git work tree, where one git add would publish its ledger, runs and board", async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "shift-settings-"));
+    const file = path.join(dir, "settings.json");
+    // A checkout's .git folder above the work root, and a linked worktree's .git file in it.
+    const checkout = path.join(dir, "other-checkout");
+    await mkdir(path.join(checkout, ".git"), { recursive: true });
+    const worktree = path.join(dir, "linked-worktree");
+    await mkdir(worktree);
+    await writeFile(path.join(worktree, ".git"), "gitdir: ../other-checkout/.git/worktrees/w\n");
+    const refused: readonly (readonly [string, RegExp])[] = [
+      [path.join(REPO_ROOT, "night-shift-never-made"), /workRoot is inside the repository; keep it outside every git work tree/u],
+      [path.join(checkout, "deep", "night-shift"), /workRoot is inside a git work tree \(a \.git in it or a folder above it\)/u],
+      [worktree, /workRoot is inside a git work tree/u],
+    ];
+    for (const [workRoot, said] of refused) {
+      await writeFile(file, JSON.stringify({ ...minimal, workRoot }), "utf8");
+      await expect(loadSettings(file), workRoot).rejects.toThrow(said);
+    }
+    // The same settings, with a work root no work tree holds, load: the folder alone was the reason.
+    await writeFile(file, JSON.stringify({ ...minimal, workRoot: path.join(dir, "outside", "night-shift") }), "utf8");
+    expect((await loadSettings(file)).workRoot).toBe(path.join(dir, "outside", "night-shift"));
   });
 });
