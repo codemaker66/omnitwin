@@ -27,8 +27,9 @@ export { findPrivateText } from "./private-text.js";
  *   and a message that would link or close an issue or mention someone on GitHub;
  * - gitleaks;
  * - master;
- * - the repository's own GPU scope rule, from the job's base: a change that
- *   would need the hardware GPU run is held for a person, never opened.
+ * - the repository's own GPU scope rule, from the job's base and over the merge
+ *   with master as CI asks it: a change that would need the hardware GPU run is
+ *   held for a person, never opened.
  *
  * No hook in the clone ever runs, and no program from it either: git and gh are
  * started at the absolute paths PATH's own folders give them, never looked up in
@@ -999,7 +1000,7 @@ async function checkEveryCommit(ctx: Publishing, base: string): Promise<void> {
   refuseLinks(links);
 }
 
-/** The repository's own rule for which changes the hardware GPU run must check, run from the job's base commit. */
+/** The repository's own rule for which changes the hardware GPU run must check, run as the job's base and master hold it. */
 export const GPU_SCOPE_RULE = ".github/gpu/gpu-scope.mjs";
 
 const gpuDecisionSchema = z.object({
@@ -1007,48 +1008,80 @@ const gpuDecisionSchema = z.object({
   reasons: z.array(z.object({ path: z.string().nullable(), rule: z.string() })),
 });
 
+function cannotAskGpuRule(why: string): never {
+  hold(`whether the change needs the hardware GPU run is not known: the repository's GPU scope rule ${why}`);
+}
+
 /**
- * A change that would need the hardware GPU run is never opened unattended,
- * because that run executes the change on this PC. The repository's own scope
- * rule is asked, as the job's base commit holds it (the branch's copy is never
- * run, and none of its patterns is copied here), about base..HEAD in the
- * publisher's clone. A change it puts in scope, or a rule that cannot be asked,
- * holds the job for a person.
+ * The repository's GPU scope rule, as commit `ruleAt` holds it (`where` names
+ * that commit in a reason), asked about from..to in the publisher's clone.
+ * `name` keeps each ask's copy of the rule and its decision apart in the run
+ * folder. A rule that cannot be read, run or understood holds the job.
  */
-async function checkGpuScope(ctx: Publishing, base: string): Promise<void> {
-  function cannotAsk(why: string): never {
-    hold(`whether the change needs the hardware GPU run is not known: the repository's GPU scope rule ${why}`);
-  }
-  const head = (await gitMust(ctx, ["rev-parse", "HEAD"], "could not read the rebuilt branch's head", true)).trim();
-  const rule = await git(ctx, ["show", `${base}:${GPU_SCOPE_RULE}`]);
-  if (rule.code !== 0) cannotAsk(`(${GPU_SCOPE_RULE}) cannot be read at the job's base`);
-  const ruleFile = path.join(ctx.runDir, "gpu-scope-at-base.mjs");
-  const decisionFile = path.join(ctx.runDir, "gpu-scope.json");
+async function askGpuScope(ctx: Publishing, ask: { readonly ruleAt: string; readonly where: string; readonly from: string; readonly to: string; readonly name: string }): Promise<z.infer<typeof gpuDecisionSchema>> {
+  const rule = await git(ctx, ["show", `${ask.ruleAt}:${GPU_SCOPE_RULE}`]);
+  if (rule.code !== 0) cannotAskGpuRule(`(${GPU_SCOPE_RULE}) cannot be read at ${ask.where}`);
+  const ruleFile = path.join(ctx.runDir, `gpu-scope-at-${ask.name}.mjs`);
+  const decisionFile = path.join(ctx.runDir, ask.name === "base" ? "gpu-scope.json" : `gpu-scope-${ask.name}.json`);
   await replaceFile(ruleFile, rule.stdout);
   await rm(decisionFile, { force: true });
   let out: RunOutput;
   try {
-    out = await ctx.deps.run(process.execPath, [ruleFile, "--base", base, "--head", head, "--output", decisionFile], { cwd: ctx.repo, env: ctx.envs.local });
+    out = await ctx.deps.run(process.execPath, [ruleFile, "--base", ask.from, "--head", ask.to, "--output", decisionFile], { cwd: ctx.repo, env: ctx.envs.local });
   } catch (error) {
-    cannotAsk(`could not be run (${describeError(error)})`);
+    cannotAskGpuRule(`could not be run (${describeError(error)})`);
   }
-  if (out.code !== 0) cannotAsk(`stopped with exit code ${String(out.code)}: ${outputOf(ctx, out)}`);
-  let decision: z.infer<typeof gpuDecisionSchema>;
+  if (out.code !== 0) cannotAskGpuRule(`stopped with exit code ${String(out.code)}: ${outputOf(ctx, out)}`);
   try {
-    decision = gpuDecisionSchema.parse(JSON.parse(await readFile(decisionFile, "utf8")));
+    return gpuDecisionSchema.parse(JSON.parse(await readFile(decisionFile, "utf8")));
   } catch (error) {
-    cannotAsk(`left no decision that can be read (${describeError(error)})`);
+    cannotAskGpuRule(`left no decision that can be read (${describeError(error)})`);
   }
-  if (!decision.required) return;
-  const reasons = unique(decision.reasons.map((reason) => (reason.path === null ? reason.rule : `${reason.rule}: ${reason.path}`)));
-  hold(`the change needs the hardware GPU run (${reasons.join("; ")}), which executes the change on this PC, so it is never opened unattended`);
 }
 
-/** A clean merge with master as it is now, or the job goes back to waiting once (R30). */
-async function checkMerge(ctx: Publishing): Promise<void> {
+const reasonText = (reason: z.infer<typeof gpuDecisionSchema>["reasons"][number]): string => (reason.path === null ? reason.rule : `${reason.rule}: ${reason.path}`);
+
+/**
+ * A change that would need the hardware GPU run is never opened unattended,
+ * because that run executes the change on this PC. The repository's own scope
+ * rule is asked twice, its patterns never copied here and the branch's copy
+ * never run:
+ * - as the job's base holds it, about base..HEAD;
+ * - as master holds it now, about master..the merge of HEAD into master, which
+ *   is what CI asks on the pull request (the merge commit against its first
+ *   parent), so a file master has since changed is judged as CI will judge it.
+ * The second is skipped while master is still the job's base, when both are
+ * the same question. Either answer that puts the change in scope, or a rule
+ * that cannot be asked, holds the job for a person. CI asks again on every
+ * merge GitHub makes later; a master that moves after delivery is not seen here.
+ */
+async function checkGpuScope(ctx: Publishing, base: string, mergeTree: string): Promise<void> {
+  const head = (await gitMust(ctx, ["rev-parse", "HEAD"], "could not read the rebuilt branch's head", true)).trim();
+  const master = (await gitMust(ctx, ["rev-parse", `refs/remotes/origin/${ctx.deps.settings.baseBranch}^{commit}`], "could not read master's commit in the clone", true)).trim();
+  const based = await askGpuScope(ctx, { ruleAt: base, where: "the job's base", from: base, to: head, name: "base" });
+  let required = based.required;
+  const reasons = based.reasons.map(reasonText);
+  if (master !== base) {
+    // The merge as a commit (never pushed, never referenced), so the rule can compare it with master as CI does.
+    const merge = (
+      await gitMust(ctx, ["commit-tree", "--no-gpg-sign", mergeTree, "-p", master, "-p", head, "-m", "The merge CI will test"], "could not make the merge with master for the GPU scope rule", true)
+    ).trim();
+    const merged = await askGpuScope(ctx, { ruleAt: master, where: "master", from: master, to: merge, name: "master" });
+    if (merged.required) required = true;
+    reasons.push(...merged.reasons.map(reasonText).filter((reason) => !reasons.includes(reason)).map((reason) => `${reason}, once merged with master`));
+  }
+  if (!required) return;
+  hold(`the change needs the hardware GPU run (${unique(reasons).join("; ")}), which executes the change on this PC, so it is never opened unattended`);
+}
+
+/** A clean merge with master as it is now, or the job goes back to waiting once (R30). Returns the merge's tree. */
+async function checkMerge(ctx: Publishing): Promise<string> {
   const out = await git(ctx, ["merge-tree", "--write-tree", `refs/remotes/origin/${ctx.deps.settings.baseBranch}`, "HEAD"]);
   if (out.code === 1) refuse(REQUEUE_REASON, false);
   if (out.code !== 0) refuse(`git merge-tree failed: ${outputOf(ctx, out)}`, true);
+  const tree = (out.stdout.split(/\r?\n/u)[0] ?? "").trim();
+  if (!FULL_SHA.test(tree)) refuse("git merge-tree printed no tree for the merge with master", true);
+  return tree;
 }
 
 /**
@@ -1209,8 +1242,8 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
     await checkDiff(ctx, base, evidence.diffFile);
     await checkEveryCommit(ctx, base);
     await scanForSecrets(ctx, base);
-    await checkMerge(ctx);
-    await checkGpuScope(ctx, base);
+    const mergeTree = await checkMerge(ctx);
+    await checkGpuScope(ctx, base, mergeTree);
     // The net change, for the pull request's "look closely" list.
     const touched = await touchedBetween(ctx, base, "HEAD");
     const draft = draftPullRequest(ctx, evidence, touched);

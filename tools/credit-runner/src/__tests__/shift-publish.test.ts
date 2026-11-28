@@ -1100,7 +1100,7 @@ describe("the pull request's title and description fit GitHub's limits before an
   });
 });
 
-describe("delivery asks the repository's own GPU scope rule, from the job's base", () => {
+describe("delivery asks the repository's own GPU scope rule, from the job's base and over the merge with master", () => {
   /** Publishes a run whose agent commit changes `change` on top of the default fix. */
   async function publishChange(change: Readonly<Record<string, string>>, options: Omit<WorldOptions, "change"> = {}) {
     const w = await world({ ...options, change: { ...DEFAULT_CHANGE, ...change } });
@@ -1155,6 +1155,25 @@ describe("delivery asks the repository's own GPU scope rule, from the job's base
       `whether the change needs the hardware GPU run is not known: the repository's GPU scope rule (${GPU_SCOPE_RULE}) cannot be read at the job's base`,
     );
     expect(fakes.pushes()).toBe(0);
+  });
+
+  it("holds a change CI would put in scope once merged with master, though its base did not: master has since added a three import to a file it touches", async () => {
+    const before = "// format\nexport const one = 1;\nexport const two = 2;\nexport const three = 3;\nexport const format = (value: number): string => String(value);\n";
+    const file = "packages/web/src/lib/format.ts";
+    const w = await world({ seed: { [file]: before }, change: { ...DEFAULT_CHANGE, [file]: before.replace("String(value)", "String(value + 0)") } });
+    await moveMaster(w, { [file]: before.replace("// format", 'import { Color } from "three";') });
+    const fakes = new Fakes();
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, held: true });
+    expect(reasonOf(r)).toMatch(HELD);
+    expect(reasonOf(r)).toContain(`imports three or React Three: ${file}, once merged with master`);
+    expect([fakes.pushes(), fakes.ghCalls("create").length]).toEqual([0, 0]);
+    // The base's answer, then master's own copy of the rule about master..the merge, as CI asks it.
+    const asked = fakes.calls.filter((call) => call.cmd === process.execPath);
+    expect(asked.map((call) => call.args.slice(1, 3))).toEqual([
+      ["--base", w.base],
+      ["--base", git(w.seed, "rev-parse", "HEAD")],
+    ]);
   });
 });
 
