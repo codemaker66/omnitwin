@@ -146,10 +146,10 @@ describe.each(EITHER_READ)("saving a public preview read %s, signed in as someon
 });
 
 // The signed-in routes do answer these people. Their save goes that way for a
-// plan read with its notes, as the signed-in read returns it, and says so (the
-// API settles each note of a guest plan's signed-in save that does not); and
-// the public way for one read without them, which only how it was read can
-// explain.
+// plan read with its notes, as the signed-in read returns it, and says so
+// (once T-759's API half is live, the API settles each note of a guest plan's
+// signed-in save that does not); and the public way for one read without
+// them, which only how it was read can explain.
 describe("saving a public preview, signed in as someone the signed-in routes answer", () => {
   it.each(["admin", "manager", "staff", "hallkeeper"])("keeps the signed-in route for the venue's own %s, for a plan read with its notes", async (role) => {
     useAuthStore.getState().setUser(person(role, VENUE));

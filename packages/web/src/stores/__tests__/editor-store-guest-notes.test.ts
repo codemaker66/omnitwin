@@ -668,11 +668,12 @@ describe("a save refused for a held note the person wrote over", () => {
 
 // ---------------------------------------------------------------------------
 // The release lead's final review of #388 and the rulings after it (R-A to
-// R-E; findings F2 to F5, R2, R3, R6). The API does not refuse a save that
-// leaves out a piece holding a note, so someone who cannot see a note never
-// destroys it by any path a document takes to its save: the save takes such a
-// piece back before it goes, and each path that could have dropped one refuses
-// or keeps it in its own words.
+// R-E; findings F2 to F5, R2, R3, R6). The API refuses a save that leaves out
+// a piece holding a note (#389, HELD_PIECE_OMITTED), and the planner never
+// sends one, so someone who cannot see a note never destroys it by any path a
+// document takes to its save: the save takes such a piece back before it goes,
+// and each path that could have dropped one refuses or keeps it in its own
+// words.
 // ---------------------------------------------------------------------------
 
 const C = "0a0a0a0a-0000-4000-8000-00000000000c";

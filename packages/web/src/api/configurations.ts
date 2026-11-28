@@ -266,8 +266,9 @@ export async function claimConfig(configId: string, claimSecret: string): Promis
 /**
  * The signed-in save. For a guest plan the store sends it only for a document
  * read with the plan's notes (lib/guest-plan-notes signedInRoutesSuit), and
- * says so (`notesIncluded`): the API then takes the notes as sent, and settles
- * each note of a guest plan's signed-in save that does not say it (T-759).
+ * says so (`notesIncluded`). Once T-759's API half is live, the API takes the
+ * notes as sent and settles each note of a guest plan's signed-in save that
+ * does not say it; until then it takes every signed-in save as sent.
  *
  * That word is a protocol-version marker, not an authorization control. It
  * tells the API this save comes from a planner that reads a guest plan again
