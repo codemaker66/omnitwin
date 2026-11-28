@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -18,6 +19,7 @@ import {
 } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
 import { eraseLapsedPeople } from "../services/people-retention.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 import { link, openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase, type SpineVenue } from "./helpers/event-spine-fixtures.js";
 
 // ---------------------------------------------------------------------------
@@ -1382,6 +1384,21 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect((await edit(v, asked, { email: `edie-${randomUUID()}@people-links.invalid` })).statusCode).toBe(200);
     expect(await versionOf(made)).toBe(before);
     expect(await names(made)).toEqual({ name: "Edie Samename", client_name: "Edie Samename" });
+    // Nor does it wait on them: while another transaction holds the event (as an erasure holds one), an edit giving
+    // the enquiry the name it has is written at once, since the copies follow only a name that changes.
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM events WHERE id = $1 FOR UPDATE", [made]);
+      const sameName = await db.transaction(async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '2s'`);
+        await writeEnquiryEdit(tx, asked, { name: "Edie Samename" });
+      }).then(() => "written", (error: unknown) => sqlStateOf(error) ?? "failed");
+      expect(sameName).toBe("written");
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
   });
 
   it("an edit of an enquiry's name touches no event of another venue, and none through a made row of another venue", async () => {
