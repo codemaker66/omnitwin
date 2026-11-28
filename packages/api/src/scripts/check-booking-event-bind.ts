@@ -41,7 +41,8 @@ import {
 //   migrations           { applied, local, pending }: the migrations ledger
 //                        against the journal this code ships, so a stale or
 //                        half-migrated database shows itself
-//   joinRun              with --join only: { joined, eventsMade, listed }, or
+//   joinRun              with --join only: { joined, eventsMade, listed,
+//                        dealsSkipped }, or
 //                        { error } when the join failed
 // enquiriesApartFromTheirBookings, reviewList and joinsToCheck are
 // information and never change the status: a question that matters already

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool, PoolClient } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import {
   deal as dealIn,
   enquiry as enquiryIn,
   event as eventIn,
+  insertReview,
   openSpineDatabase,
   openSpineDatabaseBefore,
   platformTarget,
@@ -704,19 +706,19 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
 
     // Run again: nothing changes.
     const unchanged = await snapshot();
-    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0 });
+    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
     expect(await snapshot()).toEqual(unchanged);
 
     // A listed record is not touched, even once a path reaches it: one of C's two events is
     // deleted, so its held dates now sit in one; C still waits for a person.
     await q("UPDATE events SET deleted_at = now() WHERE id = $1", [c.second]);
-    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0 });
+    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
     expect(await eventOf("enquiries", c.enquiry)).toBeNull();
     expect(await openReviews(mixed)).toContainEqual(["enquiry", c.enquiry, "reaches_many_events"]);
 
     // A writer gives a listed record its event: the next run closes its question, joined, by nobody.
     await q("UPDATE enquiries SET event_id = $1 WHERE id = $2", [g.x, g.enquiry]);
-    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0 });
+    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
     expect((await q(`SELECT resolution, resolved_event_id, resolved_by, resolved_at IS NOT NULL AS resolved FROM event_link_reviews
       WHERE subject_id = $1 AND binding_review_id IS NULL`, [g.enquiry])).rows)
       .toEqual([{ resolution: "joined", resolved_event_id: g.x, resolved_by: null, resolved: true }]);
@@ -724,7 +726,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     // A writer gives P's lost deal an event: the next run carries the turned-down enquiry onto it.
     const later = await event(mixedPlace, "Given by a writer");
     await q("UPDATE opportunities SET event_id = $1 WHERE id = $2", [later, p.deal]);
-    expect(await runJoin()).toEqual({ joined: 1, events_made: 0, listed: 0 });
+    expect(await runJoin()).toEqual({ joined: 1, events_made: 0, listed: 0, deals_skipped: 0 });
     expect(await eventOf("enquiries", p.enquiry)).toBe(later);
     expect(await joinOf("enquiry", p.enquiry)).toEqual(["deal", false]);
   }, 180_000);
@@ -736,6 +738,259 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
 
   /** The records of one case, each by a short name, in a venue of its own. */
   interface Reaching { readonly place: Place; readonly records: ReadonlyArray<readonly [name: string, kind: Kind, id: string]> }
+
+  /** What a reach group is written through: the rows of one venue, each new record's id given back. Every group
+   *  below is written through one, so the same group can be written whole, in two parts with a run between,
+   *  or with its records' times reversed. */
+  interface ShapeWriter {
+    event(name: string, deleted?: boolean): Promise<string>;
+    /** An event of another venue, written at once, apart from the group's own rows. */
+    elsewhere(name: string): Promise<string>;
+    enquiry(input?: EnquiryInput): Promise<string>;
+    hold(enquiryId: string, eventId: string | null): Promise<string>;
+    deal(input?: DealInput): Promise<string>;
+    proposal(input?: ProposalInput): Promise<string>;
+    /** A floor plan linked to the events given. */
+    planTo(...eventIds: readonly string[]): Promise<string>;
+    depositRequest(proposalId: string, eventId: string | null): Promise<string>;
+  }
+  type Shape = (w: ShapeWriter) => Promise<Reaching["records"]>;
+
+  /** The reach groups: each a few records in a venue of its own, written through a ShapeWriter. */
+  const SHAPES: ReadonlyArray<readonly [label: string, shape: Shape]> = [
+    // A worked open enquiry with no held date and no plan; its sent proposal's plan reaches one event.
+    ["open enquiry, its proposal's plan reaches one event", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await w.proposal({ enquiryId, plan: await w.planTo(y) })]];
+    }],
+    // The same, the proposal's plan reaching two events.
+    ["open enquiry, its proposal's plan reaches two events", async (w) => {
+      const y1 = await w.event("Y1"), y2 = await w.event("Y2");
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await w.proposal({ enquiryId, plan: await w.planTo(y1, y2) })]];
+    }],
+    // A worked open enquiry, its open deal, and a sent proposal naming both whose plan reaches one event.
+    ["the triangle", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      const dealId = await w.deal({ stage: "qualified", enquiryId });
+      return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
+        ["proposal", "proposal", await w.proposal({ enquiryId, dealId, plan: await w.planTo(y) })]];
+    }],
+    // An open deal with no enquiry whose sent proposal's plan reaches one event.
+    ["a deal with no enquiry, its proposal's plan reaches one event", async (w) => {
+      const y = await w.event("Y");
+      const dealId = await w.deal({ stage: "qualified" });
+      return [["deal", "opportunity", dealId], ["proposal", "proposal", await w.proposal({ dealId, plan: await w.planTo(y) })]];
+    }],
+    // An open deal on Y through its enquiry's held date; a newer open deal with no enquiry whose
+    // proposal's plan reaches Y.
+    ["a second open deal reaches an event through its proposal", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      await w.hold(enquiryId, y);
+      const first = await w.deal({ stage: "qualified", enquiryId });
+      const second = await w.deal({ stage: "new" });
+      return [["enquiry", "enquiry", enquiryId], ["first deal", "opportunity", first], ["second deal", "opportunity", second],
+        ["proposal", "proposal", await w.proposal({ dealId: second, plan: await w.planTo(y) })]];
+    }],
+    // An open deal with no enquiry whose two proposals' plans reach two events.
+    ["a deal whose proposals reach two events", async (w) => {
+      const y1 = await w.event("Y1"), y2 = await w.event("Y2");
+      const dealId = await w.deal({ stage: "qualified" });
+      return [["deal", "opportunity", dealId], ["first", "proposal", await w.proposal({ dealId, plan: await w.planTo(y1) })],
+        ["second", "proposal", await w.proposal({ dealId, plan: await w.planTo(y2) })]];
+    }],
+    // A withdrawn enquiry, its open deal, and a sent proposal naming only the deal whose plan reaches one event.
+    ["a closed enquiry's open deal reaches an event through its proposal", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ state: "withdrawn" });
+      const dealId = await w.deal({ stage: "qualified", enquiryId });
+      return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
+        ["proposal", "proposal", await w.proposal({ dealId, plan: await w.planTo(y) })]];
+    }],
+    // A worked open enquiry held in X; its sent proposal's plan reaches Y.
+    ["held in one event, its proposal's plan in another", async (w) => {
+      const x = await w.event("X"), y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      await w.hold(enquiryId, x);
+      return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await w.proposal({ enquiryId, plan: await w.planTo(y) })]];
+    }],
+    // A worked open enquiry; its accepted proposal's deposit request in force names Y.
+    ["open enquiry, its proposal's deposit request names an event", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      const accepted = await w.proposal({ status: "accepted", enquiryId });
+      await w.depositRequest(accepted, y);
+      return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", accepted]];
+    }],
+    // An accepted proposal with no deal or enquiry: its deposit request names Y, its plan reaches Z.
+    ["a deposit request in one event, the plan in another", async (w) => {
+      const y = await w.event("Y"), z = await w.event("Z");
+      const accepted = await w.proposal({ status: "accepted", plan: await w.planTo(z) });
+      await w.depositRequest(accepted, y);
+      return [["proposal", "proposal", accepted]];
+    }],
+    // A worked open enquiry held in X, its open deal, and a sent proposal naming only the deal whose plan reaches Y.
+    ["the deal's event in one event, the proposal's plan in another", async (w) => {
+      const x = await w.event("X"), y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      await w.hold(enquiryId, x);
+      const dealId = await w.deal({ stage: "qualified", enquiryId });
+      return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
+        ["proposal", "proposal", await w.proposal({ dealId, plan: await w.planTo(y) })]];
+    }],
+    // A worked open enquiry with nothing of its own reaching an event, its open deal, and a sent
+    // proposal naming only the deal whose plan reaches Y: the proposal is the deal's, not the enquiry's.
+    ["open enquiry, its deal's proposal names only the deal", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      const dealId = await w.deal({ stage: "qualified", enquiryId });
+      return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
+        ["proposal", "proposal", await w.proposal({ dealId, plan: await w.planTo(y) })]];
+    }],
+    // Near neighbours: each a worked open enquiry whose proposal reaches nothing that counts.
+    ["a deleted proposal", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ enquiryId, plan: await w.planTo(y), deleted: true })]];
+    }],
+    ["a plan linked only to a deleted event", async (w) => {
+      const gone = await w.event("deleted", true);
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await w.proposal({ enquiryId, plan: await w.planTo(gone) })]];
+    }],
+    ["a plan linked only to another venue's event", async (w) => {
+      const theirs = await w.elsewhere("another venue's");
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await w.proposal({ enquiryId, plan: await w.planTo(theirs) })]];
+    }],
+    ["a proposal that need not have an event, its plan reaching two", async (w) => {
+      const y1 = await w.event("Y1"), y2 = await w.event("Y2");
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ status: "declined", enquiryId, plan: await w.planTo(y1, y2) })]];
+    }],
+    // A worked open enquiry with two open deals; the second's proposal names only that deal, and its
+    // plan reaches Y. Nothing is made while a deal of the enquiry can still join Y.
+    ["a worked enquiry's second deal reaches an event through its proposal", async (w) => {
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      const first = await w.deal({ stage: "qualified", enquiryId });
+      const second = await w.deal({ stage: "qualified", enquiryId });
+      return [["enquiry", "enquiry", enquiryId], ["first deal", "opportunity", first], ["second deal", "opportunity", second],
+        ["proposal", "proposal", await w.proposal({ dealId: second, plan: await w.planTo(y) })]];
+    }],
+    // Proposals whose enquiry is not their deal's enquiry (their deal from another enquiry, or from none).
+    // The deal comes from an enquiry held in E; the proposal's own enquiry is worked and has nothing else.
+    ["a proposal under another enquiry's deal, that enquiry held in an event", async (w) => {
+      const e = await w.event("E");
+      const dealsEnquiry = await w.enquiry();
+      await w.hold(dealsEnquiry, e);
+      const dealId = await w.deal({ stage: "qualified", enquiryId: dealsEnquiry });
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["deal's enquiry", "enquiry", dealsEnquiry], ["deal", "opportunity", dealId], ["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // A deal with no enquiry reaching E through another proposal's plan.
+    ["a proposal under a deal whose other proposal's plan reaches an event", async (w) => {
+      const e = await w.event("E");
+      const dealId = await w.deal({ stage: "qualified" });
+      const sibling = await w.proposal({ dealId, plan: await w.planTo(e) });
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["deal", "opportunity", dealId], ["sibling", "proposal", sibling], ["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // A deal with no enquiry reaching E through another proposal's deposit request.
+    ["a proposal under a deal whose other proposal's deposit request names an event", async (w) => {
+      const e = await w.event("E");
+      const dealId = await w.deal({ stage: "qualified" });
+      const sibling = await w.proposal({ status: "accepted", dealId });
+      await w.depositRequest(sibling, e);
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["deal", "opportunity", dealId], ["sibling", "proposal", sibling], ["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // A deal with no enquiry; its one proposal names an enquiry held in E.
+    ["a deal with no enquiry, its proposal's enquiry held in an event", async (w) => {
+      const e = await w.event("E");
+      const dealId = await w.deal({ stage: "qualified" });
+      const enquiryId = await w.enquiry();
+      await w.hold(enquiryId, e);
+      return [["deal", "opportunity", dealId], ["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // The same, the proposal's enquiry worked and holding nothing.
+    ["a deal with no enquiry, its proposal's enquiry worked", async (w) => {
+      const dealId = await w.deal({ stage: "qualified" });
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["deal", "opportunity", dealId], ["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // Two worked enquiries; a proposal of the second is under the first's open deal.
+    ["two worked enquiries, one's proposal under the other's open deal", async (w) => {
+      const dealsEnquiry = await w.enquiry({ replied: true });
+      const dealId = await w.deal({ stage: "qualified", enquiryId: dealsEnquiry });
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["deal's enquiry", "enquiry", dealsEnquiry], ["deal", "opportunity", dealId], ["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // The same, the deal lost.
+    ["two worked enquiries, one's proposal under the other's lost deal", async (w) => {
+      const dealsEnquiry = await w.enquiry({ replied: true });
+      const dealId = await w.deal({ stage: "lost", enquiryId: dealsEnquiry });
+      const enquiryId = await w.enquiry({ replied: true });
+      return [["deal's enquiry", "enquiry", dealsEnquiry], ["deal", "opportunity", dealId], ["enquiry", "enquiry", enquiryId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // An enquiry held in X; its proposal is under a worked enquiry's lost deal.
+    ["held in an event, its proposal under another enquiry's lost deal", async (w) => {
+      const x = await w.event("X");
+      const enquiryId = await w.enquiry();
+      await w.hold(enquiryId, x);
+      const dealsEnquiry = await w.enquiry({ replied: true });
+      const dealId = await w.deal({ stage: "lost", enquiryId: dealsEnquiry });
+      return [["enquiry", "enquiry", enquiryId], ["deal's enquiry", "enquiry", dealsEnquiry], ["deal", "opportunity", dealId],
+        ["proposal", "proposal", await w.proposal({ dealId, enquiryId })]];
+    }],
+    // A worked open enquiry with two open deals, each with a proposal naming only that deal, the
+    // two plans reaching two events.
+    ["a worked enquiry's two deals reach two events through their proposals", async (w) => {
+      const y = await w.event("Y"), z = await w.event("Z");
+      const enquiryId = await w.enquiry({ replied: true });
+      const first = await w.deal({ stage: "qualified", enquiryId });
+      const second = await w.deal({ stage: "qualified", enquiryId });
+      return [["enquiry", "enquiry", enquiryId], ["first deal", "opportunity", first], ["second deal", "opportunity", second],
+        ["first proposal", "proposal", await w.proposal({ dealId: first, plan: await w.planTo(y) })],
+        ["second proposal", "proposal", await w.proposal({ dealId: second, plan: await w.planTo(z) })]];
+    }],
+    // A worked open enquiry whose own deal's proposal reaches Y, and whose proposal under another
+    // enquiry's deal sits, through that deal, in E.
+    ["a worked enquiry's deal reaches one event, its proposal under another's deal another", async (w) => {
+      const e = await w.event("E");
+      const dealsEnquiry = await w.enquiry();
+      await w.hold(dealsEnquiry, e);
+      const othersDeal = await w.deal({ stage: "qualified", enquiryId: dealsEnquiry });
+      const y = await w.event("Y");
+      const enquiryId = await w.enquiry({ replied: true });
+      const ownDeal = await w.deal({ stage: "qualified", enquiryId });
+      return [["deal's enquiry", "enquiry", dealsEnquiry], ["other's deal", "opportunity", othersDeal], ["enquiry", "enquiry", enquiryId],
+        ["own deal", "opportunity", ownDeal], ["own deal's proposal", "proposal", await w.proposal({ dealId: ownDeal, plan: await w.planTo(y) })],
+        ["proposal", "proposal", await w.proposal({ dealId: othersDeal, enquiryId })]];
+    }],
+    // Two worked enquiries, each with a proposal under the other's open deal.
+    ["two worked enquiries, each with a proposal under the other's deal", async (w) => {
+      const first = await w.enquiry({ replied: true }), second = await w.enquiry({ replied: true });
+      const firstDeal = await w.deal({ stage: "qualified", enquiryId: first });
+      const secondDeal = await w.deal({ stage: "qualified", enquiryId: second });
+      return [["first", "enquiry", first], ["second", "enquiry", second], ["first deal", "opportunity", firstDeal],
+        ["second deal", "opportunity", secondDeal],
+        ["first's proposal", "proposal", await w.proposal({ dealId: secondDeal, enquiryId: first })],
+        ["second's proposal", "proposal", await w.proposal({ dealId: firstDeal, enquiryId: second })]];
+    }],
+  ];
 
   it("counts what a proposal with no event reaches before it makes an event, and lists what disagrees", async () => {
     if (before === undefined) throw new Error("The database before the spine was not made");
@@ -765,127 +1020,21 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       return { records, made: await venueEvents(c.place.venueId) - eventsBefore, listed, count: Object.fromEntries(counted) };
     }
 
-    const builders: ReadonlyArray<readonly [string, (p: Place) => Promise<Reaching["records"]>]> = [
-      // A worked open enquiry with no held date and no plan; its sent proposal's plan reaches one event.
-      ["open enquiry, its proposal's plan reaches one event", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await proposal(p, { enquiryId, plan: await planTo(p, y) })]];
-      }],
-      // The same, the proposal's plan reaching two events.
-      ["open enquiry, its proposal's plan reaches two events", async (p) => {
-        const y1 = named("Y1", await event(p, "Y1")), y2 = named("Y2", await event(p, "Y2"));
-        const enquiryId = await enquiry(p, { replied: true });
-        return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await proposal(p, { enquiryId, plan: await planTo(p, y1, y2) })]];
-      }],
-      // A worked open enquiry, its open deal, and a sent proposal naming both whose plan reaches one event.
-      ["the triangle", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        const dealId = await deal(p, { stage: "qualified", enquiryId });
-        return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
-          ["proposal", "proposal", await proposal(p, { enquiryId, dealId, plan: await planTo(p, y) })]];
-      }],
-      // An open deal with no enquiry whose sent proposal's plan reaches one event.
-      ["a deal with no enquiry, its proposal's plan reaches one event", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const dealId = await deal(p, { stage: "qualified" });
-        return [["deal", "opportunity", dealId], ["proposal", "proposal", await proposal(p, { dealId, plan: await planTo(p, y) })]];
-      }],
-      // An open deal on Y through its enquiry's held date; a newer open deal with no enquiry whose
-      // proposal's plan reaches Y.
-      ["a second open deal reaches an event through its proposal", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        await hold(p, enquiryId, y);
-        const first = await deal(p, { stage: "qualified", enquiryId });
-        const second = await deal(p, { stage: "new" });
-        return [["enquiry", "enquiry", enquiryId], ["first deal", "opportunity", first], ["second deal", "opportunity", second],
-          ["proposal", "proposal", await proposal(p, { dealId: second, plan: await planTo(p, y) })]];
-      }],
-      // An open deal with no enquiry whose two proposals' plans reach two events.
-      ["a deal whose proposals reach two events", async (p) => {
-        const y1 = named("Y1", await event(p, "Y1")), y2 = named("Y2", await event(p, "Y2"));
-        const dealId = await deal(p, { stage: "qualified" });
-        return [["deal", "opportunity", dealId], ["first", "proposal", await proposal(p, { dealId, plan: await planTo(p, y1) })],
-          ["second", "proposal", await proposal(p, { dealId, plan: await planTo(p, y2) })]];
-      }],
-      // A withdrawn enquiry, its open deal, and a sent proposal naming only the deal whose plan reaches one event.
-      ["a closed enquiry's open deal reaches an event through its proposal", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { state: "withdrawn" });
-        const dealId = await deal(p, { stage: "qualified", enquiryId });
-        return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
-          ["proposal", "proposal", await proposal(p, { dealId, plan: await planTo(p, y) })]];
-      }],
-      // A worked open enquiry held in X; its sent proposal's plan reaches Y.
-      ["held in one event, its proposal's plan in another", async (p) => {
-        const x = named("X", await event(p, "X")), y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        await hold(p, enquiryId, x);
-        return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await proposal(p, { enquiryId, plan: await planTo(p, y) })]];
-      }],
-      // A worked open enquiry; its accepted proposal's deposit request in force names Y.
-      ["open enquiry, its proposal's deposit request names an event", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        const accepted = await proposal(p, { status: "accepted", enquiryId });
-        await depositRequest(p, accepted, y);
-        return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", accepted]];
-      }],
-      // An accepted proposal with no deal or enquiry: its deposit request names Y, its plan reaches Z.
-      ["a deposit request in one event, the plan in another", async (p) => {
-        const y = named("Y", await event(p, "Y")), z = named("Z", await event(p, "Z"));
-        const accepted = await proposal(p, { status: "accepted", plan: await planTo(p, z) });
-        await depositRequest(p, accepted, y);
-        return [["proposal", "proposal", accepted]];
-      }],
-      // A worked open enquiry held in X, its open deal, and a sent proposal naming only the deal whose plan reaches Y.
-      ["the deal's event in one event, the proposal's plan in another", async (p) => {
-        const x = named("X", await event(p, "X")), y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        await hold(p, enquiryId, x);
-        const dealId = await deal(p, { stage: "qualified", enquiryId });
-        return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
-          ["proposal", "proposal", await proposal(p, { dealId, plan: await planTo(p, y) })]];
-      }],
-      // A worked open enquiry with nothing of its own reaching an event, its open deal, and a sent
-      // proposal naming only the deal whose plan reaches Y: the proposal is the deal's, not the enquiry's.
-      ["open enquiry, its deal's proposal names only the deal", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        const dealId = await deal(p, { stage: "qualified", enquiryId });
-        return [["enquiry", "enquiry", enquiryId], ["deal", "opportunity", dealId],
-          ["proposal", "proposal", await proposal(p, { dealId, plan: await planTo(p, y) })]];
-      }],
-      // Near neighbours: each a worked open enquiry whose proposal reaches nothing that counts.
-      ["a deleted proposal", async (p) => {
-        const y = named("Y", await event(p, "Y"));
-        const enquiryId = await enquiry(p, { replied: true });
-        return [["enquiry", "enquiry", enquiryId],
-          ["proposal", "proposal", await proposal(p, { enquiryId, plan: await planTo(p, y), deleted: true })]];
-      }],
-      ["a plan linked only to a deleted event", async (p) => {
-        const gone = named("deleted", await event(p, "Deleted", true));
-        const enquiryId = await enquiry(p, { replied: true });
-        return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await proposal(p, { enquiryId, plan: await planTo(p, gone) })]];
-      }],
-      ["a plan linked only to another venue's event", async (p) => {
-        const theirs = named("another venue's", await event(elsewhere, "Another venue's"));
-        const enquiryId = await enquiry(p, { replied: true });
-        return [["enquiry", "enquiry", enquiryId], ["proposal", "proposal", await proposal(p, { enquiryId, plan: await planTo(p, theirs) })]];
-      }],
-      ["a proposal that need not have an event, its plan reaching two", async (p) => {
-        const y1 = named("Y1", await event(p, "Y1")), y2 = named("Y2", await event(p, "Y2"));
-        const enquiryId = await enquiry(p, { replied: true });
-        return [["enquiry", "enquiry", enquiryId],
-          ["proposal", "proposal", await proposal(p, { status: "declined", enquiryId, plan: await planTo(p, y1, y2) })]];
-      }],
-    ];
+    /** The rows of a shape, written at once into one venue, its events named as the shape names them. */
+    const directWriter = (p: Place): ShapeWriter => ({
+      event: async (name, deleted = false) => named(name, await event(p, name, deleted)),
+      elsewhere: async (name) => named(name, await event(elsewhere, name)),
+      enquiry: (input) => enquiry(p, input),
+      hold: (enquiryId, eventId) => hold(p, enquiryId, eventId),
+      deal: (input) => deal(p, input),
+      proposal: (input) => proposal(p, input),
+      planTo: (...eventIds) => planTo(p, ...eventIds),
+      depositRequest: (proposalId, eventId) => depositRequest(p, proposalId, eventId),
+    });
     const cases = new Map<string, { readonly reaching: Reaching; readonly eventsBefore: number }>();
-    for (const [label, build] of builders) {
+    for (const [label, shape] of SHAPES) {
       const p = await place(`reach ${label}`);
-      const records = await build(p);
+      const records = await shape(directWriter(p));
       for (const [name, , recordId] of records) named(name, recordId);
       cases.set(label, { reaching: { place: p, records }, eventsBefore: await venueEvents(p.venueId) });
     }
@@ -946,13 +1095,11 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         count: { proposalsWithoutEvent: 1 }, records: {
           enquiry: { event: "X", join: joined("enquiry_bookings") }, deal: { event: "X", join: joined("enquiry") },
           proposal: { event: null, join: null } } },
-      // Step 1 makes the enquiry's event and the deal joins it; the proposal, whose plan reaches Y, is
-      // listed with both rather than joined to either.
-      "open enquiry, its deal's proposal names only the deal": { made: 1,
-        listed: [["proposal", "paths_disagree", ["Y", "made"]]],
-        count: { proposalsWithoutEvent: 1 }, records: {
-          enquiry: { event: "made", join: ["new_event", true] }, deal: { event: "made", join: joined("enquiry") },
-          proposal: { event: null, join: null } } },
+      // Nothing is made while the deal can still join Y: it joins Y through its proposal, the proposal
+      // through it, and the enquiry, next round, through its deal.
+      "open enquiry, its deal's proposal names only the deal": { made: 0, listed: [], count: {}, records: {
+        enquiry: { event: "Y", join: joined("deal") }, deal: { event: "Y", join: joined("proposal") },
+        proposal: { event: "Y", join: joined("deal") } } },
       // The neighbours count for nothing: the enquiry gets an event of its own, and a live proposal joins it.
       "a deleted proposal": { made: 1, listed: [], count: {}, records: {
         enquiry: { event: "made", join: ["new_event", true] }, proposal: { event: null, join: null } } },
@@ -962,6 +1109,66 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         enquiry: { event: "made", join: ["new_event", true] }, proposal: { event: "made", join: joined("enquiry") } } },
       "a proposal that need not have an event, its plan reaching two": { made: 1, listed: [], count: {}, records: {
         enquiry: { event: "made", join: ["new_event", true] }, proposal: { event: "made", join: joined("enquiry") } } },
+      // The second deal joins Y through its proposal, the enquiry follows it, and the first deal, open
+      // where an open deal already is, is listed.
+      "a worked enquiry's second deal reaches an event through its proposal": { made: 0,
+        listed: [["first deal", "second_open_deal", ["Y"]]], count: { openDealsWithoutEvent: 1 }, records: {
+          enquiry: { event: "Y", join: joined("deal") }, "first deal": { event: null, join: null },
+          "second deal": { event: "Y", join: joined("proposal") }, proposal: { event: "Y", join: joined("deal") } } },
+      // A proposal whose enquiry is not its deal's: its deal joins E as its own paths say, the proposal
+      // through its deal, and its enquiry, with nothing else of its own, through the proposal.
+      "a proposal under another enquiry's deal, that enquiry held in an event": { made: 0, listed: [], count: {}, records: {
+        "deal's enquiry": { event: "E", join: joined("enquiry_bookings") }, deal: { event: "E", join: joined("enquiry") },
+        enquiry: { event: "E", join: joined("proposal") }, proposal: { event: "E", join: joined("deal") } } },
+      "a proposal under a deal whose other proposal's plan reaches an event": { made: 0, listed: [], count: {}, records: {
+        deal: { event: "E", join: joined("proposal") }, sibling: { event: "E", join: joined("deal") },
+        enquiry: { event: "E", join: joined("proposal") }, proposal: { event: "E", join: joined("deal") } } },
+      "a proposal under a deal whose other proposal's deposit request names an event": { made: 0, listed: [], count: {}, records: {
+        deal: { event: "E", join: joined("proposal") }, sibling: { event: "E", join: joined("deal") },
+        enquiry: { event: "E", join: joined("proposal") }, proposal: { event: "E", join: joined("deal") } } },
+      // The enquiry stays where its held date is; the deal, reaching nothing, has an event made; the
+      // proposal, between the two, is listed rather than joined to either.
+      "a deal with no enquiry, its proposal's enquiry held in an event": { made: 1,
+        listed: [["proposal", "paths_disagree", ["E", "made"]]], count: { proposalsWithoutEvent: 1 }, records: {
+          deal: { event: "made", join: ["new_event", true] }, enquiry: { event: "E", join: joined("enquiry_bookings") },
+          proposal: { event: null, join: null } } },
+      // The enquiry has nothing of its own: it waits for the deal's event and joins it through the proposal.
+      "a deal with no enquiry, its proposal's enquiry worked": { made: 1, listed: [], count: {}, records: {
+        deal: { event: "made", join: ["new_event", true] }, enquiry: { event: "made", join: joined("proposal") },
+        proposal: { event: "made", join: joined("deal") } } },
+      // One event, made for the deal's enquiry; the other enquiry waits for it and joins through its proposal.
+      "two worked enquiries, one's proposal under the other's open deal": { made: 1, listed: [], count: {}, records: {
+        "deal's enquiry": { event: "made", join: ["new_event", true] }, deal: { event: "made", join: joined("enquiry") },
+        enquiry: { event: "made", join: joined("proposal") }, proposal: { event: "made", join: joined("deal") } } },
+      "two worked enquiries, one's proposal under the other's lost deal": { made: 1, listed: [], count: {}, records: {
+        "deal's enquiry": { event: "made", join: ["new_event", true] }, deal: { event: "made", join: joined("enquiry") },
+        enquiry: { event: "made", join: joined("proposal") }, proposal: { event: "made", join: joined("deal") } } },
+      // The enquiry stays in X; the lost deal follows its own enquiry's made event; the proposal is listed.
+      "held in an event, its proposal under another enquiry's lost deal": { made: 1,
+        listed: [["proposal", "paths_disagree", ["X", "made"]]], count: { proposalsWithoutEvent: 1 }, records: {
+          enquiry: { event: "X", join: joined("enquiry_bookings") }, "deal's enquiry": { event: "made", join: ["new_event", true] },
+          deal: { event: "made", join: joined("enquiry") }, proposal: { event: null, join: null } } },
+      // Each deal joins the event its own proposal reaches; the enquiry, with deals in two events, is listed.
+      "a worked enquiry's two deals reach two events through their proposals": { made: 0,
+        listed: [["enquiry", "reaches_many_events", ["Y", "Z"]]], count: { workedEnquiriesWithoutEvent: 1 }, records: {
+          enquiry: { event: null, join: null }, "first deal": { event: "Y", join: joined("proposal") },
+          "second deal": { event: "Z", join: joined("proposal") }, "first proposal": { event: "Y", join: joined("deal") },
+          "second proposal": { event: "Z", join: joined("deal") } } },
+      // The enquiry joins E through its proposal under the other's deal; its own open deal would follow
+      // it, but E has the other's open deal, so it is listed, and its proposal waits with it.
+      "a worked enquiry's deal reaches one event, its proposal under another's deal another": { made: 0,
+        listed: [["own deal", "second_open_deal", ["E"]]], count: { openDealsWithoutEvent: 1, proposalsWithoutEvent: 1 }, records: {
+          "deal's enquiry": { event: "E", join: joined("enquiry_bookings") }, "other's deal": { event: "E", join: joined("enquiry") },
+          enquiry: { event: "E", join: joined("proposal") }, "own deal": { event: null, join: null },
+          "own deal's proposal": { event: null, join: null }, proposal: { event: "E", join: joined("deal") } } },
+      // Each waits for the other's deal. With nothing else, the older is made an event; the other then
+      // joins it through its proposal under the older's deal, which joined it; the second open deal is
+      // listed there, and the proposal under it waits with it.
+      "two worked enquiries, each with a proposal under the other's deal": { made: 1,
+        listed: [["second deal", "second_open_deal", ["made"]]], count: { openDealsWithoutEvent: 1, proposalsWithoutEvent: 1 }, records: {
+          first: { event: "made", join: ["new_event", true] }, second: { event: "made", join: joined("proposal") },
+          "first deal": { event: "made", join: joined("enquiry") }, "second deal": { event: null, join: null },
+          "first's proposal": { event: null, join: null }, "second's proposal": { event: "made", join: joined("deal") } } },
     });
     // A neighbour's proposal joined the event made for its enquiry, not another.
     for (const label of ["a plan linked only to a deleted event", "a plan linked only to another venue's event",
@@ -971,7 +1178,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       expect(await eventOf("proposals", proposalId)).toBe(await eventOf("enquiries", enquiryId));
     }
     // Run again: nothing changes; every join is recorded, and nothing crossed venues.
-    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0 });
+    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
     expect(await joinsWithoutRecord()).toBe(0);
     expect(await crossVenueLinks()).toBe(0);
 
@@ -990,7 +1197,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     await q("UPDATE proposals SET event_id = $1 WHERE id = $2", [z, joinedProposal]);
     const afterBefore = [await venueEvents(linked.venueId), await venueEvents(joinedAlready.venueId)] as const;
 
-    expect(await runJoin()).toEqual({ joined: 1, events_made: 0, listed: 1 });
+    expect(await runJoin()).toEqual({ joined: 1, events_made: 0, listed: 1, deals_skipped: 0 });
     expect({
       linked: await outcome({ place: linked, records: [["enquiry", "enquiry", linkedEnquiry], ["proposal", "proposal", linkedProposal]] },
         afterBefore[0]),
@@ -1002,7 +1209,287 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       joinedAlready: { made: 0, listed: [], count: {}, records: {
         enquiry: { event: "Z", join: joined("proposal") }, proposal: { event: "Z", join: null } } },
     });
-    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0 });
+    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
+  }, 180_000);
+
+  it("leaves every reach group as it leaves the group written whole, when its records are written in two parts with a run between, or in the reverse order of time but for what a rule picks by age", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    const other = await place("order elsewhere");
+
+    /** One copy of a reach group in a venue of its own: its writes made at once up to `cut` and the rest kept for
+     *  after a run; its records' times running forward, or backward for the reversed copy. */
+    interface Copy {
+      readonly label: string;
+      readonly how: string;
+      readonly place: Place;
+      readonly records: Reaching["records"];
+      readonly names: ReadonlyMap<string, string>;
+      readonly early: ReadonlySet<string>;
+      readonly writes: number;
+      readonly rest: () => Promise<void>;
+    }
+
+    async function copyOf(label: string, shape: Shape, how: "whole" | "reversed" | number): Promise<Copy> {
+      const p = await place(`order ${label} ${String(how)}`);
+      const names = new Map<string, string>();
+      const early = new Set<string>();
+      const later: Array<() => Promise<unknown>> = [];
+      const cut = typeof how === "number" ? how : Number.POSITIVE_INFINITY;
+      let writes = 0, tick = 0;
+      const at = (): string => {
+        tick += 1;
+        return new Date(Date.parse("2026-01-05T09:00:00.000Z") + (how === "reversed" ? -tick : tick) * 60_000).toISOString();
+      };
+      const write = async (newId: string, text: string, values: readonly unknown[]): Promise<string> => {
+        writes += 1;
+        if (writes <= cut) {
+          await q(text, values);
+          early.add(newId);
+        } else {
+          later.push(() => q(text, values));
+        }
+        return newId;
+      };
+      const w: ShapeWriter = {
+        event: async (name, deleted = false) => {
+          const eventId = randomUUID();
+          names.set(eventId, name);
+          return write(eventId, "INSERT INTO events (id, venue_id, name, status, deleted_at) VALUES ($1, $2, $3, 'draft', CASE WHEN $4 THEN now() END)",
+            [eventId, p.venueId, name, deleted]);
+        },
+        elsewhere: async (name) => {
+          const eventId = randomUUID();
+          names.set(eventId, name);
+          await q("INSERT INTO events (id, venue_id, name, status) VALUES ($1, $2, $3, 'draft')", [eventId, other.venueId, name]);
+          return eventId;
+        },
+        enquiry: async (input = {}) => {
+          const enquiryId = randomUUID(), writtenAt = at();
+          return write(enquiryId, `INSERT INTO enquiries (id, venue_id, space_id, state, name, email, event_type, configuration_id, created_at,
+              first_response_at, first_response_channel, first_response_recorded_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+              CASE WHEN $10 THEN $9::timestamptz END, CASE WHEN $10 THEN 'email' END, CASE WHEN $10 THEN $9::timestamptz END)`,
+          [enquiryId, p.venueId, p.room, input.state ?? "under_review", input.name ?? "Fixture enquirer", `${enquiryId}@legacy.invalid`,
+            input.eventType === undefined ? "wedding" : input.eventType, input.plan ?? null, writtenAt, input.replied ?? false]);
+        },
+        hold: async (enquiryId, eventId) => {
+          const bookingId = randomUUID();
+          const [startsAt, endsAt] = nextDay();
+          return write(bookingId, `INSERT INTO bookings (id, venue_id, space_id, event_id, enquiry_id, kind, status, title, starts_at, ends_at)
+            VALUES ($1, $2, $3, $4, $5, 'hold', 'active', 'Held date', $6, $7)`, [bookingId, p.venueId, p.room, eventId, enquiryId, startsAt, endsAt]);
+        },
+        deal: async (input = {}) => {
+          const dealId = randomUUID(), stage = input.stage ?? "new", writtenAt = at();
+          return write(dealId, `INSERT INTO opportunities (id, venue_id, title, stage, source_enquiry_id, created_at, closed_at)
+            VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN $6::timestamptz END)`,
+          [dealId, p.venueId, input.title ?? "Fixture deal", stage, input.enquiryId ?? null, writtenAt, ["won", "lost", "archived"].includes(stage)]);
+        },
+        proposal: async (input = {}) => {
+          const proposalId = randomUUID(), status = input.status ?? "sent", writtenAt = at();
+          return write(proposalId, `INSERT INTO proposals (id, venue_id, title, status, sent_at, opportunity_id, enquiry_id, configuration_id,
+              created_at, deleted_at)
+            VALUES ($1, $2, $3, $4, CASE WHEN $9 THEN $8::timestamptz END, $5, $6, $7, $8, CASE WHEN $10 THEN $8::timestamptz END)`,
+          [proposalId, p.venueId, input.title ?? "Fixture proposal", status, input.dealId ?? null, input.enquiryId ?? null, input.plan ?? null,
+            writtenAt, ["sent", "changes_requested", "accepted", "declined", "expired"].includes(status), input.deleted ?? false]);
+        },
+        planTo: async (...eventIds) => {
+          const planId = randomUUID();
+          await write(planId, "INSERT INTO configurations (id, space_id, venue_id, name, layout_style) VALUES ($1, $2, $3, 'Fixture plan', 'dinner-rounds')",
+            [planId, p.room, p.venueId]);
+          for (const eventId of eventIds) {
+            await write(randomUUID(),
+              "INSERT INTO event_configuration_links (event_id, configuration_id, link_type) VALUES ($1, $2, 'source_configuration')", [eventId, planId]);
+          }
+          return planId;
+        },
+        depositRequest: async (proposalId, eventId) => {
+          const requestId = randomUUID();
+          return write(requestId, `INSERT INTO proposal_deposit_requests (id, venue_id, proposal_id, event_id, proposal_version, proposal_version_hash,
+              basis, quote_total_minor, amount_minor, currency) VALUES ($1, $2, $3, $4, 1, $5, 'amount', 100000, 25000, 'GBP')`,
+          [requestId, p.venueId, proposalId, eventId, "a".repeat(64)]);
+        },
+      };
+      const records = await shape(w);
+      for (const [name, , recordId] of records) names.set(recordId, name);
+      return { label, how: typeof how === "number" ? `cut after write ${String(how)}` : how, place: p, records, names, early, writes,
+        rest: async () => { for (const step of later) await step(); } };
+    }
+
+    interface State {
+      readonly records: Readonly<Record<string, { readonly event: string | null; readonly join: readonly [string, boolean] | null }>>;
+      readonly listed: ReadonlyArray<{ readonly subject: string; readonly reason: string; readonly candidates: readonly string[] }>;
+      readonly count: Readonly<Record<string, number>>;
+    }
+
+    /** Each record's event (one written by the group by its name, one the join made by the record it was made for)
+     *  and join, the open questions, and the count's non-zero numbers; given `written`, of those records only. */
+    async function stateOf(c: Copy, written?: ReadonlySet<string>): Promise<State> {
+      const madeFor = new Map<string, string>();
+      for (const row of (await legacy.query<{ event_id: string; subject_id: string }>(`SELECT event_id, subject_id FROM event_link_joins
+          WHERE venue_id = $1 AND event_made AND undone_at IS NULL`, [c.place.venueId])).rows) {
+        madeFor.set(row.event_id, `made for ${c.names.get(row.subject_id) ?? "an unnamed record"}`);
+      }
+      const nameOf = (value: string | null): string | null => (value === null ? null : c.names.get(value) ?? madeFor.get(value) ?? "made");
+      const records: Record<string, { event: string | null; join: readonly [string, boolean] | null }> = {};
+      for (const [name, kind, recordId] of c.records) {
+        if (written !== undefined && !written.has(recordId)) continue;
+        records[name] = { event: nameOf(await eventOf(TABLE_OF[kind], recordId)), join: await joinOf(kind, recordId) };
+      }
+      const listed = (await legacy.query<{ subject_id: string; reason: string; candidate_event_ids: string[] }>(
+        `SELECT subject_id, reason, candidate_event_ids FROM event_link_reviews
+        WHERE venue_id = $1 AND resolved_at IS NULL AND binding_review_id IS NULL`, [c.place.venueId])).rows
+        .map((row) => ({ subject: nameOf(row.subject_id) ?? "", reason: row.reason,
+          candidates: row.candidate_event_ids.map((value) => nameOf(value) ?? "").sort() }))
+        .sort((x, y) => x.subject.localeCompare(y.subject));
+      const count = Object.fromEntries(Object.entries(await readSpineInvariant(drizzle(legacy), c.place.venueId)).filter(([, value]) => value !== 0));
+      return { records, listed, count };
+    }
+
+    /** A first run on a part of the group settled nothing the whole group's run settles otherwise: each record
+     *  written before the cut that it joined, or listed, is joined or listed the same in the whole group's end state. */
+    const agreesSoFar = (c: Copy, first: State, whole: State): boolean => c.records.every(([name, , recordId]) => {
+      if (!c.early.has(recordId)) return true;
+      const now = first.records[name], end = whole.records[name];
+      if (now !== undefined && now.event !== null && !isDeepStrictEqual(now, end)) return false;
+      const listedNow = first.listed.filter((row) => row.subject === name), listedEnd = whole.listed.filter((row) => row.subject === name);
+      return listedNow.length === 0 || isDeepStrictEqual(listedNow, listedEnd);
+    });
+
+    // Every group whole, reversed, and cut after each of its writes but the last.
+    const copies: Copy[] = [];
+    for (const [label, shape] of SHAPES) {
+      const whole = await copyOf(label, shape, "whole");
+      copies.push(whole, await copyOf(label, shape, "reversed"));
+      for (let cut = 1; cut < whole.writes; cut += 1) copies.push(await copyOf(label, shape, cut));
+    }
+    await before.migrateToHead();
+    const firstRun = new Map<Copy, State>();
+    for (const c of copies) if (c.how !== "whole" && c.how !== "reversed") firstRun.set(c, await stateOf(c, c.early));
+    for (const c of copies) await c.rest();
+    for (let runs = 1; ; runs += 1) {
+      const ran = await runJoin();
+      if (ran?.["joined"] === 0 && ran["events_made"] === 0 && ran["listed"] === 0) break;
+      if (runs === 6) throw new Error("Six runs after the rest was written still changed something");
+    }
+
+    // Where a rule picks the older record, the reversed copy picks the other one, and ends as written here.
+    const byAge: Readonly<Record<string, State>> = {
+      // Of two open deals for one event, the older joins it and the newer is listed.
+      "a second open deal reaches an event through its proposal": {
+        records: { enquiry: { event: "Y", join: ["enquiry_bookings", false] }, "first deal": { event: null, join: null },
+          "second deal": { event: "Y", join: ["proposal", false] }, proposal: { event: "Y", join: ["deal", false] } },
+        listed: [{ subject: "first deal", reason: "second_open_deal", candidates: ["Y"] }],
+        count: { openDealsWithoutEvent: 1 } },
+      // Of two enquiries that wait on each other's deal, the older is made an event.
+      "two worked enquiries, each with a proposal under the other's deal": {
+        records: { first: { event: "made for second", join: ["proposal", false] },
+          second: { event: "made for second", join: ["new_event", true] }, "first deal": { event: null, join: null },
+          "second deal": { event: "made for second", join: ["enquiry", false] },
+          "first's proposal": { event: "made for second", join: ["deal", false] }, "second's proposal": { event: null, join: null } },
+        listed: [{ subject: "first deal", reason: "second_open_deal", candidates: ["made for second"] }],
+        count: { openDealsWithoutEvent: 1, proposalsWithoutEvent: 1 } },
+    };
+    const differences: Record<string, { readonly expected: State; readonly copy: State }> = {};
+    const coverage: Record<string, { cuts: number; compared: number }> = {};
+    const pickedByAge: string[] = [];
+    for (const [label] of SHAPES) {
+      const mine = copies.filter((c) => c.label === label);
+      const whole = mine.find((c) => c.how === "whole");
+      if (whole === undefined) throw new Error(`No whole copy of ${label}`);
+      const end = await stateOf(whole);
+      const tally = { cuts: 0, compared: 0 };
+      for (const c of mine) {
+        if (c === whole) continue;
+        const first = firstRun.get(c);
+        if (first !== undefined) {
+          tally.cuts += 1;
+          if (!agreesSoFar(c, first, end)) continue;
+        }
+        tally.compared += 1;
+        const state = await stateOf(c);
+        const aged = c.how === "reversed" ? byAge[label] : undefined;
+        if (aged !== undefined) pickedByAge.push(`${label}: ${isDeepStrictEqual(aged, end) ? "as in time order" : "the other picked"}`);
+        const expected = aged ?? end;
+        if (!isDeepStrictEqual(state, expected)) differences[`${label}, ${c.how}`] = { expected, copy: state };
+      }
+      coverage[label] = tally;
+    }
+    console.log(`order independence: ${JSON.stringify(coverage)}`);
+    expect(differences).toEqual({});
+    // Each pick by age was met, and it differs from the group written in time order.
+    expect(pickedByAge.sort()).toEqual(Object.keys(byAge).map((label) => `${label}: the other picked`).sort());
+    // Every group's reversed copy was compared, and so was at least one cut of every group.
+    for (const [label, tally] of Object.entries(coverage)) expect([label, tally.compared >= 2]).toEqual([label, true]);
+  }, 600_000);
+
+  it("decides each deal of an enquiry by its own proposals, not by the enquiry's other deal, whichever deal is the older", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    // A worked enquiry with two open deals, each with a sent proposal naming only that deal whose plan reaches
+    // an event of its own (Y, Z), and a proposal of the enquiry under the first deal. Written twice: the second
+    // time the second deal is the older, so it is read first.
+    async function write(label: string, secondOlder: boolean) {
+      const p = await place(label);
+      const y = await event(p, "Y"), z = await event(p, "Z");
+      const enquiryId = await enquiry(p, { replied: true });
+      const first = await deal(p, { stage: "qualified", enquiryId });
+      const second = await deal(p, { stage: "qualified", enquiryId });
+      if (secondOlder) await q("UPDATE opportunities SET created_at = created_at - interval '1 day' WHERE id = $1", [second]);
+      const toY = await plan(p), toZ = await plan(p);
+      await linkPlan(y, toY);
+      await linkPlan(z, toZ);
+      const firstOnly = await proposal(p, { dealId: first, plan: toY });
+      const enquirys = await proposal(p, { dealId: first, enquiryId });
+      const secondOnly = await proposal(p, { dealId: second, plan: toZ });
+      return { p, y, z, enquiryId, first, second, firstOnly, enquirys, secondOnly };
+    }
+    const both = [await write("an enquiry's two deals, the first older", false), await write("an enquiry's two deals, the second older", true)];
+    await before.migrateToHead();
+    for (const w of both) {
+      const listed = (await legacy.query<{ subject_id: string; reason: string; candidate_event_ids: string[] }>(
+        `SELECT subject_id, reason, candidate_event_ids FROM event_link_reviews
+        WHERE venue_id = $1 AND resolved_at IS NULL AND binding_review_id IS NULL`, [w.p.venueId])).rows
+        .map((row) => [row.subject_id, row.reason, [...row.candidate_event_ids].sort()]);
+      // Each deal joins the event its own proposals reach; the enquiry, with deals in two events, is listed.
+      expect({
+        enquiry: await eventOf("enquiries", w.enquiryId), first: await eventOf("opportunities", w.first),
+        second: await eventOf("opportunities", w.second), firstOnly: await eventOf("proposals", w.firstOnly),
+        enquirys: await eventOf("proposals", w.enquirys), secondOnly: await eventOf("proposals", w.secondOnly), listed,
+      }).toEqual({
+        enquiry: null, first: w.y, second: w.z, firstOnly: w.y, enquirys: w.y, secondOnly: w.z,
+        listed: [[w.enquiryId, "reaches_many_events", [w.y, w.z].sort()]],
+      });
+    }
+  }, 180_000);
+
+  it("joins a chain of records linked through proposals one link a round, ten rounds a run, and finishes it in the next run", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    // An enquiry held in E with a lost deal; then eleven links, each a withdrawn enquiry named by a declined
+    // proposal under the deal before it, with a lost deal of its own.
+    const p = await place("a chain of eleven links");
+    const e = await event(p, "Where the chain starts");
+    const first = await enquiry(p);
+    await hold(p, first, e);
+    const enquiries = [first], deals = [await deal(p, { stage: "lost", enquiryId: first })], proposals: string[] = [];
+    for (let link = 0; link < 11; link += 1) {
+      const next = await enquiry(p, { state: "withdrawn" });
+      const under = deals[link];
+      if (under === undefined) throw new Error("The chain lost a deal");
+      proposals.push(await proposal(p, { status: "declined", dealId: under, enquiryId: next }));
+      enquiries.push(next);
+      deals.push(await deal(p, { stage: "lost", enquiryId: next }));
+    }
+    const onE = async (table: LinkedTable, ids: readonly string[]): Promise<number> =>
+      count(`SELECT count(*)::int AS count FROM ${table} WHERE id = ANY($1::uuid[]) AND event_id = $2`, [ids, e]);
+    const reached = async () => ({ enquiries: await onE("enquiries", enquiries), deals: await onE("opportunities", deals),
+      proposals: await onE("proposals", proposals) });
+
+    // The migration's run: each round joins one more link, and the tenth round is its last.
+    await before.migrateToHead();
+    expect(await reached()).toEqual({ enquiries: 10, deals: 10, proposals: 10 });
+    // The next run finishes the chain; the one after changes nothing.
+    expect(await runJoin()).toEqual({ joined: 5, events_made: 0, listed: 0, deals_skipped: 0 });
+    expect(await reached()).toEqual({ enquiries: 12, deals: 12, proposals: 11 });
+    expect(await runJoin()).toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
   }, 180_000);
 
   // -- The undo --------------------------------------------------------------
@@ -1123,7 +1610,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect(await copiedReviewCount(mixed)).toBe(2);
 
     // The join can be run again afterwards and lands where it did; the two left alone stay where they are.
-    expect(await runJoin()).toEqual({ joined: inForce - 2, events_made: made - 1, listed: listed.length });
+    expect(await runJoin()).toEqual({ joined: inForce - 2, events_made: made - 1, listed: listed.length, deals_skipped: 0 });
     expect(shape(await restorable(), existing, j.oneLink)).toEqual(shape(joined, existing, j.oneLink));
     expect(await openReviews(mixed)).toEqual(listed);
     expect([await eventOf("enquiries", b.enquiry), await eventOf("enquiries", f.enquiry)]).toEqual([b.event, f.event]);
@@ -1193,11 +1680,11 @@ describe.skipIf(target === undefined)("the spine: the join beside a live writer"
     try {
       await writer.query("BEGIN");
       await writer.query("SELECT id FROM enquiries WHERE id = $1 FOR NO KEY UPDATE", [held]);
-      expect((await join.query("SELECT * FROM spine_join_old_records()")).rows[0]).toEqual({ joined: 1, events_made: 1, listed: 0 });
+      expect(await joinWatched(join)).toEqual({ result: { joined: 1, events_made: 1, listed: 0, deals_skipped: 0 }, waited: false });
       expect((await pool.query("SELECT id, event_id IS NOT NULL AS joined FROM enquiries WHERE id = ANY($1) ORDER BY id", [[free, held]])).rows)
         .toEqual([{ id: free, joined: true }, { id: held, joined: false }].sort((x, y) => (x.id < y.id ? -1 : 1)));
       await writer.query("COMMIT");
-      expect((await join.query("SELECT * FROM spine_join_old_records()")).rows[0]).toEqual({ joined: 1, events_made: 1, listed: 0 });
+      expect((await join.query("SELECT * FROM spine_join_old_records()")).rows[0]).toEqual({ joined: 1, events_made: 1, listed: 0, deals_skipped: 0 });
       expect((await pool.query("SELECT event_id FROM enquiries WHERE id = $1", [held])).rows[0]?.["event_id"]).not.toBeNull();
     } finally {
       await writer.query("ROLLBACK");
@@ -1218,7 +1705,7 @@ describe.skipIf(target === undefined)("the spine: the join beside a live writer"
       // The join's transaction is kept open, so every lock it took is still held below.
       await join.query("BEGIN");
       const started = Date.now();
-      expect(await runOn(join)).toEqual({ joined: 1, events_made: 0, listed: 0 });
+      expect(await runOn(join)).toEqual({ joined: 1, events_made: 0, listed: 0, deals_skipped: 1 });
       // Its deal update gave up on the uncommitted deal after 100 ms (once in the run: a deal that gave
       // up is not tried again in it), not after the connection's three seconds.
       expect(Date.now() - started).toBeLessThan(2_500);
@@ -1233,7 +1720,7 @@ describe.skipIf(target === undefined)("the spine: the join beside a live writer"
       join.release();
     }
     expect([await linkOf("enquiries", enquiryId), await linkOf("opportunities", mine), await reviewsOf(mine)]).toEqual([x, null, []]);
-    expect((await pool.query<Row>("SELECT * FROM spine_join_old_records()")).rows[0]).toEqual({ joined: 0, events_made: 0, listed: 1 });
+    expect((await pool.query<Row>("SELECT * FROM spine_join_old_records()")).rows[0]).toEqual({ joined: 0, events_made: 0, listed: 1, deals_skipped: 0 });
     expect(await reviewsOf(mine)).toEqual([{ reason: "second_open_deal", candidate_event_ids: [x] }]);
   }, 60_000);
 
@@ -1268,7 +1755,7 @@ describe.skipIf(target === undefined)("the spine: the join beside a live writer"
         // for the join's key share: a ring, until the join's bounded wait gives up.
         const taking = writer.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [x]);
         taking.catch(() => undefined);
-        expect(await running).toEqual({ joined: 1, events_made: 0, listed: 0 });
+        expect(await running).toEqual({ joined: 1, events_made: 0, listed: 0, deals_skipped: 1 });
         await join.query("COMMIT");
         expect((await taking).rows).toEqual([{ id: x }]);
         await writer.query("COMMIT");
@@ -1281,7 +1768,7 @@ describe.skipIf(target === undefined)("the spine: the join beside a live writer"
     }
     if (!seen) throw new Error("The join was never seen waiting, in three tries");
     expect([await linkOf("enquiries", enquiryId), await linkOf("opportunities", mine), await reviewsOf(mine)]).toEqual([x, null, []]);
-    expect((await pool.query<Row>("SELECT * FROM spine_join_old_records()")).rows[0]).toEqual({ joined: 0, events_made: 0, listed: 1 });
+    expect((await pool.query<Row>("SELECT * FROM spine_join_old_records()")).rows[0]).toEqual({ joined: 0, events_made: 0, listed: 1, deals_skipped: 0 });
     expect(await reviewsOf(mine)).toEqual([{ reason: "second_open_deal", candidate_event_ids: [x] }]);
   }, 60_000);
 
@@ -1293,11 +1780,11 @@ describe.skipIf(target === undefined)("the spine: the join beside a live writer"
     try {
       await writer.query("BEGIN");
       await writer.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [z]);
-      expect(await runOn(join)).toEqual({ joined: 0, events_made: 0, listed: 0 });
+      expect(await joinWatched(join)).toEqual({ result: { joined: 0, events_made: 0, listed: 0, deals_skipped: 0 }, waited: false });
       expect([await linkOf("enquiries", enquiryId), await linkOf("opportunities", mine), await reviewsOf(enquiryId), await reviewsOf(mine)])
         .toEqual([null, null, [], []]);
       await writer.query("COMMIT");
-      expect(await runOn(join)).toEqual({ joined: 2, events_made: 0, listed: 0 });
+      expect(await runOn(join)).toEqual({ joined: 2, events_made: 0, listed: 0, deals_skipped: 0 });
     } finally {
       await writer.query("ROLLBACK");
       writer.release();
@@ -1325,17 +1812,305 @@ describe.skipIf(target === undefined)("the spine: the join beside a live writer"
       await writer.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [y]);
       // Step 1 cannot take Y; the deal then waits for its enquiry (the reach
       // read on the enquiry's proposals), and makes no event for it.
-      expect(await runOn(join)).toEqual({ joined: 0, events_made: 0, listed: 0 });
+      expect(await joinWatched(join)).toEqual({ result: { joined: 0, events_made: 0, listed: 0, deals_skipped: 0 }, waited: false });
       expect([await linkOf("enquiries", enquiryId), await linkOf("opportunities", mine), await linkOf("proposals", sent),
         await reviewsOf(enquiryId), await reviewsOf(mine), await reviewsOf(sent)]).toEqual([null, null, null, [], [], []]);
       await writer.query("COMMIT");
-      expect(await runOn(join)).toEqual({ joined: 3, events_made: 0, listed: 0 });
+      expect(await runOn(join)).toEqual({ joined: 3, events_made: 0, listed: 0, deals_skipped: 0 });
     } finally {
       await writer.query("ROLLBACK");
       writer.release();
       join.release();
     }
     expect([await linkOf("enquiries", enquiryId), await linkOf("opportunities", mine), await linkOf("proposals", sent)]).toEqual([y, y, y]);
+  }, 60_000);
+
+  it("counts a proposal's deal of another venue as none: it neither copies that deal's occasion, nor waits for it, nor locks it", async () => {
+    const mine = await venueIn(pool, "a proposal naming another venue's deal"), theirs = await venueIn(pool, "the other venue's deals");
+    // A lost deal of the other venue with an occasion of its own: the event made for the proposal does not take it.
+    const lost = await dealIn(pool, theirs.venueId, "lost");
+    await pool.query("UPDATE opportunities SET event_type = 'TEST ONLY the other venue''s occasion' WHERE id = $1", [lost]);
+    const copies = await proposalIn(pool, mine.venueId, "sent", { opportunityId: lost });
+    // An open deal of the other venue that this run leaves with no event (it is listed): the proposal does not wait for it.
+    const listed = await dealIn(pool, theirs.venueId, "qualified");
+    await insertReview(pool, { venue_id: theirs.venueId, subject_kind: "opportunity", subject_id: listed, reason: "reaches_many_events",
+      detail: "TEST ONLY listed." });
+    const waits = await proposalIn(pool, mine.venueId, "sent", { opportunityId: listed });
+    // A deal of the other venue a writer holds while the join runs: the proposal does not try to lock it.
+    const held = await dealIn(pool, theirs.venueId, "lost");
+    const locks = await proposalIn(pool, mine.venueId, "sent", { opportunityId: held });
+    const writer = await pool.connect(), join = await connection();
+    try {
+      await writer.query("BEGIN");
+      await writer.query("SELECT id FROM opportunities WHERE id = $1 FOR NO KEY UPDATE", [held]);
+      expect((await joinWatched(join)).waited).toBe(false);
+      await writer.query("COMMIT");
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+      join.release();
+    }
+    // Each proposal has an event of its own venue made for it, with no occasion: another venue's deal counts as none.
+    const made = async (proposalId: string): Promise<Row | undefined> => (await pool.query<Row>(`SELECT e.venue_id, e.event_type,
+        (SELECT j.event_made FROM event_link_joins j WHERE j.subject_kind = 'proposal' AND j.subject_id = p.id AND j.undone_at IS NULL) AS made
+      FROM proposals p JOIN events e ON e.id = p.event_id WHERE p.id = $1`, [proposalId])).rows[0];
+    expect({ copies: await made(copies), waits: await made(waits), locks: await made(locks) }).toEqual({
+      copies: { venue_id: mine.venueId, event_type: null, made: true },
+      waits: { venue_id: mine.venueId, event_type: null, made: true },
+      locks: { venue_id: mine.venueId, event_type: null, made: true },
+    });
+    // The other venue's deals are untouched.
+    expect([await linkOf("opportunities", lost), await linkOf("opportunities", listed), await linkOf("opportunities", held)]).toEqual([null, null, null]);
+  }, 60_000);
+
+  // -- What the join decides about a record from its enquiry is read under a lock on that enquiry ------------
+
+  /** Runs the join on `client` while another connection watches its backend the whole time: whether it was
+   *  ever seen with a lock not granted (in pg_locks) or waiting for one (in pg_stat_activity). */
+  async function joinWatched(client: PoolClient): Promise<{ readonly result: Row | undefined; readonly waited: boolean }> {
+    const pid = (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+    if (pid === undefined) throw new Error("No backend");
+    let finished = false;
+    const running = runOn(client).finally(() => { finished = true; });
+    running.catch(() => undefined);
+    let waited = false;
+    while (!finished) {
+      const [row] = (await pool.query<{ waiting: boolean }>(`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted)
+        OR coalesce((SELECT wait_event_type = 'Lock' FROM pg_stat_activity WHERE pid = $1), false) AS waiting`, [pid])).rows;
+      if (row?.waiting === true) waited = true;
+      await new Promise((done) => setTimeout(done, 2));
+    }
+    return { result: await running, waited };
+  }
+
+  /** A plan linked to the event given. */
+  async function planTo(v: { readonly venueId: string; readonly rooms: { readonly hall: string } }, eventId: string): Promise<string> {
+    const [plan] = (await pool.query<{ id: string }>(
+      "INSERT INTO configurations (space_id, venue_id, name, layout_style) VALUES ($1, $2, 'Fixture plan', 'dinner-rounds') RETURNING id",
+      [v.rooms.hall, v.venueId])).rows;
+    if (plan === undefined) throw new Error("Plan fixture missing");
+    await pool.query("INSERT INTO event_configuration_links (event_id, configuration_id, link_type) VALUES ($1, $2, 'source_configuration')",
+      [eventId, plan.id]);
+    return plan.id;
+  }
+
+  /** An answered enquiry (of the type given) with an open deal, whose sent proposal names only the deal and
+   *  reaches Y by its plan; and an event X the enquiry is not in. */
+  async function dealReachingY(label: string, eventType = "wedding") {
+    const v = await venueIn(pool, label);
+    const x = await eventIn(pool, v.venueId, "X"), y = await eventIn(pool, v.venueId, "Y");
+    const enquiryId = await enquiryIn(pool, v.venueId, "under_review", eventType);
+    await replied(enquiryId);
+    const deal = await dealIn(pool, v.venueId, "qualified", enquiryId);
+    const proposal = await proposalIn(pool, v.venueId, "sent", { opportunityId: deal, configurationId: await planTo(v, y) });
+    return { v, x, y, enquiryId, deal, proposal };
+  }
+
+  /** Whether `other` can take the enquiry FOR NO KEY UPDATE at once: false when a lock on it is held. */
+  async function canTake(other: PoolClient, enquiryId: string): Promise<boolean> {
+    await other.query("SAVEPOINT asking");
+    try {
+      await other.query("SELECT id FROM enquiries WHERE id = $1 FOR NO KEY UPDATE NOWAIT", [enquiryId]);
+      await other.query("RELEASE SAVEPOINT asking");
+      return true;
+    } catch (error: unknown) {
+      await other.query("ROLLBACK TO SAVEPOINT asking");
+      if (sqlStateOf(error) === "55P03") return false;
+      throw error;
+    }
+  }
+
+  it("leaves a deal whose enquiry a writer holds, counted and not listed, and joins it once the writer is gone", async () => {
+    const { enquiryId, deal, proposal, y } = await dealReachingY("a deal whose enquiry a writer holds");
+    const writer = await pool.connect(), join = await connection();
+    try {
+      await writer.query("BEGIN");
+      await writer.query("SELECT id FROM enquiries WHERE id = $1 FOR NO KEY UPDATE", [enquiryId]);
+      const { result, waited } = await joinWatched(join);
+      // The deal's own proposal reaches Y, but its enquiry is held: the deal is left, not listed, and counted.
+      expect([await linkOf("opportunities", deal), await reviewsOf(deal), await reviewsOf(enquiryId), waited]).toEqual([null, [], [], false]);
+      expect(result).toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 1 });
+      await writer.query("COMMIT");
+      expect(await runOn(join)).toEqual({ joined: 3, events_made: 0, listed: 0, deals_skipped: 0 });
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+      join.release();
+    }
+    expect([await linkOf("opportunities", deal), await linkOf("enquiries", enquiryId), await linkOf("proposals", proposal)]).toEqual([y, y, y]);
+  }, 60_000);
+
+  it("leaves a deal whose enquiry a writer is linking to another event, and the next run joins the deal there and lists its proposal", async () => {
+    const { enquiryId, deal, proposal, x, y } = await dealReachingY("a deal whose enquiry a writer links elsewhere");
+    const writer = await pool.connect(), join = await connection();
+    try {
+      // The writer holds the enquiry and links it to X, as the bind does when a date is held for it.
+      await writer.query("BEGIN");
+      await writer.query("UPDATE enquiries SET event_id = $2 WHERE id = $1", [enquiryId, x]);
+      const { result, waited } = await joinWatched(join);
+      expect([await linkOf("opportunities", deal), await linkOf("proposals", proposal), waited]).toEqual([null, null, false]);
+      expect(result?.["deals_skipped"]).toBe(1);
+      await writer.query("COMMIT");
+      // The next run decides the deal from the enquiry's new link: it joins X with its enquiry, and its
+      // proposal, whose plan reaches Y, is listed between the two.
+      expect(await runOn(join)).toEqual({ joined: 1, events_made: 0, listed: 1, deals_skipped: 0 });
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+      join.release();
+    }
+    expect([await linkOf("enquiries", enquiryId), await linkOf("opportunities", deal), await linkOf("proposals", proposal),
+      await reviewsOf(proposal)]).toEqual([x, x, null, [{ reason: "paths_disagree", candidate_event_ids: [x, y].sort() }]]);
+  }, 60_000);
+
+  it("leaves a deal whose enquiry's link a writer is moving, and the next run joins the deal to the enquiry's new event", async () => {
+    const v = await venueIn(pool, "a deal whose enquiry a writer moves");
+    const x = await eventIn(pool, v.venueId, "X"), moved = await eventIn(pool, v.venueId, "Where it moves");
+    const enquiryId = await enquiryIn(pool, v.venueId, "under_review");
+    await pool.query("UPDATE enquiries SET event_id = $2 WHERE id = $1", [enquiryId, x]);
+    const deal = await dealIn(pool, v.venueId, "qualified", enquiryId);
+    const writer = await pool.connect(), join = await connection();
+    try {
+      // The writer moves the enquiry's link (a person moving its last held date); the join reads X before.
+      await writer.query("BEGIN");
+      await writer.query("UPDATE enquiries SET event_id = $2 WHERE id = $1", [enquiryId, moved]);
+      const { result, waited } = await joinWatched(join);
+      expect([await linkOf("opportunities", deal), await reviewsOf(deal), waited]).toEqual([null, [], false]);
+      expect(result?.["deals_skipped"]).toBe(1);
+      await writer.query("COMMIT");
+      expect(await runOn(join)).toEqual({ joined: 1, events_made: 0, listed: 0, deals_skipped: 0 });
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+      join.release();
+    }
+    expect([await linkOf("enquiries", enquiryId), await linkOf("opportunities", deal)]).toEqual([moved, moved]);
+  }, 60_000);
+
+  it("holds the enquiry a deal was decided from until it commits: a writer then asking for the enquiry waits, and reads the deal's event", async () => {
+    // Two enquiries the run does not join itself: one that asks to book nothing, whose deal joins Y through
+    // its own proposal; and one already in X, whose deal joins it there.
+    const reaching = await dealReachingY("a deal decided while its enquiry is held", "venue-access");
+    const v = await venueIn(pool, "a deal joining its enquiry's event");
+    const x = await eventIn(pool, v.venueId, "X");
+    const inX = await enquiryIn(pool, v.venueId, "under_review");
+    await pool.query("UPDATE enquiries SET event_id = $2 WHERE id = $1", [inX, x]);
+    const inXDeal = await dealIn(pool, v.venueId, "qualified", inX);
+    const writer = await connection(), join = await connection();
+    try {
+      await join.query("BEGIN");
+      const { waited } = await joinWatched(join);
+      expect(waited).toBe(false);
+      // While the run is open, neither enquiry can be taken for update.
+      await writer.query("BEGIN");
+      expect([await canTake(writer, reaching.enquiryId), await canTake(writer, inX)]).toEqual([false, false]);
+      // A writer that asks waits for the run; once it commits, the writer's next statement reads the deal's event.
+      const writerPid = (await writer.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+      if (writerPid === undefined) throw new Error("No backend");
+      let granted = false;
+      const asking = writer.query("SELECT id FROM enquiries WHERE id = $1 FOR NO KEY UPDATE", [reaching.enquiryId])
+        .finally(() => { granted = true; });
+      asking.catch(() => undefined);
+      expect(await waitingOnALock(writerPid, () => granted)).toBe(true);
+      await join.query("COMMIT");
+      await asking;
+      expect([await linkOf("opportunities", reaching.deal), await linkOf("opportunities", inXDeal)]).toEqual([reaching.y, x]);
+      expect((await writer.query<Row>("SELECT event_id FROM opportunities WHERE id = $1", [reaching.deal])).rows[0]?.["event_id"])
+        .toBe(reaching.y);
+      await writer.query("COMMIT");
+    } finally {
+      await writer.query("ROLLBACK");
+      await join.query("ROLLBACK");
+      writer.release();
+      join.release();
+    }
+  }, 60_000);
+
+  it("never waits for a merge undo that holds a deal and then asks for its enquiry: it leaves the deal, and the undo goes on once the run commits", async () => {
+    // A withdrawn enquiry (the run makes it no event of its own) with an open deal whose proposal reaches Y.
+    const { enquiryId, deal, proposal, y } = await dealReachingY("a deal a merge undo holds");
+    await pool.query("UPDATE enquiries SET state = 'withdrawn' WHERE id = $1", [enquiryId]);
+    const undo = await connection(), join = await connection();
+    try {
+      // The undo takes the deal, then (below) its enquiry, the order the merge undo moves rows back in.
+      await undo.query("BEGIN");
+      await undo.query("UPDATE opportunities SET title = title WHERE id = $1", [deal]);
+      await join.query("BEGIN");
+      const { result, waited } = await joinWatched(join);
+      expect([await linkOf("opportunities", deal), waited]).toEqual([null, false]);
+      const undoPid = (await undo.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+      if (undoPid === undefined) throw new Error("No backend");
+      let done = false;
+      const moving = undo.query("UPDATE enquiries SET name = name WHERE id = $1", [enquiryId]).finally(() => { done = true; });
+      moving.catch(() => undefined);
+      // The undo waits for the run's hold on the enquiry; the run waits for nothing, so it commits, and the
+      // undo goes on: no deadlock.
+      expect(await waitingOnALock(undoPid, () => done)).toBe(true);
+      expect(result?.["deals_skipped"]).toBe(1);
+      await join.query("COMMIT");
+      await moving;
+      await undo.query("COMMIT");
+      expect(await runOn(join)).toEqual({ joined: 3, events_made: 0, listed: 0, deals_skipped: 0 });
+    } finally {
+      await undo.query("ROLLBACK");
+      await join.query("ROLLBACK");
+      undo.release();
+      join.release();
+    }
+    expect([await linkOf("opportunities", deal), await linkOf("enquiries", enquiryId), await linkOf("proposals", proposal)]).toEqual([y, y, y]);
+  }, 60_000);
+
+  it("holds a proposal's enquiry while it joins a proposal under another enquiry's deal: a writer linking the enquiry first makes it leave the proposal, which the next run lists; a writer after it waits", async () => {
+    // E holds the other enquiry's dates and so its deal; the proposal names that deal and an enquiry of its own.
+    async function underAnothersDeal(label: string, eventType = "wedding") {
+      const v = await venueIn(pool, label);
+      const e = await eventIn(pool, v.venueId, "E"), x = await eventIn(pool, v.venueId, "X");
+      const { deal: othersDeal } = await heldWithDeal(v, e);
+      const enquiryId = await enquiryIn(pool, v.venueId, "under_review", eventType);
+      await replied(enquiryId);
+      const proposal = await proposalIn(pool, v.venueId, "sent", { opportunityId: othersDeal, enquiryId });
+      return { e, x, enquiryId, othersDeal, proposal };
+    }
+    // The writer first: it links the enquiry to X while the run decides the proposal.
+    const first = await underAnothersDeal("a proposal whose enquiry a writer links");
+    const writer = await connection(), join = await connection();
+    try {
+      await writer.query("BEGIN");
+      await writer.query("UPDATE enquiries SET event_id = $2 WHERE id = $1", [first.enquiryId, first.x]);
+      const { waited } = await joinWatched(join);
+      expect([await linkOf("opportunities", first.othersDeal), await linkOf("proposals", first.proposal), await reviewsOf(first.proposal), waited])
+        .toEqual([first.e, null, [], false]);
+      await writer.query("COMMIT");
+      // The next run reads the enquiry in X and the deal in E: the proposal is listed between them.
+      await runOn(join);
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+      join.release();
+    }
+    expect([await linkOf("enquiries", first.enquiryId), await linkOf("proposals", first.proposal), await reviewsOf(first.proposal)])
+      .toEqual([first.x, null, [{ reason: "paths_disagree", candidate_event_ids: [first.e, first.x].sort() }]]);
+
+    // The run first, its enquiry one the run does not join itself (it asks to book nothing): the enquiry is
+    // held until the run commits, and a writer asking for it then reads the proposal's event.
+    const later = await underAnothersDeal("a proposal decided while its enquiry is held", "venue-access");
+    const asker = await connection(), run = await connection();
+    try {
+      await run.query("BEGIN");
+      const { waited } = await joinWatched(run);
+      expect(waited).toBe(false);
+      await asker.query("BEGIN");
+      expect(await canTake(asker, later.enquiryId)).toBe(false);
+      await run.query("COMMIT");
+      expect(await canTake(asker, later.enquiryId)).toBe(true);
+      expect((await asker.query<Row>("SELECT event_id FROM proposals WHERE id = $1", [later.proposal])).rows[0]?.["event_id"]).toBe(later.e);
+      await asker.query("COMMIT");
+    } finally {
+      await asker.query("ROLLBACK");
+      await run.query("ROLLBACK");
+      asker.release();
+      run.release();
+    }
   }, 60_000);
 });
 
@@ -1365,7 +2140,7 @@ describe.skipIf(target === undefined)("the spine: the undo beside a live writer"
     const worked = await enquiryIn(pool, v.venueId, "under_review");
     await pool.query(`UPDATE enquiries SET first_response_at = created_at, first_response_channel = 'email',
       first_response_recorded_at = created_at WHERE id = $1`, [worked]);
-    expect(await one(pool, "SELECT * FROM spine_join_old_records()")).toEqual({ joined: 2, events_made: 1, listed: 0 });
+    expect(await one(pool, "SELECT * FROM spine_join_old_records()")).toEqual({ joined: 2, events_made: 1, listed: 0, deals_skipped: 0 });
     const made = (await one(pool, "SELECT event_id FROM enquiries WHERE id = $1", [worked]))?.["event_id"];
     const links = async (): Promise<unknown[]> => [
       (await one(pool, "SELECT event_id FROM enquiries WHERE id = $1", [held]))?.["event_id"],
@@ -1698,7 +2473,7 @@ describe.skipIf(target === undefined)("the spine: the migration's locks on the t
       expect(afterTheLocks).toEqual(DECLARED);
       expect(atTheEnd).toEqual(DECLARED);
       // The join ran over the rows, so its own locks are among those read.
-      expect(joinRuns).toEqual([{ joined: JOINED_OVER_THE_ROWS, events_made: MADE_OVER_THE_ROWS, listed: 0 }]);
+      expect(joinRuns).toEqual([{ joined: JOINED_OVER_THE_ROWS, events_made: MADE_OVER_THE_ROWS, listed: 0, deals_skipped: 0 }]);
     } finally {
       if (open) await client.query("ROLLBACK");
       client.release();
