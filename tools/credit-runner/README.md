@@ -392,7 +392,7 @@ in the shift's own clone from its format-patch files with `git am`, as `review.m
 says it must be, and checked again (the returned diff.patch, which is only
 compared with the rebuilt branch and never applied, protected paths, deleted tests, binary files, private text,
 commit messages that would link or close an issue or mention someone on GitHub,
-a full issue or pull request URL on github.com among them, with or without a closing keyword
+an issue or pull request URL on github.com among them, whether written in full, with `www.` or with no scheme, and with or without a closing keyword
 (this repository's own scoped packages, such as `@omnitwin/web`, are names, not mentions),
 gitleaks, a clean merge with master), pushed as `credit/<id>` and opened as a
 draft pull request. A change that would need the hardware GPU run is never opened unattended, because that run executes the change on this PC; the shift asks the repository's own scope rule and holds such a job for a person.
@@ -440,9 +440,15 @@ acceptance authority**; the in-sandbox verifier is advisory.
   start day books the days between to the cycle that has ended. The platform's
   prepaid limit is the backstop.
 - A clock that goes backwards resets the day and the cycle, and takes over a
-  lock written at the right time as one from the future. Every reservation still
-  open is still counted against today, so a reservation dated in the future is
-  not lost, but settles and the cycle are reset.
+  lock written at the right time as one from the future. A reservation dated in
+  the future still counts against today while it may pay for a session (its job
+  holds a place, its folder cannot be read, or its job is not in the queue,
+  since it is then less than a day old), so it is not lost; one a job made
+  after the clock went back can look older than the job's admission, and then
+  counts as an earlier job's, against that job too, for a day. Settles and the
+  cycle are reset.
+- A reservation whose job left the queue counts against the day for 24 hours,
+  and the pot's sum still counts it after that.
 - `taskkill` (to end a stuck child of delivery) and `icacls` (to read a key or
   token file's permissions) are started by bare name, not by absolute path. They
   start from the tick's own folder, never from an agent's working tree.
