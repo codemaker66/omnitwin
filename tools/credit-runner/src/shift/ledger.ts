@@ -169,6 +169,11 @@ function openReserves(ledger: Ledger): Map<string, Commitment> {
   return open;
 }
 
+/** The job's reservation still open in the ledger (its pot, cycle and amount), or null when none is. */
+export function openReserveOf(ledger: Ledger, job: string): Commitment | null {
+  return openReserves(ledger).get(job) ?? null;
+}
+
 /**
  * Every amount the ledger holds against a pot. Lines are taken in file order.
  * A job holds at most one reservation at a time: a reserve for job J supersedes

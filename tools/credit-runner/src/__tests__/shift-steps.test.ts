@@ -390,6 +390,22 @@ describe("startStep", () => {
     const job = await startStep(await startedJob(), depsWith(api));
     expect([job.status, job.sessionId, job.startedAt, api.sessions.length]).toEqual(["building", "sesn_made", iso(at(-3)), 0]);
     expect(await stateOf()).toEqual(job);
+    // Its reservation was open, so the ledger gains nothing.
+    expect(await kinds()).toEqual(["reserve"]);
+  });
+
+  it("opens the job's reservation again before it adopts a session, when a tick died between a give-back's release line and the job's save (the review's PROBE-C)", async () => {
+    const job = await startedJob({ startedAt: iso(at(-11)) });
+    // The release line of a give-back whose save never happened: on disk the job is still reserved with its run id.
+    await appendLedger(ledgerFile, { v: 2, kind: "release", ts: iso(at(-1)), pot: "pot-1", cycle: CYCLE, job: ID });
+    expect(committedCents(await readLedger(ledgerFile), "pot-1", CYCLE)).toBe(0);
+    const api = fake(finished(), { sessions: [listing("sesn_late", { ...SHIFT_METADATA, run: RUN_ID })] });
+    const adopted = await startStep(job, depsWith(api));
+    expect([adopted.status, adopted.sessionId]).toEqual(["building", "sesn_late"]);
+    // The session runs with its whole budget held again in its pot and cycle, which collect's settle closes.
+    expect(await kinds()).toEqual(["reserve", "release", "reserve"]);
+    expect(committedCents(await readLedger(ledgerFile), "pot-1", CYCLE)).toBe(450);
+    expect(logs).toContain("job fix-bounds: no reservation was open for it in pot-1, so $4.50 is reserved again before session sesn_late is adopted");
   });
 
   it("never adopts another job's session, another lane's, or one the ledger already settled, whatever run id it carries", async () => {

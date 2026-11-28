@@ -29,7 +29,7 @@ import {
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
 import { AGENT_MODEL, describeError, MAX_BUDGET_USD, parseTask, type Task } from "../task.js";
 import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, move, replaceFileSynced, saveJob, sensitivePath, type JobState } from "./jobs.js";
-import { appendLedger, readLedger, type Ledger } from "./ledger.js";
+import { appendLedger, openReserveOf, readLedger, type Ledger } from "./ledger.js";
 import { choosePot, currentCycle } from "./pots.js";
 import type { Pot, ShiftSettings } from "./settings.js";
 
@@ -463,7 +463,7 @@ async function stopExtraSessions(
  * nothing gives the reservation back: at once, with no attempt spent, for a job
  * whose start never began (no session can carry its run id), and, for one whose
  * start began, once ten minutes have passed since `startedAt`, spending an
- * attempt.
+ * attempt. A session is adopted only with the job's reservation open.
  */
 async function lookForSession(job: JobState, pot: Pot, cycle: string, deps: StepDeps, now: Date): Promise<JobState> {
   let found: string | null = null;
@@ -477,6 +477,7 @@ async function lookForSession(job: JobState, pot: Pot, cycle: string, deps: Step
     // Every other session is stopped and booked before the job is saved: a crash in between leaves them settled,
     // so the next look finds only the one to follow.
     if (extras.length > 0) extraNote = await stopExtraSessions(job, pot, cycle, api, found, extras, deps, now);
+    if (found !== null) await reserveAgainIfReleased(job, pot, cycle, found, deps, now);
   } catch (error) {
     return keep(job, deps, now, `could not look for this job's session in ${pot.id}, tried again next tick: ${why(error)}`);
   }
@@ -492,6 +493,21 @@ async function lookForSession(job: JobState, pot: Pot, cycle: string, deps: Step
   }
   if (job.startedAt === null) return giveBack(noted(job), deps, now, "reserved over ten minutes ago and no start began", false);
   return giveBack(noted(job), deps, now, "no session carrying this start's run id turned up within ten minutes of the start", true);
+}
+
+/**
+ * A tick that died between a give-back's release line and the job's save
+ * leaves the job reserved on disk, still holding its start's run id, with no
+ * reservation open in the ledger. Before such a job adopts a session, its
+ * whole budget is reserved again in its own pot and cycle (a reserve
+ * supersedes any other the job holds, R19), so the session never runs
+ * uncounted against the pot or the day; collect's settle closes it.
+ */
+async function reserveAgainIfReleased(job: JobState, pot: Pot, cycle: string, sessionId: string, deps: StepDeps, now: Date): Promise<void> {
+  const open = openReserveOf(await readLedger(deps.ledgerFile), job.id);
+  if (open !== null && open.pot === pot.id && open.cycle === cycle) return;
+  await appendLedger(deps.ledgerFile, { v: 2, kind: "reserve", ts: iso(now), pot: pot.id, cycle, job: job.id, amountCents: job.budgetCents });
+  deps.log(`job ${job.id}: no reservation was open for it in ${pot.id}, so ${dollars(job.budgetCents)} is reserved again before session ${sessionId} is adopted`);
 }
 
 interface Prepared {
