@@ -28,7 +28,7 @@ import {
 // It decides as step 1 of the join of old records decides
 // (spine_join_old_records, the spine's links migration), case by case in the
 // join's order, so the writer and the nightly join never disagree (but for
-// the two departures below):
+// the three departures below):
 //   - the enquiry's own link, when it names a live event of its venue;
 //   - else what of its own reaches a live event (readEnquiryReach): its held
 //     dates, deals and proposals (M); its floor plan, with what its proposals
@@ -49,7 +49,7 @@ import {
 // of the enquiry's own reaches one: the link stays as it was and the join
 // lists the enquiry for a person. Joining is never a guess.
 //
-// It departs from the join twice, in which enquiries it decides:
+// It departs from the join three times, in which enquiries it decides:
 //   (i) Unlike the join, it does not skip an enquiry already on the join's
 //       list of joins to check: it decides on today's data, by the rules
 //       above, and the join's step 0 then closes that question as joined. So
@@ -58,6 +58,11 @@ import {
 //   (ii) A link that names a soft-deleted event is treated as no link, as the
 //       bind treats it: the enquiry is decided afresh and the link moves. The
 //       join never reads such an enquiry (it reads only an empty link).
+//   (iii) An open enquiry nobody has worked yet (no reply, live hold or
+//       viewing, deal, proposal or quote) gets a new event when its team
+//       opens it as an event on purpose (POST /enquiries/:id/event): the press
+//       is the work. The join's step 1 makes none for such an enquiry; every
+//       other caller works the enquiry first, or in the same transaction.
 //
 // An event made here is a draft with no dates and no guests, named as the
 // enquiry's first hold would be titled (enquiryEventNaming; the join names

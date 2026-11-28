@@ -48,6 +48,14 @@ import { openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase
 // every set of the others. E1 and E2 are live events of the venue; "the
 // deleted event" is one of its events that was deleted.
 //
+// Not generated, and why: an enquiry already on the join's list, and the
+// enquiry's writer on an enquiry whose link names a deleted event (the
+// writer's departures (i) and (ii), services/enquiry-event.ts); an open
+// enquiry nobody has worked, opened as an event on purpose (its departure
+// (iii): every enquiry-writer case starts with a reply recorded); a second
+// open deal on the reached event (the deal's writer refuses where the join
+// lists it: the writers suite covers that refusal).
+//
 // Each case runs in one transaction that is rolled back, so the cases never
 // see each other's rows. The suite runs on a throwaway database of its own
 // (openSpineDatabase); the shared platform database is only the door to the

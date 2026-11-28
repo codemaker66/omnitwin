@@ -42,8 +42,9 @@ import {
 // purpose (POST /enquiries/:id/event).
 //
 // The writer decides as step 1 of the join of old records decides, apart
-// from two departures its service header names (an enquiry already on the
-// join's list, a link to a deleted event): the enquiry's own link to a live
+// from three departures its service header names (an enquiry already on the
+// join's list, a link to a deleted event, an open enquiry nobody has worked
+// that its team opens as an event on purpose): the enquiry's own link to a live
 // event; else the one live event its held dates, deals and proposals reach;
 // else the one its floor plan and its proposals with no event reach; else a
 // new event, for an open enquiry. It never chooses among
