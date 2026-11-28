@@ -320,7 +320,7 @@ async function runTrialFrames(settings: ShiftSettings, potId: string | undefined
     return 1;
   }
   const result = await runFramesTrial({ settings, pot, now: deps.now, log: deps.out, apiFor: (chosen) => deps.apiFor(settings, chosen) });
-  deps.out(`Frames trial: ${String(result.frames.length)} frame(s), ${dollars(result.costCents)}, ${String(result.minutes)} minutes${result.finished ? "" : ", given up on after the grace period"}.`);
+  deps.out(`Frames trial: ${String(result.frames.length)} frame(s), booked at ${dollars(result.costCents)}, ${String(result.minutes)} minutes${result.finished ? "" : ", given up on after the grace period"}.`);
   for (const frame of result.frames) deps.out(`  ${frame}`);
   if (result.missingFrames.length > 0) deps.out(`Not left by the sandbox: ${result.missingFrames.join(", ")}`);
   for (const refused of result.refusedFrames) deps.out(`Not brought back: ${refused}`);

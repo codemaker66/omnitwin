@@ -131,7 +131,8 @@ export interface FramesBack {
  * Downloads what planFrames plans into `<runDir>/frames`, each cut off at its
  * cap and at what the total leaves, as finishSession downloads a run's
  * patches. A frame the API will not serve, one that runs past its limit or its
- * deadline, and one that is not a PNG image is refused and removed.
+ * deadline, one whose download fails in any other way, and one that is not a
+ * PNG image is refused and removed; the others still come back.
  */
 async function bringBackFrames(api: SandboxApi, sessionId: string, runDir: string, caps: OutputCaps): Promise<FramesBack> {
   const plan = planFrames(await api.listOutputFiles(sessionId), caps);
@@ -150,7 +151,10 @@ async function bringBackFrames(api: SandboxApi, sessionId: string, runDir: strin
     } catch (error) {
       if (error instanceof OutputTooLargeError) refused.push(`${localName} ran past its size limit while downloading; cut off and removed`);
       else if (error instanceof OutputTimeoutError) refused.push(`${localName} took longer than ${String(error.minutes)} min to download; abandoned`);
-      else throw error;
+      else {
+        await rm(local, { force: true });
+        refused.push(`${localName} could not be downloaded (${describeError(error)}); not brought back`);
+      }
       continue;
     }
     if (!(await isPng(local))) {
@@ -269,7 +273,10 @@ const stampOf = (when: Date): string => when.toISOString().replace(/[-:]/gu, "")
  * platform's figure, then brings back the six frames under the trial's own
  * output plan (planFrames) and returns them, with any refused or missing. If the create
  * certainly made no session the reservation is released; any failure after
- * the create stops the session and settles it at the whole budget or more.
+ * the create and before the settle stops the session and settles it at the
+ * whole budget or more. Once the session is booked, frames that cannot be
+ * brought back are named among the refused, and the trial still returns the
+ * booked figure; an error names the figure the ledger holds for the session.
  */
 export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrialResult> {
   const { settings, pot, log } = deps;
@@ -310,9 +317,11 @@ export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrial
   const sessionStarted = deps.now();
   log(`Session ${sessionId} started (agent version ${String(state.agentVersion)}).`);
 
-  const settle = async (costCents: number, costKnown: boolean, result: { requests: number; inputTokens: number; outputTokens: number } | null): Promise<void> => {
+  /** Books the session once, and returns what the ledger holds for it: an earlier line's figure, if one is there. */
+  const settle = async (costCents: number, costKnown: boolean, result: { requests: number; inputTokens: number; outputTokens: number } | null): Promise<number> => {
     const ledger = await readLedger(ledgerFile);
-    if (ledger.lines.some((line) => line.kind === "settle" && line.job === job && line.sessionId === sessionId)) return;
+    const booked = ledger.lines.find((line) => line.kind === "settle" && line.job === job && line.sessionId === sessionId);
+    if (booked?.kind === "settle") return booked.costCents;
     await appendLedger(ledgerFile, {
       ...base,
       kind: "settle",
@@ -325,6 +334,7 @@ export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrial
       inputTokens: result?.inputTokens ?? 0,
       outputTokens: result?.outputTokens ?? 0,
     });
+    return costCents;
   };
 
   try {
@@ -362,12 +372,18 @@ export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrial
     const last = await followOnce(api, sessionId, runDir, denied, { answering: false });
     const result = await finishSession(api, sessionId, runDir, { ...last, errors: [...last.errors, ...stop.errors] }, interrupted, sleep, stop);
     const { costCents, costKnown } = costOf({ budgetCents: FRAMES_BUDGET_CENTS }, result, last.finished);
-    await settle(costCents, costKnown, result);
+    const bookedCents = await settle(costCents, costKnown, result);
     const minutes = Math.round(((deps.now().getTime() - sessionStarted.getTime()) / 60_000) * 10) / 10;
     // Booked first: the frames come back after, under the trial's own plan (finishSession brings back only patches).
-    const back = await bringBackFrames(api, sessionId, runDir, FRAME_CAPS);
-    log(`Frames trial: ${String(back.frames.length)} of ${String(FRAME_NAMES.length)} frame(s), ${String(costCents)} cents, ${String(minutes)} minutes.`);
-    return { frames: back.frames, refusedFrames: back.refused, missingFrames: back.missing, costCents, minutes, finished: last.finished, timedOut: interrupted };
+    // The session is booked and stopped by now: frames that cannot come back are named, and the run is not failed for them.
+    let back: FramesBack;
+    try {
+      back = await bringBackFrames(api, sessionId, runDir, FRAME_CAPS);
+    } catch (error) {
+      back = { frames: [], refused: [`the frames could not be brought back after the session was booked at ${String(bookedCents)} cents: ${describeError(error)}`], missing: [] };
+    }
+    log(`Frames trial: ${String(back.frames.length)} of ${String(FRAME_NAMES.length)} frame(s), booked at ${String(bookedCents)} cents, ${String(minutes)} minutes.`);
+    return { frames: back.frames, refusedFrames: back.refused, missingFrames: back.missing, costCents: bookedCents, minutes, finished: last.finished, timedOut: interrupted };
   } catch (error) {
     // Stop it first (the launcher's stop: interrupt, status reads, archive; it never throws), so a session the trial
     // can no longer follow does not run on to its budget.
@@ -381,15 +397,15 @@ export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrial
     } catch {
       // the platform's figure is unavailable; the whole budget stands
     }
+    // What the ledger holds for the session: this figure, or the one a settle before the failure wrote.
+    let booked: string;
     try {
-      await settle(settledAt, false, null);
+      booked = `it is booked at ${String(await settle(settledAt, false, null))} cents`;
     } catch (settleError) {
       log(`Could not settle ${job}: ${describeError(settleError)}`);
+      booked = `it could not be booked (${describeError(settleError)}), so its reserve of ${String(FRAMES_BUDGET_CENTS)} cents stays open`;
     }
     log(`Frames trial stopped after creating ${sessionId}: ${describeError(error)}`);
-    throw new Error(
-      `frames trial: session ${sessionId} was created, then ${describeError(error)}; settled at ${String(settledAt)} cents; recollectSession can finish it`,
-      { cause: error },
-    );
+    throw new Error(`frames trial: session ${sessionId} was created, then ${describeError(error)}; ${booked}; the trial reports no frames`, { cause: error });
   }
 }

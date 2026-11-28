@@ -235,6 +235,68 @@ describe("runFramesTrial's exits (no key, no network)", () => {
     expect(await readdir(frameFolder)).toEqual([good]);
   });
 
+  it("keeps the session booked at the platform's figure when the frames cannot be listed after the settle, and says the frames were not brought back (the review's N5)", async () => {
+    const outputs: Record<string, string | Buffer> = {};
+    for (const name of FRAMES) outputs[`shots/${name}`] = png(name);
+    const api = new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], outputs, { listCostCents: 120 });
+    const list = api.listOutputFiles;
+    let listings = 0;
+    // finishSession's own listing answers; the trial's listing of its frames, after the settle, fails.
+    api.listOutputFiles = () => {
+      listings += 1;
+      return listings === 1 ? list() : Promise.reject(new Error("files API down"));
+    };
+    const { deps, ledger } = await setup(api);
+    const result = await runFramesTrial(deps);
+    expect(result).toMatchObject({ finished: true, timedOut: false, costCents: 120, frames: [], missingFrames: [] });
+    expect(result.refusedFrames).toEqual(["the frames could not be brought back after the session was booked at 120 cents: files API down"]);
+    const lines = await ledger();
+    expect(lines.map((line) => line.kind)).toEqual(["reserve", "settle"]);
+    expect(lines[1]).toMatchObject({ kind: "settle", sessionId: "sesn_1", costCents: 120, costKnown: true });
+    // A booked, finished session is not stopped again as if the run had failed.
+    expect([api.interrupts, api.archived]).toEqual([0, []]);
+  });
+
+  it("brings back every frame it can when one download fails after the settle, naming that one (the review's N5)", async () => {
+    const outputs: Record<string, string | Buffer> = {};
+    for (const name of FRAMES) outputs[`shots/${name}`] = png(name);
+    const api = new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], outputs, { listCostCents: 120 });
+    const download = api.downloadFile;
+    // The second frame's download breaks off: not a cap, not a deadline.
+    api.downloadFile = (id, destination, maxBytes) => (id === "out_1" ? Promise.reject(new Error("connection reset")) : download(id, destination, maxBytes));
+    const { deps } = await setup(api);
+    const result = await runFramesTrial(deps);
+    const [, broken] = FRAMES;
+    expect(result).toMatchObject({ finished: true, costCents: 120, missingFrames: [] });
+    expect(result.frames.map((frame) => path.basename(frame))).toEqual(FRAMES.filter((name) => name !== broken));
+    expect(result.refusedFrames).toEqual([`${broken ?? ""} could not be downloaded (connection reset); not brought back`]);
+    expect((await readdir(path.dirname(result.frames[0] ?? ""))).sort()).toEqual(FRAMES.filter((name) => name !== broken).sort());
+  });
+
+  it("names, when it fails, the figure the ledger holds for the session (the review's N5)", async () => {
+    class Breaking extends FakeApi {
+      override listEvents = (): AsyncIterable<SessionEvent> => ({ [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error("boom")) }) });
+    }
+    // Before the settle: booked in the catch, at the whole budget or more.
+    const before = await setup(new Breaking([{ history: [], stream: [] }], DEFAULT_FILES, { listCostCents: 120 }));
+    await expect(runFramesTrial(before.deps)).rejects.toThrow("frames trial: session sesn_1 was created, then boom; it is booked at 300 cents; the trial reports no frames");
+
+    // After the settle at the platform's 120 cents: the catch books nothing more, and names the 120 the ledger holds.
+    const after = await setup(new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], DEFAULT_FILES, { listCostCents: 120 }));
+    const failingLog: FramesTrialDeps = {
+      ...after.deps,
+      log: (line) => {
+        if (line.startsWith("Frames trial:")) throw new Error("the log cannot be written");
+      },
+    };
+    await expect(runFramesTrial(failingLog)).rejects.toThrow("frames trial: session sesn_1 was created, then the log cannot be written; it is booked at 120 cents; the trial reports no frames");
+    const lines = await after.ledger();
+    expect(lines.map((line) => [line.kind, line.kind === "settle" ? line.costCents : null])).toEqual([
+      ["reserve", null],
+      ["settle", 120],
+    ]);
+  });
+
   it("settles a finished session at the platform's figure, known", async () => {
     const api = new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], DEFAULT_FILES, { listCostCents: 120 });
     const { deps } = await setup(api);
