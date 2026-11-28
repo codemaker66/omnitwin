@@ -97,6 +97,28 @@ describe("parseSettings", () => {
     expect(s.workRoot).not.toContain("~");
     expect(path.isAbsolute(s.keyDir)).toBe(true);
   });
+
+  it("takes only an https repository URL on github.com: the token is a header only an https push sends", () => {
+    for (const repoUrl of ["https://github.com/o/r", "https://github.com/o/r.git", "https://github.com/o/r/", "https://github.com/some-owner/some.repo_name.git"]) {
+      expect(parseSettings({ ...minimal, repoUrl }).repoUrl, repoUrl).toBe(repoUrl);
+    }
+    const refused = [
+      // SSH, in its scp-like and URL forms: the push would use this PC's own SSH identity.
+      "github.com:o/r.git",
+      "ssh://github.com/o/r.git",
+      "git+ssh://github.com/o/r",
+      "http://github.com/o/r",
+      "git://github.com/o/r",
+      "https://gitlab.invalid/o/r",
+      "https://github.com.example.com/o/r",
+      "https://github.com:443/o/r",
+      "https://github.com/o",
+      "https://github.com/o/r/pulls",
+      " https://github.com/o/r",
+      "file:///srv/r.git",
+    ];
+    for (const repoUrl of refused) expect(() => parseSettings({ ...minimal, repoUrl }), repoUrl).toThrow(/must be https:\/\/github\.com\/<owner>\/<repo>/u);
+  });
 });
 
 describe("loadSettings", () => {

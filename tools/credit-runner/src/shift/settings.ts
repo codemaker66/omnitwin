@@ -40,12 +40,20 @@ const potSchema = z
   .strict()
   .refine((pot) => pot.cycleEnd > pot.cycleStart, { message: "cycleEnd must be after cycleStart", path: ["cycleEnd"] });
 
+/**
+ * The one form of repository URL delivery pushes to: https on github.com, with
+ * no credentials. The token is a header only an https push sends; an SSH URL
+ * would push with this PC's own SSH identity instead, and any other host or
+ * scheme is not the repository. Groups: the owner and the repository's name.
+ */
+export const GITHUB_HTTPS_REPO = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/u;
+
 const settingsSchema = z
   .object({
     /** The shift's work root: every state file lives under it. Required: there is no machine path to fall back on. */
     workRoot: z.string().min(1),
     keyDir: z.string().min(1),
-    repoUrl: z.string().min(1).default(REPO_URL),
+    repoUrl: z.string().regex(GITHUB_HTTPS_REPO, "must be https://github.com/<owner>/<repo>, with no credentials: delivery pushes with its token over https only").default(REPO_URL),
     baseBranch: z.string().min(1).default("master"),
     publisherRepo: z.string().min(1),
     gitleaksPath: z.string().min(1),

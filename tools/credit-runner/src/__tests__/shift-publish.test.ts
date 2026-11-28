@@ -1329,6 +1329,18 @@ describe("the guard on the publisher's clone (R31)", () => {
     expect(fakes.pushes()).toBe(0);
     expect(fakes.calls.some((call) => call.args.includes("fetch"))).toBe(false);
   });
+
+  it("refuses a repository URL that is not https on github.com before any call, as this PC's fault: the token is a header only an https push sends", async () => {
+    const w = await world();
+    for (const repoUrl of ["ssh://github.com/o/r.git", "github.com:o/r.git", "https://gitlab.invalid/o/r.git"]) {
+      const fakes = new Fakes();
+      fakes.pushUrl = repoUrl;
+      const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes, { settings: { repoUrl } }).deps);
+      expect(r, repoUrl).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(reasonOf(r)).toContain("settings.repoUrl is not https://github.com/<owner>/<repo>");
+      expect(fakes.calls).toHaveLength(0);
+    }
+  });
 });
 
 describe("openPrCount", () => {

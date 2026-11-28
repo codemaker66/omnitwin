@@ -12,7 +12,7 @@ import { describeError } from "../task.js";
 import { allowListedEnv, runChild } from "./child.js";
 import { REQUEUE_REASON, type JobState } from "./jobs.js";
 import { addedLines, hitsIn, scrubPrivate, type Hit } from "./private-text.js";
-import type { ShiftSettings } from "./settings.js";
+import { GITHUB_HTTPS_REPO, type ShiftSettings } from "./settings.js";
 
 export { findPrivateText } from "./private-text.js";
 
@@ -282,10 +282,10 @@ export function machinePathReason(brief: { readonly title: string; readonly sour
   return found.length === 0 ? null : `the pull request would make a path on this machine public: ${found.join(" and ")}`;
 }
 
-/** owner/name from the settings' repository URL, for gh's --repo. */
+/** owner/name from the settings' repository URL, for gh's --repo. Only the https form on github.com is one delivery pushes to (GITHUB_HTTPS_REPO). */
 function repoSlug(url: string): string {
-  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/u.exec(url.trim());
-  if (match === null) throw new Error("settings.repoUrl is not a github.com repository URL");
+  const match = GITHUB_HTTPS_REPO.exec(url);
+  if (match === null) throw new Error("settings.repoUrl is not https://github.com/<owner>/<repo>: delivery pushes with its token over https only, never with this PC's SSH identity");
   return `${match[1] ?? ""}/${match[2] ?? ""}`;
 }
 
