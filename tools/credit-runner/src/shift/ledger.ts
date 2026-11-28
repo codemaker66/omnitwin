@@ -212,15 +212,27 @@ export function committedCents(ledger: Ledger, pot: string, cycle: string): numb
  */
 export const UNQUEUED_RESERVATION_MS = 24 * 60 * 60_000;
 
+/**
+ * Whether a reservation is its queued job's own: made at or after that job
+ * was admitted. One made before is an earlier job's of the same id, whose
+ * folder was removed while it held a place and whose brief was added again:
+ * its session may still be spending, so it is weighed as a reservation whose
+ * job is not in the queue, never as the new job's own (the review's N3).
+ */
+export const madeSinceAdmission = (item: Pick<Commitment, "ts">, admittedAt: string | undefined): boolean =>
+  admittedAt !== undefined && Date.parse(item.ts) >= Date.parse(admittedAt);
+
 /** What the day's sum must know of the queue to weigh a reservation made on an earlier day (dayCommittedCents). */
 export interface QueueView {
   /** Every job in the queue: true when it holds one of a pot's places (reserved, building or collected). */
   readonly holdsPlace: ReadonlyMap<string, boolean>;
+  /** Every job in the queue: when it was admitted (madeSinceAdmission). */
+  readonly admittedAt: ReadonlyMap<string, string>;
   /** The job folders whose state cannot be read: what each holds is not known. */
   readonly unreadable: ReadonlySet<string>;
   /** Now, to judge how old a reservation of a job not in the queue is. */
   readonly now: Date;
-  /** The job about to be reserved: its own open reservation counts nothing, since the new one supersedes it (R19). */
+  /** The job about to be reserved: its own open reservation (madeSinceAdmission) counts nothing, since the new one supersedes it (R19). */
   readonly reserving?: string;
 }
 
@@ -230,9 +242,9 @@ export interface QueueView {
  * made on that day, and each reservation still open that was made on an
  * earlier day while it may still pay for a session: its job holds a place in
  * the queue (reserved, building or collected), its job's folder cannot be
- * read, or its job is not in the queue and it is less than a day old
- * (UNQUEUED_RESERVATION_MS). The ceiling and the board ask about today, with
- * the queue as it stands.
+ * read, or its job is not in the queue, or was admitted after it was made,
+ * and it is less than a day old (UNQUEUED_RESERVATION_MS). The ceiling and the
+ * board ask about today, with the queue as it stands.
  *
  * Never under the truth for a reservation that may pay for a session: a
  * session's spend is either settled (its whole figure, on the day it was
@@ -240,25 +252,29 @@ export interface QueueView {
  * most it may spend), and that reservation counts on every day its job holds
  * a place, so a job reserved late and settled after midnight cannot let the
  * new day commit past its ceiling. A job in the queue that holds no place has
- * no session that reservation pays for: it never began a start on it (the
- * save after its reserve line failed, or the tick was killed between the two),
- * and its next reserve supersedes it; so from the next day on it counts
- * nothing, and can never hold the ceiling for good. A job no longer in the
- * queue may have left a session: its reservation counts for a day, and the
- * sweep, which runs before every reserve pass, books that session as an extra
- * on the day it stops it.
+ * no session its own reservation (one made since it was admitted) pays for:
+ * it never began a start on it (the save after its reserve line failed, or
+ * the tick was killed between the two), and its next reserve supersedes it;
+ * so from the next day on it counts nothing, and can never hold the ceiling
+ * for good. A job no longer in the queue may have left a session: its
+ * reservation counts for a day, and the sweep, which runs before every
+ * reserve pass, books that session as an extra on the day it stops it. A
+ * reservation made before its queued job was admitted is weighed the same
+ * way: it is an earlier job's of the same id, whose folder was removed while
+ * it held a place and whose brief was added again (madeSinceAdmission).
  *
  * Without `queue` every reservation still open counts, whatever day it was
  * made on: the strictest reading.
  */
 export function dayCommittedCents(ledger: Ledger, localDayText: string, queue?: QueueView): number {
   const counts = (item: Commitment): boolean => {
-    if (item.open && queue?.reserving === item.job) return false;
+    const own = queue !== undefined && madeSinceAdmission(item, queue.admittedAt.get(item.job));
+    if (item.open && own && queue.reserving === item.job) return false;
     if (localDay(new Date(item.ts)) === localDayText) return true;
     if (!item.open) return false;
     if (queue === undefined) return true;
-    const holds = queue.holdsPlace.get(item.job);
-    if (holds !== undefined) return holds;
+    if (queue.holdsPlace.get(item.job) === true) return true;
+    if (own) return false;
     if (queue.unreadable.has(item.job)) return true;
     return queue.now.getTime() - Date.parse(item.ts) < UNQUEUED_RESERVATION_MS;
   };

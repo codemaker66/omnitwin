@@ -1,4 +1,4 @@
-import { committedCents, openReserveOf, type Ledger } from "./ledger.js";
+import { committedCents, madeSinceAdmission, openReserveOf, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import type { Pot } from "./settings.js";
 
@@ -68,7 +68,8 @@ export type PotChoice =
  * job holds it: the cycle's sum guards the pot's real credit, and a reservation no job holds (a job
  * folder removed while it ran, the frames trial's unclear create) may be all that records a session's
  * spend. Only the job being reserved is weighed without its own open reservation, since its new one
- * supersedes it (R19).
+ * supersedes it (R19), and only when that reservation was made since the job was admitted: one made
+ * before is an earlier job's of the same id (madeSinceAdmission), whose session may still be spending.
  */
 export function choosePot(input: {
   readonly pots: readonly Pot[];
@@ -79,12 +80,14 @@ export function choosePot(input: {
   /** Pot id -> ISO time; set when the API says the credit is gone. */
   readonly emptyUntil: ReadonlyMap<string, string>;
   readonly now: Date;
-  /** The job the pot is chosen for, when there is one: its own open reservation is set aside. */
-  readonly reserving?: string;
+  /** The job the pot is chosen for, when there is one, and when it was admitted: its own open reservation is set aside. */
+  readonly reserving?: { readonly id: string; readonly admittedAt: string };
 }): PotChoice {
   const eligible: { readonly pot: Pot; readonly start: string; readonly end: string }[] = [];
   const reasons: string[] = [];
-  const own = input.reserving === undefined ? null : openReserveOf(input.ledger, input.reserving);
+  const { reserving } = input;
+  const open = reserving === undefined ? null : openReserveOf(input.ledger, reserving.id);
+  const own = open !== null && madeSinceAdmission(open, reserving?.admittedAt) ? open : null;
 
   for (const pot of input.pots) {
     const cycle = currentCycle(pot, input.now);

@@ -28,7 +28,7 @@ import {
 } from "../sandbox/session.js";
 import { ensureSandbox, type SandboxState } from "../sandbox/setup.js";
 import { AGENT_MODEL, describeError, MAX_BUDGET_USD, parseTask, type Task } from "../task.js";
-import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, move, replaceFileSynced, saveJob, sensitivePath, type JobState } from "./jobs.js";
+import { admittedAt, EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, move, replaceFileSynced, saveJob, sensitivePath, type JobState } from "./jobs.js";
 import { appendLedger, openReserveOf, readLedger, type Ledger } from "./ledger.js";
 import { choosePot, currentCycle } from "./pots.js";
 import type { Pot, ShiftSettings } from "./settings.js";
@@ -242,7 +242,9 @@ async function giveBack(job: JobState, deps: StepDeps, now: Date, note: string, 
  * Waiting to reserved. The reserve line is written first: a crash before the
  * save leaves a reserve that the job's next reserve supersedes (R19), never a
  * job holding a pot the ledger does not know about. The pot is chosen as if
- * that dead reserve were gone, since this reserve replaces it.
+ * that dead reserve were gone, since this reserve replaces it; a reserve made
+ * before the job was admitted is an earlier job's of the same id, and is
+ * weighed as any other job's.
  */
 export async function reserveStep(
   job: JobState,
@@ -254,7 +256,8 @@ export async function reserveStep(
   if (job.status !== "waiting" || job.sessionId !== null) return job;
   const now = deps.now();
   const { settings } = deps;
-  const choice = choosePot({ pots: settings.pots, ledger, budgetCents: job.budgetCents, running, maxRunningPerPot: settings.maxRunningPerPot, emptyUntil, now, reserving: job.id });
+  const reserving = { id: job.id, admittedAt: admittedAt(job) };
+  const choice = choosePot({ pots: settings.pots, ledger, budgetCents: job.budgetCents, running, maxRunningPerPot: settings.maxRunningPerPot, emptyUntil, now, reserving });
   if (!choice.ok) {
     if (job.reason === choice.reason) return job;
     return save(deps, { ...job, reason: choice.reason, updatedAt: iso(now) });

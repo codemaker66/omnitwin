@@ -14,7 +14,7 @@ import {
   type Ledger,
   type LedgerLine,
 } from "../shift/ledger.js";
-import { reserveLimits } from "../shift/room.js";
+import { queueView, reserveLimits, roomOf } from "../shift/room.js";
 import type { ShiftSettings } from "../shift/settings.js";
 import { FakeApi } from "./fake-api.js";
 
@@ -73,8 +73,11 @@ const release = (pot: string, cycle: string, job: string, ts = NOON): LedgerLine
 });
 const ledgerOf = (...lines: LedgerLine[]): Ledger => ({ lines, badLines: 0 });
 
-/** A job in the queue, as the day's ceiling weighs it: its id, its status (whether it holds a place) and its budget. */
-function queued(id: string, status: JobStatus, budgetCents = 500): JobState {
+/** Before every reservation these tests make, unless a test admits a job later. */
+const ADMITTED = new Date(2030, 0, 2, 0, 0, 0).toISOString();
+
+/** A job in the queue, as the day's ceiling weighs it: its id, its status (whether it holds a place), its budget and when it was admitted. */
+function queued(id: string, status: JobStatus, budgetCents = 500, admittedAt = ADMITTED): JobState {
   const inHand = status !== "waiting";
   return {
     v: 1,
@@ -101,7 +104,7 @@ function queued(id: string, status: JobStatus, budgetCents = 500): JobState {
     pr: null,
     reason: null,
     updatedAt: NOON,
-    history: [{ at: NOON, status, note: status }],
+    history: [{ at: admittedAt, status, note: status }],
   };
 }
 /** A local time in January 2030 (March with `month` 2), so the local day is the same in every time zone. */
@@ -292,7 +295,12 @@ describe("dayCommittedCents", () => {
       // Still waiting, but made today: it counts today, as every reservation made today does.
       reserve("pot-1", CYCLE, "fresh", 200, localTime(21, 9).toISOString()),
     );
-    const queue = { holdsPlace: new Map([["live", true], ["dead", false], ["fresh", false]]), unreadable: new Set(["unread"]), now: localTime(21, 12) };
+    const queue = {
+      holdsPlace: new Map([["live", true], ["dead", false], ["fresh", false]]),
+      admittedAt: new Map([["live", ADMITTED], ["dead", ADMITTED], ["fresh", ADMITTED]]),
+      unreadable: new Set(["unread"]),
+      now: localTime(21, 12),
+    };
     expect(dayCommittedCents(ledger, "2030-01-21", queue)).toBe(450 + 300 + 600 + 200);
     // The job about to be reserved is weighed without its own reservation, which its new one supersedes (R19).
     expect(dayCommittedCents(ledger, "2030-01-21", { ...queue, reserving: "fresh" })).toBe(450 + 300 + 600);
@@ -324,6 +332,27 @@ describe("dayCommittedCents", () => {
     expect(limits(localTime(1, 12, 2), [], ["gone"])).toEqual([expect.stringContaining("the day's ceiling")]);
     // A job that still holds a place: its reservation counts against every day until it is settled or released (S3).
     expect(limits(localTime(1, 12, 2), [queued("gone", "building", 2500)])).toEqual([expect.stringContaining("the day's ceiling")]);
+  });
+
+  it("weighs a reservation made before its job was admitted as an earlier job's of the same id, never as that job's own (the review's N3)", () => {
+    // Job j has been building since 22:00 on the 20th on a $25 reservation. A person removes its folder and adds the
+    // same brief again at 09:00 on the 21st, so j waits; the old session may still be spending.
+    const ledger = ledgerOf(reserve("pot-1", CYCLE, "j", 2500, localTime(20, 22).toISOString()));
+    const jobs = [queued("j", "waiting", 2500, localTime(21, 9).toISOString())];
+    const now = new Date(2030, 0, 21, 9, 5, 0);
+    const limitsAt = (at: Date, lines: Ledger = ledger): string[] => reserveLimits({ settings: CAP_SETTINGS, jobs, ledger: lines, emptyUntil: new Map(), now: at }, 2500, "j");
+    // The board's figure and the ceiling count it as a reservation whose job is not in the queue: for a day after it was made.
+    expect(dayCommittedCents(ledger, "2030-01-21", queueView(jobs, [], now))).toBe(2500);
+    expect(dayCommittedCents(ledger, "2030-01-21", queueView(jobs, [], now, "j"))).toBe(2500);
+    expect(limitsAt(now)).toEqual([expect.stringContaining("the day's ceiling")]);
+    // Its pot keeps its room for j as for any other job: $40 granted and $10 kept leave no room for j beside it.
+    const smallPot: ShiftSettings = { ...CAP_SETTINGS, pots: CAP_SETTINGS.pots.map((pot) => ({ ...pot, grantUsd: 40 })) };
+    const room = roomOf({ settings: smallPot, jobs, ledger, emptyUntil: new Map(), now, paused: null, openPrs: { kind: "not-asked" }, unreadable: [] });
+    expect(room.hadCredit).toBe(false);
+    // A day after it was made it no longer holds the ceiling, so it cannot hold it for good.
+    expect(limitsAt(localTime(21, 23))).toEqual([]);
+    // j's own reservation, made after it was admitted (a reserve line whose save failed), is still weighed out (R19).
+    expect(limitsAt(localTime(21, 12), ledgerOf(reserve("pot-1", CYCLE, "j", 2500, localTime(21, 10).toISOString())))).toEqual([]);
   });
 
   it("counts legacy lines: spend is spend", async () => {

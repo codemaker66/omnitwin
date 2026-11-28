@@ -199,6 +199,13 @@ export function hasRequeued(job: JobState): boolean {
 }
 
 /**
+ * When the job was admitted to the queue: its first history entry, which no
+ * move replaces (its last update, should the history be empty). A job whose
+ * folder was removed and whose brief was added again starts again here.
+ */
+export const admittedAt = (job: Pick<JobState, "history" | "updatedAt">): string => job.history[0]?.at ?? job.updatedAt;
+
+/**
  * The next state after a move. Pure: the old state is untouched. Throws on a
  * move the plan does not allow, naming both statuses. `reason` carries the
  * note for the moves that need a person's eye (thrown-out, failed, held) and is

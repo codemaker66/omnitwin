@@ -4,7 +4,7 @@ import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { describeError } from "../task.js";
 import { controlGate } from "./controls.js";
-import type { JobState, JobStatus } from "./jobs.js";
+import { admittedAt, type JobState, type JobStatus } from "./jobs.js";
 import { dayCommittedCents, type Ledger, type QueueView } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot } from "./pots.js";
@@ -56,13 +56,15 @@ export function runningPerPot(jobs: readonly JobState[]): Map<string, number> {
 
 /**
  * The queue as the day's ceiling weighs a reservation made on an earlier day
- * (dayCommittedCents): which jobs hold a place, which folders cannot be read
- * (their reservations count, failing closed), and the job about to be
- * reserved, if any, whose own reservation its new one supersedes.
+ * (dayCommittedCents): which jobs hold a place, when each was admitted (a
+ * reservation of its id made before then is an earlier job's), which folders
+ * cannot be read (their reservations count, failing closed), and the job about
+ * to be reserved, if any, whose own reservation its new one supersedes.
  */
 export function queueView(jobs: readonly JobState[], unreadable: readonly string[], now: Date, reserving?: string): QueueView {
   return {
     holdsPlace: new Map(jobs.map((job) => [job.id, HOLDS_A_PLACE.includes(job.status)])),
+    admittedAt: new Map(jobs.map((job) => [job.id, admittedAt(job)])),
     unreadable: new Set(unreadable),
     now,
     ...(reserving === undefined ? {} : { reserving }),
@@ -123,9 +125,10 @@ export interface Room {
  * (what today has committed plus this job's budget passes dayCapUsd) or every
  * usable pot at its running limit. Asked again before every reserve, with the
  * ledger read again and the places counted again. `reserving` is the job
- * weighed, when one is: a reservation it still holds open is left out, since
- * its new one supersedes it (R19). Without `unreadable`, no job folder is
- * taken as unreadable.
+ * weighed, when one is: a reservation it still holds open, made since it was
+ * admitted, is left out, since its new one supersedes it (R19); one made
+ * before is an earlier job's of the same id and still counts. Without
+ * `unreadable`, no job folder is taken as unreadable.
  */
 export function reserveLimits(
   input: Pick<RoomInput, "settings" | "jobs" | "ledger" | "emptyUntil" | "now"> & { readonly unreadable?: readonly string[] },
@@ -179,7 +182,7 @@ export function roomOf(input: RoomInput): Room {
     maxRunningPerPot: Number.POSITIVE_INFINITY,
     emptyUntil: input.emptyUntil,
     now,
-    ...(next === undefined ? {} : { reserving: next.id }),
+    ...(next === undefined ? {} : { reserving: { id: next.id, admittedAt: admittedAt(next) } }),
   }).ok;
   return {
     startStops,

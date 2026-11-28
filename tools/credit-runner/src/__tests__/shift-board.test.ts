@@ -260,6 +260,27 @@ describe("buildBoard", () => {
     ]);
   });
 
+  it("counts and names a reservation made before its job was admitted as an earlier job's of the same id, for a day after it was made (the review's N3)", () => {
+    // Job again was building on a $25 reservation made at 22:00 yesterday. A person removed its folder and added the
+    // same brief again three hours ago, so the job in the queue waits, and the old session may still be spending.
+    const made = new Date(2030, 0, 20, 22, 0, 0).toISOString();
+    const ledger: Ledger = { lines: [{ v: 2, kind: "reserve", ts: made, pot: "pot-1", cycle: CYCLE, job: "again", amountCents: 2500 }], badLines: 0 };
+    const again = job("again", [["waiting", 180]]);
+    const b = buildBoard(input({ jobs: [again], ledger }));
+    expect(b.today.spentCents).toBe(2500);
+    expect(b.needsYou.filter((entry) => entry.title === "Today's spend counts a reservation no job holds")).toEqual([
+      {
+        kind: "alarm",
+        title: "Today's spend counts a reservation no job holds",
+        detail: `Title of again (again) was added at ${minutesBefore(180)}, after the reservation of $25.00 in pot-1, made at ${made}, for its id: that reservation is an earlier job's, whose folder was removed while it held a place. It counts against the day's ceiling until ${new Date(2030, 0, 21, 22, 0, 0).toISOString()}.`,
+      },
+    ]);
+    // A day after it was made it counts and is named no more.
+    const later = buildBoard(input({ jobs: [again], ledger, now: new Date(2030, 0, 21, 22, 30, 0) }));
+    expect(later.today.spentCents).toBe(0);
+    expect(later.needsYou.filter((entry) => entry.title === "Today's spend counts a reservation no job holds")).toEqual([]);
+  });
+
   it("sums the month over usable pots' current cycles only", () => {
     const pots = [pot(), pot({ id: "pot-2", label: "Pot two", keyFile: "pot-2.key", hold: "kept for another use", grantUsd: 50 })];
     const lastCycle = settle("old", 999, new Date(2029, 11, 20, 12).toISOString(), "pot-1", "2029-12-01");

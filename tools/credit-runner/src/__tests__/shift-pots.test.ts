@@ -204,11 +204,24 @@ describe("choosePot", () => {
     // $40 granted, $10 kept: room for one $25 job. job-a's reserve line was written and its save failed, so job-a waits.
     const dead: LedgerLine = { v: 2, kind: "reserve", ts: "2030-01-20T12:00:00Z", pot: "pot-a", cycle: "2030-01-01", job: "job-a", amountCents: 2500 };
     const ledger: Ledger = { lines: [dead], badLines: 0 };
-    const forJob = (reserving: string) => choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger }), reserving });
+    // Both jobs were admitted before job-a's reserve line was written.
+    const forJob = (id: string) => choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger }), reserving: { id, admittedAt: "2030-01-19T09:00:00Z" } });
     expect(forJob("job-a")).toMatchObject({ ok: true, cycle: "2030-01-01" });
     // Another job is weighed with it: no job holds it, but the pot keeps its room until the cycle ends.
     expect(forJob("job-b")).toEqual({ ok: false, reason: "no pot can pay: pot-a: $15.00 left, keeps $10.00, job needs $25.00" });
     // In the next cycle it counts against nothing.
-    expect(choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger, now: day(2030, 2, 2) }), reserving: "job-b" }).ok).toBe(true);
+    const nextCycle = choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger, now: day(2030, 2, 2) }), reserving: { id: "job-b", admittedAt: "2030-01-19T09:00:00Z" } });
+    expect(nextCycle.ok).toBe(true);
+  });
+
+  it("weighs a job with an open reservation of its id made before it was admitted, an earlier job's (the review's N3)", () => {
+    // job-a was building on $25 when its folder was removed; the same brief was added again a day later, so job-a waits.
+    const earlier: LedgerLine = { v: 2, kind: "reserve", ts: "2030-01-20T12:00:00Z", pot: "pot-a", cycle: "2030-01-01", job: "job-a", amountCents: 2500 };
+    const ledger: Ledger = { lines: [earlier], badLines: 0 };
+    const again = choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger }), reserving: { id: "job-a", admittedAt: "2030-01-21T09:00:00Z" } });
+    expect(again).toEqual({ ok: false, reason: "no pot can pay: pot-a: $15.00 left, keeps $10.00, job needs $25.00" });
+    // One made at the moment it was admitted is its own.
+    const own = choosePot({ ...input([pot({ grantUsd: 40 })], 2500, new Map(), { ledger }), reserving: { id: "job-a", admittedAt: "2030-01-20T12:00:00Z" } });
+    expect(own).toMatchObject({ ok: true });
   });
 });

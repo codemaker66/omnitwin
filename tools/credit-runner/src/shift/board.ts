@@ -3,8 +3,8 @@ import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { CONTROL_JUDGED } from "./controls.js";
-import { EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, type JobState, type JobStatus } from "./jobs.js";
-import { commitments, committedCents, dayCommittedCents, UNQUEUED_RESERVATION_MS, type Ledger } from "./ledger.js";
+import { admittedAt, EXTRA_SESSION_SUFFIX, EXTRA_SESSIONS_NOTE, type JobState, type JobStatus } from "./jobs.js";
+import { commitments, committedCents, dayCommittedCents, madeSinceAdmission, UNQUEUED_RESERVATION_MS, type Ledger } from "./ledger.js";
 import { dollars, localDay, toCents } from "./measures.js";
 import { choosePot, currentCycle, leftCents } from "./pots.js";
 import { DEFAULT_BUDGET_CENTS, isEmptyNow, isUsable, queueView, roomOf, runningPerPot, type Heartbeat } from "./room.js";
@@ -302,11 +302,13 @@ export const UNHELD_RESERVATION = "Today's spend counts a reservation no job hol
 /**
  * Each open reservation that today's spend counts though no job in the queue
  * holds a place for it: one made today whose job waits (the save after its
- * reserve line did not land, or the tick was killed between the two), and one
- * whose job is no longer in the queue (dayCommittedCents counts it for a day).
- * It counts against the day's ceiling all the same, so a shift that it stops
- * from reserving says why. A reservation a job holds is not named, nor one that
- * no longer counts, nor an unreadable folder's: that folder has its own alarm.
+ * reserve line did not land, or the tick was killed between the two), one
+ * whose job is no longer in the queue, and one made before its queued job was
+ * admitted, an earlier job's of the same id (dayCommittedCents counts those
+ * two for a day). It counts against the day's ceiling all the same, so a
+ * shift that it stops from reserving says why. A reservation a job holds is
+ * not named, nor one that no longer counts, nor an unreadable folder's: that
+ * folder has its own alarm.
  */
 function unheldReservations(input: BoardInput): NeedsYou[] {
   const { jobs, ledger, now } = input;
@@ -318,8 +320,9 @@ function unheldReservations(input: BoardInput): NeedsYou[] {
     if (!item.open || queue.unreadable.has(item.job)) continue;
     const made = `${dollars(item.cents)} in ${item.pot}, made at ${utc(item.ts)}`;
     const job = queued.get(item.job);
-    if (job !== undefined) {
-      if (queue.holdsPlace.get(job.id) === true || dayOf(item.ts) !== today) continue;
+    if (job !== undefined && queue.holdsPlace.get(job.id) === true) continue;
+    if (job !== undefined && madeSinceAdmission(item, admittedAt(job))) {
+      if (dayOf(item.ts) !== today) continue;
       found.push({
         kind: "alarm",
         title: UNHELD_RESERVATION,
@@ -329,10 +332,14 @@ function unheldReservations(input: BoardInput): NeedsYou[] {
     }
     const until = Date.parse(item.ts) + UNQUEUED_RESERVATION_MS;
     if (dayOf(item.ts) !== today && until <= now.getTime()) continue;
+    const ends = new Date(until).toISOString();
     found.push({
       kind: "alarm",
       title: UNHELD_RESERVATION,
-      detail: `${item.job} is not in the queue, but its reservation of ${made}, is still open: its folder was removed while it held a place, or it is a frames trial's (running, or unsure whether its session was made). It counts against the day's ceiling until ${new Date(until).toISOString()}.`,
+      detail:
+        job === undefined
+          ? `${item.job} is not in the queue, but its reservation of ${made}, is still open: its folder was removed while it held a place, or it is a frames trial's (running, or unsure whether its session was made). It counts against the day's ceiling until ${ends}.`
+          : `${job.title} (${job.id}) was added at ${utc(admittedAt(job))}, after the reservation of ${made}, for its id: that reservation is an earlier job's, whose folder was removed while it held a place. It counts against the day's ceiling until ${ends}.`,
     });
   }
   return found;

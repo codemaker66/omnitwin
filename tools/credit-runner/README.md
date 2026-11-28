@@ -290,11 +290,13 @@ committed plus the next job's budget would pass it; today has committed every
 settle written on this local day, every reservation still open that was made
 today, and every reservation still open from an earlier day that may still pay
 for a session: its job holds a place (reserved, building or collected), its
-job's folder cannot be read, or its job is no longer in the queue and it is
-less than a day old; so a job reserved before midnight and settled after it
-counts against the new day until it settles, and a reservation no job holds
-never holds the ceiling past a day; the job weighed is weighed without its own
-reservation still open, which its new one replaces), at `maxOpenPrs` open
+job's folder cannot be read, or its job is no longer in the queue, or was added
+again after it was made (an earlier job's of the same id, whose folder was
+removed while it held a place), and it is less than a day old; so a job
+reserved before midnight and settled after it counts against the new day until
+it settles, and a reservation no job holds never holds the ceiling past a day;
+the job weighed is weighed without its own reservation still open, one made
+since it was admitted, which its new one replaces), at `maxOpenPrs` open
 night-shift pull requests, while every usable pot is at its running limit, or
 while the ledger has a line it cannot read or a job folder cannot be read.
 Quiet hours and the pause switch hold back only a start that would create a session; a job that
@@ -450,13 +452,18 @@ acceptance authority**; the in-sandbox verifier is advisory.
 - `board.json`'s `today.spentCents` is the day's ceiling sum, so it can read
   higher than what has settled today: it includes the reservations made before
   today that a job still holds, or whose job folder cannot be read, and, for a
-  day after it was made, one whose job is no longer in the queue. Each
-  reservation it counts that no job holds (one made today whose job waits, or
-  one whose job is no longer in the queue) is named on the board, with the
-  alarm "Today's spend counts a reservation no job holds", so a shift it stops
-  from reserving says why. A reservation's own pot keeps its room for the rest
-  of its cycle whether or not a job holds it, since a pot's sum guards its real
-  credit.
+  day after it was made, one whose job is no longer in the queue or was added
+  again after it. Each reservation it counts that no job holds (one made today
+  whose job waits, one whose job is no longer in the queue, or one made before
+  its job was added again) is named on the board, with the alarm "Today's spend
+  counts a reservation no job holds", so a shift it stops from reserving says
+  why. A reservation's own pot keeps its room for the rest of its cycle whether
+  or not a job holds it, since a pot's sum guards its real credit.
+- A job whose folder was removed while it ran, and whose brief was added again,
+  is weighed with the old reservation; once the new job is reserved, its
+  reserve supersedes the old one, so an old session the sweep has not yet
+  booked as an extra counts in neither the day nor the pot until it does. The
+  sweep runs before every reserve, so it normally books that session first.
 
 ## Tests
 
