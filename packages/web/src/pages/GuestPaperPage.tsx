@@ -16,7 +16,7 @@ import { KIT_PARAM } from "../lib/guest-list/kit-switch.js";
 import { printedFromOlderCopy, type GuestList } from "../lib/guest-list/model.js";
 import { byTable, covers, markPrinted, placeCards, tablePlanAZ, type Sheet } from "../lib/guest-list/paper.js";
 import { guestListStore, type GuestListStore } from "../lib/guest-list/store.js";
-import { useGuestListStore, type PrintPress } from "../stores/guest-list-store.js";
+import { useGuestListStore, type GuestListState, type PrintPress } from "../stores/guest-list-store.js";
 import "./GuestPaperPage.css";
 
 // ---------------------------------------------------------------------------
@@ -273,18 +273,8 @@ function recordPrint(): void {
   });
 }
 
-/**
- * Records the Print button's own print, and answers what that did to the
- * page's list: the list just before the record, and the list just after it.
- * When the button then has to stop with nothing printed, the page state takes
- * the record back by these two.
- */
-function recordPress(): PrintPress {
-  const before = useGuestListStore.getState().list;
-  recordPrint();
-  const recorded = useGuestListStore.getState().list;
-  return { before, recorded };
-}
+/** How many times one press records its print: the first, and twice more when a record's save met another tab's copy. */
+const RECORDS_A_PRESS = 3;
 
 /** Print: the fonts, then the version recorded and kept on the device, then the browser's print. */
 function usePrint(): { readonly printing: boolean; readonly print: () => void } {
@@ -293,31 +283,42 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
   const ours = useRef(false);
   /** False once the planner has left the paper: what is on screen then is another page. */
   const here = useRef(false);
+  /** The press of the Print button that is running, if one is. */
+  const pressing = useRef<PrintPress | null>(null);
   const [printing, setPrinting] = useState(false);
 
   // The browser's own Print command (a menu, a keyboard shortcut) records the
   // version too, so a list changed since its last print does not go out under
-  // that print's number. It makes no read of the device first and waits for
-  // no lock: the browser lays the sheet out as this handler returns, so
-  // anything awaited here would print the old number. The reads at each
-  // mount, on focus and when the page is seen again are what keep the list
-  // current before it. In the moment before such a read returns, or while a
-  // change is waiting here (nothing is read then), the sheet can be of an
-  // older copy, and can then share its number with a sheet another tab has
-  // printed. That cannot be prevented here, and what the save that follows
-  // does depends on what was waiting. With nothing else waiting, it keeps
-  // the other tab's list, and the page says not to use the printout. With a
-  // change already waiting here, this tab's list is kept, the page says only
-  // that this tab's version was kept, the two sheets share the number, and
-  // the next print takes the next one. What holds in both: no later sheet is
-  // given a number a sheet has carried.
+  // that print's number. It waits for nothing: no read of the device, no save
+  // and no lock. The browser lays the sheet out as this handler returns, so
+  // anything awaited here would print the old number. Its sheet has gone out
+  // before its record is kept, so until that record is kept (while another tab
+  // is busy, or on a device that is not keeping the list) the sheet's number
+  // is not on the device.
+  //
+  // The reads at each mount, on focus and when the page is seen again are what
+  // keep the list current before it. In the moment before such a read returns,
+  // or while a change is waiting here (nothing is read then), the sheet can be
+  // of an older copy, and can then share its number with a sheet another tab
+  // has printed. That cannot be prevented here, and what the save that follows
+  // does depends on what was waiting. With nothing else waiting, it keeps the
+  // other tab's list, and the page says not to use the printout. With a change
+  // already waiting here, this tab's list is kept, the page says only that
+  // this tab's version was kept, the two sheets share the number, and the next
+  // print takes the next one.
+  //
+  // When it is used while a press of the Print button is running, the press is
+  // told: a sheet did go out. A press that then ends with no dialog of its own
+  // takes nothing back and puts no word away, and the record of that sheet
+  // stays waiting until it is kept.
   useEffect(() => {
     here.current = true;
     const onBeforePrint = (): void => {
       // The button records its own print before it opens the dialog. Every other print is recorded
-      // here, one asked of the browser while the button is still waiting included: that sheet goes
-      // out too, and its print is recorded like any other.
+      // here, one asked of the browser while a press of the button is running included: the press
+      // is told first, then the print is recorded like any other.
       if (ours.current) return;
+      if (pressing.current !== null) pressing.current.otherPrint = true;
       recordPrint();
       void useGuestListStore.getState().flush();
     };
@@ -330,8 +331,6 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
 
   // Read afresh after each wait: the planner may leave while one runs.
   const stillHere = (): boolean => here.current;
-  /** The print's save found another tab's list and gave way to it: the page state says so in its notice. */
-  const gaveWay = (): boolean => useGuestListStore.getState().notice?.kind === "print-of-older-copy";
   /** The page's list says it has changed since its last print. */
   const changedSincePrint = (): boolean => useGuestListStore.getState().list?.changedSincePrint === true;
   /** A save or a read since took up an empty list in place of one that is no longer stored. */
@@ -340,65 +339,77 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
     return takeUps !== takenUpBefore && (notice?.kind === "removed-elsewhere" || notice?.kind === "removed-by-rule");
   };
 
+  // One press. What it recorded, what it met and what it saw before it recorded are kept on the
+  // press itself, and whether a save found another tab busy is the answer of the press's own
+  // flush: neither is read back from the page's state after a wait, when another caller (the
+  // browser's own Print command, another page of the app) may have changed it.
   const run = async (): Promise<void> => {
+    const page = (): GuestListState => useGuestListStore.getState();
+    const press = page().beginPrint();
+    pressing.current = press;
+    /** The dialog opened. */
+    let made = false;
+    /** The button stopped with the paper still on the screen. */
+    let held = false;
     try {
       // The word that an earlier press was held is put away: this press answers it.
-      if (useGuestListStore.getState().notice?.kind === "print-held") useGuestListStore.getState().dismissNotice();
+      if (page().notice?.kind === "print-held") page().dismissNotice();
       await fontsLoaded();
       if (!stillHere()) return;
-      const takenUp = useGuestListStore.getState().takeUps;
+      const takenUp = page().takeUps;
       // A change still waiting here is kept first. The read below reads nothing while one waits;
       // and when that save goes over a copy another tab has printed, their print record comes
       // with it before this print takes its number.
-      await useGuestListStore.getState().flush();
+      const first = await page().flush();
       if (!stillHere()) return;
       // That save found the list gone (deleted in another tab, or removed under the rule). There
       // is nothing to print, and the page says so; recording a print would store an empty list
       // again.
       if (foundGone(takenUp)) return;
-      // That save found another tab busy with the list, so the change is still not kept. The
-      // button stops here, with nothing recorded, and the page says nothing was printed.
-      if (useGuestListStore.getState().holdPrint()) return;
+      // Or it found another tab busy with the list, so the change is still not kept. The button
+      // stops here with nothing recorded, and the page goes on saying that the change is not kept.
+      if (first.busy) {
+        held = true;
+        return;
+      }
       // A print is of the newest list kept on this device: another tab's change is taken up first.
-      await useGuestListStore.getState().refresh();
+      await page().refresh();
       if (!stillHere()) return;
       // That read found the list gone, as the save before it might have.
       if (foundGone(takenUp)) return;
-      const press = recordPress();
-      await useGuestListStore.getState().flush();
-      if (!stillHere()) return;
-      // The save of that record found the list gone (another tab's delete can land while this
-      // save waits for the lock that tab holds): no dialog opens on an empty sheet.
-      if (foundGone(takenUp)) return;
-      // Or it found another tab busy, so the sheet's number is not on the device. No dialog opens:
-      // a sheet that left now could share its number with a later one. The page says nothing was
-      // printed and the button is free. Nothing was printed, so the page state takes the record
-      // back, and nothing of this press is left waiting to be kept: a later save has no printout
-      // to speak of. (It leaves everything waiting only when something else was applied during
-      // the wait, or an ordinary change waits too.) Pressed again, the button reads the device,
-      // records the print afresh and prints once.
-      if (useGuestListStore.getState().holdPrint(press)) return;
-      // Nothing has been printed yet, and the save of that record may have met another tab's copy.
-      // Either it gave way (another tab saved in the moment between the read and the save): the
-      // page now shows their list, with the print recorded on it as made from an older copy.
-      // There is no older printout to speak of, so those words are put away. Or it went over
-      // their copy with a change that was still waiting here, and their print record came with
-      // it: their sheet has the number just recorded, or a larger one. Either way the page's list
-      // now says it has changed since its print, so the print is recorded once more, on the list
-      // the page shows, under the next number. Unless that second save finds the list gone or
-      // another tab busy, the dialog opens on the list now on the page, whatever else it finds,
-      // and no later sheet is given its number.
-      if (gaveWay() || changedSincePrint()) {
-        if (gaveWay()) useGuestListStore.getState().dismissNotice();
-        const pressAgain = recordPress();
-        await useGuestListStore.getState().flush();
+      // The print is recorded, and its record kept, before the dialog opens. The dialog opens only
+      // on a list that says it has not changed since its print, and never after a save of this
+      // press was answered busy. So where this tab's saves are kept, the sheet's number is on the
+      // device before the sheet goes out. There are two exceptions. A device that is not keeping
+      // the list (it refuses the save, or this page could not read what is kept there) still
+      // prints, under a number the device does not hold, which another tab's sheet may carry. And
+      // the browser's own Print command waits for nothing.
+      for (let records = 1; ; records += 1) {
+        page().recordPress(press, recordPrint);
+        const kept = await page().flush();
         if (!stillHere()) return;
-        // As after the first record: no dialog over a list found gone, or when the record's save
-        // found another tab busy; and this record too is taken back then.
+        // The save of that record found the list gone (another tab's delete can land while this
+        // save waits for the lock that tab holds): no dialog opens on an empty sheet.
         if (foundGone(takenUp)) return;
-        if (useGuestListStore.getState().holdPrint(pressAgain)) return;
-        if (gaveWay()) useGuestListStore.getState().dismissNotice();
+        // Or it found another tab busy, so the sheet's number is not on the device: no dialog
+        // opens, and the button is free to be pressed again.
+        if (kept.busy) {
+          held = true;
+          return;
+        }
+        // The list on the page is the list just recorded and kept (or the device is not keeping
+        // the list and holds none of it): print it.
+        if (!changedSincePrint()) break;
+        // The record's save met another tab's copy, and the page's list now says it has changed
+        // since its print: record again, on the list the page shows, under the next number. Not
+        // for ever: after the last try the button stops with nothing printed.
+        if (records === RECORDS_A_PRESS) {
+          held = true;
+          return;
+        }
       }
+      made = true;
+      page().printMade(press);
       ours.current = true;
       try {
         window.print();
@@ -406,8 +417,15 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
         ours.current = false;
       }
     } finally {
-      busy.current = false;
-      setPrinting(false);
+      try {
+        // No dialog opened, so nothing was printed: what this press alone left waiting, or said, is
+        // taken back or put away, and a press stopped on the paper says so when nothing waits.
+        if (!made) await page().printNotMade(press, held);
+      } finally {
+        pressing.current = null;
+        busy.current = false;
+        setPrinting(false);
+      }
     }
   };
 

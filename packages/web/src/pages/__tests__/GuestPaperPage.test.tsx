@@ -1090,41 +1090,160 @@ describe("the guest paper page: a print gives way to another tab's list", () => 
     expect(kept.list.changedSincePrint).toBe(false);
   });
 
-  it("the Print button still prints the list on the page, and speaks of no older printout, when another tab saves before each print it records is saved", async () => {
-    const backend = memoryBackend();
-    const real = await storeHolding(list180(), backend);
-    let hostile = false;
+  /**
+   * A device on which the save of a print of the list as it stands finds, `times` over, that the
+   * other tab has just saved again. The record of that print on their list gives way too, until it
+   * lands; the other tab does not save again before those, or no save here would ever land.
+   */
+  function meetingAnotherTab(real: GuestListStore, backend: CacheBackend): { readonly store: GuestListStore; readonly meet: (times: number) => void; readonly left: () => number } {
+    let toMeet = 0;
     const store: GuestListStore = {
       ...real,
-      // Each save of a print of the list as it stands finds the other tab has just saved again.
-      // The record of that print on their list gives way too, until it lands; the other tab does
-      // not save again before those, or no save here would ever land.
       save: async (list, loaded, opts) => {
-        if (hostile && opts?.yieldToOther === true && !list.changedSincePrint) await otherTabSaves(backend, otherTabsChange);
+        if (toMeet > 0 && opts?.yieldToOther === true && !list.changedSincePrint) {
+          toMeet -= 1;
+          await otherTabSaves(backend, otherTabsChange);
+        }
+        return real.save(list, loaded, opts);
+      },
+    };
+    return { store, meet: (times) => { toMeet = times; }, left: () => toMeet };
+  }
+
+  /** What is on the page each time the dialog opens: the event's name, the footer every page carries, and whether the list says it has changed since its print. */
+  function sheetsAtPrint(): { title: string; version: string; changedSincePrint: boolean }[] {
+    const sheets: { title: string; version: string; changedSincePrint: boolean }[] = [];
+    printSpy.mockImplementation(() => {
+      sheets.push({
+        title: text(document.querySelector(".gp-leaf__title")),
+        version: text(document.querySelector(".gp-running")),
+        changedSincePrint: currentList().changedSincePrint,
+      });
+    });
+    return sheets;
+  }
+
+  it("the Print button records again, under the next number, each time its record's save meets another tab's copy: two give way, the third is kept and printed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    const backend = memoryBackend();
+    const { store, meet, left } = meetingAnotherTab(await storeHolding(list180(), backend), backend);
+    const sheets = sheetsAtPrint();
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    meet(2);
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+    expect(left()).toBe(0);
+
+    // One dialog, on their newest list, which has not changed since the print just recorded: number 3.
+    // Numbers 1 and 2 went to no sheet.
+    expect(sheets).toEqual([{ title: `${TITLE}, changed, changed`, version: "Version 3 · printed 15 November 2026", changedSincePrint: false }]);
+    expect(within(tools()).queryByText(PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
+    expect(state().notice).toBeNull();
+    // The device held that number, on that list, before the dialog opened.
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    if (kept.kind !== "ready") throw new Error("the list was not kept");
+    expect(kept.list.title).toBe(`${TITLE}, changed, changed`);
+    expect(kept.list.guests).toHaveLength(181);
+    expect(kept.list.paperVersion).toBe(3);
+    expect(kept.list.changedSincePrint).toBe(false);
+  });
+
+  it("stops after three records when every one of them meets another tab's copy: no dialog opens, the page says so, and the next press prints once under the next number", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    const backend = memoryBackend();
+    const { store, meet } = meetingAnotherTab(await storeHolding(list180(), backend), backend);
+    const sheets = sheetsAtPrint();
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    meet(Number.POSITIVE_INFINITY);
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+    // The dialog never opens on a list that says it has changed since its print.
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(within(tools()).getByText(PRINT_HELD_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
+    expect(within(tools()).queryByText(PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
+    expect(state().changeWaiting()).toBe(false);
+    // The device holds their newest list; the three numbers went to no sheet.
+    const held = await memoryStore(backend).open(PLAN_ID);
+    if (held.kind !== "ready") throw new Error("the list was not kept");
+    expect([held.list.title, held.list.guests.length, held.list.paperVersion, held.list.changedSincePrint])
+      .toEqual([`${TITLE}, changed, changed, changed`, 181, 3, true]);
+
+    // Pressed again with the other tab quiet: one dialog, under the next number.
+    meet(0);
+    fireEvent.click(button);
+    await waitFor(() => { expect(printSpy).toHaveBeenCalledTimes(1); });
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+    expect(sheets).toEqual([{ title: `${TITLE}, changed, changed, changed`, version: "Version 4 · printed 15 November 2026", changedSincePrint: false }]);
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? [kept.list.paperVersion, kept.list.changedSincePrint] : null).toEqual([4, false]);
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+    expect(state().notice).toBeNull();
+  });
+
+  it("a word of an older printout left open by an earlier print does not make the button record twice: one save, and one dialog on this tab's list under the number the device holds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    const backend = memoryBackend();
+    const real = await storeHolding(list180(), backend);
+    // Once the button is pressed, another tab saves just before the second save here, should there be one.
+    let pressed = false;
+    let saves = 0;
+    const store: GuestListStore = {
+      ...real,
+      save: async (list, loaded, opts) => {
+        if (pressed) {
+          saves += 1;
+          if (saves === 2) await otherTabSaves(backend, (kept) => ({ ...kept, title: "Changed in the other tab, later", changedSincePrint: true, updatedAt: "2026-11-15T09:59:00.000Z" }));
+        }
         return real.save(list, loaded, opts);
       },
     };
     open(`${PAPER}?kit=on`, store);
     await paper("table-plan");
 
-    hostile = true;
-    fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
-    await waitFor(() => { expect(printSpy).toHaveBeenCalledTimes(1); });
-    hostile = false;
+    // The browser's own Print command, over a list another tab changed unseen: its save gives way, and the page says so.
+    await otherTabSaves(backend, (kept) => ({ ...kept, title: "Changed in the other tab", changedSincePrint: true, updatedAt: "2026-11-14T10:00:00.000Z" }));
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    await act(async () => {
+      await state().flush();
+    });
+    expect(await within(tools()).findByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
+    // Printed again by that command, as the words ask, and kept: version 2 of the list. The words are left open.
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    await act(async () => {
+      await state().flush();
+    });
+    expect([currentList().title, currentList().paperVersion, currentList().changedSincePrint]).toEqual(["Changed in the other tab", 2, false]);
+    expect(state().changeWaiting()).toBe(false);
+    expect(within(tools()).getByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
 
-    const sheet = await paper("table-plan");
-    expect(text(sheet.querySelector(".gp-leaf__title"))).toBe(`${TITLE}, changed, changed`);
+    const sheets = sheetsAtPrint();
+    pressed = true;
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+
+    // Exactly one dialog, on the list this tab holds, unchanged since its print, under number 2.
+    expect(sheets).toEqual([{ title: "Changed in the other tab", version: "Version 2 · printed 15 November 2026", changedSincePrint: false }]);
+    expect(saves).toBe(1);
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion, kept.list.changedSincePrint] : null)
+      .toEqual(["Changed in the other tab", 2, false]);
+    // That earlier word is put away: the sheet just printed is the one to use.
     expect(within(tools()).queryByText(PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
     expect(state().notice).toBeNull();
-    // Their newest list stands on the device. The sheet in the dialog is number 2; the record says the
-    // list has changed since a print, so the next print takes the next number: no later sheet is given 2.
-    const kept = await memoryStore(backend).open(PLAN_ID);
-    if (kept.kind !== "ready") throw new Error("the list was not kept");
-    expect(kept.list.title).toBe(`${TITLE}, changed, changed`);
-    expect(kept.list.guests).toHaveLength(181);
-    expect(kept.list.paperVersion).toBe(2);
-    expect(kept.list.changedSincePrint).toBe(true);
-    expect(text(sheet.querySelector(".gp-running"))).toContain("Version 2");
   });
 });
 
@@ -1774,11 +1893,16 @@ describe("the guest paper page: the Print button holds its print while another t
     });
     const button = within(tools()).getByRole("button", { name: "Print" });
     fireEvent.click(button);
-    const words = await within(tools()).findByText(PRINT_HELD_WORDS);
-    expect(words.closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
+    expect(button.getAttribute("aria-busy")).toBe("true");
     await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
 
     expect(printSpy).not.toHaveBeenCalled();
+    // The planner's change still waits, so the words are the ones that say it is not kept yet, and
+    // to stay on the page. Nothing says only that nothing was printed.
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+    expect(within(tools()).getByText(OTHER_TAB_BUSY_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
+    expect(state().changeWaiting()).toBe(true);
+    expect(currentList().title).toBe("Ours");
     // Nothing was recorded: the page's paper version has not moved.
     expect(currentList().paperVersion).toBe(0);
     expect(currentList().printedAt).toBeNull();
@@ -1835,5 +1959,269 @@ describe("the guest paper page: the Print button holds its print while another t
     expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
     // The page says the list is not being kept, as it did before.
     expect(within(tools()).getByText(/^This browser is not keeping the list\./).getAttribute("role")).toBe("alert");
+  });
+
+  // What one press recorded, met and saw is the press's own. So the browser's own Print command,
+  // the planner leaving, or another tab's save, each arriving while the press waits, cannot make
+  // the button print a number the device does not hold, or leave behind a print that never was.
+
+  /** Lets what waits on the device run on, a few turns, while the clock is held: none of it waits on a timer. (A `findBy` would wait on a timer the fake clock holds.) */
+  async function settle(): Promise<void> {
+    for (let turn = 0; turn < 5; turn += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    }
+  }
+
+  /** As `settle`, until `done` holds. */
+  async function turnsUntil(done: () => boolean): Promise<void> {
+    for (let turn = 0; turn < 20 && !done(); turn += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    }
+    expect(done()).toBe(true);
+  }
+
+  /**
+   * A device on which, while told so, another tab holds the list's lock past the bound: every save
+   * answers busy. The first save after `holdNext()` waits here until the test lets the bound run out.
+   */
+  function busyWithALockWait(real: GuestListStore): {
+    readonly store: GuestListStore;
+    readonly save: Mock<GuestListStore["save"]>;
+    readonly setBusy: (now: boolean) => void;
+    readonly holdNext: () => void;
+    readonly boundRunsOut: () => void;
+  } {
+    const lockWait = deferred<undefined>();
+    let busy = false;
+    let hold = false;
+    const save = vi.fn<GuestListStore["save"]>(async (list, loaded, opts) => {
+      if (hold) {
+        hold = false;
+        await lockWait.promise;
+      }
+      return busy ? { kind: "busy" } : real.save(list, loaded, opts);
+    });
+    return {
+      store: { ...real, save },
+      save,
+      setBusy: (now) => { busy = now; },
+      holdNext: () => { hold = true; },
+      boundRunsOut: () => { lockWait.resolve(undefined); },
+    };
+  }
+
+  it("the browser's own Print command, used while the button's record waits on a busy tab, does not let the button open a dialog: that sheet's number is not on the device yet", async () => {
+    const backend = memoryBackend();
+    const { store, save, setBusy, holdNext, boundRunsOut } = busyWithALockWait(await storeHolding(list180(), backend));
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      setBusy(true);
+      holdNext();
+      fireEvent.click(button);
+      // The button has recorded its print, and the save of that record is waiting for the lock.
+      await turnsUntil(() => save.mock.calls.length === 1);
+      expect(currentList().paperVersion).toBe(1);
+
+      // Nothing seems to happen, so the planner uses the browser's own Print: that sheet goes out as version 1.
+      act(() => {
+        window.dispatchEvent(new Event("beforeprint"));
+      });
+      // The bound runs out: the other tab still holds the lock.
+      boundRunsOut();
+      await turnsUntil(() => button.getAttribute("aria-busy") === "false");
+
+      // No second dialog: the button's own call of the browser's print was never made.
+      expect(printSpy).not.toHaveBeenCalled();
+      // The words are the busy words: a sheet did go out, and its record is not kept yet.
+      expect(within(tools()).getByText(OTHER_TAB_BUSY_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
+      expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+      expect(state().changeWaiting()).toBe(true);
+      expect(currentList().paperVersion).toBe(1);
+      const before = await memoryStore(backend).open(PLAN_ID);
+      expect(before.kind === "ready" ? before.list.paperVersion : null).toBe(0);
+
+      // The other tab finishes, and the page tries again: the device holds the print.
+      setBusy(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_MS); });
+      await act(async () => { await state().flush(); });
+      expect(state().changeWaiting()).toBe(false);
+      const after = await memoryStore(backend).open(PLAN_ID);
+      expect(after.kind === "ready" ? after.list.paperVersion : null).toBe(1);
+      expect(printSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves nothing of a press waiting when the planner goes back to the list while its record waits on a busy tab: no print is recorded, then or later", async () => {
+    const backend = memoryBackend();
+    const { store, save, setBusy, holdNext, boundRunsOut } = busyWithALockWait(await storeHolding(list180(), backend));
+    // Every notice the page state holds, from now to the end.
+    const noticed: string[] = [];
+    const stopNoting = useGuestListStore.subscribe((now) => {
+      if (now.notice !== null) noticed.push(now.notice.kind);
+    });
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+    const before = currentList();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      setBusy(true);
+      holdNext();
+      fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+      await turnsUntil(() => save.mock.calls.length === 1);
+      expect(currentList().paperVersion).toBe(1);
+
+      // The planner goes back to the list while the button waits. Then the bound runs out: the other tab still holds the lock.
+      fireEvent.click(within(tools()).getByRole("link", { name: "Back to the list" }));
+      expect(screen.getByTestId("list")).toBeTruthy();
+      boundRunsOut();
+      await settle();
+
+      // No dialog opened, so the record is taken back: the list is the one from before the press, and nothing waits or is said.
+      expect(printSpy).not.toHaveBeenCalled();
+      expect(state().changeWaiting()).toBe(false);
+      expect(state().list).toBe(before);
+      expect(state().notice).toBeNull();
+      // Nothing is tried again, however long.
+      await act(async () => { await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS); });
+      expect(save).toHaveBeenCalledTimes(1);
+
+      // Another tab saves, and the busy tab finishes. The planner comes back to the paper, and time passes.
+      await otherTabSaves(backend, (theirs) => ({ ...theirs, title: "Theirs", changedSincePrint: true, updatedAt: "2026-11-15T09:59:00.000Z" }));
+      setBusy(false);
+      fireEvent.click(screen.getByRole("link", { name: "Back to the paper" }));
+      await settle();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS); });
+      expect(screen.getByTestId("guest-paper-sheet").getAttribute("data-sheet")).toBe("table-plan");
+      expect(currentList().title).toBe("Theirs");
+      // At no point did the page speak of a printout made from an older copy: none was made.
+      expect(noticed).not.toContain("print-of-older-copy");
+      expect(noticed).not.toContain("print-held");
+      // And the device holds no print.
+      expect(save).toHaveBeenCalledTimes(1);
+      const kept = await memoryStore(backend).open(PLAN_ID);
+      expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion, kept.list.printedAt] : null).toEqual(["Theirs", 0, null]);
+      expect(printSpy).not.toHaveBeenCalled();
+    } finally {
+      stopNoting();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a print the browser's own command recorded during the button's read of the device: the button stops, and that sheet's number is kept once the other tab has finished", async () => {
+    const backend = memoryBackend();
+    const real = await storeHolding(list180(), backend);
+    const read = deferred<undefined>();
+    let busy = false;
+    let holdRead = false;
+    let reading = false;
+    const save = vi.fn<GuestListStore["save"]>((list, loaded, opts) => (busy ? Promise.resolve({ kind: "busy" }) : real.save(list, loaded, opts)));
+    const store: GuestListStore = {
+      ...real,
+      save,
+      // The button's one read of the device is held open.
+      open: async (planId) => {
+        const opened = await real.open(planId);
+        if (holdRead) {
+          holdRead = false;
+          reading = true;
+          await read.promise;
+        }
+        return opened;
+      },
+    };
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Another tab holds the list's lock past the bound.
+      busy = true;
+      holdRead = true;
+      fireEvent.click(button);
+      await turnsUntil(() => reading);
+      expect(save).not.toHaveBeenCalled();
+
+      // Inside that read the planner uses the browser's own Print: that sheet goes out as version 1, and its record meets the busy tab.
+      act(() => {
+        window.dispatchEvent(new Event("beforeprint"));
+      });
+      expect(currentList().paperVersion).toBe(1);
+      read.resolve(undefined);
+      await turnsUntil(() => button.getAttribute("aria-busy") === "false");
+
+      // The button opens no dialog, and takes nothing back: the record of the sheet that went out still waits.
+      expect(printSpy).not.toHaveBeenCalled();
+      expect(state().changeWaiting()).toBe(true);
+      expect(currentList().paperVersion).toBe(1);
+      expect(within(tools()).getByText(OTHER_TAB_BUSY_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
+      expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+      const before = await memoryStore(backend).open(PLAN_ID);
+      expect(before.kind === "ready" ? before.list.paperVersion : null).toBe(0);
+
+      // The other tab finishes, and the page tries again: the device holds that sheet's number.
+      busy = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_MS); });
+      await act(async () => { await state().flush(); });
+      expect(state().changeWaiting()).toBe(false);
+      const after = await memoryStore(backend).open(PLAN_ID);
+      expect(after.kind === "ready" ? after.list.paperVersion : null).toBe(1);
+      expect(printSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a press whose record gave way and then met a busy tab says nothing was printed, over their list as the device holds it, with nothing waiting", async () => {
+    const backend = memoryBackend();
+    const real = await storeHolding(list180(), backend);
+    let armed = false;
+    let gaveWay = false;
+    const store: GuestListStore = {
+      ...real,
+      save: async (list, loaded, opts) => {
+        // Once a save here has given way to the other tab's copy, a tab holds the list's lock past the bound.
+        if (gaveWay) return { kind: "busy" };
+        if (armed) {
+          armed = false;
+          // Another tab, which has printed its own version 5, saves just before the record of this print is saved.
+          await otherTabSaves(backend, (theirs) => ({
+            ...theirs,
+            title: "Theirs",
+            paperVersion: 5,
+            printedAt: "2026-11-12T09:00:00.000Z",
+            changedSincePrint: false,
+            updatedAt: "2026-11-14T10:00:00.000Z",
+          }));
+        }
+        const answer = await real.save(list, loaded, opts);
+        if (answer.kind === "other-kept") gaveWay = true;
+        return answer;
+      },
+    };
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    armed = true;
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+
+    expect(printSpy).not.toHaveBeenCalled();
+    // No sheet left, so the page speaks of no older printout: it says nothing was printed.
+    expect(within(tools()).getByText(PRINT_HELD_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
+    expect(within(tools()).queryByText(PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
+    // The tools show their list's own version line: no print of this press is recorded on it.
+    expect(text(tools().querySelector(".gp-tools__version"))).toBe("Version 5 · printed 12 November 2026");
+    expect([currentList().title, currentList().paperVersion, currentList().printedAt, currentList().changedSincePrint])
+      .toEqual(["Theirs", 5, "2026-11-12T09:00:00.000Z", false]);
+    expect(state().changeWaiting()).toBe(false);
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? [kept.list.paperVersion, kept.list.printedAt, kept.list.changedSincePrint] : null)
+      .toEqual([5, "2026-11-12T09:00:00.000Z", false]);
   });
 });

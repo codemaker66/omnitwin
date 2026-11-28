@@ -2359,22 +2359,36 @@ describe("guest list page state: the older-copy words outlast a busy answer", ()
 });
 
 // ---------------------------------------------------------------------------
-// The Print button asks, before it opens the dialog, whether what it has just
-// saved is still waiting because another tab is busy with the list. While it
-// is, no sheet goes out: its number would not be on the device.
+// One press of the Print button is one object: what the press recorded, what
+// it met, and what it saw just before it recorded. A press that ends with no
+// dialog opened takes back, or puts away, only what it alone left. So no later
+// save speaks of a printout that never left, and nothing another caller left
+// waiting is lost.
 // ---------------------------------------------------------------------------
 
-describe("guest list page state: a print is held while a change waits on a busy tab", () => {
+describe("guest list page state: a press of the Print button", () => {
   type Answer = "busy" | "not-kept" | "as-kept";
+  const PRESSED_AT = "2026-11-14T10:00:00.000Z";
 
-  /** A device whose saves answer as told: another tab holds the lock past the bound, the device refuses, or the save is kept. */
-  function answering(store: GuestListStore): { readonly waits: GuestListStore; readonly say: (answer: Answer) => void } {
+  /**
+   * A device whose saves answer as told: another tab holds the lock past the
+   * bound, the device refuses, or the save is kept. It counts every try.
+   */
+  function answering(store: GuestListStore): {
+    readonly waits: GuestListStore;
+    readonly say: (answer: Answer) => void;
+    readonly tries: () => number;
+  } {
     let answer: Answer = "as-kept";
+    let tries = 0;
     const waits: GuestListStore = {
       ...store,
-      save: (list, loaded, opts) => (answer === "as-kept" ? store.save(list, loaded, opts) : Promise.resolve({ kind: answer })),
+      save: (list, loaded, opts) => {
+        tries += 1;
+        return answer === "as-kept" ? store.save(list, loaded, opts) : Promise.resolve({ kind: answer });
+      },
     };
-    return { waits, say: (next) => { answer = next; } };
+    return { waits, say: (next) => { answer = next; }, tries: () => tries };
   }
 
   /** A plan open on a kit page, with one guest kept. */
@@ -2385,230 +2399,188 @@ describe("guest list page state: a print is held while a change waits on a busy 
     await state().flush();
   }
 
-  it("does not hold a print with nothing waiting, and says nothing", async () => {
-    const { store } = device();
-    const { waits } = answering(store);
-    await openedWith(waits);
-
-    expect(state().holdPrint()).toBe(false);
-    expect(state().notice).toBeNull();
-  });
-
-  it("does not hold a print on a device that refuses to keep the list, and says nothing more", async () => {
-    const { store } = device();
-    const { waits, say } = answering(store);
-    await openedWith(waits);
-
-    say("not-kept");
-    state().apply(titled("Not kept"));
-    await state().flush();
-    expect(state().kept).toBe(false);
-    expect(state().changeWaiting()).toBe(true);
-    expect(state().holdPrint()).toBe(false);
-    expect(state().notice).toBeNull();
-  });
-
-  it("holds a print after a busy answer, and says nothing was printed", async () => {
-    const { backend, store } = device();
-    const { waits, say } = answering(store);
-    await openedWith(waits);
-
-    say("busy");
-    state().apply(titled("Waiting"));
-    await state().flush();
-    expect(state().notice).toEqual({ kind: "other-tab-busy" });
-    expect(state().holdPrint()).toBe(true);
-    expect(state().notice).toEqual({ kind: "print-held" });
-    expect(storedTitle(await reopened(backend, PLAN_A))).not.toBe("Waiting");
-  });
-
-  it("goes by the last answer, not by the words on the page: closing them does not let the print go", async () => {
-    const { store } = device();
-    const { waits, say } = answering(store);
-    await openedWith(waits);
-
-    say("busy");
-    state().apply(titled("Waiting"));
-    await state().flush();
-    state().dismissNotice();
-    expect(state().notice).toBeNull();
-    expect(state().holdPrint()).toBe(true);
-    expect(state().notice).toEqual({ kind: "print-held" });
-  });
-
-  it("a later busy retry leaves the print-held words showing, and so does the save that lands", async () => {
-    const { backend, store } = device();
-    const { waits, say } = answering(store);
-    await openedWith(waits);
-
-    say("busy");
-    state().apply(titled("Waiting"));
-    await state().flush();
-    expect(state().holdPrint()).toBe(true);
-
-    // Tried again while the other tab is still at work: the words are not put away for the plainer ones.
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
-    await state().flush();
-    expect(state().changeWaiting()).toBe(true);
-    expect(state().notice).toEqual({ kind: "print-held" });
-    expect(state().holdPrint()).toBe(true);
-
-    // The other tab finishes and the change is kept. The words still say what to do: press Print again.
-    say("as-kept");
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
-    await state().flush();
-    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
-    expect(state().changeWaiting()).toBe(false);
-    expect(state().notice).toEqual({ kind: "print-held" });
-    // Nothing waits now, so the next press prints.
-    expect(state().holdPrint()).toBe(false);
-    expect(state().notice).toEqual({ kind: "print-held" });
-  });
-
-  it("no longer holds once a later try is refused by the device instead: such a device goes on printing", async () => {
-    const { store } = device();
-    const { waits, say } = answering(store);
-    await openedWith(waits);
-
-    say("busy");
-    state().apply(titled("Waiting"));
-    await state().flush();
-    expect(state().holdPrint()).toBe(true);
-
-    say("not-kept");
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
-    await state().flush();
-    expect(state().kept).toBe(false);
-    expect(state().changeWaiting()).toBe(true);
-    expect(state().holdPrint()).toBe(false);
-  });
-
-  it("no longer holds once the list is deleted here: nothing is waiting then", async () => {
-    const { store } = device();
-    const { waits, say } = answering(store);
-    await openedWith(waits);
-
-    say("busy");
-    state().apply(titled("Waiting"));
-    await state().flush();
-    expect(state().holdPrint()).toBe(true);
-
-    expect(await state().eraseList()).toBe(true);
-    expect(state().changeWaiting()).toBe(false);
-    expect(state().holdPrint()).toBe(false);
-    expect(state().notice).toBeNull();
-  });
-
-  it("never puts the older-copy words away for the print-held words, and still holds the print", async () => {
-    const { backend, store } = device();
-    let saves = 0;
-    // The third save (the print's record on the other tab's list) finds another tab busy.
-    const waits: GuestListStore = {
-      ...store,
-      save: (list, loaded, opts) => {
-        saves += 1;
-        return saves === 3 ? Promise.resolve({ kind: "busy" }) : store.save(list, loaded, opts);
-      },
+  /** The record the paper page passes: a print of the list as it stands, which gives way to another tab's copy. */
+  function printAt(at: string): () => void {
+    return () => {
+      let printed = 0;
+      state().apply(
+        (list) => {
+          const next = markPrinted(list, at);
+          printed = next.paperVersion;
+          return next;
+        },
+        { undo: false, ifOtherCopy: (theirs) => printedFromOlderCopy(theirs, printed, at) },
+      );
     };
-    await openedWith(waits);
-    const other = otherTabOn(backend);
-    const theirs = await loadedBy(other, PLAN_A);
-    expect((await other.save({ ...theirs.list, title: "Theirs", updatedAt: "2026-11-14T09:00:00.000Z" }, theirs.stamp)).kind).toBe("saved");
-
-    state().apply((list) => markPrinted(list, "2026-11-14T10:00:00.000Z"), {
-      undo: false,
-      ifOtherCopy: (kept) => printedFromOlderCopy(kept, 1, "2026-11-14T10:00:00.000Z"),
-    });
-    await state().flush();
-    expect(saves).toBe(3);
-    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
-    expect(state().changeWaiting()).toBe(true);
-
-    expect(state().holdPrint()).toBe(true);
-    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
-    state().pageGone();
-  });
-
-  // The Print button says what its press did to the page's list: the list just before it recorded
-  // the print, and the list just after. Nothing was printed, so when that record is all that
-  // waits, it is taken back and nothing of it is left waiting.
-
-  /** Records a print as the Print button does, and answers the page's list just before and just after. */
-  function recordsAPrint(at: string): { readonly before: GuestList | null; readonly recorded: GuestList | null } {
-    const before = state().list;
-    let printed = 0;
-    state().apply(
-      (list) => {
-        const next = markPrinted(list, at);
-        printed = next.paperVersion;
-        return next;
-      },
-      { undo: false, ifOtherCopy: (theirs) => printedFromOlderCopy(theirs, printed, at) },
-    );
-    return { before, recorded: state().list };
   }
 
-  it("takes back the record of a print that was held, so nothing waits, nothing is tried again and the page is as before the press", async () => {
-    const { backend, store } = device();
-    let saves = 0;
-    const { waits, say } = answering({
-      ...store,
-      save: (list, loaded, opts) => {
-        saves += 1;
-        return store.save(list, loaded, opts);
-      },
+  /** Another tab changes the kept list, unseen by this page. Answers the list as the device then holds it. */
+  async function otherTabChanges(backend: CacheBackend, planId: string, patch: Partial<GuestList> = {}): Promise<GuestList> {
+    const other = otherTabOn(backend);
+    const held = await loadedBy(other, planId);
+    const answer = await other.save({ ...held.list, title: "Theirs", updatedAt: "2026-11-14T09:00:00.000Z", ...patch }, held.stamp);
+    expect(answer.kind).toBe("saved");
+    return (await loadedBy(otherTabOn(backend), planId)).list;
+  }
+
+  /** Every notice the page state holds from now on, in order. */
+  function noticing(): { readonly kinds: string[]; readonly stop: () => void } {
+    const kinds: string[] = [];
+    const stop = useGuestListStore.subscribe((now) => {
+      if (now.notice !== null) kinds.push(now.notice.kind);
     });
+    return { kinds, stop };
+  }
+
+  it("begins with nothing recorded, and a press whose record is kept at once has nothing to take back or to say", async () => {
+    const { backend, store } = device();
+    const { waits } = answering(store);
     await openedWith(waits);
-    const kept = saves;
+    const before = state().list;
+
+    const press = state().beginPrint();
+    expect(press).toEqual({ before: null, recorded: null, waitingBefore: false, olderCopySaid: false, otherPrint: false });
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(press.before).toBe(before);
+    expect(press.recorded).toBe(state().list);
+    expect(press.recorded?.paperVersion).toBe(1);
+    expect([press.waitingBefore, press.olderCopySaid, press.otherPrint]).toEqual([false, false, false]);
+    expect(await state().flush()).toEqual({ busy: false });
+
+    state().printMade(press);
+    expect(state().notice).toBeNull();
+    expect(state().changeWaiting()).toBe(false);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.paperVersion, stored.list.printedAt] : null).toEqual([1, PRESSED_AT]);
+  });
+
+  it("a device that refuses to keep the list does not answer busy: the press goes on to print, and nothing more is said", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    say("not-kept");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().kept).toBe(false);
+    expect(state().changeWaiting()).toBe(true);
+    state().printMade(press);
+    expect(state().notice).toBeNull();
+    expect(state().list).toBe(press.recorded);
+  });
+
+  it("takes back the record of a press that met a busy tab: the page is as before the press, nothing waits or is tried again, and the page says nothing was printed", async () => {
+    const { backend, store } = device();
+    const { waits, say, tries } = answering(store);
+    await openedWith(waits);
+    const kept = tries();
+    const before = state().list;
 
     say("busy");
-    const press = recordsAPrint("2026-11-14T10:00:00.000Z");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
     expect(state().list?.paperVersion).toBe(1);
-    await state().flush();
+    expect(await state().flush()).toEqual({ busy: true });
     expect(state().changeWaiting()).toBe(true);
     // With a kit page there, the busy answer left a retry scheduled.
     expect(vi.getTimerCount()).toBe(1);
 
-    expect(state().holdPrint(press)).toBe(true);
+    await state().printNotMade(press, true);
     expect(state().notice).toEqual({ kind: "print-held" });
     // The very list the page held before the press: never printed.
-    expect(state().list).toBe(press.before);
+    expect(state().list).toBe(before);
     expect(state().list?.paperVersion).toBe(0);
     expect(state().list?.printedAt).toBeNull();
     expect(state().changeWaiting()).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
-    // However long the page stays, nothing of that print is tried again; and it is not held twice.
+    // However long the page stays, nothing of that print is tried again.
+    expect(tries()).toBe(kept + 1);
     await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS);
-    await state().flush();
-    expect(saves).toBe(kept);
-    expect(state().holdPrint()).toBe(false);
+    expect(tries()).toBe(kept + 1);
     const stored = await reopened(backend, PLAN_A);
     expect(stored.kind === "ready" ? stored.list.paperVersion : null).toBe(0);
 
     // The next change is kept as any change is, over the copy this page still holds.
     say("as-kept");
     state().apply(titled("After the held press"));
-    await state().flush();
+    expect(await state().flush()).toEqual({ busy: false });
     expect(state().notice).toEqual({ kind: "print-held" });
     const after = await reopened(backend, PLAN_A);
     expect(after.kind === "ready" ? [after.list.title, after.list.paperVersion] : null).toEqual(["After the held press", 0]);
   });
 
-  it("takes nothing back when something was applied after the record: the record still waits and is tried again", async () => {
+  it("takes nothing back when a print was already waiting to be kept as the press recorded: that sheet's number is kept once the other tab has finished", async () => {
+    const { backend, store } = device();
+    const gate = deferred<undefined>();
+    let busy = false;
+    let holdNext = false;
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (holdNext) {
+          holdNext = false;
+          await gate.promise;
+        }
+        return busy ? { kind: "busy" } : store.save(list, loaded, opts);
+      },
+    };
+    await openedWith(waits);
+    const noticed = noticing();
+
+    // The browser's own Print command records a print: that sheet goes out as version 1, and its save is on its way.
+    const press = state().beginPrint();
+    busy = true;
+    holdNext = true;
+    printAt("2026-11-14T09:59:59.000Z")();
+    const theirs = state().flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().changeWaiting()).toBe(true);
+
+    // The button then records its own print over it: the same number, a moment later.
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(press.waitingBefore).toBe(true);
+    const recorded = state().list;
+    expect(recorded?.paperVersion).toBe(1);
+    const flushing = state().flush();
+    gate.resolve(undefined);
+    expect(await flushing).toEqual({ busy: true });
+    await theirs;
+
+    await state().printNotMade(press, true);
+    expect(state().list).toBe(recorded);
+    expect(state().changeWaiting()).toBe(true);
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(noticed.kinds).not.toContain("print-held");
+
+    // The other tab finishes: the page tries again, and the device holds the print's number.
+    busy = false;
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().changeWaiting()).toBe(false);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? stored.list.paperVersion : null).toBe(1);
+    expect(noticed.kinds).not.toContain("print-held");
+    noticed.stop();
+  });
+
+  it("takes nothing back when the browser's own Print command recorded a print during the press: that sheet did go out, and the busy word stands", async () => {
     const { backend, store } = device();
     const { waits, say } = answering(store);
     await openedWith(waits);
 
     say("busy");
-    const press = recordsAPrint("2026-11-14T10:00:00.000Z");
-    // The browser's own Print fires while the button waits: its sheet does go out, and its print is recorded too.
-    recordsAPrint("2026-11-14T10:00:01.000Z");
-    await state().flush();
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    // The browser's own Print fires while the button waits: the page marks the press, and that print is recorded too.
+    press.otherPrint = true;
+    printAt("2026-11-14T10:00:01.000Z")();
+    expect(await state().flush()).toEqual({ busy: true });
     expect(state().list).not.toBe(press.recorded);
 
-    expect(state().holdPrint(press)).toBe(true);
-    expect(state().notice).toEqual({ kind: "print-held" });
-    // The list on the page is left as it was, with the print that did go out.
+    await state().printNotMade(press, true);
+    // The busy word says the change is not kept yet. Nothing says no sheet went out: one did.
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
     expect(state().list?.paperVersion).toBe(1);
     expect(state().list?.printedAt).toBe("2026-11-14T10:00:01.000Z");
     expect(state().changeWaiting()).toBe(true);
@@ -2623,7 +2595,291 @@ describe("guest list page state: a print is held while a change waits on a busy 
     expect(stored.kind === "ready" ? [stored.list.paperVersion, stored.list.printedAt] : null).toEqual([1, "2026-11-14T10:00:01.000Z"]);
   });
 
-  it("takes nothing back while an ordinary change waits with the record: that change is still tried again, and kept", async () => {
+  it("a press whose record gave way and then met a busy tab leaves their list on the page exactly as the device holds it, and nothing waiting", async () => {
+    const { backend, store } = device();
+    let tries = 0;
+    let gaveWay = false;
+    let finished = false;
+    // Once a save here has given way to another tab's copy, a tab holds the lock past the bound until it has finished.
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        tries += 1;
+        if (gaveWay && !finished) return { kind: "busy" };
+        const answer = await store.save(list, loaded, opts);
+        if (answer.kind === "other-kept") gaveWay = true;
+        return answer;
+      },
+    };
+    await openedWith(waits);
+    // Another tab has printed its own version 2 and kept it, unseen here.
+    const theirs = await otherTabChanges(backend, PLAN_A, {
+      paperVersion: 2,
+      printedAt: "2026-11-14T09:00:00.000Z",
+      changedSincePrint: false,
+    });
+
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: true });
+    // The page took their list up with the print recorded on it as made from an older copy: that record is what waits.
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect([state().list?.title, state().list?.printedAt, state().list?.changedSincePrint]).toEqual(["Theirs", PRESSED_AT, true]);
+    expect(state().changeWaiting()).toBe(true);
+
+    await state().printNotMade(press, true);
+    // No sheet left, so there is no older printout to speak of, and no print to record on their list.
+    expect(state().notice).toEqual({ kind: "print-held" });
+    expect(state().list).toEqual(theirs);
+    expect([state().list?.paperVersion, state().list?.printedAt, state().list?.changedSincePrint, state().list?.updatedAt])
+      .toEqual([2, "2026-11-14T09:00:00.000Z", false, "2026-11-14T09:00:00.000Z"]);
+    expect(state().changeWaiting()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // The busy tab finishes, and time passes: no save is made, and no word of an older printout appears.
+    const noticed = noticing();
+    const tried = tries;
+    finished = true;
+    await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS);
+    expect(tries).toBe(tried);
+    expect(noticed.kinds).not.toContain("print-of-older-copy");
+    expect((await loadedBy(otherTabOn(backend), PLAN_A)).list).toEqual(theirs);
+    noticed.stop();
+  });
+
+  it("never puts away the word of an earlier print made from an older copy: the press's own record is still taken back", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+    // An earlier print, by the browser's own command, gave way to another tab's list: its record was kept, and the word is still open.
+    await otherTabChanges(backend, PLAN_A);
+    printAt("2026-11-14T09:30:00.000Z")();
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(false);
+    const before = state().list;
+
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(press.olderCopySaid).toBe(true);
+    expect(await state().flush()).toEqual({ busy: true });
+    // The busy answer does not put that word away either.
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+
+    await state().printNotMade(press, true);
+    expect(state().list).toBe(before);
+    expect(state().changeWaiting()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+  });
+
+  it("a press stopped before it recorded anything leaves the older-copy word of a print whose record still waits on a busy tab", async () => {
+    const { backend, store } = device();
+    let saves = 0;
+    // The third save (the print's record on the other tab's list) finds another tab busy, and so does every one after it.
+    const waits: GuestListStore = {
+      ...store,
+      save: (list, loaded, opts) => {
+        saves += 1;
+        return saves >= 3 ? Promise.resolve({ kind: "busy" }) : store.save(list, loaded, opts);
+      },
+    };
+    await openedWith(waits);
+    await otherTabChanges(backend, PLAN_A);
+    printAt(PRESSED_AT)();
+    await state().flush();
+    expect(saves).toBe(3);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(true);
+
+    // The button's first step is to keep what waits: it meets the busy tab, and the press stops with nothing recorded.
+    const press = state().beginPrint();
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(press, true);
+    expect(press.recorded).toBeNull();
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(true);
+    state().pageGone();
+  });
+
+  it("a press stopped before it recorded anything, by the planner's own change waiting on a busy tab, leaves the busy word: that change is not kept yet", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+    const noticed = noticing();
+
+    say("busy");
+    state().apply(titled("Waiting"));
+    const press = state().beginPrint();
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+
+    await state().printNotMade(press, true);
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(noticed.kinds).not.toContain("print-held");
+    expect(state().list?.title).toBe("Waiting");
+    expect(state().changeWaiting()).toBe(true);
+    expect(storedTitle(await reopened(backend, PLAN_A))).not.toBe("Waiting");
+    noticed.stop();
+  });
+
+  it("goes by the answer of its own flush, not by the words on the page: closing them does not let the print go", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    say("busy");
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+    state().dismissNotice();
+    expect(state().notice).toBeNull();
+    // The press's own flush tries again, is answered busy again, and the words are back.
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+  });
+
+  it("a later busy answer leaves the print-held words showing, and so does the save that lands", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(press, true);
+    expect(state().notice).toEqual({ kind: "print-held" });
+
+    // A change made while the other tab is still at work: the words are not put away for the plainer ones.
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().changeWaiting()).toBe(true);
+    expect(state().notice).toEqual({ kind: "print-held" });
+
+    // The other tab finishes and the change is kept. The words still say what to do: press Print again.
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
+    expect(state().changeWaiting()).toBe(false);
+    expect(state().notice).toEqual({ kind: "print-held" });
+  });
+
+  it("answers not busy once a later try is refused by the device instead: such a device goes on printing", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    say("busy");
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+
+    say("not-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(state().kept).toBe(false);
+    expect(state().changeWaiting()).toBe(true);
+    expect(await state().flush()).toEqual({ busy: false });
+  });
+
+  it("answers not busy once the list is deleted here: nothing is waiting then", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    say("busy");
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+
+    expect(await state().eraseList()).toBe(true);
+    expect(state().changeWaiting()).toBe(false);
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().notice).toBeNull();
+  });
+
+  it("when the planner left the paper, takes the record back and says nothing: the busy word about it is put away", async () => {
+    const { backend, store } = device();
+    const { waits, say, tries } = answering(store);
+    await openedWith(waits);
+    const before = state().list;
+    const noticed = noticing();
+
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+
+    await state().printNotMade(press, false);
+    expect(state().list).toBe(before);
+    expect(state().changeWaiting()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(state().notice).toBeNull();
+    expect(noticed.kinds).not.toContain("print-held");
+    const tried = tries();
+    await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS);
+    expect(tries()).toBe(tried);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? stored.list.paperVersion : null).toBe(0);
+    noticed.stop();
+  });
+
+  it("when the planner left the paper after the press's record had given way and been kept, puts away the older-copy word it set", async () => {
+    const { backend, store } = device();
+    const { waits } = answering(store);
+    await openedWith(waits);
+    await otherTabChanges(backend, PLAN_A);
+    const noticed = noticing();
+
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(press.olderCopySaid).toBe(false);
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(false);
+    const shown = state().list;
+
+    await state().printNotMade(press, false);
+    // No sheet left, so the word is of no printout. Nothing waits, and nothing is taken back.
+    expect(state().notice).toBeNull();
+    expect(noticed.kinds).not.toContain("print-held");
+    expect(state().list).toBe(shown);
+    expect(state().changeWaiting()).toBe(false);
+    // The device keeps that record: a number used up.
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt, stored.list.changedSincePrint] : null)
+      .toEqual(["Theirs", 1, PRESSED_AT, true]);
+    noticed.stop();
+  });
+
+  it("takes nothing back when an ordinary change was made after the record: that change is still tried again, and kept", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+    const noticed = noticing();
+
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    state().apply(titled("Typed during the press"));
+    expect(await state().flush()).toEqual({ busy: true });
+
+    await state().printNotMade(press, true);
+    expect([state().list?.title, state().list?.paperVersion]).toEqual(["Typed during the press", 1]);
+    expect(state().changeWaiting()).toBe(true);
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(noticed.kinds).not.toContain("print-held");
+
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(state().changeWaiting()).toBe(false);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion] : null).toEqual(["Typed during the press", 1]);
+    noticed.stop();
+  });
+
+  it("takes nothing back while a change that was waiting before the press waits with the record: that change is still tried again, and kept", async () => {
     const { backend, store } = device();
     const { waits, say } = answering(store);
     await openedWith(waits);
@@ -2633,19 +2889,150 @@ describe("guest list page state: a print is held while a change waits on a busy 
     state().apply(titled("Typed before the press"));
     await state().flush();
     expect(state().changeWaiting()).toBe(true);
-    const press = recordsAPrint("2026-11-14T10:00:00.000Z");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(press.waitingBefore).toBe(true);
     say("busy");
-    await state().flush();
+    expect(await state().flush()).toEqual({ busy: true });
     expect(state().list).toBe(press.recorded);
 
-    expect(state().holdPrint(press)).toBe(true);
+    await state().printNotMade(press, true);
     expect(state().list).toBe(press.recorded);
     expect(state().changeWaiting()).toBe(true);
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
 
     say("as-kept");
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     await state().flush();
     expect(state().changeWaiting()).toBe(false);
     expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Typed before the press");
+  });
+
+  it("a press belongs to the plan it began on: once another plan is open, it changes nothing there", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    // A press begun with no plan open belongs to none.
+    const orphan = state().beginPrint();
+    await openedWith(waits);
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: true });
+
+    // The page goes to another plan. There, an earlier print's word of an older copy is showing, and nothing waits.
+    say("as-kept");
+    expect((await otherTabOn(backend).save({ ...emptyGuestList(PLAN_B, START), title: "Older" }, null)).kind).toBe("saved");
+    await state().open(PLAN_B, waits, clock());
+    await otherTabChanges(backend, PLAN_B);
+    printAt("2026-11-14T11:00:00.000Z")();
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(false);
+    const kept = state().list;
+    for (const stale of [press, orphan]) {
+      state().printMade(stale);
+      await state().printNotMade(stale, true);
+      await state().printNotMade(stale, false);
+      expect(state().list).toBe(kept);
+      expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+      expect(state().changeWaiting()).toBe(false);
+    }
+
+    // And with a print's record waiting there on a busy tab: it still waits, on the same list, under the same word.
+    say("busy");
+    printAt("2026-11-14T11:30:00.000Z")();
+    expect(await state().flush()).toEqual({ busy: true });
+    const waiting = state().list;
+    for (const stale of [press, orphan]) {
+      state().printMade(stale);
+      await state().printNotMade(stale, true);
+      await state().printNotMade(stale, false);
+      expect(state().list).toBe(waiting);
+      expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+      expect(state().changeWaiting()).toBe(true);
+    }
+  });
+
+  it("as the dialog opens, puts away the word of an older printout, unless the browser's own Print command printed during the press; and nothing else", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+    await otherTabChanges(backend, PLAN_A);
+    printAt("2026-11-14T09:30:00.000Z")();
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+
+    // A sheet the browser's own command sent out during this press may be the one the word speaks of.
+    const withOtherPrint = state().beginPrint();
+    withOtherPrint.otherPrint = true;
+    state().printMade(withOtherPrint);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+
+    const press = state().beginPrint();
+    const shown = state().list;
+    state().printMade(press);
+    expect(state().notice).toBeNull();
+    expect(state().list).toBe(shown);
+    expect(state().changeWaiting()).toBe(false);
+
+    // Any other word is left as it is.
+    say("busy");
+    state().apply(titled("Waiting"));
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    state().printMade(state().beginPrint());
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(state().changeWaiting()).toBe(true);
+  });
+
+  it("waits for a try another caller started just as the press's own answered, and only then takes the record back", async () => {
+    const { backend, store } = device();
+    const first = deferred<undefined>();
+    const second = deferred<undefined>();
+    let busy = false;
+    let tries = 0;
+    // Once busy, each save waits for the lock until the bound runs out, then answers busy.
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (!busy) return store.save(list, loaded, opts);
+        tries += 1;
+        await (tries === 1 ? first.promise : second.promise);
+        return { kind: "busy" };
+      },
+    };
+    await openedWith(waits);
+    const before = state().list;
+
+    busy = true;
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    // Flush A is the press's own; flush B is another caller's, made while A's save runs.
+    const a = state().flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const b = state().flush();
+    first.resolve(undefined);
+    expect(await a).toEqual({ busy: true });
+    // B has started the next try, and it has not answered.
+    expect(tries).toBe(2);
+
+    let ended = false;
+    const ending = state().printNotMade(press, false).then(() => {
+      ended = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ended).toBe(false);
+    // Nothing is taken back while that try runs: what it leaves is what counts.
+    expect(state().list).toBe(press.recorded);
+
+    second.resolve(undefined);
+    await ending;
+    expect(await b).toEqual({ busy: true });
+    expect(state().list).toBe(before);
+    expect(state().changeWaiting()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(state().notice).toBeNull();
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? stored.list.paperVersion : null).toBe(0);
   });
 });
