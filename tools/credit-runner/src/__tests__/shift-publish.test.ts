@@ -962,6 +962,24 @@ describe("the gates read what is pushed, not what the run reported", () => {
       ["see /cygdrive/v/work/a.md", "a drive path"],
       ["https://github.com/o/r/blob/master/docs/a.md", null],
       ["the template `${home}/x` and $homeDir", null],
+      // A home folder from the drive's root with no drive letter, a share with mixed slashes, and PowerShell's braced variables (the review's N4).
+      ["Read \\Users\\name\\notes.md", "a home-folder path"],
+      ["see \\Users/example/a.log", "a home-folder path"],
+      ["\\\\files.invalid/share/a.md", "a UNC path"],
+      ["open \\\\files.invalid/share", "a UNC path"],
+      ["${env:USERPROFILE}/x", "a home-folder path"],
+      ["${Env:LocalAppData}\\x", "a home-folder path"],
+      // Repository paths written with backslashes, and the escapes briefs quote from code, Markdown and git, still pass.
+      ["packages\\web\\src\\a.ts and src\\users\\list.ts", null],
+      ["src\\UsersPanel.tsx and the \\Users route", null],
+      ["\"line one\\nline two\\t\" and '\\u00e9'", null],
+      ["split on \"\\\\n\" and on \"/\"", null],
+      ["/^\\d+\\/\\d+$/u and \\s*", null],
+      ["escape it with `s.replace(/[.*+?^${}()|[\\]\\\\]/gu, \"\\\\$&\")`, then `/[\\\\%_]/gu`", null],
+      ["the source `\"((?<![\\\\d./:-])(?:\"` and `/^[^\\x00-\\x1f\\\\:]{1,1024}$/u`", null],
+      ["a\\_b, 2 \\* 3, a \\| b", null],
+      ["`${env.API_URL}`, import.meta.env.VITE_API_URL and $envFile", null],
+      ["git grep -q -F -e marker -- ':/' ':(top,exclude)tools/credit-runner/controls'", null],
     ];
     for (const [text, kind] of cases) expect(machinePathIn(text), text).toBe(kind);
   });

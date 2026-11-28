@@ -279,23 +279,28 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
  *   `/v/<venue>/editor`), which planner briefs cite; `/mnt/v/` and
  *   `/cygdrive/v/` still are. Another route of one letter between slashes is
  *   taken for a drive, which only refuses more.
- * - a UNC share: `\\host\share\`, or with forward slashes `//host/share`, the
- *   two slashes following neither a word character, a colon nor a slash, so a
- *   URL's `scheme://` is not one.
+ * - a UNC share: `\\host\share\`; `\\host/share` (Windows takes either slash
+ *   after the host), whose host and share's first letter must be ones a
+ *   host or share name can hold, so a regex's escaped backslash before its
+ *   closing slash (`/[.*+?^${}()|[\]\\]/gu`) is not one; or with forward
+ *   slashes `//host/share`, those two slashes following neither a word
+ *   character, a colon nor a slash, so a URL's `scheme://` is not one.
  * - a home folder: `~/`, `/home/name` (not after a word character, so
- *   `src/home/x` passes), `/Users/name` wherever it stands (no repository path
- *   holds that segment; a route's lower-case users segment passes), `$HOME`,
- *   and, in any letter case as Windows and PowerShell read them,
- *   `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `$env:USERPROFILE` and the like.
+ *   `src/home/x` passes), `/Users/name` or `\Users\name` (from the drive's
+ *   root, with no drive letter), either slash, wherever it stands (no
+ *   repository path holds that segment; a route's lower-case users segment
+ *   passes), `$HOME`, and, in any letter case as Windows and PowerShell read
+ *   them, `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `$env:USERPROFILE`,
+ *   `${env:USERPROFILE}` and the like.
  */
 const MACHINE_PATHS: readonly (readonly [string, readonly RegExp[]])[] = [
   ["a drive path", [/(?<![A-Za-z0-9])[A-Za-z]:[\\/]/u, /(?<![\w./-])\/(?:(?:mnt|cygdrive)\/[A-Za-z]|(?!v\/)[A-Za-z])\/(?=[^/\s:])/u]],
-  ["a UNC path", [/\\\\[^\\\s]+\\/u, /(?<![\w:/])\/\/[^/\s]+\/[^/\s]/u]],
+  ["a UNC path", [/\\\\[^\\\s]+\\/u, /\\\\[\w.$?-]+\/[\w$.-]/u, /(?<![\w:/])\/\/[^/\s]+\/[^/\s]/u]],
   [
     "a home-folder path",
     [
-      /(?<![\w.~-])~[\\/]|(?<![\w.-])\/home\/[^/\s]|\/Users\/[^/\s]|\$(?:HOME\b|\{HOME\})/u,
-      /%(?:USERPROFILE|HOMEPATH|HOMEDRIVE|APPDATA|LOCALAPPDATA)%|\$env:(?:USERPROFILE|HOMEPATH|HOMEDRIVE|APPDATA|LOCALAPPDATA|HOME)\b/iu,
+      /(?<![\w.~-])~[\\/]|(?<![\w.-])\/home\/[^/\s]|[\\/]Users[\\/][^\\/\s]|\$(?:HOME\b|\{HOME\})/u,
+      /%(?:USERPROFILE|HOMEPATH|HOMEDRIVE|APPDATA|LOCALAPPDATA)%|\$\{?env:(?:USERPROFILE|HOMEPATH|HOMEDRIVE|APPDATA|LOCALAPPDATA|HOME)\b/iu,
     ],
   ],
 ];
