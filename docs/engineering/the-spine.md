@@ -306,19 +306,40 @@ join has no name to copy back.
   old name as the join wrote it. When the old name gave the join nothing to copy
   (blank, or holding an `@`), the edit follows nothing: an event the join named
   `Event` keeps that name. So a made event's name follows its enquiry's name until
-  staff change it, and the pass above compares with what the event holds.
+  staff change it, and the pass above compares with what the event holds. The carry
+  writes only the two names, never `updated_at`: an event it renames still reads as
+  untouched since it was made, so the undo still removes it.
   `enquiry-name-writers-guard.test.ts` fails when a writer it can read (an update
   builder on the table, or SQL text that updates it) appears without carrying the
   copies.
+- Every removal of an enquiry (a person's erasure, the lone-enquiry step, a kept
+  person's enquiry that never became a booking) also takes the join's exact copy of
+  its name off the events it made, by the column rule above: a name the erasure's
+  own rule does not read as a full name (one word, or a word of one letter) leaves
+  them too, as does the copy on the client name of an event made for its deal or
+  proposal. The rule for an event nothing points at stays the kept person's, whose
+  records are not reworded. The erasure's reword by names runs first; the column
+  rule then clears what it could not match. Run the other way round, the same
+  columns would lose the person's name, read `Event` where they now read `Erased`.
 - A record of theirs linked between the erasure's reads and its locks makes it
-  answer RETRY, as a booking written meanwhile does.
+  answer RETRY, as a booking written meanwhile does. So does an enquiry of theirs
+  edited then (its name, an address, its guest's details, or whose it is): read again
+  under its lock, a change answers RETRY, and the retry reads what the edit wrote,
+  the name it carried onto the event the join made among it.
 - The join copies a name only from a row it holds (above). An erasure under way when
   the join reaches the person's records makes it leave them for its next run, which
   reads the reworded text; an erasure that meets rows the join holds waits for the
   join's run to commit (at most the run's 60 s statement limit), then finds the
   new event through the record's link and answers RETRY, and tried again rewords it.
 - The pass reads the same links with the same expression, so what it reads as kept
-  or near agrees with what its step finds.
+  or near agrees with what its step finds. An enquiry it reads as one that never
+  became a booking is read through that enquiry's own links too (its own, its deals'
+  and proposals' and the join's records of them), less any event another live
+  person's record points at, any near deal's event and any event laid out from a
+  near deal's proposal (more than the step leaves out), so a kept person whose spare
+  enquiry the step
+  keeps through a link is not looked at night after night; the pass may still look
+  at someone the step then keeps, never pass over one the step would take.
 - **Whoever adds a new way to tie a record to an event** (another column that names
   an event, or a writer that makes events from a person's record) teaches `around()`
   and `lapsedPeople` the same day, with a case in
