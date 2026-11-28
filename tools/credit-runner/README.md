@@ -278,7 +278,7 @@ outside the repository. Its fields:
 | `keyDir` | The folder holding the pots' key files and the GitHub token file. As with the launcher, the shift refuses a key folder inside the repository or any other git work tree (a `.git` file or folder in it or in a folder above it, checked where the folder really is, through junctions and links, and as written) and a key or token file anyone but its owner can read; `setup-keys.ps1` leaves them right. |
 | `pots` | Each pot: `id` (neutral, used in logs and the ledger), `label` (shown on the board only), `keyFile` (a bare file name in `keyDir`), `grantUsd`, `cycleStart`, `cycleEnd`, `reserveUsd` (default 10), `confirmedNoCard` and `hold` (a reason, or null). A pot is used only when `confirmedNoCard` is true and `hold` is null. A pot's key serves one shift work root only: each tick's sweep stops every lane `shift` session in the pot that no job of this work root holds. |
 | `githubTokenFile` | A bare file name in `keyDir`, or null until there is a token. |
-| `publisherRepo` | The shift's own clone, inside the work root. No command makes it: a person clones `repoUrl` there once and puts an empty `.night-shift-publisher` file at its top. Before any git or gh call, delivery refuses, as this PC's set-up, a clone outside the work root, one without that file, and one whose `.git` is not a folder of its own (a worktree's `.git` file, a link or a junction); then one that is not its own top level, that pushes to anything but `repoUrl` alone, or whose push URL carries a credential (a user name or a secret before its host), which the push would send beside the token. It sets the clone's `core.autocrlf` to false itself the first time, and keeps the marker file through its cleans. Delivery runs no git command anywhere else. |
+| `publisherRepo` | The shift's own clone, inside the work root. No command makes it: a person clones `repoUrl` there once and puts an empty `.night-shift-publisher` file at its top. Before any git or gh call, delivery refuses, as this PC's set-up, a clone outside the work root, one without that file, and one whose `.git` is not a folder of its own (a worktree's `.git` file, a link or a junction); then one that is not its own top level, that pushes to anything but `repoUrl` alone, or whose push URL carries a credential (a user name or a secret before its host), which the push would send beside the token; and, before any network call, one whose git config, or this PC's system config, sets an extra header, a cookie file, or a client certificate or key (`http.extraHeader`, `http.cookieFile`, `http.sslCert`, `http.sslKey`, with any value, even an empty one) for the URL it pushes to or for `repoUrl`, or names a password program (`core.askPass`, which git would run for a user name and password if GitHub refused the token), naming the setting and never its value. It sets the clone's `core.autocrlf` to false itself the first time, and keeps the marker file through its cleans. Delivery runs no git command anywhere else. |
 | `gitleaksPath` | The gitleaks program delivery runs over every commit it would push, by its absolute path; delivery refuses one inside the work root. |
 | `repoUrl`, `baseBranch` | The repository and branch the work starts from and is delivered to (default: this repository's master). `repoUrl` takes only `https://github.com/<owner>/<repo>`, with or without `.git` or a trailing slash, and no credentials in it: the token is a header only an https push sends, and an SSH address would push with this PC's own SSH identity instead. Any other form is refused when the settings are read. |
 | `dayCapUsd`, `maxRunningPerPot`, `maxOpenPrs` | The day's ceiling (default 40), sessions at once per pot (default 2), and the open night-shift pull requests at which new work waits (default 8). |
@@ -356,7 +356,7 @@ The work root holds:
 | `extras-pause.json` | The local day, and that day's count of extra sessions, at which the tick last paused the shift for them. |
 | `state/<pot>.json` | Each pot's sandbox environment and agent. |
 | `runs/<id>/<stamp>/` | Each run's events, outputs, `result.json` and `review.md`. |
-| `publisher.gitconfig`, `publisher-hooks/` | An empty file every git call in the publisher's clone reads as its global config, and an empty folder it is given as its hooks folder, so no user's global config and no hook reaches a push. git's local calls there read no system config either; the fetch, the push and the question of where the clone pushes keep the system config (its network settings), as the push sees it. gh is not given these: it runs from the work root, outside every work tree, with the gh and git settings of the user the tick runs as, and pushes nothing. |
+| `publisher.gitconfig`, `publisher-hooks/` | An empty file every git call in the publisher's clone reads as its global config, and an empty folder it is given as its hooks folder, so no user's global config and no hook reaches a push. git's local calls there read no system config either; the fetch, the push, the question of where the clone pushes and the questions of what credential its config adds keep the system config (its network settings), as the push sees it. gh is not given these: it runs from the work root, outside every work tree, with the gh and git settings of the user the tick runs as, and pushes nothing. |
 | `logs/`, `trials/` | The ticks' logs, and the frames trial's runs. |
 
 Delivery is the only code that holds the GitHub token. The token is read from
@@ -365,9 +365,12 @@ child's own environment, never this process's environment, an argument, a URL,
 a file or a log line. It must be a **fine-grained** token limited to **this
 repository only**, with **contents** and **pull requests** permissions and
 nothing else; never give it the **workflows** permission. Delivery pushes only
-over https (see `repoUrl`), to a push URL with no credential in it (see
-`publisherRepo`), with no credential helper and no prompt, so the token is the
-only credential a push sends.
+over https (see `repoUrl`), to a push URL with no credential in it, from a
+clone whose config adds none (see `publisherRepo`), with no credential helper
+(the empty one each git call is given clears every helper a config file names),
+no password program and no prompt, so the token is the only credential a push
+sends to GitHub. A proxy's own credential, should this PC's network settings
+name one, goes to that proxy, not to GitHub.
 
 Delivery starts git and gh at the absolute paths it finds for them, once a tick,
 in PATH's own absolute folders, and any other program (gitleaks, node) only by

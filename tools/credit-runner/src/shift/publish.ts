@@ -341,6 +341,21 @@ const shownUrl = (url: string): string => url.trim().replace(/\/\/[^@/]*@/u, "//
 /** A URL with a user name, or a user name and a secret, before its host (`scheme://name[:secret]@host/...`). */
 const CREDENTIAL_IN_URL = /^\s*[a-z][a-z0-9+.-]*:\/\/[^/?#\s]*@/iu;
 
+/**
+ * The http settings with which a push would send a credential beside the
+ * token, when the clone's config, or this PC's system config, sets one for
+ * the URL it pushes to (a bare `http.<key>` counts for every URL):
+ * - `http.extraHeader` goes with every request; one set for the repository's
+ *   own URL replaces the token's header, since git keeps only the most
+ *   specific URL's, and so does an empty one there;
+ * - `http.cookieFile`: its cookies for the host go with every request;
+ * - `http.sslCert` and `http.sslKey`: a client certificate, which git offers
+ *   any server that asks for one.
+ * A proxy's own settings are not among them: a proxy's credential goes to
+ * the proxy, and the push still authenticates to GitHub with the token alone.
+ */
+const CREDENTIAL_HTTP_SETTINGS = new Set(["http.extraheader", "http.cookiefile", "http.sslcert", "http.sslkey"]);
+
 /** Two remote URLs name the same repository: credentials, a trailing slash or `.git`, and case aside. */
 function sameRemote(a: string, b: string): boolean {
   const normal = (url: string): string =>
@@ -493,7 +508,10 @@ interface GitEnvs {
 }
 
 function gitEnvs(globalFile: string): GitEnvs {
-  // No prompt, and no credential helper, so nothing but the token can authenticate a push.
+  // No prompt, and no credential helper, so nothing but the token can authenticate a push. An empty credential.helper
+  // here is the command's own setting, read after every config file, and it clears every helper they name, for any
+  // URL: git applies credential settings in order, for every URL that matches. What could still add a credential (an
+  // http setting, a password program) is refused before any network call (refuseOtherCredentials).
   const base = {
     GIT_TERMINAL_PROMPT: "0",
     GCM_INTERACTIVE: "never",
@@ -723,12 +741,45 @@ async function ownPullRequest(ctx: Publishing, repo: string): Promise<HeadRow | 
 }
 
 /**
+ * Refuses, as this PC's set-up and before any network call, a clone whose git
+ * config would make a push send a credential beside the token: one of
+ * CREDENTIAL_HTTP_SETTINGS, with any value, an empty one too, for the URL it
+ * pushes to or for settings.repoUrl as written (git matches a URL's path by
+ * whole segments and letter case), or a password program (`core.askPass`),
+ * which git runs for a user name and password when the server refuses the
+ * token, prompts or no prompts. Read as the push reads them, system config
+ * included. Names the setting, never its value.
+ */
+async function refuseOtherCredentials(ctx: Publishing, urls: readonly string[]): Promise<void> {
+  for (const url of new Set(urls)) {
+    // Every http setting that applies to the URL, as `key\nvalue\0` entries; exit 1 when none does.
+    const listed = await git(ctx, ["config", "-z", "--get-urlmatch", "http", url], ctx.envs.network);
+    if (listed.code !== 0 && listed.code !== 1) refuseMachine(`git could not read the clone's http settings for its push URL (exit ${String(listed.code)})`, false);
+    const found = new Set(
+      listed.stdout
+        .split("\0")
+        .map((entry) => (entry.split("\n")[0] ?? "").trim().toLowerCase())
+        .filter((key) => CREDENTIAL_HTTP_SETTINGS.has(key)),
+    );
+    if (found.size > 0) {
+      refuseMachine(`the clone's git config, or this PC's, sets ${[...found].join(" and ")} for the URL it pushes to: a push would send it beside the token, so remove it there`, false);
+    }
+  }
+  const askPass = await git(ctx, ["config", "--get", "core.askpass"], ctx.envs.network);
+  if (askPass.code === 0) {
+    refuseMachine("the clone's git config, or this PC's, names a password program (core.askPass), which git would run for a user name and password if GitHub refused the token: remove it there", false);
+  }
+  if (askPass.code !== 1) refuseMachine(`git could not read the clone's core.askPass setting (exit ${String(askPass.code)})`, false);
+}
+
+/**
  * R29: the publisher's own clone, clean, on a fresh `credit/<id>` at the base.
  * Refuses a folder that is not a repository of its own, that pushes anywhere
- * but settings.repoUrl, or whose push URL carries a credential, which the push
- * would send beside the token. A clone made with git's Windows default
- * (core.autocrlf=true) holds converted copies of its files; it is set to false
- * and its working tree rewritten once, so the files are the repository's bytes.
+ * but settings.repoUrl, or whose push URL or git config carries a credential
+ * (refuseOtherCredentials), which the push would send beside the token. A
+ * clone made with git's Windows default (core.autocrlf=true) holds converted
+ * copies of its files; it is set to false and its working tree rewritten once,
+ * so the files are the repository's bytes.
  */
 async function prepareClone(ctx: Publishing, base: string): Promise<void> {
   const { baseBranch, repoUrl } = ctx.deps.settings;
@@ -749,6 +800,7 @@ async function prepareClone(ctx: Publishing, base: string): Promise<void> {
     refuseMachine("the clone's push URL carries a credential (a user name or a secret before its host): delivery pushes with its token alone, so make the push URL settings.repoUrl itself", false);
   }
   if (!sameRemote(pushUrl, repoUrl)) refuseMachine(`the clone pushes to ${shownUrl(pushUrl)}, not to settings.repoUrl ${shownUrl(repoUrl)}`, false);
+  await refuseOtherCredentials(ctx, [pushUrl, repoUrl]);
 
   if (await exists(path.join(gitDir, "rebase-apply"))) {
     await gitMust(ctx, ["am", "--abort"], "a half-done git am in the clone could not be aborted", true);

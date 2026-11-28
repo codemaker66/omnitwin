@@ -461,10 +461,15 @@ describe("publishJob", () => {
     expect(gitCalls.length).toBeGreaterThan(10);
     for (const call of gitCalls) {
       expect(call.env.GIT_CONFIG_GLOBAL).toBe(globalFile);
-      // fetch, push and the push-URL question run under the push's own config (system included).
-      const network = call.args.includes("fetch") || call.args.includes("push") || call.args.includes("get-url");
+      // fetch, push, the push-URL question and the questions of what credential the clone's config adds run under the
+      // push's own config (system included).
+      const asks = ["fetch", "push", "get-url", "--get-urlmatch", "core.askpass"];
+      const network = asks.some((arg) => call.args.includes(arg));
       expect(call.env.GIT_CONFIG_NOSYSTEM).toBe(network ? undefined : "1");
     }
+    // Both URLs git might match an http setting against are asked about: the push URL git answered with, and settings.repoUrl.
+    const urlmatch = gitCalls.filter((call) => call.args.includes("--get-urlmatch")).map((call) => call.args.at(-1));
+    expect(urlmatch).toEqual([fakes.pushUrl, settingsFor(w).repoUrl]);
     const am = gitCalls.find((call) => call.args.includes("am"));
     expect(am?.args).toContain("--no-gpg-sign");
     expect(gitCalls.find((call) => call.args.includes("get-url"))?.args).toContain("--all");
@@ -1130,6 +1135,48 @@ describe("the gates read what is pushed, not what the run reported", () => {
       expect(fakes.pushes()).toBe(0);
       expect(fakes.ghCalls("create")).toHaveLength(0);
     }
+  });
+
+  it("refuses a clone whose config would send a credential beside the token, naming the setting and never its value (the review's N1)", async () => {
+    const value = "X-Stand-In: never-shown";
+    // Each key is built from the URLs the tests already use: settings.repoUrl as written, and the push URL git answers
+    // with, which git matches separately (a URL's path by whole segments and letter case).
+    const repoUrl = settingsFor(await world()).repoUrl;
+    const pushUrl = new Fakes().pushUrl ?? "";
+    const cases: readonly (readonly [string, string, string])[] = [
+      [`http.${repoUrl}.extraheader`, value, "http.extraheader"],
+      [`http.${pushUrl}.extraheader`, value, "http.extraheader"],
+      ["http.extraheader", value, "http.extraheader"],
+      // An empty one too: for the repository's own URL it would drop the token's header, git keeping only the most specific URL's.
+      [`http.${repoUrl}.extraheader`, "", "http.extraheader"],
+      ["http.cookiefile", "never-shown.invalid", "http.cookiefile"],
+      ["http.sslcert", "never-shown.invalid", "http.sslcert"],
+      ["http.sslkey", "never-shown.invalid", "http.sslkey"],
+      // A password program, which git runs for a user name and password when the server refuses the token, prompts or no prompts.
+      ["core.askpass", "never-shown.invalid", "core.askPass"],
+    ];
+    for (const [key, setTo, named] of cases) {
+      const w = await world();
+      const fakes = new Fakes();
+      git(w.publisher, "config", key, setTo);
+      const { deps, logged } = depsFor(w, fakes);
+      const r = await publishJob(readyJob(w), recordOf(w), deps);
+      expect(r, key).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(reasonOf(r), key).toContain(named);
+      for (const text of [reasonOf(r), ...logged]) expect(text).not.toMatch(/never-shown|X-Stand-In/u);
+      expect(fakes.pushes(), key).toBe(0);
+      expect(fakes.calls.some((call) => call.args.includes("fetch")), key).toBe(false);
+      expect(fakes.ghCalls("create")).toHaveLength(0);
+    }
+  });
+
+  it("delivers from a clone whose extra header or other http settings are for another host", async () => {
+    const w = await world();
+    git(w.publisher, "config", "http.https://example.com/.extraheader", "X-Stand-In: for another host");
+    git(w.publisher, "config", "http.postBuffer", "524288000");
+    const fakes = new Fakes();
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+    expect(fakes.pushes()).toBe(1);
   });
 
   it("never runs a hook planted in the clone, the pre-push hook above all", async () => {
