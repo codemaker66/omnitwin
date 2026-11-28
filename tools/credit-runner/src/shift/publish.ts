@@ -261,19 +261,39 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
 }
 
 /**
- * Paths that name this machine, by kind: a drive path (`C:\`, `d:/`), a UNC
- * share (`\\host\share\`), or a home folder (`~/`, `/home/name`,
- * `/Users/name`, `%USERPROFILE%`, `$HOME`).
+ * Paths that name this machine, by kind, in Windows' spelling and in the
+ * spellings of the shells that run on it:
+ * - a drive path: `C:\`, `d:/`, and the same drive as Git Bash (`/c/...`),
+ *   Cygwin (`/cygdrive/c/...`) and WSL (`/mnt/c/...`) write it. The slash
+ *   before the letter must not follow a word character, a dot, a slash or a
+ *   dash, so a repository path (`src/a/b.ts`, `./a/b`) or a URL's own path
+ *   (`https://example.com/a/b`) is not one, nor is a route whose next segment
+ *   is a parameter (`/v/:venueSlug`); another route of one letter between
+ *   slashes is taken for one, which only refuses more.
+ * - a UNC share: `\\host\share\`, or with forward slashes `//host/share`, the
+ *   two slashes following neither a word character, a colon nor a slash, so a
+ *   URL's `scheme://` is not one.
+ * - a home folder: `~/`, `/home/name` (not after a word character, so
+ *   `src/home/x` passes), `/Users/name` wherever it stands (no repository path
+ *   holds that segment; a route's lower-case users segment passes), `$HOME`,
+ *   and, in any letter case as Windows and PowerShell read them,
+ *   `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `$env:USERPROFILE` and the like.
  */
-const MACHINE_PATHS: readonly (readonly [string, RegExp])[] = [
-  ["a drive path", /(?<![A-Za-z0-9])[A-Za-z]:[\\/]/u],
-  ["a UNC path", /\\\\[^\\\s]+\\/u],
-  ["a home-folder path", /(?<![\w.~-])~[\\/]|(?<![\w.-])\/(?:home|Users)\/[^/\s]|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE)%|\$(?:HOME\b|\{HOME\})/u],
+const MACHINE_PATHS: readonly (readonly [string, readonly RegExp[]])[] = [
+  ["a drive path", [/(?<![A-Za-z0-9])[A-Za-z]:[\\/]/u, /(?<![\w./-])\/(?:mnt\/|cygdrive\/)?[A-Za-z]\/(?=[^/\s:])/u]],
+  ["a UNC path", [/\\\\[^\\\s]+\\/u, /(?<![\w:/])\/\/[^/\s]+\/[^/\s]/u]],
+  [
+    "a home-folder path",
+    [
+      /(?<![\w.~-])~[\\/]|(?<![\w.-])\/home\/[^/\s]|\/Users\/[^/\s]|\$(?:HOME\b|\{HOME\})/u,
+      /%(?:USERPROFILE|HOMEPATH|HOMEDRIVE|APPDATA|LOCALAPPDATA)%|\$env:(?:USERPROFILE|HOMEPATH|HOMEDRIVE|APPDATA|LOCALAPPDATA|HOME)\b/iu,
+    ],
+  ],
 ];
 
 /** The kind of machine path `text` holds (MACHINE_PATHS), or null. */
 export function machinePathIn(text: string): string | null {
-  return MACHINE_PATHS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+  return MACHINE_PATHS.find(([, patterns]) => patterns.some((pattern) => pattern.test(text)))?.[0] ?? null;
 }
 
 /**
