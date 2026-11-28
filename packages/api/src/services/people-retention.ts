@@ -41,11 +41,15 @@ import type { PeopleTx } from "./people-records.js";
 //
 // Who is looked at is decided in one SQL query from each person's own
 // records, by the erasure's own rule of what is theirs (lapsedPeople):
-// someone in touch through those, and someone kept for a booking or a
-// contract with nothing left to remove, is never a candidate, so they cannot
-// crowd the front of the queue night after night. The step then checks
+// someone in touch through those is not a candidate, and nor is someone kept
+// for a booking or a contract whose every enquiry that never became a booking
+// is kept too, read through the same links the step reads, so such people do
+// not crowd the front of the queue night after night. The step then checks
 // everything of theirs, the records merged into them included (lastInTouch,
-// keptRecord), which can still keep a few.
+// keptRecord): it can still keep a few the reading took up (what keeps them
+// is on a merged record, or the reading counts as another person's an event
+// the step counts as theirs), and the reading never passes over someone the
+// step would take.
 //
 // One person or enquiry failing is counted (its SQLSTATE only) and the rest
 // go on; the next night tries it again. A night acts on at most
@@ -395,11 +399,14 @@ function lapsedPeople(cutoff: Date): SQL {
         -- An enquiry of theirs the step would remove: what keeps it is what
         -- keeps the step's records of that enquiry alone (keptRecord): a live
         -- booking pencilled out of it or on its events (those of its bookings, of the
-        -- layouts of its proposals and its own, and of deals made out of it), and
-        -- a contract or deposit on its proposals or events. The events its own
-        -- records are linked to (the spine's links) are left out: a booking
-        -- there can only make the step keep an enquiry this reads as spare, so
-        -- such a person is looked at, never passed over.
+        -- layouts of its proposals and its own, of deals made out of it, and the
+        -- events its own records point at: its link, its deals' and proposals'
+        -- links, and the events the join made for any of them), and a contract
+        -- or deposit on its proposals or events. A linked event is counted only
+        -- when no near deal's event, no near layout's event and no event another
+        -- live person's record points at: the step leaves out at least those, so
+        -- this never keeps an enquiry the step would remove (it may still read as
+        -- spare one the step keeps: such a person is looked at, never passed over).
         exists (
           select 1 from unnest(linked."ids") as se("id")
           cross join lateral (
@@ -423,6 +430,31 @@ function lapsedPeople(cutoff: Date): SQL {
               select sev."id" from "events" as sev
               where sev."opportunity_id" = any(deals."own")
                 and sev."opportunity_id" in (select sd2."id" from "opportunities" as sd2 where sd2."source_enquiry_id" = se."id")
+              union
+              select lk."id" from (
+                select sq."event_id" as "id" from "enquiries" as sq where sq."id" = se."id"
+                union
+                select so."event_id" from "opportunities" as so where so."source_enquiry_id" = se."id"
+                union
+                select spe."event_id" from "proposals" as spe
+                where spe."enquiry_id" = se."id"
+                  or spe."opportunity_id" in (select sd3."id" from "opportunities" as sd3 where sd3."source_enquiry_id" = se."id")
+                union
+                select sj."event_id" from "event_link_joins" as sj join "events" as sje on sje."id" = sj."event_id"
+                where sj."event_made" and sj."undone_at" is null
+                  and ((sj."subject_kind" = 'enquiry' and sj."subject_id" = se."id")
+                    or (sj."subject_kind" = 'opportunity' and sj."subject_id" in (
+                      select sd4."id" from "opportunities" as sd4 where sd4."source_enquiry_id" = se."id"))
+                    or (sj."subject_kind" = 'proposal' and sj."subject_id" in (
+                      select sp4."id" from "proposals" as sp4
+                      where sp4."enquiry_id" = se."id"
+                        or sp4."opportunity_id" in (select sd5."id" from "opportunities" as sd5 where sd5."source_enquiry_id" = se."id"))))
+              ) as lk
+              where lk."id" is not null
+                and not exists (select 1 from "events" as nde where nde."id" = lk."id" and nde."opportunity_id" = any(deals."near"))
+                and not exists (select 1 from "event_configuration_links" as ndl
+                  where ndl."event_id" = lk."id" and ndl."configuration_id" = any(props."near_layouts"))
+                and not ${tiedToAnotherPerson(sql`lk."id"`, sql`array[c."id"]`)}
             ) as "ids"
           ) as its_events
           where not exists (select 1 from "bookings" as sb where sb."enquiry_id" = se."id" and ${liveBooking("sb")}

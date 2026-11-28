@@ -486,14 +486,14 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     await booking(v, { eventId: wilmaEvent, kind: "ink", at: old });
 
     // What the pass reads from each person's own records, before any step:
-    // Rhona is in touch; Sorley and Tormod are kept with nothing to remove;
-    // Una and Wilma are due (Wilma's enquiry may be one to remove, which only
-    // her step decides); the lone enquiry is due.
+    // Rhona is in touch; Sorley and Tormod are kept with nothing to remove,
+    // and so is Wilma, whose enquiry the booking on its linked event keeps,
+    // as her step reads it; Una is due; the lone enquiry is due.
     const looked = await eraseLapsedPeople(db, { now, dryRun: true, limits: { examined: 0 } });
     expect({ ...looked, kept: [...looked.kept].sort((a, b) => a.personId.localeCompare(b.personId)) }).toEqual({
-      dryRun: true, off: false, people: 0, keptForBooking: 2, inTouch: 0, enquiries: 0, failed: 0, failedStates: [],
-      deferred: { people: 2, enquiries: 1 }, outOfTime: false,
-      kept: [sorley, tormod].sort().map((personId) => ({ venueId: v.venueId, personId })),
+      dryRun: true, off: false, people: 0, keptForBooking: 3, inTouch: 0, enquiries: 0, failed: 0, failedStates: [],
+      deferred: { people: 1, enquiries: 1 }, outOfTime: false,
+      kept: [sorley, tormod, wilma].sort().map((personId) => ({ venueId: v.venueId, personId })),
     });
 
     const pass = await eraseLapsedPeople(db, { now, startsOn: new Date("2024-01-01T00:00:00Z") });
@@ -1325,6 +1325,99 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await count("enquiries WHERE id = $1", [spare])).toBe(0);
     expect(await names(made)).toEqual({ name: "Yolanda Keptwell", client_name: "Yolanda Keptwell" });
   });
+
+  // The pass's reading of a kept person's enquiry that never became a booking
+  // takes that enquiry's own links, as its step does (keptRecord of the
+  // enquiry alone): one the step keeps through a link is read as kept, so a
+  // person with nothing left to remove is not looked at night after night.
+
+  it("the 24-month pass reads a kept person's enquiry kept only through its link as kept: she is not looked at, and the person due behind her is erased", async () => {
+    const v = await venueIn(pool, "retention, a spare enquiry kept through its link");
+    // Earlier than every other case's records, so she and the person behind her head the queue.
+    const earliest = new Date("2019-01-02T00:00:00Z");
+    const mairi = await person(v, "Mairi Stuckwell", earliest);
+    const booked = await enquiry(v, { contactId: mairi, name: "Mairi Stuckwell", at: earliest });
+    await booking(v, { eventId: await event(v, "TEST ONLY her booked event", null), enquiryId: booked, kind: "ink", at: earliest });
+    const spare = await enquiry(v, { contactId: mairi, name: "Mairi Stuckwell", at: earliest });
+    const linkedTo = await event(v, "TEST ONLY linked event", null);
+    await link(pool, "enquiries", spare, linkedTo);
+    await booking(v, { eventId: linkedTo, kind: "ink", at: earliest });
+    const next = new Date(earliest.getTime() + 86_400_000);
+    const quinn = await person(v, "Quinn Duewell", next);
+    await enquiry(v, { contactId: quinn, name: "Quinn Duewell", at: next });
+
+    expect(await keptByReading(v)).toEqual([mairi]);
+    const night = await eraseLapsedPeople(db, { now: passNow, startsOn: new Date("2024-01-01T00:00:00Z"), limits: { examined: 1 } });
+    expect(night).toMatchObject({ off: false, failed: 0 });
+    expect(await count("contacts WHERE id = $1 AND erased_at IS NOT NULL", [quinn])).toBe(1);
+    expect(await count("enquiries WHERE id = $1", [spare])).toBe(1);
+  });
+
+  it("the 24-month pass reads a kept person's enquiry kept through its deal's link, its proposal's link or the join's record of it as kept, as its step does", async () => {
+    // The join's record first: the join's run would also join the enquiries made below.
+    const vm = await venueIn(pool, "retention, a spare enquiry kept through the join's record");
+    const { personId: nessa } = await keptByAnInk(vm, "Nessa Keptwell");
+    const { spare: nessas, made } = await spareAndMade(vm, nessa, "Nessa Keptwell");
+    await link(pool, "enquiries", nessas, await event(vm, "TEST ONLY where her enquiry went", null));
+    await booking(vm, { eventId: made, kind: "ink", at: longAgo });
+
+    const vd = await venueIn(pool, "retention, a spare enquiry kept through its deal's link");
+    const { personId: dora } = await keptByAnInk(vd, "Dora Keptwell");
+    const doras = await enquiry(vd, { contactId: dora, name: "Dora Keptwell", at: longAgo });
+    const dealt = await event(vd, "TEST ONLY her deal's event", null);
+    await link(pool, "opportunities", await deal(vd, { title: "TEST ONLY her deal", enquiryId: doras, at: longAgo }), dealt);
+    await booking(vd, { eventId: dealt, kind: "ink", at: longAgo });
+
+    const vp = await venueIn(pool, "retention, a spare enquiry kept through its proposal's link");
+    const { personId: pearl } = await keptByAnInk(vp, "Pearl Keptwell");
+    const pearls = await enquiry(vp, { contactId: pearl, name: "Pearl Keptwell", at: longAgo });
+    const proposed = await event(vp, "TEST ONLY her proposal's event", null);
+    await link(pool, "proposals", await proposal(vp, { title: "TEST ONLY her proposal", status: "draft", enquiryId: pearls, at: longAgo }), proposed);
+    await booking(vp, { eventId: proposed, kind: "ink", at: longAgo });
+
+    expect(await keptByReading(vm)).toEqual([nessa]);
+    expect(await keptByReading(vd)).toEqual([dora]);
+    expect(await keptByReading(vp)).toEqual([pearl]);
+  });
+
+  it("the 24-month pass still reads as spare an enquiry whose linked event another live person's enquiry points at too, and its step removes it", async () => {
+    // The step leaves such an event out of what keeps the enquiry; the reading
+    // must not count it either, or it would pass over an enquiry the step removes.
+    const v = await venueIn(pool, "retention, a spare enquiry's link shared with another person");
+    const { personId: kara } = await keptByAnInk(v, "Kara Keptwell");
+    const spare = await enquiry(v, { contactId: kara, name: "Kara Keptwell", at: longAgo });
+    const shared = await event(v, "TEST ONLY a shared event", null);
+    await link(pool, "enquiries", spare, shared);
+    const lia = await person(v, "Lia Elsewhere");
+    await link(pool, "enquiries", await enquiry(v, { contactId: lia, name: "Lia Elsewhere" }), shared);
+    await booking(v, { eventId: shared, kind: "ink", at: longAgo });
+
+    expect(await keptByReading(v)).toEqual([]);
+    await passKeeps(v, kara);
+    expect(await count("enquiries WHERE id = $1", [spare])).toBe(0);
+  });
+
+  it("the 24-month pass still reads as spare an enquiry whose linked event is laid out from a proposal of another live person's deal made from it, and its step removes it", async () => {
+    const v = await venueIn(pool, "retention, a spare enquiry's link laid out from a near deal's proposal");
+    const { personId: maeve } = await keptByAnInk(v, "Maeve Keptwell");
+    const spare = await enquiry(v, { contactId: maeve, name: "Maeve Keptwell", at: longAgo });
+    const mo = await person(v, "Mo Leadwell");
+    const nearDeal = await deal(v, { title: "TEST ONLY Mo's dinner", enquiryId: spare, leadId: mo, at: longAgo });
+    const laid = await event(v, "TEST ONLY a laid-out event", null);
+    const plan = await id(`INSERT INTO configurations (space_id, venue_id, name, layout_style)
+      VALUES ($1, $2, 'TEST ONLY plan', 'dinner-rounds') RETURNING id`, [v.rooms.hall, v.venueId]);
+    await pool.query(`INSERT INTO event_configuration_links (event_id, configuration_id, link_type)
+      VALUES ($1, $2, 'source_configuration')`, [laid, plan]);
+    const mos = await proposal(v, { title: "TEST ONLY Mo's proposal", status: "draft", dealId: nearDeal, enquiryId: spare, at: longAgo });
+    await pool.query("UPDATE proposals SET configuration_id = $2 WHERE id = $1", [mos, plan]);
+    await link(pool, "enquiries", spare, laid);
+    await booking(v, { eventId: laid, kind: "ink", at: longAgo });
+
+    expect(await keptByReading(v)).toEqual([]);
+    await passKeeps(v, maeve);
+    expect(await count("enquiries WHERE id = $1", [spare])).toBe(0);
+  });
+
 
   it("an event the join made from the title of someone else's proposal they only answered on is near them, and loses their name", async () => {
     const v = await venueIn(pool, "erasure, a proposal answered on");
