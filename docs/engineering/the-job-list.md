@@ -347,7 +347,7 @@ while the pool has it lent out, and the client then emits an error that, with no
 listener, would end the API process (measured on `pg` with the API's own pool, both
 with this limit and without it, when a server ends the session of a client in use).
 `createDbConnection` gives every pooled client a listener for that (T-774, a change of
-its own that lands on master first; this list must not merge before it). The transaction
+its own that merged to master first, in #508; this list builds on it). The transaction
 then rejects, the pool discards the client when it is given back, and the next call runs
 on a new connection. The caller sees Drizzle's failed rollback ("Failed query:
 rollback", with the client's own error, "not queryable" or the connection's end, as its
@@ -365,8 +365,11 @@ statement: "finishJob failed (SQLSTATE 55P03)." when the error or anything in it
 chain carries a SQLSTATE (a code, not a value: 55P03 a refused lock wait, 57014 a
 statement the server ended), "afterPass failed: the database connection was ended."
 when the driver ran a statement and no SQLSTATE came back, which is how a session the
-server ended looks, and the error's own text through `jobErrorText` otherwise ("passed
-its time limit of N ms." when the worker stopped waiting first). That text goes to the
+server ended looks (a code the operating system put on a socket's error, such as EPIPE,
+is not taken for a SQLSTATE: only a code on the server's own error, which carries its
+severity, is), and the error's own text through `jobErrorText` for any other failure.
+When the worker stopped waiting before any answer came, the text is the worker's own:
+"<call> passed its time limit of N ms.". That text goes to the
 `job.worker-fault` alert and to the error log line; `/health/worker` and Stuck work show
 only which part failed (`database` or `loop`), never the text.
 
@@ -402,15 +405,17 @@ lost (with a row that went away, or with a button disabled while it worked: Chro
 then moves focus to the page's body) or is still in the row that acted. After an action
 it goes back to that row's own control if the job is still listed, and otherwise to the
 heading; after a read a person asked for, to the heading; after the self-test (its
-verdict or its failure), to "Run the self-test", which is enabled again by then. Focus
-the person has moved elsewhere meanwhile is left where it is. The self-test's verdict
+verdict or its failure), to "Run the self-test", which is enabled again by then, unless
+a row's action is still out, whose own control gets focus back when it ends. Focus the
+person has moved elsewhere meanwhile is left where it is. The self-test's verdict
 and each action that went through ("Put back on the list: jobs.selftest, The platform."
 or "Closed: jobs.daily, The platform.") are said in one polite live region in the
 header, there from the first render. A refusal is shown in the server's own words (or
 "This could not be done." when it gave none): under the job's row while the job is
 listed, and, for a job that has left the list by the time the list is read again, above
-the table, followed by the job's kind in brackets ("This job has already run.
-(jobs.selftest)"). A refusal with no row stands until the next Try again or Close begins.
+the table, as one run of text at the start of its alert: the words, a space, and the job's
+kind in brackets ("This job has already run. (jobs.selftest)"). A refusal with no row
+stands until the next Try again or Close begins.
 
 A queued job of a kind or version no server reads is not on the page, which lists dead
 jobs only, and cannot be closed from it (Close answers 409 `JOB_NOT_STUCK`). Restore a
@@ -598,10 +603,15 @@ migration).
 - Production's driver. What happens when a server ends the session of a client the pool
   has lent out (the process ended, before T-774's listener; now it lives, the
   transaction rejects and the pool discards the client) was measured on `pg`, the local
-  branch of `createDbConnection`. The Neon driver production uses bundles the same pool
-  and client code, which was read, not run; nor is it known whether Neon's proxy passes
-  the server's own message on before it closes the connection. The pooled rehearsal
-  (Switch the worker on, step 1) runs it.
+  branch of `createDbConnection`. The Neon driver production uses bundles its own copy
+  of that pool (with pg 8.8.0), which emits the same connect, acquire and release events
+  and emits `error` whenever a connection ends unexpectedly; that was read in its
+  source, not run, and it is not known whether Neon's proxy passes the server's own
+  message on before it closes the connection. The pooled rehearsal (Switch the worker
+  on, step 1) runs it.
+- Stuck work in a browser: the walk on this head read the browser's accessibility tree;
+  no screen reader was run. It used one browser engine, on a development build, and did
+  not test reduced motion, zoom or high contrast.
 - What an alert carries in Sentry: seen only against a stand-in ingest in the tests,
   not in a Sentry project.
 - Two servers on one list: `jobs-two-process-postgres.test.ts` runs two processes in CI;
@@ -726,11 +736,12 @@ migration. PostgreSQL ends one of the two with 40P01 after `deadlock_timeout`. N
 is lost: each is one transaction, and the one ended rolls back whole. A deploy that
 fails so is run again; an erasure that fails so is tried again (the nightly clean-up's
 run exits 1 and the person is erased the next night; an erasure on request answers 409,
-"Someone else changed this at the same moment. Please try again."). The other order would deadlock with the opposite writer
-and stall email traffic behind every wait, so this one is kept, and the merge is made
-with no erasure in progress and outside the nightly clean-up run (02:00 UTC).
+"Someone else changed this at the same moment. Please try again."). The other order
+would deadlock with the opposite writer and stall email traffic behind every wait, so
+this one is kept, and the merge is made with no erasure in progress and outside the
+nightly clean-up run (02:00 UTC).
 
-This pull request must not merge before T-774, a change of its own that lands on master
-first: `createDbConnection`'s listener for a client the server ends while it is lent
-out (see How the worker runs). The worker's idle limit ends such sessions, and without
-that listener ending one would end the API process.
+This pull request builds on T-774, a change of its own that merged to master first (#508,
+28 November): `createDbConnection`'s listener for a client the server ends while it is
+lent out (see How the worker runs). The worker's idle limit ends such sessions, and
+without that listener ending one would end the API process.
