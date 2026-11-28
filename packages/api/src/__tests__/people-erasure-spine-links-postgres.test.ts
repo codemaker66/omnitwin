@@ -1418,6 +1418,45 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await count("enquiries WHERE id = $1", [spare])).toBe(0);
   });
 
+  // Every removal of an enquiry takes the join's exact copy of its name off
+  // the events it made (by column), after any reword by names: a name the
+  // erasure's own rule does not read as a full name leaves them too.
+
+  it("an erasure takes the join's exact copy of a name it does not read as a full name off the events the join made: one word, a word of one letter, and its deal's event's client name", async () => {
+    const v = await venueIn(pool, "erasure, the join's exact copies");
+    const ada = await person(v, "Ada Lovell");
+    const oneWord = await enquiry(v, { contactId: ada, name: "Ada", replied: true });
+    const oneLetter = await enquiry(v, { contactId: ada, name: "J Lovell", replied: true });
+    const forDeal = await enquiry(v, { contactId: ada, name: "Ada", eventType: "venue-enquiry", replied: true });
+    const dealId = await deal(v, { title: "TEST ONLY a dinner", enquiryId: forDeal });
+    await join();
+    const madeOne = await eventOf("enquiries", oneWord);
+    const madeLetter = await eventOf("enquiries", oneLetter);
+    const dealEvent = await eventOf("opportunities", dealId);
+    expect(await names(madeOne)).toEqual({ name: "Ada", client_name: "Ada" });
+    expect(await names(madeLetter)).toEqual({ name: "J Lovell", client_name: "J Lovell" });
+    expect(await names(dealEvent)).toEqual({ name: "TEST ONLY a dinner", client_name: "Ada" });
+
+    expect(await erase(v, ada)).toMatchObject({ ok: true, counts: { people: 1, enquiries: 3 } });
+    expect(await names(madeOne)).toEqual({ name: "Event", client_name: null });
+    expect(await names(madeLetter)).toEqual({ name: "Event", client_name: null });
+    expect(await names(dealEvent)).toEqual({ name: "TEST ONLY a dinner", client_name: null });
+  });
+
+  it("the 24-month pass, removing a lone enquiry, takes the join's exact copy of a name it does not read as a full name off the event the join made", async () => {
+    const v = await venueIn(pool, "retention, lone enquiries' exact copies");
+    const oneWord = await enquiry(v, { name: "Ottoline", replied: true, at: longAgo });
+    const oneLetter = await enquiry(v, { name: "K Wordsworth", replied: true, at: longAgo });
+    await join();
+    const madeOne = await eventOf("enquiries", oneWord);
+    const madeLetter = await eventOf("enquiries", oneLetter);
+    expect(await names(madeOne)).toEqual({ name: "Ottoline", client_name: "Ottoline" });
+
+    expect(await eraseLapsedPeople(db, { now: passNow, startsOn: new Date("2024-01-01T00:00:00Z") })).toMatchObject({ off: false, failed: 0 });
+    expect(await count("enquiries WHERE id = ANY($1::uuid[])", [[oneWord, oneLetter]])).toBe(0);
+    expect(await names(madeOne)).toEqual({ name: "Event", client_name: null });
+    expect(await names(madeLetter)).toEqual({ name: "Event", client_name: null });
+  });
 
   it("an event the join made from the title of someone else's proposal they only answered on is near them, and loses their name", async () => {
     const v = await venueIn(pool, "erasure, a proposal answered on");

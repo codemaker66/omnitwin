@@ -1374,7 +1374,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     .returning({ id: enquiries.id, name: enquiries.name });
   // A kept person's spare enquiries go with nothing reworded; an event the
   // join made from one loses what it still holds of the name it copied.
-  const unnamed = ofAKeptPerson(records) ? await unnameLeftEvents(tx, records, deleted) : [];
+  // After the reword above (which a kept person's removal skips): what the
+  // join copied, exactly, from a removed enquiry's name leaves the events it
+  // made, a name the reword does not read as a full name among it.
+  const unnamed = await unnameLeftEvents(tx, records, deleted, { nothingPointsAt: ofAKeptPerson(records) });
 
   // A lead has no venue. Its address is one of theirs, or one their deleted
   // enquiries were sent from, that no other live person here holds; another
@@ -1457,14 +1460,18 @@ async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
 }
 
 /**
- * A kept person's enquiry that never became a booking is deleted with nothing
- * reworded. The join of old records named an event it made for an enquiry,
- * and the event's client, from the enquiry's name; it gave an event it made
- * for the enquiry's deal or proposal the enquiry's name as its client
- * (event_link_joins: made, in force). Once the enquiry is gone a later erasure
- * of the person may not find those events, so, after the delete, among the
- * records' events (all of which the person's own erasure attempt holds FOR
- * UPDATE):
+ * The join of old records named an event it made for an enquiry, and the
+ * event's client, from the enquiry's name; it gave an event it made for the
+ * enquiry's deal or proposal the enquiry's name as its client
+ * (event_link_joins: made, in force). Every removal of an enquiry runs this
+ * after the delete, among the records' events (all of which the removal
+ * holds FOR UPDATE), and after any reword by names: an erasure's reword
+ * changes what it reads as a full name, and the exact copy of a name it does
+ * not (one word, a word of one letter) still holds the removed name, which
+ * goes as below. A kept person's enquiry that never became a booking is
+ * deleted with nothing reworded, and once it is gone a later erasure of the
+ * person may not find those events, so for it (`nothingPointsAt`) the first
+ * rule applies as well:
  *   - an event made for an enquiry that no longer exists, that nothing points
  *     at any more (no row of a table with a key to it or to one of its phases,
  *     and no deal or client account of its own), is named "Event" and its
@@ -1485,10 +1492,12 @@ async function unnameLeftEvents(
   tx: PeopleTx,
   records: ErasureRecords,
   removed: readonly { readonly id: string; readonly name: string }[],
+  options: { readonly nothingPointsAt: boolean },
 ): Promise<readonly string[]> {
   const reached = distinct([...records.eventIds, ...records.nearby.eventIds]);
   if (reached.length === 0) return [];
   const copied = removed.flatMap((row) => joinedNameOf(row.name));
+  if (copied.length === 0 && !options.nothingPointsAt) return [];
   const holdsCopy = (column: SQL): SQL => (copied.length === 0 ? sql`false` : sql`${column} in (${sql.join(copied, sql`, `)})`);
   const madeIn = (subject: SQL): SQL => sql`exists (select 1 from "event_link_joins" as "made"
     where "made"."event_id" = "ev"."id" and "made"."venue_id" = ${records.venueId}
@@ -1498,7 +1507,7 @@ async function unnameLeftEvents(
   const forItsDealOrProposal = madeIn(sql`(("made"."subject_kind" = 'opportunity' and ${among(sql`"made"."subject_id"`, [...records.dealIds, ...records.nearby.dealIds])})
     or ("made"."subject_kind" = 'proposal' and ${among(sql`"made"."subject_id"`, [...records.proposalIds, ...records.nearby.proposalIds])}))`);
   const ownsNothing = sql`"ev"."opportunity_id" is null and "ev"."client_account_id" is null`;
-  const unused = sql`(${ownsNothing} and not (${await pointedAtEvent(tx)}))`;
+  const unused = options.nothingPointsAt ? sql`(${ownsNothing} and not (${await pointedAtEvent(tx)}))` : sql`false`;
   const orphan = sql`(${forGoneEnquiry} and ${unused})`;
   const nameGoes = sql`(${orphan} or (${forGoneEnquiry} and ${holdsCopy(sql`"ev"."name"`)}))`;
   const clientGoes = sql`(${orphan} or ((${forGoneEnquiry} or ${forItsDealOrProposal}) and ${holdsCopy(sql`"ev"."client_name"`)}))`;
