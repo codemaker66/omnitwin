@@ -9,7 +9,7 @@ import { dollars, localDay, toCents } from "./measures.js";
 import { NO_TOKEN_REASON, openPrCount, publishJob, TOKEN_UNREADABLE_REASON, viewPullRequest, type PublishDeps } from "./publish.js";
 import { exceedsDayCap, nextHeartbeat, reserveLimits, roomOf, runningPerPot, storedLastStartAt, type OpenPrs, type RoomInput } from "./room.js";
 import type { ShiftSettings } from "./settings.js";
-import { collectStep, followStep, readEmptyUntil, reserveStep, startStep, sweepUnheldSessions, type StepDeps } from "./steps.js";
+import { collectStep, followStep, readEmptyUntil, reserveStep, startStep, sweepUnheldSessions, type MadeThisTick, type StepDeps } from "./steps.js";
 import { withTickLock, type TickLockHandle } from "./tick-lock.js";
 
 export { TICK_LOCK, TICK_LOCK_STALE_MS, withTickLock, type TickLockHandle } from "./tick-lock.js";
@@ -416,13 +416,15 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   const openPrs: OpenPrs = pass.inStatus("waiting").length > 0 && pass.stopped() === null ? await countOpenPrs(deps, pass) : { kind: "not-asked" };
   const room = roomOf({ settings, jobs: pass.all(), ledger, emptyUntil, now, paused, openPrs, unreadableJobs: read.unreadable.length });
 
+  // What this tick's starts send creates for, held for this tick's sweep even when a start's last save fails.
+  const madeThisTick: MadeThisTick = { runIds: new Set(), sessionIds: new Set() };
   if (room.startStops.length > 0) {
     deps.log(`starts nothing: ${room.startStops.join("; ")}`);
   } else {
     // Quiet hours and the pause hold back only a start that would create a session.
     const holdFresh = room.freshStops.length > 0 ? room.freshStops.join("; ") : undefined;
     // A start asks the lock once more just before it saves its start, so a tick that lost its lock creates nothing.
-    const startDeps: TickDeps = { ...deps, stillHoldsLock: () => lock.refresh() };
+    const startDeps: TickDeps = { ...deps, stillHoldsLock: () => lock.refresh(), madeThisTick };
     for (const job of pass.inStatus("reserved")) {
       const next = await pass.advance(job, (current) => startStep(current, startDeps, holdFresh));
       if (next.status === "building") pass.started += 1;
@@ -436,7 +438,7 @@ async function runPasses(deps: TickDeps, lock: TickLockHandle, started: { pass: 
   if (pass.stopped() === null) {
     const keyFiles = await keyFilesOf(settings);
     const swept = await sweepUnheldSessions(
-      { jobs: pass.all(), unreadable: read.unreadable.map((entry) => entry.folder), pots: settings.pots.filter((pot) => keyFiles.get(pot.id) === true) },
+      { jobs: pass.all(), unreadable: read.unreadable.map((entry) => entry.folder), pots: settings.pots.filter((pot) => keyFiles.get(pot.id) === true), madeThisTick },
       { ...deps, stillHoldsLock: () => lock.refresh() },
     );
     if (swept.length > 0) {

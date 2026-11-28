@@ -1348,6 +1348,28 @@ describe("the tick's sweep of sessions no job holds", () => {
     expect(api.listedSince.at(-1)).toBe(iso(at(-40)));
   });
 
+  it("leaves alone, for the rest of the tick, a session a start made in it, though the job's save after the create failed, so the next look adopts it (the review's PROBE-F)", async () => {
+    const api = fake();
+    const create = api.createSession;
+    const folder = path.join(queueDir, ID);
+    api.createSession = async (params) => {
+      const made = await create(params);
+      await rename(folder, `${folder}-away`);
+      return made;
+    };
+    const reserved = await jobIn("reserved");
+    const madeThisTick = { runIds: new Set<string>(), sessionIds: new Set<string>() };
+    await expect(startStep(reserved, depsWith(api, { madeThisTick }))).rejects.toThrow();
+    await rename(`${folder}-away`, folder);
+    // The tick's pass still holds the job as it was before the step, and the sweep runs after the start pass.
+    api.statuses = ["running"];
+    expect(await sweep(api, [reserved], { madeThisTick })).toEqual([]);
+    expect([api.interrupts, api.archived, await settles()]).toEqual([0, [], []]);
+    clock = at(2);
+    const adopted = await startStep((await stateOf())!, depsWith(api));
+    expect([adopted.status, adopted.sessionId, api.created]).toEqual(["building", "sesn_1", 1]);
+  });
+
   it("books a session once though its listing yields it twice in one sweep", async () => {
     const twice = listing("sesn_twice", { lane: "shift", job: "gone-job", task: "gone-job", run: EARLIER_RUN });
     const api = fake(finished(), { sessions: [twice, twice] });

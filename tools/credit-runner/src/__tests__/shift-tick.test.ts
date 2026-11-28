@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync } from "node:fs";
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1061,5 +1061,28 @@ describe("tick: the sweep of sessions no job holds", () => {
     expect(Date.parse(api.listedSince[0] ?? "")).toBeLessThanOrEqual(Date.parse(api.createTimes[0] ?? ""));
     expect([api.interrupts, api.archived]).toEqual([0, []]);
     expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle")).toEqual([]);
+  });
+
+  it("leaves alone, in the same tick, the session a start made though saving the job after the create failed, and the next tick adopts it", async () => {
+    await jobIn("job-s", "reserved", { reservedAt: iso(minutesAgo(1)) });
+    const api = finishedApi();
+    const create = api.createSession;
+    const folder = path.join(queueDir, "job-s");
+    // The create succeeds; the save of its session id that follows cannot be written.
+    api.createSession = async (params) => {
+      const made = await create(params);
+      await rename(folder, `${folder}-away`);
+      return made;
+    };
+    await tick(tickDeps({ apis: new Map([["pot-1", api]]) }));
+    await rename(`${folder}-away`, folder);
+    expect([api.created, api.interrupts, api.archived]).toEqual([1, 0, []]);
+    expect(await kinds()).toEqual(["reserve"]);
+    expect(await jobById("job-s")).toMatchObject({ status: "reserved", sessionId: null, runId: expect.stringMatching(/^[0-9a-f-]{36}$/u) });
+    api.createSession = create;
+    clock = new Date(clock.getTime() + TICK_MS);
+    await tick(tickDeps({ apis: new Map([["pot-1", api]]) }));
+    expect(await jobById("job-s")).toMatchObject({ status: "building", sessionId: "sesn_1" });
+    expect([api.created, await kinds()]).toEqual([1, ["reserve"]]);
   });
 });

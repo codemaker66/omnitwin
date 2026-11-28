@@ -64,6 +64,24 @@ export interface StepDeps {
    * reservation given back), so it creates nothing. Left out, nothing is asked.
    */
   readonly stillHoldsLock?: () => Promise<boolean>;
+  /**
+   * What this tick's starts have sent creates for, kept for the rest of the
+   * tick (the tick passes one record to its starts and its sweep). Left out,
+   * nothing is kept.
+   */
+  readonly madeThisTick?: MadeThisTick;
+}
+
+/**
+ * A start's run id, once its start is saved and a create may go out, and the
+ * session id once the create returns. The tick's sweep leaves these sessions
+ * alone, so a start whose save after the create failed (the tick's pass then
+ * still holds the job as it was) is never stopped in its own tick: the next
+ * tick's look adopts the session by its run id.
+ */
+export interface MadeThisTick {
+  readonly runIds: Set<string>;
+  readonly sessionIds: Set<string>;
 }
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -519,6 +537,8 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
   const runId = randomUUID();
   // From this save on a session may exist: every later tick looks for it, by its run id, before it creates.
   const starting = await save(deps, { ...job, startedAt: iso(now), runId, runDir, baseSha, reason: null, updatedAt: iso(now) });
+  // And this tick's sweep leaves it alone, whatever happens to the job's later save.
+  deps.madeThisTick?.runIds.add(runId);
   // startSession writes the run folder and kickoff.md before it sends the create. The create is marked as it
   // goes out, so a failure before it (sent: false) is this machine's own, and nothing can have been made.
   const create = { sent: false };
@@ -557,6 +577,7 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
     // Once the create has gone out, whatever failed, the session may exist: createFailed decides.
     return createFailed(starting, pot, deps, now, error);
   }
+  deps.madeThisTick?.sessionIds.add(sessionId);
   // Saved before anything else; if this save fails, the next tick finds the session by its metadata.
   const building = await save(deps, { ...move(starting, "building", `session ${sessionId} started in ${pot.id}`, now), sessionId });
   deps.log(`job ${job.id}: session ${sessionId} started in ${pot.id}`);
@@ -909,6 +930,8 @@ export interface SweepInput {
   readonly unreadable: readonly string[];
   /** The pots to sweep: every pot whose key file is there. */
   readonly pots: readonly Pot[];
+  /** What this tick's starts sent creates for (StepDeps.madeThisTick): left alone. */
+  readonly madeThisTick?: MadeThisTick;
 }
 
 /** A session the sweep stopped and booked. */
@@ -927,10 +950,11 @@ export interface SweptSession {
  *
  * - Held, and left alone: a session a job has as its session id, or one that
  *   carries the run id of its job's current start (that start's look adopts
- *   it, even in a tick where the look failed). A session naming a job whose
- *   folder could not be read this tick is left alone too: who holds it is
- *   not known. Another lane's sessions are never touched, so a pot's key
- *   must serve one shift work root only.
+ *   it, even in a tick where the look failed), or one a start in this tick
+ *   sent a create for (madeThisTick), though the job's save after it failed.
+ *   A session naming a job whose folder could not be read this tick is left
+ *   alone too: who holds it is not known. Another lane's sessions are never
+ *   touched, so a pot's key must serve one shift work root only.
  * - Unsettled: no settle line has its session id, whatever job it names.
  * - Each is stopped (the launcher's stop) and booked as an extra (one line per
  *   session id, its job's extra name, not known) in the pot's current cycle,
@@ -947,6 +971,8 @@ export interface SweptSession {
  *   then earlier than now: a day after the earliest such a session can have
  *   been made, which for a job's own session is its earliestSessionOf, and
  *   for one naming an unreadable job folder is where this sweep listed from.
+ *   A session made in this tick needs no such care: every later look-back
+ *   reaches it.
  * - A pot whose sweep fails (no client, a listing or a booking that throws) is
  *   logged and tried again next tick; nothing is released and the tick goes on.
  */
@@ -957,6 +983,7 @@ export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Pr
   };
   const byId = new Map(input.jobs.map((job) => [job.id, job]));
   const holderOf = new Map(input.jobs.flatMap((job) => (job.sessionId === null ? [] : [[job.sessionId, job] as const])));
+  const made = input.madeThisTick;
   const unreadable = new Set(input.unreadable);
   const lastSwept = await readLastSwept(deps.settings.workRoot, log);
   const oldestJob = Math.min(now.getTime(), ...input.jobs.map((job) => Date.parse(job.history[0]?.at ?? job.updatedAt)));
@@ -976,6 +1003,7 @@ export async function sweepUnheldSessions(input: SweepInput, deps: StepDeps): Pr
       for await (const session of api.listSessions(createdSince)) {
         if (session.metadata.lane !== SHIFT_LANE || settled.has(session.id)) continue;
         const { run } = session.metadata;
+        if (made !== undefined && (made.sessionIds.has(session.id) || (run !== undefined && made.runIds.has(run)))) continue;
         const holder = holderOf.get(session.id);
         if (holder !== undefined) {
           keepFrom = Math.min(keepFrom, earliestSessionOf(holder));
