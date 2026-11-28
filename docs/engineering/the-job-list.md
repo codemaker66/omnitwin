@@ -117,7 +117,16 @@ not carry the job's version.
   returns leaves the job `running` until its claim runs out. From `completeIn` until
   that transaction ends, the job's row is held: a pass that puts claims back passes
   over it, and a later pass puts the job back only if the transaction rolled back and
-  the claim has run out.
+  the claim has run out. A handler that keeps that transaction open past its limit is
+  not recorded as a failed try: the worker's own record of the try waits on the row
+  and is refused by the server at half the worker's call limit (5 seconds), twice, so
+  its pass ends as a `database` fault (one `job.worker-fault` alert, cleared by the next
+  pass that completes) and the row stays `running` with the try counted. When the
+  transaction commits, the job is `done`; when it rolls back, a later pass puts it
+  back as a lost claim, and a second such run makes it `dead` whatever its tries. Each
+  pass on any server that finds the claim run out and still standing logs a warning
+  naming the job (see How the worker runs); nothing else tells anyone until the daily
+  check, which counts claims run out for over an hour.
 - **Throw:** a failed try (see Retries). `PermanentJobError` makes the job `dead` at
   once. `RetryJobIn(seconds, message)` asks for its own wait instead of the usual one;
   the worker holds it between 1 second and 7 days, and the try still counts.
@@ -184,10 +193,17 @@ Each rule is for the author of a kind. The reason follows it.
   it has no tries left, it is `dead`. A claim counts as a try. On a slow database a
   lost claim can be counted although its server lived: the result could not be
   recorded before the claim ran out, and the pass that puts claims back reached the
-  row first.
-- **A handler that does not answer** is ended by its own limit and recorded as a failed
-  try: "The handler passed its time limit of N ms." Its signal is aborted and the worker
-  goes on; anything the handler does later is caught and logged.
+  row first. A lost claim's reason, "The server that took this job never answered.",
+  can also mean that the server lived but could not record the try: when both of its
+  attempts to record a failed try are refused (a held row, a database fault), the
+  handler's own reason is in no log line and on no row, and the claim stands until it
+  runs out.
+- **A handler that does not answer** is ended by its own limit, its signal is aborted
+  and the worker goes on; anything the handler does later is caught and logged. The try
+  is recorded as failed ("The handler passed its time limit of N ms."), except when the
+  handler has already called `completeIn` and its transaction still holds the job's
+  row: then the record is refused, the pass is a `database` fault, and no failed try is
+  written (see Return, above).
 - **A server that is stopping** takes nothing new and waits up to 18 seconds
   (`JOB_WORKER_STOP_GRACE_MS` in `index.ts`) for the job it is running. No limit is
   over 15 seconds, so a handler that never answers is ended by its limit inside that
@@ -243,7 +259,11 @@ as `jobs.daily` is built (`dailyJob` returns a `RepeatingJob`) and add it to the
 returns an instant that is not after it (an invalid date included), is skipped: it gets
 no run, it is logged at error level on every pass, and it raises `job.list-stuck` once
 for each kind in a server's life. The other kinds still get their runs, and the pass
-completes. A failure to write a run is still a database fault.
+completes. A failure to write a run is still a database fault, and it holds back every
+kind's run, not only its own: `afterPass` is one bounded transaction, so one kind's write
+that fails or waits past the limit rolls back the runs every other kind wrote in that
+pass. They are written again by the next pass that completes (in this stage there is
+one repeating kind, written a day ahead).
 
 Repeating kinds belong to the platform, not to a venue, in this stage: a run carries no
 venue id, so `enqueueJob` refuses a venue kind. `jobs.daily` runs at 03:00 UTC
@@ -285,24 +305,70 @@ and the next boundary. A claim that has already run out and still stands when th
 plans is planned 60 seconds ahead (`STANDING_CLAIM_RECHECK_SECONDS` in `store.ts`), not
 at once: one the pass's recovery passed over because another transaction held its row,
 or one that ran out after that recovery ran. So a held row does not wake every server
-four times a second. The boundary is the next whole multiple of
-`JOBS_MAX_SLEEP_MINUTES` since the epoch: with 60, the top of the hour. The worker does
-not poll. It asks the database when its timer fires, when it starts, and when this
-process pokes it; pokes that arrive during a pass fold into one more pass. Every pass
+four times a second. The same minute also delays a claim that is not held but ran out
+during a long pass: it is put back up to a minute later than its expiry (unless another
+server wakes then, or a poke comes), and then waits out its 5 minutes. At each pass
+that plans such a claim, the worker logs a warning that names up to 10 of them by job
+id and kind (never a payload) and says how many more there are
+(`STANDING_CLAIMS_NAMED`): a log line, not an alert, because it comes again at every
+recheck a minute apart, while the alerts each say one event once. A due queued row that
+another server's claim has written but not yet committed is not planned that way: it
+reads as due, so every other server passes every 250 ms until that claim commits or the
+server ends it, which with a stalled client is at the worker's call limit (below). The
+boundary is the next whole multiple of `JOBS_MAX_SLEEP_MINUTES` since the epoch: with
+60, the top of the hour. Between passes the worker asks the database nothing: it asks
+when its timer fires, when it starts, and when this process pokes it; pokes that
+arrive during a pass fold into one more pass. Every pass
 begins in the async context the worker was built in, so a poke made inside a request
 lends that request's context to nothing the pass does: not its handlers, its alerts or
 its next timer.
 
 Every call the worker makes on the database (putting claims back, a claim, recording a
 result or a hand-back, `afterPass`, the plan) runs in a transaction of its own
-(`inBoundedTransaction` in `store.ts`). Its `SET LOCAL statement_timeout` lets the server
-end a statement at the worker's call limit, 10 seconds by default, and its
-`SET LOCAL lock_timeout` ends a wait for a lock at half of that. The worker also stops
-waiting at the limit, and refuses a limit that is not under the claim's 15-second margin.
-So a call the worker has given up on does not go on waiting on the server, holding a
-connection of the pool the API's requests share. `SET LOCAL` lasts only until its
-transaction ends, which is what a transaction-mode pooler allows; the worker sets
-nothing for a whole session. A handler's own transaction is not bounded this way.
+(`inBoundedTransaction` in `store.ts`) whose limits the server keeps. A statement is
+ended at the worker's call limit, 10 seconds by default; a wait for a lock at half of
+that, so a wait on a row another transaction holds comes back as the server's own
+refusal (55P03) while the worker is still waiting; and a transaction left idle that long
+between its statements (its client stalled after a write, before its commit) is ended
+with its session, which rolls it back and frees its rows. The three are set by one
+statement, `set_config(name, value, true)`, the function form of `SET LOCAL`: it takes
+bound parameters, and it is one round trip where each `SET` was one, so a call is four
+statements (its opening, the settings, its own statement, its commit). The worker
+also stops waiting at the limit, and refuses a limit that is not under the claim's
+15-second margin. So a call the worker has given up on does not go on waiting on the
+server or holding rows, and gives its pooled connection back, about one limit after its
+last statement. One case is left: a connection that stalls so that nothing reaches the
+client keeps its client lent out until the operating system or a proxy closes it,
+though the server has ended the session and freed the rows. Work in that transaction
+that never returns keeps its client lent out too.
+
+Ending the session is not like ending a statement: the server closes the connection
+while the pool has it lent out, and the client then emits an error that, with no
+listener, would end the API process (measured on `pg` with the API's own pool, both
+with this limit and without it, when a server ends the session of a client in use).
+`createDbConnection` gives every pooled client a listener for that (T-774, a change of
+its own that lands on master first; this list must not merge before it). The transaction
+then rejects, the pool discards the client when it is given back, and the next call runs
+on a new connection. The caller sees Drizzle's failed rollback ("Failed query:
+rollback", with the client's own error, "not queryable" or the connection's end, as its
+cause), not the server's code. The server's code reaches the listener's log line when
+no statement is running, as with this limit (25P03); a session ended during a statement
+gives its code to that statement's error, which the rollback's then replaces, and the
+log line has the code of whatever ended the socket, or "none".
+
+`SET LOCAL` and `set_config(..., true)` last only until the transaction ends, which is
+what a transaction-mode pooler allows; the worker sets nothing for a whole session. A
+handler's own transaction is not bounded this way.
+
+When one of these calls fails, the fault's text names the call and why, never the
+statement: "finishJob failed (SQLSTATE 55P03)." when the error or anything in its cause
+chain carries a SQLSTATE (a code, not a value: 55P03 a refused lock wait, 57014 a
+statement the server ended), "afterPass failed: the database connection was ended."
+when the driver ran a statement and no SQLSTATE came back, which is how a session the
+server ended looks, and the error's own text through `jobErrorText` otherwise ("passed
+its time limit of N ms." when the worker stopped waiting first). That text goes to the
+`job.worker-fault` alert and to the error log line; `/health/worker` and Stuck work show
+only which part failed (`database` or `loop`), never the text.
 
 A pass that fails sets a fault (`database` or `loop`), raises one alert for the outage,
 and tries again after 60 seconds; the first pass that completes clears the fault and
@@ -327,24 +393,35 @@ retry, is not counted. "Last ran … ago" is counted on the answering server's o
 (`serverNowMs` in the reading, the clock the worker's `lastPassAt` is on), never the
 browser's; the time the list was read is the browser's.
 
-While the list is read again after an error, the page says "Reading the list again…".
-Focus moves only when it was lost (with a row that went away, or with a button disabled
-while it worked: Chromium then moves focus to the page's body) or is still in the row
-that acted. After an action it goes back to that row's own control if the job is still
-listed, and otherwise to the heading; after a read a person asked for, to the heading.
-The self-test's verdict and each action that went through ("Put back on the list:
-email.send, Test Hall." or "Closed: email.send, Test Hall.") are said in one polite live
-region in the header, there from the first render. A refusal is shown in the server's
-own words.
+While the list is first read, the page says "Reading the list…". When that first read
+fails, it shows the server's words (or "The list could not be read.") with a button
+"Try again", and says "Reading the list…" again while that read runs. When a later read
+fails, the page keeps the list it has, shows the words with a button "Read the list
+again", and says "Reading the list again…" while it reads. Focus moves only when it was
+lost (with a row that went away, or with a button disabled while it worked: Chromium
+then moves focus to the page's body) or is still in the row that acted. After an action
+it goes back to that row's own control if the job is still listed, and otherwise to the
+heading; after a read a person asked for, to the heading; after the self-test (its
+verdict or its failure), to "Run the self-test", which is enabled again by then. Focus
+the person has moved elsewhere meanwhile is left where it is. The self-test's verdict
+and each action that went through ("Put back on the list: jobs.selftest, The platform."
+or "Closed: jobs.daily, The platform.") are said in one polite live region in the
+header, there from the first render. A refusal is shown in the server's own words (or
+"This could not be done." when it gave none): under the job's row while the job is
+listed, and, for a job that has left the list by the time the list is read again, above
+the table, followed by the job's kind in brackets ("This job has already run.
+(jobs.selftest)"). A refusal with no row stands until the next Try again or Close begins.
 
 A queued job of a kind or version no server reads is not on the page, which lists dead
 jobs only, and cannot be closed from it (Close answers 409 `JOB_NOT_STUCK`). Restore a
 reader for it: a release whose kind lists that version in `reads`. The daily check
 counts it as `unreadableJobs`.
 
-The worker sentence is one of "The worker is switched off.", "The worker cannot reach
-the database.", "The worker has stopped after an error.", "The worker has not run yet."
-or "The worker last ran … ago.". A line "N old sends were never recorded as sent or
+The worker sentence is one of "The worker is switched off.", "The worker's calls to the
+database are failing." (a `database` fault: the database may be unreachable, or it may
+be answering and refusing a lock wait or ending a slow statement; the alert's text says
+which), "The worker has stopped after an error.", "The worker has not run yet." or "The
+worker last ran … ago.". A line "N old sends were never recorded as sent or
 failed." counts `email_sends` still `pending` after a day.
 
 A line above the table says what each row's two actions do: "Try again runs a job again
@@ -384,6 +461,12 @@ and the note box is named for its job ("Note for email.send, Test Hall").
   If the request fails, the page shows the server's words, or "The self-test could not
   be started."
 
+Known gaps of the page, not built in this stage: the note form's Cancel button is not
+described by its row, so two open note forms have two Cancel buttons that sound alike;
+"Run the self-test" has no line saying what it does (it adds one harmless job and says
+what became of it), unlike Try again and Close; and "Your note is kept with it." does not
+say for how long (an abandoned job and its note are deleted 90 days after it was closed).
+
 The routes behind it are in `routes/admin-jobs.ts`, mounted at `/admin/jobs`. All four
 are for platform administrators only, and none returns a job's payload.
 
@@ -398,7 +481,7 @@ are for platform administrators only, and none returns a job's payload.
 | --- | --- | --- |
 | 400 `VALIDATION_ERROR` | a malformed id or note | "Invalid job id" or "Invalid body" |
 | 404 `JOB_NOT_FOUND` | no such job | "There is no such job." |
-| 409 `JOB_NOT_STUCK` | the job is queued or running: someone put it back first | "This job is already back on the list." |
+| 409 `JOB_NOT_STUCK` | the job is queued or running: someone put it back first; or it went dead again in the moment between the refused change and the read that says why (the next press works) | "This job is already back on the list." |
 | 409 `JOB_NOT_STUCK` | the job is done: it was put back and has run | "This job has already run." |
 | 409 `JOB_NOT_STUCK` | the job is abandoned: someone closed it | "Someone has already closed this job." |
 | 409 `JOB_KIND_UNREADABLE` | Try again, and no server of this release reads the job's kind and version | "This server can no longer run this kind of job. Close it with a note." |
@@ -426,7 +509,9 @@ The worker raises an alert when a job goes `dead` (`job.dead`), when a claim run
 once, even when the answer that recorded it came after the worker had stopped waiting
 for it. Work stuck unseen raises `job.list-stuck`, an error in a Sentry group of its own,
 apart from the worker's faults: the daily check raises it each day it finds some, and a
-repeating kind with no next run raises it once for each kind in a server's life.
+repeating kind with no next run raises it once for each kind in a server's life. A claim
+that has run out and still stands is not an alert: it is a warning in the log at each
+pass that finds it (see How the worker runs), which reaches no Sentry issue.
 
 A job's alert carries the kind, the job's id and, for a venue's job, the venue's id; a
 fault or recovery alert names which part failed (`database` or `loop`); `job.list-stuck`
@@ -468,22 +553,36 @@ Both are read when the server starts (`env.ts`).
 
 Each step that reads or changes production needs the owner's approval. In this order:
 
-1. With the switch still off, on the deployment that applied the migration:
+1. Rehearse the list behind a transaction-mode pooler, on a throwaway pooled database
+   reached through the Neon driver as production reaches it (see Not yet proved),
+   before the worker is switched on anywhere that matters: run a self-test through it;
+   end, from a second session, the session of a transaction that a pooled client holds
+   (`pg_terminate_backend`), and see the process live, the transaction reject and the
+   next call run on a new connection; and leave a bounded transaction idle past its
+   limit and see the server end it the same way.
+2. With the switch still off, on the deployment that applied the migration:
    `/health/ready` answers, `/health/worker` answers 200 `{ "worker": "off" }`, and one
    read-only run of the invariant check (see The invariant) prints all four counts as 0.
-2. Set `JOBS_WORKER=on`. `/health/worker` then shows `started: true` and no `fault`; Run
+3. Set `JOBS_WORKER=on`. `/health/worker` then shows `started: true` and no `fault`; Run
    the self-test on Stuck work says "The self-test ran."; after the next 03:00 UTC the
-   daily job has run once and checked in to the Sentry monitor `job-list-daily`.
-3. Rehearse the list behind a transaction-mode pooler, on a throwaway pooled database
-   (see Not yet proved).
-4. Point one outside uptime check at `/health/worker`, which answers 503 when the worker
+   daily job has run once and checked in to the Sentry monitor `job-list-daily`. None of
+   these raises or reads an alert in Sentry (a check-in is not an alert).
+4. To see what an alert carries in Sentry, make one on purpose: write one
+   `jobs.selftest` job on its last try whose payload its schema refuses (`{}`, as the
+   last case of `jobs-sentry-scope-postgres.test.ts` does). It dies at its run and raises
+   `job.dead`. Read that event in Sentry (the kind and the job's id as tags, its own
+   breadcrumbs and trace, no request data), then Close the job with a note on Stuck work.
+   Until this step runs, what an alert carries in Sentry stays unproved.
+5. Point one outside uptime check at `/health/worker`, which answers 503 when the worker
    is unwell.
 
 ## The way back
 
 The switch is the way back: unset `JOBS_WORKER` (or set it to `off`) and restart, and
-no job is taken. Code goes back only by a forward revert that keeps the migration's
-journal entry: once 0110 is applied, an image from before it has fewer journal entries
+no job is taken. Code goes back only by a forward revert that keeps `0110_job_list.sql`
+byte for byte and its journal entry (the tail gate hashes each journal entry's file, and
+the migrator refuses an entry with no file): once 0110 is applied, an image from before
+it has fewer journal entries
 than the database has applied, and the pre-deploy tail gate refuses it
 (`verify-migration-tail-readiness.ts` requires the applied count not to exceed the
 image's; see [deploy ordering](deploy-ordering.md)). Nothing needs to be dropped: the
@@ -494,8 +593,15 @@ migration).
 
 - Nothing here has run in production.
 - The list behind a transaction-mode pooler: CI's database has none in front of it. The
-  worker's settings are `SET LOCAL` inside its own transactions, which such a pooler
-  allows, but that is read from the code, not rehearsed.
+  worker's settings are set as `SET LOCAL` sets them, inside its own transactions, which
+  such a pooler allows, but that is read from the code, not rehearsed.
+- Production's driver. What happens when a server ends the session of a client the pool
+  has lent out (the process ended, before T-774's listener; now it lives, the
+  transaction rejects and the pool discards the client) was measured on `pg`, the local
+  branch of `createDbConnection`. The Neon driver production uses bundles the same pool
+  and client code, which was read, not run; nor is it known whether Neon's proxy passes
+  the server's own message on before it closes the connection. The pooled rehearsal
+  (Switch the worker on, step 1) runs it.
 - What an alert carries in Sentry: seen only against a stand-in ingest in the tests,
   not in a Sentry project.
 - Two servers on one list: `jobs-two-process-postgres.test.ts` runs two processes in CI;
@@ -525,6 +631,21 @@ settled before email relies on them:
 - **Suites that build their own tables** (`__tests__/fixtures/public-enquiry-postgres.sql`
   and `onboarding-postgres.sql`) have no `jobs` table. Once a route they cover writes a
   job, they fail, and only in CI.
+- **Try again's own transaction is not bounded on the server.** `retryDeadJob` runs on the
+  API's pool with no statement, lock or idle limit, and a kind's `onManualRetry` runs
+  inside it. No kind has one today. Before one does, run it through
+  `inBoundedTransaction` (a held row then ends as an error the route can answer), or
+  a stalled send's row could hold Try again, and every Close behind it, with no limit.
+- **A row held past its claim** is not a failed try and raises one fault alert, then only
+  the warning at each recheck (see Return, under What a handler gets). A handler that
+  awaits outside work inside its `completeIn` transaction, against rule 4, is where this
+  would come from.
+- **A session the server ends** reaches a transaction's caller as Drizzle's failed
+  rollback ("Failed query: rollback", with the client's own error as its cause), not
+  the server's code, which reaches at most the pool listener's log line (T-774), and
+  only when no statement was running. A caller that must tell a lock refusal from a
+  lost connection reads the SQLSTATE on the cause chain, which a lost connection does
+  not carry.
 - **The sends** (see The migration). Erasure removes a person's sends by their
   idempotency key, and the new keys to events and enquiries are `ON DELETE RESTRICT`: a
   send linked by `enquiry_id` or `event_id` must be removed before erasure deletes that
@@ -548,7 +669,9 @@ migration.
 The pool `openJobsDatabase` opens sets a statement and a lock timeout, so a test that
 would hang fails instead; production's pool sets neither. A test of what bounds the
 worker's own statements uses `openUnboundedDatabase`, a second pool that sets no
-timeout at all.
+timeout at all. Both are bare pools with no listener for a lent-out client, so a test in
+which the server ends a session uses the API's own `createDbConnection` instead, which
+sets no timeout either and carries that listener.
 
 `routes-inventory.test.ts` pins no `/admin` route. What proves the admin routes are
 registered is the whole-server test in `admin-jobs-postgres.test.ts`.
@@ -584,7 +707,30 @@ the deploy. It takes the locks its keys need on `venues`, `events` and `enquirie
 then `users`' for the new table, and only then touches `email_sends`, which it holds
 against reads and writes until the commit while it reads the rows to check the keys and
 the rule and builds the indexes. So no wait for another table's lock happens while
-email traffic is held. A wait still queues behind it the later statements that need a
-conflicting lock on that table (writes to `venues`, `events`, `enquiries` and `users`;
-anything on `email_sends`), and nothing bounds a statement once its locks are held: the
-time `email_sends` is held grows with its rows.
+email traffic is held, as long as 0110 is the last migration its deploy applies: the
+migrator applies every pending migration in one transaction, so a later migration
+deployed with it would make its own lock waits while `email_sends` is still held. The
+next migration's pull request therefore merges only after this one is deployed. A wait
+still queues behind it the later statements that need a conflicting lock on that table
+(writes to `venues`, `events`, `enquiries` and `users`; anything on `email_sends`): a
+wait shorter than 10 seconds succeeds, and sends queue behind the wait for
+`email_sends` itself as well as behind the time it is held. Nothing bounds a statement
+once its locks are held: the time `email_sends` is held grows with its rows.
+
+That order has one deadlock, with a transaction that writes `email_sends` and then
+`events` or `enquiries`. A person's erasure does: it removes their sends, then rewords
+their events and removes their enquiries. If it is between those steps when the
+migration starts, the migration holds `events` and `enquiries` and waits for
+`email_sends`, which the erasure holds, and the erasure's next write waits for the
+migration. PostgreSQL ends one of the two with 40P01 after `deadlock_timeout`. Nothing
+is lost: each is one transaction, and the one ended rolls back whole. A deploy that
+fails so is run again; an erasure that fails so is tried again (the nightly clean-up's
+run exits 1 and the person is erased the next night; an erasure on request answers 409,
+"Someone else changed this at the same moment. Please try again."). The other order would deadlock with the opposite writer
+and stall email traffic behind every wait, so this one is kept, and the merge is made
+with no erasure in progress and outside the nightly clean-up run (02:00 UTC).
+
+This pull request must not merge before T-774, a change of its own that lands on master
+first: `createDbConnection`'s listener for a client the server ends while it is lent
+out (see How the worker runs). The worker's idle limit ends such sessions, and without
+that listener ending one would end the API process.
