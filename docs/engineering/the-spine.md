@@ -247,22 +247,22 @@ reads.
 
 A person's erasure (`services/people-erasure.ts`, `around()`) and the 24-month pass
 (`services/people-retention.ts`, `lapsedPeople`) follow the three links: the events a
-person's enquiries, deals and proposals point at are found whether the join made
-them, a writer linked them, or nothing in `event_link_joins` records it. An event the
-join made for one of those records is also found through `event_link_joins` after
+person's enquiries, deals and proposals point at are found whoever made them or
+linked them. An event made for one of those records, by the join or by a live writer
+(below, "What an event was made for"), is also found through that record of it after
 the record's link has moved (a Diary edit that moves an enquiry's last booking, the
-bind, or a repair by hand), so the person's erasure still finds it. The join
-names an event it makes, and its client, from the record (an enquiry's name, a deal's
-or a proposal's title); erasure deletes the person's enquiries, rewords their deals and
+bind, or a repair by hand), so the person's erasure still finds it. Both makers name
+an event, and its client, from the record (an enquiry's name, a deal's or a
+proposal's title); erasure deletes the person's enquiries, rewords their deals and
 proposals, and takes their names out of every event it finds, so a later run of the
 join has no name to copy back.
 
 - An event found through a link is the person's own unless another live person's
   record points at it too (`tiedToAnotherPerson`: their enquiry, deal or proposal
   linked to it, a booking of their enquiry in it, or it is their deal's); then it is
-  near them, as the event of a deal another live person leads is. An event the join
-  made for the person's record, with nothing tying it to another live person, is
-  theirs. Own or near, the event is kept and loses only the erased person's names.
+  near them, as the event of a deal another live person leads is. An event made for
+  the person's record, with nothing tying it to another live person, is theirs. Own
+  or near, the event is kept and loses only the erased person's names.
 - What refuses the erasure is read apart from own and near, and the links never
   make it refuse less than before them: a confirmed booking or live hold, or a
   deposit request naming the event, in an event of theirs (an own event, or any
@@ -279,34 +279,45 @@ join has no name to copy back.
   commented on or accepted for) are near them: their names leave those events, and
   those events' bookings, as they leave the proposal's title.
 - When the 24-month pass keeps a person for a booking and removes their enquiries
-  that never became one, nothing of theirs is reworded. What the join copied from a
-  removed enquiry leaves the events it made (a made row in force: `event_made`, not
-  undone, of the venue), among that enquiry's own and nearby events, the names
-  compared being those the removed rows held, read by the delete itself, as the join
-  writes a name (trimmed, cut to 200 characters):
+  that never became one, nothing of theirs is reworded. What was copied from a
+  removed enquiry leaves the events made from it (by the join: a made row in force,
+  `event_made`, not undone, of the venue; by a live writer: the event's own record),
+  among that enquiry's own and nearby events, the names compared being those the
+  removed rows held, read by the delete itself, in either maker's form (below):
   - an event made for an enquiry that no longer exists, that nothing points at any
     more (no row of a table with a key to it or to one of its phases, its own phases
-    apart, and no deal or client account of its own), is renamed `Event` and its
-    client name cleared, whatever they hold;
+    apart, and no deal or client account of its own), loses its name and its client
+    name, whatever they hold;
   - one something still points at may be in use, so a name typed on it since stays:
-    its name becomes `Event` while it equals the removed enquiry's name, and its
-    client name is cleared while it equals that;
+    it loses its name while that holds a copy of the removed enquiry's name, and its
+    client name while that is a copy;
   - an event made for a deal or a proposal of the removed enquiry, its own or one
-    another live person leads, loses its client name while that equals the removed
-    enquiry's name; its own name is the deal's or the proposal's, and stays.
-- An edit of an enquiry's name (`PATCH /enquiries/:id`) carries the join's copies
-  with it, in the edit's one transaction (`writeEnquiryEdit` takes only a
-  transaction, and reads the name from the changes it writes): the enquiry row is
-  locked `FOR NO KEY UPDATE` and its name read under that lock, the row written,
-  then the events of its venue that a made row in force (`event_made`, not undone,
-  of that venue) names for that enquiry, or for a deal or a proposal made from it,
-  take the new name as the join would write it (`Event` and no client when it would
-  copy none): an event made for the enquiry in name and client name, one made for
-  its deal or proposal in client name, each column only while it still holds the
-  old name as the join wrote it. When the old name gave the join nothing to copy
-  (blank, or holding an `@`), the edit follows nothing: an event the join named
-  `Event` keeps that name. So a made event's name follows its enquiry's name until
-  staff change it, and the pass above compares with what the event holds.
+    another live person leads, loses its client name on the same test; its own name
+    is the deal's or the proposal's, and stays.
+  An event the join made is then named `Event`, as the join names one; an event a
+  live writer made takes the house's own name for an event with no title, its
+  occasion and the venue's day of its start (or the occasion alone), as
+  `eventNameFor` makes it.
+- An edit of an enquiry's name (`PATCH /enquiries/:id`) carries the copies with it,
+  in the edit's one transaction (`writeEnquiryEdit` takes only a transaction, and
+  reads the name from the changes it writes): the enquiry row is locked `FOR NO KEY
+  UPDATE` and its name and email read under that lock, the row written, then the
+  events of its venue made for that enquiry, or for a deal or a proposal made from
+  it, by either maker, are locked `FOR NO KEY UPDATE` and each column changes only
+  while it still holds a copy of the old name: an event made for the enquiry in name
+  and client name, one made for its deal or proposal in client name. A copy in the
+  join's form takes the new name as the join would write it (`Event` and no client
+  when it would copy none). A name in the writers' form takes the new name in the
+  old one's place and keeps what followed it (the occasion, or words staff added
+  after it), cut to the column as an event is named, or the house's own name for an
+  event with no title when the writers would name it after nobody; a client name in
+  that form takes the new name as the writers copy it, or none. A column in both
+  forms (a name with no occasion) takes the form of the event's maker. When the old
+  name gave neither maker anything to copy, the edit follows nothing. An edit of the
+  enquiry's occasion alone carries nothing: the carry runs only when the name
+  changes, and the writers' form keeps whatever follows the name. So a made event's
+  name follows its enquiry's name until staff change it, and the pass above
+  compares with what the event holds.
   `enquiry-name-writers-guard.test.ts` fails when a writer it can read (an update
   builder on the table, or SQL text that updates it) appears without carrying the
   copies.
@@ -322,10 +333,65 @@ join has no name to copy back.
 - **Whoever adds a new way to tie a record to an event** (another column that names
   an event, or a writer that makes events from a person's record) teaches `around()`
   and `lapsedPeople` the same day, with a case in
-  `people-erasure-spine-links-postgres.test.ts`. Otherwise a person's name outlives
-  their erasure on an event tied to nobody. When stage 6 retires
-  `events.opportunity_id`, erasure's read of it and the expression's clause for it go
-  in the same change.
+  `people-erasure-spine-links-postgres.test.ts`; a writer that makes an event from a
+  record gives `createEventFor` its `madeFor`, and the rules below find it.
+  Otherwise a person's name outlives their erasure on an event tied to nobody. When
+  stage 6 retires `events.opportunity_id`, erasure's read of it and the expression's
+  clause for it go in the same change.
+
+## What an event was made for
+
+The live writers make events too: an enquiry opened as an event, or worked for the
+first time (`makeEnquiryEvent`, `services/enquiry-event.ts`), named as its first
+hold would be titled ("<name> — <occasion>", cut to a booking title's length; a title
+that holds an email address names nobody) with the enquiry's name as stored as its
+client; and a deal's own event (`eventOfItsOwn`, `services/event-links.ts`), named
+by the deal, with the enquiry's name as its client. The join keeps its record of what
+it made in `event_link_joins`; a live writer's record is on the event itself
+(migration `*_event_made_for`):
+
+- `events.made_for_kind` (`enquiry`, `opportunity` or `proposal`) and
+  `events.made_for_id` (that record's id): ids only, both NULL unless a live writer
+  made the event for a record, null together and the kind one of the three (a CHECK),
+  with a partial index on the id. No key on the id: the record must outlive an
+  enquiry the pass removes, as the join's own record does.
+- Written in the one INSERT that makes the event (`createEventFor`, given `madeFor`
+  in its seed): an event made for an enquiry, alone or with its new deal, records the
+  enquiry; a deal's own event records the deal, whose id the route chooses before
+  the event and inserts the deal with. A booking's event (the bind), an event staff
+  make, the seed's and the join's record nothing there.
+- **One definition** reads both records: `eventsMadeFor` (`services/events-made-for.ts`)
+  answers "the events made for these records": the event's own record, or an
+  in-force made row of `event_link_joins`, of the venue it is given. The venue is a
+  required argument and is tested inside, on the event and on the join's row, so an
+  id that names another venue's record never selects an event. Erasure's finder
+  (`linkedEvents`), the pass's reading (`lapsedPeople`), the pass's rename
+  (`unnameLeftEvents`) and an edit's carry (`followEnquiryName`) all read through
+  it, and nothing else reads either record: `events-made-for-guard.test.ts` fails
+  when anything else names the two columns or `event_link_joins`, or when one of the
+  four stops calling it.
+- **Two forms** of a copied name, written once beside each other
+  (`services/people-erasure.ts`): the join's (`joinedNameOf`: the name trimmed and
+  cut to 200 characters, none when blank or holding an `@`) and the live writers'
+  (`writtenCopyOf`: the event's name is the writers' name for the enquiry alone, or
+  starts with what the writers put before an occasion; the client is the writers'
+  copy; none when the writers' title names nobody). The writers' form is never
+  written out: it is read off the writers' own functions (`enquiryEventSeed`, then
+  `createEventFor`'s naming, `eventNameOfSeed`), naming an event with no occasion and
+  one with a probe occasion, so a change to the writers' naming carries into the
+  comparison. Whatever follows the name is taken as part of the copy, since an event
+  made with a new deal takes the deal's occasion.
+- Nothing was backfilled: no live writer made an event before the migration, which
+  the release applies before it deploys the writers. The migration locks `events`
+  alone, `ACCESS EXCLUSIVE`, from its first statement to the end of the release's
+  whole migrate run (the migrator runs every pending migration of a deploy in one
+  transaction), through one scan of the table for its CHECK and one for its index.
+  Measured on PostgreSQL 16.6 with the file's own statements, from its `LOCK` to its
+  last statement: 17 ms on 20,000 events; 246 ms on 500,000 (143 MB), of which 88 ms
+  validate the CHECK and 110 ms build the index. Adding the CHECK at once instead
+  measured 189 ms at 500,000: with `ACCESS EXCLUSIVE` already held, `NOT VALID` then
+  `VALIDATE` shortens nothing, and the two steps cost that much more. A lookup of the
+  events made for given records uses the partial index.
 
 ## The lock rules later stages keep
 
@@ -473,7 +539,10 @@ migration would create a table that already exists. So this order holds only whi
 the spine's migration is the newest one applied; once a later migration has been
 applied on top of it, removing its row breaks the prefix, and the way back is
 forward. Stop the joins (step 1), run the undo (step 2), then take the spine's code
-out by a new commit that keeps the migration file and its journal entry. The columns
+out by a new commit that keeps the migration file and its journal entry (and the
+`*_event_made_for` migration's, which ships with the live writers and is applied
+after it: its two columns stay too, nullable, and older code neither reads nor
+writes them). The columns
 stay, nullable, holding only the links that writers other than the join wrote (the
 bind's, in this pull request) and any join the undo left alone; the older writers
 ignore them. (The backup branch remains the last resort.)
@@ -613,18 +682,47 @@ ignore them. (The backup branch remains the last resort.)
   enquiry's name carries the copies (both columns for its own event, the client for
   its deal's and proposal's), touches no event of another enquiry of the same name
   nor of its deal or proposal, keeps a column typed since, writes `Event` for a name
-  the join would not copy, touches no event when the name is unchanged, none of
+  the join would not copy, touches no event when the name is unchanged (nor waits
+  on one another transaction holds), none of
   another venue and none through a row not in force, and ends with the new name on
   the event, beside the join in either order (and as the client name of the event
   the join made for a deal of an enquiry edited then) or beside a second edit; then
   the whole way, join, edit and pass, leaves neither
   name; the pass's readings agree with its step; a link written while the erasure
-  waits answers RETRY; the join and the undo run cleanly afterwards.
+  waits answers RETRY; the join and the undo run cleanly afterwards. For the live
+  writers' events, each made by the real writer: erasure finds an event made for an
+  enquiry, a deal and a proposal after each link has moved, and the pass's reading
+  agrees (a confirmed booking in a deal's keeps the person; a date held since in an
+  enquiry's keeps them in touch); the pass gives one nothing
+  points at the house's own name and no client, takes the copied name and client out
+  of one in use and keeps a name or a client name typed since, and clears only the
+  client of a deal's own event; an edit carries the writers' copy with what followed
+  the name kept, gives the house's name and no client for a name the writers would
+  not copy, leaves another same-named enquiry's event, carries the client of a deal's
+  own event, carries nothing on an edit of the occasion alone, and the whole way
+  leaves neither name; an event of another venue whose record names the same
+  enquiry is never found, renamed or carried; and every kind of name (plain, padded,
+  long to the cut, blank, holding an address, starting with a dash) the writers make
+  is recognised by the writers' form, name and client.
 - `packages/api/src/__tests__/enquiry-name-writers-guard.test.ts`: every production
   write to the enquiries table that it can read (an update builder on the table, or
   SQL text that updates it) either cannot write its name or carries the join's
   copies, keyed off the changes it writes, and no migration assigns an enquiry's
   name.
+- `packages/api/src/__tests__/events-made-for-guard.test.ts`: nothing in the
+  production code but the one definition, the schema and `createEventFor`'s INSERT
+  names an event's record of what it was made for or the join's record, and each of
+  the four readers calls the definition; a fifth reader with a query of its own, in
+  each form it reads, fails it.
+- `packages/api/src/__tests__/event-made-for-migration-postgres.test.ts`: on a
+  database with rows, the migration locks `events` alone, `ACCESS EXCLUSIVE`, from
+  its `LOCK` statement to the end, writes no row, and leaves the columns, the CHECK
+  and the partial index the Drizzle model declares, with no key; the CHECK refuses a
+  kind without an id, an id without a kind and an unknown kind; run again, it changes
+  nothing.
+- `packages/api/src/__tests__/event-spine-writers-postgres.test.ts` (beside its
+  other cases): each live writer records what it made the event for, and an event
+  the bind, staff or the join make records nothing.
 
 Each spine suite makes and drops a database of its own on the platform test
 cluster; the platform gate (`test:platform-db`) names them all.
