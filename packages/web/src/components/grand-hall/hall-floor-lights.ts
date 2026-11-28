@@ -42,6 +42,10 @@ const HALL_FLOOR_LIGHTS_KEY = 0x744f100;
  * the next build, and that build comes by itself: a drawn object's key
  * includes the scene's lights, so a new light rebuilds every program, the
  * floor's among them.
+ *
+ * The lamp is left out by its name, and names are read when a program is
+ * built: a light must carry its name before it joins the scene, and renaming
+ * it later rebuilds nothing.
  */
 export class HallFloorLights extends LightsNode {
   /**
@@ -76,7 +80,7 @@ export class HallFloorLights extends LightsNode {
     return HALL_FLOOR_LIGHTS_KEY;
   }
 
-  /** Asked before the first build, when no list has been taken yet: a floor that said no would be built unlit. */
+  /** Read at each build before the list is taken, when the material has no environment: false then would build the floor without its lights. */
   override get hasLights(): boolean {
     return true;
   }

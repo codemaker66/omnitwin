@@ -1,16 +1,16 @@
-import { DirectionalLight, PointLight, type Light } from "three";
-import { lights } from "three/tsl";
-import type { NodeBuilder } from "three/webgpu";
+import { DirectionalLight, Light, Mesh, PerspectiveCamera, PlaneGeometry, PointLight, Scene } from "three";
+import { lights, vec3 } from "three/tsl";
+import { GLSLNodeBuilder, WebGPURenderer, WGSLNodeBuilder, type NodeBuilder } from "three/webgpu";
 import { describe, expect, it } from "vitest";
+import { createOakFloorMaterial } from "../hall-floor.js";
 import { HALL_DAYLIGHT_LAMP, HallFloorLights, floorLightsOf } from "../hall-floor-lights.js";
 
 // ---------------------------------------------------------------------------
-// The floor's lights (T-744). What the tests below can hold is the floor's own
-// node: which lights it builds a program from, given what three's builder
-// holds at that moment. That three hands a material's own lights node the
-// builder as these tests do is read from three's source (NodeMaterial
-// setupLighting, NodeManager getForRender, LightingModel start) and shown on
-// the GPU, which no test here can do.
+// The floor's lights (T-744). The first cases hold the floor's own node: which
+// lights it builds a program from, given what a builder holds at that moment
+// (a stand-in builder: the node reads four things of it and no more). The last
+// put the same question to three itself: its WGSL and GLSL builders run on the
+// floor's real material, with no device. What only a GPU shows is the picture.
 // ---------------------------------------------------------------------------
 
 interface HallLights {
@@ -65,6 +65,8 @@ function buildHolding(sceneLights: unknown): NodeBuilder {
     },
     getNodeProperties: (): Record<string, unknown> => ({}),
   };
+  // A deliberate, unchecked cast: this is not a NodeBuilder, only the part of one these cases read. three's own
+  // builders are run in the last block of this file.
   return builder as NodeBuilder;
 }
 
@@ -144,5 +146,80 @@ describe("the floor's lights", () => {
     builtFrom(floor, buildHolding(lights([...chandeliers, lamp, sun])));
     expect(floor.customCacheKey()).toBe(key);
     expect(new HallFloorLights().customCacheKey()).toBe(key);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The same question put to three itself: r186's own WGSL and GLSL builders run
+// on the floor's real material as the renderer runs them
+// (Nodes._createNodeBuilder), with no device. The cases above say what the
+// node does with what a builder holds; these say that three's builders hold
+// it, and fail if an upgrade of three changes that.
+// ---------------------------------------------------------------------------
+
+/** A renderer that never reaches a device: every optional feature absent. */
+class DeviceLessRenderer extends WebGPURenderer {
+  override hasFeature(): boolean {
+    return false;
+  }
+
+  override hasCompatibility(): boolean {
+    return false;
+  }
+}
+
+type MakeBuilder = (mesh: Mesh, renderer: WebGPURenderer) => object;
+type FloorMaterial = ReturnType<typeof createOakFloorMaterial>;
+
+const THREES_BUILDERS: readonly (readonly [string, MakeBuilder])[] = [
+  ["WGSL (WebGPU)", (mesh, renderer) => new WGSLNodeBuilder(mesh, renderer)],
+  ["GLSL (WebGL2)", (mesh, renderer) => new GLSLNodeBuilder(mesh, renderer)],
+];
+
+/** The names of the lights whose light nodes one of three's builders built into the floor's program, sorted. */
+function lightsBuiltInto(make: MakeBuilder, floor: FloorMaterial, sceneLights: readonly Light[]): string[] {
+  const scene = new Scene();
+  const mesh = new Mesh(new PlaneGeometry(1, 1), floor);
+  scene.add(mesh, ...sceneLights);
+  const builder = make(mesh, new DeviceLessRenderer());
+  Object.assign(builder, { scene, material: floor, camera: new PerspectiveCamera(), lightsNode: lights([...sceneLights]), environmentNode: null, fogNode: null, clippingContext: null });
+  const context: unknown = Reflect.get(builder, "context");
+  if (typeof context !== "object" || context === null) throw new Error("three's node builder has no context");
+  Reflect.set(context, "material", floor);
+  const build: unknown = Reflect.get(builder, "build");
+  if (typeof build !== "function") throw new Error("three's node builder has no build()");
+  Reflect.apply(build, builder, []);
+  const built = new Set<string>();
+  for (const held of ["updateNodes", "nodes"]) {
+    const nodes: unknown = Reflect.get(builder, held);
+    if (typeof nodes !== "object" || nodes === null || !(Symbol.iterator in nodes)) continue;
+    for (const node of nodes as Iterable<unknown>) {
+      if (typeof node !== "object" || node === null || Reflect.get(node, "isAnalyticLightNode") !== true) continue;
+      const light: unknown = Reflect.get(node, "light");
+      if (light instanceof Light) built.add(light.name);
+    }
+  }
+  return [...built].sort();
+}
+
+describe.each(THREES_BUILDERS)("the floor's program as three's own %s builder builds it (no device)", (_name, make) => {
+  it("is built from the chandelier and the sun, and never from the lamp", () => {
+    const { chandeliers, lamp, sun } = hallLights();
+    const floor = createOakFloorMaterial(vec3(1));
+    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", "grand-hall-sun"]);
+  });
+
+  it("takes the lamp once the floor's own lights node is taken away, as master built it", () => {
+    const { chandeliers, lamp, sun } = hallLights();
+    const floor = createOakFloorMaterial(vec3(1));
+    floor.lightsNode = null;
+    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", HALL_DAYLIGHT_LAMP, "grand-hall-sun"]);
+  });
+
+  it("drops the sun at the next build after it has left the scene", () => {
+    const { chandeliers, lamp, sun } = hallLights();
+    const floor = createOakFloorMaterial(vec3(1));
+    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", "grand-hall-sun"]);
+    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp])).toEqual(["chandelier-a"]);
   });
 });
