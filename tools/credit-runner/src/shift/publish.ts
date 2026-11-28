@@ -197,7 +197,13 @@ function firstDifference(a: string, b: string): number {
  * within its brief's budget, and whether that is the platform's final figure.
  * Never a dollar figure, since the drafts together would publish the account's
  * spend, and never the session id; both stay on the board and in result.json.
- * This was the design's call, and this function is the one place to change it.
+ * This was the design's call, and a reversible one. To put the figure back,
+ * change this function's text; to put the session id back, add it in prBody as
+ * one more inlineCode span, as every string from the run is. Either way, change
+ * the two prBody tests in shift-publish.test.ts that pin that neither appears
+ * ("says whether the run kept to its brief's budget..." and "shows every string
+ * from the run as code..."), and the sentences in the README, the plan and the
+ * design that say the pull request holds neither.
  */
 function budgetLine(job: JobState, result: SessionRunResult): string {
   if (job.costCents === null) return "Not known: no cost was recorded for this run";

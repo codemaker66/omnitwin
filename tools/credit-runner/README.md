@@ -411,8 +411,11 @@ within its budget: within it or over it by the platform's final figure, booked
 at its whole budget because the figure was not final, or not known because no
 cost was recorded. It never holds a dollar figure, since the drafts together
 would publish the account's spend, nor the session id; the figure stays on the
-board, and both stay in the run's `result.json`. That is a reversible default: `budgetLine` in
-`src/shift/publish.ts` is the one place to change it. A draft stays a draft: the tick only reads what GitHub says
+board, and both stay in the run's `result.json`. That is a reversible default.
+To put the figure back, change `budgetLine` in `src/shift/publish.ts`; to put
+the session id back, add it in `prBody` there as one more code span; and change
+the two `prBody` tests in `shift-publish.test.ts` that pin that neither appears,
+and this paragraph. A draft stays a draft: the tick only reads what GitHub says
 of it and follows it to merged or closed. **CI on the pull request is the
 acceptance authority**; the in-sandbox verifier is advisory.
 
