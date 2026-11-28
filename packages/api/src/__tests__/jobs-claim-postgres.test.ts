@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type { Pool } from "pg";
+import { Pool } from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { Database } from "../db/client.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createDbConnection, type Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { buildJobRegistry, defineJobKind } from "../services/jobs/kinds.js";
 import {
@@ -18,6 +18,7 @@ import {
   recoverLostClaims,
   RETRY_SECONDS,
   STANDING_CLAIM_RECHECK_SECONDS,
+  STANDING_CLAIMS_NAMED,
   type ClaimedJob,
 } from "../services/jobs/store.js";
 import { jobsTestUrl, openJobsDatabase, resetJobs } from "./helpers/jobs-db.js";
@@ -163,6 +164,21 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: taking, finishing, failing and
   /** Stands in for waiting out the claim. */
   async function expireClaim(id: string): Promise<void> {
     await pool.query("UPDATE jobs SET claim_expires_at = now() - interval '1 second' WHERE id = $1", [id]);
+  }
+
+  const pidRow = z.object({ pid: z.number().int() });
+
+  /** Whether a backend is still in pg_stat_activity, read by this suite's own pool. */
+  async function backendStillThere(pid: number): Promise<boolean> {
+    return (await pool.query("SELECT 1 FROM pg_stat_activity WHERE pid = $1", [pid])).rows.length > 0;
+  }
+
+  async function until(check: () => Promise<boolean>, what: string): Promise<void> {
+    for (let look = 0; look < 400; look += 1) {
+      if (await check()) return;
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
+    }
+    throw new Error(`${what} never happened`);
   }
 
   /** Waits until `count` of this suite's statements are waiting on a lock. */
@@ -470,11 +486,22 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: taking, finishing, failing and
       // A statement that runs too long is ended at the limit.
       await expect(inBoundedTransaction(drizzle(other, { schema }), 300, (tx) => tx.execute(sql`SELECT pg_sleep(5)`)))
         .rejects.toMatchObject({ cause: expect.objectContaining({ code: "57014" }) });
-      // SET LOCAL: the connection keeps its own settings once the transaction is over.
-      const [after] = (await other.query<{ statement_timeout: string; lock_timeout: string }>(
-        "SELECT current_setting('statement_timeout') AS statement_timeout, current_setting('lock_timeout') AS lock_timeout",
+      // The three limits are what the call asked for, and are set by one statement: the call is the
+      // transaction's opening, the settings, its own statement and its commit.
+      const sent: string[] = [];
+      const logging = drizzle(other, { schema, logger: { logQuery: (query) => { sent.push(query); } } });
+      const inside = await inBoundedTransaction(logging, 400, async (tx) => (await tx.execute(sql`
+        SELECT current_setting('statement_timeout') AS statement_timeout, current_setting('lock_timeout') AS lock_timeout,
+          current_setting('idle_in_transaction_session_timeout') AS idle_timeout`)).rows[0]);
+      expect(inside).toEqual({ statement_timeout: "400ms", lock_timeout: "200ms", idle_timeout: "400ms" });
+      expect(sent).toHaveLength(4);
+      expect(sent[1]).toContain("set_config('idle_in_transaction_session_timeout'");
+      // As SET LOCAL: the connection keeps its own settings once the transaction is over.
+      const [after] = (await other.query<{ statement_timeout: string; lock_timeout: string; idle_timeout: string }>(
+        `SELECT current_setting('statement_timeout') AS statement_timeout, current_setting('lock_timeout') AS lock_timeout,
+           current_setting('idle_in_transaction_session_timeout') AS idle_timeout`,
       )).rows;
-      expect(after).toEqual({ statement_timeout: "10s", lock_timeout: "8s" });
+      expect(after).toEqual({ statement_timeout: "10s", lock_timeout: "8s", idle_timeout: "0" });
     } finally {
       await client.query("ROLLBACK").catch(() => undefined);
       client.release();
@@ -482,6 +509,78 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: taking, finishing, failing and
     }
     await expect(inBoundedTransaction(db, 0, () => Promise.resolve())).rejects.toThrow(RangeError);
     expect(await stateOf(job.id)).toBe("running");
+  });
+
+  it("a bounded transaction left idle after its write is ended by the server: its row is freed, the process lives and the pool recovers", async () => {
+    // The API's own factory: no server-side timeouts, as production's pool connects, and the listener it gives
+    // every client for a session the server ends while the client is lent out (this one is).
+    if (jobsTestUrl === undefined) throw new Error("VENVIEWER_JOBS_TEST_DATABASE_URL is required");
+    const connection = createDbConnection(jobsTestUrl);
+    const lent: unknown = Reflect.get(connection.db, "$client");
+    if (!(lent instanceof Pool)) throw new Error("The factory did not build pg's pool for the loopback database");
+    const counts = (): { readonly total: number; readonly idle: number } => ({ total: lent.totalCount, idle: lent.idleCount });
+    // Records an uncaught exception instead of letting it end the test process: a measurement on the process,
+    // not a listener on any client or pool.
+    const uncaught: unknown[] = [];
+    const recordUncaught = (error: unknown): void => { uncaught.push(error); };
+    process.on("uncaughtException", recordUncaught);
+    const logged: unknown[][] = [];
+    const errorLog = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { logged.push(args); });
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { openGate = resolve; });
+    try {
+      await seedJob({ key: "stalled" });
+      const id = await idOf("stalled");
+      let stalledPid = 0;
+      const outcome = inBoundedTransaction(connection.db, 1000, async (tx) => {
+        const taken = await claimNextJob(tx, registry, "stalled-server");
+        stalledPid = pidRow.parse((await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0]).pid;
+        await gate; // the client stops after its write, before its commit
+        return taken;
+      }).then(() => "committed", () => "rejected");
+      await until(() => Promise.resolve(stalledPid !== 0), "the claim being written");
+      // Held: another server passes over the row, which still reads as queued and due.
+      expect(await claimNextJob(db, registry, "other")).toBeNull();
+      // The server ends the transaction left idle at its limit, with its session, and rolls the claim back.
+      await until(async () => !(await backendStillThere(stalledPid)), "the ended session leaving pg_stat_activity");
+      expect(await rowOf(id)).toMatchObject({ state: "queued", attempts: 0, claim_token: null });
+      // A second real session can take the row now.
+      expect((await claimNextJob(db, registry, "other"))?.id).toBe(id);
+      openGate();
+      expect(await outcome).toBe("rejected");
+      expect(uncaught).toEqual([]);
+      // The dead client was discarded when the transaction gave it back, not kept as idle.
+      expect(counts()).toEqual({ total: 0, idle: 0 });
+      const nextPid = await inBoundedTransaction(connection.db, 1000, async (tx) =>
+        pidRow.parse((await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0]).pid);
+      expect(nextPid).not.toBe(stalledPid);
+      expect(counts()).toEqual({ total: 1, idle: 1 });
+      // The server's reason is in the factory's log line, as a code: the session ended idle in a transaction.
+      expect(logged).toEqual([["[db] in-use client error:", "25P03"]]);
+    } finally {
+      openGate();
+      process.off("uncaughtException", recordUncaught);
+      errorLog.mockRestore();
+      await connection.close();
+    }
+  }, 30_000);
+
+  it("names, by id and kind only, the claims that have run out and still stand, at most a few, and counts them all", async () => {
+    expect((await planNextWake(db, registry, 60)).standingClaims).toEqual({ named: [], total: 0 });
+    const standing: string[] = [];
+    for (let made = 0; made < STANDING_CLAIMS_NAMED + 2; made += 1) {
+      const job = await takeOne();
+      await expireClaim(job.id);
+      standing.push(job.id);
+    }
+    await takeOne(); // running, its claim not run out: not named
+    const { standingClaims } = await planNextWake(db, registry, 60);
+    expect(standingClaims.total).toBe(STANDING_CLAIMS_NAMED + 2);
+    expect(standingClaims.named).toHaveLength(STANDING_CLAIMS_NAMED);
+    for (const named of standingClaims.named) {
+      expect(named).toEqual({ id: expect.any(String), kind: "test.effect" });
+      expect(standing).toContain(named.id);
+    }
   });
 
   it("a claim that has not run out is left alone", async () => {

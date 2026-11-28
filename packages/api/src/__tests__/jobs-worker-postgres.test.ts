@@ -5,7 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Database } from "../db/client.js";
+import { createDbConnection, type Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { recordingJobAlerts } from "../services/jobs/alerts.js";
 import {
@@ -17,7 +17,7 @@ import {
   type JobLogger,
   type JobTransaction,
 } from "../services/jobs/kinds.js";
-import { enqueueJob, finishJob, RETRY_SECONDS, STANDING_CLAIM_RECHECK_SECONDS } from "../services/jobs/store.js";
+import { enqueueJob, finishJob, RETRY_SECONDS, STANDING_CLAIM_RECHECK_SECONDS, STANDING_CLAIMS_NAMED } from "../services/jobs/store.js";
 import { JobWorker, type JobWorkerDeps } from "../services/jobs/worker.js";
 import { ensureEffectsTable, jobsTestUrl, openJobsDatabase, openUnboundedDatabase, resetJobs } from "./helpers/jobs-db.js";
 
@@ -75,6 +75,10 @@ type StatementPlan = "run" | "fail" | "hang" | "nothing" | Promise<void>;
  * before the job a test is timing.
  */
 const FAR_BOUNDARY_MINUTES = 10_000_000;
+
+/** What the worker warns, at a pass that finds claims run out and still standing. */
+const STANDING_WARNING =
+  "claims have run out and still stand: another transaction holds their rows, or they ran out after this pass put claims back";
 
 const never = new Promise<never>(() => undefined);
 
@@ -1036,9 +1040,15 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
       // The server refused the wait inside the worker's own limit, and nothing of the worker's is left
       // waiting on the server, though the row is still held.
       expect(worker.status().fault).toBe("database");
-      expect(alerts.calls.find(([name]) => name === "workerFault")?.[1]).toMatchObject({
-        what: "database", detail: expect.stringMatching(/^finishJob failed: /u),
+      // The fault names the server's reason, as a code, and carries nothing of the statement.
+      expect(alerts.calls.find(([name]) => name === "workerFault")?.[1]).toEqual({
+        what: "database", detail: "finishJob failed (SQLSTATE 55P03).",
       });
+      expect(logs.find((entry) => entry.msg === "a job worker pass failed")?.obj).toEqual({
+        fault: "database", error: "finishJob failed (SQLSTATE 55P03).",
+      });
+      // The status, which /health/worker answers with to anyone, says only which part failed.
+      expect(JSON.stringify(worker.status())).not.toContain("finishJob");
       expect(await lockWaitersOf(bareName)).toBe(0);
       expect(await stateOfKey("blocked")).toBe("running");
     } finally {
@@ -1046,6 +1056,101 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
       holder.release();
       await worker.stop(100);
       await bare.pool.end();
+    }
+  }, 30_000);
+
+  // ---- Why one of its own calls failed, and claims that still stand ---------------
+
+  it("a statement of its own that the server ends names the SQLSTATE in the fault, and nothing of the statement", async () => {
+    worker = makeWorker({
+      sleepMinutes: FAR_BOUNDARY_MINUTES,
+      afterPass: async (_now, tx) => {
+        await tx.execute(sql`SET LOCAL statement_timeout = 100`);
+        await tx.execute(sql`SELECT pg_sleep(2)`);
+      },
+    });
+    worker.start(); await idle(worker);
+    expect(alerts.calls.filter(([name]) => name === "workerFault")).toEqual([
+      ["workerFault", { what: "database", detail: "afterPass failed (SQLSTATE 57014)." }],
+    ]);
+    expect(logs.find((entry) => entry.msg === "a job worker pass failed")?.obj).toEqual({
+      fault: "database", error: "afterPass failed (SQLSTATE 57014).",
+    });
+  });
+
+  it("a call of its own whose session the server ends says, in fixed words, that the connection was ended", async () => {
+    // The API's own factory, whose listener keeps the process alive when a session it has lent out is ended.
+    if (jobsTestUrl === undefined) throw new Error("VENVIEWER_JOBS_TEST_DATABASE_URL is required");
+    const connection = createDbConnection(jobsTestUrl);
+    const uncaught: unknown[] = [];
+    const recordUncaught = (error: unknown): void => { uncaught.push(error); };
+    process.on("uncaughtException", recordUncaught);
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      worker = makeWorker({
+        db: connection.db,
+        sleepMinutes: FAR_BOUNDARY_MINUTES,
+        afterPass: async (_now, tx) => { await tx.execute(sql`SELECT pg_terminate_backend(pg_backend_pid())`); },
+      });
+      worker.start(); await idle(worker);
+      // No SQLSTATE is on the error then: the transaction's caller sees its failed rollback, whose cause is the
+      // client's own. The server's own message went to the statement it ended (whose error the rollback's then
+      // replaced), so the factory's log line carries the code of whatever ended the socket, or "none": which one
+      // depends on the operating system, so it is not pinned.
+      expect(alerts.calls.filter(([name]) => name === "workerFault")).toEqual([
+        ["workerFault", { what: "database", detail: "afterPass failed: the database connection was ended." }],
+      ]);
+      expect(uncaught).toEqual([]);
+      expect(errorLog).toHaveBeenCalledWith("[db] in-use client error:", expect.any(String));
+    } finally {
+      process.off("uncaughtException", recordUncaught);
+      errorLog.mockRestore();
+      await worker.stop(100);
+      await connection.close();
+    }
+  }, 30_000);
+
+  it("warns at each pass that finds claims run out and still standing, naming each by id and kind, never its payload", async () => {
+    const holder = await pool.connect();
+    try {
+      // More claims than are named, run out, each held by another transaction (a handler's open completeIn, say).
+      await pool.query(
+        `INSERT INTO jobs (kind, version, key, scope, payload, max_attempts, state, attempts, claim_token, claimed_by, claim_expires_at)
+         SELECT 'test.effect', 1, 'held-' || n, 'platform', '{"n": 424242}'::jsonb, 6, 'running', 1, gen_random_uuid(),
+           'another', now() - interval '1 second'
+         FROM generate_series(1, $1::integer) AS n`,
+        [STANDING_CLAIMS_NAMED + 1],
+      );
+      const heldIds = (await pool.query<{ id: string }>("SELECT id FROM jobs WHERE key LIKE 'held-%'")).rows.map((row) => row.id);
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM jobs WHERE key LIKE 'held-%' FOR UPDATE");
+      const standing = (): readonly LogEntry[] => logs.filter((entry) => entry.level === "warn" && entry.msg === STANDING_WARNING);
+
+      worker = makeWorker({ sleepMinutes: FAR_BOUNDARY_MINUTES }); worker.start(); await idle(worker);
+      expect(standing()).toHaveLength(1);
+      const [first] = standing();
+      const named = z.array(z.object({ jobId: z.string(), kind: z.string() }).strict()).parse(first?.obj["standingClaims"]);
+      expect(named).toHaveLength(STANDING_CLAIMS_NAMED);
+      for (const claim of named) {
+        expect(claim.kind).toBe("test.effect");
+        expect(heldIds).toContain(claim.jobId);
+      }
+      expect(first?.obj["more"]).toBe(1);
+      expect(Object.keys(first?.obj ?? {}).sort()).toEqual(["more", "standingClaims"]);
+      expect(JSON.stringify(logs)).not.toContain("424242");
+      // A log line, not an alert: it comes again at each recheck, a minute apart.
+      expect(alerts.calls).toEqual([]);
+      expect(timers.at(-1)?.ms).toBeLessThanOrEqual(STANDING_CLAIM_RECHECK_SECONDS * 1000);
+      timers.at(-1)?.fire(); await idle(worker);
+      expect(standing()).toHaveLength(2);
+      // Once the rows are free, the next pass puts the claims back and says nothing more about them.
+      await holder.query("ROLLBACK");
+      timers.at(-1)?.fire(); await idle(worker);
+      expect(standing()).toHaveLength(2);
+      expect(await stateOfKey("held-1")).not.toBe("running");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
     }
   }, 30_000);
 });

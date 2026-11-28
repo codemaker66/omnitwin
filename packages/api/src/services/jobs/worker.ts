@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { JobWorkerStatus } from "@omnitwin/types";
+import { DrizzleQueryError } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
+import { sqlStateOf } from "../../utils/sql-state.js";
 import type { JobAlerts } from "./alerts.js";
 import {
   ClaimLostError,
@@ -26,6 +28,7 @@ import {
   type ClaimedJob,
   type FailOutcome,
   type RecoveredJob,
+  type StandingClaims,
 } from "./store.js";
 
 // ---------------------------------------------------------------------------
@@ -53,11 +56,16 @@ import {
 // provider's library times out by itself, so nothing the worker waits for is
 // unbounded: each handler is raced against its kind's limit, and each of the
 // worker's own database calls against a shorter one. Each of its own calls
-// also runs in a transaction of its own (`inBoundedTransaction`) whose
-// `SET LOCAL` limits let the server end the statement at that same limit (a
-// wait for a lock at half of it), so a call the worker stopped waiting for
-// does not go on waiting on the server, holding a pooled connection that the
-// API's requests share. When a limit wins, the worker stops waiting, aborts
+// also runs in a transaction of its own (`inBoundedTransaction`) whose limits
+// let the server end a statement at that same limit, a wait for a lock at
+// half of it, and the transaction, with its session, when it is left idle that
+// long between statements. So a call the worker stopped waiting for does not
+// go on waiting on the server, or holding rows or a pooled connection that the
+// API's requests share; only a connection that stalls so that nothing reaches
+// the client keeps it lent out until it is closed (the server has freed the
+// rows by then). When a call fails, its fault names the server's SQLSTATE, or
+// says in fixed words that the connection was ended, never the statement
+// (`databaseFailure`). When a limit wins, the worker stops waiting, aborts
 // the handler's signal, records the try as failed and moves on. Whatever the
 // loser does later is caught: the API has no last-resort handler for a stray
 // rejection, so one left loose would end the server. A call of its own that
@@ -114,6 +122,11 @@ const MAX_RETRY_SECONDS = 604_800;
 /** The reason `recoverLostClaims` records on the row. */
 const LOST_CLAIM_REASON = "The server that took this job never answered.";
 const STOPPING_REASON = "The server is stopping.";
+/** How far down an error's cause chain a SQLSTATE is looked for: drizzle wraps the driver's error once. */
+const MAX_CAUSE_DEPTH = 5;
+/** What the worker warns at a pass that finds claims run out and still standing. */
+const STANDING_WARNING =
+  "claims have run out and still stand: another transaction holds their rows, or they ran out after this pass put claims back";
 
 type Fault = "database" | "loop";
 type EndReason = "limit" | "stop";
@@ -231,6 +244,31 @@ function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> 
 function heldRetrySeconds(seconds: number): number | undefined {
   if (Number.isNaN(seconds)) return undefined;
   return Math.min(MAX_RETRY_SECONDS, Math.max(MIN_RETRY_SECONDS, seconds));
+}
+
+/**
+ * Why one of the worker's own calls failed, as the fault's text: safe for an alert, a log line and a row, and
+ * never the statement or its values.
+ *
+ * - The SQLSTATE, when the error or anything in its cause chain carries one: a code, never a value ("55P03" a
+ *   lock wait the server refused, "57014" a statement it ended). Drizzle keeps the driver's error on `cause`.
+ * - Fixed words, when the driver ran a statement (drizzle's `DrizzleQueryError`) and no SQLSTATE came back. That
+ *   is how a session the server ended looks: the transaction reports its failed rollback, whose cause is the
+ *   client's own ("not queryable", or the connection's end), and the server's code reached only the pool's
+ *   listener. The worker's own statements give the driver nothing it could refuse before sending them.
+ * - Otherwise the error's own text, through `jobErrorText`.
+ */
+function databaseFailure(what: string, error: unknown): string {
+  let ranStatement = false;
+  let level: unknown = error;
+  for (let depth = 0; depth <= MAX_CAUSE_DEPTH && level !== undefined && level !== null; depth += 1) {
+    const code = sqlStateOf(level);
+    if (code !== null) return `${what} failed (SQLSTATE ${code}).`;
+    if (level instanceof DrizzleQueryError) ranStatement = true;
+    level = level instanceof Error ? level.cause : undefined;
+  }
+  if (ranStatement) return `${what} failed: the database connection was ended.`;
+  return `${what} failed: ${jobErrorText(error)}`;
 }
 
 /** A wait a Node timer can hold: whole milliseconds, at least a beat, at most what a timer keeps. */
@@ -498,12 +536,31 @@ export class JobWorker {
       await this.#query("afterPass", (tx) => afterPass(now, tx));
     }
     const plan = await this.#query("planNextWake", (tx) => this.#plan(tx));
+    this.#warnStanding(plan.standingClaims);
     const seconds = plan.dueInSeconds === null ? plan.boundaryInSeconds : Math.min(plan.dueInSeconds, plan.boundaryInSeconds);
     return { waitMs: seconds * 1000, recoveryFailed };
   }
 
   #plan(executor: JobExecutor): ReturnType<typeof planNextWake> {
     return planNextWake(executor, this.#registry, this.#sleepMinutes);
+  }
+
+  /**
+   * Claims that have run out and still stand when the pass plans: recovery passed over their rows because another
+   * transaction holds them (a handler's `completeIn` transaction left open past its claim, say), or they ran out
+   * after it ran. Nothing else would say so until the daily check, an hour after they ran out. A warning names
+   * each by id and kind, never its payload, up to `STANDING_CLAIMS_NAMED`, and says how many more. A log line, not
+   * an alert: it comes again at every recheck, a minute apart, where each alert says one event once.
+   */
+  #warnStanding(standing: StandingClaims): void {
+    if (standing.total === 0) return;
+    this.#logger.warn(
+      {
+        standingClaims: standing.named.map((claim) => ({ jobId: claim.id, kind: claim.kind })),
+        more: Math.max(0, standing.total - standing.named.length),
+      },
+      STANDING_WARNING,
+    );
   }
 
   async #runJob(job: ClaimedJob): Promise<void> {
@@ -667,7 +724,7 @@ export class JobWorker {
       (error: unknown) => {
         quietly(() => {
           this.#logger.warn(
-            { ...jobFields(job), error: jobErrorText(error) },
+            { ...jobFields(job), error: databaseFailure("handBackJob", error) },
             "a claim answered after its limit and its job could not be handed back; the claim will run out",
           );
         });
@@ -697,7 +754,10 @@ export class JobWorker {
     }
   }
 
-  /** `call` in a transaction of its own, which the server ends at `dbCallTimeoutMs` (a lock wait at half). */
+  /**
+   * `call` in a transaction of its own, which the server bounds at `dbCallTimeoutMs`: a statement, a lock wait at
+   * half of it, and the transaction with its session if it is left idle that long.
+   */
   #bounded<T>(call: (tx: JobTransaction) => Promise<T>): Promise<T> {
     return inBoundedTransaction(this.#db, this.#dbCallTimeoutMs, call);
   }
@@ -706,18 +766,19 @@ export class JobWorker {
    * One of the worker's own database calls, in a transaction the server bounds
    * (`#bounded`) and raced against the same limit, `dbCallTimeoutMs`. A
    * rejection or the limit is a `WorkerDatabaseError`, which ends the pass as
-   * a database fault. What the call does after losing is caught: a failure is
-   * logged, a value goes to `lateValue`.
+   * a database fault; a rejection's text says why (`databaseFailure`). What
+   * the call does after losing is caught: a failure is logged, a value goes to
+   * `lateValue`.
    */
   async #query<T>(what: string, call: (tx: JobTransaction) => Promise<T>, lateValue?: (value: T) => void): Promise<T> {
     const raced = await withLimit(promiseOf(() => this.#bounded(call)), this.#dbCallTimeoutMs, {
       value: (value) => { lateValue?.(value); },
       failure: (error) => {
-        this.#logger.warn({ call: what, error: jobErrorText(error) }, "a database call failed after the worker stopped waiting for it");
+        this.#logger.warn({ call: what, error: databaseFailure(what, error) }, "a database call failed after the worker stopped waiting for it");
       },
     });
     if (raced.outcome === "answered") return raced.value;
-    if (raced.outcome === "failed") throw new WorkerDatabaseError(`${what} failed: ${jobErrorText(raced.error)}`);
+    if (raced.outcome === "failed") throw new WorkerDatabaseError(databaseFailure(what, raced.error));
     throw new WorkerDatabaseError(`${what} passed its time limit of ${String(this.#dbCallTimeoutMs)} ms.`);
   }
 

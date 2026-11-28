@@ -201,8 +201,8 @@ export async function enqueueJob<P>(
 //
 // Each function below is ONE statement, run through the executor it is given.
 // The worker gives each a transaction of its own from `inBoundedTransaction`,
-// whose `SET LOCAL` limits let the server end the statement; a handler gives
-// `finishJob` its own transaction. Production reaches the database through a
+// whose limits let the server end the statement, a wait for a lock, or the
+// transaction left idle; a handler gives `finishJob` its own transaction. Production reaches the database through a
 // transaction-mode pooler, where no session state survives a transaction, so
 // a row lock taken here is released when that transaction ends. The
 // database's clock decides what is due and whose claim has run out; nothing
@@ -234,17 +234,34 @@ export const CLAIM_MARGIN_SECONDS = 15;
  * every server four times a second for as long as the row is held.
  */
 export const STANDING_CLAIM_RECHECK_SECONDS = 60;
+/** How many claims that have run out and still stand the wake plan names; it counts them all. */
+export const STANDING_CLAIMS_NAMED = 10;
 
 /**
- * Runs `work` in a transaction of its own that the server bounds: any
- * statement in it is ended after `limitMs`, and any wait for a lock after
- * half of that, so a wait on a row another transaction holds comes back as
- * the server's own refusal while the caller is still waiting. The limits are
- * `SET LOCAL`, which lasts until the transaction ends: behind a
- * transaction-mode pooler a session-level `SET` would stay on whichever
- * connection the pooler lent, for its next client. The worker runs every one
- * of its own calls through this, so a call it stopped waiting for does not
- * keep waiting on the server, or keep its pooled connection, past `limitMs`.
+ * Runs `work` in a transaction of its own that the server bounds. Any
+ * statement in it is ended after `limitMs`; any wait for a lock after half of
+ * that, so a wait on a row another transaction holds comes back as the
+ * server's own refusal (55P03) while the caller is still waiting; and the
+ * transaction itself, with its session, when it is left idle between its
+ * statements for `limitMs` (its client stalled after a write, before its
+ * commit), which rolls it back and frees its rows.
+ *
+ * The three limits are set by one statement, `set_config(name, value, true)`,
+ * the function form of `SET LOCAL`: it takes bound parameters, where `SET`
+ * takes none, and it is one round trip instead of three. Both last only until
+ * the transaction ends: behind a transaction-mode pooler a session-level `SET`
+ * would stay on whichever connection the pooler lent, for its next client.
+ *
+ * Ending the session is not like ending a statement: the server closes the
+ * connection while the pool has this client lent out. `createDbConnection`
+ * gives every client a listener for that, without which the process would
+ * end; the transaction then rejects, and the pool discards the client when it
+ * is given back. The worker runs every one of its own calls through this, so
+ * a call it stopped waiting for does not go on waiting on the server or
+ * holding rows, and gives its pooled connection back, about `limitMs` after
+ * its last statement. A connection that stalls so that nothing reaches the
+ * client keeps the client lent out until it is closed, though the server has
+ * freed the rows; so does work in here that never returns.
  */
 export async function inBoundedTransaction<T>(
   db: Database,
@@ -254,12 +271,13 @@ export async function inBoundedTransaction<T>(
   if (!Number.isFinite(limitMs) || limitMs < 1) {
     throw new RangeError("limitMs must be a finite number of milliseconds from 1");
   }
-  // Whole milliseconds, built from a checked number: SET takes no bound parameter.
+  // Whole milliseconds, which the three settings read as milliseconds.
   const statementMs = String(Math.ceil(limitMs));
   const lockMs = String(Math.ceil(limitMs / 2));
   return db.transaction(async (tx) => {
-    await tx.execute(sql.raw(`SET LOCAL statement_timeout = ${statementMs}`));
-    await tx.execute(sql.raw(`SET LOCAL lock_timeout = ${lockMs}`));
+    await tx.execute(sql`SELECT set_config('statement_timeout', ${statementMs}, true),
+      set_config('lock_timeout', ${lockMs}, true),
+      set_config('idle_in_transaction_session_timeout', ${statementMs}, true)`);
     return work(tx);
   });
 }
@@ -308,7 +326,15 @@ const planRow = z.object({
   due_in_seconds: z.number().nullable(),
   boundary_in_seconds: z.number(),
   now_ms: z.number(),
+  standing_total: z.number().int(),
+  standing: z.array(z.object({ id: z.string(), kind: z.string() })),
 });
+
+/** Claims that have run out and still stand: up to `STANDING_CLAIMS_NAMED` of them by id and kind, and how many in all. */
+export interface StandingClaims {
+  readonly named: readonly { readonly id: string; readonly kind: string }[];
+  readonly total: number;
+}
 
 /** A wait given in seconds: a finite number from 0. Refused before any statement otherwise. */
 function assertSeconds(seconds: number, name: string): void {
@@ -488,12 +514,19 @@ export async function handBackJob(executor: JobExecutor, id: string, claimToken:
  * these. `boundaryInSeconds` is the time to the next whole multiple of
  * `sleepMinutes` since the epoch: with 60, the top of the hour. Every server
  * computes the same boundary, so they wake the database together.
+ * `standingClaims` names the claims that have run out and still stand, oldest
+ * first, by id and kind only (never a payload), and counts them all.
  */
 export async function planNextWake(
   executor: JobExecutor,
   registry: JobRegistry,
   sleepMinutes: number,
-): Promise<{ readonly dueInSeconds: number | null; readonly boundaryInSeconds: number; readonly now: Date }> {
+): Promise<{
+  readonly dueInSeconds: number | null;
+  readonly boundaryInSeconds: number;
+  readonly now: Date;
+  readonly standingClaims: StandingClaims;
+}> {
   if (!Number.isFinite(sleepMinutes) || sleepMinutes <= 0) {
     throw new RangeError("sleepMinutes must be a finite number above 0");
   }
@@ -511,7 +544,11 @@ export async function planNextWake(
            ELSE GREATEST(0, extract(epoch from wake.at - now())) END::double precision AS due_in_seconds,
       (ceil(extract(epoch from now()) / (${sleepMinutes}::numeric * 60)) * (${sleepMinutes}::numeric * 60)
         - extract(epoch from now()))::double precision AS boundary_in_seconds,
-      (extract(epoch from now()) * 1000)::double precision AS now_ms
+      (extract(epoch from now()) * 1000)::double precision AS now_ms,
+      (SELECT count(*) FROM jobs WHERE state = 'running' AND claim_expires_at < now())::int AS standing_total,
+      (SELECT coalesce(json_agg(json_build_object('id', s.id, 'kind', s.kind) ORDER BY s.claim_expires_at, s.id), '[]'::json)
+        FROM (SELECT id, kind, claim_expires_at FROM jobs WHERE state = 'running' AND claim_expires_at < now()
+              ORDER BY claim_expires_at, id LIMIT ${STANDING_CLAIMS_NAMED}) AS s) AS standing
     FROM (SELECT LEAST(${nextDue},
       (SELECT min(claim_expires_at) FROM jobs WHERE state = 'running' AND claim_expires_at >= now()),
       (SELECT now() + make_interval(secs => ${STANDING_CLAIM_RECHECK_SECONDS}::double precision)
@@ -520,7 +557,12 @@ export async function planNextWake(
   if (raw === undefined) throw new Error("The wake plan returned no row");
   const row = planRow.parse(raw);
   // The database's own now, as a value: no clock of this server's is read.
-  return { dueInSeconds: row.due_in_seconds, boundaryInSeconds: row.boundary_in_seconds, now: new Date(row.now_ms) };
+  return {
+    dueInSeconds: row.due_in_seconds,
+    boundaryInSeconds: row.boundary_in_seconds,
+    now: new Date(row.now_ms),
+    standingClaims: { named: row.standing.map((claim) => ({ id: claim.id, kind: claim.kind })), total: row.standing_total },
+  };
 }
 
 // ---------------------------------------------------------------------------
