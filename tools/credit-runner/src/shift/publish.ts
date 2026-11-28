@@ -324,6 +324,9 @@ function repoSlug(url: string): string {
 /** A remote URL without credentials, for showing. */
 const shownUrl = (url: string): string => url.trim().replace(/\/\/[^@/]*@/u, "//");
 
+/** A URL with a user name, or a user name and a secret, before its host (`scheme://name[:secret]@host/...`). */
+const CREDENTIAL_IN_URL = /^\s*[a-z][a-z0-9+.-]*:\/\/[^/?#\s]*@/iu;
+
 /** Two remote URLs name the same repository: credentials, a trailing slash or `.git`, and case aside. */
 function sameRemote(a: string, b: string): boolean {
   const normal = (url: string): string =>
@@ -707,8 +710,9 @@ async function ownPullRequest(ctx: Publishing, repo: string): Promise<HeadRow | 
 
 /**
  * R29: the publisher's own clone, clean, on a fresh `credit/<id>` at the base.
- * Refuses a folder that is not a repository of its own, or that pushes
- * anywhere but settings.repoUrl. A clone made with git's Windows default
+ * Refuses a folder that is not a repository of its own, that pushes anywhere
+ * but settings.repoUrl, or whose push URL carries a credential, which the push
+ * would send beside the token. A clone made with git's Windows default
  * (core.autocrlf=true) holds converted copies of its files; it is set to false
  * and its working tree rewritten once, so the files are the repository's bytes.
  */
@@ -726,6 +730,10 @@ async function prepareClone(ctx: Publishing, base: string): Promise<void> {
     .filter((line) => line !== "");
   if (pushUrls.length !== 1) refuseMachine(`the clone pushes to ${String(pushUrls.length)} push URLs; it must push to settings.repoUrl alone`, false);
   const pushUrl = pushUrls[0] ?? "";
+  // A credential in the URL would go with the push beside the token: the token must be the only one a push sends.
+  if (CREDENTIAL_IN_URL.test(pushUrl)) {
+    refuseMachine("the clone's push URL carries a credential (a user name or a secret before its host): delivery pushes with its token alone, so make the push URL settings.repoUrl itself", false);
+  }
   if (!sameRemote(pushUrl, repoUrl)) refuseMachine(`the clone pushes to ${shownUrl(pushUrl)}, not to settings.repoUrl ${shownUrl(repoUrl)}`, false);
 
   if (await exists(path.join(gitDir, "rebase-apply"))) {

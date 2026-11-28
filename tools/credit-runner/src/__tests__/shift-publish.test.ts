@@ -1080,6 +1080,33 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(fakes.pushes()).toBe(0);
   });
 
+  it("refuses a clone whose push URL carries a user name, or a user name and a secret, as this PC's fault, never showing either (the review's N3)", async () => {
+    const credentials: readonly ((url: URL) => void)[] = [
+      (url) => {
+        url.username = "someone";
+      },
+      (url) => {
+        url.username = "someone";
+        url.password = "test-only";
+      },
+    ];
+    for (const addCredential of credentials) {
+      const w = await world();
+      const fakes = new Fakes();
+      // Made from its parts, as git would read it: the clone's push URL with a credential before the host.
+      const pushUrl = new URL(fakes.pushUrl ?? "");
+      addCredential(pushUrl);
+      fakes.pushUrl = pushUrl.href;
+      const { deps, logged } = depsFor(w, fakes);
+      const r = await publishJob(readyJob(w), recordOf(w), deps);
+      expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(reasonOf(r)).toBe("the clone's push URL carries a credential (a user name or a secret before its host): delivery pushes with its token alone, so make the push URL settings.repoUrl itself");
+      for (const text of [reasonOf(r), ...logged]) expect(text).not.toMatch(/someone|test-only/u);
+      expect(fakes.pushes()).toBe(0);
+      expect(fakes.ghCalls("create")).toHaveLength(0);
+    }
+  });
+
   it("never runs a hook planted in the clone, the pre-push hook above all", async () => {
     const w = await world();
     const ran = (hook: string): string => path.join(w.root, `${hook}.ran`).split(path.sep).join("/");
