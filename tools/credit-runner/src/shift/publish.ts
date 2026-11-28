@@ -277,13 +277,19 @@ export function machinePathIn(text: string): string | null {
 }
 
 /**
- * Why a brief's title and source may not be made public, or null: the kind of
- * machine path each holds, never the path. Both reach the pull request whole.
+ * Why a brief may not be made public, or null: the kind of machine path its
+ * title, source or own text (`spec`, where it is known) holds, never the path.
+ * All three reach the pull request whole.
  */
-export function machinePathReason(brief: { readonly title: string; readonly source?: string | undefined }): string | null {
-  const found = (["title", "source"] as const).flatMap((field) => {
-    const kind = machinePathIn(brief[field] ?? "");
-    return kind === null ? [] : [`its ${field} holds ${kind}`];
+export function machinePathReason(brief: { readonly title: string; readonly source?: string | undefined; readonly spec?: string | undefined }): string | null {
+  const fields = [
+    ["title", brief.title],
+    ["source", brief.source],
+    ["brief", brief.spec],
+  ] as const;
+  const found = fields.flatMap(([name, text]) => {
+    const kind = machinePathIn(text ?? "");
+    return kind === null ? [] : [`its ${name} holds ${kind}`];
   });
   return found.length === 0 ? null : `the pull request would make a path on this machine public: ${found.join(" and ")}`;
 }
@@ -1216,6 +1222,9 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
     await ensureEmptyFile(ctx.envs.globalFile);
     await ensureEmptyDir(ctx.hooksDir);
     const { base, evidence } = await readEvidence(job, record);
+    // The brief's own text reaches the pull request too (prBody), however it was admitted.
+    const exposedInBrief = machinePathReason({ title: "", spec: evidence.brief });
+    if (exposedInBrief !== null) hold(exposedInBrief);
     let repo: string;
     try {
       repo = repoSlug(settings.repoUrl);

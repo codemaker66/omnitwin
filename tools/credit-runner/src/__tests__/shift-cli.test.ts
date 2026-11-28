@@ -155,6 +155,18 @@ describe("shift add", () => {
     }
     expect((await readJobs(path.join(workRoot, "queue"))).jobs).toEqual([]);
   });
+
+  it("refuses a brief whose own text names a path on this machine, which its pull request would publish, never echoing the path", async () => {
+    const file = await brief("job-body");
+    const text = (await readFile(file, "utf8")).replace("Tighten the bounds check.", "The log at E:\\work\\notes.log shows it.");
+    await writeFile(file, text);
+    printed = [];
+    expect(await runShift(["add", file, "--settings", settingsFile], deps())).toBe(1);
+    const said = printed.join("\n");
+    expect(said).toMatch(/^Refused: the pull request would make a path on this machine public: its brief holds a drive path; /u);
+    expect(said).not.toContain("notes");
+    expect((await readJobs(path.join(workRoot, "queue"))).jobs).toEqual([]);
+  });
 });
 
 describe("relative paths", () => {

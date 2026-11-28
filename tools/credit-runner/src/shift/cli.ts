@@ -287,7 +287,7 @@ async function runAdd(settings: ShiftSettings, briefFile: string | undefined, de
   const file = fromCaller(deps, briefFile);
   const exposed = await machinePathsOfBrief(file);
   if (exposed !== null) {
-    deps.out(`Refused: ${exposed}; write the brief's title and source without them`);
+    deps.out(`Refused: ${exposed}; write the brief without them`);
     return 1;
   }
   const admitted = await admitBrief(queueDirOf(settings), file, deps.now());

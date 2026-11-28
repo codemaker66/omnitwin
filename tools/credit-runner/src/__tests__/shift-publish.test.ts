@@ -895,6 +895,17 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
+  it("holds a job whose brief's own text names a path on this machine, before the push", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    await writeFile(path.join(w.runDir, "kickoff.md"), `Run id (the session's metadata \`run\`): ${RUN_ID}\n\n## The task\n\nThe log at E:\\work\\notes.log shows it.\n\n---\n\n# Rubric for a Venviewer night run\n`);
+    const r = await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps);
+    expect(r).toMatchObject({ ok: false, retry: false, held: true });
+    expect(reasonOf(r)).toBe("the pull request would make a path on this machine public: its brief holds a drive path");
+    expect(fakes.pushes()).toBe(0);
+    expect(fakes.ghCalls("create")).toHaveLength(0);
+  });
+
   it("knows a path on this machine, and leaves URLs, repository paths and routes alone", () => {
     const cases: readonly (readonly [string, string | null])[] = [
       ["Read C:\\Users\\example\\notes.md", "a drive path"],
