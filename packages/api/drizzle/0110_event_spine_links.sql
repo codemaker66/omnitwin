@@ -305,8 +305,8 @@ ON CONFLICT DO NOTHING;
 -- before the links to their events, never by a guess. It is the only writer
 -- of event_link_joins. It runs below, and again every night and when a run
 -- by hand asks for it, beside live writers. Run twice, the second run changes
--- nothing, unless a chain of records needed more than the four rounds one run
--- makes (see Enquiries, below): a later run finishes such a chain.
+-- nothing, unless the records needed more than the ten rounds one run makes
+-- (see Rounds, below): a later run finishes them.
 --
 -- Locks. It takes no table lock, and every row lock it asks for is SKIP
 -- LOCKED, so it never waits for one of those: each record is decided first
@@ -321,9 +321,10 @@ ON CONFLICT DO NOTHING;
 -- holds: one read with the loop's rows is part of its row's re-check; any
 -- other is read again under the locks. A row it only reads such a value from
 -- (the enquiry of a deal or a proposal when the event is not made for that
--- enquiry, the deal of a proposal) is taken FOR SHARE SKIP LOCKED, which a
--- writer changing that row conflicts with: a row being changed is skipped,
--- and a change begun after it waits for the run to commit. An event it joins
+-- enquiry, the deal of a proposal when it is of the proposal's venue) is
+-- taken FOR SHARE SKIP LOCKED, which a writer changing that row conflicts
+-- with: a row being changed is skipped, and a change begun after it waits for
+-- the run to commit. An event it joins
 -- is taken FOR KEY SHARE SKIP LOCKED and must still be live: the lock every
 -- key to an event takes anyway, which no writer's FOR NO KEY UPDATE waits
 -- for. A row it cannot have at once, or that changed, is left to the next
@@ -352,7 +353,27 @@ ON CONFLICT DO NOTHING;
 -- linked to exactly one; a plan linked to several reaches them all, but only
 -- for a proposal that must have an event. It is read for an enquiry's
 -- proposals (by enquiry_id) and for a deal's (by opportunity_id), so nothing
--- is made for either while a proposal of it reaches an existing event.
+-- is made for either while a proposal of it reaches an existing event. Read
+-- for an enquiry, the deal path counts the enquiry's own deals only: a
+-- proposal of it under another enquiry's deal, or under a deal with no
+-- enquiry, is a proposal under another's deal, and that deal's event is read
+-- apart (other_deals).
+--
+-- Rounds. Steps 1 to 3 run in rounds, at most ten (what needs more is
+-- finished by a later run). Rounds only join and list until one joins
+-- nothing anywhere; the next may also make events; and when a round that
+-- may make changes nothing while something waits on another's deal (below),
+-- a last round decides that with what the run has, waiting there only for a
+-- deal that will still join its enquiry's live event in the run. After a
+-- round that joined or made anything, rounds only join again. So an enquiry
+-- whose deals or proposals were joined in one round is settled from all of
+-- them together in the next, no event is made while something of the
+-- record's can still join an existing event in the run, and nothing waits on
+-- another's deal from one run to the next. And what a run leaves does not
+-- depend on the order records are read in, but where a rule picks the older
+-- of two: of two open deals for one event the older joins it, and of
+-- enquiries that wait on each other's deal the older is made an event and the
+-- other joins it.
 --
 -- Enquiries. After a run no enquiry that may become an event is left without
 -- one while an undeleted booking, deal or proposal of it has a live event,
@@ -361,23 +382,24 @@ ON CONFLICT DO NOTHING;
 -- lists it when they sit in several, or when its floor plan, or a proposal of
 -- it with no event, reaches another. With none, it joins the one live event
 -- its floor plan and its proposals with no event reach, or lists it when they
--- reach several. Steps 1 to 3 are repeated while a round joins anything (at
--- most four rounds; a chain that needs a fifth round is finished by a later
--- run), so an enquiry whose deals or proposals were joined in one round is
--- settled from all of them together in the next, and the result never
--- depends on the order records are read in.
+-- reach several. With none of those either, it joins the one live event the
+-- deals of its proposals under another's deal are in, or lists it when they
+-- are in several; while one of those deals has no event yet, it waits.
 -- An event is made for an enquiry, by step 1, 2 or 3, only when nothing of
--- its own (held dates, deals, proposals, floor plan, and what its proposals
--- with no event reach) reaches a live event, and in step 3 only after every
--- proposal that reaches an existing event has been joined.
+-- its own (held dates, deals, proposals, floor plan, what its proposals with
+-- no event reach, and the deals of its proposals under another's deal)
+-- reaches a live event, and in step 3 only after every proposal that reaches
+-- an existing event has been joined.
 --
 -- Deals. Step 2 joins a deal to its enquiry's live event. With none, an open
 -- deal waits for its enquiry when the enquiry may become an event, has none,
--- and something of the enquiry's own reaches one; otherwise it joins the one
--- live event its own proposals with no event reach, or is listed when they
--- reach several, and an event is made for it only when they reach none. An
--- open deal is listed, not joined, where an open deal already is. A closed
--- deal whose enquiry has no live event is left, whatever its proposals reach.
+-- and something of the enquiry's own other than its deals reaches one (or a
+-- deal of a proposal of it under another's deal has no event yet); otherwise
+-- it joins the one live event its own proposals with no event reach, or is
+-- listed when they reach several, and an event is made for it only when they
+-- reach none. An open deal is listed, not joined, where an open deal already
+-- is. A closed deal whose enquiry has no live event is left, whatever its
+-- proposals reach.
 --
 -- Proposals. Step 3 joins a proposal to its deal's live event, else its
 -- enquiry's, else the one its deposit request in force names, and lists it
@@ -386,7 +408,10 @@ ON CONFLICT DO NOTHING;
 -- other than that one. With none of these, one that must have an event joins
 -- its floor plan's one live event, is listed when the plan reaches several,
 -- or has an event made; one that need not joins its plan's one live event as
--- history when it is over, and is otherwise left.
+-- history when it is over, and is otherwise left. A deal of another venue
+-- counts as none. A proposal under another's deal (its enquiry, of its venue,
+-- is not its deal's) waits while that deal has no event, and is listed when
+-- that deal and its enquiry are in different live events.
 CREATE OR REPLACE FUNCTION "spine_join_old_records"()
   RETURNS TABLE ("joined" integer, "events_made" integer, "listed" integer)
   LANGUAGE plpgsql
@@ -423,18 +448,23 @@ DECLARE
   -- request in force; or a draft for a deal or an enquiry). Written once, here,
   -- and run with EXECUTE ... USING for the proposals of one record, at its
   -- venue ($1): an enquiry's ($2, by enquiry_id) or a deal's ($3, by
-  -- opportunity_id), with sent_proposal_statuses as $4. It returns the events
-  -- reached, each once and in order, or '{}'. It reads only undeleted
-  -- proposals with no event at that venue, so in steps 1 and 2 a plain
-  -- EXISTS on the same columns comes first, and the EXECUTE, planned afresh
-  -- on every call, runs only when that finds one; with none, nothing is
-  -- reached. (In step 3 the proposal being decided is itself one.)
+  -- opportunity_id), with sent_proposal_statuses as $4, and $5 whether deals'
+  -- events count (not where step 2, deciding deals, asks it of a deal's
+  -- enquiry). It returns the events reached, each once and in order, or '{}'.
+  -- Read for an enquiry, a proposal's deal counts only when it is that
+  -- enquiry's own: a deal of another enquiry, or of none, is read apart
+  -- (other_deals, below). It reads
+  -- only undeleted proposals with no event at that venue, so in steps 1 and 2
+  -- a plain EXISTS on the same columns comes first, and the EXECUTE, planned
+  -- afresh on every call, runs only when that finds one; with none, nothing
+  -- is reached. (In step 3 the proposal being decided is itself one.)
   proposals_reach CONSTANT text := $reach$
     SELECT coalesce(array_agg(DISTINCT r."event_id" ORDER BY r."event_id"), '{}')
     FROM "proposals" s
     CROSS JOIN LATERAL (
       SELECT e."id" AS "event_id" FROM "opportunities" o JOIN "events" e ON e."id" = o."event_id"
         WHERE o."id" = s."opportunity_id" AND e."venue_id" = s."venue_id" AND e."deleted_at" IS NULL
+          AND $5 AND ($2::uuid IS NULL OR o."source_enquiry_id" IS NOT DISTINCT FROM $2)
       UNION ALL
       SELECT e."id" FROM "proposal_deposit_requests" d JOIN "events" e ON e."id" = d."event_id"
         WHERE d."proposal_id" = s."id" AND d."cancelled_at" IS NULL AND e."deleted_at" IS NULL
@@ -452,12 +482,39 @@ DECLARE
     WHERE s."venue_id" = $1 AND s."deleted_at" IS NULL AND s."event_id" IS NULL
       AND (s."enquiry_id" = $2 OR s."opportunity_id" = $3)
   $reach$;
+  -- (Rule: an enquiry's proposals under other deals) an undeleted proposal
+  -- with no event of an enquiry ($2), at its venue ($1), whose deal, of that
+  -- venue, comes from another enquiry or from none. That deal's event is no
+  -- path of the enquiry's own, and the deal is decided by its own paths, maybe
+  -- later in the run. Run with EXECUTE ... USING, after the same EXISTS as
+  -- proposals_reach, it returns the live events those deals are in, each once
+  -- and in order, or '{}', and whether one of those deals, undeleted, has no
+  -- event yet and may still get one in this run: in a last round ($3), only
+  -- one whose enquiry, of its venue, is in a live event (step 2 joins it
+  -- there) and that is not listed.
+  other_deals CONSTANT text := $other$
+    SELECT coalesce(array_agg(DISTINCT e."id" ORDER BY e."id") FILTER (WHERE e."id" IS NOT NULL), '{}'),
+      coalesce(bool_or(o."event_id" IS NULL AND o."deleted_at" IS NULL AND (NOT $3 OR (
+        EXISTS (SELECT 1 FROM "enquiries" q JOIN "events" qe ON qe."id" = q."event_id"
+          WHERE q."id" = o."source_enquiry_id" AND q."venue_id" = o."venue_id"
+            AND qe."venue_id" = o."venue_id" AND qe."deleted_at" IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM "event_link_reviews" l WHERE l."subject_kind" = 'opportunity'
+          AND l."subject_id" = o."id" AND l."resolved_at" IS NULL AND l."binding_review_id" IS NULL)))), false)
+    FROM "proposals" s
+    JOIN "opportunities" o ON o."id" = s."opportunity_id" AND o."venue_id" = s."venue_id"
+    LEFT JOIN "events" e ON e."id" = o."event_id" AND e."venue_id" = s."venue_id" AND e."deleted_at" IS NULL
+    WHERE s."venue_id" = $1 AND s."enquiry_id" = $2 AND s."deleted_at" IS NULL AND s."event_id" IS NULL
+      AND o."source_enquiry_id" IS DISTINCT FROM $2
+  $other$;
 
   this_enquiry record;
   this_deal record;
   this_proposal record;
   v_round integer := 0;
   v_joined_before integer;
+  v_may_make boolean := false;  -- this round may make an event: the round before joined nothing
+  v_last boolean := false;      -- this round decides what waited on a deal of another enquiry's
+  v_held boolean;            -- a decision this round held back for a later kind of round
   v_phase integer;
   v_locked boolean;          -- the record's rows are held: decide again, then act
   v_enquiry_locked uuid;     -- the enquiry this record's locking took, if any
@@ -470,6 +527,9 @@ DECLARE
   v_b uuid[];                -- the live events a floor plan is linked to
   v_p uuid[];                -- the live events proposals with no event reach (proposals_reach)
   v_bp uuid[];               -- an enquiry's floor plan's events and its proposals' (v_b and v_p) together
+  v_open boolean;            -- the enquiry has an undeleted proposal with no event at its venue
+  v_x uuid[];                -- the live events its proposals' deals of others are in (other_deals)
+  v_xu boolean;              -- one of those deals has no event yet
   v_must boolean;            -- the proposal must have an event
   v_candidates uuid[];
   v_target uuid;
@@ -492,6 +552,11 @@ DECLARE
   v_q_may_become boolean;
   v_q_reaches boolean;       -- something of the enquiry's own reaches a live event
   v_deal_type text;
+  v_deal_id uuid;            -- a proposal's deal, when it is of the proposal's venue
+  v_deal_enquiry uuid;       -- that deal's enquiry
+  v_deal_waits boolean;      -- that deal, undeleted, has no event yet
+  v_cross boolean;           -- the proposal's enquiry, of its venue, is not its deal's
+  v_q_live uuid;             -- the live event of a proposal's enquiry
   v_base uuid;
   v_asked uuid;
   v_request uuid;
@@ -524,10 +589,13 @@ BEGIN
   FROM "answered" a
   WHERE v."id" = a."id";
 
-  -- Steps 1 to 3, repeated while a round joins anything (at most four rounds).
+  -- Steps 1 to 3, in rounds (at most ten). A round joins; one entered after a
+  -- round that joined nothing may also make events; one entered after a make
+  -- round that changed nothing also decides what waited on another's deal.
   LOOP
     v_round := v_round + 1;
     v_joined_before := v_joined;
+    v_held := false;
 
   -- 1. Enquiries that may become an event, with none. ----------------------
   <<enquiry_loop>>
@@ -570,9 +638,10 @@ BEGIN
           AND e."venue_id" = this_enquiry."venue_id" AND e."deleted_at" IS NULL
         ORDER BY e."id");
       v_p := '{}';
-      IF EXISTS (SELECT 1 FROM "proposals" s WHERE s."enquiry_id" = this_enquiry."id"
-          AND s."venue_id" = this_enquiry."venue_id" AND s."deleted_at" IS NULL AND s."event_id" IS NULL) THEN
-        EXECUTE proposals_reach INTO v_p USING this_enquiry."venue_id", this_enquiry."id", NULL::uuid, sent_proposal_statuses;
+      v_open := EXISTS (SELECT 1 FROM "proposals" s WHERE s."enquiry_id" = this_enquiry."id"
+        AND s."venue_id" = this_enquiry."venue_id" AND s."deleted_at" IS NULL AND s."event_id" IS NULL);
+      IF v_open THEN
+        EXECUTE proposals_reach INTO v_p USING this_enquiry."venue_id", this_enquiry."id", NULL::uuid, sent_proposal_statuses, true;
       END IF;
       v_bp := ARRAY(SELECT DISTINCT y FROM unnest(v_b || v_p) AS y ORDER BY y);
 
@@ -611,20 +680,47 @@ BEGIN
         -- Its own floor plan's link; otherwise a proposal of it with no event
         -- reaches it.
         v_path := CASE WHEN v_target = ANY (v_b) THEN 'plan_link' ELSE 'proposal' END;
-      ELSIF this_enquiry."state" <> ALL (closed_enquiry_states)
-        -- (Rule: an open enquiry) not in CLOSED_ENQUIRY_STATES; (Rule: a worked
-        -- enquiry, enquiryWorked) a first reply; a live hold, booking or
-        -- viewing; an undeleted deal, proposal or quote.
-        AND (this_enquiry."first_response_at" IS NOT NULL
-          OR EXISTS (SELECT 1 FROM "bookings" b WHERE b."enquiry_id" = this_enquiry."id" AND b."deleted_at" IS NULL
-            AND b."status" = 'active' AND b."kind" IN ('hold', 'ink', 'viewing'))
-          OR EXISTS (SELECT 1 FROM "opportunities" o WHERE o."source_enquiry_id" = this_enquiry."id" AND o."deleted_at" IS NULL)
-          OR EXISTS (SELECT 1 FROM "proposals" p WHERE p."enquiry_id" = this_enquiry."id" AND p."deleted_at" IS NULL)
-          OR EXISTS (SELECT 1 FROM "quotes" t WHERE t."enquiry_id" = this_enquiry."id" AND t."deleted_at" IS NULL)) THEN
-        v_make := true;
-        v_path := 'new_event';
       ELSE
-        CONTINUE enquiry_loop;
+        -- Nothing of its own reaches an event: the deals of its proposals
+        -- under another's deal decide (other_deals), and while one of those
+        -- deals has no event yet it waits (in a last round, only for one that
+        -- will still join its enquiry's live event in the run).
+        v_x := '{}';
+        v_xu := false;
+        IF v_open THEN
+          EXECUTE other_deals INTO v_x, v_xu USING this_enquiry."venue_id", this_enquiry."id", v_last;
+        END IF;
+        IF v_xu AND cardinality(v_x) > 0 THEN
+          v_held := true;
+          CONTINUE enquiry_loop;
+        ELSIF cardinality(v_x) > 1 THEN
+          v_reason := 'reaches_many_events';
+          v_candidates := v_x;
+          v_detail := format('Its proposals under other deals reach %s events.', cardinality(v_x));
+        ELSIF cardinality(v_x) = 1 THEN
+          v_target := v_x[1];
+          v_path := 'proposal';
+        ELSIF this_enquiry."state" <> ALL (closed_enquiry_states)
+          -- (Rule: an open enquiry) not in CLOSED_ENQUIRY_STATES; (Rule: a worked
+          -- enquiry, enquiryWorked) a first reply; a live hold, booking or
+          -- viewing; an undeleted deal, proposal or quote.
+          AND (this_enquiry."first_response_at" IS NOT NULL
+            OR EXISTS (SELECT 1 FROM "bookings" b WHERE b."enquiry_id" = this_enquiry."id" AND b."deleted_at" IS NULL
+              AND b."status" = 'active' AND b."kind" IN ('hold', 'ink', 'viewing'))
+            OR EXISTS (SELECT 1 FROM "opportunities" o WHERE o."source_enquiry_id" = this_enquiry."id" AND o."deleted_at" IS NULL)
+            OR EXISTS (SELECT 1 FROM "proposals" p WHERE p."enquiry_id" = this_enquiry."id" AND p."deleted_at" IS NULL)
+            OR EXISTS (SELECT 1 FROM "quotes" t WHERE t."enquiry_id" = this_enquiry."id" AND t."deleted_at" IS NULL)) THEN
+          -- An event is made only in a make round, and not while a deal of
+          -- one of its proposals under another's deal is waited for (above).
+          IF v_xu OR NOT v_may_make THEN
+            v_held := true;
+            CONTINUE enquiry_loop;
+          END IF;
+          v_make := true;
+          v_path := 'new_event';
+        ELSE
+          CONTINUE enquiry_loop;
+        END IF;
       END IF;
 
       EXIT WHEN v_locked;
@@ -697,11 +793,12 @@ BEGIN
       SELECT q."id", q."event_id", q."name", q."event_type", q."fixture_source",
         -- The rule of step 1: an enquiry that may become an event.
         (q."state" <> 'draft' AND (q."event_type" IS NULL OR btrim(q."event_type", js_whitespace) <> ALL (non_booking_enquiry_types))),
-        -- The rule of step 1: what of an enquiry's own reaches an event.
+        -- The rule of step 1, but for its deals: what of an enquiry's own
+        -- reaches an event. Its deals are left out: one joined in this same
+        -- step joined by its own paths, and the enquiry follows its deals the
+        -- next round, so no deal waits on another.
         (EXISTS (SELECT 1 FROM "bookings" b JOIN "events" e ON e."id" = b."event_id"
             WHERE b."enquiry_id" = q."id" AND b."deleted_at" IS NULL AND e."venue_id" = q."venue_id" AND e."deleted_at" IS NULL)
-          OR EXISTS (SELECT 1 FROM "opportunities" o JOIN "events" e ON e."id" = o."event_id"
-            WHERE o."source_enquiry_id" = q."id" AND o."deleted_at" IS NULL AND e."venue_id" = q."venue_id" AND e."deleted_at" IS NULL)
           OR EXISTS (SELECT 1 FROM "proposals" p JOIN "events" e ON e."id" = p."event_id"
             WHERE p."enquiry_id" = q."id" AND p."deleted_at" IS NULL AND e."venue_id" = q."venue_id" AND e."deleted_at" IS NULL)
           OR EXISTS (SELECT 1 FROM "event_configuration_links" k JOIN "events" e ON e."id" = k."event_id"
@@ -727,8 +824,15 @@ BEGIN
         IF v_for_enquiry AND NOT v_q_reaches THEN
           IF EXISTS (SELECT 1 FROM "proposals" s WHERE s."enquiry_id" = v_q_id
               AND s."venue_id" = this_deal."venue_id" AND s."deleted_at" IS NULL AND s."event_id" IS NULL) THEN
-            EXECUTE proposals_reach INTO v_p USING this_deal."venue_id", v_q_id, NULL::uuid, sent_proposal_statuses;
+            EXECUTE proposals_reach INTO v_p USING this_deal."venue_id", v_q_id, NULL::uuid, sent_proposal_statuses, false;
             v_q_reaches := cardinality(v_p) > 0;
+            -- With none, what the enquiry's proposals under other deals reach,
+            -- or one of those deals with no event yet (the rule of step 1).
+            IF NOT v_q_reaches THEN
+              EXECUTE other_deals INTO v_x, v_xu USING this_deal."venue_id", v_q_id, v_last;
+              v_q_reaches := cardinality(v_x) > 0 OR v_xu;
+              v_held := v_held OR v_xu;
+            END IF;
           END IF;
         END IF;
         CONTINUE deal_loop WHEN v_for_enquiry AND v_q_reaches;
@@ -741,7 +845,7 @@ BEGIN
         v_p := '{}';
         IF EXISTS (SELECT 1 FROM "proposals" s WHERE s."opportunity_id" = this_deal."id"
             AND s."venue_id" = this_deal."venue_id" AND s."deleted_at" IS NULL AND s."event_id" IS NULL) THEN
-          EXECUTE proposals_reach INTO v_p USING this_deal."venue_id", NULL::uuid, this_deal."id", sent_proposal_statuses;
+          EXECUTE proposals_reach INTO v_p USING this_deal."venue_id", NULL::uuid, this_deal."id", sent_proposal_statuses, true;
         END IF;
         IF cardinality(v_p) > 1 THEN
           v_reason := 'reaches_many_events';
@@ -752,6 +856,10 @@ BEGIN
           v_target := v_p[1];
           v_path := 'proposal';
           v_for_enquiry := false;
+        ELSIF NOT v_may_make THEN
+          -- An event is made only in a make round.
+          v_held := true;
+          CONTINUE deal_loop;
         ELSE
           v_make := true;
         END IF;
@@ -910,7 +1018,7 @@ BEGIN
           AND ((l."subject_kind" = 'proposal' AND l."subject_id" = this_proposal."id")
             OR (l."subject_kind" = 'enquiry' AND l."subject_id" = this_proposal."enquiry_id")));
       CONTINUE proposal_loop WHEN EXISTS (SELECT 1 FROM "opportunities" o
-        WHERE o."id" = this_proposal."opportunity_id" AND o."event_id" IS NULL
+        WHERE o."id" = this_proposal."opportunity_id" AND o."venue_id" = this_proposal."venue_id" AND o."event_id" IS NULL
           AND o."deleted_at" IS NULL AND o."stage" = ANY (open_deal_stages));
       -- Its enquiry, when it is of the proposal's venue.
       SELECT q."id", q."event_id", q."name", q."event_type", q."fixture_source",
@@ -928,15 +1036,27 @@ BEGIN
       INTO v_q_id, v_q_event, v_q_name, v_q_type, v_q_fixture, v_q_may_become, v_q_reaches
       FROM "enquiries" q
       WHERE q."id" = this_proposal."enquiry_id" AND q."venue_id" = this_proposal."venue_id";
-      -- base: the live event of its deal, else of its enquiry.
-      SELECT o."event_type", e."id" INTO v_deal_type, v_base
+      -- Its deal, when it is of the proposal's venue (another venue's deal
+      -- counts as none), and base: the live event of its deal, else of its
+      -- enquiry.
+      SELECT o."id", o."event_type", o."source_enquiry_id", o."event_id" IS NULL AND o."deleted_at" IS NULL, e."id"
+      INTO v_deal_id, v_deal_type, v_deal_enquiry, v_deal_waits, v_base
       FROM "opportunities" o
       LEFT JOIN "events" e ON e."id" = o."event_id" AND e."venue_id" = this_proposal."venue_id" AND e."deleted_at" IS NULL
-      WHERE o."id" = this_proposal."opportunity_id";
+      WHERE o."id" = this_proposal."opportunity_id" AND o."venue_id" = this_proposal."venue_id";
+      v_q_live := (SELECT e."id" FROM "events" e WHERE e."id" = v_q_event AND e."deleted_at" IS NULL);
+      -- (Rule: a proposal under another enquiry's deal) its enquiry, of its
+      -- venue, is not its deal's. While that deal has no event yet it waits,
+      -- as for an open deal, until the last round.
+      v_cross := v_deal_id IS NOT NULL AND v_q_id IS NOT NULL AND v_deal_enquiry IS DISTINCT FROM v_q_id;
+      IF v_cross AND v_deal_waits AND NOT v_last THEN
+        v_held := true;
+        CONTINUE proposal_loop;
+      END IF;
       v_path := 'deal';
       IF v_base IS NULL THEN
         v_path := 'enquiry';
-        v_base := (SELECT e."id" FROM "events" e WHERE e."id" = v_q_event AND e."deleted_at" IS NULL);
+        v_base := v_q_live;
       END IF;
       -- asked: the event its deposit request in force names (one is in force at most).
       SELECT d."id", d."event_id" INTO v_request, v_request_event
@@ -966,6 +1086,12 @@ BEGIN
         v_reason := 'paths_disagree';
         v_candidates := ARRAY(SELECT y FROM unnest(ARRAY[v_base]) AS y WHERE y IS NOT NULL);
         v_detail := 'Its deposit request names an event that has been deleted.';
+      ELSIF v_cross AND v_path = 'deal' AND v_q_live IS NOT NULL AND v_base <> v_q_live THEN
+        -- Its deal is in one event and its enquiry, not the deal's, in
+        -- another: a person decides.
+        v_reason := 'paths_disagree';
+        v_candidates := ARRAY(SELECT y FROM unnest(ARRAY[v_base, v_q_live]) AS y ORDER BY y);
+        v_detail := 'Its deal is in one event, and its enquiry in another.';
       ELSIF v_base IS NOT NULL AND v_asked IS NOT NULL AND v_base <> v_asked THEN
         v_reason := 'paths_disagree';
         v_candidates := ARRAY(SELECT y FROM unnest(ARRAY[v_base, v_asked]) AS y ORDER BY y);
@@ -1011,17 +1137,27 @@ BEGIN
         CONTINUE proposal_loop;
       END IF;
 
-      -- An event is made last: not in phase 1, and in phase 2 for its enquiry
-      -- only when nothing of the enquiry's own reaches a live event (the rule
-      -- of step 1, with what its proposals with no event reach). Otherwise it
-      -- is left: the next round or run settles the enquiry first. (A proposal
-      -- that joins an existing event never carries its enquiry; step 1 of the
-      -- next round joins the enquiry from all of them.)
+      -- An event is made last: in a make round, not in phase 1, and in phase 2
+      -- for its enquiry only when nothing of the enquiry's own reaches a live
+      -- event (the rule of step 1, with what its proposals with no event and
+      -- its proposals under other deals reach). Otherwise it is left: a later
+      -- round or run settles the enquiry first. (A proposal that joins an
+      -- existing event never carries its enquiry; step 1 of the next round
+      -- joins the enquiry from all of them.)
       IF v_make THEN
         CONTINUE proposal_loop WHEN v_phase = 1;
+        IF NOT v_may_make THEN
+          v_held := true;
+          CONTINUE proposal_loop;
+        END IF;
         IF v_for_enquiry AND NOT v_q_reaches THEN
-          EXECUTE proposals_reach INTO v_p USING this_proposal."venue_id", v_q_id, NULL::uuid, sent_proposal_statuses;
+          EXECUTE proposals_reach INTO v_p USING this_proposal."venue_id", v_q_id, NULL::uuid, sent_proposal_statuses, true;
           v_q_reaches := cardinality(v_p) > 0;
+          IF NOT v_q_reaches THEN
+            EXECUTE other_deals INTO v_x, v_xu USING this_proposal."venue_id", v_q_id, v_last;
+            v_q_reaches := cardinality(v_x) > 0 OR v_xu;
+            v_held := v_held OR v_xu;
+          END IF;
         END IF;
         CONTINUE proposal_loop WHEN v_for_enquiry AND v_q_reaches;
       END IF;
@@ -1031,9 +1167,9 @@ BEGIN
       -- writers' order: the proposal (still with no event and still as read,
       -- its title with the rest), then its enquiry, FOR NO KEY UPDATE when the
       -- event is made for it, or FOR SHARE when an event made by the proposal
-      -- takes its client's name (and occasion) from it; then its deal FOR
-      -- SHARE when an event is made (its occasion, when the enquiry gives
-      -- none); then its deposit request when it takes the event.
+      -- takes its client's name (and occasion) from it; then its deal, of its
+      -- venue, FOR SHARE when an event is made (its occasion, when the enquiry
+      -- gives none); then its deposit request when it takes the event.
       PERFORM 1 FROM "proposals" p
       WHERE p."id" = this_proposal."id" AND p."event_id" IS NULL AND p."deleted_at" IS NULL
         AND p."status" = this_proposal."status"
@@ -1052,10 +1188,10 @@ BEGIN
         CONTINUE proposal_loop WHEN NOT FOUND;
         v_enquiry_shared := v_q_id;
       END IF;
-      IF v_make AND this_proposal."opportunity_id" IS NOT NULL THEN
-        PERFORM 1 FROM "opportunities" o WHERE o."id" = this_proposal."opportunity_id" FOR SHARE SKIP LOCKED;
+      IF v_make AND v_deal_id IS NOT NULL THEN
+        PERFORM 1 FROM "opportunities" o WHERE o."id" = v_deal_id FOR SHARE SKIP LOCKED;
         CONTINUE proposal_loop WHEN NOT FOUND;
-        v_deal_shared := this_proposal."opportunity_id";
+        v_deal_shared := v_deal_id;
       END IF;
       IF v_reason IS NULL AND v_request IS NOT NULL AND v_request_event IS NULL THEN
         PERFORM 1 FROM "proposal_deposit_requests" d
@@ -1073,8 +1209,7 @@ BEGIN
       AND v_request_locked IS DISTINCT FROM v_request;
     CONTINUE WHEN v_make AND v_q_id IS NOT NULL
       AND v_q_id IS DISTINCT FROM v_enquiry_locked AND v_q_id IS DISTINCT FROM v_enquiry_shared;
-    CONTINUE WHEN v_make AND this_proposal."opportunity_id" IS NOT NULL
-      AND v_deal_shared IS DISTINCT FROM this_proposal."opportunity_id";
+    CONTINUE WHEN v_make AND v_deal_id IS NOT NULL AND v_deal_shared IS DISTINCT FROM v_deal_id;
 
     IF v_reason IS NOT NULL THEN
       INSERT INTO "event_link_reviews" ("venue_id", "subject_kind", "subject_id", "reason", "candidate_event_ids", "detail")
@@ -1133,7 +1268,18 @@ BEGIN
   END LOOP;
   END LOOP;
 
-    EXIT WHEN v_joined = v_joined_before OR v_round = 4;
+    EXIT WHEN v_round = 10;
+    IF v_joined > v_joined_before THEN
+      -- It joined or made something: join again before anything more is made.
+      v_may_make := false;
+      v_last := false;
+    ELSIF v_held AND NOT v_may_make THEN
+      v_may_make := true;
+    ELSIF v_held AND NOT v_last THEN
+      v_last := true;
+    ELSE
+      EXIT;
+    END IF;
   END LOOP;
 
   -- 4. Every event made here gets the house's default phases, exactly as 0090
