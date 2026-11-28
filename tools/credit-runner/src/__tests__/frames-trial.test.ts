@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { APIConnectionError, RateLimitError } from "@anthropic-ai/sdk";
@@ -6,9 +6,22 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionEvent } from "../sandbox/api.js";
 import { readLedger } from "../shift/ledger.js";
 import type { Pot, ShiftSettings } from "../shift/settings.js";
-import { framesEnvironmentParams, framesSessionParams, FRAMES_ENVIRONMENT_NAME, runFramesTrial, type FramesTrialDeps } from "../shift/trials/frames-trial.js";
+import {
+  framesEnvironmentParams,
+  framesSessionParams,
+  FRAMES_ENVIRONMENT_NAME,
+  MAX_FRAME_BYTES,
+  planFrames,
+  runFramesTrial,
+  type FramesTrialDeps,
+} from "../shift/trials/frames-trial.js";
 import { idle, running } from "./events.js";
 import { DEFAULT_FILES, FakeApi } from "./fake-api.js";
+
+/** The six frames the kickoff asks for, by name: one per page and size. */
+const FRAMES = ["pricing-1366x641.png", "pricing-1536x704.png", "pricing-1920x953.png", "privacy-1366x641.png", "privacy-1536x704.png", "privacy-1920x953.png"];
+/** A PNG image's first bytes, then some text: what a frame looks like to the trial. */
+const png = (name: string): Buffer => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(`frame ${name}`)]);
 
 const HOSTS = [
   "github.com",
@@ -44,6 +57,16 @@ describe("the frames trial's parameters", () => {
     for (const needle of ["/pricing", "/privacy", "1366", "641", "1536", "704", "1920", "953", "/mnt/session/outputs/"]) {
       expect(text).toContain(needle);
     }
+    // Each frame by the exact name the trial brings back.
+    for (const name of FRAMES) expect(text).toContain(name);
+  });
+
+  it("plans the frames under their own caps: one frame, and the six together", () => {
+    const listed = FRAMES.map((filename, index) => ({ id: `out_${String(index)}`, filename: `shots/${filename}`, sizeBytes: 10 }));
+    const plan = planFrames([...listed, { id: "out_x", filename: "notes.txt", sizeBytes: 5 }], { perOutput: 10, total: 25 });
+    expect(plan.downloads.map(({ localName }) => localName)).toEqual(FRAMES.slice(0, 2));
+    expect(plan.refused).toEqual(FRAMES.slice(2).map((name) => `${name} would take the frames past 25 bytes; not downloaded`));
+    expect(plan.missing).toEqual([]);
   });
 });
 
@@ -164,6 +187,52 @@ describe("runFramesTrial's exits (no key, no network)", () => {
     // @ts-expect-error The trial builds no client by itself; the shift command hands it keyFileApi.
     const missing: FramesTrialDeps = withoutApiFor;
     expect(Object.keys(missing)).not.toContain("apiFor");
+  });
+
+  it("brings back the six PNG frames the sandbox lists, under the trial's own names, and nothing else it left", async () => {
+    const outputs: Record<string, string | Buffer> = { "notes.txt": "the agent's notes", "run.log": "a log" };
+    for (const name of FRAMES) outputs[`shots/${name}`] = png(name);
+    const api = new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], outputs, { listCostCents: 120 });
+    const { deps } = await setup(api);
+    const result = await runFramesTrial(deps);
+    expect(result).toMatchObject({ finished: true, costCents: 120, refusedFrames: [], missingFrames: [] });
+    expect(result.frames.map((frame) => path.basename(frame))).toEqual(FRAMES);
+    for (const frame of result.frames) {
+      expect(path.basename(path.dirname(frame))).toBe("frames");
+      expect(await readFile(frame)).toEqual(png(path.basename(frame)));
+    }
+    // Only the frames were fetched: the notes and the log stayed in the sandbox.
+    expect([...api.downloads].sort()).toEqual(FRAMES.map((name) => `shots/${name}`).sort());
+  });
+
+  it("refuses a frame listed over its cap, listed twice, cut off past its cap or not a PNG, and names the frames the sandbox did not leave", async () => {
+    const [overCap, twice, cutOff, notPng, good, absent] = FRAMES;
+    if (absent === undefined || overCap === undefined || twice === undefined || cutOff === undefined || notPng === undefined || good === undefined) throw new Error("six frames");
+    const outputs: Record<string, string | Buffer> = {
+      [overCap]: png(overCap),
+      [`a/${twice}`]: png(twice),
+      [`b/${twice}`]: png(twice),
+      // Listed small, but longer than a frame may be.
+      [cutOff]: Buffer.concat([png(cutOff), Buffer.alloc(MAX_FRAME_BYTES)]),
+      [notPng]: "<html>not an image</html>",
+      [good]: png(good),
+    };
+    const api = new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], outputs, { listCostCents: 120 });
+    api.listedSizes = { [overCap]: MAX_FRAME_BYTES + 1, [cutOff]: 100 };
+    const { deps } = await setup(api);
+    const result = await runFramesTrial(deps);
+    expect(result.frames.map((frame) => path.basename(frame))).toEqual([good]);
+    expect(result.missingFrames).toEqual([absent]);
+    expect(result.refusedFrames).toEqual([
+      `${overCap} is listed at ${String(MAX_FRAME_BYTES + 1)} bytes, over the ${String(MAX_FRAME_BYTES)}-byte limit for one frame; not downloaded`,
+      `2 files named ${twice} came back; none was downloaded`,
+      `${cutOff} ran past its size limit while downloading; cut off and removed`,
+      `${notPng} came back but is not a PNG image; removed`,
+    ]);
+    expect(api.downloads).not.toContain(overCap);
+    expect(api.downloads.filter((name) => name.endsWith(twice))).toEqual([]);
+    const frameFolder = path.dirname(result.frames[0] ?? "");
+    expect(await readdir(frameFolder)).toEqual([good]);
   });
 
   it("settles a finished session at the platform's figure, known", async () => {

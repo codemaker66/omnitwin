@@ -1,12 +1,13 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { EnvironmentCreateParams } from "@anthropic-ai/sdk/resources/beta/environments/environments";
 import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
 import { APIError } from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { replaceFile } from "../../atomic-file.js";
-import type { SandboxApi } from "../../sandbox/api.js";
+import type { OutputFile, SandboxApi } from "../../sandbox/api.js";
 import { REPO_DIR, REPO_URL, sandboxSystemPrompt } from "../../sandbox/brief.js";
+import { MAX_OUTPUTS_TOTAL_BYTES, type OutputCaps, OutputTimeoutError, OutputTooLargeError } from "../../sandbox/outputs.js";
 import { type FollowResult, finishSession, followOnce, listCostUsd, stopFollowedSession } from "../../sandbox/session.js";
 import { ensureSandbox, environmentParams, readState } from "../../sandbox/setup.js";
 import { describeError } from "../../task.js";
@@ -52,6 +53,117 @@ const SIZES = [
 ] as const;
 const PAGES = ["/pricing", "/privacy"] as const;
 
+/** The six frames the kickoff asks for, one per page and size, by the name it gives each (pricing-1366x641.png...). */
+export const FRAME_NAMES: readonly string[] = PAGES.flatMap((page) => SIZES.map(([w, h]) => `${page.slice(1)}-${String(w)}x${String(h)}.png`));
+/** The largest one frame may be: a full-viewport PNG of these pages is a few MiB at most. */
+export const MAX_FRAME_BYTES = 8 * 1024 * 1024;
+/** The trial's caps: one frame, and the six together (within the launcher's own total for a run). */
+export const FRAME_CAPS: OutputCaps = { perOutput: MAX_FRAME_BYTES, total: Math.min(FRAME_NAMES.length * MAX_FRAME_BYTES, MAX_OUTPUTS_TOTAL_BYTES) };
+/** The folder in the trial's run folder the frames are saved in. */
+export const FRAMES_FOLDER = "frames";
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+export interface FramePlan {
+  /** Each frame found, saved under its name from FRAME_NAMES (never the listing's), in FRAME_NAMES's order. */
+  readonly downloads: readonly { readonly file: OutputFile; readonly localName: string }[];
+  /** Why a listed frame was not downloaded. */
+  readonly refused: readonly string[];
+  /** The frames the listing does not hold. */
+  readonly missing: readonly string[];
+}
+
+/** The last segment of an output's name, whichever separator the listing uses. */
+const baseName = (filename: string): string => filename.replace(/\\/gu, "/").split("/").filter((part) => part !== "").pop() ?? "";
+
+/**
+ * The trial's own output plan. The launcher's planOutputs brings back only a
+ * run's patches, which the review reads, so it leaves every PNG in the
+ * sandbox. Here only the six frames come back: each found by its exact name in
+ * whatever folder the listing puts it, saved under that name from FRAME_NAMES,
+ * and capped as the patch outputs are. A frame listed twice, or with a size
+ * that is invalid, over its cap or past the total, is refused before anything
+ * is downloaded; every other output stays in the sandbox.
+ */
+export function planFrames(files: readonly OutputFile[], caps: OutputCaps = FRAME_CAPS): FramePlan {
+  const downloads: { file: OutputFile; localName: string }[] = [];
+  const refused: string[] = [];
+  const missing: string[] = [];
+  let total = 0;
+  for (const name of FRAME_NAMES) {
+    const found = files.filter((file) => baseName(file.filename) === name);
+    const file = found[0];
+    if (file === undefined) {
+      missing.push(name);
+      continue;
+    }
+    if (found.length > 1) refused.push(`${String(found.length)} files named ${name} came back; none was downloaded`);
+    else if (!Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 0) refused.push(`${name} is listed with an invalid size (${String(file.sizeBytes)}); not downloaded`);
+    else if (file.sizeBytes > caps.perOutput) refused.push(`${name} is listed at ${String(file.sizeBytes)} bytes, over the ${String(caps.perOutput)}-byte limit for one frame; not downloaded`);
+    else if (total + file.sizeBytes > caps.total) refused.push(`${name} would take the frames past ${String(caps.total)} bytes; not downloaded`);
+    else {
+      total += file.sizeBytes;
+      downloads.push({ file, localName: name });
+    }
+  }
+  return { downloads, refused, missing };
+}
+
+/** Whether `file` starts as every PNG image does. */
+async function isPng(file: string): Promise<boolean> {
+  const handle = await open(file, "r");
+  try {
+    const head = Buffer.alloc(PNG_SIGNATURE.length);
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    return bytesRead === head.length && head.equals(PNG_SIGNATURE);
+  } finally {
+    await handle.close();
+  }
+}
+
+export interface FramesBack {
+  /** The frames saved on this machine, as paths in the run folder. */
+  readonly frames: readonly string[];
+  readonly refused: readonly string[];
+  readonly missing: readonly string[];
+}
+
+/**
+ * Downloads what planFrames plans into `<runDir>/frames`, each cut off at its
+ * cap and at what the total leaves, as finishSession downloads a run's
+ * patches. A frame the API will not serve, one that runs past its limit or its
+ * deadline, and one that is not a PNG image is refused and removed.
+ */
+async function bringBackFrames(api: SandboxApi, sessionId: string, runDir: string, caps: OutputCaps): Promise<FramesBack> {
+  const plan = planFrames(await api.listOutputFiles(sessionId), caps);
+  const folder = path.join(runDir, FRAMES_FOLDER);
+  await mkdir(folder, { recursive: true });
+  const frames: string[] = [];
+  const refused = [...plan.refused];
+  let room = caps.total;
+  for (const { file, localName } of plan.downloads) {
+    const local = path.join(folder, localName);
+    try {
+      if ((await api.downloadFile(file.id, local, Math.min(caps.perOutput, room))) === "not-downloadable") {
+        refused.push(`${localName} is listed, but the API would not serve it; not downloaded`);
+        continue;
+      }
+    } catch (error) {
+      if (error instanceof OutputTooLargeError) refused.push(`${localName} ran past its size limit while downloading; cut off and removed`);
+      else if (error instanceof OutputTimeoutError) refused.push(`${localName} took longer than ${String(error.minutes)} min to download; abandoned`);
+      else throw error;
+      continue;
+    }
+    if (!(await isPng(local))) {
+      await rm(local, { force: true });
+      refused.push(`${localName} came back but is not a PNG image; removed`);
+      continue;
+    }
+    room -= (await stat(local)).size;
+    frames.push(local);
+  }
+  return { frames, refused, missing: plan.missing };
+}
+
 /** What the session is asked to do, as one plain message. */
 export function framesKickoff(): string {
   const sizes = SIZES.map(([w, h]) => `${String(w)} by ${String(h)}`).join(", ");
@@ -65,8 +177,9 @@ export function framesKickoff(): string {
     "4. pnpm --filter @omnitwin/web exec playwright install --with-deps chromium",
     "5. Write a throwaway spec under packages/web/e2e/ that runs with the repository's own Playwright config (do not write a config of your own),",
     `   visits ${PAGES.join(" and ")} at each of these viewport sizes (width by height): ${sizes},`,
-    "   and saves one full-viewport PNG per page and size into /mnt/session/outputs/, named like pricing-1366x641.png and privacy-1920x953.png.",
-    "   That is six files.",
+    "   and saves one full-viewport PNG per page and size into /mnt/session/outputs/, named exactly:",
+    `   ${FRAME_NAMES.join(", ")}.`,
+    "   That is six files; the trial brings back files of those names only.",
     "This trial overrides your standing rule to commit your work: here, commit nothing and leave the working tree as it is.",
     "6. Do not commit, push or change any other file. Finish by listing the six files and, for any step that failed, the exact command and the last lines of its output.",
   ].join("\n");
@@ -132,7 +245,12 @@ export interface FramesTrialDeps {
 }
 
 export interface FramesTrialResult {
+  /** The frames brought back, as paths in the trial's run folder (FRAME_NAMES's order). */
   readonly frames: readonly string[];
+  /** Why a frame the sandbox listed was not brought back. */
+  readonly refusedFrames: readonly string[];
+  /** The frames the sandbox did not leave. */
+  readonly missingFrames: readonly string[];
   readonly costCents: number;
   readonly minutes: number;
   /** False when the grace period ran out and the session was given up on. */
@@ -148,7 +266,8 @@ const stampOf = (when: Date): string => when.toISOString().replace(/[-:]/gu, "")
 /**
  * Reserves $3 in the shift's ledger, makes one session, follows it by polling
  * (interrupt at 30 minutes, give up 10 minutes later), settles at the
- * platform's figure and returns the PNG files that came back. If the create
+ * platform's figure, then brings back the six frames under the trial's own
+ * output plan (planFrames) and returns them, with any refused or missing. If the create
  * certainly made no session the reservation is released; any failure after
  * the create stops the session and settles it at the whole budget or more.
  */
@@ -245,9 +364,10 @@ export async function runFramesTrial(deps: FramesTrialDeps): Promise<FramesTrial
     const { costCents, costKnown } = costOf({ budgetCents: FRAMES_BUDGET_CENTS }, result, last.finished);
     await settle(costCents, costKnown, result);
     const minutes = Math.round(((deps.now().getTime() - sessionStarted.getTime()) / 60_000) * 10) / 10;
-    const frames = result.outputs.filter((file) => file.toLowerCase().endsWith(".png"));
-    log(`Frames trial: ${String(frames.length)} PNG file(s), ${String(costCents)} cents, ${String(minutes)} minutes.`);
-    return { frames, costCents, minutes, finished: last.finished, timedOut: interrupted };
+    // Booked first: the frames come back after, under the trial's own plan (finishSession brings back only patches).
+    const back = await bringBackFrames(api, sessionId, runDir, FRAME_CAPS);
+    log(`Frames trial: ${String(back.frames.length)} of ${String(FRAME_NAMES.length)} frame(s), ${String(costCents)} cents, ${String(minutes)} minutes.`);
+    return { frames: back.frames, refusedFrames: back.refused, missingFrames: back.missing, costCents, minutes, finished: last.finished, timedOut: interrupted };
   } catch (error) {
     // Stop it first (the launcher's stop: interrupt, status reads, archive; it never throws), so a session the trial
     // can no longer follow does not run on to its budget.
