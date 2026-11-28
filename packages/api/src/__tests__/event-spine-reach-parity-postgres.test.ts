@@ -225,14 +225,6 @@ interface Fixed {
   readonly reachText: string;
 }
 
-interface Run {
-  readonly joinAlone: string;
-  readonly writerAlone: string;
-  /** The join run after the writer: where the writer abstains, or differs from the join alone; otherwise not run. */
-  readonly joinAfterWriter: string;
-  readonly proposals: { readonly join: readonly string[]; readonly writers: readonly string[] };
-}
-
 /** One row written through the case's connection, and its id. */
 async function one(c: PoolClient, text: string, values: readonly unknown[]): Promise<string> {
   const [row] = (await c.query<{ id: string }>(text, [...values])).rows;
