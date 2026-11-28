@@ -159,9 +159,10 @@ function useOpenedList(planId: string, store: GuestListStore): boolean {
  * When the page is seen again, or its window gains focus, what another tab did
  * to the list is taken up. And as on the list page: a save still waiting (a
  * change made there a moment ago, or a print's record) starts as this page is
- * left, and is not tried again once it has gone; while one is waiting or being
- * kept the browser is asked to confirm leaving; and a page the browser brings
- * back from its back-forward cache is on the screen again.
+ * left, and is not tried again once it has gone; and a page the browser brings
+ * back from its back-forward cache is on the screen again. While a save is
+ * waiting or being kept the browser is asked to confirm leaving: the page
+ * state asks, not this page, so it asks whatever page of the app is showing.
  */
 function useTakeUpOtherTabs(): void {
   useEffect(() => {
@@ -173,24 +174,15 @@ function useTakeUpOtherTabs(): void {
     const onVisibility = (): void => {
       if (document.visibilityState === "visible") takeUp();
     };
-    const onLeaving = (event: BeforeUnloadEvent): void => {
-      if (!useGuestListStore.getState().changeWaiting()) return;
-      event.preventDefault();
-      // Older engines ask only when a return value is set; current ones go by preventDefault.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- set for those older engines only
-      event.returnValue = "";
-    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", takeUp);
     window.addEventListener("pagehide", gone);
     window.addEventListener("pageshow", back);
-    window.addEventListener("beforeunload", onLeaving);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", takeUp);
       window.removeEventListener("pagehide", gone);
       window.removeEventListener("pageshow", back);
-      window.removeEventListener("beforeunload", onLeaving);
     };
   }, []);
 }

@@ -2058,6 +2058,180 @@ describe("guest list page state: another tab is busy with the list", () => {
 });
 
 // ---------------------------------------------------------------------------
+// A change that waits on a busy tab is not tried again once the kit's pages
+// have gone, so the tab must not be closed over it without a word. While
+// anything waits, the page state itself asks the browser to confirm leaving,
+// whatever page of the app is showing. It asks; it does not try again.
+// ---------------------------------------------------------------------------
+
+describe("guest list page state: the browser is asked before the tab goes while a change waits, whatever page is showing", () => {
+  /** The browser's question on closing or reloading the tab: whether it was asked to confirm. */
+  function asked(): boolean {
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    return leaving.defaultPrevented;
+  }
+
+  /** The waits for the lock a case began. Each is let go as the case ends, so a case that fails cannot leave the next one waiting on its save. */
+  const lockWaits: { readonly resolve: (value: undefined) => void }[] = [];
+  function aLockWait(): { readonly promise: Promise<undefined>; readonly resolve: (value: undefined) => void } {
+    const wait = deferred<undefined>();
+    lockWaits.push(wait);
+    return wait;
+  }
+  afterEach(() => {
+    for (const wait of lockWaits.splice(0)) wait.resolve(undefined);
+  });
+
+  /**
+   * A device on which another tab holds the list's lock past the bound: every
+   * save answers busy until that tab has finished. A save made after
+   * `waitFor(gate)` waits for the gate first, as a save waits for the lock.
+   */
+  function busyDevice(store: GuestListStore): {
+    readonly waits: GuestListStore;
+    readonly tries: () => number;
+    readonly finish: () => void;
+    readonly waitFor: (gate: Promise<undefined>) => void;
+  } {
+    let busy = true;
+    let tries = 0;
+    let lock: Promise<undefined> | null = null;
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        tries += 1;
+        const waiting = lock;
+        lock = null;
+        if (waiting !== null) await waiting;
+        return busy ? { kind: "busy" } : store.save(list, loaded, opts);
+      },
+    };
+    return { waits, tries: () => tries, finish: () => { busy = false; }, waitFor: (gate) => { lock = gate; } };
+  }
+
+  it("leaving within the autosave's wait: asked while the one try runs and after its busy answer, nothing tried again, and not asked once a page is back and the save lands", async () => {
+    const { backend, store } = device();
+    const lockWait = aLockWait();
+    const { waits, tries, finish, waitFor } = busyDevice(store);
+    await state().open(PLAN_A, waits, clock());
+    state().pageHere();
+    expect(asked()).toBe(false);
+
+    // A change, and the planner goes to another page of the app before the autosave's 600 ms are out.
+    waitFor(lockWait.promise);
+    state().apply(titled("Typed a moment before leaving"));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS - 1);
+    expect(tries()).toBe(0);
+    state().pageGone();
+    // The one try is made as the page goes, and waits for the lock.
+    expect(tries()).toBe(1);
+    expect(asked()).toBe(true);
+
+    // The bound runs out and the try is answered busy: the change still waits, in this tab's memory only.
+    lockWait.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(asked()).toBe(true);
+    // Nothing tries again, however long; the browser is still asked.
+    await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS);
+    expect(tries()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(asked()).toBe(true);
+
+    // A kit page is back and the other tab has finished: the save lands, and the browser is no longer asked.
+    finish();
+    state().pageHere();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(tries()).toBe(2);
+    await state().flush();
+    expect(tries()).toBe(2);
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Typed a moment before leaving");
+    expect(state().changeWaiting()).toBe(false);
+    expect(asked()).toBe(false);
+  });
+
+  it("leaving while the save waits for the lock: asked then and after its busy answer, and nothing is tried again", async () => {
+    const { store } = device();
+    const lockWait = aLockWait();
+    const { waits, tries, waitFor } = busyDevice(store);
+    await state().open(PLAN_A, waits, clock());
+    state().pageHere();
+
+    // The autosave's save is waiting for the lock when the planner goes to another page of the app.
+    waitFor(lockWait.promise);
+    state().apply(titled("Being kept as the page goes"));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(tries()).toBe(1);
+    state().pageGone();
+    expect(tries()).toBe(1);
+    expect(asked()).toBe(true);
+
+    // The bound runs out after the page has gone: nobody is there to be told, and the change still waits.
+    lockWait.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state().changeWaiting()).toBe(true);
+    expect(asked()).toBe(true);
+    await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS);
+    expect(tries()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(asked()).toBe(true);
+  });
+
+  it("leaving after the busy answer: the page had said so, the one try as it goes is answered busy too, and the browser is asked from then on", async () => {
+    const { store } = device();
+    const { waits, tries } = busyDevice(store);
+    await state().open(PLAN_A, waits, clock());
+    state().pageHere();
+
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(tries()).toBe(1);
+    expect(asked()).toBe(true);
+
+    // The planner goes to another page of the app: one try as the page goes, and no more.
+    state().pageGone();
+    expect(tries()).toBe(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked()).toBe(true);
+    await vi.advanceTimersByTimeAsync(10 * AUTOSAVE_MS);
+    expect(tries()).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(state().changeWaiting()).toBe(true);
+    expect(asked()).toBe(true);
+  });
+
+  it("listens for the browser's question only while something waits: not for an open plan, from a change until its save lands, and not after a reset", async () => {
+    const added = vi.spyOn(window, "addEventListener");
+    const removed = vi.spyOn(window, "removeEventListener");
+    const forLeaving = (calls: readonly (readonly unknown[])[]): number => calls.filter((call) => call[0] === "beforeunload").length;
+    const { store } = device();
+    await state().open(PLAN_A, store, clock());
+    expect(forLeaving(added.mock.calls)).toBe(0);
+    expect(asked()).toBe(false);
+
+    // One listener from the change, through the autosave's wait and the save itself.
+    state().apply(titled("Dinner"));
+    expect(forLeaving(added.mock.calls)).toBe(1);
+    expect(asked()).toBe(true);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(forLeaving(added.mock.calls)).toBe(1);
+    expect(forLeaving(removed.mock.calls)).toBe(1);
+    expect(asked()).toBe(false);
+
+    // A change again, and the page state is reset before it is saved: the listener goes with it.
+    state().apply(titled("Supper"));
+    expect(forLeaving(added.mock.calls)).toBe(2);
+    expect(forLeaving(removed.mock.calls)).toBe(1);
+    state().reset();
+    expect(forLeaving(removed.mock.calls)).toBe(2);
+    expect(asked()).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // flush() answers how the last run of saves it waited for ended: whether that
 // run stopped on another tab being busy, with the change still waiting. The
 // answer is that run's own, so a try another caller starts as the run ends

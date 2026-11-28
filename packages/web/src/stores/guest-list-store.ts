@@ -43,7 +43,7 @@ export type KitNotice =
   | { readonly kind: "print-of-older-copy" }
   /** The device refused a delete asked for here: the list is still kept, and still on the page. */
   | { readonly kind: "not-deleted" }
-  /** Another tab is at work on the list: a change here is not kept yet, and is being tried again. */
+  /** Another tab is at work on the list: a change here is not kept yet. It is tried again while a kit page is open. */
   | { readonly kind: "other-tab-busy" }
   /** The Print button stopped before the dialog, as another tab was busy with the list or kept changing it: nothing was printed, and nothing of the press is left waiting. */
   | { readonly kind: "print-held" }
@@ -156,8 +156,9 @@ export interface GuestListState {
   flush(): Promise<Flushed>;
   /**
    * Whether a change is still waiting to be kept, or being kept: true from a
-   * change until its save has finished. For the page to ask before the tab is
-   * closed over it.
+   * change until its save has finished. While it is, the page state asks the
+   * browser to confirm before the tab is closed or reloaded, whatever page of
+   * the app is showing.
    */
   changeWaiting(): boolean;
   /**
@@ -233,7 +234,9 @@ export interface GuestListState {
    * A kit page has gone: it has unmounted, or the browser is hiding it as it is
    * left. Once no kit page is there, nothing stays scheduled, and a change still
    * waiting is tried once, at once; a save that finds another tab busy is then
-   * not tried again until a page is back or the next change.
+   * not tried again until a page is back or the next change. Until then the
+   * change waits in this tab's memory, and the browser is asked before the
+   * tab is closed or reloaded over it.
    */
   pageGone(): void;
   reset(): void;
@@ -336,6 +339,51 @@ let pagesHere = 0;
  */
 const pressSession = new WeakMap<PrintPress, Session>();
 
+/**
+ * Whether anything is waiting to be kept, or being kept: on the page's plan,
+ * or on one the page has left. This is the one definition: `changeWaiting()`
+ * answers it, and the browser is asked by it.
+ */
+function waitingNow(): boolean {
+  return retiring !== null || (current !== null && (current.unsaved || current.running !== null));
+}
+
+/**
+ * The browser's question as the tab is closed or reloaded: it is asked to
+ * confirm only when something is waiting at that moment.
+ */
+function onLeaving(event: BeforeUnloadEvent): void {
+  if (!waitingNow()) return;
+  event.preventDefault();
+  // Older engines ask only when a return value is set; current ones go by preventDefault.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- set for those older engines only
+  event.returnValue = "";
+}
+
+/** Whether the one listener for the browser's question is there now. */
+let listensForLeaving = false;
+
+/**
+ * Keeps the one listener for the browser's question there while something
+ * waits, and only then: a listener kept for ever can cost a page its place in
+ * a browser's back-forward cache. The listener is the page state's, not a
+ * page's, so the browser is asked whatever page of the app is showing: a
+ * change another tab was busy over waits here, in this tab's memory, after
+ * the kit's pages have gone. It only asks. No timer and no save is started
+ * here, so nothing tries again once those pages have gone.
+ *
+ * Called wherever waiting can begin or end. A removal missed does no harm
+ * (the listener asks only while something waits); an add must not be missed.
+ */
+function watchLeaving(): void {
+  if (typeof window === "undefined") return;
+  const waiting = waitingNow();
+  if (waiting === listensForLeaving) return;
+  listensForLeaving = waiting;
+  if (waiting) window.addEventListener("beforeunload", onLeaving);
+  else window.removeEventListener("beforeunload", onLeaving);
+}
+
 async function openSafely(store: GuestListStore, planId: string): Promise<Opened> {
   try {
     return await store.open(planId);
@@ -373,6 +421,7 @@ function nothingWaiting(session: Session): void {
   session.unsaved = false;
   session.ordinary = false;
   session.ifOther = null;
+  watchLeaving();
 }
 
 function clearTimer(session: Session): void {
@@ -387,8 +436,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
     const isCurrent = (session: Session): boolean => session.live && current === session;
     /** Nothing here is waiting to be kept, being kept or being erased. */
     const quiet = (session: Session): boolean => !session.unsaved && session.running === null && !session.erasing;
-    /** What is waiting now, read afresh after a wait: a change made meanwhile sets these again. */
-    const waitingNow = (session: Session): Pick<Session, "ordinary" | "ifOther"> => ({ ordinary: session.ordinary, ifOther: session.ifOther });
+    /** What kind of change is waiting now, read afresh after a wait: a change made meanwhile sets these again. */
+    const whatWaits = (session: Session): Pick<Session, "ordinary" | "ifOther"> => ({ ordinary: session.ordinary, ifOther: session.ifOther });
 
     /**
      * The page takes an empty list in place of one that is no longer stored,
@@ -446,14 +495,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           const list = isCurrent(session) ? get().list : session.final;
           // What is waiting, taken with the list: the save gives way to another tab's copy only
           // while every change waiting is one that asked to.
-          const waiting = waitingNow(session);
+          const waiting = whatWaits(session);
           const givesWay = waiting.ordinary ? null : waiting.ifOther;
           session.unsaved = false;
           session.ordinary = false;
           session.ifOther = null;
           if (list === null) return NOT_BUSY;
           const answer = await saveSafely(session.store, list, session.loaded, { yieldToOther: givesWay !== null });
-          const since = waitingNow(session);
+          const since = whatWaits(session);
           if (answer.kind === "not-kept") {
             // What was waiting is waiting again, with whatever has been changed since.
             session.unsaved = true;
@@ -567,12 +616,15 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       })();
       session.running = run.finally(() => {
         session.running = null;
+        watchLeaving();
       });
+      watchLeaving();
       return session.running;
     }
 
     function scheduleSave(session: Session): void {
       session.unsaved = true;
+      watchLeaving();
       if (session.timer !== null || session.erasing) return;
       session.timer = setTimeout(() => {
         session.timer = null;
@@ -587,11 +639,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       else nothingWaiting(session);
       session.live = false;
       const running = session.unsaved ? saveLoop(session) : session.running;
-      if (running === null) return;
-      retiring = running;
-      void running.then(() => {
-        if (retiring === running) retiring = null;
-      });
+      if (running !== null) {
+        retiring = running;
+        void running.then(() => {
+          if (retiring === running) retiring = null;
+          watchLeaving();
+        });
+      }
+      watchLeaving();
     }
 
     /**
@@ -638,6 +693,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         };
         if (previous !== null) retire(previous, true);
         current = session;
+        watchLeaving();
         set({ ...INITIAL, planId });
 
         // A change the previous session still had unsaved is written before this plan is read.
@@ -828,10 +884,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       },
 
       changeWaiting() {
-        // A list left for another plan is still being kept.
-        if (retiring !== null) return true;
-        const session = current;
-        return session !== null && (session.unsaved || session.running !== null);
+        return waitingNow();
       },
 
       beginPrint() {
@@ -976,6 +1029,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       reset() {
         if (current !== null) retire(current, false);
         current = null;
+        watchLeaving();
         pagesHere = 0;
         wentOverAnother.clear();
         notKeptOnLeaving.clear();

@@ -128,10 +128,11 @@ function useRoom(planId: string): RoomState {
  * once, without waiting out the autosave, and once the page has gone nothing is
  * tried again. Nothing is written in the first moments after a change, and a
  * save started as a tab closes may not finish, so while a change is waiting to
- * be kept, or being kept, the browser is asked to confirm leaving. When the
- * page is seen again, or its window gains focus, what another tab did to the
- * list is taken up, unless a change here is still unsaved. A page the browser
- * brings back from its back-forward cache is on the screen again.
+ * be kept, or being kept, the browser is asked to confirm leaving: the page
+ * state asks, not this page, so it asks whatever page of the app is showing.
+ * When the page is seen again, or its window gains focus, what another tab did
+ * to the list is taken up, unless a change here is still unsaved. A page the
+ * browser brings back from its back-forward cache is on the screen again.
  */
 function useKeepWhenHidden(): void {
   useEffect(() => {
@@ -145,24 +146,15 @@ function useKeepWhenHidden(): void {
       if (document.visibilityState === "hidden") keep();
       else takeUp();
     };
-    const onLeaving = (event: BeforeUnloadEvent): void => {
-      if (!useGuestListStore.getState().changeWaiting()) return;
-      event.preventDefault();
-      // Older engines ask only when a return value is set; current ones go by preventDefault.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- set for those older engines only
-      event.returnValue = "";
-    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", takeUp);
     window.addEventListener("pagehide", gone);
     window.addEventListener("pageshow", back);
-    window.addEventListener("beforeunload", onLeaving);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", takeUp);
       window.removeEventListener("pagehide", gone);
       window.removeEventListener("pageshow", back);
-      window.removeEventListener("beforeunload", onLeaving);
     };
   }, []);
 }

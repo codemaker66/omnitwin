@@ -155,7 +155,7 @@ const OTHER_TAB_WORDS = "This list was also changed in another tab. This tab's v
 const REMOVED_ELSEWHERE_WORDS = "This list is no longer kept in this browser. It was deleted in another tab, or this browser's stored data was cleared.";
 const ADDED_AFTER_DELETE_WORDS = "This list was changed in another tab after it was deleted here. It is kept in this browser again.";
 const REMOVED_BY_RULE_WORDS = "This list was removed from this browser: a list is removed 30 days after its event, or 90 days after its last change.";
-const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open.";
+const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
 const LAST_CHANGE_NOT_KEPT_WORDS = "The last change made to this list before you left it was not kept: another tab was busy with the list.";
 /** Another plan, for a case that goes from one plan's list to another's. */
 const OTHER_PLAN_ID = "7a3c9d2f-0e5b-4c7a-9b2d-3f8e6a1b0c45";
@@ -1022,10 +1022,44 @@ describe("the guest list page: leaving with a change not yet kept", () => {
     const kept = await store.open(PLAN_ID);
     expect(kept.kind === "ready" ? kept.list.title : null).toBe("Fraser and Okafor");
 
-    // Once the page has gone, so has its question.
+    // The question is the page state's, not the page's: with the page gone and that change still on
+    // its way to the device, the browser is asked; once the change is kept, it is not.
     fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
     view.unmount();
+    expect(askToLeave().defaultPrevented).toBe(true);
+    await flush();
     expect(askToLeave().defaultPrevented).toBe(false);
+    const keptAfter = await store.open(PLAN_ID);
+    expect(keptAfter.kind === "ready" ? keptAfter.list.title : null).toBe("Fraser and Okafor, again");
+  });
+
+  it("still asks once the planner has gone to another page of the app with a change waiting on a busy tab", async () => {
+    const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    // Another tab holds the list's lock past the bound: every save here answers busy.
+    const save = vi.fn<GuestListStore["save"]>(() => Promise.resolve({ kind: "busy" }));
+    const store: GuestListStore = { ...inner, save };
+    open(PAGE, store);
+    await desk();
+    fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+    await flush();
+    expect(screen.getByText(OTHER_TAB_BUSY_WORDS)).toBeTruthy();
+    const tried = save.mock.calls.length;
+
+    // The planner goes to the room, another page of the app: the guest list page unmounts, with its one try as it goes.
+    fireEvent.click(screen.getByRole("link", { name: "Open the room" }));
+    await screen.findByTestId("room");
+    expect(screen.queryByTestId("guest-list-page")).toBeNull();
+    await waitFor(() => { expect(save).toHaveBeenCalledTimes(tried + 1); });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // The change is in this tab's memory only, and nothing tries again: closing the tab now would lose it, so the browser is asked.
+    expect(state().changeWaiting()).toBe(true);
+    expect(currentList().title).toBe("Fraser and Okafor");
+    expect(askToLeave().defaultPrevented).toBe(true);
+    const kept = await inner.open(PLAN_ID);
+    expect(kept.kind === "ready" ? kept.list.title : null).toBe("");
   });
 
   it("asks while a save is still on its way to the device", async () => {
