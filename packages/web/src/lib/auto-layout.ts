@@ -96,9 +96,10 @@ export interface BanquetLayoutOptions {
   /**
    * Where a partial (target-limited) fill is balanced, metres in the layout's
    * own frame: the tables nearest it are kept. The room's centre, the origin,
-   * unless the caller names the middle of a room's main body instead.
+   * unless the caller names the middle of a room's main body instead. Asked
+   * only when the fill is trimmed.
    */
-  readonly balanceAt?: { readonly xM: number; readonly zM: number };
+  readonly balanceAt?: () => { readonly xM: number; readonly zM: number };
 }
 
 export interface BanquetLayoutPlan {
@@ -367,7 +368,9 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
   }
 
   const limit = Math.min(chosen.tables.length, wanted);
-  const tables = [...chosen.tables].sort(centreOutCompare(options.balanceAt ?? { xM: 0, zM: 0 })).slice(0, limit);
+  const tables = limit < chosen.tables.length
+    ? [...chosen.tables].sort(centreOutCompare(options.balanceAt?.() ?? { xM: 0, zM: 0 })).slice(0, limit)
+    : [...chosen.tables];
   // Re-sort placed tables into reading order (row-major, front-to-back) so the
   // returned list is stable and pleasant to iterate, independent of fill order.
   tables.sort((a, b) => (a.zM - b.zM) || (a.xM - b.xM));

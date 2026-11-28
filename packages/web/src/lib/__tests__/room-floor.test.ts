@@ -5,9 +5,11 @@ import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
 import { createGhostWorld, judgeGhost } from "../ghost-truth.js";
 import { computeRotatedFootprint, createPlacedItem, isWithinRoomBounds, snapToWallEdge } from "../placement.js";
 import {
+  MAIN_BODY_MAX_LINES,
   discWithinFloor,
   floorCentre,
   floorOfOutline,
+  mainBodyCentre,
   plannerRoomOf,
   rectWithinFloor,
   roomFloorOf,
@@ -184,5 +186,98 @@ describe("the floor's rules on a centred rectangle are the rectangle's own", () 
         expect(b.obstacle?.depthM ?? 0, at).toBeCloseTo(a.obstacle?.depthM ?? 0, 9);
       }
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T-760. A partial banquet fill is balanced on a floor's main body
+// (mainBodyCentre): the largest rectangle on the floor with its sides along
+// the walls that run square to the axes. The search is bounded to
+// MAIN_BODY_MAX_LINES lines along each axis; an outline with more, or with no
+// such walls, takes the middle of its bounds.
+// ---------------------------------------------------------------------------
+
+/** An ellipse 12 by 8 m traced with `corners` corners: a drawn curve. */
+function tracedEllipse(corners: number): Polygon {
+  return Array.from({ length: corners }, (_, i) => {
+    const turn = (2 * Math.PI * i) / corners;
+    return [6 * Math.cos(turn), 4 * Math.sin(turn)] as const;
+  });
+}
+
+/** A 12 by 8 m rectangle traced with `corners` corners, each up to 5 mm off its line (a fixed scatter): a survey's walls. */
+function scatteredRectangle(corners: number): Polygon {
+  let seed = 7;
+  const scatter = (): number => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed / 2147483647 - 0.5) * 0.01;
+  };
+  const perSide = corners / 4;
+  const sides = [[-6, -4, 6, -4], [6, -4, 6, 4], [6, 4, -6, 4], [-6, 4, -6, -4]] as const;
+  return sides.flatMap(([ax, az, bx, bz]) => Array.from({ length: perSide }, (_, i) => {
+    const t = i / perSide;
+    return [ax + (bx - ax) * t + scatter(), az + (bz - az) * t + scatter()] as const;
+  }));
+}
+
+/** A room 12 by 8 m whose north-east corner steps down in `steps` square steps and whose south-west corner is a quarter circle traced with `curve` corners. */
+function steppedAndCurved(steps: number, curve: number): Polygon {
+  const corners: (readonly [number, number])[] = [[-2, -4], [6, -4], [6, 0]];
+  for (let i = 1; i <= steps; i += 1) {
+    corners.push([6 - (4 * (i - 1)) / steps, (4 * i) / steps], [6 - (4 * i) / steps, (4 * i) / steps]);
+  }
+  corners.push([-6, 4], [-6, 0]);
+  for (let i = 1; i < curve; i += 1) {
+    const turn = (Math.PI / 2) * (i / curve);
+    corners.push([-2 - 4 * Math.cos(turn), -4 * Math.sin(turn)]);
+  }
+  return corners;
+}
+
+/** How many lines the floor's walls square to the axes stand on, along x and along z. */
+function wallLines(floor: RoomFloor): readonly [number, number] {
+  const along = (axis: "x" | "z"): number => new Set(floor.walls.filter((wall) => wall.axis === axis).map((wall) => wall.at)).size;
+  return [along("x"), along("z")];
+}
+
+describe("a floor's main body (mainBodyCentre)", () => {
+  it("is the Robert Adam Room's upper section, not the middle of its bounds at the step, and the middle of the Saloon's and the Reception Room's bounds", () => {
+    const adam = roomFloorOf(wallsOf("Robert Adam Room"));
+    if (adam === undefined) throw new Error("the Robert Adam Room has no floor");
+    // The upper section runs x -5.7 to 5.7 and z -3.7 to 3.7; the bounds run to z 9.0, their middle at the step.
+    expect(mainBodyCentre(adam).x).toBeCloseTo(0, 9);
+    expect(mainBodyCentre(adam).z).toBeCloseTo(0, 9);
+    expect(floorCentre(adam).z).toBeCloseTo(2.65, 9);
+    for (const name of ["Saloon", "Reception Room"]) {
+      const floor = roomFloorOf(wallsOf(name));
+      if (floor === undefined) throw new Error(`${name} has no floor`);
+      expect(mainBodyCentre(floor).x, name).toBeCloseTo(floorCentre(floor).x, 9);
+      expect(mainBodyCentre(floor).z, name).toBeCloseTo(floorCentre(floor).z, 9);
+    }
+  });
+
+  it("is found in milliseconds on outlines of 96 to 134 corners, and is the middle of the bounds where the walls give it no lines or more than its budget", () => {
+    const ellipse = floorOfOutline(tracedEllipse(128));
+    const scattered = floorOfOutline(scatteredRectangle(96));
+    const overBudget = floorOfOutline(steppedAndCurved(30, 70));
+    const atBudget = floorOfOutline(steppedAndCurved(15, 100));
+    expect(wallLines(ellipse)).toEqual([0, 0]);
+    expect(wallLines(scattered)).toEqual([0, 0]);
+    expect(Math.min(...wallLines(overBudget))).toBeGreaterThan(MAIN_BODY_MAX_LINES);
+    expect(Math.max(...wallLines(atBudget))).toBe(MAIN_BODY_MAX_LINES);
+    expect(atBudget.outline.length).toBeGreaterThan(130);
+    const started = performance.now();
+    const centres = [ellipse, scattered, overBudget, atBudget].map((floor) => mainBodyCentre(floor));
+    const took = performance.now() - started;
+    // Searched over every corner's lines, these took 1.7 to 22 s each on a desktop; bounded, under 20 ms in all.
+    expect(took).toBeLessThan(1000);
+    for (const [floor, centre] of [[ellipse, centres[0]], [scattered, centres[1]], [overBudget, centres[2]]] as const) {
+      expect(centre).toEqual(floorCentre(floor));
+    }
+    // At the budget the search runs: its main body is the larger part of the floor, off the bounds' middle.
+    const searched = centres[3];
+    if (searched === undefined) throw new Error("no centre");
+    expect(discWithinFloor(atBudget, searched.x, searched.z, 0.01)).toBe(true);
+    expect(Math.hypot(searched.x - floorCentre(atBudget).x, searched.z - floorCentre(atBudget).z)).toBeGreaterThan(1);
   });
 });

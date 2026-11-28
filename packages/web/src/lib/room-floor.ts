@@ -174,23 +174,41 @@ export function floorCentre(floor: RoomFloor): { readonly x: number; readonly z:
 const mainBodyCache = new WeakMap<RoomFloor, { readonly x: number; readonly z: number }>();
 
 /**
+ * The most lines along each axis mainBodyCentre weighs a rectangle's sides
+ * on. Its search tries every pair of lines along each axis against the walls,
+ * so it grows with the fourth power of the lines: at this budget it tries at
+ * most 14,400 rectangles. A floor with more lines along an axis is not
+ * searched.
+ */
+export const MAIN_BODY_MAX_LINES = 16;
+
+/**
  * The middle of a floor's main body, render space: the largest rectangle,
- * square to the axes, that stands wholly on the floor with its sides on lines
- * through the outline's corners. A floor that is its bounds less a few
- * alcoves has its main body in the middle of its bounds; a stepped floor has
- * it in its larger section, not at the step (the Robert Adam Room's bounds
- * are centred on its step; its main body is the upper section). A partial
- * fill is balanced about it (lib/auto-fill). On equal areas, the rectangle
+ * square to the axes, that stands wholly on the floor with its sides along
+ * the lines of the floor's walls that run square to the axes (FloorWall). A
+ * floor that is its bounds less a few alcoves has its main body in the middle
+ * of its bounds; a stepped floor has it in its larger section, not at the
+ * step (the Robert Adam Room's bounds are centred on its step; its main body
+ * is the upper section). A partial fill is balanced about it (lib/auto-fill),
+ * which asks for it only when it trims one. On equal areas, the rectangle
  * nearer the middle of the bounds.
+ *
+ * A floor with no such walls, or with more than MAIN_BODY_MAX_LINES lines
+ * along an axis (a curve traced in steps, an outline a hair off the axes),
+ * has its main body at the middle of its bounds (floorCentre): where master
+ * balances every partial fill, so such a room is laid no worse than today,
+ * and the search stays bounded on any outline.
  */
 export function mainBodyCentre(floor: RoomFloor): { readonly x: number; readonly z: number } {
   const known = mainBodyCache.get(floor);
   if (known !== undefined) return known;
-  const xs = [...new Set(floor.outline.map(([x]) => x))].sort((a, b) => a - b);
-  const zs = [...new Set(floor.outline.map(([, z]) => z))].sort((a, b) => a - b);
+  const linesAlong = (axis: FloorWall["axis"]): number[] => [...new Set(floor.walls.filter((wall) => wall.axis === axis).map((wall) => wall.at))].sort((a, b) => a - b);
+  const xs = linesAlong("x");
+  const zs = linesAlong("z");
   const middle = floorCentre(floor);
   let best: { area: number; x: number; z: number } | null = null;
-  for (let i = 0; i < xs.length; i += 1) {
+  const searched = xs.length <= MAIN_BODY_MAX_LINES && zs.length <= MAIN_BODY_MAX_LINES;
+  for (let i = 0; searched && i < xs.length; i += 1) {
     for (let j = i + 1; j < xs.length; j += 1) {
       for (let k = 0; k < zs.length; k += 1) {
         for (let l = k + 1; l < zs.length; l += 1) {

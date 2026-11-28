@@ -155,6 +155,11 @@ function fillOf(name: string, guests: number, fill: typeof planBanquetFill = pla
   return fill(table, guests, banquetSeatsPerTable(table), toRealWorld(floor.maxX - floor.minX), toRealWorld(floor.maxZ - floor.minZ), { floor });
 }
 
+/** The rounds' centres Lay out sets for the guests, metres, to the millimetre and with no negative zero. */
+function centres(name: string, guests: number): number[][] {
+  return (fillOf(name, guests)?.tables ?? []).map((t) => [Number(t.xM.toFixed(3)) + 0, Number(t.zM.toFixed(3)) + 0]);
+}
+
 describe("the inner corners a fill may come near (INNER_CORNER_CLEARANCE_M)", () => {
   it("are the corners of the piers, the steps and the recesses, and not the vertices that draw a curve", () => {
     for (const { name } of SHAPED_ROOMS) {
@@ -342,12 +347,29 @@ describe("a banquet fill on a shaped room's floor", () => {
   }
 
   it("with the planner's default chair, sets the Saloon's and the Robert Adam Room's rounds where it set them before the step walls counted as piers, and the Reception Room's where today's planner sets them", () => {
-    // To the millimetre, and with no negative zero.
-    const centres = (name: string, guests: number): number[][] => (fillOf(name, guests)?.tables ?? []).map((t) => [Number(t.xM.toFixed(3)) + 0, Number(t.zM.toFixed(3)) + 0]);
     expect(centres("Saloon", 60)).toEqual([[1.35, -1.25], [-4.35, -1.1], [4.15, 1.2], [-1.45, 1.25]]);
     expect(centres("Robert Adam Room", 60)).toEqual([[-3.541, -1.541], [3.541, -1.541], [0, 0.555], [-3.541, 2.65], [-2.35, 6.4]]);
     // The six rounds master lays on the bounds of the Reception Room's walls (b2ccfc7c), chairs 0.257 m from the lower
-    // section's side walls and 0.503 m from the step's returns: the step-wall rule lays the same at every guest count.
+    // section's side walls and 0.503 m from the step's returns. The step-wall rule lays the same at every guest count
+    // with this chair, by run; pinned here at the whole fill, and at partial counts below.
     expect(centres("Reception Room", 80)).toEqual([[-1.859, -3.718], [1.859, -3.718], [-1.859, 0], [1.859, 0], [-1.859, 3.718], [1.859, 3.718]]);
+  });
+
+  it("with the planner's default chair, lays the Reception Room's partial fills and one of the Saloon's where master lays them", () => {
+    // Measured on master 98a533f4 (28 November 2026): its store's Lay out, planBanquetFill on the bounds of the drawn
+    // walls, centred, with no floor of the room's own, and the planner's default chair; its rounds at these counts.
+    const masterLays: Readonly<Record<string, Readonly<Record<string, readonly (readonly [number, number])[]>>>> = {
+      "Reception Room": {
+        "10": [[-1.859, 0]],
+        "30": [[-1.859, -3.718], [-1.859, 0], [1.859, 0]],
+        "50": [[-1.859, -3.718], [1.859, -3.718], [-1.859, 0], [1.859, 0], [-1.859, 3.718]],
+      },
+      Saloon: { "30": [[-3.718, 0], [0, 0], [3.718, 0]] },
+    };
+    for (const [name, counts] of Object.entries(masterLays)) {
+      for (const [guests, rounds] of Object.entries(counts)) {
+        expect(centres(name, Number(guests)), `${name}, ${guests} guests`).toEqual(rounds);
+      }
+    }
   });
 });

@@ -412,9 +412,14 @@ export function planBanquetFill(
   const origin = layoutOrigin(floor);
   // A partial fill is balanced about the middle of the room's main body (room-floor mainBodyCentre), metres in the
   // room: in a stepped room that is its larger section, not the middle of its bounds at the step. The origin elsewhere.
-  const balance = floor === undefined
-    ? { xM: 0, zM: 0 }
-    : ((centre) => ({ xM: toRealWorld(centre.x), zM: toRealWorld(centre.z) }))(mainBodyCentre(floor));
+  // Worked out only when a partial fill is trimmed.
+  let mainBody: { readonly xM: number; readonly zM: number } | undefined;
+  const balance = (): { readonly xM: number; readonly zM: number } => {
+    mainBody ??= floor === undefined
+      ? { xM: 0, zM: 0 }
+      : ((centre) => ({ xM: toRealWorld(centre.x), zM: toRealWorld(centre.z) }))(mainBodyCentre(floor));
+    return mainBody;
+  };
   const layout = (admit: ((spot: BanquetTablePlacement) => boolean) | undefined, aim: number | null = target): ReturnType<typeof planBanquetLayout> => planBanquetLayout({
     roomWidthM,
     roomLengthM,
@@ -427,7 +432,10 @@ export function planBanquetFill(
     wallClearanceM: BANQUET_CHAIR_CLEARANCE_M,
     targetGuests: aim ?? undefined,
     admit,
-    balanceAt: { xM: balance.xM - origin.xM, zM: balance.zM - origin.zM },
+    balanceAt: () => {
+      const at = balance();
+      return { xM: at.xM - origin.xM, zM: at.zM - origin.zM };
+    },
   });
   const doorsKeptClear = doorSpaces.length > 0;
   const clearOfDoors = doorsKeptClear ? groupClearOfDoors(table, seats, groupBounds(occupied, radiusM), doorSpaces) : undefined;
@@ -463,16 +471,17 @@ export function planBanquetFill(
     const fillFrom = (from: readonly BanquetTablePlacement[], most: number): readonly BanquetTablePlacement[] => fillTheFloor(from, spots, admit, spaced, most);
     // The room's whole fill at this spacing: the arrangement asked for no number of guests, completed on the floor.
     const whole = target === null ? fillFrom(tables, Number.POSITIVE_INFINITY) : undefined;
-    const countWhole = (): number => fillFrom(layout(admitting(doorRule), null).tables.map(inRoom), Number.POSITIVE_INFINITY).length;
-    const capacity = Math.max(laid.capacityTables, whole?.length ?? (doorRule === undefined
+    // A fill of the room is that whole fill, and is remembered for the counts asked after it.
+    const countWhole = (): number => whole?.length ?? fillFrom(layout(admitting(doorRule), null).tables.map(inRoom), Number.POSITIVE_INFINITY).length;
+    const capacity = Math.max(laid.capacityTables, doorRule === undefined
       ? floorCapacity(floor, `${spotKey}|${String(roomWidthM)}x${String(roomLengthM)}|${String(seats)}`, countWhole)
-      : countWhole()));
+      : countWhole());
     if (tables.length >= wanted) return { tables, capacity };
     const all = whole ?? fillFrom(tables, wanted);
     const kept = all.length <= wanted
       ? [...all]
       // Nearest the middle of the room's main body first, as the arrangement keeps a partial fill balanced.
-      : [...all].sort((a, b) => Math.hypot(a.xM - balance.xM, a.zM - balance.zM) - Math.hypot(b.xM - balance.xM, b.zM - balance.zM) || a.zM - b.zM || a.xM - b.xM).slice(0, wanted);
+      : ((at) => [...all].sort((a, b) => Math.hypot(a.xM - at.xM, a.zM - at.zM) - Math.hypot(b.xM - at.xM, b.zM - at.zM) || a.zM - b.zM || a.xM - b.xM).slice(0, wanted))(balance());
     return { tables: kept.sort((a, b) => a.zM - b.zM || a.xM - b.xM), capacity };
   };
   const { tables, capacity } = laidOut(clearOfDoors);
