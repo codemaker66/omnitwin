@@ -24,6 +24,7 @@ import {
   deal as dealIn,
   enquiry as enquiryIn,
   event as eventIn,
+  insertReview,
   link,
   openSpineDatabase,
   platformTarget,
@@ -104,7 +105,7 @@ type Deal = z.infer<typeof DealSchema>;
 /** POST /crm/from-enquiry/:id and POST /opportunities answer the deal under data.opportunity. */
 const MadeDealSchema = z.object({ data: z.object({ opportunity: DealSchema }) });
 
-const OPEN_DEAL_REFUSAL = "This event already has an open deal. Close that one first, or make this deal without the enquiry.";
+const OPEN_DEAL_REFUSAL = "An open deal already stands for this enquiry's event, or is waiting for it. Close that one first, or make this deal without the enquiry.";
 const REOPEN_REFUSAL = "This deal's event already has another open deal. Close that one first.";
 
 interface EventRowRead {
@@ -1293,6 +1294,123 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(again.statusCode, again.body).toBe(409);
       expect(again.json<unknown>()).toEqual({ error: OPEN_DEAL_REFUSAL, code: "EVENT_HAS_OPEN_DEAL", dealId: first.id });
       expect(await dealsOf(enquiryId)).toBe(1);
+      expect(await eventCount(v.venueId)).toBe(1);
+    });
+
+    // An older open deal of the enquiry with no event takes the enquiry's event first, as the join takes deals oldest
+    // first and lists a newer one beside it as a second open deal: a new deal is refused naming the older one.
+
+    /** An open deal of the enquiry with no event, made an hour before the case's other rows (at another venue when given one). */
+    async function olderDealWaiting(
+      enquiryId: string, venueId: string, facts: { readonly stage?: "qualified" | "lost"; readonly deleted?: boolean } = {},
+    ): Promise<string> {
+      const stage = facts.stage ?? "qualified";
+      const [row] = (await pool.query<{ id: string }>(`INSERT INTO opportunities (venue_id, title, stage, source_enquiry_id, closed_at,
+          deleted_at, created_at)
+        VALUES ($1, 'The older deal', $2, $3, CASE WHEN $4 THEN now() END, CASE WHEN $5 THEN now() END, now() - interval '1 hour')
+        RETURNING id`, [venueId, stage, enquiryId, stage === "lost", facts.deleted ?? false])).rows;
+      if (row === undefined) throw new Error("Deal fixture missing");
+      return row.id;
+    }
+
+    /** What a refused deal must leave as it found: the venue's deals and events, the enquiry's link and the older deal's. */
+    async function leftAsFound(venueId: string, enquiryId: string, older: string): Promise<Record<string, unknown>> {
+      return (await pool.query<Record<string, unknown>>(
+        `SELECT (SELECT count(*)::int FROM opportunities WHERE venue_id = $1) AS deals,
+                (SELECT count(*)::int FROM events WHERE venue_id = $1) AS events,
+                (SELECT event_id FROM enquiries WHERE id = $2) AS enquiry_event,
+                (SELECT event_id FROM opportunities WHERE id = $3) AS older_deal_event`, [venueId, enquiryId, older])).rows[0] ?? {};
+    }
+
+    function refusedNaming(response: LightMyRequestResponse, dealId: string): void {
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json<unknown>()).toEqual({ error: OPEN_DEAL_REFUSAL, code: "EVENT_HAS_OPEN_DEAL", dealId });
+    }
+
+    it("a deal named on an enquiry linked to an event, while an older open deal of it has no event, is refused naming the older deal and writes nothing; the join gives the older deal that event", async () => {
+      const v = await venue("older deal, linked enquiry");
+      const enquiryId = await enquiry(v);
+      const itsEvent = await datelessEvent(v.venueId, "The enquiry's event");
+      await link(pool, "enquiries", enquiryId, itsEvent);
+      const older = await olderDealWaiting(enquiryId, v.venueId);
+      const before = await leftAsFound(v.venueId, enquiryId, older);
+
+      refusedNaming(await createDeal(v, { title: "A newer deal", sourceEnquiryId: enquiryId }), older);
+      expect(await leftAsFound(v.venueId, enquiryId, older)).toEqual(before);
+
+      await joinOldRecords();
+      expect(await dealEvent(older)).toBe(itsEvent);
+      expect(await enquiryEvent(enquiryId)).toBe(itsEvent);
+    });
+
+    it("a deal named on an enquiry whose one booking sits in an event, while an older open deal of it has no event, is refused naming the older deal and writes nothing; the join gives both that event", async () => {
+      const v = await venue("older deal, one reached event");
+      const enquiryId = await enquiry(v);
+      const reached = await datelessEvent(v.venueId, "Where the dates are");
+      await interestIn(v, enquiryId, reached, v.rooms.saloon);
+      const older = await olderDealWaiting(enquiryId, v.venueId);
+      const before = await leftAsFound(v.venueId, enquiryId, older);
+
+      refusedNaming(await createDeal(v, { title: "A newer deal", sourceEnquiryId: enquiryId }), older);
+      expect(await leftAsFound(v.venueId, enquiryId, older)).toEqual(before);
+
+      await joinOldRecords();
+      expect(await enquiryEvent(enquiryId)).toBe(reached);
+      expect(await dealEvent(older)).toBe(reached);
+    });
+
+    it("a deal named on an open enquiry that reaches no event, while an older open deal of it has no event, is refused naming the older deal and makes no event; the join makes one for the enquiry and the older deal", async () => {
+      const v = await venue("older deal, nothing reached");
+      const enquiryId = await enquiry(v);
+      const older = await olderDealWaiting(enquiryId, v.venueId);
+      const before = await leftAsFound(v.venueId, enquiryId, older);
+      expect(before["events"]).toBe(0);
+
+      refusedNaming(await createDeal(v, { title: "A newer deal", sourceEnquiryId: enquiryId }), older);
+      expect(await leftAsFound(v.venueId, enquiryId, older)).toEqual(before);
+
+      await joinOldRecords();
+      const madeForBoth = known(await enquiryEvent(enquiryId));
+      expect(await dealEvent(older)).toBe(madeForBoth);
+      expect(await eventCount(v.venueId)).toBe(1);
+    });
+
+    it("a deal named on a closed enquiry that reaches no event, while an older open deal of it with no event has a proposal asking a deposit for another event, is refused naming the older deal and makes no event; the join gives both that event", async () => {
+      const v = await venue("older deal, its proposal's event");
+      const enquiryId = await enquiry(v, { state: "withdrawn" });
+      const older = await olderDealWaiting(enquiryId, v.venueId);
+      const asked = await datelessEvent(v.venueId, "Where the older deal's deposit is asked for");
+      const proposalId = await proposalIn(pool, v.venueId, "sent", { opportunityId: older });
+      await pool.query(`INSERT INTO proposal_deposit_requests (venue_id, proposal_id, event_id, proposal_version, proposal_version_hash, basis,
+          quote_total_minor, amount_minor, currency)
+        VALUES ($1, $2, $3, 1, $4, 'amount', 100000, 25000, 'GBP')`, [v.venueId, proposalId, asked, "a".repeat(64)]);
+      const before = await leftAsFound(v.venueId, enquiryId, older);
+
+      refusedNaming(await createDeal(v, { title: "A newer deal", sourceEnquiryId: enquiryId }), older);
+      expect(await leftAsFound(v.venueId, enquiryId, older)).toEqual(before);
+
+      await joinOldRecords();
+      expect(await dealEvent(older)).toBe(asked);
+      expect(await enquiryEvent(enquiryId)).toBe(asked);
+      expect(await eventCount(v.venueId)).toBe(1);
+    });
+
+    it("an older deal of the enquiry stands in a new deal's way only while it is open, undeleted, of the venue, with no event and no open question of its own", async () => {
+      const v = await venue("older deals that wait for nothing");
+      const elsewhere = await venue("older deals, another venue");
+      const enquiryId = await enquiry(v);
+      const listed = await olderDealWaiting(enquiryId, v.venueId);
+      await insertReview(pool, { venue_id: v.venueId, subject_kind: "opportunity", subject_id: listed, reason: "second_open_deal", detail: "Fixture question." });
+      await olderDealWaiting(enquiryId, v.venueId, { stage: "lost" });
+      await olderDealWaiting(enquiryId, v.venueId, { deleted: true });
+      await olderDealWaiting(enquiryId, elsewhere.venueId);
+
+      // The join skips the listed deal, leaves the lost and the deleted one, and never reads this enquiry for
+      // another venue's deal: so the new deal takes the event, made for the enquiry and the deal together.
+      const deal = made(await createDeal(v, { title: "A newer deal", sourceEnquiryId: enquiryId }));
+      const eventId = known(deal.eventId);
+      expect(await enquiryEvent(enquiryId)).toBe(eventId);
+      expect(await dealEvent(listed)).toBeNull();
       expect(await eventCount(v.venueId)).toBe(1);
     });
 

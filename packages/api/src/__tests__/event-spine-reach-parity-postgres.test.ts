@@ -186,10 +186,12 @@ function generate(): readonly Case[] {
     for (const reach of everySet()) add({ writer: "ensureEnquiryEvent", enquiry, carrier: "none", reach });
   }
   // The deal's writer reads the same reach through the same decision (eventReached on readEnquiryReach), so it
-  // meets every set against each state and gate. The new deal is itself the record the join would carry its
-  // enquiry on, so it meets no other carrier.
-  for (const enquiry of ["open", "closed", "draft", "request", "linked to E1", "linked to the deleted event"] as const) {
-    for (const reach of everySet()) add({ writer: "eventForNewDeal", enquiry, carrier: "none", reach });
+  // meets every set against each state, gate and carrier: an older open deal of the enquiry with no event (a
+  // carrier) is taken by the join before the new one, oldest first.
+  for (const carrier of CARRIERS) {
+    for (const enquiry of ["open", "closed", "draft", "request", "linked to E1", "linked to the deleted event"] as const) {
+      for (const reach of everySet()) add({ writer: "eventForNewDeal", enquiry, carrier, reach });
+    }
   }
   add({ writer: "eventForNewDeal", enquiry: "no", carrier: "none", reach: NO_REACH });
   return [...cases.values()];
@@ -212,6 +214,8 @@ function writerAbstains(k: Case): boolean {
 interface Seeded {
   readonly enquiryId: string | null;
   readonly configurationId: string | null;
+  /** The carrier's open deal of the enquiry with no event, made before every other row of the case, if it has one. */
+  readonly olderDealId: string | null;
 }
 
 interface Fixed {
@@ -293,10 +297,13 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     const venueId = v.venueId;
     const eventOf = (live: Live): string => fixed.events[live];
     // A closed deal carries the moment it closed, and a sent proposal the moment it was sent, as their checks ask.
-    const deal = (stage: "new" | "qualified" | "lost", enquiryId: string | null, eventId: string | null): Promise<string> => one(c,
-      `INSERT INTO opportunities (venue_id, title, stage, source_enquiry_id, event_id, closed_at)
-        VALUES ($1, 'Fixture deal', $2, $3, $4, CASE WHEN $5 THEN now() END) RETURNING id`,
-      [venueId, stage, enquiryId, eventId, stage === "lost"]);
+    // Every row of a case is written in one transaction, so its rows share one created_at; a carrier's deal is
+    // made an hour earlier, as a deal already waiting is older than the one being made.
+    const deal = (stage: "new" | "qualified" | "lost", enquiryId: string | null, eventId: string | null, earlier = false): Promise<string> => one(c,
+      `INSERT INTO opportunities (venue_id, title, stage, source_enquiry_id, event_id, closed_at, created_at)
+        VALUES ($1, 'Fixture deal', $2, $3, $4, CASE WHEN $5 THEN now() END, CASE WHEN $6 THEN now() - interval '1 hour' ELSE now() END)
+        RETURNING id`,
+      [venueId, stage, enquiryId, eventId, stage === "lost", earlier]);
     const proposal = (status: "draft" | "sent" | "declined", links: {
       readonly enquiryId?: string; readonly dealId?: string; readonly planId?: string; readonly eventId?: string; readonly deleted?: boolean;
     }): Promise<string> => one(c,
@@ -313,7 +320,7 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       `INSERT INTO proposal_contract_versions (venue_id, proposal_id, version, proposal_version, proposal_version_hash, document, document_hash)
         VALUES ($1, $2, 1, 1, $3, '{}'::jsonb, $4) RETURNING id`, [venueId, proposalId, "a".repeat(64), "b".repeat(64)]);
 
-    if (k.enquiry === "no") return { enquiryId: null, configurationId: null };
+    if (k.enquiry === "no") return { enquiryId: null, configurationId: null, olderDealId: null };
 
     const { held, plan, proposals } = k.reach;
     const [onlyPlan] = plan;
@@ -379,14 +386,16 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       }
     }
 
+    let olderDealId: string | null = null;
     if (k.carrier === "an open deal with no event") {
-      await deal("qualified", enquiryId, null);
+      olderDealId = await deal("qualified", enquiryId, null, true);
     } else if (k.carrier === "a draft proposal reaching nothing") {
       await proposal("draft", { enquiryId });
     } else if (k.carrier === "an open deal whose own proposal reaches E2") {
-      await depositRequest(await proposal("sent", { dealId: await deal("qualified", enquiryId, null) }), fixed.events.E2);
+      olderDealId = await deal("qualified", enquiryId, null, true);
+      await depositRequest(await proposal("sent", { dealId: olderDealId }), fixed.events.E2);
     }
-    return { enquiryId, configurationId: planId };
+    return { enquiryId, configurationId: planId, olderDealId };
   }
 
   /** The deal the deal's writer makes, as the deal routes insert it: new, from the enquiry, with the event chosen for it. */
@@ -396,6 +405,24 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
   }
 
   // -- Where records stand ---------------------------------------------------
+
+  /** Where a case's records stand: its enquiry, the deal the deal's writer makes, and the carrier's older deal. */
+  interface Standing {
+    readonly enquiry: string | null;
+    readonly deal: string | null;
+    readonly olderDeal: string | null;
+  }
+  type Part = keyof Standing;
+  const EVERY_PART: readonly Part[] = ["enquiry", "deal", "olderDeal"];
+  const LABELS: Readonly<Record<Part, string>> = { enquiry: "enquiry", deal: "deal", olderDeal: "older deal" };
+
+  /** The standing as one line, of the parts asked for. */
+  function shown(s: Standing, parts: readonly Part[] = EVERY_PART): string {
+    return parts.flatMap((part) => {
+      const at = s[part];
+      return at === null ? [] : [`${LABELS[part]}: ${at}`];
+    }).join("; ");
+  }
 
   async function standing(
     c: PoolClient, table: "enquiries" | "opportunities", kind: "enquiry" | "opportunity", id: string, name: (eventId: string) => string,
@@ -408,37 +435,54 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     return row.event_id !== null ? name(row.event_id) : row.listed ? "listed" : "no event";
   }
 
-  /** Where the case's enquiry and deal stand: their events by name, "listed", or "no event". */
-  async function where(c: PoolClient, seeded: Seeded, dealId: string | null): Promise<string> {
+  /** Where the case's records stand: their events by name (new ones numbered in this order), "listed", or "no event". */
+  async function where(c: PoolClient, seeded: Seeded, dealId: string | null): Promise<Standing> {
     const name = namer(fixed);
-    const parts: string[] = [];
-    if (seeded.enquiryId !== null) parts.push(`enquiry: ${await standing(c, "enquiries", "enquiry", seeded.enquiryId, name)}`);
-    if (dealId !== null) parts.push(`deal: ${await standing(c, "opportunities", "opportunity", dealId, name)}`);
-    return parts.join("; ");
+    const enquiry = seeded.enquiryId === null ? null : await standing(c, "enquiries", "enquiry", seeded.enquiryId, name);
+    const deal = dealId === null ? null : await standing(c, "opportunities", "opportunity", dealId, name);
+    const olderDeal = seeded.olderDealId === null ? null : await standing(c, "opportunities", "opportunity", seeded.olderDealId, name);
+    return { enquiry, deal, olderDeal };
+  }
+
+  /** How many events and deals the venue has: what a refusal must leave as it found. */
+  async function counted(c: PoolClient): Promise<string> {
+    const [row] = (await c.query<{ events: number; deals: number }>(
+      "SELECT (SELECT count(*)::int FROM events WHERE venue_id = $1) AS events, (SELECT count(*)::int FROM opportunities WHERE venue_id = $1) AS deals",
+      [fixed.venue.venueId])).rows;
+    return `${String(row?.events)} events, ${String(row?.deals)} deals`;
   }
 
   async function join(c: PoolClient): Promise<void> {
     await c.query("SELECT * FROM spine_join_old_records()");
   }
 
-  /** The writer, on the case's rows: where it leaves them, and the deal it made (for the deal's writer). */
-  async function write(c: PoolClient, k: Case, seeded: Seeded): Promise<{ readonly standing: string; readonly dealId: string | null }> {
+  /** What the writer answered, and where it left the case's records. */
+  type Written =
+    /** It wrote what it decided (or abstained): the records as it left them, and the deal it made. */
+    | { readonly answer: "wrote"; readonly standing: Standing; readonly dealId: string | null }
+    /** The deal's writer refused the deal (EVENT_HAS_OPEN_DEAL), naming a deal. */
+    | { readonly answer: "refused"; readonly code: string; readonly namedDealId: string };
+
+  /** The writer, on the case's rows. */
+  async function write(c: PoolClient, k: Case, seeded: Seeded): Promise<Written> {
     const conn: Database = drizzle(c, { schema });
     if (k.writer === "ensureEnquiryEvent") {
       if (seeded.enquiryId === null) throw new Error("The enquiry's writer needs an enquiry");
       const outcome = await ensureEnquiryEvent(conn, seeded.enquiryId, fixed.venue.admin.id);
       // Refused because its records reach several events: nothing is written, and the enquiry is for the join's list.
-      if (!outcome.ok && outcome.code === "ENQUIRY_REACHES_SEVERAL_EVENTS") return { standing: "enquiry: listed", dealId: null };
-      return { standing: await where(c, seeded, null), dealId: null };
+      if (!outcome.ok && outcome.code === "ENQUIRY_REACHES_SEVERAL_EVENTS") {
+        return { answer: "wrote", standing: { enquiry: "listed", deal: null, olderDeal: null }, dealId: null };
+      }
+      return { answer: "wrote", standing: await where(c, seeded, null), dealId: null };
     }
     const outcome = await eventForNewDeal(conn, {
       venueId: fixed.venue.venueId, sourceEnquiryId: seeded.enquiryId, title: "Fixture deal", eventType: null, createdBy: fixed.venue.admin.id,
     });
-    if (!outcome.ok) return { standing: `refused: ${outcome.code}`, dealId: null };
+    if (!outcome.ok) return { answer: "refused", code: outcome.code, namedDealId: outcome.dealId };
     const dealId = await insertDeal(c, seeded, outcome.eventId);
     // Made with no event while its enquiry's records reach several: the join lists the enquiry and the deal waits.
-    if (outcome.eventId === null) return { standing: "enquiry: listed; deal: no event", dealId };
-    return { standing: await where(c, seeded, dealId), dealId };
+    if (outcome.eventId === null) return { answer: "wrote", standing: { enquiry: "listed", deal: "no event", olderDeal: null }, dealId };
+    return { answer: "wrote", standing: await where(c, seeded, dealId), dealId };
   }
 
   /** What the join's own reading, and the writers' reading, say the enquiry's proposals with no event reach. */
@@ -453,6 +497,18 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     return { join: row.reached.map(name).sort(), writers: reach.proposals.map(name).sort() };
   }
 
+  interface Run {
+    readonly olderDealId: string | null;
+    readonly joinAlone: Standing;
+    readonly written: Written;
+    /** The records and the venue's counts just before the writer, and just after it (what a refusal must leave as it found). */
+    readonly found: string;
+    readonly left: string;
+    /** The join run after the writer; null where it is not run. */
+    readonly joinAfterWriter: Standing | null;
+    readonly proposals: { readonly join: readonly string[]; readonly writers: readonly string[] };
+  }
+
   async function run(k: Case): Promise<Run> {
     const c = await pool.connect();
     try {
@@ -465,13 +521,16 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       const joinAlone = await where(c, seeded, unjoinedDeal);
       await c.query("ROLLBACK TO SAVEPOINT starting_rows");
       const proposals = await proposalsReached(c, seeded);
-      // The writer alone, on the same rows; then, where it abstains or differs, the join after it.
+      // The writer alone, on the same rows; then, where it abstains, refuses, differs or leaves an older deal, the join after it.
+      const found = `${shown(await where(c, seeded, null))}; ${await counted(c)}`;
       const written = await write(c, k, seeded);
-      if (!writerAbstains(k) && written.standing === joinAlone) {
-        return { joinAlone, writerAlone: written.standing, joinAfterWriter: "not run", proposals };
-      }
+      const left = `${shown(await where(c, seeded, null))}; ${await counted(c)}`;
+      const base = { olderDealId: seeded.olderDealId, joinAlone, written, found, left, proposals };
+      const dealId = written.answer === "wrote" ? written.dealId : null;
+      const agrees = written.answer === "wrote" && shown(written.standing, ["enquiry", "deal"]) === shown(joinAlone, ["enquiry", "deal"]);
+      if (!writerAbstains(k) && agrees && seeded.olderDealId === null) return { ...base, joinAfterWriter: null };
       await join(c);
-      return { joinAlone, writerAlone: written.standing, joinAfterWriter: await where(c, seeded, written.dealId), proposals };
+      return { ...base, joinAfterWriter: await where(c, seeded, dealId) };
     } finally {
       await c.query("ROLLBACK");
       c.release();
@@ -483,9 +542,10 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
   it("generates every combination of the join's dimensions, each once", () => {
     // ensureEnquiryEvent: 18 proposal paths x 3 held sets x 4 plans, and 2 more held paths x 2 held sets x 4 plans x
     // 4 proposal sets (280); 48 sets x 2 states x 4 carriers (384, of which the 48 open with no carrier are among
-    // the paths); 48 sets x 3 gates (144). eventForNewDeal: 48 sets x 6 enquiries, and a deal with no enquiry.
+    // the paths); 48 sets x 3 gates (144). eventForNewDeal: 48 sets x 6 enquiries x 4 carriers, and a deal with no
+    // enquiry.
     expect(cases.filter((k) => k.writer === "ensureEnquiryEvent")).toHaveLength(280 + 384 - 48 + 144);
-    expect(cases.filter((k) => k.writer === "eventForNewDeal")).toHaveLength(48 * 6 + 1);
+    expect(cases.filter((k) => k.writer === "eventForNewDeal")).toHaveLength(48 * 6 * CARRIERS.length + 1);
     expect(cases.filter(writerAbstains)).toHaveLength(3);
     expect(new Set(cases.map(caseName)).size).toBe(cases.length);
   });
@@ -493,12 +553,26 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
   for (const k of cases) {
     it(caseName(k), async () => {
       const result = await run(k);
+      const { joinAlone, written } = result;
+      const after = result.joinAfterWriter === null ? "not run" : shown(result.joinAfterWriter);
       expect(result.proposals.writers, "what its proposals with no event reach").toEqual(result.proposals.join);
-      if (writerAbstains(k)) {
-        expect(result.writerAlone, "the writer alone, which abstains").toBe("enquiry: no event");
-        expect(result.joinAfterWriter, "the join, run after the writer").toBe(result.joinAlone);
+      if (written.answer === "refused") {
+        // A new deal refused for an older open deal of its enquiry that waits for its event: nothing is written,
+        // the join alone gives the new deal no event, and the join after the refusal settles the enquiry and the
+        // older deal as it does alone.
+        expect(written.code).toBe("EVENT_HAS_OPEN_DEAL");
+        expect(written.namedDealId, "the deal the refusal names").toBe(result.olderDealId);
+        expect(result.left, "what the refusal left").toBe(result.found);
+        expect(joinAlone.deal, "the new deal, by the join alone").toMatch(/^(?:listed|no event)$/u);
+        expect(after, "the join, run after the refusal").toBe(shown(joinAlone, ["enquiry", "olderDeal"]));
+      } else if (writerAbstains(k)) {
+        expect(shown(written.standing, ["enquiry"]), "the writer alone, which abstains").toBe("enquiry: no event");
+        expect(after, "the join, run after the writer").toBe(shown(joinAlone));
       } else {
-        expect(result.writerAlone, `the writer alone (the join run after it: ${result.joinAfterWriter})`).toBe(result.joinAlone);
+        expect(shown(written.standing, ["enquiry", "deal"]), `the writer alone (the join run after it: ${after})`)
+          .toBe(shown(joinAlone, ["enquiry", "deal"]));
+        // An older deal the writer leaves is settled by the join after it as by the join alone.
+        if (result.olderDealId !== null) expect(after, "the join, run after the writer").toBe(shown(joinAlone));
       }
     });
   }

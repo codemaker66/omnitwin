@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import { EnquiryStatusSchema, OPEN_OPPORTUNITY_STAGES, enquiryMayBecomeEvent } from "@omnitwin/types";
-import { enquiries, events, opportunities } from "../db/schema.js";
+import { enquiries, eventLinkReviews, events, opportunities } from "../db/schema.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { enquiryEventNaming, eventReached, makeEnquiryEvent, type EnquiryForEvent } from "./enquiry-event.js";
 import {
@@ -19,6 +19,11 @@ import {
 // eventForNewDeal decides as step 2 of the join (spine_join_old_records, the
 // spine's links migration, its deal loop) decides an open deal with no event,
 // in the join's order:
+//   - its enquiry has an older open deal with no event and no open question
+//     of its own: the join takes deals oldest first, so that deal gets the
+//     event the enquiry gives it and this one is listed beside it as a second
+//     open deal; the writer refuses, EVENT_HAS_OPEN_DEAL, naming the older
+//     deal (before either of the next two paths);
 //   - its enquiry (of the deal's venue) is joined to a live event: that
 //     event, unless an open deal is already on it (the join lists the deal
 //     as a second open deal; the writer refuses, EVENT_HAS_OPEN_DEAL);
@@ -93,7 +98,7 @@ export type DealEventOutcome =
   | { readonly ok: true; readonly eventId: string }
   /** Made with no event: its enquiry's records reach several events, and the join lists the enquiry. */
   | { readonly ok: true; readonly eventId: null; readonly waitsFor: "enquiry" }
-  /** That event already has an open deal: this one is not made. */
+  /** That event already has an open deal, or an older open deal of the enquiry waits for it: this one is not made. */
   | { readonly ok: false; readonly code: "EVENT_HAS_OPEN_DEAL"; readonly dealId: string };
 
 /** What a new deal brings to the choice of its event. */
@@ -112,11 +117,12 @@ export interface DealEnquiry extends EnquiryForEvent {
   readonly configurationId: string | null;
 }
 
-/** The refusal a new deal meets when its event already has an open deal. */
+/** The refusal a new deal meets when its event already has an open deal, or
+ *  an older open deal of its enquiry is waiting for that event. */
 export const EVENT_HAS_OPEN_DEAL = {
   status: 409,
   code: "EVENT_HAS_OPEN_DEAL",
-  error: "This event already has an open deal. Close that one first, or make this deal without the enquiry.",
+  error: "An open deal already stands for this enquiry's event, or is waiting for it. Close that one first, or make this deal without the enquiry.",
 } as const;
 
 /** The same refusal for a deal reopened beside another open deal on its event. */
@@ -143,7 +149,7 @@ export class EventHasOpenDeal extends Error {
   readonly dealId: string;
 
   constructor(dealId: string) {
-    super("The new deal's event already has an open deal");
+    super("An open deal already stands for the new deal's event, or is waiting for it");
     this.name = "EventHasOpenDeal";
     this.dealId = dealId;
   }
@@ -246,6 +252,34 @@ function statedOccasion(eventType: string | null): string | null {
   return eventType !== null && eventType.trim() !== "" ? eventType : null;
 }
 
+/**
+ * The enquiry's oldest undeleted open deal of its venue with no event and no
+ * open question of its own (a question of the join's own about that deal, not
+ * resolved: the test the join's step 2 skips a deal by), or null. The join
+ * takes deals oldest first, so that deal gets the event the enquiry gives it,
+ * and a newer deal is then listed as a second open deal beside it.
+ */
+async function dealWaitingForEvent(conn: BindConn, enquiry: DealEnquiry): Promise<string | null> {
+  const [deal] = await conn.select({ id: opportunities.id })
+    .from(opportunities)
+    .where(and(
+      eq(opportunities.sourceEnquiryId, enquiry.id),
+      eq(opportunities.venueId, enquiry.venueId),
+      isNull(opportunities.deletedAt),
+      isNull(opportunities.eventId),
+      inArray(opportunities.stage, OPEN_DEAL_STAGES),
+      notExists(conn.select({ one: sql`1` }).from(eventLinkReviews).where(and(
+        isNull(eventLinkReviews.resolvedAt),
+        isNull(eventLinkReviews.bindingReviewId),
+        eq(eventLinkReviews.subjectKind, "opportunity"),
+        eq(eventLinkReviews.subjectId, opportunities.id),
+      ))),
+    ))
+    .orderBy(asc(opportunities.createdAt), asc(opportunities.id))
+    .limit(1);
+  return deal?.id ?? null;
+}
+
 /** An event of the deal's own, named by the deal, as the join's step 2 makes one. */
 async function eventOfItsOwn(conn: BindConn, deal: NewDeal, enquiry: DealEnquiry | undefined): Promise<string> {
   return createEventFor(conn, {
@@ -277,12 +311,17 @@ export async function eventForNewDeal(conn: BindConn, deal: NewDeal): Promise<De
   const enquiry = deal.sourceEnquiryId === null ? undefined : await lockDealEnquiry(conn, deal.sourceEnquiryId, deal.venueId);
   if (enquiry === undefined) return { ok: true, eventId: await eventOfItsOwn(conn, deal, undefined) };
 
-  if (enquiry.eventId !== null) {
-    if (await isLiveEvent(conn, enquiry.eventId, enquiry.venueId)) return unlessOpenDeal(conn, enquiry.eventId);
-    // A link to a deleted event: the join reads the enquiry as having one, and gives the deal its own.
+  // A link to a deleted event: the join reads the enquiry as having one, and gives the deal its own.
+  if (enquiry.eventId !== null && !(await isLiveEvent(conn, enquiry.eventId, enquiry.venueId))) {
     return { ok: true, eventId: await eventOfItsOwn(conn, deal, enquiry) };
   }
-  if (!mayBecomeEvent(enquiry)) return { ok: true, eventId: await eventOfItsOwn(conn, deal, enquiry) };
+  if (enquiry.eventId === null && !mayBecomeEvent(enquiry)) return { ok: true, eventId: await eventOfItsOwn(conn, deal, enquiry) };
+
+  // From here the deal takes its event through its enquiry. An older open deal of the enquiry waiting for that
+  // event takes it first, as the join takes deals oldest first: this one is refused, naming it.
+  const waiting = await dealWaitingForEvent(conn, enquiry);
+  if (waiting !== null) return { ok: false, code: "EVENT_HAS_OPEN_DEAL", dealId: waiting };
+  if (enquiry.eventId !== null) return unlessOpenDeal(conn, enquiry.eventId);
 
   const reached = eventReached(await readEnquiryReach(conn, enquiry));
   if (reached.kind === "several") return { ok: true, eventId: null, waitsFor: "enquiry" };
