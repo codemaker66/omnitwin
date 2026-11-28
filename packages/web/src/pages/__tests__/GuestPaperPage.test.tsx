@@ -2224,4 +2224,117 @@ describe("the guest paper page: the Print button holds its print while another t
     expect(kept.kind === "ready" ? [kept.list.paperVersion, kept.list.printedAt, kept.list.changedSincePrint] : null)
       .toEqual([5, "2026-11-12T09:00:00.000Z", false]);
   });
+
+  // A delete asked for in this tab holds every save back until it has finished. A flush then
+  // answers not busy with the record still waiting, so the button also asks whether anything still
+  // waits on a device that is keeping the list.
+
+  /** A device whose delete waits, as for the lock another tab holds, until the test lets it go. */
+  function withASlowDelete(real: GuestListStore): {
+    readonly store: GuestListStore;
+    readonly asked: () => boolean;
+    readonly letGo: () => void;
+  } {
+    const waiting = deferred<undefined>();
+    let asked = false;
+    const store: GuestListStore = {
+      ...real,
+      erase: async (planId) => {
+        asked = true;
+        await waiting.promise;
+        await real.erase(planId);
+      },
+    };
+    return { store, asked: () => asked, letGo: () => { waiting.resolve(undefined); } };
+  }
+
+  it("opens no dialog while a delete asked for in this tab is still going: nothing can be kept until it has finished, so nothing is printed", async () => {
+    const backend = memoryBackend();
+    const { store, asked, letGo } = withASlowDelete(await storeHolding(list180(), backend));
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    // "Delete the names for good" was confirmed a moment ago (on the list page, whose state this page shares), and is still going.
+    let deleted: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      deleted = state().eraseList();
+    });
+    await waitFor(() => { expect(asked()).toBe(true); });
+
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+
+    // The record of the print could not be kept, so no sheet goes out under its number.
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(within(tools()).getByText(PRINT_HELD_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
+    // Nothing of the press is left: the paper version has not moved, on the page or on the device.
+    expect(currentList().paperVersion).toBe(0);
+    expect(state().changeWaiting()).toBe(false);
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? kept.list.paperVersion : null).toBe(0);
+
+    // The delete then takes, and nothing was printed meanwhile.
+    await act(async () => {
+      letGo();
+      await deleted;
+    });
+    expect((await memoryStore(backend).open(PLAN_ID)).kind).toBe("new");
+    expect(printSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens no dialog while a delete asked for in this tab is still going with the planner's change parked on a busy tab: the busy words stand, and nothing is taken back", async () => {
+    const backend = memoryBackend();
+    const real = await storeHolding(list180(), backend);
+    const lockWait = deferred<undefined>();
+    // Another tab holds the list's lock past the bound: the save here waits, then answers busy.
+    const save = vi.fn<GuestListStore["save"]>(async () => {
+      await lockWait.promise;
+      return { kind: "busy" };
+    });
+    const { store, asked, letGo } = withASlowDelete({ ...real, save });
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    // A change made a moment ago (on the list page, whose state this page shares): its save is waiting for the lock.
+    act(() => {
+      state().apply((list) => ({ ...list, title: "Ours", changedSincePrint: true }));
+      void state().flush();
+    });
+    await waitFor(() => { expect(save).toHaveBeenCalledTimes(1); });
+    // The planner confirms the delete: it waits for that save first.
+    let deleted: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      deleted = state().eraseList();
+    });
+    // The save's bound runs out: it is answered busy, and the change is parked. The delete then asks for the lock.
+    await act(async () => {
+      lockWait.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => { expect(asked()).toBe(true); });
+    expect(within(tools()).getByText(OTHER_TAB_BUSY_WORDS)).toBeTruthy();
+    expect(state().changeWaiting()).toBe(true);
+
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+
+    expect(printSpy).not.toHaveBeenCalled();
+    // The planner's change still waits, so the busy words stand, and nothing says only that nothing was printed.
+    expect(within(tools()).getByText(OTHER_TAB_BUSY_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+    // Nothing was recorded and nothing taken back: the change is on the page as it was.
+    expect(state().changeWaiting()).toBe(true);
+    expect([currentList().title, currentList().paperVersion, currentList().printedAt]).toEqual(["Ours", 0, null]);
+    expect(save).toHaveBeenCalledTimes(1);
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion] : null).toEqual([TITLE, 0]);
+
+    await act(async () => {
+      letGo();
+      await deleted;
+    });
+    expect(printSpy).not.toHaveBeenCalled();
+  });
 });
