@@ -1405,14 +1405,19 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       await olderDealWaiting(enquiryId, v.venueId, { stage: "lost" });
       await olderDealWaiting(enquiryId, v.venueId, { deleted: true });
       await olderDealWaiting(enquiryId, elsewhere.venueId);
+      // One with an event, though that event was deleted (so nothing of the enquiry's reaches it).
+      const removed = await datelessEvent(v.venueId, "A removed event");
+      await link(pool, "opportunities", await olderDealWaiting(enquiryId, v.venueId), removed);
+      await pool.query("UPDATE events SET deleted_at = now() WHERE id = $1", [removed]);
 
-      // The join skips the listed deal, leaves the lost and the deleted one, and never reads this enquiry for
-      // another venue's deal: so the new deal takes the event, made for the enquiry and the deal together.
+      // The join skips the listed deal, leaves the lost and the deleted one and the one with an event, and never
+      // reads this enquiry for another venue's deal: so the new deal takes the event, made for the enquiry and the
+      // deal together.
       const deal = made(await createDeal(v, { title: "A newer deal", sourceEnquiryId: enquiryId }));
       const eventId = known(deal.eventId);
       expect(await enquiryEvent(enquiryId)).toBe(eventId);
       expect(await dealEvent(listed)).toBeNull();
-      expect(await eventCount(v.venueId)).toBe(1);
+      expect(await eventCount(v.venueId)).toBe(2);
     });
 
     it("Create opportunity on an enquiry whose booking sits in an event with another enquiry's open deal is refused naming it, and keeps nothing it wrote", async () => {
