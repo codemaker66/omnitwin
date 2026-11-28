@@ -202,24 +202,26 @@ function lightsBuiltInto(make: MakeBuilder, floor: FloorMaterial, sceneLights: r
   return [...built].sort();
 }
 
-describe.each(THREES_BUILDERS)("the floor's program as three's own %s builder builds it (no device)", (_name, make) => {
-  it("is built from the chandelier and the sun, and never from the lamp", () => {
-    const { chandeliers, lamp, sun } = hallLights();
-    const floor = createOakFloorMaterial(vec3(1));
-    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", "grand-hall-sun"]);
-  });
+for (const [name, make] of THREES_BUILDERS) {
+  describe(`the floor's program as three's own ${name} builder builds it (no device)`, () => {
+    it("is built from the chandelier and the sun, and never from the lamp", () => {
+      const { chandeliers, lamp, sun } = hallLights();
+      const floor = createOakFloorMaterial(vec3(1));
+      expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", "grand-hall-sun"]);
+    });
 
-  it("takes the lamp once the floor's own lights node is taken away, as master built it", () => {
-    const { chandeliers, lamp, sun } = hallLights();
-    const floor = createOakFloorMaterial(vec3(1));
-    floor.lightsNode = null;
-    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", HALL_DAYLIGHT_LAMP, "grand-hall-sun"]);
-  });
+    it("takes the lamp once the floor's own lights node is taken away, as master built it", () => {
+      const { chandeliers, lamp, sun } = hallLights();
+      const floor = createOakFloorMaterial(vec3(1));
+      floor.lightsNode = null;
+      expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", HALL_DAYLIGHT_LAMP, "grand-hall-sun"]);
+    });
 
-  it("drops the sun at the next build after it has left the scene", () => {
-    const { chandeliers, lamp, sun } = hallLights();
-    const floor = createOakFloorMaterial(vec3(1));
-    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", "grand-hall-sun"]);
-    expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp])).toEqual(["chandelier-a"]);
+    it("drops the sun at the next build after it has left the scene", () => {
+      const { chandeliers, lamp, sun } = hallLights();
+      const floor = createOakFloorMaterial(vec3(1));
+      expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp, sun])).toEqual(["chandelier-a", "grand-hall-sun"]);
+      expect(lightsBuiltInto(make, floor, [chandeliers[0], lamp])).toEqual(["chandelier-a"]);
+    });
   });
-});
+}
