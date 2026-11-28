@@ -1768,7 +1768,8 @@ describe("guest list page state: nothing rejects and no name escapes", () => {
     expect(state().kept).toBe(false);
     state().apply((list) => ({ ...list, guests: [{ ...guest(1), name: CANARY }] }));
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
-    await expect(state().flush()).resolves.toBeUndefined();
+    // It answers, and what it answers holds nothing of the list: no tab was busy.
+    await expect(state().flush()).resolves.toEqual({ busy: false });
     expect(state().kept).toBe(false);
     await expect(state().refresh()).resolves.toBeUndefined();
     // This session never read the device (its read was refused), so only the page is cleared.
@@ -2053,6 +2054,94 @@ describe("guest list page state: another tab is busy with the list", () => {
     await state().open(PLAN_A, store, clock());
     expect(state().list?.title).toBe("");
     expect(state().notice).toEqual({ kind: "last-change-not-kept" });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// flush() answers how the last run of saves it waited for ended: whether that
+// run stopped on another tab being busy, with the change still waiting. The
+// answer is that run's own, so a try another caller starts as the run ends
+// cannot change it.
+// ---------------------------------------------------------------------------
+
+describe("guest list page state: a flush answers how the run of saves it waited for ended", () => {
+  it("answers busy when its save found another tab busy and the change still waits", async () => {
+    const { backend, store } = device();
+    const waits: GuestListStore = { ...store, save: () => Promise.resolve({ kind: "busy" }) };
+    await state().open(PLAN_A, waits, clock());
+
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().changeWaiting()).toBe(true);
+    expect(await reopened(backend, PLAN_A)).toEqual({ kind: "new" });
+  });
+
+  it("answers not busy with nothing to save, after a save that landed, and after one the device refused", async () => {
+    const { backend, store } = device();
+    const save = vi.spyOn(store, "save");
+    // No plan is open, and then one is with nothing changed: no run is waited for.
+    expect(await state().flush()).toEqual({ busy: false });
+    await state().open(PLAN_A, store, clock());
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(save).not.toHaveBeenCalled();
+
+    state().apply(titled("Kept"));
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Kept");
+
+    save.mockResolvedValueOnce({ kind: "not-kept" });
+    state().apply(titled("Refused"));
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().kept).toBe(false);
+    expect(state().changeWaiting()).toBe(true);
+  });
+
+  it("answers not busy when the run it found going answered busy and its own second try landed", async () => {
+    const { backend, store } = device();
+    const gate = deferred<undefined>();
+    const save = vi.spyOn(store, "save").mockImplementationOnce(async () => {
+      await gate.promise;
+      return { kind: "busy" };
+    });
+    await state().open(PLAN_A, store, clock());
+
+    // The autosave's own run is going when flush is called.
+    state().apply(titled("Waiting"));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(save).toHaveBeenCalledTimes(1);
+    const flushing = state().flush();
+    gate.resolve(undefined);
+
+    expect(await flushing).toEqual({ busy: false });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
+    expect(state().changeWaiting()).toBe(false);
+  });
+
+  it("keeps the answer of its own run, though another caller's flush has started the next try by the time it is read", async () => {
+    const { backend, store } = device();
+    const gate = deferred<undefined>();
+    const save = vi.spyOn(store, "save").mockImplementationOnce(async () => {
+      await gate.promise;
+      return { kind: "busy" };
+    });
+    await state().open(PLAN_A, store, clock());
+
+    // Flush A starts the save and waits on it.
+    state().apply(titled("Waiting"));
+    const a = state().flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenCalledTimes(1);
+    // Flush B is called while that save runs, as the one the browser's own Print command makes is.
+    const b = state().flush();
+    gate.resolve(undefined);
+
+    const answerA = await a;
+    // B has already started the next try: what the page state holds now is that try's, not A's.
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(answerA).toEqual({ busy: true });
+    expect(await b).toEqual({ busy: false });
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
   });
 });
 

@@ -80,6 +80,22 @@ export interface PrintPress {
   readonly recorded: GuestList | null;
 }
 
+/**
+ * How a run of saves ended. `busy` is true only when it ended on another tab
+ * being busy with the list: nothing was written, and the change still waits.
+ * It is false at every other end: kept, not kept, the list found gone, nothing
+ * to save, or the list being erased.
+ */
+interface SaveEnd {
+  readonly busy: boolean;
+}
+
+/** What `flush` answers: how the last run of saves it waited for ended. */
+export type Flushed = SaveEnd;
+
+const NOT_BUSY: SaveEnd = { busy: false };
+const BUSY: SaveEnd = { busy: true };
+
 export interface GuestListState {
   readonly planId: string | null;
   readonly phase: KitPhase;
@@ -121,8 +137,15 @@ export interface GuestListState {
    * list over it, and says it could not be deleted.
    */
   eraseList(): Promise<boolean>;
-  /** Saves now if anything is unsaved; resolves when no save is waiting or running. */
-  flush(): Promise<void>;
+  /**
+   * Saves now if anything is unsaved, and answers how the last run of saves
+   * this call waited for ended: the run already going when it was called, then
+   * the run it started itself, if it started one. With no run to wait for, the
+   * answer is not busy. It is that run's own answer, never read from the page
+   * state afterwards, so a try another caller starts as the run ends cannot
+   * change it.
+   */
+  flush(): Promise<Flushed>;
   /**
    * Whether a change is still waiting to be kept, or being kept: true from a
    * change until its save has finished. For the page to ask before the tab is
@@ -214,7 +237,8 @@ interface Session {
    */
   waitingOnBusyTab: boolean;
   timer: ReturnType<typeof setTimeout> | null;
-  running: Promise<void> | null;
+  /** The run of saves going now, if any: it answers how it ended. */
+  running: Promise<SaveEnd> | null;
   /** While erasing, nothing is saved. */
   erasing: boolean;
   /**
@@ -255,7 +279,7 @@ const systemNow = (): string => new Date().toISOString();
 
 let current: Session | null = null;
 /** The save still running for a session that has been replaced, if any. */
-let retiring: Promise<void> | null = null;
+let retiring: Promise<SaveEnd> | null = null;
 /**
  * The plans whose last change was kept, after the page had left them, over a
  * copy another tab had stored. Nobody was on the page to be told, so the plan
@@ -362,17 +386,19 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
      * When the list has been removed from the device since this session loaded
      * it, nothing is written: the page takes an empty list and says so, and a
      * session no longer on the page drops its change.
+     * The run answers how it ended: busy only when it stopped on a busy answer
+     * with the change still waiting on the page.
      */
-    function saveLoop(session: Session): Promise<void> {
+    function saveLoop(session: Session): Promise<SaveEnd> {
       if (session.running !== null) return session.running;
-      const run = (async () => {
+      const run = (async (): Promise<SaveEnd> => {
         while (session.unsaved && !session.erasing) {
           clearTimer(session);
           if (session.unread) {
             const again = await openSafely(session.store, session.planId);
             if (again.kind !== "new") {
               if (isCurrent(session)) set({ kept: false });
-              return;
+              return NOT_BUSY;
             }
             session.unread = false;
             session.loaded = null;
@@ -390,7 +416,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           session.ifOther = null;
           // A try starts here: what the try before it found no longer stands.
           session.waitingOnBusyTab = false;
-          if (list === null) return;
+          if (list === null) return NOT_BUSY;
           const answer = await saveSafely(session.store, list, session.loaded, { yieldToOther: givesWay !== null });
           const since = waitingNow(session);
           if (answer.kind === "not-kept") {
@@ -399,16 +425,17 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             session.ordinary = since.ordinary || waiting.ordinary;
             session.ifOther = since.ifOther ?? waiting.ifOther;
             if (isCurrent(session)) set({ kept: false });
-            return;
+            return NOT_BUSY;
           }
           if (answer.kind === "busy") {
             // Another tab is at work on the lists and did not finish in time. Nothing was written.
             if (!isCurrent(session)) {
               // The page has gone to another plan: nothing waits on that tab for it. The change is
-              // dropped, and the plan says so when it is next opened.
+              // dropped, and the plan says so when it is next opened. Nothing is left waiting, so
+              // the run does not answer busy.
               nothingWaiting(session);
               notKeptOnLeaving.add(session.planId);
-              return;
+              return NOT_BUSY;
             }
             // The change stays on the page, and the page says so. It is tried again shortly while a
             // kit page is there; with none, it waits here for a page to come back, or the next change.
@@ -423,13 +450,13 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             const showing = get().notice?.kind;
             if (showing !== "print-of-older-copy" && showing !== "print-held") set({ notice: { kind: "other-tab-busy" } });
             if (pagesHere > 0) scheduleSave(session);
-            return;
+            return BUSY;
           }
           if (answer.kind === "removed-elsewhere") {
             // A change made while this save ran belongs to the removed list, and goes with it.
             if (isCurrent(session)) takeEmpty(session);
             else nothingWaiting(session);
-            return;
+            return NOT_BUSY;
           }
           if (answer.kind === "other-kept") {
             const theirs = answer.list;
@@ -501,6 +528,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             wentOverAnother.add(session.planId);
           }
         }
+        return NOT_BUSY;
       })();
       session.running = run.finally(() => {
         session.running = null;
@@ -754,10 +782,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       async flush() {
         if (retiring !== null) await retiring;
         const session = current;
-        if (session === null) return;
+        if (session === null) return NOT_BUSY;
         clearTimer(session);
-        if (session.running !== null) await session.running;
-        if (session.unsaved) await saveLoop(session);
+        // Each answer is taken from the run's own promise: by the time it is read here, another
+        // caller may have started the next try, and the session would speak of that one.
+        let end = NOT_BUSY;
+        if (session.running !== null) end = await session.running;
+        if (session.unsaved) end = await saveLoop(session);
+        return end;
       },
 
       changeWaiting() {
