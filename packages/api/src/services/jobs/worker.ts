@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { JobWorkerStatus } from "@omnitwin/types";
 import { DrizzleQueryError } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
-import { sqlStateOf } from "../../utils/sql-state.js";
 import type { JobAlerts } from "./alerts.js";
 import {
   ClaimLostError,
@@ -124,6 +123,8 @@ const LOST_CLAIM_REASON = "The server that took this job never answered.";
 const STOPPING_REASON = "The server is stopping.";
 /** How far down an error's cause chain a SQLSTATE is looked for: drizzle wraps the driver's error once. */
 const MAX_CAUSE_DEPTH = 5;
+/** A SQLSTATE's shape: five digits or capitals. A code of this shape is taken only from the server's own error. */
+const SQLSTATE_SHAPE = /^[0-9A-Z]{5}$/u;
 /** What the worker warns at a pass that finds claims run out and still standing. */
 const STANDING_WARNING =
   "claims have run out and still stand: another transaction holds their rows, or they ran out after this pass put claims back";
@@ -247,14 +248,32 @@ function heldRetrySeconds(seconds: number): number | undefined {
 }
 
 /**
+ * The SQLSTATE on one error, only when the error is the server's own: five digits or capitals, on an error that
+ * also carries the server's severity ("ERROR", "FATAL"). The driver's parser sets both from the server's message,
+ * in pg's own protocol package and in the Neon driver's copy of it. A socket's errno code can have the same shape
+ * (EPIPE is five capitals) but comes with no severity, so it is not a SQLSTATE. Never throws.
+ */
+function serverCodeOn(value: unknown): string | null {
+  try {
+    if (typeof value !== "object" || value === null) return null;
+    const code: unknown = Reflect.get(value, "code");
+    const severity: unknown = Reflect.get(value, "severity");
+    return typeof code === "string" && SQLSTATE_SHAPE.test(code) && typeof severity === "string" ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Why one of the worker's own calls failed, as the fault's text: safe for an alert, a log line and a row, and
  * never the statement or its values.
  *
- * - The SQLSTATE, when the error or anything in its cause chain carries one: a code, never a value ("55P03" a
- *   lock wait the server refused, "57014" a statement it ended). Drizzle keeps the driver's error on `cause`.
- * - Fixed words, when the driver ran a statement (drizzle's `DrizzleQueryError`) and no SQLSTATE came back. That
+ * - The SQLSTATE, when the server's own error is the error or anything in its cause chain: a code, never a value
+ *   ("55P03" a lock wait the server refused, "57014" a statement it ended). Drizzle keeps the driver's error on
+ *   `cause`. A code the operating system put on a socket's error is not taken for one (`serverCodeOn`).
+ * - Fixed words, when the driver ran a statement (drizzle's `DrizzleQueryError`) and no server code came back. That
  *   is how a session the server ended looks: the transaction reports its failed rollback, whose cause is the
- *   client's own ("not queryable", or the connection's end), and the server's code reached only the pool's
+ *   client's own ("not queryable", or the connection's end), and the server's code reached at most the pool's
  *   listener. The worker's own statements give the driver nothing it could refuse before sending them.
  * - Otherwise the error's own text, through `jobErrorText`.
  */
@@ -262,7 +281,7 @@ function databaseFailure(what: string, error: unknown): string {
   let ranStatement = false;
   let level: unknown = error;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH && level !== undefined && level !== null; depth += 1) {
-    const code = sqlStateOf(level);
+    const code = serverCodeOn(level);
     if (code !== null) return `${what} failed (SQLSTATE ${code}).`;
     if (level instanceof DrizzleQueryError) ranStatement = true;
     level = level instanceof Error ? level.cause : undefined;

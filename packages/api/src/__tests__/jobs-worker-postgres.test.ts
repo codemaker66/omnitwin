@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { DrizzleQueryError, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -65,9 +65,10 @@ interface LogEntry {
 
 /**
  * What the next statements through the double do: run, reject, never settle,
- * answer at once with no rows without reaching the database, or wait for a gate.
+ * answer at once with no rows without reaching the database, wait for a gate,
+ * or reject with a given error (a driver's error with a socket's code, say).
  */
-type StatementPlan = "run" | "fail" | "hang" | "nothing" | Promise<void>;
+type StatementPlan = "run" | "fail" | "hang" | "nothing" | Promise<void> | { readonly rejectWith: Error };
 
 /**
  * A boundary decades apart (every 10,000,000 minutes since the epoch: the next
@@ -315,8 +316,9 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
       if (plan === "fail") return Promise.reject(new Error("The statement failed."));
       if (plan === "hang") return never;
       if (plan === "nothing") return nothing();
-      if (plan !== "run") return plan.then(start);
-      return start();
+      if (plan === "run") return start();
+      if ("rejectWith" in plan) return Promise.reject(plan.rejectWith);
+      return plan.then(start);
     }
     const execute = (query: Parameters<Database["execute"]>[0]): Promise<unknown> =>
       // `unknown`: the stand-in answer is not the driver's full result type, only what the store functions read.
@@ -861,12 +863,14 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
     let open: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => { open = () => { resolve(); }; });
     // Recovery answers at once (no rows, without the database, so its own speed
-    // cannot decide the test); the claim is held back past the 50 ms limit.
+    // cannot decide the test); the claim is held back past the 500 ms limit. The
+    // limit is also the limit on a transaction left idle, so it stays above an
+    // ordinary pause on a slow runner; the gate is opened by hand.
     upcoming.push("nothing", gate);
-    worker = makeWorker({ dbCallTimeoutMs: 50 }); worker.start(); await idle(worker);
+    worker = makeWorker({ dbCallTimeoutMs: 500 }); worker.start(); await idle(worker);
     expect(worker.status().fault).toBe("database");
     expect(alerts.calls.find(([name]) => name === "workerFault")?.[1]).toEqual({
-      what: "database", detail: "claimNextJob passed its time limit of 50 ms.",
+      what: "database", detail: "claimNextJob passed its time limit of 500 ms.",
     });
     open();                                           // the claim now takes the job, after the worker gave up on it
     const handedBack = (entry: LogEntry): boolean =>
@@ -884,8 +888,8 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
     );
     let open: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => { open = () => { resolve(); }; });
-    upcoming.push(gate);                              // the recovery is held back
-    worker = makeWorker({ dbCallTimeoutMs: 50 }); worker.start(); await idle(worker);
+    upcoming.push(gate);                              // the recovery is held back past the 500 ms limit
+    worker = makeWorker({ dbCallTimeoutMs: 500 }); worker.start(); await idle(worker);
     expect(worker.status().fault).toBe("database");
     open();
     await eventually(() => Promise.resolve(alerts.calls.some(([name]) => name === "claimLost")));
@@ -1060,6 +1064,26 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
   }, 30_000);
 
   // ---- Why one of its own calls failed, and claims that still stand ---------------
+
+  it("a socket's errno code is never named as a SQLSTATE; a code the server sent is", async () => {
+    const recoveryFailures = (): readonly unknown[] => logs
+      .filter((entry) => entry.msg === "a job worker pass failed to put back lost claims, and goes on to take due jobs")
+      .map((entry) => entry.obj["error"]);
+    // A write to a socket the other end reset: the driver's statement failed with the operating system's code,
+    // which has the shape of a SQLSTATE (five capitals) but did not come from the server.
+    const reset = Object.assign(new Error("write EPIPE"), { code: "EPIPE", errno: -32, syscall: "write" });
+    upcoming.push({ rejectWith: new DrizzleQueryError("select 1", [], reset) });
+    worker = makeWorker({ sleepMinutes: FAR_BOUNDARY_MINUTES }); worker.start(); await idle(worker);
+    expect(recoveryFailures()).toEqual(["recoverLostClaims failed: the database connection was ended."]);
+    // The server's own error carries its severity with its code.
+    const refused = Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014", severity: "ERROR" });
+    upcoming.push({ rejectWith: new DrizzleQueryError("select 1", [], refused) });
+    timers.at(-1)?.fire(); await idle(worker);
+    expect(recoveryFailures()).toEqual([
+      "recoverLostClaims failed: the database connection was ended.",
+      "recoverLostClaims failed (SQLSTATE 57014).",
+    ]);
+  });
 
   it("a statement of its own that the server ends names the SQLSTATE in the fault, and nothing of the statement", async () => {
     worker = makeWorker({

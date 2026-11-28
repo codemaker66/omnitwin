@@ -21,7 +21,7 @@ import {
   STANDING_CLAIMS_NAMED,
   type ClaimedJob,
 } from "../services/jobs/store.js";
-import { jobsTestUrl, openJobsDatabase, resetJobs } from "./helpers/jobs-db.js";
+import { jobsTestUrl, openJobsDatabase, openUnboundedDatabase, resetJobs } from "./helpers/jobs-db.js";
 
 // T-702, taking, finishing, failing and recovering a job: each is one statement
 // under a claim token, so two servers can share the list safely. Races are run
@@ -475,25 +475,27 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: taking, finishing, failing and
     const client = await pool.connect();
     const other = await pool.connect();
     try {
-      // A row held by another transaction: the wait is refused at half the limit, by the server.
+      // A row held by another transaction: the wait is refused at half the limit, by the server. Each limit
+      // here is a second or more: it is also the limit on a transaction left idle, which an ordinary pause on a
+      // slow runner must not reach.
       await client.query("BEGIN");
       await client.query("SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE", [job.id]);
       const started = Date.now();
-      await expect(inBoundedTransaction(drizzle(other, { schema }), 400, (tx) => failJob(tx, job.id, job.claimToken, "no", { permanent: false })))
+      await expect(inBoundedTransaction(drizzle(other, { schema }), 1000, (tx) => failJob(tx, job.id, job.claimToken, "no", { permanent: false })))
         .rejects.toMatchObject({ cause: expect.objectContaining({ code: "55P03" }) });
       expect(Date.now() - started).toBeLessThan(3000);
       await client.query("ROLLBACK");
       // A statement that runs too long is ended at the limit.
-      await expect(inBoundedTransaction(drizzle(other, { schema }), 300, (tx) => tx.execute(sql`SELECT pg_sleep(5)`)))
+      await expect(inBoundedTransaction(drizzle(other, { schema }), 1000, (tx) => tx.execute(sql`SELECT pg_sleep(5)`)))
         .rejects.toMatchObject({ cause: expect.objectContaining({ code: "57014" }) });
       // The three limits are what the call asked for, and are set by one statement: the call is the
       // transaction's opening, the settings, its own statement and its commit.
       const sent: string[] = [];
       const logging = drizzle(other, { schema, logger: { logQuery: (query) => { sent.push(query); } } });
-      const inside = await inBoundedTransaction(logging, 400, async (tx) => (await tx.execute(sql`
+      const inside = await inBoundedTransaction(logging, 2000, async (tx) => (await tx.execute(sql`
         SELECT current_setting('statement_timeout') AS statement_timeout, current_setting('lock_timeout') AS lock_timeout,
           current_setting('idle_in_transaction_session_timeout') AS idle_timeout`)).rows[0]);
-      expect(inside).toEqual({ statement_timeout: "400ms", lock_timeout: "200ms", idle_timeout: "400ms" });
+      expect(inside).toEqual({ statement_timeout: "2s", lock_timeout: "1s", idle_timeout: "2s" });
       expect(sent).toHaveLength(4);
       expect(sent[1]).toContain("set_config('idle_in_transaction_session_timeout'");
       // As SET LOCAL: the connection keeps its own settings once the transaction is over.
@@ -532,7 +534,8 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: taking, finishing, failing and
       await seedJob({ key: "stalled" });
       const id = await idOf("stalled");
       let stalledPid = 0;
-      const outcome = inBoundedTransaction(connection.db, 1000, async (tx) => {
+      // A limit of 2.5 s: long enough that a slow runner cannot pass it before the next lines see the row held.
+      const outcome = inBoundedTransaction(connection.db, 2500, async (tx) => {
         const taken = await claimNextJob(tx, registry, "stalled-server");
         stalledPid = pidRow.parse((await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0]).pid;
         await gate; // the client stops after its write, before its commit
@@ -562,6 +565,39 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: taking, finishing, failing and
       process.off("uncaughtException", recordUncaught);
       errorLog.mockRestore();
       await connection.close();
+    }
+  }, 30_000);
+
+  it("the suites' own pools outlive a session the server ends while one of their clients is lent out", async () => {
+    // helpers/jobs-db.ts gives its pools a listener for that, as the API's factory does: without one, a short
+    // limit's idle end on a slow runner would be an unhandled 'error' event that ends the whole test run.
+    const name = `jobs_claim_bare_${randomUUID()}`;
+    const bare = openUnboundedDatabase(name);
+    const uncaught: unknown[] = [];
+    const recordUncaught = (error: unknown): void => { uncaught.push(error); };
+    process.on("uncaughtException", recordUncaught);
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { openGate = resolve; });
+    try {
+      let heldPid = 0;
+      const outcome = bare.db.transaction(async (tx) => {
+        heldPid = pidRow.parse((await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0]).pid;
+        await gate; // lent out, between two statements
+      }).then(() => "committed", () => "rejected");
+      await until(() => Promise.resolve(heldPid !== 0), "the transaction holding its client");
+      await pool.query("SELECT pg_terminate_backend($1)", [heldPid]);
+      await until(async () => !(await backendStillThere(heldPid)), "the ended session leaving pg_stat_activity");
+      await new Promise((resolve) => { setTimeout(resolve, 200); }); // the client has read the connection's end
+      openGate();
+      expect(await outcome).toBe("rejected");
+      expect(uncaught).toEqual([]);
+      // The pool goes on: the next query runs on a new backend.
+      const [next] = (await bare.pool.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows;
+      expect(next?.pid).not.toBe(heldPid);
+    } finally {
+      openGate();
+      process.off("uncaughtException", recordUncaught);
+      await bare.pool.end();
     }
   }, 30_000);
 
