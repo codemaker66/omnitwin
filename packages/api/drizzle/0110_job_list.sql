@@ -39,14 +39,28 @@
 -- Only then email_sends itself, which is held against reads and writes from
 -- its first ALTER until the migration commits, while its rows are read to
 -- check the keys and the status rule and to build its three indexes. So no
--- wait for another table's lock happens while email traffic is held. Every
--- lock taken is kept until the commit. Each wait for a lock gives up after
--- ten seconds and fails the deploy. While it waits, later statements that
--- need a conflicting lock on that table queue behind it (writes to venues,
--- events, enquiries and users; anything on email_sends); with several locks
--- to take, a stalled deploy can take longer than ten seconds to fail. Nothing
--- bounds a statement once its locks are held: the time email_sends is held
--- grows with its rows.
+-- wait for another table's lock happens while email traffic is held, as long
+-- as this is the last migration its deploy applies (the migrator applies
+-- every pending migration in one transaction, so a later one's lock waits
+-- would come while email_sends is still held). Every lock taken is kept
+-- until the commit. Each wait for a lock gives up after ten seconds and
+-- fails the deploy. While it waits, later statements that need a conflicting
+-- lock on that table queue behind it (writes to venues, events, enquiries
+-- and users; anything on email_sends); with several locks to take, a stalled
+-- deploy can take longer than ten seconds to fail. Nothing bounds a
+-- statement once its locks are held: the time email_sends is held grows with
+-- its rows.
+--
+-- The one order that can deadlock: a transaction that writes email_sends and
+-- then events or enquiries (a person's erasure does: it removes their sends,
+-- then rewords their events and removes their enquiries) while this one holds
+-- events and enquiries and waits for email_sends. PostgreSQL then ends one of
+-- the two with 40P01 after deadlock_timeout. Nothing is lost: each is one
+-- transaction, and the one ended rolls back whole. A deploy that fails so is
+-- run again; an erasure that fails so is tried again. The other order would
+-- deadlock with the opposite writer and would stall email traffic behind
+-- every wait, so this one is kept, and the merge is deployed with no erasure
+-- in progress and outside the nightly clean-up run.
 -- ---------------------------------------------------------------------------
 
 SET LOCAL lock_timeout = '10s';

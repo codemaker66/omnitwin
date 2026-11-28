@@ -189,6 +189,10 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the rules in the database", ()
       return lock?.[1] === undefined ? [] : lock[1].split(",").map((name) => name.trim().replaceAll('"', ""));
     }));
     expect([...lockedFirst].sort()).toEqual(expect.arrayContaining([...referenced].sort()));
+    // users' lock comes from the new table's key to it, which must also come before email_sends is touched.
+    const onUsers = statements.flatMap((statement, index) => (statement.includes('REFERENCES "users"') ? [index] : []));
+    expect(onUsers.length).toBeGreaterThan(0);
+    expect(onUsers.every((index) => index < firstOnSends)).toBe(true);
   });
 
   it("the Drizzle tables agree with the migration: every column is written and read back", async () => {
