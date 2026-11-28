@@ -135,7 +135,6 @@ function failure(reason: string, retry: boolean, machine: boolean, held = false)
   return machine ? { ok: false, reason, retry, machine: true } : { ok: false, reason, retry };
 }
 
-const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 const isMissing = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "ENOENT";
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 
@@ -192,20 +191,27 @@ function firstDifference(a: string, b: string): number {
   return (index < 0 ? Math.min(left.length, right.length) : index) + 1;
 }
 
-function costLine(job: JobState, result: SessionRunResult): string {
-  if (job.costCents === null) return "unknown: no cost was recorded for this run";
+/**
+ * What the public pull request says of the run's cost: whether it stayed
+ * within its brief's budget, and whether that is the platform's final figure.
+ * Never a dollar figure, since the drafts together would publish the account's
+ * spend, and never the session id; both stay on the board and in result.json.
+ * This was the design's call, and this function is the one place to change it.
+ */
+function budgetLine(job: JobState, result: SessionRunResult): string {
+  if (job.costCents === null) return "Not known: no cost was recorded for this run";
   const listed = result.listCostUsd === null ? null : Math.round(result.listCostUsd * 100);
-  return listed === job.costCents
-    ? `${dollars(job.costCents)}, the platform's list figure for the session`
-    : `${dollars(job.costCents)}, counted at the whole budget because the platform's figure was not final`;
+  if (listed !== job.costCents) return "Booked at its whole budget, the cost not known: the platform's figure was not final";
+  return job.costCents <= job.budgetCents ? "Within its budget, by the platform's final figure" : "Over its budget, by the platform's final figure";
 }
 
 /**
  * The pull request's description: the brief, the verifier's result, the
- * launcher's review, the cost, and that the second review is missing. It never
- * holds a pot label. The brief is fenced. Every string from the run (the
+ * launcher's review, whether the run kept to its budget, and that the second
+ * review is missing. It never holds a pot label, a dollar figure or the
+ * session id. The brief is fenced. Every string from the run (the
  * verifier's head and problems, the review's flags with the file names they
- * carry, the session id) is one inline code span, fenced longer than any
+ * carry) is one inline code span, fenced longer than any
  * backtick run in it (the launcher's inlineCode, as review.md does), so none
  * renders as a tag, a link, an image, a comment, a mention or an issue link.
  * So are the brief's title and source, which a scout may have copied from text
@@ -246,8 +252,7 @@ export function prBody(job: JobState, review: Review, result: SessionRunResult, 
     "",
     "## Cost",
     "",
-    `- ${costLine(job, result)}`,
-    `- Session: ${inlineCode(result.sessionId)}`,
+    `- ${budgetLine(job, result)}`,
     "",
     `Credit-Runner-Task: ${job.id}`,
   );
@@ -1083,7 +1088,7 @@ async function openPullRequest(ctx: Publishing, repo: string, evidence: Evidence
     prBody(
       { ...job, title: clean(job.title), source: clean(job.source) },
       { ...review, flags },
-      { ...result, verify, sessionId: clean(result.sessionId) },
+      { ...result, verify },
       evidence.brief === undefined ? undefined : clean(evidence.brief),
     ),
   );

@@ -1372,12 +1372,31 @@ describe("prBody", () => {
     const review: Review = { verdict: "ready-for-review", reasons: [], flags: ["package.json (package manifest)"], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
     const result = { ...sessionResult("abc", []), verify: verifyReport("abc", { ok: false, problems: ["a commit lacks the trailer"] }) };
     const body = prBody(job, review, result, "The brief's own words.");
-    for (const text of ["Fix two() so it returns 2", "defect:lib-two", "The brief's own words.", "a commit lacks the trailer", "package.json (package manifest)", "$1.23", "sesn_test_0001", "second review is missing", "draft"]) {
+    for (const text of ["Fix two() so it returns 2", "defect:lib-two", "The brief's own words.", "a commit lacks the trailer", "package.json (package manifest)", "Within its budget", "second review is missing", "draft"]) {
       expect(body).toContain(text);
     }
     expect(body).not.toContain(POT_LABEL);
-    expect(prBody({ ...job, costCents: null }, review, result)).toContain("unknown");
-    expect(prBody({ ...job, costCents: 500 }, review, result)).toContain("counted at the whole budget");
+  });
+
+  it("says whether the run kept to its brief's budget, never a dollar figure or the session id, which stay on the board and in result.json", () => {
+    const review: Review = { verdict: "ready-for-review", reasons: [], flags: [], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
+    // The brief allowed 500 cents; the platform's final figure was 123 (sessionResult lists 1.23 dollars).
+    const job = readyJob({ base: "0".repeat(40), runDir: "run" } as World);
+    const result = sessionResult("abc", []);
+    const cases: readonly (readonly [Partial<JobState>, SessionRunResult, string])[] = [
+      [{}, result, "- Within its budget, by the platform's final figure"],
+      [{ costCents: 650 }, { ...result, listCostUsd: 6.5 }, "- Over its budget, by the platform's final figure"],
+      [{ costCents: 500 }, result, "- Booked at its whole budget, the cost not known: the platform's figure was not final"],
+      [{ costCents: 500 }, { ...result, listCostUsd: null }, "- Booked at its whole budget, the cost not known"],
+      [{ costCents: null }, result, "- Not known: no cost was recorded for this run"],
+    ];
+    for (const [over, run, line] of cases) {
+      const body = prBody({ ...job, ...over }, review, run, "The brief's own words.");
+      expect(body, line).toContain(line);
+      expect(body, line).not.toMatch(/\$\d|1\.23|6\.50?|\b(?:123|500|650)\b/u);
+      expect(body, line).not.toContain(run.sessionId);
+      expect(body, line).not.toMatch(/session/iu);
+    }
   });
 
   it("fences the brief and leaves no live @mention, #issue or GH- link outside it", async () => {
@@ -1473,7 +1492,9 @@ describe("prBody", () => {
       expect(read.spans, payload).toContain(`verifier: ${payload}`);
     }
     for (const name of names) expect(read.spans, name).toContain(`${name} (careful)`);
-    expect(read.spans).toEqual(expect.arrayContaining([head, sessionId]));
+    expect(read.spans).toContain(head);
+    // The session id stays on the board and in result.json.
+    expect(body).not.toContain("sesn_");
   });
 });
 
