@@ -37,6 +37,7 @@ import {
   discBandSlack,
   discWithinFloor,
   floorCentre,
+  mainBodyCentre,
   rectBandSlack,
   rectWithinFloor,
   type PlannerRoomDimensions,
@@ -264,6 +265,23 @@ function floorSpots(floor: RoomFloor, key: string, slackAt: (spot: { readonly xM
   return spots;
 }
 
+/**
+ * How many groups a room's floor takes with no door kept clear, counted once
+ * per floor and group (floorSpots' key, the room's bounds and the seats):
+ * Lay out asks it at every guest count it is shown.
+ */
+const floorCapacityCache = new WeakMap<RoomFloor, Map<string, number>>();
+
+function floorCapacity(floor: RoomFloor, key: string, count: () => number): number {
+  const byKey = floorCapacityCache.get(floor) ?? new Map<string, number>();
+  const known = byKey.get(key);
+  if (known !== undefined) return known;
+  const counted = count();
+  byKey.set(key, counted);
+  floorCapacityCache.set(floor, byKey);
+  return counted;
+}
+
 /** The orders the floor is laid afresh in: along X and along Z, each way, the other axis each way. */
 const FLOOR_SWEEPS: readonly ((a: FloorSpot, b: FloorSpot) => number)[] = [1, -1].flatMap((first) => [1, -1].flatMap((second) => [
   (a: FloorSpot, b: FloorSpot): number => first * (a.xM - b.xM) || second * (a.zM - b.zM),
@@ -389,7 +407,15 @@ export function planBanquetFill(
   const round = table.tableShape === "round";
   const radiusM = round ? tableGroupPlanningRadius(table, seats) : undefined;
   const target = requested(guests);
-  const layout = (admit: ((spot: BanquetTablePlacement) => boolean) | undefined): ReturnType<typeof planBanquetLayout> => planBanquetLayout({
+  // On a room's own floor the layout stands on the floor's bounds, and a group stands only inside its walls.
+  const { floor } = options;
+  const origin = layoutOrigin(floor);
+  // A partial fill is balanced about the middle of the room's main body (room-floor mainBodyCentre), metres in the
+  // room: in a stepped room that is its larger section, not the middle of its bounds at the step. The origin elsewhere.
+  const balance = floor === undefined
+    ? { xM: 0, zM: 0 }
+    : ((centre) => ({ xM: toRealWorld(centre.x), zM: toRealWorld(centre.z) }))(mainBodyCentre(floor));
+  const layout = (admit: ((spot: BanquetTablePlacement) => boolean) | undefined, aim: number | null = target): ReturnType<typeof planBanquetLayout> => planBanquetLayout({
     roomWidthM,
     roomLengthM,
     // Spacing runs between the backs of the chairs, tucked in.
@@ -399,14 +425,12 @@ export function planBanquetFill(
     seatsPerTable: seats,
     aisleM: BANQUET_CHAIR_CLEARANCE_M,
     wallClearanceM: BANQUET_CHAIR_CLEARANCE_M,
-    targetGuests: target ?? undefined,
+    targetGuests: aim ?? undefined,
     admit,
+    balanceAt: { xM: balance.xM - origin.xM, zM: balance.zM - origin.zM },
   });
   const doorsKeptClear = doorSpaces.length > 0;
   const clearOfDoors = doorsKeptClear ? groupClearOfDoors(table, seats, groupBounds(occupied, radiusM), doorSpaces) : undefined;
-  // On a room's own floor the layout stands on the floor's bounds, and a group stands only inside its walls.
-  const { floor } = options;
-  const origin = layoutOrigin(floor);
   const inRoom = (spot: BanquetTablePlacement): BanquetTablePlacement => ({ ...spot, xM: spot.xM + origin.xM, zM: spot.zM + origin.zM });
   const slackOnFloor = floor === undefined ? undefined : groupSlackOnFloor(floor, occupied, radiusM, BANQUET_CHAIR_CLEARANCE_M);
   const admitting = (doorRule: ((spot: BanquetTablePlacement) => boolean) | undefined): ((spot: BanquetTablePlacement) => boolean) | undefined => {
@@ -426,19 +450,30 @@ export function planBanquetFill(
    * The groups laid, in the room, and how many the room takes at this spacing.
    * On a room's own floor an arrangement that falls short of the guests (or a
    * fill of the room) is completed on the floor itself (fillTheFloor), so no
-   * spot the walls leave stays empty; the rooms whose walls are the centred
-   * rectangle are laid as they always were.
+   * spot the walls leave stays empty, and what the room takes is that whole
+   * fill, whatever was asked; the rooms whose walls are the centred rectangle
+   * are laid as they always were.
    */
   const laidOut = (doorRule: ((spot: BanquetTablePlacement) => boolean) | undefined): { readonly tables: readonly BanquetTablePlacement[]; readonly capacity: number } => {
     const laid = layout(admitting(doorRule));
     const tables = laid.tables.map(inRoom);
-    if (floor === undefined || slackOnFloor === undefined || tables.length >= wanted) return { tables, capacity: laid.capacityTables };
-    const all = fillTheFloor(tables, floorSpots(floor, spotKey, slackOnFloor), doorRule ?? (() => true), spaced, wanted);
+    if (floor === undefined || slackOnFloor === undefined) return { tables, capacity: laid.capacityTables };
+    const spots = floorSpots(floor, spotKey, slackOnFloor);
+    const admit = doorRule ?? ((): boolean => true);
+    const fillFrom = (from: readonly BanquetTablePlacement[], most: number): readonly BanquetTablePlacement[] => fillTheFloor(from, spots, admit, spaced, most);
+    // The room's whole fill at this spacing: the arrangement asked for no number of guests, completed on the floor.
+    const whole = target === null ? fillFrom(tables, Number.POSITIVE_INFINITY) : undefined;
+    const countWhole = (): number => fillFrom(layout(admitting(doorRule), null).tables.map(inRoom), Number.POSITIVE_INFINITY).length;
+    const capacity = Math.max(laid.capacityTables, whole?.length ?? (doorRule === undefined
+      ? floorCapacity(floor, `${spotKey}|${String(roomWidthM)}x${String(roomLengthM)}|${String(seats)}`, countWhole)
+      : countWhole()));
+    if (tables.length >= wanted) return { tables, capacity };
+    const all = whole ?? fillFrom(tables, wanted);
     const kept = all.length <= wanted
       ? [...all]
-      // Nearest the middle of the floor's bounds first, as the arrangement keeps a partial fill balanced.
-      : [...all].sort((a, b) => Math.hypot(a.xM - origin.xM, a.zM - origin.zM) - Math.hypot(b.xM - origin.xM, b.zM - origin.zM) || a.zM - b.zM || a.xM - b.xM).slice(0, wanted);
-    return { tables: kept.sort((a, b) => a.zM - b.zM || a.xM - b.xM), capacity: Math.max(laid.capacityTables, all.length) };
+      // Nearest the middle of the room's main body first, as the arrangement keeps a partial fill balanced.
+      : [...all].sort((a, b) => Math.hypot(a.xM - balance.xM, a.zM - balance.zM) - Math.hypot(b.xM - balance.xM, b.zM - balance.zM) || a.zM - b.zM || a.xM - b.xM).slice(0, wanted);
+    return { tables: kept.sort((a, b) => a.zM - b.zM || a.xM - b.xM), capacity };
   };
   const { tables, capacity } = laidOut(clearOfDoors);
   if (tables.length === 0) return null;

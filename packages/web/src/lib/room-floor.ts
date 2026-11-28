@@ -171,6 +171,51 @@ export function floorCentre(floor: RoomFloor): { readonly x: number; readonly z:
   return { x: (floor.minX + floor.maxX) / 2, z: (floor.minZ + floor.maxZ) / 2 };
 }
 
+const mainBodyCache = new WeakMap<RoomFloor, { readonly x: number; readonly z: number }>();
+
+/**
+ * The middle of a floor's main body, render space: the largest rectangle,
+ * square to the axes, that stands wholly on the floor with its sides on lines
+ * through the outline's corners. A floor that is its bounds less a few
+ * alcoves has its main body in the middle of its bounds; a stepped floor has
+ * it in its larger section, not at the step (the Robert Adam Room's bounds
+ * are centred on its step; its main body is the upper section). A partial
+ * fill is balanced about it (lib/auto-fill). On equal areas, the rectangle
+ * nearer the middle of the bounds.
+ */
+export function mainBodyCentre(floor: RoomFloor): { readonly x: number; readonly z: number } {
+  const known = mainBodyCache.get(floor);
+  if (known !== undefined) return known;
+  const xs = [...new Set(floor.outline.map(([x]) => x))].sort((a, b) => a - b);
+  const zs = [...new Set(floor.outline.map(([, z]) => z))].sort((a, b) => a - b);
+  const middle = floorCentre(floor);
+  let best: { area: number; x: number; z: number } | null = null;
+  for (let i = 0; i < xs.length; i += 1) {
+    for (let j = i + 1; j < xs.length; j += 1) {
+      for (let k = 0; k < zs.length; k += 1) {
+        for (let l = k + 1; l < zs.length; l += 1) {
+          const x0 = xs[i] ?? 0;
+          const x1 = xs[j] ?? 0;
+          const z0 = zs[k] ?? 0;
+          const z1 = zs[l] ?? 0;
+          const area = (x1 - x0) * (z1 - z0);
+          const x = (x0 + x1) / 2;
+          const z = (z0 + z1) / 2;
+          if (best !== null) {
+            if (area < best.area - STRAIGHT) continue;
+            const nearer = Math.hypot(x - middle.x, z - middle.z) < Math.hypot(best.x - middle.x, best.z - middle.z) - STRAIGHT;
+            if (area <= best.area + STRAIGHT && !nearer) continue;
+          }
+          if (rectWithinFloor(floor, x, z, (x1 - x0) / 2, (z1 - z0) / 2)) best = { area, x, z };
+        }
+      }
+    }
+  }
+  const centre = best === null ? middle : { x: best.x, z: best.z };
+  mainBodyCache.set(floor, centre);
+  return centre;
+}
+
 /** Whether a wall passes through the box x0..x1 × z0..z1 (Liang–Barsky). */
 function edgeCrossesBox(edge: FloorEdge, x0: number, x1: number, z0: number, z1: number): boolean {
   let enter = 0;
@@ -246,7 +291,8 @@ export function discWithinFloor(floor: RoomFloor, x: number, z: number, radius: 
  * Which vertices: an inner corner is a vertex of the drawn floor where the
  * wall turns back into the room by 45 degrees or more, an interior angle of
  * 225 degrees or more (innerCornersOf): the corner of a pier, a step, an
- * alcove's mouth or a recess. The vertices that trace a drawn curve turn by
+ * alcove's mouth or a recess, the mouths of the Robert Adam Room's door
+ * recesses among them. The vertices that trace a drawn curve turn by
  * less (the Robert Adam Room's curved wall by 9 to 28 degrees at each), and
  * a curve is a run of wall, so it keeps the full band.
  *
@@ -259,7 +305,13 @@ export function discWithinFloor(floor: RoomFloor, x: number, z: number, radius: 
  * one band's width serves any clearance up to the band and lets the planner's
  * round reach this clearance across the corner.
  *
- * Set to the band itself, every wall keeps the band, as before this rule.
+ * Set to the band itself, every wall keeps the band, and a round stands
+ * where it stood before this rule: its ring keeps the band from every wall
+ * (discKeepsBand agrees with discWithinFloor grown by the band). A
+ * rectangle's bounds are measured straight from the box (rectBandSlack),
+ * where before the box was grown by the band along each axis, so beside a
+ * corner that juts into the room a rectangle may stand diagonally nearer
+ * than it did.
  */
 export const INNER_CORNER_CLEARANCE_M = 0.15;
 
@@ -268,12 +320,21 @@ export const INNER_CORNER_CLEARANCE_M = 0.15;
  * INNER_CORNER_CLEARANCE_M from end to end, not only within a band's width of
  * an inner corner, and follow it wherever it is set. Blake's decision, 28
  * November 2026: the Reception Room's step walls count as piers, at 15 cm.
+ * They are the four runs that meet at its step corners: the step's two
+ * 1.15 m returns and the lower section's two 5 m side walls, so the 15 cm
+ * holds along the side walls' whole length too. The side walls give the
+ * room its 60 for the planner's default chair (the returns alone leave it
+ * 50). Lay out sets the six rounds the planner set before the rule, chairs
+ * 0.257 m from the side walls and 0.503 m from the returns; the rule would
+ * let a ring stand 0.15 m from a side wall, its nearest chair about 0.17 m
+ * from it, though no fill sets one there.
  *
  * Each run is named by its room and its place in that room's drawn outline
  * (data/room-geometries): run i joins corner i to corner i + 1. Only the
- * drawn outline itself carries them (roomFloorOf), so a room drawn from a
- * stored outline has none. Every other run keeps the band beyond its
- * corners' stretch.
+ * drawn outline itself carries them (roomFloorOf, by identity), so a copy of
+ * it or a room drawn from a stored outline has none: an outline that
+ * replaces the drawn one must be named here in its place. Every other run
+ * keeps the band beyond its corners' stretch.
  */
 export const PIER_RUNS: Readonly<Record<string, readonly number[]>> = {
   // The two runs that meet at each of the room's step corners (corners 3 and 6):

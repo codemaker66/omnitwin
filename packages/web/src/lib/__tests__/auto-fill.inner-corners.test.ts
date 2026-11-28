@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { toRealWorld, toRenderSpace } from "../../constants/scale.js";
 import { roomGeometries } from "../../data/room-geometries.js";
+import { usePlannerEventStore } from "../../stores/planner-event-store.js";
 import { BANQUET_CHAIR_CLEARANCE_M, planBanquetFill } from "../auto-fill.js";
 import { getCatalogueItem, getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
-import { DEFAULT_PLANNER_ROUND_TABLE_SLUG } from "../furniture-defaults.js";
+import { DEFAULT_PLANNER_ROUND_TABLE_SLUG, PLANNER_CHAIR_BY_EVENT, PLANNER_CHAIR_SLUGS } from "../furniture-defaults.js";
 import { computeRotatedFootprint } from "../placement.js";
 import {
   INNER_CORNER_CLEARANCE_M,
@@ -34,10 +35,26 @@ import { footprintInsideWalls, insideWalls, TOUCHING, type Walls } from "./walls
 type Point = readonly [number, number];
 
 const SHAPED_ROOMS = [
-  { name: "Saloon", guests: 60 },
-  { name: "Reception Room", guests: 80 },
-  { name: "Robert Adam Room", guests: 60 },
+  { name: "Saloon" },
+  { name: "Reception Room" },
+  { name: "Robert Adam Room" },
 ] as const;
+
+/** More guests than any of these rooms takes with either chair: a fill for them is the room's whole fill. */
+const MORE_THAN_ANY_ROOM_TAKES = 200;
+
+/** The event that sets each chair the planner sets: none for the unasked chair. */
+function eventFor(chair: string): keyof typeof PLANNER_CHAIR_BY_EVENT | null {
+  if (chair === "burgess-turini-18-3") return null;
+  const kinds = Object.keys(PLANNER_CHAIR_BY_EVENT) as (keyof typeof PLANNER_CHAIR_BY_EVENT)[];
+  const kind = kinds.find((candidate) => PLANNER_CHAIR_BY_EVENT[candidate] === chair);
+  if (kind === undefined) throw new Error(`no event sets ${chair}`);
+  return kind;
+}
+
+afterEach(() => {
+  usePlannerEventStore.setState({ eventKind: null });
+});
 
 function wallsOf(name: string): Walls {
   const geometry = roomGeometries[name];
@@ -221,20 +238,23 @@ describe("the inner corners a fill may come near (INNER_CORNER_CLEARANCE_M)", ()
 
 /**
  * The fill's maximality and walls, for one clearance at the inner corners:
- * the fill as it is laid (`fill`), judged by a clearance of `corner` metres.
+ * the fill as it is laid (`fill`), judged by a clearance of `corner` metres,
+ * with the chair the planner's event store sets. Gives back what each room seats.
  */
-function judgeTheFill(fill: typeof planBanquetFill, corner: number): void {
+function judgeTheFill(fill: typeof planBanquetFill, corner: number): Record<string, number> {
   const table = piece(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
   const seats = banquetSeatsPerTable(table);
   const radius = tableGroupPlanningRadius(table, seats);
   const spacing = 2 * radius + BANQUET_CHAIR_CLEARANCE_M;
-  for (const { name, guests } of SHAPED_ROOMS) {
+  const seated: Record<string, number> = {};
+  for (const { name } of SHAPED_ROOMS) {
     const walls = wallsOf(name);
-    const plan = fillOf(name, guests, fill);
+    const plan = fillOf(name, MORE_THAN_ANY_ROOM_TAKES, fill);
     expect(plan, name).not.toBeNull();
     if (plan === null) continue;
     // More guests than the room takes, so the fill is the room's whole fill.
     expect(plan.meetsTarget, name).toBe(false);
+    seated[name] = plan.chairs;
     const centres: Point[] = plan.tables.map((t) => [toRenderSpace(t.xM), toRenderSpace(t.zM)] as const);
     // The step walls keep the corners' clearance, whatever it is set to: they count as piers.
     const samples = wallSamples(walls, toRenderSpace(BANQUET_CHAIR_CLEARANCE_M), toRenderSpace(corner), piersOf(name));
@@ -264,36 +284,70 @@ function judgeTheFill(fill: typeof planBanquetFill, corner: number): void {
       expect(extra === null ? null : extra.map((v) => Number(toRealWorld(v).toFixed(3))), `${name}: one more round fits beside the ${String(centres.length)} the fill set (grid ${String(step)} m)`).toBeNull();
     }
   }
+  return seated;
 }
 
+/**
+ * What each room's whole fill seats, by the chair the planner sets (the
+ * Burgess Turini unasked and for corporate and other events, the Chiavari
+ * for a wedding; a round's ring follows its chair) and the inner corners'
+ * clearance: 0.15 m as set, and 0.3 m and 0.6 m in its place. Each fill is
+ * maximal (judgeTheFill: no spot for one more round beside it), not always the
+ * floor's maximum: with the Chiavari at 0.15 m a least-slack search finds
+ * seven rounds (70) on the Reception Room's floor, each about 4 cm inside its
+ * limits, that the fill's grid and sweeps do not find; it lays six.
+ */
+const SEATS: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  "burgess-turini-18-3": {
+    "0.15": { Saloon: 40, "Reception Room": 60, "Robert Adam Room": 50 },
+    "0.3": { Saloon: 30, "Reception Room": 50, "Robert Adam Room": 50 },
+    "0.6": { Saloon: 30, "Reception Room": 40, "Robert Adam Room": 50 },
+  },
+  "chiavari-chair": {
+    "0.15": { Saloon: 50, "Reception Room": 60, "Robert Adam Room": 70 },
+    "0.3": { Saloon: 50, "Reception Room": 60, "Robert Adam Room": 60 },
+    "0.6": { Saloon: 50, "Reception Room": 60, "Robert Adam Room": 60 },
+  },
+};
+
 describe("a banquet fill on a shaped room's floor", () => {
-  it(`leaves no room for one more round, at the inner corners' clearance (${String(INNER_CORNER_CLEARANCE_M)} m)`, () => {
-    judgeTheFill(planBanquetFill, INNER_CORNER_CLEARANCE_M);
-  }, 120_000);
-
-  for (const corner of [0.3, 0.6]) {
-    it(`leaves no room for one more round with the inner corners' clearance set to ${String(corner)} m`, async () => {
-      vi.resetModules();
-      vi.doMock("../room-floor.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../room-floor.js")>()), INNER_CORNER_CLEARANCE_M: corner }));
-      try {
-        const { planBanquetFill: fillAt } = await import("../auto-fill.js");
-        judgeTheFill(fillAt, corner);
-      } finally {
-        vi.doUnmock("../room-floor.js");
-        vi.resetModules();
-      }
-    }, 120_000);
-  }
-
-  it("seats what the rooms' floors take: 40 in the Saloon, 60 in the Reception Room and 50 in the Robert Adam Room", () => {
-    const seated = Object.fromEntries(SHAPED_ROOMS.map(({ name, guests }) => [name, fillOf(name, guests)?.chairs ?? 0]));
-    expect(seated).toEqual({ Saloon: 40, "Reception Room": 60, "Robert Adam Room": 50 });
+  it("is pinned for every chair the planner sets", () => {
+    expect(Object.keys(SEATS).sort()).toEqual([...PLANNER_CHAIR_SLUGS].sort());
   });
 
-  it("sets the Saloon's and the Robert Adam Room's rounds where it set them before the step walls counted as piers", () => {
+  for (const chair of PLANNER_CHAIR_SLUGS) {
+    it(`${chair}: leaves no room for one more round, and seats ${JSON.stringify(SEATS[chair]?.["0.15"])}, at the inner corners' clearance (${String(INNER_CORNER_CLEARANCE_M)} m)`, () => {
+      expect(INNER_CORNER_CLEARANCE_M).toBe(0.15);
+      usePlannerEventStore.setState({ eventKind: eventFor(chair) });
+      expect(judgeTheFill(planBanquetFill, INNER_CORNER_CLEARANCE_M)).toEqual(SEATS[chair]?.["0.15"]);
+    }, 120_000);
+
+    for (const corner of [0.3, 0.6]) {
+      it(`${chair}: leaves no room for one more round, and seats ${JSON.stringify(SEATS[chair]?.[String(corner)])}, with the inner corners' clearance set to ${String(corner)} m`, async () => {
+        vi.resetModules();
+        vi.doMock("../room-floor.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../room-floor.js")>()), INNER_CORNER_CLEARANCE_M: corner }));
+        try {
+          const { planBanquetFill: fillAt } = await import("../auto-fill.js");
+          // The fresh modules read their own event store; this file's table-group reads this one.
+          const { usePlannerEventStore: freshEvents } = await import("../../stores/planner-event-store.js");
+          freshEvents.setState({ eventKind: eventFor(chair) });
+          usePlannerEventStore.setState({ eventKind: eventFor(chair) });
+          expect(judgeTheFill(fillAt, corner)).toEqual(SEATS[chair]?.[String(corner)]);
+        } finally {
+          vi.doUnmock("../room-floor.js");
+          vi.resetModules();
+        }
+      }, 120_000);
+    }
+  }
+
+  it("with the planner's default chair, sets the Saloon's and the Robert Adam Room's rounds where it set them before the step walls counted as piers, and the Reception Room's where today's planner sets them", () => {
     // To the millimetre, and with no negative zero.
     const centres = (name: string, guests: number): number[][] => (fillOf(name, guests)?.tables ?? []).map((t) => [Number(t.xM.toFixed(3)) + 0, Number(t.zM.toFixed(3)) + 0]);
     expect(centres("Saloon", 60)).toEqual([[1.35, -1.25], [-4.35, -1.1], [4.15, 1.2], [-1.45, 1.25]]);
     expect(centres("Robert Adam Room", 60)).toEqual([[-3.541, -1.541], [3.541, -1.541], [0, 0.555], [-3.541, 2.65], [-2.35, 6.4]]);
+    // The six rounds master lays on the bounds of the Reception Room's walls (b2ccfc7c), chairs 0.257 m from the lower
+    // section's side walls and 0.503 m from the step's returns: the step-wall rule lays the same at every guest count.
+    expect(centres("Reception Room", 80)).toEqual([[-1.859, -3.718], [1.859, -3.718], [-1.859, 0], [1.859, 0], [-1.859, 3.718], [1.859, 3.718]]);
   });
 });

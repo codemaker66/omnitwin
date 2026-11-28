@@ -282,6 +282,21 @@ function piecesOutside(walls: Polygon, placed: readonly PlacedItem[]): string[] 
 const ROUND = piece("round-table-6ft-white");
 const TURINI = piece("burgess-turini-18-3");
 
+// T-760, Blake's decision of 28 November 2026: the Reception Room's step walls
+// count as piers (lib/room-floor PIER_RUNS), matched to the room's drawn outline
+// itself. Opened as the planner opens it, its floor carries them and Lay out
+// seats the 60 they make room for; a copy of the outline carries none, and the
+// same Lay out seats 50.
+describe("the Reception Room, opened as the planner opens it", () => {
+  it("has its step walls as piers, and Lay out for 80 seats 60", () => {
+    const dims = openRoom("Reception Room");
+    expect(dims.floor?.pierEdges).toEqual([2, 3, 5, 6]);
+    const plan = usePlacementStore.getState().autoArrangeBanquet(ROUND.id, 80, 10);
+    expect(plan?.chairs).toBe(60);
+    expect(usePlacementStore.getState().placedItems).toHaveLength(66);
+  });
+});
+
 describe.each(SHAPED_ROOMS)("what the planner sets by itself in the %s", (name) => {
   const walls = wallsOf(name);
 
