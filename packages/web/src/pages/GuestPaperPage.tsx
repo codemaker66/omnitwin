@@ -302,7 +302,9 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
   // pressed: the planner can leave the paper and come back while a press's save
   // waits, so this mount may not be the one that press began on. A press that
   // then ends with no dialog of its own takes nothing back and puts no word
-  // away, and the record of that sheet stays waiting until it is kept. A word
+  // away, and the record of that sheet stays waiting until it is kept, or
+  // until what waits is dropped with it: when a delete asked for in this tab
+  // ends, or another plan's list is opened while another tab is busy. A word
   // that nothing was printed is put away, as it stops being so.
   useEffect(() => {
     here.current = true;

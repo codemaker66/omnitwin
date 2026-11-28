@@ -2456,6 +2456,37 @@ describe("the guest paper page: the Print button holds its print while another t
     expect(state().notice).toBeNull();
   });
 
+  it("after a held press, the browser's own Print command puts away the word that nothing was printed also when its record is kept at once", async () => {
+    const backend = memoryBackend();
+    const { store, setBusy } = sometimesBusy(await storeHolding(list180(), backend));
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    // Another tab holds the list's lock past the bound: the press is held, and the page says nothing was printed.
+    setBusy(true);
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+    expect(within(tools()).getByText(PRINT_HELD_WORDS)).toBeTruthy();
+
+    // The other tab finishes, and the planner uses the browser's own Print: a sheet goes out as version 1.
+    // No busy answer follows to take the word's place, so it goes only because the page tells the page state.
+    setBusy(false);
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+    await act(async () => {
+      await state().flush();
+    });
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? kept.list.paperVersion : null).toBe(1);
+    expect(state().changeWaiting()).toBe(false);
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
+    expect(state().notice).toBeNull();
+    expect(printSpy).not.toHaveBeenCalled();
+  });
+
   it("the browser's own Print command, used while the button's record waits, keeps its record and its word when that save gives way and the next meets a busy tab", async () => {
     const backend = memoryBackend();
     const real = await storeHolding(list180(), backend);
