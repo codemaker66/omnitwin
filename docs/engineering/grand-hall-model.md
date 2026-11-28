@@ -162,7 +162,12 @@ development builds only) shows the room alone, posed through a window bridge for
   and at the fire exit, whose head is 5 cm under the dado cut; a wall cut higher keeps its lintels.
   Relief standing in a corner against the neighbouring wall (the doorcases' sides and the radiator
   cases, which each wall's depth map also saw) takes the lower of the two walls' cuts
-  (`sharedNeighbour`, `aWallB`). In front of the wall's plane the section goes on through the scanned
+  (`sharedNeighbour`, `aWallB`). The end and fireplace walls' own radiator cases, which run into the
+  door wall's corners, are not shared: a triangle of those walls wholly under `CORNER_CASE_TOP`
+  (1.48 m) keeps its own wall's cut, so the cases stand whole wherever the door wall is cut below
+  them (the stage lowers it under the floor); the door wall's own copy of the fireplace wall's
+  case is still shared.
+  In front of the wall's plane the section goes on through the scanned
   relief (`hall-relief-section.ts`): the relief is a height field, so its outline at a cut is a
   profile (how far it stands proud, per centimetre of the wall), cut on the CPU from a bucket index of
   the triangles crossing that height whenever a wall's cut moves a millimetre (0.04-0.16 ms a wall on the desktop CPU),
