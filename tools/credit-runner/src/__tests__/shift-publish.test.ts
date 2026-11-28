@@ -1,17 +1,30 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { gitEnv } from "../git.js";
+import { isInsideFolder } from "../keys.js";
 import { outcomeFor } from "../sandbox/brief.js";
 import type { Review } from "../sandbox/review.js";
 import type { SessionRunResult, VerifyReport } from "../sandbox/session.js";
 import { allowListedEnv, runChild } from "../shift/child.js";
 import { REQUEUE_REASON, type JobState } from "../shift/jobs.js";
-import { findPrivateText, gitHubLinksIn, GPU_SCOPE_RULE, openPrCount, prBody, PUBLISHER_MARKER, publishDepsFor, publishJob, sameDiff, type PublishDeps } from "../shift/publish.js";
+import {
+  findPrivateText,
+  gitHubLinksIn,
+  GPU_SCOPE_RULE,
+  openPrCount,
+  prBody,
+  PUBLISHER_MARKER,
+  publishDepsFor,
+  publishJob,
+  sameDiff,
+  UnsafeProgramError,
+  type PublishDeps,
+} from "../shift/publish.js";
 import type { ShiftSettings } from "../shift/settings.js";
 import { parseTask } from "../task.js";
 import { exposeToEveryone, makePrivate } from "./key-files.js";
@@ -269,6 +282,7 @@ function settingsFor(w: World, over: Partial<ShiftSettings> = {}): ShiftSettings
 interface Call {
   readonly cmd: string;
   readonly args: readonly string[];
+  readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
 }
 
@@ -317,7 +331,7 @@ class Fakes {
 
   readonly run: PublishDeps["run"] = (cmd, args, opts) => {
     const env = opts.env ?? {};
-    this.calls.push({ cmd, args: [...args], env: { ...env } });
+    this.calls.push({ cmd, args: [...args], cwd: opts.cwd, env: { ...env } });
     if (cmd === "gh") return Promise.resolve(this.gh(args, env));
     if (cmd === GITLEAKS) return this.gitleaksMissing ? Promise.reject(new Error(`spawn ${GITLEAKS} ENOENT`)) : Promise.resolve(this.gitleaks);
     if (cmd === process.execPath) {
@@ -1050,6 +1064,151 @@ describe("runChild", () => {
       ["PATH", "Path", "USERPROFILE", "TEMP", "PNPM_HOME", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GH_TOKEN", "RAILWAY_TOKEN", "DATABASE_URL", "GIT_ASKPASS", "GIT_DIR"].map((name) => [name, "x"]),
     );
     expect(Object.keys(allowListedEnv(parent))).toEqual(["PATH", "Path", "USERPROFILE", "TEMP", "PNPM_HOME"]);
+  });
+});
+
+describe("delivery starts no program the agent could have put in place", () => {
+  /** What every stand-in is run with: a cmd.exe stand-in writes ran.marker into the folder it runs in, and git and gh refuse the words. */
+  const STAND_IN_ARGS = ["/d", "/c", "echo ran>ran.marker"];
+
+  /**
+   * Stand-ins for git and gh in `folder` that leave a file when run: on Windows,
+   * copies of cmd.exe named git.exe and gh.exe (run with STAND_IN_ARGS) and
+   * git.cmd and gh.cmd; elsewhere, shell scripts that write <name>.ran beside themselves.
+   */
+  async function plantStandIns(folder: string): Promise<void> {
+    await mkdir(folder, { recursive: true });
+    for (const name of ["git", "gh"]) {
+      if (process.platform === "win32") {
+        await copyFile(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe"), path.join(folder, `${name}.exe`));
+        await writeFile(path.join(folder, `${name}.cmd`), `@echo ran> "%~dp0${name}.cmd.ran"\r\n`);
+      } else {
+        await writeFile(path.join(folder, name), `#!/bin/sh\necho ran > "$(dirname "$0")/${name}.ran"\n`, { mode: 0o755 });
+      }
+    }
+  }
+
+  /** The files a stand-in left in `folder`. */
+  async function ran(folder: string): Promise<string[]> {
+    return (await readdir(folder)).filter((name) => name === "ran.marker" || name.endsWith(".ran"));
+  }
+
+  /** Windows' opt-out from the current folder, which a scheduled tick does not have, is taken away while `body` runs. */
+  async function withoutOptOut<T>(body: () => Promise<T>): Promise<T> {
+    const name = Object.keys(process.env).find((key) => key.toLowerCase() === "nodefaultcurrentdirectoryinexepath");
+    const kept = name === undefined ? undefined : process.env[name];
+    if (name !== undefined) Reflect.deleteProperty(process.env, name);
+    try {
+      return await body();
+    } finally {
+      if (name !== undefined && kept !== undefined) process.env[name] = kept;
+    }
+  }
+
+  const pathName = (): string => Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+
+  /** This process's environment with `first` ahead of PATH's folders. */
+  const withPath = (...first: readonly string[]): NodeJS.ProcessEnv => ({ ...process.env, [pathName()]: [...first, process.env[pathName()] ?? ""].join(path.delimiter) });
+
+  /** A work root whose clone folder has stand-ins planted in its working tree, the settings for it, and gh kept from anyone's configuration. */
+  async function planted() {
+    const root = await mkdtemp(path.join(tmpdir(), "publish-programs-"));
+    dirs.push(root);
+    const workRoot = path.join(root, "work");
+    const tree = path.join(workRoot, "publisher");
+    await plantStandIns(tree);
+    const ghConfig = path.join(root, "gh-config");
+    await mkdir(ghConfig);
+    const settings: ShiftSettings = {
+      workRoot,
+      keyDir: path.join(root, "keys"),
+      repoUrl: "https://github.com/o/r.git",
+      baseBranch: "master",
+      publisherRepo: tree,
+      gitleaksPath: path.join(root, "gitleaks"),
+      githubTokenFile: null,
+      pots: [],
+      dayCapUsd: 40,
+      maxRunningPerPot: 2,
+      maxOpenPrs: 8,
+      quietHours: null,
+      privateNames: [],
+    };
+    return { root, workRoot, tree, settings, quietGh: { GH_CONFIG_DIR: ghConfig, GH_NO_UPDATE_NOTIFIER: "1", GH_PROMPT_DISABLED: "1" } };
+  }
+
+  it("starts git and gh from PATH's own folders, never a git or gh planted in the folder the child runs in", async () => {
+    const { tree, settings, quietGh } = await planted();
+    await withoutOptOut(async () => {
+      // The current folder is on PATH as an empty and a "." entry as well.
+      const deps = publishDepsFor(settings, () => undefined, () => NOW, withPath("", "."));
+      const git = await deps.run("git", STAND_IN_ARGS, { cwd: tree, env: quietGh });
+      // The real git, refusing the words: no stand-in answered.
+      expect(git.code).not.toBe(0);
+      const gh = await deps.run("gh", STAND_IN_ARGS, { cwd: tree, env: quietGh }).then(
+        (out) => out.code,
+        (error: unknown) => error,
+      );
+      // The real gh refuses them too, or, on a machine without gh, delivery starts none at all.
+      if (typeof gh === "number") expect(gh).not.toBe(0);
+      else expect(gh).toBeInstanceOf(UnsafeProgramError);
+      expect(await ran(tree)).toEqual([]);
+    });
+  });
+
+  it("gives each child a PATH of absolute folders outside the work root and Windows' opt-out, so a git the child starts by name is not the planted one either", async () => {
+    const { tree, workRoot, settings } = await planted();
+    await withoutOptOut(async () => {
+      const deps = publishDepsFor(settings, () => undefined, () => NOW, withPath("", ".", path.join(workRoot, "bin")));
+      // What the GPU scope rule does in the clone: start git by name, in the folder it runs in.
+      const script = [
+        "require('node:child_process').spawnSync('git', ['/d', '/c', 'echo ran>ran.marker'], { cwd: process.cwd() });",
+        "process.stdout.write(JSON.stringify([process.env.NoDefaultCurrentDirectoryInExePath ?? null, process.env.PATH ?? '']));",
+      ].join(" ");
+      const out = await deps.run(process.execPath, ["-e", script], { cwd: tree });
+      expect(out.code).toBe(0);
+      expect(await ran(tree)).toEqual([]);
+      const [optOut, childPath] = JSON.parse(out.stdout) as [string | null, string];
+      expect(optOut).toBe("1");
+      const folders = childPath.split(path.delimiter);
+      expect(folders.length).toBeGreaterThan(0);
+      for (const folder of folders) {
+        expect(path.isAbsolute(folder), folder).toBe(true);
+        expect(isInsideFolder(folder, workRoot), folder).toBe(false);
+      }
+    });
+  });
+
+  it("refuses a git, a gh or any other program that lies inside the work root, or is not named by an absolute path, and starts nothing", async () => {
+    const { root, workRoot, settings, quietGh } = await planted();
+    const bin = path.join(workRoot, "bin");
+    await plantStandIns(bin);
+    const deps = publishDepsFor(settings, () => undefined, () => NOW, withPath(bin));
+    for (const cmd of ["git", "gh", path.join(bin, process.platform === "win32" ? "git.exe" : "git")]) {
+      await expect(deps.run(cmd, STAND_IN_ARGS, { cwd: root, env: quietGh }), cmd).rejects.toThrow(/lies inside the work root/u);
+    }
+    await expect(deps.run("gitleaks", [], { cwd: root })).rejects.toThrow(/named by its absolute path/u);
+    expect([...(await ran(root)), ...(await ran(bin))]).toEqual([]);
+  });
+
+  it("runs gh from the work root, never in the clone, and calls a program it will not start this PC's fault", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    expect((await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).ok).toBe(true);
+    const ghCalls = fakes.calls.filter((call) => call.cmd === "gh");
+    expect(ghCalls.map((call) => call.args[1])).toEqual(["list", "list", "create"]);
+    for (const call of ghCalls) expect(call.cwd).toBe(w.root);
+
+    const refused = new Fakes();
+    const { deps } = depsFor(w, refused);
+    const run: PublishDeps["run"] = (cmd, args, opts) => (cmd === "git" ? Promise.reject(new UnsafeProgramError("git is not in any absolute folder on PATH")) : refused.run(cmd, args, opts));
+    expect(await publishJob(readyJob(w, { id: "fix-three" }), recordOf(w), { ...deps, run })).toEqual({
+      ok: false,
+      reason: "git is not in any absolute folder on PATH",
+      retry: true,
+      machine: true,
+    });
+    expect(refused.pushes()).toBe(0);
   });
 });
 

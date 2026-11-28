@@ -1,9 +1,10 @@
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, lstat, mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { replaceFile } from "../atomic-file.js";
 import { deletedTests, protectedPathViolations } from "../git.js";
-import { keyFileExposure, keyFolderProblem } from "../keys.js";
+import { isInsideFolder, keyFileExposure, keyFolderProblem, realPathOf } from "../keys.js";
 import { inlineCode } from "../sandbox/launcher.js";
 import { carefulFlags, type Review } from "../sandbox/review.js";
 import type { SessionRunResult } from "../sandbox/session.js";
@@ -29,7 +30,10 @@ export { findPrivateText } from "./private-text.js";
  * - the repository's own GPU scope rule, from the job's base: a change that
  *   would need the hardware GPU run is held for a person, never opened.
  *
- * No hook in the clone ever runs.
+ * No hook in the clone ever runs, and no program from it either: git and gh are
+ * started at the absolute paths PATH's own folders give them, never looked up in
+ * the folder a child runs in (Windows looks there first), and every child is
+ * told the same for its own children (publishDepsFor).
  *
  * Only then is it pushed as `credit/<job id>` and opened as a draft pull request.
  *
@@ -489,8 +493,9 @@ async function gitMust(ctx: Publishing, args: readonly string[], what: string, r
   return out.stdout;
 }
 
+/** gh, from the work root: never inside the clone, whose working tree holds the agent's files, so gh's own git calls never run there. */
 function gh(ctx: Publishing, args: readonly string[]): Promise<RunOutput> {
-  return ctx.deps.run("gh", args, { cwd: ctx.repo, env: ghEnv(ctx.token) });
+  return ctx.deps.run("gh", args, { cwd: ctx.deps.settings.workRoot, env: ghEnv(ctx.token) });
 }
 
 /** `target` lies strictly inside `folder` (both already resolved the same way). */
@@ -1128,7 +1133,12 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
     if (result.ok) say(ctx, `draft pull request #${String(result.pr.number)} is open: ${result.pr.url}`);
     return result;
   } catch (error) {
-    const refusal = error instanceof Refusal ? error : new Refusal(`delivery stopped on an unexpected error: ${describeError(error)}`, true);
+    const refusal =
+      error instanceof Refusal
+        ? error
+        : error instanceof UnsafeProgramError
+          ? new Refusal(error.message, true, true)
+          : new Refusal(`delivery stopped on an unexpected error: ${describeError(error)}`, true);
     const reason = safe(ctx, refusal.reason);
     say(ctx, `not published${refusal.held ? ", held for a person" : refusal.machine ? " (this PC's set-up)" : refusal.retry ? ", tried again next tick" : ""}: ${reason}`);
     return failure(reason, refusal.retry, refusal.machine, refusal.held);
@@ -1173,15 +1183,125 @@ async function readTokenFile(settings: ShiftSettings): Promise<string | null> {
 }
 
 /**
- * The real dependencies for the tick: children get the allow-listed
- * environment plus the call's own variables, and this process's environment is
- * never written; the token is read from `<keyDir>/<githubTokenFile>` each time
- * it is needed (null when none is configured or the file is not there yet).
+ * A program delivery will not start: git or gh not found in PATH's absolute
+ * folders, a program named by a relative path, or one that lies inside the
+ * work root (where the clone holds the agent's files). This PC's set-up is at
+ * fault; publishJob says so as a machine refusal.
  */
-export function publishDepsFor(settings: ShiftSettings, log: (line: string) => void, now: () => Date = () => new Date()): PublishDeps {
+export class UnsafeProgramError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeProgramError";
+  }
+}
+
+/** The programs delivery looks up by name; anything else must be named by an absolute path. */
+const LOOKED_UP = new Set(["git", "gh"]);
+
+/** The PATH variable's names in `env`: one on POSIX, any spelling on Windows (whose names ignore case). */
+const pathNames = (env: Readonly<Record<string, string>>): string[] => Object.keys(env).filter((name) => (process.platform === "win32" ? name.toUpperCase() === "PATH" : name === "PATH"));
+
+/**
+ * PATH's folders that name a place on their own: absolute, and on Windows
+ * starting with a drive or a UNC share. An empty, `.` or relative entry names a
+ * folder relative to wherever a child runs, which for git is the agent's tree.
+ */
+function absolutePathEntries(value: string): string[] {
+  return value
+    .split(path.delimiter)
+    .map((entry) => (process.platform === "win32" ? entry.trim().replace(/^"(.*)"$/u, "$1") : entry))
+    .filter((entry) => (process.platform === "win32" ? /^(?:[A-Za-z]:[\\/]|\\\\[^\\])/u.test(entry) : path.isAbsolute(entry)));
+}
+
+/** `target`, or its real path when it exists, lies in `folder` or is it. */
+async function liesIn(target: string, folder: string): Promise<boolean> {
+  if (isInsideFolder(path.resolve(target), path.resolve(folder))) return true;
+  try {
+    return isInsideFolder(await realpath(target), await realPathOf(folder));
+  } catch {
+    return false;
+  }
+}
+
+/** The first `name` (name.exe on Windows; an executable file elsewhere) in `folders`, in order; null when there is none. */
+async function firstOnPath(name: string, folders: readonly string[]): Promise<string | null> {
+  for (const folder of folders) {
+    const candidate = path.join(folder, process.platform === "win32" ? `${name}.exe` : name);
+    try {
+      if (!(await stat(candidate)).isFile()) continue;
+      if (process.platform !== "win32") await access(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // not here, or not a program; the next folder
+    }
+  }
+  return null;
+}
+
+/**
+ * The absolute path delivery starts `cmd` from. git and gh are found once, in
+ * PATH's absolute folders only, so a git.exe or gh.exe in the folder a child
+ * runs in (the clone, whose working tree holds the agent's files) is never the
+ * one started; any other program must already be absolute. None may lie
+ * inside the work root.
+ */
+async function programPath(cmd: string, parentEnv: Readonly<Record<string, string>>, workRoot: string): Promise<string> {
+  let program: string;
+  if (LOOKED_UP.has(cmd)) {
+    const value = pathNames(parentEnv).map((name) => parentEnv[name] ?? "")[0] ?? "";
+    const found = await firstOnPath(cmd, absolutePathEntries(value));
+    if (found === null) throw new UnsafeProgramError(`${cmd} is not in any absolute folder on PATH; delivery starts ${cmd} only from one`);
+    program = found;
+  } else if (path.isAbsolute(cmd)) {
+    program = cmd;
+  } else {
+    throw new UnsafeProgramError(`delivery starts git, gh or a program named by its absolute path, not ${cmd}`);
+  }
+  if (await liesIn(program, workRoot)) throw new UnsafeProgramError(`${program} lies inside the work root ${workRoot}, where the agent's files are; delivery starts no program from there`);
+  return program;
+}
+
+/**
+ * A child's environment: the allow-listed one, its PATH cut to the absolute
+ * folders outside the work root, and NoDefaultCurrentDirectoryInExePath set,
+ * which tells Windows not to look in the current folder first when the child
+ * starts programs of its own (the GPU scope rule's git, gh's git).
+ */
+function childEnvironment(parentEnv: Readonly<Record<string, string>>, workRoot: string): Record<string, string> {
+  const env = { ...parentEnv };
+  const names = pathNames(env);
+  const value = names.map((name) => env[name] ?? "")[0] ?? "";
+  for (const name of names) Reflect.deleteProperty(env, name);
+  env.PATH = absolutePathEntries(value)
+    .filter((folder) => !isInsideFolder(path.resolve(folder), path.resolve(workRoot)))
+    .join(path.delimiter);
+  env.NoDefaultCurrentDirectoryInExePath = "1";
+  return env;
+}
+
+/**
+ * The real dependencies for the tick: children get the allow-listed
+ * environment (childEnvironment) plus the call's own variables, and this
+ * process's environment is never written; git and gh are started at the
+ * absolute paths programPath finds, once per tick. The token is read from
+ * `<keyDir>/<githubTokenFile>` each time it is needed (null when none is
+ * configured or the file is not there yet). `parentEnv` is a test seam.
+ */
+export function publishDepsFor(settings: ShiftSettings, log: (line: string) => void, now: () => Date = () => new Date(), parentEnv: NodeJS.ProcessEnv = process.env): PublishDeps {
+  const allowed = allowListedEnv(parentEnv);
+  const base = childEnvironment(allowed, settings.workRoot);
+  const programs = new Map<string, Promise<string>>();
+  const programFor = (cmd: string): Promise<string> => {
+    let found = programs.get(cmd);
+    if (found === undefined) {
+      found = programPath(cmd, allowed, settings.workRoot);
+      programs.set(cmd, found);
+    }
+    return found;
+  };
   return {
     settings,
-    run: (cmd, args, opts) => runChild(cmd, args, opts.cwd, { ...allowListedEnv(process.env), ...opts.env }, { timeoutMs: PUBLISH_CHILD_TIMEOUT_MS }),
+    run: async (cmd, args, opts) => runChild(await programFor(cmd), args, opts.cwd, { ...base, ...opts.env }, { timeoutMs: PUBLISH_CHILD_TIMEOUT_MS }),
     readToken: () => readTokenFile(settings),
     now,
     log,
