@@ -125,7 +125,7 @@ class Plans(unittest.TestCase):
         for target, source in (("front", "rear"), ("fireplace-rear-end", "fireplace-front-end"), ("window-front-end", "window-rear-end")):
             self.assertRegex(r.stdout, rf"B20 +wall {target} .*from {source}\b")
         # The lobby door's open leaf, moved back whole, and behind it the first lettered board, each row at its own depth.
-        self.assertRegex(r.stdout, r"B26 +wall front .*u 1\.940\.\.2\.680, v 0\.0\.\.2\.5, each row's depth from the wall beyond its left")
+        self.assertRegex(r.stdout, r"B26 +wall front .*u 1\.940\.\.2\.675, v 0\.0\.\.2\.5, each row's depth from the wall beyond its left")
         self.assertRegex(r.stdout, r"B26 +wall front .*u 2\.240\.\.2\.680, v 1\.13\.\.2\.5, each row's depth from the wall beyond its right")
         self.assertRegex(r.stdout, r"B23 +wall fireplace .*1556 columns, 1557 rounded")
         self.assertRegex(r.stdout, r"B24 +wall views .*up to 8 a tile")

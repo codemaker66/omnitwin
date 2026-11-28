@@ -81,7 +81,10 @@ steps.
   in its rectangle stood before the wall when it was scanned (an open door's leaf, a plant): the
   wall there is put back at its own depth before the photographs are chosen, each row `like` the
   strip of wall just beyond the rectangle on its `left` or `right`, or all at one `depth` (gate
-  B26). Use a patch where the wall behind was seen by no station (a dado behind a sideboard) and
+  B26). End the rectangle at the thing's own edge: every texel in it that stands more than 6 cm
+  before its row's depth is moved, wall included, and a row whose strip lies in an opening borrows
+  its depth from the rows above or below it, which a rail in that row may stand well before. Use
+  a patch where the wall behind was seen by no station (a dado behind a sideboard) and
   another stretch of wall can stand in for it; use `behind` where it was seen past the thing and
   nothing else can stand in (lettering). A patch's photograph is feathered inward over
   `survey.atlas.featherTexels` (its relief is copied whole), so the outer band of every patch still
