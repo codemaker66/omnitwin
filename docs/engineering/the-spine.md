@@ -61,7 +61,8 @@ next run.
 
 ## The join of old records
 
-`spine_join_old_records()` returns `(joined, events_made, listed)`. The migration
+`spine_join_old_records()` returns `(joined, events_made, listed, deals_skipped)`
+(`deals_skipped`: below, under Locks and the command's line). The migration
 calls it once; the nightly run, and a run by hand asked to join, call it again. Run
 twice, the second run changes nothing, unless the records needed more than the ten
 rounds one run makes (below): a later run finishes them. It is the only writer
@@ -159,7 +160,20 @@ enquiry, the deal of a proposal when it is of the proposal's venue) is taken `FO
 SHARE SKIP LOCKED`, which a writer
 changing that row conflicts with. So a row being changed (a title an erasure is
 rewording) is skipped, and a change begun after the join took the row waits for its
-run to commit, as a change to a row it writes does. **A row it cannot have at once,
+run to commit, as a change to a row it writes does. **What it decides about a deal or
+a proposal from its enquiry is read under a lock on that enquiry**: whenever steps 2
+and 3 join or list a record whose enquiry is of its venue, that enquiry is taken `FOR
+SHARE SKIP LOCKED` with its event still as read (or `FOR NO KEY UPDATE` when the event
+is made for it), before the deal (and after the proposal, in the writers' order). A
+writer holding the enquiry (the Diary's bind, when a hold is made for it) makes the
+join leave the record (a deal so left is counted in `deals_skipped`, never listed),
+and the next run decides it from the enquiry's new link; a
+writer that comes after waits for the run to commit and then reads the record's
+event. Otherwise the two could leave an enquiry and its deal in different events
+that no later run reads again, both having links. The join never waits for one of
+these rows, so a writer that takes them in the other order (the People Book's merge
+undo takes a deal before its enquiry) is never half of a deadlock with it. **A row it
+cannot have at once,
 or that changed, is left to the next run.** It can wait in two places. A deal's update that meets a writer's
 uncommitted open deal on the same event waits at most 100 ms (set and restored
 inside the function), and the deal is then listed or left. And its foreign keys take
@@ -230,9 +244,11 @@ the code ships (`migrations: { applied, local, pending }`).
 
 It prints one line of JSON: `status` (`holds` when all eleven counts are zero,
 `broken` when one is not), the counts, `enquiriesApartFromTheirBookings`, both
-lists, `migrations`, and `joinRun` (`{ joined, eventsMade, listed }`) with
-`--join`. The two lists and `enquiriesApartFromTheirBookings` never change the
-status. When the read fails the line says `status: "unread"` with `readError`,
+lists, `migrations`, and `joinRun` (`{ joined, eventsMade, listed, dealsSkipped }`)
+with `--join`. `dealsSkipped` counts the deals the run went on to join or list but
+left, a row they need being held by a writer or changed while it read them; they are
+not listed, and the next night's run decides them again. The two lists,
+`enquiriesApartFromTheirBookings` and `dealsSkipped` never change the status. When the read fails the line says `status: "unread"` with `readError`,
 and still carries `migrations` and the join's outcome. An undefined function, table
 or column is said in plain words: the spine's migration is not applied to this
 database. Exit 0 when the rules hold; 1 when a count is not zero or the join failed;

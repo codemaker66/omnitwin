@@ -304,7 +304,10 @@ ON CONFLICT DO NOTHING;
 -- The one repeatable step that joins proposals, deals and enquiries made
 -- before the links to their events, never by a guess. It is the only writer
 -- of event_link_joins. It runs below, and again every night and when a run
--- by hand asks for it, beside live writers. Run twice, the second run changes
+-- by hand asks for it, beside live writers. It returns what it joined, made
+-- and listed, and deals_skipped: the deals it went on to write or list but
+-- left, a row they need being held by a writer or changed while it read them
+-- (not listed: a later run decides them again). Run twice, the second run changes
 -- nothing, unless the records needed more than the ten rounds one run makes
 -- (see Rounds, below): a later run finishes them.
 --
@@ -324,7 +327,10 @@ ON CONFLICT DO NOTHING;
 -- enquiry, the deal of a proposal when it is of the proposal's venue) is
 -- taken FOR SHARE SKIP LOCKED, which a writer changing that row conflicts
 -- with: a row being changed is skipped, and a change begun after it waits for
--- the run to commit. An event it joins
+-- the run to commit. So is, with its event still as read, the enquiry of the
+-- record's venue that a deal or a proposal it will join or list was decided
+-- from, so no writer moves that enquiry's link while the record is decided
+-- from it. An event it joins
 -- is taken FOR KEY SHARE SKIP LOCKED and must still be live: the lock every
 -- key to an event takes anyway, which no writer's FOR NO KEY UPDATE waits
 -- for. A row it cannot have at once, or that changed, is left to the next
@@ -413,7 +419,7 @@ ON CONFLICT DO NOTHING;
 -- is not its deal's) waits while that deal has no event, and is listed when
 -- that deal and its enquiry are in different live events.
 CREATE OR REPLACE FUNCTION "spine_join_old_records"()
-  RETURNS TABLE ("joined" integer, "events_made" integer, "listed" integer)
+  RETURNS TABLE ("joined" integer, "events_made" integer, "listed" integer, "deals_skipped" integer)
   LANGUAGE plpgsql
   AS $join$
 DECLARE
@@ -563,6 +569,7 @@ DECLARE
   v_request_event uuid;
   v_lock_timeout text;
   v_waited uuid[] := '{}';   -- deals whose update gave up on a writer in this run: not tried again in it
+  v_deals_tried uuid[] := '{}';  -- deals it went on to lock, to write or list them
   v_made uuid[] := '{}';
   v_constraint text;
   v_rows integer;
@@ -877,17 +884,20 @@ BEGIN
       END IF;
 
       EXIT WHEN v_locked;
-      -- What it will write or list, and what an event made here copies from:
-      -- its enquiry first, FOR NO KEY UPDATE when the event is made for it, or
-      -- FOR SHARE when an event made by the deal takes its client's name (and
-      -- occasion) from it; then the deal, still with no event and still as
-      -- read, its title and occasion with the rest.
+      v_deals_tried := v_deals_tried || this_deal."id";
+      -- What it will write or list, and what it decided that from: its
+      -- enquiry first, when it has one of its venue, FOR NO KEY UPDATE when the
+      -- event is made for it, and otherwise FOR SHARE with its event still as
+      -- read, so no writer moves the enquiry's link while the deal is decided
+      -- from it (and an event made by the deal takes its client's name and
+      -- occasion from a row it holds); then the deal, still with no event and
+      -- still as read, its title and occasion with the rest.
       IF v_for_enquiry THEN
         PERFORM 1 FROM "enquiries" q WHERE q."id" = v_q_id AND q."event_id" IS NULL FOR NO KEY UPDATE SKIP LOCKED;
         CONTINUE deal_loop WHEN NOT FOUND;
         v_enquiry_locked := v_q_id;
-      ELSIF v_make AND v_q_id IS NOT NULL THEN
-        PERFORM 1 FROM "enquiries" q WHERE q."id" = v_q_id FOR SHARE SKIP LOCKED;
+      ELSIF v_q_id IS NOT NULL THEN
+        PERFORM 1 FROM "enquiries" q WHERE q."id" = v_q_id AND q."event_id" IS NOT DISTINCT FROM v_q_event FOR SHARE SKIP LOCKED;
         CONTINUE deal_loop WHEN NOT FOUND;
         v_enquiry_shared := v_q_id;
       END IF;
@@ -902,9 +912,9 @@ BEGIN
       v_locked := true;
     END LOOP;
     -- Decided again under the locks: an enquiry it will write must be one it
-    -- holds, and an event it makes copies only from rows it holds.
+    -- holds, and so must the enquiry it decided the deal from.
     CONTINUE WHEN v_for_enquiry AND v_enquiry_locked IS DISTINCT FROM v_q_id;
-    CONTINUE WHEN v_make AND v_q_id IS NOT NULL
+    CONTINUE WHEN v_q_id IS NOT NULL
       AND v_q_id IS DISTINCT FROM v_enquiry_locked AND v_q_id IS DISTINCT FROM v_enquiry_shared;
 
     IF v_reason IS NOT NULL THEN
@@ -1163,11 +1173,13 @@ BEGIN
       END IF;
 
       EXIT WHEN v_locked;
-      -- What will be written, and what an event made here copies from, in the
-      -- writers' order: the proposal (still with no event and still as read,
-      -- its title with the rest), then its enquiry, FOR NO KEY UPDATE when the
-      -- event is made for it, or FOR SHARE when an event made by the proposal
-      -- takes its client's name (and occasion) from it; then its deal, of its
+      -- What will be written, and what it was decided from, in the writers'
+      -- order: the proposal (still with no event and still as read, its title
+      -- with the rest), then its enquiry, when it has one of its venue, FOR NO
+      -- KEY UPDATE when the event is made for it, and otherwise FOR SHARE with
+      -- its event still as read (so no writer moves the enquiry's link while the
+      -- proposal is decided from it, and an event made by the proposal takes
+      -- its client's name and occasion from a row it holds); then its deal, of its
       -- venue, FOR SHARE when an event is made (its occasion, when the enquiry
       -- gives none); then its deposit request when it takes the event.
       PERFORM 1 FROM "proposals" p
@@ -1183,8 +1195,8 @@ BEGIN
         PERFORM 1 FROM "enquiries" q WHERE q."id" = v_q_id AND q."event_id" IS NULL FOR NO KEY UPDATE SKIP LOCKED;
         CONTINUE proposal_loop WHEN NOT FOUND;
         v_enquiry_locked := v_q_id;
-      ELSIF v_make AND v_q_id IS NOT NULL THEN
-        PERFORM 1 FROM "enquiries" q WHERE q."id" = v_q_id FOR SHARE SKIP LOCKED;
+      ELSIF v_q_id IS NOT NULL THEN
+        PERFORM 1 FROM "enquiries" q WHERE q."id" = v_q_id AND q."event_id" IS NOT DISTINCT FROM v_q_event FOR SHARE SKIP LOCKED;
         CONTINUE proposal_loop WHEN NOT FOUND;
         v_enquiry_shared := v_q_id;
       END IF;
@@ -1203,11 +1215,12 @@ BEGIN
       v_locked := true;
     END LOOP;
     -- Decided again under the locks: what it will write must be what it
-    -- holds, and an event it makes copies only from rows it holds.
+    -- holds, the enquiry it was decided from too, and an event it makes copies
+    -- only from rows it holds.
     CONTINUE WHEN v_for_enquiry AND v_enquiry_locked IS DISTINCT FROM v_q_id;
     CONTINUE WHEN v_reason IS NULL AND v_request IS NOT NULL AND v_request_event IS NULL
       AND v_request_locked IS DISTINCT FROM v_request;
-    CONTINUE WHEN v_make AND v_q_id IS NOT NULL
+    CONTINUE WHEN v_q_id IS NOT NULL
       AND v_q_id IS DISTINCT FROM v_enquiry_locked AND v_q_id IS DISTINCT FROM v_enquiry_shared;
     CONTINUE WHEN v_make AND v_deal_id IS NOT NULL AND v_deal_shared IS DISTINCT FROM v_deal_id;
 
@@ -1308,6 +1321,13 @@ BEGIN
   "joined" := v_joined;
   "events_made" := v_events_made;
   "listed" := v_listed;
+  -- The deals it went on to write or list but left, a row they need being held
+  -- by a writer or changed while it read them: no event, not listed, for a
+  -- later run.
+  "deals_skipped" := (SELECT count(*)::integer FROM "opportunities" o
+    WHERE o."id" = ANY (v_deals_tried) AND o."event_id" IS NULL AND o."deleted_at" IS NULL
+      AND NOT EXISTS (SELECT 1 FROM "event_link_reviews" l WHERE l."subject_kind" = 'opportunity'
+        AND l."subject_id" = o."id" AND l."resolved_at" IS NULL AND l."binding_review_id" IS NULL));
   RETURN NEXT;
 END;
 $join$;
