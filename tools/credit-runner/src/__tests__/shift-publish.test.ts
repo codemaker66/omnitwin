@@ -955,14 +955,24 @@ describe("the gates read what is pushed, not what the run reported", () => {
 
   it("applies patch paths the record holds relative to this process, not to the clone", async () => {
     const w = await world();
-    const file = path.join(w.runDir, "result.json");
-    const collected = JSON.parse(await readFile(file, "utf8")) as { review: { patches: string[]; diffFile: string } };
-    collected.review.patches = collected.review.patches.map((patch) => path.relative(process.cwd(), patch));
-    collected.review.diffFile = path.relative(process.cwd(), collected.review.diffFile);
-    expect(path.isAbsolute(collected.review.patches[0] ?? "")).toBe(false);
-    await writeFile(file, JSON.stringify(collected));
-    const fakes = new Fakes();
-    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+    // This process runs from the world's own folder for the test: a path relative to a folder on another drive
+    // (a checkout on D:, the temporary folder on C:) cannot be written, and the clone is a folder below this one.
+    const before = process.cwd();
+    process.chdir(w.root);
+    try {
+      const file = path.join(w.runDir, "result.json");
+      const collected = JSON.parse(await readFile(file, "utf8")) as { review: { patches: string[]; diffFile: string } };
+      collected.review.patches = collected.review.patches.map((patch) => path.relative(process.cwd(), patch));
+      collected.review.diffFile = path.relative(process.cwd(), collected.review.diffFile);
+      expect(path.isAbsolute(collected.review.patches[0] ?? "")).toBe(false);
+      // Read from the clone, the same names lead nowhere.
+      expect(existsSync(path.join(w.publisher, collected.review.patches[0] ?? ""))).toBe(false);
+      await writeFile(file, JSON.stringify(collected));
+      const fakes = new Fakes();
+      expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+    } finally {
+      process.chdir(before);
+    }
   });
 
   it("reads result.json without skippedOutputs, which the launcher no longer writes, and an older one that still holds it", async () => {
