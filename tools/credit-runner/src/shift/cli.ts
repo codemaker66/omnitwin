@@ -267,8 +267,8 @@ async function runResume(settings: ShiftSettings, deps: ShiftCliDeps): Promise<n
 }
 
 /**
- * Why a brief's title or source may not go into a public pull request (a path
- * on this machine), or null. A brief that cannot be read or parsed is left to
+ * Why a brief may not go into a public pull request (a path on this machine in
+ * its title, source or own text), or null. A brief that cannot be read or parsed is left to
  * admitBrief, which says why. Delivery holds such a job too, should one reach it.
  */
 async function machinePathsOfBrief(file: string): Promise<string | null> {
