@@ -364,7 +364,8 @@ describe("a banquet fill on a shaped room's floor", () => {
         "30": [[-1.859, -3.718], [-1.859, 0], [1.859, 0]],
         "50": [[-1.859, -3.718], [1.859, -3.718], [-1.859, 0], [1.859, 0], [-1.859, 3.718]],
       },
-      Saloon: { "30": [[-3.718, 0], [0, 0], [3.718, 0]] },
+      // Counts whose fill is trimmed, so a balance anywhere else would move them.
+      Saloon: { "10": [[0, 0]], "20": [[-3.718, 0], [0, 0]] },
     };
     for (const [name, counts] of Object.entries(masterLays)) {
       for (const [guests, rounds] of Object.entries(counts)) {

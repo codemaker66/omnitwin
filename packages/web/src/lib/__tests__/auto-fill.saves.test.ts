@@ -5,7 +5,7 @@ import { roomGeometries } from "../../data/room-geometries.js";
 import { planBanquetFill } from "../auto-fill.js";
 import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
 import { DEFAULT_PLANNER_ROUND_TABLE_SLUG, PLANNER_CHAIR_BY_EVENT, PLANNER_CHAIR_SLUGS } from "../furniture-defaults.js";
-import { roomFloorOf } from "../room-floor.js";
+import { floorOfOutline, roomFloorOf } from "../room-floor.js";
 import { banquetSeatsPerTable, createTableGroup } from "../table-group.js";
 import { usePlannerEventStore } from "../../stores/planner-event-store.js";
 
@@ -89,5 +89,25 @@ describe("a banquet Lay out in a shaped room, saved against the API's stored out
         expect(lost, `${room}, ${chair}: guest counts master saves that are refused here`).toEqual([]);
       }, 120_000);
     }
+
+    // A measured outline is square only to a centimetre: the Robert Adam Room with its north wall's east corner 1 cm
+    // out still starts its partial fills in the upper section, and saves every count master saves.
+    it(`Robert Adam Room measured 1 cm out of square, ${chair}: every guest count master's Lay out saves still saves`, () => {
+      usePlannerEventStore.setState({ eventKind: eventFor(chair) });
+      const table = piece(DEFAULT_PLANNER_ROUND_TABLE_SLUG);
+      const seats = banquetSeatsPerTable(table);
+      const drawn = roomGeometries["Robert Adam Room"]?.wallPolygon ?? [];
+      const floor = floorOfOutline(drawn.map(([x, z], i) => (i === 1 ? [x, z + 0.01] as const : [x, z] as const)));
+      const stored = TRADES_HALL_ROOMS.find((candidate) => candidate.name === "Robert Adam Room")?.floorPlanOutline;
+      if (floor === undefined || stored === undefined) throw new Error("no floor or no stored outline");
+      const lost: number[] = [];
+      for (let guests = 1; guests <= 60; guests += 1) {
+        if (!masterSaves(chair, "Robert Adam Room", guests)) continue;
+        const plan = planBanquetFill(table, guests, seats, toRealWorld(floor.maxX - floor.minX), toRealWorld(floor.maxZ - floor.minZ), { floor });
+        const pieces = (plan?.tables ?? []).flatMap((t) => createTableGroup(table.id, t.xM, t.zM, t.rotationY, plan?.seatsPerTable ?? seats));
+        if (pieces.some((p) => !pointInPolygon({ x: p.x, y: p.z }, stored))) lost.push(guests);
+      }
+      expect(lost, `${chair}: counts master saves that are refused here`).toEqual([]);
+    }, 120_000);
   }
 });

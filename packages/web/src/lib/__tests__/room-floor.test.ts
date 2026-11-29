@@ -192,7 +192,8 @@ describe("the floor's rules on a centred rectangle are the rectangle's own", () 
 // ---------------------------------------------------------------------------
 // T-760. A partial banquet fill is balanced on a floor's main body
 // (mainBodyCentre): the largest rectangle on the floor with its sides along
-// the walls that run square to the axes. The search is bounded to
+// the lines of the walls that run near the axes (a hundredth of their length;
+// lines within a centimetre are one). The search is bounded to
 // MAIN_BODY_MAX_LINES lines along each axis; an outline with more, or with no
 // such walls, takes the middle of its bounds.
 // ---------------------------------------------------------------------------
@@ -256,24 +257,57 @@ describe("a floor's main body (mainBodyCentre)", () => {
     }
   });
 
-  it("is found in milliseconds on outlines of 96 to 134 corners, and is the middle of the bounds where the walls give it no lines or more than its budget", () => {
+  it("is the Robert Adam Room's upper section, and the middle of the Saloon's and the Reception Room's main body, when their walls are measured a hair or a centimetre off the axes", () => {
+    const near = (outline: Polygon, x: number, z: number, label: string): void => {
+      const centre = mainBodyCentre(floorOf(outline));
+      expect(Math.abs(centre.x - x), `${label}: x ${String(centre.x)}`).toBeLessThan(0.01);
+      expect(Math.abs(centre.z - z), `${label}: z ${String(centre.z)}`).toBeLessThan(0.01);
+    };
+    const moved = (outline: Polygon, corner: number, dz: number): Polygon => outline.map(([x, z], i) => (i === corner ? [x, z + dz] as const : [x, z] as const));
+    const turned = (outline: Polygon, angle: number): Polygon => outline.map(([x, z]) => [x * Math.cos(angle) - z * Math.sin(angle), x * Math.sin(angle) + z * Math.cos(angle)] as const);
+    const jittered = (outline: Polygon, most: number, seed: number): Polygon => {
+      let state = seed;
+      const next = (): number => {
+        state = (state * 16807) % 2147483647;
+        return (state / 2147483647 - 0.5) * 2 * most;
+      };
+      return outline.map(([x, z]) => [x + next(), z + next()] as const);
+    };
+    const adam = wallsOf("Robert Adam Room");
+    // One corner a centimetre out: the north wall's east end (5.7, -3.7) at -3.69, so that wall is out of square.
+    expect(adam[1]).toEqual([5.7, -3.7]);
+    near(moved(adam, 1, 0.01), 0, 0, "the Robert Adam Room's north wall 1 cm out");
+    near(turned(adam, 1e-10), 0, 0, "the Robert Adam Room turned 1e-10 rad");
+    for (let seed = 1; seed <= 10; seed += 1) {
+      near(jittered(adam, 1e-9, seed * 7919), 0, 0, `the Robert Adam Room, every corner up to 1e-9 m out (seed ${String(seed)})`);
+      near(jittered(adam, 0.001, seed * 7919), 0, 0, `the Robert Adam Room, every corner up to 1 mm out (seed ${String(seed)})`);
+    }
+    near(moved(wallsOf("Saloon"), 1, 0.01), 0, 0, "the Saloon's south wall 1 cm out");
+    near(moved(wallsOf("Reception Room"), 1, 0.01), 0, 0, "the Reception Room's north wall 1 cm out");
+  });
+
+  it("is found in milliseconds on outlines of 96 to 150 corners, and is the middle of the bounds where no wall runs near an axis or the lines are more than its budget", () => {
     const ellipse = floorOf(tracedEllipse(128));
     const scattered = floorOf(scatteredRectangle(96));
     const overBudget = floorOf(steppedAndCurved(30, 70));
-    const atBudget = floorOf(steppedAndCurved(15, 100));
+    const atBudget = floorOf(steppedAndCurved(23, 100));
     expect(wallLines(ellipse)).toEqual([0, 0]);
-    expect(wallLines(scattered)).toEqual([0, 0]);
     expect(Math.min(...wallLines(overBudget))).toBeGreaterThan(MAIN_BODY_MAX_LINES);
     expect(Math.max(...wallLines(atBudget))).toBe(MAIN_BODY_MAX_LINES);
-    expect(atBudget.outline.length).toBeGreaterThan(130);
+    expect(atBudget.outline.length).toBe(150);
     const started = performance.now();
     const centres = [ellipse, scattered, overBudget, atBudget].map((floor) => mainBodyCentre(floor));
     const took = performance.now() - started;
-    // Searched over every corner's lines, these took 1.7 to 22 s each on a desktop; bounded, under 20 ms in all.
+    // Searched over every corner's lines, these took 1.7 to 22 s each on a desktop; bounded, about 20 ms in all.
     expect(took).toBeLessThan(1000);
-    for (const [floor, centre] of [[ellipse, centres[0]], [scattered, centres[1]], [overBudget, centres[2]]] as const) {
+    // No wall of the ellipse runs near an axis, and the stepped floor has more lines than the budget.
+    for (const [floor, centre] of [[ellipse, centres[0]], [overBudget, centres[2]]] as const) {
       expect(centre).toEqual(floorCentre(floor));
     }
+    // The scattered rectangle's walls lean under a hundredth of their length, so it is searched: its main body is itself.
+    const scatteredCentre = centres[1];
+    if (scatteredCentre === undefined) throw new Error("no centre");
+    expect(Math.hypot(scatteredCentre.x - floorCentre(scattered).x, scatteredCentre.z - floorCentre(scattered).z)).toBeLessThan(0.01);
     // At the budget the search runs: its main body is the larger part of the floor, off the bounds' middle.
     const searched = centres[3];
     if (searched === undefined) throw new Error("no centre");

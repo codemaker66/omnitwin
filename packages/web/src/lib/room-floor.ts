@@ -177,34 +177,75 @@ const mainBodyCache = new WeakMap<RoomFloor, { readonly x: number; readonly z: n
  * The most lines along each axis mainBodyCentre weighs a rectangle's sides
  * on. Its search tries every pair of lines along each axis against the walls,
  * so it grows with the fourth power of the lines: at this budget it tries at
- * most 14,400 rectangles. A floor with more lines along an axis is not
+ * most 76,176 rectangles. A floor with more lines along an axis is not
  * searched.
  */
-export const MAIN_BODY_MAX_LINES = 16;
+export const MAIN_BODY_MAX_LINES = 24;
+
+/** How far a wall may lean from an axis and still give mainBodyCentre a line: a hundredth of its length. */
+const MAIN_BODY_LEAN = 1 / 100;
+
+/** Lines of walls nearer each other than this are one line to mainBodyCentre, metres. */
+const MAIN_BODY_LINE_MERGE_M = 0.01;
+
+/** One line a rectangle's side may run along: the lines of walls within MAIN_BODY_LINE_MERGE_M of each other, lowest to highest. */
+interface MainBodyLine {
+  readonly lo: number;
+  readonly hi: number;
+}
+
+/**
+ * The lines along each axis that a main body's sides may run along, render
+ * space: those of every wall within MAIN_BODY_LEAN of the axis, each end of a
+ * wall giving its own value, and values within MAIN_BODY_LINE_MERGE_M of the
+ * next merged into one line. A measured wall a hair or a centimetre off the
+ * axis still gives its line.
+ */
+function mainBodyLines(floor: RoomFloor): { readonly x: readonly MainBodyLine[]; readonly z: readonly MainBodyLine[] } {
+  const xs: number[] = [];
+  const zs: number[] = [];
+  for (const edge of floor.edges) {
+    const dx = edge.bx - edge.ax;
+    const dz = edge.bz - edge.az;
+    const length = Math.hypot(dx, dz);
+    if (Math.abs(dx) <= length * MAIN_BODY_LEAN) xs.push(edge.ax, edge.bx);
+    else if (Math.abs(dz) <= length * MAIN_BODY_LEAN) zs.push(edge.az, edge.bz);
+  }
+  const merge = toRenderSpace(MAIN_BODY_LINE_MERGE_M);
+  const merged = (values: number[]): MainBodyLine[] => {
+    const lines: { lo: number; hi: number }[] = [];
+    for (const value of values.sort((a, b) => a - b)) {
+      const last = lines[lines.length - 1];
+      if (last !== undefined && value - last.hi <= merge) last.hi = value;
+      else lines.push({ lo: value, hi: value });
+    }
+    return lines;
+  };
+  return { x: merged(xs), z: merged(zs) };
+}
 
 /**
  * The middle of a floor's main body, render space: the largest rectangle,
  * square to the axes, that stands wholly on the floor with its sides along
- * the lines of the floor's walls that run square to the axes (FloorWall). A
- * floor that is its bounds less a few alcoves has its main body in the middle
- * of its bounds; a stepped floor has it in its larger section, not at the
- * step (the Robert Adam Room's bounds are centred on its step; its main body
- * is the upper section). A partial fill is balanced about it (lib/auto-fill),
- * which asks for it only when it trims one. On equal areas, the rectangle
- * nearer the middle of the bounds.
+ * the lines of the floor's walls that run near the axes (mainBodyLines), each
+ * side on its line's value nearest the rectangle's inside. A floor that is
+ * its bounds less a few alcoves has its main body in the middle of its
+ * bounds; a stepped floor has it in its larger section, not at the step (the
+ * Robert Adam Room's bounds are centred on its step; its main body is the
+ * upper section), also when its walls are measured a hair or a centimetre off
+ * the axes. A partial fill is balanced about it (lib/auto-fill), which asks
+ * for it only when it trims one. On equal areas, the rectangle nearer the
+ * middle of the bounds.
  *
- * A floor with no such walls, or with more than MAIN_BODY_MAX_LINES lines
- * along an axis (a curve traced in steps, an outline a hair off the axes),
- * has its main body at the middle of its bounds (floorCentre): where master
- * balances every partial fill, so such a room is laid no worse than today,
- * and the search stays bounded on any outline.
+ * A floor with no walls near the axes, or with more than MAIN_BODY_MAX_LINES
+ * lines along an axis (a traced curve, a curve traced in many steps), is not
+ * searched: its main body is the middle of its bounds (floorCentre), so the
+ * search stays bounded on any outline.
  */
 export function mainBodyCentre(floor: RoomFloor): { readonly x: number; readonly z: number } {
   const known = mainBodyCache.get(floor);
   if (known !== undefined) return known;
-  const linesAlong = (axis: FloorWall["axis"]): number[] => [...new Set(floor.walls.filter((wall) => wall.axis === axis).map((wall) => wall.at))].sort((a, b) => a - b);
-  const xs = linesAlong("x");
-  const zs = linesAlong("z");
+  const { x: xs, z: zs } = mainBodyLines(floor);
   const middle = floorCentre(floor);
   let best: { area: number; x: number; z: number } | null = null;
   const searched = xs.length <= MAIN_BODY_MAX_LINES && zs.length <= MAIN_BODY_MAX_LINES;
@@ -212,10 +253,12 @@ export function mainBodyCentre(floor: RoomFloor): { readonly x: number; readonly
     for (let j = i + 1; j < xs.length; j += 1) {
       for (let k = 0; k < zs.length; k += 1) {
         for (let l = k + 1; l < zs.length; l += 1) {
-          const x0 = xs[i] ?? 0;
-          const x1 = xs[j] ?? 0;
-          const z0 = zs[k] ?? 0;
-          const z1 = zs[l] ?? 0;
+          // Each side on its line's value nearest the inside: a leaning wall's inner end.
+          const x0 = xs[i]?.hi ?? 0;
+          const x1 = xs[j]?.lo ?? 0;
+          const z0 = zs[k]?.hi ?? 0;
+          const z1 = zs[l]?.lo ?? 0;
+          if (x1 <= x0 || z1 <= z0) continue;
           const area = (x1 - x0) * (z1 - z0);
           const x = (x0 + x1) / 2;
           const z = (z0 + z1) / 2;
