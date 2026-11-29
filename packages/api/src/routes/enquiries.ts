@@ -183,7 +183,7 @@ const ENQUIRY_EVENT_REFUSALS = {
   },
   ENQUIRY_EVENT_WAITS_ON_A_DEAL: {
     status: 409,
-    error: "This enquiry's event waits on a deal that has no event yet: an open deal of the enquiry's own, or the deal one of its proposals sits under. The nightly join of old records decides that deal first, and this enquiry with it.",
+    error: "This enquiry's event waits on a deal that has no event yet: an open deal of the enquiry's own, or the deal one of its proposals sits under. The nightly join of old records settles that deal, and this enquiry with it.",
     code: "ENQUIRY_EVENT_WAITS_ON_A_DEAL",
   },
 } as const satisfies Record<EnquiryEventRefusal, { readonly status: number; readonly error: string; readonly code: string }>;

@@ -134,9 +134,9 @@ const SEVERAL: EnquiryReachDecision = { kind: "several" };
 const WAITS: EnquiryReachDecision = { kind: "waits" };
 
 /**
- * What the join still decides first, before it settles an enquiry nothing of whose own reaches an event: read as
- * spine_join_old_records reads it (the spine's links migration), clause for clause, where it waits. A writer acts
- * at once and cannot wait, so where the join would wait it writes nothing (eventReached's "waits").
+ * The deals the join decides before, or together with, an enquiry nothing of whose own reaches an event: read as
+ * spine_join_old_records reads them (the spine's links migration), clause for clause. A writer acts at once and
+ * cannot wait for the join, so there it writes nothing (eventReached's "waits").
  */
 export interface EnquiryWaits {
   /** A deal that one of its proposals with no event sits under, not its own (another enquiry's, or no enquiry's), of
@@ -144,8 +144,10 @@ export interface EnquiryWaits {
    *  round but a last one reads it (its $3 false: a writer is never inside a run's last round). */
   readonly crossDeal: boolean;
   /** An undeleted open deal of its own, of its venue, with no event, on which neither it nor the enquiry has an open
-   *  question: one the join's step 2 decides (its loop's reading, its skip of a listed deal or enquiry, and its open
-   *  stage), and the enquiry follows that deal. */
+   *  question: a deal the join's step 2 decides (its loop's reading, its skip of a listed deal or enquiry, and its
+   *  open stage), and the join settles the enquiry together with it. Where the deal's own proposals reach an event,
+   *  step 2 joins the deal there and the enquiry follows; where they reach none, the round that makes gives the
+   *  enquiry its event (step 1 for an open enquiry, step 2 through the deal for a closed one) and the deal joins it. */
   readonly ownDeal: boolean;
 }
 
@@ -197,8 +199,9 @@ export function eventReached(reach: EnquiryReach, waits: EnquiryWaits): EnquiryR
   const [crossed] = reach.crossDeals;
   if (reach.crossDeals.length > 1) return SEVERAL;
   if (crossed !== undefined) return { kind: "one", eventId: crossed };
-  // Where the join would make an event, it waits while such a deal has no event yet, and decides an open deal of the
-  // enquiry's own with no event first (its step 2, before any round that makes): the enquiry then follows that deal.
+  // Where the join would make an event, it waits while such a deal has no event yet; and it settles the enquiry
+  // together with an open deal of the enquiry's own that has no event (EnquiryWaits.ownDeal): the writer leaves both
+  // to it.
   if (waits.crossDeal || waits.ownDeal) return WAITS;
   return { kind: "none" };
 }

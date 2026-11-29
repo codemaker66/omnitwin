@@ -98,7 +98,7 @@ export type DealEventOutcome =
   | { readonly ok: true; readonly eventId: string }
   /** Made with no event: its enquiry's records reach several events, and the join lists the enquiry. */
   | { readonly ok: true; readonly eventId: null; readonly waitsFor: "enquiry" }
-  /** Made with no event: the join decides a deal first, and then the enquiry and this deal with it. */
+  /** Made with no event: the join settles a deal of its enquiry's (EnquiryWaits), and the enquiry and this deal with it. */
   | { readonly ok: true; readonly eventId: null; readonly waitsFor: "the join" }
   /** That event already has an open deal, or an older open deal of the enquiry waits for it: this one is not made. */
   | { readonly ok: false; readonly code: "EVENT_HAS_OPEN_DEAL"; readonly dealId: string };

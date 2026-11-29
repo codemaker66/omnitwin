@@ -220,13 +220,13 @@ function reachesNothingOwn(k: Case): boolean {
 }
 
 /**
- * The rows where the join decides a deal before it settles the enquiry, so a
- * writer, which acts at once and cannot wait, writes nothing and leaves the
- * enquiry to the join: an enquiry that may become an event and has none, of
- * whose own nothing reaches an event, with a deal one of its proposals sits
- * under that has no event yet (either writer), or with an undeleted open deal
- * of its own with no event (the enquiry's writer; the deal's writer is refused
- * for that older deal before it reads the reach).
+ * The rows where the join decides a deal before, or together with, the
+ * enquiry, so a writer, which acts at once and cannot wait, writes nothing
+ * and leaves the enquiry to the join: an enquiry that may become an event and
+ * has none, of whose own nothing reaches an event, with a deal one of its
+ * proposals sits under that has no event yet (either writer), or with an
+ * undeleted open deal of its own with no event (the enquiry's writer; the
+ * deal's writer is refused for that older deal before it reads the reach).
  */
 function writerWaits(k: Case): boolean {
   if ((k.enquiry !== "open" && k.enquiry !== "closed") || !reachesNothingOwn(k)) return false;
@@ -523,11 +523,11 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     if (k.writer === "ensureEnquiryEvent") {
       if (seeded.enquiryId === null) throw new Error("The enquiry's writer needs an enquiry");
       const outcome = await ensureEnquiryEvent(conn, seeded.enquiryId, fixed.venue.admin.id);
-      // Refused because its records reach several events: what it left is read back (it must be nothing).
-      // Refused because the join decides a deal first: what it left is read back (it must be nothing).
+      // Refused because the join settles a deal of the enquiry's with it: what it left is read back (it must be nothing).
       if (!outcome.ok && outcome.code === "ENQUIRY_EVENT_WAITS_ON_A_DEAL") {
         return { answer: "waits", standing: await where(c, seeded, null), dealId: null };
       }
+      // Refused because its records reach several events: what it left is read back (it must be nothing).
       if (!outcome.ok && outcome.code === "ENQUIRY_REACHES_SEVERAL_EVENTS") {
         return { answer: "abstained", standing: await where(c, seeded, null), dealId: null };
       }
@@ -621,7 +621,7 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       const { joinAlone, written } = result;
       const after = result.joinAfterWriter === null ? "not run" : shown(result.joinAfterWriter);
       expect(result.proposals.writers, "what its proposals with no event reach").toEqual(result.proposals.join);
-      // The writer leaves the enquiry to the join exactly where the join decides a deal first, and nowhere else.
+      // The writer leaves the enquiry to the join exactly where the join settles a deal of the enquiry's with it.
       expect(written.answer === "waits", "whether the writer leaves the enquiry to the join").toBe(writerWaits(k));
       if (written.answer === "refused") {
         // A new deal refused for an older open deal of its enquiry that waits for its event: nothing is written,
@@ -640,8 +640,8 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         expect(joinAlone.enquiry, "the enquiry, by the join alone").toBe("listed");
         expect(after, "the join, run after the writer").toBe(shown(joinAlone));
       } else if (written.answer === "waits") {
-        // The join decides a deal first (an open deal of the enquiry's own with no event, or one of its proposals'
-        // deals with no event yet): the writer wrote nothing, and the join after it ends exactly where the join
+        // The join settles a deal with no event, and the enquiry with it (an open deal of the enquiry's own, or one
+        // of its proposals' deals): the writer wrote nothing, and the join after it ends exactly where the join
         // alone ends.
         expect(shown(written.standing, ["enquiry", "deal"]), "what the writer left")
           .toBe(k.writer === "eventForNewDeal" ? "enquiry: no event; deal: no event" : "enquiry: no event");

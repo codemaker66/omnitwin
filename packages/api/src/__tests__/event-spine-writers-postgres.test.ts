@@ -12,14 +12,16 @@ import {
   type EnquiryEventResult,
   type EnquiryStatus,
 } from "@omnitwin/types";
+import type { Database } from "../db/client.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import { crmRoutes } from "../routes/crm.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
 import { eventRoutes } from "../routes/events.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { quoteRoutes } from "../routes/quotes.js";
-import { enquiryEventNaming } from "../services/enquiry-event.js";
+import { enquiryEventNaming, ensureEnquiryEvent } from "../services/enquiry-event.js";
 import { createEventFor } from "../services/event-binding.js";
+import { eventForNewDeal } from "../services/event-links.js";
 import { readSpineInvariant, spineInvariantHolds } from "../services/event-spine-invariant.js";
 import {
   deal as dealIn,
@@ -75,7 +77,7 @@ const LABEL = "writers";
 const APPLICATION_NAME = `spine_${LABEL}`;
 
 const WAITS_ON_A_DEAL = {
-  error: "This enquiry's event waits on a deal that has no event yet: an open deal of the enquiry's own, or the deal one of its proposals sits under. The nightly join of old records decides that deal first, and this enquiry with it.",
+  error: "This enquiry's event waits on a deal that has no event yet: an open deal of the enquiry's own, or the deal one of its proposals sits under. The nightly join of old records settles that deal, and this enquiry with it.",
   code: "ENQUIRY_EVENT_WAITS_ON_A_DEAL",
 };
 
@@ -337,7 +339,7 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     expect(await enquiryEvent(enquiryId)).toBeNull();
   });
 
-  it("opening an enquiry as an event while the join decides a deal of it first is refused in those words and makes nothing; the join then settles it", async () => {
+  it("opening an enquiry as an event while the join is to settle an open deal of it with it is refused in those words and makes nothing; the join then settles both", async () => {
     const v = await venue("waits on a deal, opened");
     // Worked and open, and nothing of its own reaches an event, but an open deal of its own has no event yet.
     const enquiryId = await enquiry(v);
@@ -715,7 +717,7 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     for (const response of [await priceQuote(v, { enquiryId: alone }), await priceQuote(v, { enquiryId: withDeal, opportunityId: dealId })]) {
       expect(response.statusCode, response.body).toBe(201);
     }
-    // The join decides the open deal first, and the enquiry with it: the quote writes no event there.
+    // The join settles the open deal, and the enquiry with it: the quote writes no event there.
     expect(await enquiryEvent(alone)).not.toBeNull();
     expect(await enquiryEvent(withDeal)).toBeNull();
     expect(await eventCount(v.venueId)).toBe(1);
@@ -793,6 +795,172 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
 
   // The hold route's own naming (POST /bookings/from-enquiry given no title):
   // the hold's title and its new event's client name, pinned as they stand.
+  // -- The live writers beside the join's run, each order (as the bind's two cases in event-spine-bind-postgres) --
+
+  /** An open, worked enquiry with an open deal of its own whose sent proposal, naming no enquiry, has a plan linked to
+   *  one event: the join's step 2 joins that deal there (taking the enquiry FOR SHARE first), and the enquiry follows. */
+  async function enquiryWithDealReaching(v: SpineVenue): Promise<{ readonly enquiryId: string; readonly dealId: string; readonly reached: string }> {
+    const enquiryId = await enquiry(v);
+    await pool.query("UPDATE enquiries SET first_response_at = now(), first_response_channel = 'email', first_response_recorded_at = now() WHERE id = $1", [enquiryId]);
+    const dealId = await dealIn(pool, v.venueId, "qualified", enquiryId);
+    const reached = await datelessEvent(v.venueId, "The event the deal's proposal reaches");
+    const [planRow] = (await pool.query<{ id: string }>(
+      "INSERT INTO configurations (space_id, venue_id, name, layout_style) VALUES ($1, $2, 'Fixture plan', 'dinner-rounds') RETURNING id",
+      [v.rooms.hall, v.venueId])).rows;
+    if (planRow === undefined) throw new Error("Plan fixture missing");
+    const plan = planRow.id;
+    await pool.query("INSERT INTO event_configuration_links (event_id, configuration_id, link_type) VALUES ($1, $2, 'source_configuration')", [reached, plan]);
+    await proposalIn(pool, v.venueId, "sent", { opportunityId: dealId, configurationId: plan });
+    return { enquiryId, dealId, reached };
+  }
+
+  async function dealEventOf(dealId: string): Promise<string | null> {
+    return (await pool.query<{ event_id: string | null }>("SELECT event_id FROM opportunities WHERE id = $1", [dealId])).rows[0]?.event_id ?? null;
+  }
+
+  async function listedNow(venueId: string): Promise<number> {
+    return Number((await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM event_link_reviews WHERE venue_id = $1 AND resolved_at IS NULL", [venueId])).rows[0]?.count);
+  }
+
+  /** Passes once a statement of the suite's pool like `pattern` waits on a lock; fails, as an assertion, when none does in time. */
+  async function waitsOnLock(pattern: string): Promise<void> {
+    const waiting = async (): Promise<number> => Number((await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock' AND query ILIKE $2",
+      [APPLICATION_NAME, pattern],
+    )).rows[0]?.count);
+    // Read every 25 ms for up to 10 s, then asserted (expect.poll's own time-out is a plain error, not an assertion).
+    const until = Date.now() + 10_000;
+    let seen = await waiting();
+    while (seen < 1 && Date.now() < until) {
+      await new Promise((resolve) => { setTimeout(resolve, 25); });
+      seen = await waiting();
+    }
+    expect(seen, `statements like ${pattern} waiting on a lock`).toBeGreaterThanOrEqual(1);
+  }
+
+  /** One run of the join on `on`, its backend watched until the run returns for a lock it is not granted. */
+  async function watchedJoin(on: PoolClient): Promise<{ readonly dealsSkipped: number; readonly ungranted: number }> {
+    const pid = Number((await on.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid);
+    let done = false;
+    let ungranted = 0;
+    const running = on.query<{ deals_skipped: number }>("SELECT * FROM spine_join_old_records()").finally(() => { done = true; });
+    while (!done) {
+      const seen = Number((await pool.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM pg_locks WHERE pid = $1 AND NOT granted", [pid])).rows[0]?.count);
+      ungranted = Math.max(ungranted, seen);
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    const [row] = (await running).rows;
+    if (row === undefined) throw new Error("The join returned no row");
+    return { dealsSkipped: row.deals_skipped, ungranted };
+  }
+
+  /** Runs `write` in a transaction it keeps open until `release` is called; resolves `held` with what it answered. */
+  function heldWrite<T>(write: (tx: Database) => Promise<T>): { readonly held: Promise<T>; readonly done: Promise<T>; readonly release: () => void } {
+    let answered: ((value: T) => void) | undefined;
+    let release: (() => void) | undefined;
+    const held = new Promise<T>((resolve) => { answered = resolve; });
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const done = spine.db.transaction(async (tx) => {
+      const value = await write(tx);
+      answered?.(value);
+      await released;
+      return value;
+    });
+    return { held: Promise.race([held, done.then((): never => { throw new Error("The write ended before it was held"); })]), done, release: () => release?.() };
+  }
+
+  it("the enquiry's writer holding an enquiry makes the join's run leave its open deal, counted, nothing listed; the writer, waiting on that deal, writes nothing; the next run puts the deal and the enquiry in one event", { timeout: 30_000 }, async () => {
+    const v = await venue("the enquiry's writer first, the join beside it");
+    const { enquiryId, dealId, reached } = await enquiryWithDealReaching(v);
+    const write = heldWrite((tx) => ensureEnquiryEvent(tx, enquiryId, v.admin.id));
+    const joiner = await pool.connect();
+    try {
+      expect(await write.held).toEqual({ ok: false, code: "ENQUIRY_EVENT_WAITS_ON_A_DEAL" });
+      expect(await watchedJoin(joiner)).toEqual({ dealsSkipped: 1, ungranted: 0 });
+      expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEventOf(dealId), listed: await listedNow(v.venueId) })
+        .toEqual({ enquiry: null, deal: null, listed: 0 });
+      write.release();
+      await write.done;
+      expect((await watchedJoin(joiner)).ungranted).toBe(0);
+    } finally {
+      write.release();
+      joiner.release();
+    }
+    expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEventOf(dealId), listed: await listedNow(v.venueId) })
+      .toEqual({ enquiry: reached, deal: reached, listed: 0 });
+  });
+
+  it("the enquiry's writer meeting the join's run waits on the enquiry the run holds until it commits, then answers the event the run put the enquiry and its deal in", { timeout: 30_000 }, async () => {
+    const v = await venue("the join first, the enquiry's writer beside it");
+    const { enquiryId, dealId, reached } = await enquiryWithDealReaching(v);
+    const joiner = await pool.connect();
+    let open = false;
+    let writing: Promise<unknown> | null = null;
+    try {
+      await joiner.query("BEGIN");
+      open = true;
+      expect((await watchedJoin(joiner)).ungranted).toBe(0);
+      writing = spine.db.transaction((tx) => ensureEnquiryEvent(tx, enquiryId, v.admin.id));
+      await waitsOnLock(`%from "enquiries"%for no key update%`);
+    } finally {
+      if (open) await joiner.query("COMMIT");
+      joiner.release();
+    }
+    if (writing === null) throw new Error("No write was made");
+    expect(await writing).toEqual({ ok: true, eventId: reached, created: false });
+    expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEventOf(dealId), listed: await listedNow(v.venueId) })
+      .toEqual({ enquiry: reached, deal: reached, listed: 0 });
+  });
+
+  it("the deal's writer holding an enquiry (refused for its older open deal that waits) makes the join's run leave that deal, counted, nothing listed; the next run puts the deal and the enquiry in one event", { timeout: 30_000 }, async () => {
+    const v = await venue("the deal's writer first, the join beside it");
+    const { enquiryId, dealId, reached } = await enquiryWithDealReaching(v);
+    const write = heldWrite((tx) => eventForNewDeal(tx, {
+      id: randomUUID(), venueId: v.venueId, sourceEnquiryId: enquiryId, title: "A newer deal", eventType: null, createdBy: v.admin.id,
+    }));
+    const joiner = await pool.connect();
+    try {
+      expect(await write.held).toEqual({ ok: false, code: "EVENT_HAS_OPEN_DEAL", dealId });
+      expect(await watchedJoin(joiner)).toEqual({ dealsSkipped: 1, ungranted: 0 });
+      expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEventOf(dealId), listed: await listedNow(v.venueId) })
+        .toEqual({ enquiry: null, deal: null, listed: 0 });
+      write.release();
+      await write.done;
+      expect((await watchedJoin(joiner)).ungranted).toBe(0);
+    } finally {
+      write.release();
+      joiner.release();
+    }
+    expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEventOf(dealId), listed: await listedNow(v.venueId) })
+      .toEqual({ enquiry: reached, deal: reached, listed: 0 });
+  });
+
+  it("the deal's writer meeting the join's run waits on the enquiry the run holds until it commits, then is refused naming the open deal the run put in the enquiry's event", { timeout: 30_000 }, async () => {
+    const v = await venue("the join first, the deal's writer beside it");
+    const { enquiryId, dealId, reached } = await enquiryWithDealReaching(v);
+    const joiner = await pool.connect();
+    let open = false;
+    let writing: Promise<unknown> | null = null;
+    try {
+      await joiner.query("BEGIN");
+      open = true;
+      expect((await watchedJoin(joiner)).ungranted).toBe(0);
+      writing = spine.db.transaction((tx) => eventForNewDeal(tx, {
+        id: randomUUID(), venueId: v.venueId, sourceEnquiryId: enquiryId, title: "A newer deal", eventType: null, createdBy: v.admin.id,
+      }));
+      await waitsOnLock(`%from "enquiries"%for no key update%`);
+    } finally {
+      if (open) await joiner.query("COMMIT");
+      joiner.release();
+    }
+    if (writing === null) throw new Error("No write was made");
+    expect(await writing).toEqual({ ok: false, code: "EVENT_HAS_OPEN_DEAL", dealId });
+    expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEventOf(dealId), listed: await listedNow(v.venueId) })
+      .toEqual({ enquiry: reached, deal: reached, listed: 0 });
+  });
+
   describe("the hold route names a hold made from an enquiry", () => {
     /** A hold made from the enquiry with no title of its own, on its own day: its title and its event's client name. */
     async function holdNaming(v: SpineVenue, enquiryId: string, day: number): Promise<{ readonly title: string; readonly clientName: string | null }> {
