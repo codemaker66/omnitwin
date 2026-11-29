@@ -1447,6 +1447,100 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await count("enquiries WHERE id = $1", [spare])).toBe(0);
   });
 
+  it("the 24-month pass reads as spare an enquiry tied to an event that keeps something only by a row of another venue, as its step reads it, and its step removes it", async () => {
+    // The step reads the enquiry's deals and proposals, and the events of its
+    // deals and plans, at the person's venue only. The API never writes a row
+    // of one venue tied to another's enquiry; each shape writes one by hand,
+    // tying a kept person's spare enquiry to an event that holds a live booking.
+    const elsewhere = await venueIn(pool, "retention, the other venue of rows tied to an enquiry");
+    const title = "TEST ONLY another venue's row";
+    const inked = async (v: SpineVenue): Promise<string> => {
+      const eventId = await event(v, "TEST ONLY an event holding a booking", null);
+      await booking(v, { eventId, kind: "ink", at: longAgo });
+      return eventId;
+    };
+    const plannedFrom = async (v: SpineVenue, proposalId: string, eventId: string): Promise<void> => {
+      const plan = await id(`INSERT INTO configurations (space_id, venue_id, name, layout_style)
+        VALUES ($1, $2, 'TEST ONLY plan', 'dinner-rounds') RETURNING id`, [v.rooms.hall, v.venueId]);
+      await pool.query("UPDATE proposals SET configuration_id = $2 WHERE id = $1", [proposalId, plan]);
+      await pool.query(`INSERT INTO event_configuration_links (event_id, configuration_id, link_type)
+        VALUES ($1, $2, 'source_configuration')`, [eventId, plan]);
+    };
+    const handMade: string[] = [];
+    const madeRow = async (v: SpineVenue, kind: "opportunity" | "proposal", subjectId: string, eventId: string): Promise<void> => {
+      handMade.push(await id(`INSERT INTO event_link_joins (venue_id, subject_kind, subject_id, event_id, path, event_made)
+        VALUES ($1, $2, $3, $4, 'new_event', true) RETURNING id`, [v.venueId, kind, subjectId, eventId]));
+    };
+    const otherDeal = (spare: string): Promise<string> => deal(elsewhere, { title, enquiryId: spare, at: longAgo });
+    const otherProposal = (spare: string): Promise<string> =>
+      proposal(elsewhere, { title, status: "draft", enquiryId: spare, at: longAgo });
+    const shapes: readonly { readonly by: string; readonly tie: (v: SpineVenue, spare: string) => Promise<void> }[] = [
+      { by: "its proposal there, through that proposal's plan",
+        tie: async (v, spare) => { await plannedFrom(v, await otherProposal(spare), await inked(v)); } },
+      { by: "a proposal here under its deal there, through the proposal's plan",
+        tie: async (v, spare) => {
+          await plannedFrom(v, await proposal(v, { title, status: "draft", dealId: await otherDeal(spare), at: longAgo }), await inked(v));
+        } },
+      { by: "its own proposal's plan, laid out in an event there",
+        tie: async (v, spare) => {
+          await plannedFrom(v, await proposal(v, { title, status: "draft", enquiryId: spare, at: longAgo }), await inked(elsewhere));
+        } },
+      { by: "an event there carrying its deal here",
+        tie: async (v, spare) => {
+          await pool.query("UPDATE events SET opportunity_id = $2 WHERE id = $1",
+            [await inked(elsewhere), await deal(v, { title, enquiryId: spare, at: longAgo })]);
+        } },
+      { by: "its deal there, through the deal's link",
+        tie: async (_v, spare) => { await link(pool, "opportunities", await otherDeal(spare), await inked(elsewhere)); } },
+      { by: "its proposal there, through the proposal's link",
+        tie: async (_v, spare) => { await link(pool, "proposals", await otherProposal(spare), await inked(elsewhere)); } },
+      { by: "a proposal here under its deal there, through the proposal's link",
+        tie: async (v, spare) => {
+          await link(pool, "proposals", await proposal(v, { title, status: "draft", dealId: await otherDeal(spare), at: longAgo }), await inked(v));
+        } },
+      { by: "its deal there, through the join's record of an event made for it",
+        tie: async (_v, spare) => { await madeRow(elsewhere, "opportunity", await otherDeal(spare), await inked(elsewhere)); } },
+      { by: "its proposal there, through the join's record of an event made for it",
+        tie: async (_v, spare) => { await madeRow(elsewhere, "proposal", await otherProposal(spare), await inked(elsewhere)); } },
+      { by: "a proposal here under its deal there, through the join's record of an event made for it",
+        tie: async (v, spare) => {
+          await madeRow(v, "proposal", await proposal(v, { title, status: "draft", dealId: await otherDeal(spare), at: longAgo }), await inked(v));
+        } },
+    ];
+    const people: { readonly by: string; readonly v: SpineVenue; readonly personId: string; readonly spare: string }[] = [];
+    try {
+      for (const [index, shape] of shapes.entries()) {
+        const v = await venueIn(pool, `retention, a spare enquiry tied by another venue's row, ${String(index + 1)}`);
+        const { personId } = await keptByAnInk(v, "Orla Crosswell");
+        const spare = await enquiry(v, { contactId: personId, name: "Orla Crosswell", at: longAgo });
+        await shape.tie(v, spare);
+        people.push({ by: shape.by, v, personId, spare });
+      }
+
+      // Read before any step: each person has an enquiry to remove, so none is passed over.
+      const looked = await eraseLapsedPeople(db, { now: passNow, dryRun: true, limits: { examined: 0 } });
+      const passedOver = (v: SpineVenue): readonly string[] =>
+        looked.kept.filter((row) => row.venueId === v.venueId).map((row) => row.personId);
+      expect(Object.fromEntries(people.map(({ by, v }) => [by, passedOver(v)])))
+        .toEqual(Object.fromEntries(people.map(({ by }) => [by, []])));
+      // The step, run for real, finds none of those rows: it keeps each person and removes the enquiry.
+      const pass = await eraseLapsedPeople(db, { now: passNow, startsOn: new Date("2024-01-01T00:00:00Z") });
+      expect(pass).toMatchObject({ off: false, failed: 0 });
+      for (const { by, v, personId, spare } of people) {
+        expect(pass.kept.filter((row) => row.venueId === v.venueId), by).toEqual([{ venueId: v.venueId, personId }]);
+        expect(await count("enquiries WHERE id = $1", [spare]), by).toBe(0);
+      }
+    } finally {
+      // Nothing is left tied across the two venues: the later cases run the join over the whole database.
+      await pool.query("UPDATE event_link_joins SET undone_at = now() WHERE id = ANY($1::uuid[])", [handMade]);
+      await pool.query("DELETE FROM proposals WHERE venue_id = $1", [elsewhere.venueId]);
+      await pool.query("DELETE FROM opportunities WHERE venue_id = $1", [elsewhere.venueId]);
+      await pool.query("UPDATE events SET opportunity_id = NULL WHERE venue_id = $1", [elsewhere.venueId]);
+      await pool.query(`DELETE FROM event_configuration_links AS l USING events AS e
+        WHERE e.id = l.event_id AND e.venue_id = $1`, [elsewhere.venueId]);
+    }
+  });
+
   // Every removal of an enquiry takes the join's exact copy of its name off
   // the events it made (by column), after any reword by names: a name the
   // erasure's own rule does not read as a full name leaves them too.

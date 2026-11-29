@@ -402,7 +402,11 @@ function lapsedPeople(cutoff: Date): SQL {
         -- layouts of its proposals and its own, of deals made out of it, and the
         -- events its own records point at: its link, its deals' and proposals'
         -- links, and the events the join made for any of them), and a contract
-        -- or deposit on its proposals or events. A linked event is counted only
+        -- or deposit on its proposals or events. Its deals and proposals, and the
+        -- events its deals and layouts reach, are the person's venue's only, as
+        -- the step reads them (around()): a row of another venue tied to it, which
+        -- the API never writes, keeps nothing here because it keeps nothing there.
+        -- A linked event is counted only
         -- when no near deal's event, no near layout's event and no event another
         -- live person's record points at: the step leaves out at least those, so
         -- this never keeps an enquiry the step would remove (it may still read as
@@ -412,8 +416,10 @@ function lapsedPeople(cutoff: Date): SQL {
           cross join lateral (
             select array(
               select sp."id" from "proposals" as sp
-              where (sp."enquiry_id" = se."id"
-                  or sp."opportunity_id" in (select sd."id" from "opportunities" as sd where sd."source_enquiry_id" = se."id"))
+              where sp."venue_id" = c."venue_id"
+                and (sp."enquiry_id" = se."id"
+                  or sp."opportunity_id" in (select sd."id" from "opportunities" as sd
+                    where sd."source_enquiry_id" = se."id" and sd."venue_id" = c."venue_id"))
                 and not coalesce(sp."opportunity_id" = any(deals."near"), false)
             ) as "ids"
           ) as its_proposals
@@ -422,33 +428,38 @@ function lapsedPeople(cutoff: Date): SQL {
               select sb0."event_id" from "bookings" as sb0
               where sb0."enquiry_id" = se."id" and sb0."event_id" is not null and not (sb0."event_id" = any(deal_events."ids"))
               union
-              select sl."event_id" from "event_configuration_links" as sl
-              where not (sl."event_id" = any(deal_events."ids")) and sl."configuration_id" in (
+              select sl."event_id" from "event_configuration_links" as sl join "events" as sle on sle."id" = sl."event_id"
+              where sle."venue_id" = c."venue_id"
+                and not (sl."event_id" = any(deal_events."ids")) and sl."configuration_id" in (
                 select spl."configuration_id" from "proposals" as spl where spl."id" = any(its_proposals."ids")
                 union select sel."configuration_id" from "enquiries" as sel where sel."id" = se."id")
               union
               select sev."id" from "events" as sev
-              where sev."opportunity_id" = any(deals."own")
+              where sev."venue_id" = c."venue_id" and sev."opportunity_id" = any(deals."own")
                 and sev."opportunity_id" in (select sd2."id" from "opportunities" as sd2 where sd2."source_enquiry_id" = se."id")
               union
               select lk."id" from (
                 select sq."event_id" as "id" from "enquiries" as sq where sq."id" = se."id"
                 union
-                select so."event_id" from "opportunities" as so where so."source_enquiry_id" = se."id"
+                select so."event_id" from "opportunities" as so where so."source_enquiry_id" = se."id" and so."venue_id" = c."venue_id"
                 union
                 select spe."event_id" from "proposals" as spe
-                where spe."enquiry_id" = se."id"
-                  or spe."opportunity_id" in (select sd3."id" from "opportunities" as sd3 where sd3."source_enquiry_id" = se."id")
+                where spe."venue_id" = c."venue_id"
+                  and (spe."enquiry_id" = se."id"
+                    or spe."opportunity_id" in (select sd3."id" from "opportunities" as sd3
+                      where sd3."source_enquiry_id" = se."id" and sd3."venue_id" = c."venue_id"))
                 union
                 select sj."event_id" from "event_link_joins" as sj join "events" as sje on sje."id" = sj."event_id"
                 where sj."event_made" and sj."undone_at" is null
                   and ((sj."subject_kind" = 'enquiry' and sj."subject_id" = se."id")
                     or (sj."subject_kind" = 'opportunity' and sj."subject_id" in (
-                      select sd4."id" from "opportunities" as sd4 where sd4."source_enquiry_id" = se."id"))
+                      select sd4."id" from "opportunities" as sd4 where sd4."source_enquiry_id" = se."id" and sd4."venue_id" = c."venue_id"))
                     or (sj."subject_kind" = 'proposal' and sj."subject_id" in (
                       select sp4."id" from "proposals" as sp4
-                      where sp4."enquiry_id" = se."id"
-                        or sp4."opportunity_id" in (select sd5."id" from "opportunities" as sd5 where sd5."source_enquiry_id" = se."id"))))
+                      where sp4."venue_id" = c."venue_id"
+                        and (sp4."enquiry_id" = se."id"
+                          or sp4."opportunity_id" in (select sd5."id" from "opportunities" as sd5
+                            where sd5."source_enquiry_id" = se."id" and sd5."venue_id" = c."venue_id")))))
               ) as lk
               where lk."id" is not null
                 and not exists (select 1 from "events" as nde where nde."id" = lk."id" and nde."opportunity_id" = any(deals."near"))
