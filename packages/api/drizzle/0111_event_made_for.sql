@@ -19,23 +19,29 @@
 -- Nothing is backfilled: no live writer has made an event before this
 -- migration is applied, since the release applies it before it deploys them.
 --
--- Locks. In one transaction (and the release's migrator runs every pending
--- migration of a deploy in one transaction: drizzle-orm's pg migrate() wraps
--- them all in session.transaction, and scripts/migrate-before-deploy.ts calls
--- it once), so every lock below is held until the end of that whole run, not
--- only of this file:
---   events: ACCESS EXCLUSIVE, taken first and alone by the LOCK statement
---     (within the 5 s lock limit; a table that cannot be had in time fails the
---     release cleanly, and nothing changes). Every later statement asks for no
---     more than it holds: ADD COLUMN (ACCESS EXCLUSIVE), ADD CONSTRAINT ...
---     NOT VALID (ACCESS EXCLUSIVE; no scan), VALIDATE CONSTRAINT (SHARE UPDATE
---     EXCLUSIVE; one scan of the table), CREATE INDEX (SHARE; one scan of the
---     table). Taking the CHECK NOT VALID and validating it here shortens
---     nothing: the scan runs under the ACCESS EXCLUSIVE already held. From the
---     LOCK to the end of the migrate run no other session reads or writes
---     events; what that costs is the two scans (their times on a copy with
---     many events are in docs/engineering/the-spine.md). The locks are pinned
---     by event-made-for-migration-postgres.test.ts.
+-- Locks. A release applies every pending migration of a deploy in one
+-- transaction, on either of its two paths: Railway's pre-deploy command
+-- (scripts/migrate-before-deploy.ts) calls drizzle-orm's pg migrate() once, and
+-- the deploy workflow's second pass runs `drizzle-kit migrate`, which loads the
+-- same migrator (drizzle-orm/node-postgres/migrator). migrate() wraps every
+-- pending migration in one session.transaction, so every lock below is held
+-- until the end of that whole run, not only of this file:
+--   events: ACCESS EXCLUSIVE, taken alone by the file's second statement, the
+--     LOCK (the first only sets the 5 s lock limit; a table that cannot be had
+--     in time fails the release cleanly, and nothing changes). Every later
+--     statement asks for no more than it holds: ADD COLUMN (ACCESS EXCLUSIVE),
+--     ADD CONSTRAINT ... NOT VALID (ACCESS EXCLUSIVE; no scan), VALIDATE
+--     CONSTRAINT (SHARE UPDATE EXCLUSIVE; one scan of the table), CREATE INDEX
+--     (SHARE; one scan of the table). Taking the CHECK NOT VALID and validating
+--     it here shortens nothing: the scan runs under the ACCESS EXCLUSIVE already
+--     held. From the LOCK to the end of the migrate run no other session reads
+--     or writes events. This file's own share of that hold is the two scans,
+--     timed on generated rows on a throwaway database (the times are in
+--     docs/engineering/the-spine.md); the locks are pinned by
+--     event-made-for-migration-postgres.test.ts. A release that also carries the
+--     spine's links migration (*_event_spine_links) already holds events, in
+--     ACCESS EXCLUSIVE, from that migration's own LOCK through its join's first
+--     run, and this file adds its statements to that hold.
 --   No other table is locked, and no row is written.
 -- Re-running the file changes nothing: every step skips what is in place.
 -- ---------------------------------------------------------------------------

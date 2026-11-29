@@ -16,12 +16,16 @@ import { sql, type SQL } from "drizzle-orm";
 // the venue's, and so must the join's row. made_for_id has no key, so an id
 // that happens to name another venue's record never selects an event here.
 //
-// Nothing else reads made_for_kind, made_for_id or event_link_joins
-// (events-made-for-guard.test.ts reads the production code and fails if
-// anything does): erasure's finder (linkedEvents) and the 24-month pass's
-// reading (lapsedPeople) take their sets from it; the pass's rename
-// (unnameLeftEvents) and an edit's carry of an enquiry's name
-// (followEnquiryName) take the events they may change from it.
+// Nothing else in the API's TypeScript names made_for_kind, made_for_id or
+// event_link_joins (events-made-for-guard.test.ts reads that code and fails
+// when anything else names them): erasure's finder (linkedEvents) and the
+// 24-month pass's reading (lapsedPeople) take their sets from it; the pass's
+// rename (unnameLeftEvents) and an edit's carry of an enquiry's name
+// (followEnquiryName) take the events they may change from it, and which
+// maker made each (made_by). Outside that code, the join of old records and
+// its undo read event_link_joins in their own SQL (the spine's links
+// migration), and a whole-row read of events carries the two columns without
+// naming them; none of those uses them to follow a name.
 // ---------------------------------------------------------------------------
 
 /** The records an event can be made for, as both makers name them. */

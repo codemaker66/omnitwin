@@ -11,9 +11,10 @@ import { describe, expect, it } from "vitest";
 // reads it through that definition, with the venue test inside it, so a
 // fifth reader cannot leave either source out or forget the venue.
 //
-// This reads the production code as TypeScript and fails when anything names
-// either source but the definition itself, the schema that declares them,
-// and the one INSERT that writes a writer's record (createEventFor):
+// This reads the API's production TypeScript (packages/api/src, every .ts
+// file outside __tests__) and fails when anything names either source but
+// the definition itself, the schema that declares them, and the one INSERT
+// that writes a writer's record (createEventFor), in these forms:
 //   - an identifier or a property named madeForKind, madeForId or
 //     eventLinkJoins (a schema column or table, imported under any alias, or
 //     read through the schema namespace);
@@ -21,8 +22,12 @@ import { describe, expect, it } from "vitest";
 //     event_link_joins (SQL text, or a name given to sql.identifier()).
 // And it fails when one of the four readers (erasure's finder, the 24-month
 // pass's reading, the pass's rename, an edit's carry) no longer calls the
-// definition, itself or through a function of its own file. What it cannot see: a name built from pieces at run time, and
-// SQL the database builds itself (PL/pgSQL in a migration).
+// definition, itself or through a function of its own file. What it cannot
+// see: a name built from pieces at run time; a whole-row read (select() of
+// events, or SELECT *), which carries the columns without naming them; .tsx
+// files; and SQL in migrations (the join of old records and its undo read
+// event_link_joins in PL/pgSQL). Nor does it check that a reader asks for
+// the right kinds or the right venue: the cases do.
 // ---------------------------------------------------------------------------
 
 const SRC = resolve(import.meta.dirname, "..");
