@@ -39,14 +39,16 @@
 // covers part of it: the planner's default cockpit
 // (editor/cockpit/PlannerCockpit.tsx, the shell with the class
 // `reference-viewer`, mounted by EditorPage.tsx wherever no other chrome is
-// asked for) stands its two docks over the canvas's sides, and neither a
-// chosen pose nor the fit knows of them, as the Grand Hall's own opening does
-// not. Under that cockpit a room held in frame can have its ends behind a
-// dock until the dock is folded away (docs/engineering/surveyed-rooms.md has
-// the Saloon's numbers, worked out from the stylesheet: the Saloon has not
-// been seen on a capture under the default cockpit). The chrome behind
-// `?chrome=v2` (planner-chrome/ChromeShell) is another one, with panels of
-// its own over the room that it can fold away.
+// asked for, by the address or by an earlier `?chrome=` choice this device
+// remembers: lib/planner-chrome-flag.ts) stands its two docks over the
+// canvas's sides, and neither a chosen pose nor the fit knows of them, as the
+// Grand Hall's own opening does not. Under that cockpit a room held in frame
+// can have its ends behind a dock until the dock is folded away
+// (docs/engineering/surveyed-rooms.md has the Saloon's numbers, worked out
+// from the stylesheet: the Saloon has not been seen on a capture under the
+// default cockpit). The chrome behind `?chrome=v2`
+// (planner-chrome/ChromeShell) is another one, with panels of its own over
+// the room that it can fold away.
 //
 // Plain numbers in the planner's frame; no renderer.
 // ---------------------------------------------------------------------------

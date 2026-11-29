@@ -51,8 +51,10 @@ stands in it and stays in it is one more draw a thing ([Things](#things-what-sta
   the outline at `room.ceilingHeight`. Its photograph covers `ceiling.extent`.
 - **Floor.** The outline at y = 0, cut into triangles by ear clipping, since an outline need not be
   convex (the Saloon's has four reflex corners). Its photograph covers `floor.extent`.
-- **Facing.** Every triangle is counter-clockwise seen from inside the room and only front faces are
-  drawn, so a flat wall is seen from inside and vanishes from outside. A relief wound the other way
+- **Facing.** Every triangle of the room's own surfaces is counter-clockwise seen from inside the
+  room and only their front faces are drawn (a thing that stands in the room is the one exception:
+  it draws both sides, [the rules](#shared-with-the-grand-hall-and-not)), so a flat wall is seen
+  from inside and vanishes from outside. A relief wound the other way
   would draw as nothing, so it is refused by name. Real reliefs keep a few slivers folded back on
   their steps (1.5% of the Grand Hall's triangles, 0.1% of its area); the test is on the whole
   surface. Front faces alone leave a wall's relief floating when the wall is seen from behind, so
@@ -266,8 +268,10 @@ drawn, not for one pass.
   the right one 262 px), and neither a chosen pose nor the fit knows of them, as the Grand Hall's
   own opening does not. That cockpit is `editor/cockpit/PlannerCockpit.tsx`, whose shell has the
   class `reference-viewer` on a computer and which `EditorPage.tsx` mounts wherever no other
-  chrome is asked for; an earlier version of this note called the docks the v2 chrome's, which
-  they are not. On its chosen view at 1536 by 704 the Saloon's box (12.19 m by 7.47 m, 5.5 m
+  chrome is asked for, by the address or by an earlier `?chrome=` choice the device remembers
+  (`lib/planner-chrome-flag.ts`); an earlier version of this note called the docks the v2
+  chrome's, which they are not.
+  On its chosen view at 1536 by 704 the Saloon's box (12.19 m by 7.47 m, 5.5 m
   high) reaches about 74% of the frame's half-width, 197 px to 1339 px, against the 65% those
   docks leave: about 75 px of the room's left end and 65 px of its right stand behind a dock (76%
   against 60% at 1366 by 641, 80% against 72% at 1920 by 953). Each dock can be folded away
@@ -447,9 +451,11 @@ the header's counts make, padding included; counts other than the record's `vert
 vertex count. The length is worked out in plain arithmetic, so no count is large enough to wrap
 it, and nothing is read from a file whose length is wrong.
 
-**How a thing is drawn.** One geometry and one draw each (`room-buffers.ts`): the file's positions
-and texture coordinates uncopied, a 16-bit index where the vertices allow, and vertex normals
-worked out from its triangles (three's `computeVertexNormals`), which the scene pass's normal
+**How a thing is drawn.** One geometry and one draw each (`room-buffers.ts`): the positions and
+texture coordinates as the parser handed them over (it copies them out of the file's bytes, and
+the geometry then uses those arrays as they are, with no copy of its own), a 16-bit index where
+the vertices allow, and vertex normals worked out from its triangles (three's
+`computeVertexNormals`), which the scene pass's normal
 output reads and nothing of the colour does. One unlit material each (`room-materials.ts`), the
 same node graph for every thing: its picture times the room's `tint` and `exposure`, and never
 the glow. It draws both sides ([the rules](#shared-with-the-grand-hall-and-not)). The meshes are
