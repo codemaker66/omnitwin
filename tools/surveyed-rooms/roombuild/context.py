@@ -32,6 +32,7 @@ GATES = {
     "B24": "stray texels allowed: a covered texel the renderer placed off its own centre is left out of its tile",
     "B25": "occluder margin: a station's view of a wall texel is left out within that margin of an occluder's outline",
     "B26": "the wall behind what stood before it: a region's texels are moved back to the wall before the labels are chosen",
+    "B28": "a thing cut from the scan's mesh and published beside the survey (the things step)",
     "B21": "test-only depth-map size (SURVEYED_ROOMS_TEST_DEPTH_SIZE)",
     "B22": "node modules from another checkout (SURVEYED_ROOMS_NODE_ROOT): its meshoptimizer meshes the relief",
 }
@@ -278,6 +279,11 @@ class Room:
     def floor_refills(self):
         return [e for e in self.cfg["edits"] if e["type"] == "floor-refill"]
 
+    def things(self):
+        """The config's `things` (gate B28): what stands in the room and is cut from the scan's mesh to stay
+        in its picture. None for a room without the key, as the Grand Hall."""
+        return self.cfg.get("things", [])
+
     def relief_id(self, w):
         return w["segment"].get("survey", {}).get("reliefId", w["id"])
 
@@ -342,6 +348,10 @@ class Room:
         for wall, u0, u1, v0, v1, like, depth in self.behinds():
             add("B26", f"wall {wall['id']}", f"u {u0:.3f}..{u1:.3f}, v {v0}..{v1}, "
                 + (f"each row's depth from the wall beyond its {like}" if like else f"at {depth:g} m before the face"))
+        for thing in self.things():
+            repairs = [f"mirrored about u {thing['mirror']['about']:g} on {thing['mirror']['wall']}"] if "mirror" in thing else []
+            repairs += [f"holes to {thing['closeHoles']:g} m round closed"] if "closeHoles" in thing else []
+            add("B28", f"thing {thing['id']}", "; ".join([f"before {', '.join(b['wall'] for b in thing['walls'])}"] + repairs))
         if os.environ.get("SURVEYED_ROOMS_TEST_DEPTH_SIZE"):
             add("B21", "projection", os.environ["SURVEYED_ROOMS_TEST_DEPTH_SIZE"])
         if os.environ.get(NODE_ENV):

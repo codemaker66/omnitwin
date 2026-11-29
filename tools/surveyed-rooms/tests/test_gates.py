@@ -18,6 +18,11 @@ synthetic room built for it (seconds each).
   stop the build.
 - B19: the floor refills roll along the boards towards the middle, for boards along z (rows) and
   along x (columns).
+- B28: the things step as the build runs it, on a made-up scan of a table before a wall: cut clear
+  of the floor and the wall's own face, mirrored about a plane that passes between its grid lines,
+  a hole and its twin closed, written as a mesh a reader takes with its pages in one picture; the
+  same bytes on a second run; a thing whose box holds none of the mesh refused by name; and the
+  report that ties the files to the config, with each way a publish finds them apart.
 - The ceiling relief (B16): a hole beyond the fill's reach takes the reference height, an odd
   size is padded, and the exact spacing is recorded.
 Scratch: SURVEYED_ROOMS_TEST_SCRATCH (default: the system temp folder).
@@ -1677,6 +1682,171 @@ class FloorRefills(unittest.TestCase):
                 self.assertTrue(np.array_equal(refilled[inner], want[inner]), f"boards along {boards}, disc ({cx}, {cz})")
                 self.assertFalse(np.allclose(refilled[inner], other[inner]))
             self.assertTrue(np.array_equal(refilled[0, :10], plain[0, :10]), "a texel outside the discs moved")
+
+
+# --- B28: a thing cut from the scan's mesh -------------------------------------------------------------------------
+
+TABLE = dict(id="table", name="Table", walls=[dict(wall="window", u=[1.0, 3.0], d=[0.07, 1.5])], y=[0.0, 1.5], leastArea=0.05,
+             mirror=dict(wall="window", about=2.0, keep="left"), closeHoles=0.3)
+
+
+def scan_sheet(wall, start, a, b, na, nb, page):
+    """A rectangle of na x nb squares (two triangles each) from `start` along `a` then `b`, all (u, d, y) in a wall's
+    frame, as a piece of a scan's mesh: (E57 positions, texture positions, pages, triangles)."""
+    start, a, b = (np.asarray(v, float) for v in (start, a, b))
+    i, j = (g.reshape(-1) for g in np.meshgrid(np.arange(na + 1), np.arange(nb + 1), indexing="ij"))
+    p = start + (i[:, None] / na) * a + (j[:, None] / nb) * b
+    (cX, cY), (uX, uY), (nX, nY) = wall["cornerE57"], wall["uE57"], wall["normalE57"]
+    P = np.stack([cX + p[:, 0] * uX + p[:, 1] * nX, cY + p[:, 0] * uY + p[:, 1] * nY, p[:, 2]], axis=1)
+    k = (i * (nb + 1) + j).reshape(na + 1, nb + 1)[:-1, :-1].reshape(-1)
+    tris = np.concatenate([np.stack([k, k + nb + 1, k + nb + 2], axis=1), np.stack([k, k + nb + 2, k + 1], axis=1)])
+    return P, np.stack([0.1 + 0.8 * i / na, 0.1 + 0.8 * j / nb], axis=1), np.full(len(p), page), tris
+
+
+def write_scan(work, parts):
+    """data/mesh as dump-mesh.mjs leaves it, from scan_sheet pieces: one 16-pixel page of its own colour for each page used."""
+    folder = os.path.join(work, "data", "mesh")
+    os.makedirs(os.path.join(folder, "tex"), exist_ok=True)
+    offsets = np.cumsum([0] + [len(part[0]) for part in parts[:-1]])
+    np.concatenate([part[0] for part in parts]).astype(np.float32).tofile(os.path.join(folder, "positions.f32"))
+    np.concatenate([part[1] for part in parts]).astype(np.float32).tofile(os.path.join(folder, "uvs.f32"))
+    np.concatenate([part[2] for part in parts]).astype(np.uint16).tofile(os.path.join(folder, "chunks.u16"))
+    np.concatenate([part[3] + o for part, o in zip(parts, offsets)]).astype(np.uint32).tofile(os.path.join(folder, "indices.u32"))
+    for page in sorted({int(part[2][0]) for part in parts}):
+        Image.fromarray(np.full((16, 16, 3), (40 * page + 20, 200 - 30 * page, 90), np.uint8)).save(
+            os.path.join(folder, "tex", f"{page:03d}.webp"), "WEBP", lossless=True)
+
+
+class Things(unittest.TestCase):
+    """The things step as the build runs it, on a table before the long wall of a 6 x 4 m room: a top with a small
+    hole in its left half, a front and two ends, standing on a floor 4 mm up and before the wall's own face 2 cm
+    out. The scan has the whole table, from u 1.42 to 2.42; the config keeps what is left of u 2.0 and mirrors it."""
+
+    @classmethod
+    def setUpClass(cls):
+        from roombuild import things  # noqa: PLC0415
+        cls.things = things
+        cls.work = os.path.join(T4, "things")
+        cls.cfg = dict(config(RECT, ["front", "window", "rear", "fire"]), things=[TABLE])
+        cls.room = write_room(cls.work, cls.cfg)
+        wall = cls.room.wmap["window"]
+        top = scan_sheet(wall, (1.42, 0.3, 0.8), (1.0, 0, 0), (0, 0.6, 0), 20, 12, 0)
+        top = (*top[:3], np.delete(top[3], [3 * 12 + 5, 240 + 3 * 12 + 5], axis=0))               # a 5 cm square out of its left half
+        write_scan(cls.work, [top,
+                              scan_sheet(wall, (1.42, 0.9, 0.0), (1.0, 0, 0), (0, 0, 0.8), 20, 8, 1),     # the front
+                              scan_sheet(wall, (1.42, 0.3, 0.0), (0, 0.6, 0), (0, 0, 0.8), 12, 8, 2),     # its left end
+                              scan_sheet(wall, (2.42, 0.3, 0.0), (0, 0.6, 0), (0, 0, 0.8), 12, 8, 2),     # its right end
+                              scan_sheet(wall, (0.5, 0.0, 0.004), (3.0, 0, 0), (0, 2.0, 0), 6, 4, 3),     # the floor
+                              scan_sheet(wall, (0.5, 0.02, 0.0), (3.0, 0, 0), (0, 0, 1.2), 6, 3, 4)])     # the wall's own
+        cls.log = step(cls.work, "things").stdout
+        cls.outputs = cls.read_outputs()
+        with open(os.path.join(cls.work, "proj", "things.json"), encoding="utf-8") as f:
+            cls.report = json.load(f)
+
+    @classmethod
+    def read_outputs(cls):
+        out = {}
+        for name in ("thing-table.bin", "thing-table.webp", "things.json"):
+            with open(os.path.join(cls.work, "proj", name), "rb") as f:
+                out[name] = f.read()
+        return out
+
+    def test_1_gate_and_plan(self):
+        rows = [r for r in self.room.ledger() if r["gate"] == "B28"]
+        self.assertEqual([(r["where"], r["note"]) for r in rows],
+                         [("thing table", "before window; mirrored about u 2 on window; holes to 0.3 m round closed")])
+        self.assertEqual(write_room(os.path.join(T4, "things-none"), config(RECT, ["front", "window", "rear", "fire"])).things(), [])
+
+    def test_2_the_table_is_cut_mirrored_and_written(self):
+        (entry,) = self.report["things"]
+        positions, uv, tris = self.things.read_mesh(self.outputs["thing-table.bin"])
+        self.assertEqual((entry["id"], entry["name"], entry["mesh"], entry["picture"], entry["source"]),
+                         ("table", "Table", "thing-table.bin", "thing-table.webp", "scan-mesh"))
+        self.assertEqual((entry["vertices"], entry["triangles"]), (len(positions), len(tris)))
+        # neither the floor nor the wall's own face came with it: three pages, the top's, the front's and the ends'
+        self.assertEqual((entry["pages"], entry["pictureSize"]), ([0, 1, 2], [32, 32]))
+        with Image.open(os.path.join(self.work, "proj", "thing-table.webp")) as picture:
+            self.assertEqual(picture.size, (32, 32))
+        self.assertEqual(entry["cut"]["ofTheFloor"], 16)                     # the floor's eight squares that lie wholly in the box
+        self.assertEqual((entry["pieces"]["kept"], entry["pieces"]["dropped"]), (1, 0))
+        # planner frame: the window wall's u = 0 is at x -3, its plane at z -2. Left of u 2.0 and its reflection: u 1.42 to 2.58
+        self.assertTrue(np.allclose(entry["bounds"]["min"], [-1.58, 0.0, -1.7], atol=1e-6), entry["bounds"])
+        self.assertTrue(np.allclose(entry["bounds"]["max"], [-0.42, 0.8, -1.1], atol=1e-6), entry["bounds"])
+        self.assertEqual(entry["bounds"], dict(min=[float(v) for v in positions.min(axis=0)], max=[float(v) for v in positions.max(axis=0)]))
+        self.assertTrue((uv >= 0).all() and (uv <= 1).all())
+        mirror, holes = entry["repair"]["mirror"], entry["repair"]["holes"]
+        self.assertEqual((mirror["wall"], mirror["about"], mirror["keep"]), ("window", 2.0, "left"))
+        self.assertGreater(mirror["cornersOnThePlane"], 0)                   # the plane passes between the top's grid lines: triangles were cut
+        self.assertEqual((holes["closed"], holes["trianglesAdded"], holes["longestClosed"]), (2, 8, 0.2))    # the hole and its twin
+        # the right end the scan had (u 2.42) is gone, and the left end stands at both ends
+        x = positions[:, 0]
+        self.assertFalse(np.any(np.abs(x - (-0.58)) < 1e-4))
+        self.assertGreater(int((np.abs(x - (-1.58)) < 1e-4).sum()), 0)
+        self.assertEqual(int((np.abs(x - (-1.58)) < 1e-4).sum()), int((np.abs(x - (-0.42)) < 1e-4).sum()))
+        # the top is whole again, hole and all: 1.16 x 0.6
+        a, b, c = (positions[tris[:, k]].astype(np.float64) for k in range(3))
+        flat = (np.abs(a[:, 1] - 0.8) < 1e-5) & (np.abs(b[:, 1] - 0.8) < 1e-5) & (np.abs(c[:, 1] - 0.8) < 1e-5)
+        self.assertAlmostEqual(float(np.linalg.norm(np.cross(b - a, c - a), axis=1)[flat].sum() / 2), 1.16 * 0.6, places=5)
+        self.assertRegex(self.log, r"thing table: \d+ corners, \d+ triangles")
+
+    def test_3_the_report_ties_the_files_to_the_config(self):
+        from roombuild import publish  # noqa: PLC0415
+        (entry,) = self.report["things"]
+        self.assertEqual(entry["config"], TABLE)
+        for name, facts in entry["files"].items():
+            self.assertEqual((facts["bytes"], facts["sha256"]), (len(self.outputs[name]), self.things.sha256(self.outputs[name])))
+        self.assertEqual(publish.output_files(self.room)[-2:], ["thing-table.bin", "thing-table.webp"])
+        self.assertEqual(in_dir(self.work, publish.things_problems, self.room), [])
+        self.assertEqual(in_dir(self.work, publish.things_block, self.room),
+                         [{key: entry[key] for key in ("id", "name", "mesh", "picture", "vertices", "triangles", "bounds", "source", "repair")}])
+        # another box in the config, a file changed, a file gone, no report: each stops a publish, and says which
+        other = os.path.join(T4, "things-moved.room.json")
+        with open(other, "w", encoding="utf-8") as f:
+            json.dump(dict(self.cfg, things=[dict(TABLE, y=[0.0, 1.4])]), f)
+        self.assertEqual(in_dir(self.work, publish.things_problems, Room(other, self.work)),
+                         ["thing table: proj/things.json holds it as cut for another config's entry: run the things step again"])
+        scratch = os.path.join(T4, "things-spoiled")
+        shutil.rmtree(scratch, ignore_errors=True)
+        shutil.copytree(os.path.join(self.work, "proj"), os.path.join(scratch, "proj"))
+        # a report that says other counts or other bounds than the mesh file's own (the web's reader holds the record to the file)
+        for key, value, want in (("vertices", entry["vertices"] + 1, f"thing table: the report gives it {entry['vertices'] + 1} corners and "
+                                  f"{entry['triangles']} triangles, but proj/thing-table.bin holds {entry['vertices']} and {entry['triangles']}"),
+                                 ("bounds", dict(min=[-9.0, 0.0, -9.0], max=[9.0, 9.0, 9.0]), "thing table: the report gives its bounds as")):
+            with open(os.path.join(scratch, "proj", "things.json"), "w", encoding="utf-8") as f:
+                json.dump(dict(things=[dict(entry, **{key: value})]), f)
+            (said,) = in_dir(scratch, publish.things_problems, self.room)
+            self.assertIn(want, said)
+        shutil.copyfile(os.path.join(self.work, "proj", "things.json"), os.path.join(scratch, "proj", "things.json"))
+        with open(os.path.join(scratch, "proj", "thing-table.bin"), "ab") as f:
+            f.write(b"\0\0\0\0")
+        self.assertEqual(in_dir(scratch, publish.things_problems, self.room),
+                         ["thing table: proj/thing-table.bin is not the file the things step wrote: run that step again",
+                          f"thing table: proj/thing-table.bin is a file the web's reader would refuse: {len(self.outputs['thing-table.bin']) + 4} bytes, "
+                          f"but {entry['vertices']} corners and {entry['triangles']} triangles of 2-byte indices take {len(self.outputs['thing-table.bin'])}"])
+        os.remove(os.path.join(scratch, "proj", "thing-table.webp"))
+        self.assertIn("thing table: proj/thing-table.webp is missing", in_dir(scratch, publish.things_problems, self.room))
+        os.remove(os.path.join(scratch, "proj", "things.json"))
+        self.assertEqual(in_dir(scratch, publish.things_problems, self.room), ["things: proj/things.json is missing (the things step has not run)"])
+        self.assertIsNone(in_dir(scratch, publish.things_block, self.room))
+
+    def test_4_the_step_writes_the_same_bytes_again(self):
+        step(self.work, "things")
+        self.assertEqual(self.read_outputs(), self.outputs)
+
+    def test_5_a_thing_whose_box_holds_no_mesh_is_refused_by_name(self):
+        work = os.path.join(T4, "things-ghost")
+        ghost = dict(TABLE, id="ghost", walls=[dict(wall="window", u=[4.5, 5.5], d=[0.07, 1.5])], mirror=dict(wall="window", about=5.0, keep="left"))
+        write_room(work, dict(self.cfg, things=[ghost]))
+        shutil.copytree(os.path.join(self.work, "data"), os.path.join(work, "data"))
+        r = subprocess.run([sys.executable, "-X", "utf8", STEP_PY, "things", "room.json"], cwd=work, env=ENV, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("thing ghost: its box holds no triangle of the scan's mesh (walls window, y 0..1.5): nothing to cut", r.stderr)
+        self.assertEqual(os.listdir(os.path.join(work, "proj")), [])
+
+    def test_6_the_config_is_one_the_checker_takes(self):
+        import check_room  # noqa: PLC0415
+        self.assertEqual(check_room.check(self.cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
 
 
 # --- B16: the ceiling relief's fill, padding and spacing -------------------------------------------------------

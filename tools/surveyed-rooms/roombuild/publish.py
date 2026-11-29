@@ -7,11 +7,14 @@ the ceiling and floor photographs at each published size (largest first) with th
 rectangle each overhead photograph covers, the reliefs, the detail tiles' grid, count and index,
 the glazing per opening and what the scan said about it, the config the files were built from (its
 SHA-256), the tools' commit and the meshoptimizer that simplified each GHR1 file, the inputs taken
-from another work directory, and every published file's size and hash.
+from another work directory, and every published file's size and hash. For a room whose config has
+`things` (what stands in it, cut from the scan's mesh by the things step) it also says, for each,
+which two files hold it, how many corners and triangles, where it stands and how it was repaired.
 
 This is schema version 2, the version the web's reader takes
 (packages/web/src/components/surveyed-room/survey-record.ts; its Zod schema is the authority).
-record_faults() repeats that reader's refusals, so a build finds out before it publishes.
+record_faults() repeats that reader's refusals, so a build finds out before it publishes. The
+`things` block is optional in version 2: a reader that does not know it draws the room without them.
 
 The record always goes to build/; for a room whose survey.outputs.manifest names it, it is
 published too. The Grand Hall publishes exactly its nine files and its detail folder, as build.sh
@@ -19,8 +22,9 @@ does, so `git diff` on its folder stays empty. The detail folder is replaced who
 replaces it, so a tile a rebuild no longer makes does not linger.
 
 publish() refuses (before copying anything) when the scan disagrees with a window's glass
-(build/glass.json), when a relief was meshed with another checkout's meshoptimizer, and, for a
-room that publishes its record, when the web's reader would refuse that record.
+(build/glass.json), when a relief was meshed with another checkout's meshoptimizer, when a thing's
+files are not the ones the things step wrote for this config's entry (proj/things.json), and, for
+a room that publishes its record, when the web's reader would refuse that record.
 """
 import datetime
 import hashlib
@@ -31,7 +35,10 @@ import re
 import shutil
 import subprocess
 
+import roomlib
+
 from . import atlas as atlas_step
+from . import things as things_step
 from .legacy import ROOMS
 
 SCHEMA_VERSION = 2
@@ -67,6 +74,12 @@ OVERHEAD_EXTENT_TOLERANCE = 0.005
 # The reader's HEIGHT_TOLERANCE: a wall above the heights the atlas's strips cover, and a ceiling
 # drawn flat (one without a relief) from the tallest wall's top.
 HEIGHT_TOLERANCE = 0.005
+# A thing in the record (the `things` block): its id is a config id, and these are the keys a reader is
+# given, taken as they stand from the things step's report. Its bounds may lie this far outside the
+# outline's box and the room's height (the positions are float32, the outline is not).
+THING_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+THING_KEYS = ("id", "name", "mesh", "picture", "vertices", "triangles", "bounds", "source", "repair")
+THING_REACH_TOLERANCE = 0.005
 
 
 def sha256(path):
@@ -86,6 +99,7 @@ def output_files(room):
     names += [f["file"] for f in o.get("floor", [])]
     if o.get("ceilingRelief"):
         names.append(o["ceilingRelief"])
+    names += [name for thing in room.things() for name in roomlib.thing_files(thing["id"])]
     return names
 
 
@@ -374,6 +388,9 @@ def shape_faults(record):
             if not _increasing(ceiling_relief.get("heightRange")):
                 out.append(f"ceiling.relief.heightRange is {ceiling_relief.get('heightRange')!r}; it must be [low, high], two numbers that increase")
 
+    if "things" in record:   # optional: a room with nothing cut from its scan has no such block
+        out += thing_shape_faults(record["things"])
+
     files = record.get("files")
     if not isinstance(files, dict):
         out.append(f"files is {files!r}, not an object")
@@ -388,6 +405,82 @@ def shape_faults(record):
                 out.append(f"files: {name!r} has bytes {entry.get('bytes')!r}; it must be a whole number from 0")
             if not is_text(entry.get("sha256"), SHA256):
                 out.append(f"files: {name!r} has sha256 {entry.get('sha256')!r}, not a lower-case hex SHA-256")
+    return out
+
+
+def thing_shape_faults(things):
+    """The shapes of the record's `things` block: a list (never null: a room with none has no key),
+    each entry an object with an id and a name that are not empty, the plain names of its mesh and
+    its picture, its corners and triangles as whole numbers from 1, its bounds (`min` and `max`, each
+    x y z, finite, no `min` above its `max`) and the source "scan-mesh". Those are the reader's
+    rules. Three are held tighter here, since the tools write nothing looser: the id is a config id,
+    a mesh has three corners at least, and `repair` (which the reader drops: it is for people) is an
+    object."""
+    if not _array(things):
+        return [f"things is {things!r}, not a list" + (" (the things step has not run)" if things is None else "")]
+    out = []
+    for i, t in enumerate(things):
+        if not isinstance(t, dict):
+            out.append(f"things[{i}] is {t!r}, not an object")
+            continue
+        name = f"thing {t.get('id')!r}"
+        if not is_text(t.get("id"), THING_ID):
+            out.append(f"things[{i}].id is {t.get('id')!r}; it must be lower-case words joined by '-'")
+        if not (is_text(t.get("name")) and t["name"]):
+            out.append(f"{name}: name is {t.get('name')!r}; it must be a string that is not empty")
+        for key in ("mesh", "picture"):
+            if not is_text(t.get(key), FILE_NAME):
+                out.append(f"{name}: {key} {t.get(key)!r} is not a plain file name")
+        if not _texels(t.get("vertices"), 3):
+            out.append(f"{name}: vertices is {t.get('vertices')!r}; it must be a whole number from 3")
+        if not _texels(t.get("triangles"), 1):
+            out.append(f"{name}: triangles is {t.get('triangles')!r}; it must be a whole number from 1")
+        bounds = t.get("bounds")
+        if not (isinstance(bounds, dict) and _numbers(bounds.get("min"), 3) and _numbers(bounds.get("max"), 3)):
+            out.append(f"{name}: bounds is {bounds!r}; it must be min and max, each [x, y, z], three finite numbers")
+        elif any(low > high for low, high in zip(bounds["min"], bounds["max"])):
+            out.append(f"{name}: bounds {bounds} has a min above its max")
+        if t.get("source") != things_step.SOURCE:
+            out.append(f"{name}: source is {t.get('source')!r}; it must be {things_step.SOURCE!r}")
+        if not isinstance(t.get("repair"), dict):
+            out.append(f"{name}: repair is {t.get('repair')!r}, not an object")
+    return out
+
+
+def thing_cross_faults(record):
+    """The `things` block against the rest of a record whose shapes hold: no id twice; each mesh and
+    picture listed in `files` (the reader's rules) and named by nothing else; the mesh file as long
+    as its corners and triangles make it (the VTH1 layout, roombuild/things.py: the reader holds the
+    file's length to `files` and the record's counts to the file's header, and a record alone can
+    show a disagreement only through the length); and the bounds inside the outline's box and the
+    room's height, to THING_REACH_TOLERANCE. The header's counts and the mesh's own bounding box
+    are compared with the file itself at publish (thing_mesh_faults)."""
+    out = []
+    files, room, things = record["files"], record["room"], record["things"]
+    ids = [t["id"] for t in things]
+    out += [f"things: id {v!r} is used twice" for v in sorted({v for v in ids if ids.count(v) > 1})]
+    taken = list(record["atlas"]["files"]) + list(record["ceiling"]["files"]) + list(record["floor"]["files"]) + [record["relief"]["file"]]
+    if "relief" in record["ceiling"]:
+        taken.append(record["ceiling"]["relief"]["file"])
+    xs, zs = [p[0] for p in room["outline"]], [p[1] for p in room["outline"]]
+    low = (min(xs), 0.0, min(zs))
+    high = (max(xs), room["ceilingHeight"], max(zs))
+    for t in things:
+        name = f"thing {t['id']!r}"
+        for key in ("mesh", "picture"):
+            if t[key] not in files:
+                out.append(f"{name}: {key} names {t[key]!r}, which is missing from files (not built?)")
+            if t[key] in taken:
+                out.append(f"{name}: {key} names {t[key]!r}, which another part of the record names too")
+            taken.append(t[key])
+        want = things_step.mesh_length(t["vertices"], t["triangles"])
+        if t["mesh"] in files and files[t["mesh"]]["bytes"] != want:
+            out.append(f"{name}: {t['mesh']!r} is {files[t['mesh']]['bytes']} bytes, but {t['vertices']} corners and "
+                       f"{t['triangles']} triangles make a file of {want}")
+        for axis, k in (("x", 0), ("y", 1), ("z", 2)):
+            if t["bounds"]["min"][k] < low[k] - THING_REACH_TOLERANCE or t["bounds"]["max"][k] > high[k] + THING_REACH_TOLERANCE:
+                out.append(f"{name}: bounds run from {t['bounds']['min'][k]} m to {t['bounds']['max'][k]} m along {axis}, "
+                           f"outside the room ({low[k]} m to {high[k]} m)")
     return out
 
 
@@ -461,6 +554,8 @@ def cross_faults(record):
     if "relief" not in record["ceiling"] and heights and abs(room["ceilingHeight"] - max(heights)) > HEIGHT_TOLERANCE:
         out.append(f"room.ceilingHeight is {room['ceilingHeight']} m, but the tallest wall is {max(heights)} m high and the ceiling "
                    f"has no relief: a flat ceiling must meet the walls' tops to within {HEIGHT_TOLERANCE * 1000:g} mm")
+    if "things" in record:
+        out += thing_cross_faults(record)
     return out
 
 
@@ -531,14 +626,82 @@ def survey_record(room):
         openings=[dict(id=o["id"], wall=o["wall"], glazing=o["glazing"],
                        planes=o.get("glass", {}).get("planes"), frostedBelow=o.get("glass", {}).get("frostedBelow"))
                   for o in room.cfg["openings"] if o["kind"] == "window" and o["glazing"] != "none"],
-        files=files,
     )
     cr = room.survey.get("ceilingRelief")
     if cr:
         record["ceiling"]["relief"] = dict(file=room.survey["outputs"]["ceilingRelief"], id=cr["id"], ppm=cr["ppm"],
                                            reference=room.cfg["ceiling"]["height"], heightRange=cr["heightRange"],
                                            convention="u = planner x, v = planner z, y = reference - depth")
+    if room.things():       # no key at all for a room without them: its record is as it was
+        record["things"] = things_block(room)
+    record["files"] = files
     return record
+
+
+def things_block(room):
+    """The record's `things`: one entry for each of the config's, in its order, with the keys a reader
+    is given (THING_KEYS), taken from the things step's report (proj/things.json). None before that
+    step has run; a thing the report does not hold is left out, and things_problems() says so."""
+    report = _json(os.path.join("proj", things_step.REPORT))
+    if report is None:
+        return None
+    built = {t["id"]: t for t in report["things"]}
+    return [{key: built[t["id"]][key] for key in THING_KEYS} for t in room.things() if t["id"] in built]
+
+
+def things_problems(room):
+    """What stands between a room's things and their publishing: no report, a thing the report does
+    not hold or holds for another config's entry (its box, its mirror or its name changed since the
+    things step ran), a file that is not the one that step wrote (its size and SHA-256 are in the
+    report), or a mesh file whose header and bounding box are not what the report says (the web's
+    reader holds the record's counts and bounds to the file). The record's block is copied from the
+    report, so this is what ties the record to the files beside it."""
+    if not room.things():
+        return []
+    where = f"proj/{things_step.REPORT}"
+    report = _json(os.path.join("proj", things_step.REPORT))
+    if report is None:
+        return [f"things: {where} is missing (the things step has not run)"]
+    built = {t["id"]: t for t in report["things"]}
+    out = []
+    for thing in room.things():
+        entry = built.get(thing["id"])
+        if entry is None:
+            out.append(f"thing {thing['id']}: not in {where}: run the things step again")
+            continue
+        if entry["config"] != thing:
+            out.append(f"thing {thing['id']}: {where} holds it as cut for another config's entry: run the things step again")
+        for name, want in entry["files"].items():
+            path = os.path.join("proj", name)
+            if not os.path.exists(path):
+                out.append(f"thing {thing['id']}: proj/{name} is missing")
+            elif os.path.getsize(path) != want["bytes"] or sha256(path) != want["sha256"]:
+                out.append(f"thing {thing['id']}: proj/{name} is not the file the things step wrote: run that step again")
+        out += [f"thing {thing['id']}: {fault}" for fault in thing_mesh_faults(entry)]
+    return out
+
+
+def thing_mesh_faults(entry):
+    """What the web's reader would refuse of a thing's mesh file as the report (and so the record)
+    describes it: a file it cannot parse (roombuild/things.py read_mesh, the reader's refusals), counts
+    that are not the ones in the file's header, or bounds that are not the file's own bounding box."""
+    path = os.path.join("proj", entry["mesh"])
+    if not os.path.exists(path):
+        return []                       # named as missing by the caller
+    with open(path, "rb") as f:
+        data = f.read()
+    try:
+        positions, _, tris = things_step.read_mesh(data)
+    except ValueError as wrong:
+        return [f"proj/{entry['mesh']} is a file the web's reader would refuse: {wrong}"]
+    out = []
+    if (entry["vertices"], entry["triangles"]) != (len(positions), len(tris)):
+        out.append(f"the report gives it {entry['vertices']} corners and {entry['triangles']} triangles, but proj/{entry['mesh']} "
+                   f"holds {len(positions)} and {len(tris)}")
+    own = dict(min=[float(v) for v in positions.min(axis=0)], max=[float(v) for v in positions.max(axis=0)])
+    if entry["bounds"] != own:
+        out.append(f"the report gives its bounds as {entry['bounds']}, but proj/{entry['mesh']}'s own are {own}")
+    return out
 
 
 def reader_faults(room, record):
@@ -556,13 +719,15 @@ def write_record(room):
         f.write("\n")
     for fault in reader_faults(room, record):
         print(f"survey.json: the web's reader would refuse this record: {fault}")
+    for problem in things_problems(room):
+        print(f"not publishable: {problem}")
     return record
 
 
 def publish(room, dest):
     """Copies the outputs (and survey.json when the config publishes one) to dest."""
     record = write_record(room)
-    problems = publish_problems(record) + [f"survey.json: {fault}" for fault in reader_faults(room, record)]
+    problems = publish_problems(record) + things_problems(room) + [f"survey.json: {fault}" for fault in reader_faults(room, record)]
     if problems:
         raise SystemExit("publish refused (nothing copied):\n" + "\n".join(f"  - {p}" for p in problems))
     os.makedirs(dest, exist_ok=True)
