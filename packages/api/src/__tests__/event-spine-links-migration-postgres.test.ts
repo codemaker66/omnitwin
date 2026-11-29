@@ -1522,7 +1522,18 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       listed: await count("SELECT count(*)::int AS count FROM event_link_reviews WHERE binding_review_id IS NULL"),
       made: await venueEvents(p.venueId),
     }).toEqual({ functions: ["spine_join_old_records", "spine_undo_joins"], joins: 0, listed: 0, made: 0 });
-    // The release's call, made again, says why, in a count, and changes nothing.
+    // Work its step 0 would do: an open question whose record a writer has since given an event.
+    const x = await event(p, "X");
+    const answered = await enquiry(p, { replied: true });
+    await q("UPDATE enquiries SET event_id = $2 WHERE id = $1", [answered, x]);
+    await q(`INSERT INTO event_link_reviews (venue_id, subject_kind, subject_id, reason, detail, candidate_event_ids)
+      VALUES ($1, 'enquiry', $2, 'reaches_many_events', 'TEST ONLY open question.', '{}')`, [p.venueId, answered]);
+    // Every table the function can write, as a fingerprint of its rows.
+    const written = async (): Promise<Row | undefined> => (await q(`SELECT ${["event_link_reviews", "event_link_joins", "enquiries",
+      "opportunities", "proposals", "proposal_deposit_requests", "events", "event_phases"].map((table) =>
+      `(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) FROM ${table} t) AS ${table}`).join(", ")}`)).rows[0];
+    const beforeTheCall = await written();
+    // The release's call, made again, says why, in a count, and changes nothing at all: not even step 0's work.
     const { client, notices } = await noticing();
     try {
       expect((await client.query("SELECT * FROM spine_join_old_records(250)")).rows[0])
@@ -1531,8 +1542,27 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     } finally {
       client.release();
     }
+    expect(await written()).toEqual(beforeTheCall);
     // The nightly's call (no bound) joins all 251.
     expect(await runJoin()).toEqual({ joined: 251, events_made: 151, listed: 0, deals_skipped: 0 });
+  }, 180_000);
+
+  it("is dropped whole by the engineering note's rollback, as written there", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    // Step 5 of the note's rollback, its one SQL block, run as written.
+    const note = (await readFile(resolve(import.meta.dirname, "../../../../docs/engineering/the-spine.md"), "utf8")).replace(/\r\n/gu, "\n");
+    const step = note.indexOf("**Drop what the migration added**");
+    const open = note.indexOf("```sql\n", step), close = note.indexOf("```", open + 7);
+    if (step < 0 || open < 0 || close < 0) throw new Error("The note's rollback block was not found");
+    await q(note.slice(open + 7, close));
+    expect((await q(`SELECT
+      (SELECT array_agg(proname::text ORDER BY proname) FROM pg_proc
+        WHERE proname IN ('spine_join_old_records', 'spine_undo_joins', 'event_link_is_kept')) AS functions,
+      to_regclass('public.event_link_joins') IS NULL AND to_regclass('public.event_link_reviews') IS NULL AS tables_gone,
+      (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'event_id'
+        AND table_name IN ('enquiries', 'opportunities', 'proposals')) AS links`)).rows[0])
+      .toEqual({ functions: null, tables_gone: true, links: 0 });
   }, 180_000);
 
   it("counts exactly what its three loops read: the same predicates in its text, and as many records as a run then joins", async () => {

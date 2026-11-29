@@ -635,7 +635,7 @@ ignore them. (The backup branch remains the last resort.)
    BEGIN;
    SET LOCAL lock_timeout = '5s';
    DROP FUNCTION IF EXISTS spine_undo_joins();
-   DROP FUNCTION IF EXISTS spine_join_old_records();
+   DROP FUNCTION IF EXISTS spine_join_old_records(integer);
    DROP TABLE IF EXISTS event_link_reviews;
    DROP TABLE IF EXISTS event_link_joins;
    DROP TRIGGER IF EXISTS proposals_event_link_kept ON proposals;
@@ -660,7 +660,9 @@ ignore them. (The backup branch remains the last resort.)
    ```
 
    The statements undo the migration's steps in reverse, object by object: the undo
-   and the join functions, the two tables, the three triggers before their function,
+   and the join functions (the join by its signature, `(integer)`: a drop that names no
+   argument finds no such function and skips; a suite runs this block as written), the
+   two tables, the three triggers before their function,
    the indexes before the keys and the keys before the columns, then the
    single-column client-account key back in place before the venue-pinned one goes,
    and last the deal's `(id, venue_id)` key, which nothing else references. A
