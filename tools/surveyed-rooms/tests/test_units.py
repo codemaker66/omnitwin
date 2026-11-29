@@ -199,6 +199,86 @@ class Floor(unittest.TestCase):
             with open(os.path.join(work, "old", "proj", name), "rb") as f1, open(os.path.join(work, "new", "proj", name), "rb") as f2:
                 self.assertEqual(f1.read(), f2.read(), name)
 
+    # floor.patch_floor (gate B29) on a made-up floor of 3 x 2 m from x -1.5 and z 1.0: column j is x -1.5 + (j + 0.5) / ppm,
+    # row i is z 1.0 - (i + 0.5) / ppm.
+    X0, Z1 = -1.5, 1.0
+
+    def made_up_floor(self, ppm, seed=29):
+        return np.random.default_rng(seed).random((2 * ppm, 3 * ppm, 3))
+
+    def test_a_floor_patch_is_the_floor_a_stated_way_off_feathered_inward(self):
+        """The rectangle x 0.0..0.5 by z -0.2..0.2 takes the floor 0.6 m towards -x and 0.3 m towards +z. Inside the
+        rectangle less its feather the result is the source's texels exactly; outside it nothing changes, exactly;
+        between, each texel is a blend of what lay there and the source, as far in from the nearest edge as
+        atlas.patch's ramp says: nothing on the edge's own texels, everything from 5 cm in."""
+        for ppm in (100, 120, 20):
+            F = self.made_up_floor(ppm)
+            before = F.copy()
+            out = floor.patch_floor(F, [(0.0, 0.5, -0.2, 0.2, -0.6, 0.3)], self.X0, self.Z1, float(ppm))
+            self.assertTrue(same(F, before), "the floor handed in was changed")
+            r0, r1, c0, c1 = round(0.8 * ppm), round(1.2 * ppm), round(1.5 * ppm), round(2.0 * ppm)
+            up, left = round(0.3 * ppm), round(0.6 * ppm)                  # + z is up the image
+            was, src, got = F[r0:r1, c0:c1], F[r0 - up:r1 - up, c0 - left:c1 - left], out[r0:r1, c0:c1]
+            feather = round(0.05 * ppm)                                     # 5, 6 and 1 texels
+            self.assertEqual(feather, roomlib.FLOOR_PATCH_FEATHER * ppm)
+            # how many texels in from the rectangle's nearest edge each texel lies (0 along the edge itself)
+            depth = np.minimum.outer(np.minimum(np.arange(r1 - r0), np.arange(r1 - r0)[::-1]),
+                                     np.minimum(np.arange(c1 - c0), np.arange(c1 - c0)[::-1]))
+            inside, edge = depth >= feather, depth == 0
+            self.assertTrue(inside.any() and edge.any())
+            self.assertTrue(same(got[inside], src[inside]), f"{ppm} px/m: not the source's texels inside the feather")
+            self.assertTrue(same(got[edge], was[edge]), f"{ppm} px/m: the edge's own texels changed")
+            outside = np.ones(F.shape[:2], bool)
+            outside[r0:r1, c0:c1] = False
+            self.assertTrue(same(out[outside], F[outside]), f"{ppm} px/m: a texel outside the rectangle changed")
+            alpha = np.clip(depth / feather, 0, 1)[..., None]
+            self.assertTrue(np.allclose(got, was * (1 - alpha) + src * alpha, rtol=0, atol=1e-15))
+            band = ~inside & ~edge
+            if ppm > 20:                                                     # at 20 px/m the feather is the edge's texels alone
+                self.assertTrue(band.any())
+                low, high = np.minimum(was, src)[band], np.maximum(was, src)[band]
+                self.assertTrue(np.all((got[band] > low) & (got[band] < high)), "a texel of the feather is not between the two")
+                # one texel further in, a texel holds more of the source: 1/5 a texel at 100 px/m, 1/6 at 120
+                row = (r1 - r0) // 2
+                share = (got[row, :feather + 1, 0] - was[row, :feather + 1, 0]) / (src[row, :feather + 1, 0] - was[row, :feather + 1, 0])
+                self.assertTrue(np.allclose(share, np.arange(feather + 1) / feather))
+
+    def test_floor_patches_take_from_the_floor_as_it_was(self):
+        """Every patch takes from the floor as it was handed in. A patch whose source is another patch's rectangle
+        gets what lay there before, whichever is listed first; where two rectangles overlap, the later lies over
+        the earlier; and the edges and the offset are rounded to whole texels."""
+        ppm = 100
+        F = self.made_up_floor(ppm)
+        a = (0.0, 0.5, -0.2, 0.2, -0.6, 0.3)         # takes from x -0.6..-0.1, z 0.1..0.5
+        b = (-1.2, -0.7, -0.6, -0.2, 1.2, 0.4)       # takes from a's own rectangle
+        inner = (slice(5, -5), slice(5, -5))
+        for order in ([a, b], [b, a]):
+            out = floor.patch_floor(F, order, self.X0, self.Z1, float(ppm))
+            self.assertTrue(same(out[120:160, 30:80][inner], F[80:120, 150:200][inner]), "b took a's work, not the floor as it was")
+            self.assertTrue(same(out[80:120, 150:200][inner], F[50:90, 90:140][inner]))
+        self.assertTrue(same(floor.patch_floor(F, [a, b], self.X0, self.Z1, float(ppm)), floor.patch_floor(F, [b, a], self.X0, self.Z1, float(ppm))))
+        # c overlaps a's right half and takes from elsewhere: listed after a it lies over a there, listed before it a lies over c
+        c = (0.25, 0.75, -0.2, 0.2, 0.0, -0.5)
+        over = (slice(85, 115), slice(180, 195))      # full strength in both: 5 texels inside each one's edges
+        self.assertTrue(same(floor.patch_floor(F, [a, c], self.X0, self.Z1, float(ppm))[over], F[135:165, 180:195]))
+        self.assertTrue(same(floor.patch_floor(F, [c, a], self.X0, self.Z1, float(ppm))[over], F[55:85, 120:135]))
+        # x 0.004..0.496 is columns 150 to 200 still, and 0.604 m is 60 texels
+        rounded = floor.patch_floor(F, [(0.004, 0.496, -0.204, 0.196, -0.604, 0.296)], self.X0, self.Z1, float(ppm))
+        self.assertTrue(same(rounded, floor.patch_floor(F, [a], self.X0, self.Z1, float(ppm))))
+        self.assertTrue(same(floor.patch_floor(F, [], self.X0, self.Z1, float(ppm)), F))
+
+    def test_a_floor_patch_off_the_photograph_is_refused(self):
+        """check_room holds a patch and its source inside the outline; the function itself stops at the photograph's
+        edge rather than wrap round it or copy less than it was asked."""
+        F = self.made_up_floor(100)
+        for patch, want in (((1.2, 1.7, -0.2, 0.2, -0.6, 0.0), "floor-patch x 1.2..1.7, z -0.2..0.2: not a rectangle of the floor photograph"),
+                            ((0.0, 0.5, -0.2, 0.2, 0.0, -1.0), "its source, +0 m along x and -1 m along z, reaches outside the floor photograph"),
+                            ((0.0, 0.5, -0.2, 0.2, 1.2, 0.0), "its source, +1.2 m along x and +0 m along z, reaches outside the floor photograph"),
+                            ((0.5, 0.0, -0.2, 0.2, -0.6, 0.0), "not a rectangle of the floor photograph")):
+            with self.assertRaises(ValueError) as caught:
+                floor.patch_floor(F, [patch], self.X0, self.Z1, 100.0)
+            self.assertIn(want, str(caught.exception))
+
 
 class Projection(unittest.TestCase):
     """project.project with use_occluders(config) is the untouched module: identical for the Grand

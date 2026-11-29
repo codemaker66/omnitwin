@@ -33,6 +33,11 @@ _TO_PLANNER = {
 # step, gate B26). check_room holds the strip to the wall.
 BEHIND_STRIP = 0.10
 
+# A `floor-patch` edit: how far inside its rectangle's edge (metres) the patch reaches full strength
+# (the floor step, gate B29), as a wall's patch does over survey.atlas.featherTexels. check_room
+# holds the rectangle to twice this each way.
+FLOOR_PATCH_FEATHER = 0.05
+
 
 def thing_files(thing_id):
     """The two published files of one of the config's `things`: its mesh and its picture."""

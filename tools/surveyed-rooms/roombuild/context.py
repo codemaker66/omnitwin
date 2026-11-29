@@ -27,6 +27,7 @@ GATES = {
     "B17": "floor refills skipped: no refill.shift",
     "B18": "outline not a rectangle: floor texels outside it masked",
     "B19": "boards run along z: refills roll along rows",
+    "B29": "a rectangle of the floor's photograph taken from the same floor a stated way off",
     "B20": "patch copied from another wall (the atlas and the detail tiles)",
     "B23": "elevation tiles narrower than the wall's rounded length: the wall ends at its tiles' last column",
     "B24": "stray texels allowed: a covered texel the renderer placed off its own centre is left out of its tile",
@@ -279,6 +280,13 @@ class Room:
     def floor_refills(self):
         return [e for e in self.cfg["edits"] if e["type"] == "floor-refill"]
 
+    def floor_patches(self):
+        """`floor-patch` edits in config order (gate B29): (x0, x1, z0, z1, dx, dz), planner metres. The
+        rectangle x0..x1 by z0..z1 of the floor's photograph takes the same floor dx along x and dz
+        along z from it (floor.patch_floor). None for the Grand Hall."""
+        return [(e["x"][0], e["x"][1], e["z"][0], e["z"][1], e["from"]["dx"], e["from"]["dz"])
+                for e in self.cfg["edits"] if e["type"] == "floor-patch"]
+
     def things(self):
         """The config's `things` (gate B28): what stands in the room and is cut from the scan's mesh to stay
         in its picture. An empty list for a room without the key, as the Grand Hall."""
@@ -342,6 +350,9 @@ class Room:
             add("B18", "floor")
         if self.cfg["floor"].get("boardsRun", "x") == "z" and "shift" in refill:
             add("B19", "floor")
+        for x0, x1, z0, z1, dx, dz in self.floor_patches():
+            add("B29", f"floor x {x0:g}..{x1:g}, z {z0:g}..{z1:g}",
+                f"from {dx:+g} m along x and {dz:+g} m along z: x {x0 + dx:g}..{x1 + dx:g}, z {z0 + dz:g}..{z1 + dz:g}")
         for e in self.cfg["edits"]:
             if e["type"] == "patch" and e["mode"] == "copy":
                 add("B20", f"wall {e['wall']}", f"from {e['from']['wall']}")

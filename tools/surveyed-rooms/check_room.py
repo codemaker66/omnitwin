@@ -6,6 +6,7 @@ Schema: a built-in validator for the subset of JSON Schema that room.schema.json
 refuses any other keyword, so the schema stays inside it); when the `jsonschema` package can be
 imported (not under -I), the schema is also checked with its Draft 2020-12 validator.
 Geometry: a closed, simple outline running counter-clockwise with positive area; unique ids;
+a floor-patch's rectangle and its source inside the outline, the source clear of every floor-patch;
 openings inside their walls and not overlapping; edits inside their walls, with their sources;
 fittings, occluders, columns, domes and ceiling or floor regions inside the outline; things (what
 is cut from the scan's mesh to stand in the room) with their boxes in order, before their walls
@@ -419,12 +420,64 @@ def check_glass(rep, o, c):
     rep.fact(f"{label}: {width} wide, v {sill}..{top:.3f}, planes {[p['depth'] for p in planes]}")
 
 
+def rectangle_in_outline(room, x0, x1, z0, z1):
+    """Whether a rectangle of the plan (planner x and z) lies inside the room's outline: its corners inside it
+    or on it, and no wall of the outline running through it (a rectangle laid across a pier that stands into
+    the room has all four corners in the room and the pier's walls through its middle)."""
+    verts = room["walls"]["vertices"]
+    count = len(verts)
+    planes = [(1.0, 0.0, x0), (-1.0, 0.0, -x1), (0.0, 1.0, z0), (0.0, -1.0, -z1)]
+    if any(not (inside(room, x, z) or roomlib.distance_to_outline(verts, x, z) < TOL) for x in (x0, x1) for z in (z0, z1)):
+        return False
+    return not any(roomlib.length_inside(planes, verts[i], verts[(i + 1) % count], TOL) > TOL for i in range(count))
+
+
+def check_floor_patch(rep, room, k, e, rectangles):
+    """A `floor-patch` edit (gate B29), edit k of the config: its rectangle of the floor's photograph in order
+    and wide enough for its feather, an offset that is not nothing, the rectangle and its source both inside
+    the outline, and the source clear of every floor-patch rectangle, its own among them (`rectangles`: each
+    one's edit number and x0, x1, z0, z1). A source that overlapped one would copy the mark that patch covers:
+    every patch takes from the floor as it was before any of them."""
+    label = f"edit {k} ({e['type']})"
+    (x0, x1), (z0, z1) = e["x"], e["z"]
+    dx, dz = e["from"]["dx"], e["from"]["dz"]
+    feather = roomlib.FLOOR_PATCH_FEATHER
+    sound = True
+    for axis, a0, a1 in (("x", x0, x1), ("z", z0, z1)):
+        if not a0 < a1:
+            rep.error(f"{label}: {axis} {a0}..{a1} is not in order")
+            sound = False
+        elif a1 - a0 < 2 * feather - TOL:
+            rep.error(f"{label}: {axis} {a0}..{a1} is narrower than twice the feather ({2 * feather:g} m): a floor-patch is "
+                      f"feathered inward over {feather:g} m from each edge, so none of it would be laid at full strength")
+    if dx == 0 and dz == 0:
+        rep.error(f"{label}: from.dx and from.dz are both 0: the rectangle would take itself")
+        sound = False
+    if not sound:
+        return
+    s0, s1, t0, t1 = x0 + dx, x1 + dx, z0 + dz, z1 + dz
+    if not rectangle_in_outline(room, x0, x1, z0, z1):
+        rep.error(f"{label}: x {x0}..{x1}, z {z0}..{z1} is not inside the room's outline")
+    if not rectangle_in_outline(room, s0, s1, t0, t1):
+        rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, is not inside the room's outline")
+    for other, a0, a1, b0, b1 in rectangles:
+        if max(s0, a0) < min(s1, a1) - TOL and max(t0, b0) < min(t1, b1) - TOL:
+            whose = "its own rectangle" if other == k else f"the rectangle of edit {other} (floor-patch)"
+            rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, overlaps {whose}: "
+                      "it would copy what that rectangle is there to cover")
+    rep.fact(f"{label} x {x0:7.3f}..{x1:7.3f}  z {z0:7.3f}..{z1:7.3f}  from x {s0:7.3f}..{s1:7.3f}  z {t0:7.3f}..{t1:7.3f}")
+
+
 def check_edits(rep, room, wmap, openings):
+    floor_patches = [(k, *sorted(e["x"]), *sorted(e["z"])) for k, e in enumerate(room["edits"]) if e["type"] == "floor-patch"]
     for k, e in enumerate(room["edits"]):
         label = f"edit {k} ({e['type']})"
         if e["type"] == "floor-refill":
             if not inside(room, *e["centre"]):
                 rep.error(f"{label}: centre {e['centre']} is outside the outline")
+            continue
+        if e["type"] == "floor-patch":
+            check_floor_patch(rep, room, k, e, floor_patches)
             continue
         w = wmap.get(e["wall"])
         if w is None:

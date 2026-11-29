@@ -16,6 +16,8 @@ synthetic room built for it (seconds each).
   labels as before; with survey.wallViews.strayTexels the corners step leaves them out and the
   wall is labelled and coloured; more of them than allowed, or a grid in the wrong place, still
   stop the build.
+- B29: a floor-patch edit through the floor step: its rectangle of the flattened floor is the same
+  floor a stated way off, with no refill.shift and, with one, after the refills.
 - B19: the floor refills roll along the boards towards the middle, for boards along z (rows) and
   along x (columns).
 - B28: the things step as the build runs it, on a made-up scan of a table before a wall: cut clear
@@ -1682,6 +1684,57 @@ class FloorRefills(unittest.TestCase):
                 self.assertTrue(np.array_equal(refilled[inner], want[inner]), f"boards along {boards}, disc ({cx}, {cz})")
                 self.assertFalse(np.allclose(refilled[inner], other[inner]))
             self.assertTrue(np.array_equal(refilled[0, :10], plain[0, :10]), "a texel outside the discs moved")
+
+
+# --- B29: a rectangle of the floor taken from the same floor a stated way off ------------------------------------
+
+class FloorPatches(unittest.TestCase):
+    """The floor step on a made-up floor of 6 x 4 m at 20 texels a metre, where the feather (5 cm) is one texel: the
+    rectangle x 0.5..1.5 by z -1.0..0.0 (columns 70 to 90, rows 40 to 60) takes the floor 2 m towards -x and 0.5 m
+    towards +z (40 columns to the left, 10 rows up)."""
+    PATCH = dict(type="floor-patch", x=[0.5, 1.5], z=[-1.0, 0.0], **{"from": dict(dx=-2.0, dz=0.5)})
+    INSIDE = (slice(41, 59), slice(71, 89))             # the rectangle less its edge's own texels
+    SOURCE = (slice(31, 49), slice(31, 49))
+
+    def flatten(self, name, edits, refill):
+        work = os.path.join(T4, f"floor-patch-{name}")
+        room = write_room(work, config(RECT, ["front", "window", "rear", "fire"], edits=edits, refill=refill))
+        yy, xx = np.mgrid[0:80, 0:120]
+        rgb = np.stack([0.3 + 0.05 * np.sin(xx / 3.1) + 0.04 * np.cos(yy / 2.3), 0.25 + 0.03 * np.sin((xx + 2 * yy) / 4.7),
+                        0.2 + 0.02 * np.cos(xx / 5.3 - yy / 3.9)], -1).astype(np.float32)
+        np.savez_compressed(os.path.join(work, "proj", "floor.npz"), rgb=rgb, weight=np.ones((80, 120), np.float32))
+        with open(os.path.join(work, "proj", "floor-patches.json"), "w") as f:
+            json.dump([], f)
+        floor.flatten(room, os.path.join(work, "proj", "floor.npz"), os.path.join(work, "proj", "floor-flat.npz"), 20.0)
+        return room, np.load(os.path.join(work, "proj", "floor-flat.npz"))["rgb"]
+
+    def assertPatched(self, patched, plain):
+        self.assertTrue(np.array_equal(patched[self.INSIDE], plain[self.SOURCE]), "the rectangle is not the floor a stated way off")
+        self.assertFalse(np.allclose(patched[self.INSIDE], plain[self.INSIDE]))
+        outside = np.ones(plain.shape[:2], bool)
+        outside[self.INSIDE] = False
+        self.assertTrue(np.array_equal(patched[outside], plain[outside]), "a texel outside the rectangle, or on its edge, changed")
+
+    def test_a_rectangle_takes_the_flattened_floor_with_no_refill_shift(self):
+        import check_room  # noqa: PLC0415
+        _, plain = self.flatten("plain", [], False)
+        room, patched = self.flatten("patched", [self.PATCH], False)
+        self.assertPatched(patched, plain)
+        self.assertEqual([(r["gate"], r["where"], r["note"]) for r in room.ledger() if r["gate"] in ("B17", "B19", "B29")],
+                         [("B17", "floor", "the boards' repeat along their run is not measured"),
+                          ("B29", "floor x 0.5..1.5, z -1..0", "from -2 m along x and +0.5 m along z: x -1.5..-0.5, z -0.5..0.5")])
+        self.assertEqual(check_room.check(room.cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
+
+    def test_a_rectangle_is_laid_after_the_refills(self):
+        """With a refill.shift the discs are refilled first, and the patch takes the refilled floor: here its source
+        holds a disc's middle."""
+        disc = dict(type="floor-refill", centre=[-1.0, 0.0], radius=0.4)
+        _, plain = self.flatten("plain-shift", [], True)
+        _, refilled = self.flatten("refilled", [disc], True)
+        room, both = self.flatten("refilled-patched", [disc, self.PATCH], True)
+        self.assertFalse(np.allclose(refilled[self.SOURCE], plain[self.SOURCE]), "the disc changed nothing in the patch's source")
+        self.assertPatched(both, refilled)
+        self.assertEqual([r["gate"] for r in room.ledger() if r["gate"] in ("B17", "B19", "B29")], ["B19", "B29"])
 
 
 # --- B28: a thing cut from the scan's mesh -------------------------------------------------------------------------

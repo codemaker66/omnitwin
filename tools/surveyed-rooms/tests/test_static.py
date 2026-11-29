@@ -209,6 +209,9 @@ class MalformedConfigs(unittest.TestCase):
         ("no panorama size", lambda room: room["source"]["panoramas"].pop("size"), "schema $.source.panoramas: missing size"),
         # Room does not read this one, but the plan's first lines multiply by it.
         ("a word for a number", lambda room: room["survey"]["wallViews"].__setitem__("ppm", "fine"), "schema $.survey.wallViews.ppm: expected number"),
+        # The ledger reads a floor patch's offset for its row (B29).
+        ("a floor patch with no offset", lambda room: room["edits"].insert(0, {"type": "floor-patch", "x": [0.0, 0.5], "z": [0.0, 0.5]}),
+         "schema $.edits[0]: must match exactly one of oneOf"),
     )
 
     @classmethod
@@ -431,6 +434,57 @@ class CheckRoom(unittest.TestCase):
         def strip(room):
             room["occluders"] = [o for o in room["occluders"] if o["fitting"] != "electrolier-rear"]
         self.assertIn("fitting electrolier-rear: no occluder", self.errors(strip))
+
+    def test_a_floor_patch_is_held_to_the_floor(self):
+        """A `floor-patch` edit (gate B29): the schema closes it, and the checker holds its rectangle and its source to
+        the outline and its source clear of every floor-patch rectangle, its own among them. The patches here are
+        added after the Saloon's own edits, in the middle of its floor."""
+        count = len(roomlib.load(SALOON)["edits"])
+        label = f"edit {count} (floor-patch)"
+
+        def patch(**changes):
+            return dict(dict(type="floor-patch", x=[-1.0, -0.5], z=[0.0, 0.5], **{"from": dict(dx=1.0, dz=0.0)}), **changes)
+
+        def add(*edits):
+            return lambda r: r["edits"].extend(edits)
+
+        for change, want in (
+                (add(patch(x=[-0.5, -1.0])), f"{label}: x -0.5..-1.0 is not in order"),
+                (add(patch(z=[0.5, 0.5])), f"{label}: z 0.5..0.5 is not in order"),
+                (add(patch(z=[0.0, 0.08])), f"{label}: z 0.0..0.08 is narrower than twice the feather (0.1 m)"),
+                (add(patch(**{"from": dict(dx=0.0, dz=0)})), f"{label}: from.dx and from.dz are both 0: the rectangle would take itself"),
+                (add(patch(x=[5.9, 6.3])), f"{label}: x 5.9..6.3, z 0.0..0.5 is not inside the room's outline"),
+                # in the window wall's recess and on past its end, where the room is 24 cm shallower
+                (add(patch(x=[3.5, 4.2], z=[-3.7, -3.55])), f"{label}: x 3.5..4.2, z -3.7..-3.55 is not inside the room's outline"),
+                # by the front wall: the rectangle is in the room and its source, a metre on, is behind the wall
+                (add(patch(x=[5.0, 5.5])), f"{label}: its source, x 6.000..6.500, z 0.000..0.500, is not inside the room's outline"),
+                (add(patch(**{"from": dict(dx=0.3, dz=0.2)})), f"{label}: its source, x -0.700..-0.200, z 0.200..0.700, overlaps its own rectangle"),
+                (add(patch(), patch(x=[-3.0, -2.5], **{"from": dict(dx=1.8, dz=0.3)})),
+                 f"edit {count + 1} (floor-patch): its source, x -1.200..-0.700, z 0.300..0.800, overlaps the rectangle of edit {count} (floor-patch)")):
+            self.assertIn(want, self.errors(change))
+        # the schema's own refusals: the edit matches no edit type, and the floor patch's branch says why
+        for edit, want in ((dict(type="floor-patch", x=[-1.0, -0.5], z=[0.0, 0.5]), "missing from"),
+                           (patch(radius=0.4), "unexpected property radius"),
+                           (patch(x=[0.0, 0.5, 1.0]), "more than 2 items"),
+                           (patch(**{"from": dict(dx="left", dz=0.0)}), 'expected number, got "left"'),
+                           (patch(**{"from": dict(dx=1.0)}), "missing dz"),
+                           (patch(**{"from": dict(dx=1.0, dz=0.0, mirror=True)}), "unexpected property mirror")):
+            said = self.errors(add(edit))
+            self.assertIn(f"schema $.edits[{count}]: must match exactly one of oneOf (", said)
+            self.assertIn(want, said)
+        # what passes: a patch with its note; two patches whose sources overlap each other; a rectangle that ends on the front wall
+        self.assertEqual(self.errors(add(patch(note="A made-up mark."))), "")
+        self.assertEqual(self.errors(add(patch(), patch(z=[1.0, 1.5], **{"from": dict(dx=1.2, dz=-0.9)}))), "")
+        self.assertEqual(self.errors(add(patch(x=[5.6, 6.095], z=[2.8, 3.2], **{"from": dict(dx=0.0, dz=-0.5)}))), "")
+        _, room = variant(SALOON, "saloon-check.room.json", add(patch()))
+        self.assertIn(f"{label} x  -1.000.. -0.500  z   0.000..  0.500  from x   0.000..  0.500  z   0.000..  0.500", check(room, manifest=False).facts)
+        # A room with a fin 10 cm thick standing 3 m into it from its south wall: a rectangle across the fin has all four
+        # corners in the room and two walls through it.
+        fin = dict(walls=dict(vertices=[[3.0, 2.0], [3.0, -2.0], [0.05, -2.0], [0.05, 1.0], [-0.05, 1.0], [-0.05, -2.0], [-3.0, -2.0], [-3.0, 2.0]]))
+        self.assertFalse(check_room.rectangle_in_outline(fin, -0.5, 0.5, 0.0, 0.5))
+        self.assertTrue(check_room.rectangle_in_outline(fin, -0.5, 0.5, 1.2, 1.8))             # past the fin's tip
+        self.assertTrue(check_room.rectangle_in_outline(fin, 0.05, 3.0, -2.0, 2.0))            # the whole room east of the fin, its edges on the walls
+        self.assertFalse(check_room.rectangle_in_outline(fin, 2.5, 3.5, 0.0, 1.0))
 
     def test_copy_patch_source_must_fit(self):
         def copy(room):

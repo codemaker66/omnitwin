@@ -483,6 +483,28 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["type", "x", "z", "from"],
+          "description": "Fill a rectangle of the floor photograph from the same floor a stated way off: where something stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open door's leaf). Every texel of the rectangle takes the flattened floor's texel from.dx along x and from.dz along z from it, the offset rounded to whole texels, feathered inward over 5 cm. Every patch takes from the floor as it was before any of them. check_room holds the rectangle and its source inside the outline and the source clear of every floor-patch rectangle.",
+          "properties": {
+            "type": { "const": "floor-patch" },
+            "x": { "$ref": "#/$defs/pair", "description": "The rectangle along planner x: its low and high edge." },
+            "z": { "$ref": "#/$defs/pair", "description": "The rectangle along planner z: its low and high edge." },
+            "from": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["dx", "dz"],
+              "description": "Where the floor is taken from, as an offset from the rectangle: the texel at (x, z) takes the one at (x + dx, z + dz). Not both 0.",
+              "properties": {
+                "dx": { "type": "number" },
+                "dz": { "type": "number" }
+              }
+            },
+            "note": { "$ref": "#/$defs/note" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["type", "id", "wall", "u", "v"],
           "description": "A varnished canvas whose sharpest photograph carries a veil of reflected light: the edges of the paint inside the frame's slip. The veil is measured against every view of the canvas and taken off the wall's photographs (the atlas and the detail tiles); with veil false the canvas is only returned to its photograph's level.",
           "properties": {
