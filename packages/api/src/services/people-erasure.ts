@@ -1420,11 +1420,21 @@ export interface WrittenCopy {
 /** An occasion no enquiry has: where the writers' title puts it shows what comes before it. */
 const PROBE_OCCASION = "\u0000";
 
-/** The name makeEnquiryEvent gives an event it makes for this enquiry with this occasion: the writers' own seed
- *  (enquiryEventSeed) through createEventFor's own naming (eventNameOfSeed), with no day. */
+/**
+ * A string as the database keeps it: the writers cut a title by UTF-16 units, so a cut can split a character in
+ * two, and node-postgres writes the half left (a lone surrogate) as U+FFFD. The same as
+ * String.prototype.toWellFormed (ES2024), which the packages' TypeScript library (ES2022) does not declare. With
+ * the u flag a whole pair is one code point outside this range, so only a lone half matches.
+ */
+function asStored(text: string): string {
+  return text.replace(/[\uD800-\uDFFF]/gu, "�");
+}
+
+/** The name makeEnquiryEvent gives an event it makes for this enquiry with this occasion, as stored: the writers'
+ *  own seed (enquiryEventSeed) through createEventFor's own naming (eventNameOfSeed), with no day. */
 function writersName(enquiry: { readonly name: string; readonly email: string }, eventType: string | null): string {
   const seed = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, eventType });
-  return eventNameOfSeed({ title: seed.title, eventType: seed.eventType, startsAt: null }, "UTC").name;
+  return asStored(eventNameOfSeed({ title: seed.title, eventType: seed.eventType, startsAt: null }, "UTC").name);
 }
 
 /** The house's own name for an event with this occasion and no title, with no day. */
@@ -1444,7 +1454,8 @@ function untitledName(eventType: string | null): string {
  * as part of the copy.
  */
 export function writtenCopyOf(enquiry: { readonly name: string; readonly email: string }): WrittenCopy {
-  const client = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, eventType: null }).clientName;
+  const copied = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, eventType: null }).clientName;
+  const client = copied === null ? null : asStored(copied);
   const alone = writersName(enquiry, null);
   if (alone === untitledName(null)) return { alone: null, withOccasion: null, client };
   const probed = writersName(enquiry, PROBE_OCCASION);
@@ -1742,8 +1753,11 @@ export async function followEnquiryName(
 function writtenRename(event: ChangeableEvent, before: WrittenCopy, to: EnquiryNaming, timeZone: string): string {
   const after = writtenCopyOf(to);
   if (after.alone === null) return untitledEventName(event, timeZone);
-  if (event.name === before.alone) return after.alone;
   const was = before.withOccasion;
+  // A name so long that the occasion was cut away reads the same as the name alone: the event's occasion says the
+  // writers named it with one.
+  if (was !== null && "cut" in was && event.name === was.cut) return writersName(to, event.event_type);
+  if (event.name === before.alone) return after.alone;
   const now = after.withOccasion;
   if (was !== null && "startsWith" in was && now !== null && "startsWith" in now) {
     return eventNameFor({ title: `${now.startsWith}${event.name.slice(was.startsWith.length)}`, eventType: event.event_type,

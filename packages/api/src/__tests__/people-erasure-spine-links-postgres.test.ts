@@ -1810,6 +1810,29 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await names(edited)).toEqual({ name: "Cy Newname — Wedding", client_name: "Cy Paddededit" });
   });
 
+  it("a name whose last character the writers' cut splits is recognised as the database keeps it: the pass takes it out of an event in use, and an edit carries it", async () => {
+    const v = await venueIn(pool, "a character split by the cut");
+    // 199 units and an astral character: the writers' title cut at 200 units splits it, and the database keeps the
+    // half left as U+FFFD (longer than the API takes today; older or imported rows hold such names).
+    const astral = (lead: string): string => `${lead}${"x".repeat(199 - lead.length)}\u{1F600}`;
+    const { personId: ffion } = await keptByAnInk(v, "Ffion Astralkept");
+    const spareName = astral("Ffion ");
+    const spare = await enquiry(v, { contactId: ffion, name: spareName, at: longAgo });
+    const made = await openAsEvent(v, spare);
+    await longSince("enquiries", spare);
+    expect(await names(made)).toEqual({ name: `${spareName.slice(0, 199)}�`, client_name: spareName });
+    await planOn(v, made);
+    await passKeeps(v, ffion);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+
+    const askedName = astral("Gwen ");
+    const asked = await enquiry(v, { name: askedName });
+    const edited = await openAsEvent(v, asked);
+    expect(await names(edited)).toEqual({ name: `${askedName.slice(0, 199)}�`, client_name: askedName });
+    expect((await edit(v, asked, { name: "Gwen Shortname" })).statusCode).toBe(200);
+    expect(await names(edited)).toEqual({ name: "Gwen Shortname — Wedding", client_name: "Gwen Shortname" });
+  });
+
   it("a live writer's event whose name staff set to the bare name holds the writers' copy (the name with no occasion): the pass takes it out, and an edit carries it", async () => {
     const v = await venueIn(pool, "maker's form, a writer's event renamed bare");
     const { personId: di } = await keptByAnInk(v, "Di Barekept");
