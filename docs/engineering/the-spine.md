@@ -93,7 +93,7 @@ deals the join itself puts on one event meet at once and the second is listed.
 `{"status":"notice","message":"spine_join_old_records: N records to consider, at most 250: joining them now"}`
 (the join ran in the release) or `... N records to consider, more than 250: nothing
 joined; the nightly run joins them` (it waits; one of the two is always there, a count
-only); and (2) when it waits, the next morning's Event rules run: its `joinRun`
+only, and no other migration's notice is printed there); and (2) when it waits, the next morning's Event rules run: its `joinRun`
 (`joined`, `eventsMade`, `listed`, `dealsSkipped`) and its counts.
 
 Its steps:

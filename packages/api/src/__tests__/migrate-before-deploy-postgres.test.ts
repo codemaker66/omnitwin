@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { MIGRATIONS_FOLDER, migratePending } from "../scripts/migrate-before-deploy.js";
+import { MIGRATIONS_FOLDER, deployLogNotice, migratePending } from "../scripts/migrate-before-deploy.js";
 
 // The pre-deploy migrator on an isolated PostgreSQL: a database that has
 // never been migrated reaches the whole journal in one run, a second run
@@ -74,6 +74,41 @@ describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated Post
 
     const second = await migratePending(target);
     expect(second).toEqual({ appliedBefore: first.local, appliedAfter: first.local, local: first.local });
+  }, 300_000);
+
+  it("another notice raised during the migrate run is not printed; the join's line still is", async () => {
+    if (admin === null || sourceUrl === undefined) throw new Error("no admin database");
+    const database = `${TEST_DATABASE}_log`;
+    const setup = new Pool({ connectionString: admin });
+    try {
+      await setup.query(`DROP DATABASE IF EXISTS ${database}`);
+      await setup.query(`CREATE DATABASE ${database}`);
+    } finally {
+      await setup.end();
+    }
+    try {
+      // The deployment log's reader, as the script wires it. A fresh run raises the join's line; a second run
+      // raises the migrator's own notices (its ledger's schema and table already exist), which are not the join's.
+      const notices: string[] = [];
+      const printed: string[] = [];
+      const reader = (message: string): void => {
+        notices.push(message);
+        deployLogNotice(message, (line) => { printed.push(line); });
+      };
+      await migratePending(withDatabase(sourceUrl, database), reader);
+      await migratePending(withDatabase(sourceUrl, database), reader);
+      expect(notices.filter((message) => !message.startsWith("spine_join_old_records: ")).length).toBeGreaterThan(0);
+      expect(printed).toEqual([
+        JSON.stringify({ status: "notice", message: "spine_join_old_records: 0 records to consider, at most 250: joining them now" }),
+      ]);
+    } finally {
+      const teardown = new Pool({ connectionString: admin });
+      try {
+        await teardown.query(`DROP DATABASE IF EXISTS ${database}`);
+      } finally {
+        await teardown.end();
+      }
+    }
   }, 300_000);
 
   it("reads the migrations from the API package's own drizzle folder", () => {

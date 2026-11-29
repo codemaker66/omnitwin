@@ -70,6 +70,15 @@ async function appliedCount(pool: Queryable): Promise<number> {
  *  left it to the nightly run (a count, never a record's text). */
 export type NoticeReader = (message: string) => void;
 
+/** The fixed start of the two NOTICE lines the spine's join of old records raises in its migration. */
+const JOIN_NOTICE_PREFIX = "spine_join_old_records: ";
+
+/** What of a migration's NOTICEs reaches the deployment log: the spine's join's lines only, recognised by
+ *  their fixed start, so no later migration can put text there by raising a notice. */
+export function deployLogNotice(message: string, write: (line: string) => void): void {
+  if (message.startsWith(JOIN_NOTICE_PREFIX)) write(JSON.stringify({ status: "notice", message }));
+}
+
 /** Apply every journal entry the database has not recorded, with the driver
  *  the API itself would use for this URL. Idempotent: a second run applies
  *  nothing and reports the same counts. */
@@ -129,8 +138,10 @@ async function main(): Promise<void> {
   }
   runTailGate();
   const outcome = await migratePending(databaseUrl, (message) => {
-    // eslint-disable-next-line no-console -- the deployment log is the operator's record
-    console.log(JSON.stringify({ status: "notice", message }));
+    deployLogNotice(message, (line) => {
+      // eslint-disable-next-line no-console -- the deployment log is the operator's record
+      console.log(line);
+    });
   });
   if (outcome.appliedAfter !== outcome.local) {
     throw new MigrationError(`The ledger holds ${String(outcome.appliedAfter)} migrations; the journal has ${String(outcome.local)}.`);
