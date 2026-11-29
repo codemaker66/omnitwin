@@ -74,6 +74,11 @@ const SATURDAY = Date.parse("2031-08-09T00:00:00.000Z");
 const LABEL = "writers";
 const APPLICATION_NAME = `spine_${LABEL}`;
 
+const WAITS_ON_A_DEAL = {
+  error: "This enquiry's event waits on a deal that has no event yet: an open deal of the enquiry's own, or the deal one of its proposals sits under. The nightly join of old records decides that deal first, and this enquiry with it.",
+  code: "ENQUIRY_EVENT_WAITS_ON_A_DEAL",
+};
+
 const SEVERAL_EVENTS = {
   error: "This enquiry's dates, deals, proposals or floor plan already reach more than one event, so a person needs to choose which. It will be on the list of joins to check.",
   code: "ENQUIRY_REACHES_SEVERAL_EVENTS",
@@ -330,6 +335,31 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     await joinOldRecords();
     expect(await questionsOn(enquiryId)).toEqual([{ reason: "reaches_many_events", resolved_at: null }]);
     expect(await enquiryEvent(enquiryId)).toBeNull();
+  });
+
+  it("opening an enquiry as an event while the join decides a deal of it first is refused in those words and makes nothing; the join then settles it", async () => {
+    const v = await venue("waits on a deal, opened");
+    // Worked and open, and nothing of its own reaches an event, but an open deal of its own has no event yet.
+    const enquiryId = await enquiry(v);
+    const own = await dealIn(pool, v.venueId, "qualified", enquiryId);
+    // Its reply, which gives an enquiry its event as a side effect, abstains here without a word.
+    expect((await reportReply(v, enquiryId)).statusCode).toBeLessThan(300);
+    expect(await enquiryEvent(enquiryId)).toBeNull();
+    const before = await eventCount(v.venueId);
+
+    const response = await openAsEvent(v.admin, enquiryId);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json<unknown>()).toEqual(WAITS_ON_A_DEAL);
+    expect(await eventCount(v.venueId)).toBe(before);
+    expect(await enquiryEvent(enquiryId)).toBeNull();
+
+    // The join decides the deal and the enquiry together: one event for both.
+    await joinOldRecords();
+    const madeForBoth = await enquiryEvent(enquiryId);
+    expect(madeForBoth).not.toBeNull();
+    const [ownRow] = (await pool.query<{ event_id: string | null }>("SELECT event_id FROM opportunities WHERE id = $1", [own])).rows;
+    expect(ownRow?.event_id).toBe(madeForBoth);
+    expect(await eventCount(v.venueId)).toBe(before + 1);
   });
 
   it("opening that enquiry as an event is refused and makes nothing; the join lists it", async () => {
@@ -677,7 +707,7 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     expect(await eventCount(v.venueId)).toBe(1);
   });
 
-  it("a quote priced for an enquiry makes its event, with or without a deal named", async () => {
+  it("a quote priced for an enquiry makes its event; with an open deal of its own that has no event, it leaves the enquiry to the join, which settles both", async () => {
     const v = await venue("a quote");
     const alone = await enquiry(v);
     const withDeal = await enquiry(v);
@@ -685,14 +715,20 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     for (const response of [await priceQuote(v, { enquiryId: alone }), await priceQuote(v, { enquiryId: withDeal, opportunityId: dealId })]) {
       expect(response.statusCode, response.body).toBe(201);
     }
-    const events = [await enquiryEvent(alone), await enquiryEvent(withDeal)];
-    expect(events).not.toContain(null);
-    expect(new Set(events).size).toBe(2);
-    expect(await eventCount(v.venueId)).toBe(2);
+    // The join decides the open deal first, and the enquiry with it: the quote writes no event there.
+    expect(await enquiryEvent(alone)).not.toBeNull();
+    expect(await enquiryEvent(withDeal)).toBeNull();
+    expect(await eventCount(v.venueId)).toBe(1);
 
     await joinOldRecords();
     expect(await questionsOn(alone)).toEqual([]);
     expect(await questionsOn(withDeal)).toEqual([]);
+    const settled = await enquiryEvent(withDeal);
+    expect(settled).not.toBeNull();
+    expect(settled).not.toBe(await enquiryEvent(alone));
+    const [dealRow] = (await pool.query<{ event_id: string | null }>("SELECT event_id FROM opportunities WHERE id = $1", [dealId])).rows;
+    expect(dealRow?.event_id).toBe(settled);
+    expect(await eventCount(v.venueId)).toBe(2);
   });
 
   it("a quote naming a proposal waits on the proposal before taking its enquiry, so a proposal being sent never deadlocks with it", async () => {

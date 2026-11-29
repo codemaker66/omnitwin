@@ -217,9 +217,11 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     // An approval works the enquiry, which gets its event (services/enquiry-event.ts): what of the
     // enquiry's own reaches an event is read (its held dates, deals and proposals, its floor plan, and
     // what its proposals with no event reach through their deposit requests and agreements), and a new
-    // event is made with its phases and linked.
+    // event is made with its phases and linked; first, whether the join decides a deal of it before it (an open
+    // deal of its own with no event that no open question holds back: event_link_reviews).
     schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
     schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventLinkReviews,
   ];
   const savedTwinSlugs = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
 
@@ -255,7 +257,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     await pool.query(
       `TRUNCATE venues, spaces, configurations, enquiries, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
         bookings, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
-        proposal_contract_versions`,
+        proposal_contract_versions, event_link_reviews`,
     );
     // The venue's clock, as the real column's default gives it (a new event is made on it).
     await pool.query(

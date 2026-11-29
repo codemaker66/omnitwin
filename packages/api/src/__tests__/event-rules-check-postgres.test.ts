@@ -118,7 +118,7 @@ function theLine(run: CommandRun): unknown {
 const count = z.number().int().nonnegative();
 const MigrationsSchema = z.object({ applied: count, local: count, pending: z.array(z.string()) }).strict();
 const JoinRunSchema = z.union([
-  z.object({ joined: count, eventsMade: count, listed: count }).strict(),
+  z.object({ joined: count, eventsMade: count, listed: count, dealsSkipped: count }).strict(),
   z.object({ error: z.string() }).strict(),
 ]);
 const ReadLineSchema = z.object({
@@ -290,7 +290,7 @@ describe.skipIf(target === undefined)("the event rules: the operator's read and 
   it("joins one unjoined worked chain with --join, and the counts then read zero", async () => {
     const report = readReport(await checkEventRules(db, { join: true }));
 
-    expect(report.joinRun).toEqual({ joined: 4, eventsMade: 1, listed: 0 });
+    expect(report.joinRun).toEqual({ joined: 4, eventsMade: 1, listed: 0, dealsSkipped: 0 });
     const eventId = await eventOf("enquiries", chain.enquiryId);
     expect(eventId).not.toBeNull();
     expect(await eventOf("opportunities", chain.dealId)).toBe(eventId);
@@ -303,7 +303,7 @@ describe.skipIf(target === undefined)("the event rules: the operator's read and 
     expect(exitCodeOf(report)).toBe(0);
 
     // Run again, it has nothing left to do.
-    expect(readReport(await checkEventRules(db, { join: true })).joinRun).toEqual({ joined: 0, eventsMade: 0, listed: 0 });
+    expect(readReport(await checkEventRules(db, { join: true })).joinRun).toEqual({ joined: 0, eventsMade: 0, listed: 0, dealsSkipped: 0 });
   });
 
   it("reports the open questions and October's list by reason, and leaves the status to the counts", async () => {
@@ -354,7 +354,7 @@ describe.skipIf(target === undefined)("the event rules: the operator's read and 
       joinsToCheck: { possibly_same_event: 1, reaches_many_events: 1 },
       reviewList: { event_status_derived: 1 },
       migrations: { applied: journalTags.length, local: journalTags.length, pending: [] },
-      joinRun: { joined: 0, eventsMade: 0, listed: 0 },
+      joinRun: { joined: 0, eventsMade: 0, listed: 0, dealsSkipped: 0 },
     });
     for (const field of SPINE_INVARIANT_FIELDS) expect(printed[field]).toBe(0);
   }, 120_000);

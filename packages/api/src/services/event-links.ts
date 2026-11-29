@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import { EnquiryStatusSchema, OPEN_OPPORTUNITY_STAGES, enquiryMayBecomeEvent } from "@omnitwin/types";
 import { enquiries, eventLinkReviews, events, opportunities } from "../db/schema.js";
 import { sqlStateOf } from "../utils/sql-state.js";
-import { enquiryEventNaming, eventReached, makeEnquiryEvent, type EnquiryForEvent } from "./enquiry-event.js";
+import { enquiryEventNaming, eventReached, makeEnquiryEvent, readEnquiryWaits, type EnquiryForEvent } from "./enquiry-event.js";
 import {
   createEventFor,
   enquiryReachesAnotherEvent,
@@ -98,6 +98,8 @@ export type DealEventOutcome =
   | { readonly ok: true; readonly eventId: string }
   /** Made with no event: its enquiry's records reach several events, and the join lists the enquiry. */
   | { readonly ok: true; readonly eventId: null; readonly waitsFor: "enquiry" }
+  /** Made with no event: the join decides a deal first, and then the enquiry and this deal with it. */
+  | { readonly ok: true; readonly eventId: null; readonly waitsFor: "the join" }
   /** That event already has an open deal, or an older open deal of the enquiry waits for it: this one is not made. */
   | { readonly ok: false; readonly code: "EVENT_HAS_OPEN_DEAL"; readonly dealId: string };
 
@@ -328,8 +330,9 @@ export async function eventForNewDeal(conn: BindConn, deal: NewDeal): Promise<De
   if (waiting !== null) return { ok: false, code: "EVENT_HAS_OPEN_DEAL", dealId: waiting };
   if (enquiry.eventId !== null) return unlessOpenDeal(conn, enquiry.eventId);
 
-  const reached = eventReached(await readEnquiryReach(conn, enquiry));
+  const reached = eventReached(await readEnquiryReach(conn, enquiry), await readEnquiryWaits(conn, enquiry));
   if (reached.kind === "several") return { ok: true, eventId: null, waitsFor: "enquiry" };
+  if (reached.kind === "waits") return { ok: true, eventId: null, waitsFor: "the join" };
   if (reached.kind === "one") {
     const outcome = await unlessOpenDeal(conn, reached.eventId);
     if (outcome.ok) await setEnquiryEvent(conn, enquiry.id, reached.eventId);

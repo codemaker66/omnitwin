@@ -59,6 +59,9 @@ export interface JoinRun {
   readonly joined: number;
   readonly eventsMade: number;
   readonly listed: number;
+  /** Deals it went on to write or list but left, a row they need being held by a writer or changed while it
+   *  read them: not listed, decided again by a later run. */
+  readonly dealsSkipped: number;
 }
 
 /** A join that failed and was rolled back whole: its error's name and code, never its message. */
@@ -100,7 +103,7 @@ export interface EventRulesOptions {
 }
 
 const count = z.number().int().nonnegative();
-const JoinRowSchema = z.object({ joined: count, events_made: count, listed: count });
+const JoinRowSchema = z.object({ joined: count, events_made: count, listed: count, deals_skipped: count });
 const ReasonRowSchema = z.object({ reason: z.string(), count });
 const ApartRowSchema = z.object({ apart: count });
 
@@ -163,9 +166,9 @@ async function joinOldRecords(db: Database, statementTimeoutMs: number): Promise
       await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
       await tx.execute(sql`SELECT set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`);
       await tx.execute(sql`SET LOCAL idle_in_transaction_session_timeout = '30s'`);
-      const result = await tx.execute(sql`SELECT joined, events_made, listed FROM spine_join_old_records()`);
+      const result = await tx.execute(sql`SELECT joined, events_made, listed, deals_skipped FROM spine_join_old_records()`);
       const row = JoinRowSchema.parse(result.rows[0]);
-      return { joined: row.joined, eventsMade: row.events_made, listed: row.listed };
+      return { joined: row.joined, eventsMade: row.events_made, listed: row.listed, dealsSkipped: row.deals_skipped };
     });
   } catch (error: unknown) {
     return { error: describeFailure(error) };

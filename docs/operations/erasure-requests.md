@@ -246,8 +246,12 @@ The nightly cleanup (`scripts/run-cleanup.ts`, `services/people-retention.ts`) r
 - for every enquiry linked to nobody, sent from an address no live person at its venue holds, last touched more
   than 24 months ago and never booked or contracted, with its receipts, notices and guest lead.
 
-Who is looked at is decided from their own records first: someone in touch through those, or kept for a booking or
-a contract with nothing left to remove, is never a candidate, so they cannot hold the queue up night after night.
+Who is looked at is decided from their own records first: someone in touch through those is not a candidate, and
+nor is someone kept for a booking or a contract whose every enquiry that never became a booking is kept too, read
+through the same links their step reads, so such people do not hold the queue up night after night. The step then
+checks everything of theirs, the records merged into them included: it can still keep a few the reading took up
+(what keeps them is on a merged record, or the reading counts as another person's an event the step counts as
+theirs), and the reading never passes over someone the step would take.
 A night acts on at most 100 people and 200 lone enquiries, looks at no more than 500 of each, oldest first, starts
 no step after two and a half minutes (the job stops at five, and the passes after this one need their time), and
 leaves the rest for the next night (the People Book's backfill falls due together in 2028, so expect a few nights of

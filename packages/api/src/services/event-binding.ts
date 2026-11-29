@@ -349,9 +349,16 @@ export interface EnquiryReach {
   /** The live events its undeleted proposals with no event reach (the join's
    *  proposals_reach, read for the enquiry's proposals). */
   readonly proposals: readonly string[];
+  /** The live events the deals of its undeleted proposals with no event are
+   *  in, where the deal is not the enquiry's own (another enquiry's, or none's):
+   *  the join's other_deals, which decide only when nothing of its own reaches
+   *  an event. */
+  readonly crossDeals: readonly string[];
 }
 
-const EnquiryReachRow = z.object({ held: z.array(z.string()), plan: z.array(z.string()), proposals: z.array(z.string()) });
+const EnquiryReachRow = z.object({
+  held: z.array(z.string()), plan: z.array(z.string()), proposals: z.array(z.string()), cross_deals: z.array(z.string()),
+});
 
 /**
  * What of the enquiry's own reaches a live event of its venue, read as the
@@ -360,17 +367,20 @@ const EnquiryReachRow = z.object({ held: z.array(z.string()), plan: z.array(z.st
  * undeleted deals (source_enquiry_id) and undeleted proposals (enquiry_id) are
  * joined to; (B) those its floor plan is linked to (event_configuration_links);
  * and what its undeleted proposals with no event reach, as the join's
- * proposals_reach reads them: a proposal's deal's live event; the live event
- * its deposit request in force names; or its own floor plan's live events,
- * when that plan is linked to exactly one, or to several for a proposal that
- * must have an event (sent; with an agreement; with a deposit request in
- * force; or a draft for a deal or an enquiry). A proposal that names only a
- * deal is that deal's, not the enquiry's. The deposit request's event needs
- * no venue test: the request's keys pin its proposal and its event to the
- * request's own venue. The join holds that reading as text inside its own
- * body, not as a function the writers could call, so this is the same SQL.
- * Each set distinct and in id order, as the join holds them. One statement of
- * plain reads, under the enquiry's lock the caller already holds; no lock is
+ * proposals_reach reads them for an enquiry: a proposal's deal's live event
+ * when the deal is the enquiry's own (a proposal under another enquiry's deal,
+ * or under a deal with no enquiry, is read apart by the join, and that deal's
+ * event is none of the enquiry's own paths); the live event its deposit request
+ * in force names; or its own floor plan's live events, when that plan is linked
+ * to exactly one, or to several for a proposal that must have an event (sent;
+ * with an agreement; with a deposit request in force; or a draft for a deal or
+ * an enquiry). A proposal that names only a deal is that deal's, not the
+ * enquiry's. The deposit request's event needs no venue test: the request's
+ * keys pin its proposal and its event to the request's own venue. The join
+ * holds that reading as text inside its own body, not as a function the
+ * writers could call, so this is the same SQL. Each set distinct and in id
+ * order, as the join holds them. One statement of plain reads, under the
+ * enquiry's lock the caller already holds; no lock is
  * taken here.
  */
 export async function readEnquiryReach(
@@ -398,6 +408,7 @@ export async function readEnquiryReach(
         CROSS JOIN LATERAL (
           SELECT e.id AS event_id FROM opportunities o JOIN events e ON e.id = o.event_id
             WHERE o.id = s.opportunity_id AND e.venue_id = s.venue_id AND e.deleted_at IS NULL
+              AND o.source_enquiry_id = ${enquiry.id}
           UNION ALL
           SELECT e.id FROM proposal_deposit_requests d JOIN events e ON e.id = d.event_id
             WHERE d.proposal_id = s.id AND d.cancelled_at IS NULL AND e.deleted_at IS NULL
@@ -414,11 +425,19 @@ export async function readEnquiryReach(
         ) r
         WHERE s.venue_id = ${enquiry.venueId} AND s.deleted_at IS NULL AND s.event_id IS NULL
           AND s.enquiry_id = ${enquiry.id}
-        ORDER BY 1) AS proposals
+        ORDER BY 1) AS proposals,
+      ARRAY(SELECT DISTINCT e.id::text
+        FROM proposals s
+        JOIN opportunities o ON o.id = s.opportunity_id AND o.venue_id = s.venue_id
+        JOIN events e ON e.id = o.event_id AND e.venue_id = s.venue_id AND e.deleted_at IS NULL
+        WHERE s.venue_id = ${enquiry.venueId} AND s.enquiry_id = ${enquiry.id} AND s.deleted_at IS NULL AND s.event_id IS NULL
+          AND o.source_enquiry_id IS DISTINCT FROM ${enquiry.id}
+        ORDER BY 1) AS cross_deals
   `);
   const reach = EnquiryReachRow.safeParse(result.rows[0]);
   if (!reach.success) throw new Error("The enquiry's reach returned no answer");
-  return reach.data;
+  const { cross_deals: crossDeals, ...own } = reach.data;
+  return { ...own, crossDeals };
 }
 
 /**

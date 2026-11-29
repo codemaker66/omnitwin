@@ -1,11 +1,13 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   CLOSED_ENQUIRY_STATES,
   EnquiryStatusSchema,
+  OPEN_OPPORTUNITY_STAGES,
   enquiryMayBecomeEvent,
   holdsEmailAddress,
   occasionLabel,
 } from "@omnitwin/types";
+import { z } from "zod";
 import { enquiries, events } from "../db/schema.js";
 import {
   createEventFor,
@@ -76,7 +78,8 @@ export type EnquiryEventRefusal =
   | "ENQUIRY_NOT_SENT"
   | "NOT_A_BOOKING_ENQUIRY"
   | "ENQUIRY_CLOSED"
-  | "ENQUIRY_REACHES_SEVERAL_EVENTS";
+  | "ENQUIRY_REACHES_SEVERAL_EVENTS"
+  | "ENQUIRY_EVENT_WAITS_ON_A_DEAL";
 
 export type EnquiryEventOutcome =
   | { readonly ok: true; readonly eventId: string; readonly created: boolean }
@@ -121,10 +124,54 @@ export type EnquiryReachDecision =
   | { readonly kind: "one"; readonly eventId: string }
   /** Several, or paths that disagree: a person chooses (the join lists it). */
   | { readonly kind: "several" }
+  /** The join waits for a deal before it settles the enquiry (EnquiryWaits): the writer writes nothing and leaves
+   *  the enquiry to it. */
+  | { readonly kind: "waits" }
   /** Nothing reaches any event. */
   | { readonly kind: "none" };
 
 const SEVERAL: EnquiryReachDecision = { kind: "several" };
+const WAITS: EnquiryReachDecision = { kind: "waits" };
+
+/**
+ * What the join still decides first, before it settles an enquiry nothing of whose own reaches an event: read as
+ * spine_join_old_records reads it (the spine's links migration), clause for clause, where it waits. A writer acts
+ * at once and cannot wait, so where the join would wait it writes nothing (eventReached's "waits").
+ */
+export interface EnquiryWaits {
+  /** A deal that one of its proposals with no event sits under, not its own (another enquiry's, or no enquiry's), of
+   *  the proposal's venue, undeleted and with no event yet: the second answer of the join's other_deals, as every
+   *  round but a last one reads it (its $3 false: a writer is never inside a run's last round). */
+  readonly crossDeal: boolean;
+  /** An undeleted open deal of its own, of its venue, with no event, on which neither it nor the enquiry has an open
+   *  question: one the join's step 2 decides (its loop's reading, its skip of a listed deal or enquiry, and its open
+   *  stage), and the enquiry follows that deal. */
+  readonly ownDeal: boolean;
+}
+
+const EnquiryWaitsRow = z.object({ cross_deal: z.boolean(), own_deal: z.boolean() });
+
+/** The enquiry's EnquiryWaits, in one statement of plain reads, under the enquiry's lock the caller holds. */
+export async function readEnquiryWaits(conn: BindConn, enquiry: { readonly id: string; readonly venueId: string }): Promise<EnquiryWaits> {
+  const openStages = sql.join(OPEN_OPPORTUNITY_STAGES.map((stage) => sql`${stage}`), sql`, `);
+  const result = await conn.execute(sql`
+    SELECT
+      EXISTS (SELECT 1 FROM proposals s
+        JOIN opportunities o ON o.id = s.opportunity_id AND o.venue_id = s.venue_id
+        WHERE s.venue_id = ${enquiry.venueId} AND s.enquiry_id = ${enquiry.id} AND s.deleted_at IS NULL AND s.event_id IS NULL
+          AND o.source_enquiry_id IS DISTINCT FROM ${enquiry.id}
+          AND o.event_id IS NULL AND o.deleted_at IS NULL) AS cross_deal,
+      EXISTS (SELECT 1 FROM opportunities o
+        WHERE o.source_enquiry_id = ${enquiry.id} AND o.venue_id = ${enquiry.venueId}
+          AND o.deleted_at IS NULL AND o.event_id IS NULL AND o.stage IN (${openStages})
+          AND NOT EXISTS (SELECT 1 FROM event_link_reviews l
+            WHERE l.resolved_at IS NULL AND l.binding_review_id IS NULL
+              AND ((l.subject_kind = 'opportunity' AND l.subject_id = o.id)
+                OR (l.subject_kind = 'enquiry' AND l.subject_id = ${enquiry.id})))) AS own_deal
+  `);
+  const row = EnquiryWaitsRow.parse(result.rows[0]);
+  return { crossDeal: row.cross_deal, ownDeal: row.own_deal };
+}
 
 /**
  * Step 1 of the join for an enquiry with no live link, in the join's order:
@@ -133,7 +180,7 @@ const SEVERAL: EnquiryReachDecision = { kind: "several" };
  * enquiry; for an enquiry a new open deal is made from (eventForNewDeal in
  * services/event-links.ts), always, as the join's step 2 makes one.
  */
-export function eventReached(reach: EnquiryReach): EnquiryReachDecision {
+export function eventReached(reach: EnquiryReach, waits: EnquiryWaits): EnquiryReachDecision {
   // Its floor plan and what its proposals with no event reach, together (the join's B with P).
   const besides = [...new Set([...reach.plan, ...reach.proposals])];
   const [held] = reach.held;
@@ -143,6 +190,16 @@ export function eventReached(reach: EnquiryReach): EnquiryReachDecision {
   const [reached] = besides;
   if (besides.length > 1) return SEVERAL;
   if (reached !== undefined) return { kind: "one", eventId: reached };
+  // Nothing of its own reaches an event: the live events of its proposals' deals that are not its own decide (the
+  // join's other_deals), whatever the enquiry's state, but the join waits first while one of those deals has no
+  // event yet; then several, the join lists it; one, it joins it.
+  if (waits.crossDeal && reach.crossDeals.length > 0) return WAITS;
+  const [crossed] = reach.crossDeals;
+  if (reach.crossDeals.length > 1) return SEVERAL;
+  if (crossed !== undefined) return { kind: "one", eventId: crossed };
+  // Where the join would make an event, it waits while such a deal has no event yet, and decides an open deal of the
+  // enquiry's own with no event first (its step 2, before any round that makes): the enquiry then follows that deal.
+  if (waits.crossDeal || waits.ownDeal) return WAITS;
   return { kind: "none" };
 }
 
@@ -236,8 +293,9 @@ export async function ensureEnquiryEvent(conn: BindConn, enquiryId: string, byUs
     if (own !== undefined) return { ok: true, eventId: own.id, created: false };
   }
 
-  const reached = eventReached(await readEnquiryReach(conn, enquiry));
+  const reached = eventReached(await readEnquiryReach(conn, enquiry), await readEnquiryWaits(conn, enquiry));
   if (reached.kind === "several") return { ok: false, code: "ENQUIRY_REACHES_SEVERAL_EVENTS" };
+  if (reached.kind === "waits") return { ok: false, code: "ENQUIRY_EVENT_WAITS_ON_A_DEAL" };
   if (reached.kind === "one") {
     await setEnquiryEvent(conn, enquiry.id, reached.eventId);
     return { ok: true, eventId: reached.eventId, created: false };

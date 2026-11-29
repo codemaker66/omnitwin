@@ -46,7 +46,12 @@ describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated Post
 
   it("brings a fresh database to the whole journal, then applies nothing on a second run", async () => {
     if (target === null) throw new Error("no target database");
-    const first = await migratePending(target);
+    // What the migrations say in NOTICEs reaches the reader the deployment log is given: here the spine's,
+    // whose release run of the join has nothing to consider on a fresh database.
+    const notices: string[] = [];
+    const first = await migratePending(target, (message) => { notices.push(message); });
+    expect(notices.filter((message) => message.startsWith("spine_join_old_records:")))
+      .toEqual(["spine_join_old_records: 0 records to consider, at most 250: joining them now"]);
     expect(first.appliedBefore).toBe(0);
     expect(first.local).toBeGreaterThan(85);
     expect(first.appliedAfter).toBe(first.local);

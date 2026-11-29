@@ -119,6 +119,8 @@ const CARRIERS = [
   "an open deal with no event",
   "a draft proposal reaching nothing",
   "an open deal whose own proposal reaches E2",
+  "a proposal of it under an open deal of no enquiry with no event",
+  "proposals of it under two deals of no enquiry, one in E2 and one with no event",
 ] as const;
 type Carrier = (typeof CARRIERS)[number];
 
@@ -211,17 +213,39 @@ function generate(): readonly Case[] {
   return [...cases.values()];
 }
 
+/** Nothing of the enquiry's own (held dates, deals and proposals in an event, its plan, its proposals with no event) reaches an event. */
+function reachesNothingOwn(k: Case): boolean {
+  const { held, plan, proposals } = k.reach;
+  return held.events.length === 0 && plan.length === 0 && proposals.kind === "nothing";
+}
+
+/**
+ * The rows where the join decides a deal before it settles the enquiry, so a
+ * writer, which acts at once and cannot wait, writes nothing and leaves the
+ * enquiry to the join: an enquiry that may become an event and has none, of
+ * whose own nothing reaches an event, with a deal one of its proposals sits
+ * under that has no event yet (either writer), or with an undeleted open deal
+ * of its own with no event (the enquiry's writer; the deal's writer is refused
+ * for that older deal before it reads the reach).
+ */
+function writerWaits(k: Case): boolean {
+  if ((k.enquiry !== "open" && k.enquiry !== "closed") || !reachesNothingOwn(k)) return false;
+  const crossDealWithNoEvent = k.carrier === "a proposal of it under an open deal of no enquiry with no event"
+    || k.carrier === "proposals of it under two deals of no enquiry, one in E2 and one with no event";
+  const ownOpenDealWithNoEvent = k.carrier === "an open deal with no event" || k.carrier === "an open deal whose own proposal reaches E2";
+  return crossDealWithNoEvent || (k.writer === "ensureEnquiryEvent" && ownOpenDealWithNoEvent);
+}
+
 /**
  * The one row where a writer abstains while the join acts: a closed enquiry
- * that reaches nothing itself, with a deal or a proposal of its own that the
- * join gives an event and carries the enquiry onto. A closed enquiry gets no
- * event from its own writer, so there the writer writes nothing, and the join
- * run after it still arrives where the join alone does.
+ * that reaches nothing itself, with a draft proposal of its own that the join
+ * gives an event and carries the enquiry onto. A closed enquiry gets no event
+ * from its own writer, so there the writer writes nothing, and the join run
+ * after it still arrives where the join alone does.
  */
 function writerAbstains(k: Case): boolean {
-  const { held, plan, proposals } = k.reach;
   return k.writer === "ensureEnquiryEvent" && k.enquiry === "closed" && k.carrier !== "none"
-    && held.events.length === 0 && plan.length === 0 && proposals.kind === "nothing";
+    && reachesNothingOwn(k) && !writerWaits(k);
 }
 
 /** What a case's starting rows name. */
@@ -417,6 +441,11 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     } else if (k.carrier === "an open deal whose own proposal reaches E2") {
       olderDealId = await deal("qualified", enquiryId, null, true);
       await depositRequest(await proposal("sent", { dealId: olderDealId }), fixed.events.E2);
+    } else if (k.carrier === "a proposal of it under an open deal of no enquiry with no event") {
+      await proposal("sent", { enquiryId, dealId: await deal("qualified", null, null, true) });
+    } else if (k.carrier === "proposals of it under two deals of no enquiry, one in E2 and one with no event") {
+      await proposal("sent", { enquiryId, dealId: await deal("lost", null, fixed.events.E2, true) });
+      await proposal("sent", { enquiryId, dealId: await deal("qualified", null, null, true) });
     }
     return { enquiryId, configurationId: planId, olderDealId };
   }
@@ -484,7 +513,7 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
   type Written =
     /** It wrote what it decided, or abstained (its records reach several events): the records as it left them, read
      *  back from the database, and the deal it made. */
-    | { readonly answer: "wrote" | "abstained"; readonly standing: Standing; readonly dealId: string | null }
+    | { readonly answer: "wrote" | "abstained" | "waits"; readonly standing: Standing; readonly dealId: string | null }
     /** The deal's writer refused the deal (EVENT_HAS_OPEN_DEAL), naming a deal. */
     | { readonly answer: "refused"; readonly code: string; readonly namedDealId: string };
 
@@ -495,6 +524,10 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       if (seeded.enquiryId === null) throw new Error("The enquiry's writer needs an enquiry");
       const outcome = await ensureEnquiryEvent(conn, seeded.enquiryId, fixed.venue.admin.id);
       // Refused because its records reach several events: what it left is read back (it must be nothing).
+      // Refused because the join decides a deal first: what it left is read back (it must be nothing).
+      if (!outcome.ok && outcome.code === "ENQUIRY_EVENT_WAITS_ON_A_DEAL") {
+        return { answer: "waits", standing: await where(c, seeded, null), dealId: null };
+      }
       if (!outcome.ok && outcome.code === "ENQUIRY_REACHES_SEVERAL_EVENTS") {
         return { answer: "abstained", standing: await where(c, seeded, null), dealId: null };
       }
@@ -508,7 +541,9 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     if (!outcome.ok) return { answer: "refused", code: outcome.code, namedDealId: outcome.dealId };
     const dealId = await insertDeal(c, seeded, outcome.eventId, newDealId);
     // Made with no event while its enquiry's records reach several: what it left is read back (no link, no event).
-    if (outcome.eventId === null) return { answer: "abstained", standing: await where(c, seeded, dealId), dealId };
+    if (outcome.eventId === null) {
+      return { answer: outcome.waitsFor === "the join" ? "waits" : "abstained", standing: await where(c, seeded, dealId), dealId };
+    }
     return { answer: "wrote", standing: await where(c, seeded, dealId), dealId };
   }
 
@@ -517,7 +552,8 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     if (seeded.enquiryId === null) return { join: [], writers: [] };
     const name = namer(fixed);
     const [row] = (await c.query<{ reached: string[] }>(`SELECT r::text[] AS reached FROM (${fixed.reachText}) AS t(r)`,
-      [fixed.venue.venueId, seeded.enquiryId, null, [...fixed.sentStatuses]])).rows;
+      // The fifth argument (true) reads a proposal's deal as step 1 reads it for an enquiry: only the enquiry's own deal.
+      [fixed.venue.venueId, seeded.enquiryId, null, [...fixed.sentStatuses], true])).rows;
     if (row === undefined) throw new Error("The join's reading answered nothing");
     const conn: Database = drizzle(c, { schema });
     const reach = await readEnquiryReach(conn, { id: seeded.enquiryId, venueId: fixed.venue.venueId, configurationId: seeded.configurationId });
@@ -568,12 +604,14 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
 
   it("generates every combination of the join's dimensions, each once", () => {
     // ensureEnquiryEvent: 21 proposal paths x 3 held sets x 4 plans, and 3 more held paths x 2 held sets x 4 plans x
-    // 4 proposal sets (348); 48 sets x 2 states x 4 carriers (384, of which the 48 open with no carrier are among
+    // 4 proposal sets (348); 48 sets x 2 states x 6 carriers (576, of which the 48 open with no carrier are among
     // the paths); 48 sets x 3 gates (144). eventForNewDeal: 48 sets x 6 enquiries x 4 carriers, and a deal with no
     // enquiry.
-    expect(cases.filter((k) => k.writer === "ensureEnquiryEvent")).toHaveLength(348 + 384 - 48 + 144);
+    expect(cases.filter((k) => k.writer === "ensureEnquiryEvent")).toHaveLength(348 + 576 - 48 + 144);
     expect(cases.filter((k) => k.writer === "eventForNewDeal")).toHaveLength(48 * 6 * CARRIERS.length + 1);
-    expect(cases.filter(writerAbstains)).toHaveLength(3);
+    expect(cases.filter(writerAbstains)).toHaveLength(1);
+    // The enquiry's writer: 2 states x 4 carriers; the deal's writer: 2 states x 2 carriers.
+    expect(cases.filter(writerWaits)).toHaveLength(8 + 4);
     expect(new Set(cases.map(caseName)).size).toBe(cases.length);
   });
 
@@ -583,6 +621,8 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       const { joinAlone, written } = result;
       const after = result.joinAfterWriter === null ? "not run" : shown(result.joinAfterWriter);
       expect(result.proposals.writers, "what its proposals with no event reach").toEqual(result.proposals.join);
+      // The writer leaves the enquiry to the join exactly where the join decides a deal first, and nowhere else.
+      expect(written.answer === "waits", "whether the writer leaves the enquiry to the join").toBe(writerWaits(k));
       if (written.answer === "refused") {
         // A new deal refused for an older open deal of its enquiry that waits for its event: nothing is written,
         // the join alone gives the new deal no event, and the join after the refusal settles the enquiry and the
@@ -598,6 +638,13 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         expect(shown(written.standing, ["enquiry", "deal"]), "what the writer left")
           .toBe(k.writer === "eventForNewDeal" ? "enquiry: no event; deal: no event" : "enquiry: no event");
         expect(joinAlone.enquiry, "the enquiry, by the join alone").toBe("listed");
+        expect(after, "the join, run after the writer").toBe(shown(joinAlone));
+      } else if (written.answer === "waits") {
+        // The join decides a deal first (an open deal of the enquiry's own with no event, or one of its proposals'
+        // deals with no event yet): the writer wrote nothing, and the join after it ends exactly where the join
+        // alone ends.
+        expect(shown(written.standing, ["enquiry", "deal"]), "what the writer left")
+          .toBe(k.writer === "eventForNewDeal" ? "enquiry: no event; deal: no event" : "enquiry: no event");
         expect(after, "the join, run after the writer").toBe(shown(joinAlone));
       } else if (writerAbstains(k)) {
         expect(shown(written.standing, ["enquiry"]), "the writer alone, which abstains").toBe("enquiry: no event");
