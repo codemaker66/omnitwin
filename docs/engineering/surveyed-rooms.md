@@ -21,6 +21,7 @@ room as before.
 | `survey-record.ts` | The `survey.json` schema (Zod), checked as a whole | no |
 | `room-frame.ts` | Wall frames, bounds and area from the outline | no |
 | `relief-container.ts` | Reads a GHR1 relief file for any ids | no |
+| `thing-mesh.ts` | Reads a VTH1 mesh: one thing that stands in a room | no |
 | `room-atlas.ts` | A wall-local point's place in the wall atlas | no |
 | `room-registry.ts` | Which rooms are surveyed, and the per-device switch | no |
 | `room-visibility.ts` | Which walls, and whether the ceiling, the camera's side lets it see | no |
@@ -30,15 +31,16 @@ room as before.
 | `PlannerSurveyedRoom.tsx` | The code that seam asks for: reads the venue, loads the survey, says how it stands, hands the scene the room and its opening pose | no |
 | `load-survey.ts` | Fetches and checks one record, with typed failures | no |
 | `room-geometry.ts` | Walls, ceiling and floor as plain typed arrays | no |
-| `use-surveyed-room.ts` | Loads record and reliefs, builds the surfaces, one typed state | no |
+| `use-surveyed-room.ts` | Loads record, reliefs and things' meshes, builds the surfaces, one typed state | no |
 | `room-lab.ts` | The development page's query and camera poses | no |
-| `room-buffers.ts` | The arrays as three geometries, and which walls of them are drawn | yes |
+| `room-buffers.ts` | The arrays as geometries (three surfaces, one a thing), and which walls are drawn | yes |
 | `room-sight.ts` | Keeps what is drawn in step with the camera's side | yes |
-| `room-photos.ts` | The photographs: placeholders, off-thread decode, swap, disposal | yes |
-| `room-materials.ts` | Three unlit photograph materials (TSL) and their grade | yes |
+| `room-photos.ts` | The photographs and the things' pictures: placeholders, off-thread decode, swap, disposal | yes |
+| `room-materials.ts` | Unlit photograph materials (TSL) for the three surfaces and each thing, and their grade | yes |
 | `SurveyedRoomModel.tsx` | The React Three Fiber component | yes |
 
-A room is three draws: its walls (every wall in one geometry), its ceiling and its floor.
+A room is three draws: its walls (every wall in one geometry), its ceiling and its floor. What
+stands in it and stays in it is one more draw a thing ([Things](#things-what-stands-in-a-room)).
 
 - **Walls.** Each wall's relief entry is placed on its outline segment's frame: `(u, v, depth)` goes
   to `origin + tangent·u + up·v + normal·depth`, and takes its colour from the atlas at `(u, v)`
@@ -371,6 +373,7 @@ fault it finds. Keys the web does not use are dropped.
 | `floor.extent` | `{ x: [x0, x1], z: [z0, z1] }` the floor photograph covers | increasing; holds the outline's bounding box, to within 5 mm |
 | `floor.files` | the floor photograph at each size, **largest first** (may be empty) | listed in `files`; order against byte counts |
 | `ceiling.orientation`, `floor.orientation` | optional statement of how the image lies | if present, must be `"columns planner +x, rows from planner +z"` |
+| `things[]` | optional: what stands in the room and stays in it ([Things](#things-what-stands-in-a-room)). Each has `id`, `name`, `mesh` and `picture` (file names), `vertices`, `triangles`, `bounds` (`{ min, max }`, each an (x, y, z) in the room's frame) and `source` | `id` and `name` not empty, no `id` twice; `mesh` and `picture` plain file names, each listed in `files`; `vertices` and `triangles` whole numbers from 1; `bounds` six finite numbers, `min` not above `max` on any axis; `source` must be `"scan-mesh"`. A thing's `repair` is not read |
 | `files` | every published file's `bytes` and `sha256` | every file the record points at is listed |
 
 Version 2 adds to version 1, which the tools wrote before #452: `room`, each wall's `height` and
@@ -379,6 +382,9 @@ refused saying that the tools write version 2 from #452 on, what a version 1 rec
 the room must be built again with tools that include #452; it does not advise republishing, since
 tools from before #452 would write version 1 again. The Saloon's is the first version 2 record
 published: its set is in the web's public files and its room is listed in the registry.
+The `things` block came later (29 November 2026) and did not change the version: the schema is
+not strict, so a reader from before it drops the block and draws the room without its things,
+and a record without the block reads exactly as it did.
 Two things are assumptions the tools have yet to state, and the reader holds them:
 
 - **The floor photograph's orientation.** The ceiling photograph has its columns along planner +x
@@ -417,11 +423,62 @@ you face a wall from inside, so `u = 0` is at its segment's end vertex; depth is
 the room. A wall relief's triangles run counter-clockwise seen from the room, a ceiling relief's
 seen from below.
 
+## Things: what stands in a room
+
+A record may list `things`: what stands in a room and is to stay in it (the Saloon's grand piano
+and its counter). Each is a cut from the scan's mesh, published as two files of the set and
+listed in `files` like the rest: a mesh, `thing-<id>.bin`, and the one picture that mesh wears,
+`thing-<id>.webp`. The reader takes both names from the record, as it does every file's. This is
+the web's side of the contract; the tools' step that cuts a thing and writes its files is a
+change of its own, and until a set built with it is published no room has things to draw.
+
+**The mesh file** (`thing-mesh.ts`), little-endian throughout:
+
+    "VTH1", u32 vertex count, u32 triangle count, u32 index width (2 or 4),
+    f32[vertices x 3] positions, f32[vertices x 2] texture coordinates,
+    indices (u16 or u32, three a triangle), padded to 4 bytes
+
+Positions are planner (x, y, z) in metres, in the room's frame. Texture coordinates are (u, v)
+into the picture with v up, the origin at its bottom-left, as three samples one. The file carries
+no normals and promises no winding. `parseThingMesh` refuses, each time naming the file: another
+magic; a header cut short; an index width other than 2 or 4; a length that is not exactly what
+the header's counts make, padding included; counts other than the record's `vertices` and
+`triangles`; a position or a texture coordinate that is not finite; and an index not below the
+vertex count. The length is worked out in plain arithmetic, so no count is large enough to wrap
+it, and nothing is read from a file whose length is wrong.
+
+**How a thing is drawn.** One geometry and one draw each (`room-buffers.ts`): the file's positions
+and texture coordinates uncopied, a 16-bit index where the vertices allow, and vertex normals
+worked out from its triangles (three's `computeVertexNormals`), which the scene pass's normal
+output reads and nothing of the colour does. One unlit material each (`room-materials.ts`), the
+same node graph for every thing: its picture times the room's `tint` and `exposure`, and never
+the glow. It draws both sides ([the rules](#shared-with-the-grand-hall-and-not)). The meshes are
+in the room's group, never culled and never selected (`SELECTION_PICK_IGNORED`), and a measuring
+ray meets them, from either side. The camera's side takes nothing of a thing away
+(`room-visibility.ts` is the walls' and the ceiling's rule): a thing stands inside the room.
+
+**Its picture is one more photograph** (`room-photos.ts`): decoded and uploaded with the
+photographs' own settings by the same loader, on a placeholder of its own until it arrives, and
+published at one size, so a device that takes the smaller photographs takes the same picture. It
+is counted in `SurveyedRoomModel`'s photograph progress. Whatever waits for a room's photographs
+(the planner's caption, `window.__plannerLab.ready()`, `window.__roomLab.ready()`) therefore
+waits for its things' pictures too. A picture that fails leaves its thing in the plain tone and
+is named among the failed photographs.
+
+**Not held, on purpose or not yet.** `bounds` is read and its shape checked, but a loaded mesh is
+not held to it: the contract does not yet say whether it is the mesh's own box or the box the
+thing was cut by, and holding one to the other could refuse a sound build. A thing is not held to
+the room's outline or its height either: one published outside its room would be drawn there.
+And a thing is not in the opening view's reckoning: the opening fits the room's walls and floor,
+as it did.
+
 ## Loading, and failing
 
 An entry names its room (`slug`), its folder (`base`) and its `revision`. `useSurveyedRoom(entry)`
-(or `loadSurveyedRoom`) fetches `survey.json` and the relief files at the entry's revision, checks
-them and builds the surfaces. Its state is `idle`, `loading` (files read
+(or `loadSurveyedRoom`) fetches `survey.json`, the relief files and the mesh of each thing the
+record lists, at the entry's revision, checks them and builds the surfaces. A thing is part of
+the room: its mesh failing fails the load, as a relief's does, and the room is never shown
+without it. Its state is `idle`, `loading` (files read
 of files expected, the total unknown until the record says), `ready` or `failed`. There is no
 fallback: a room either loads whole or fails with the file and one of these reasons, so a caller
 can say that the surveyed room could not be loaded. The hook keeps nothing for an entry that has
@@ -434,16 +491,21 @@ left: its room is let go, and the same entry coming back loads afresh. Its secon
 | `json`, `schema` | `survey.json` is not JSON, or not a usable record |
 | `room` | the record is of another room than the entry names, or of a venue that is not Trades Hall |
 | `revision` | the record's revision is not the one asked for |
-| `format` | a relief file is not a GHR1 container, or holds other entries than the record names |
-| `integrity` | a relief file's size is not the one the record lists |
+| `format` | a relief file is not a GHR1 container, or holds other entries than the record names; a thing's mesh is not a VTH1 file, or not the mesh the record describes (`parseThingMesh`'s refusals) |
+| `integrity` | a relief file's size, or a thing's mesh's, is not the one the record lists |
 | `geometry` | a surface cannot be built: a relief wound inside out, with no triangles, or reaching more than 5 mm (`RELIEF_BOUNDS_TOLERANCE`, the error the tools simplify to) outside what its record gives it (a wall's length and its strip's heights; a ceiling's extent and `heightRange`); or a flat ceiling more than 5 mm from the walls' tops |
 | `unexpected` | anything else, with its message |
 
-A file's SHA-256 is recorded but not verified in the browser. The photographs are loaded by the
+A thing's mesh is held to its listed size before it is read, so one cut short on its way, or a
+page served in a missing file's place, is told as `integrity`: not the file that was published. A
+relief is read first and held to its size after, as it was before things.
+
+A file's SHA-256 is recorded but not verified in the browser. The photographs, and the things'
+pictures with them, are loaded by the
 component, not the hook: the room has its shape at once in a plain mid-grey (the record carries no
 average colours) and takes each photograph as it arrives. `SurveyedRoomModel` reports photographs
 settled of photographs expected, and names the ones that failed; a failed photograph leaves its
-surface in the plain tone and is never counted as loaded. Photographs still in flight when the room
+surface, or its thing, in the plain tone and is never counted as loaded. Photographs still in flight when the room
 or the size changes are stopped, not left to download and decode for nothing. A device takes the first image of each
 list at full quality and the second otherwise (`roomPhotoFile`; phones and software rasterisers
 take the second, as `hall-finish.ts` decides for the hall).
@@ -466,13 +528,24 @@ file format, read here by a parser that takes any ids.
 
 Rules the room's materials keep for the planner's pipeline:
 
+- **Front faces only, except a thing.** The room's own surfaces draw front faces alone, which is
+  what lets a camera outside the room look in. A thing's material draws both sides, the one
+  exception: a thing is a cut from the scan's mesh, not a closed solid. It is open wherever the
+  cut ran or the scan held nothing, and its file promises no winding, so with front faces alone a
+  camera that came round to the back of a face would see through it to the room. It stands
+  inside the room, where nothing needs to be seen past it. Three turns the scene pass's normal
+  on a back face for such a material; nothing of the colour reads a normal or which way a face
+  looks.
 - **No outputs of their own.** They are opaque surfaces, so the scene pass's own outputs are right
   for them, as for the hall's photographed walls, which set no `mrtNode` either: the view normal
-  with an occlusion weight of 1, and their motion. The geometry carries normals for that.
+  with an occlusion weight of 1, and their motion. The geometry carries normals for that (a
+  thing's are worked out when its geometry is made).
   `targetSafeMrt` is for a material whose outputs must differ from the pass's (a pane, a light).
 - **Nothing of a room in the shader.** The materials are built from the same nodes for every room,
   with the room in attributes, uniforms and textures, so every room compiles to the same shader
-  text and shares its pipelines, which the planner keeps for the renderer's life.
+  text and shares its pipelines, which the planner keeps for the renderer's life. Every thing's
+  material is one graph too, with the thing in its picture alone: they have one name
+  (`THING_MATERIAL_NAME`), and a thing's id is on its mesh.
 - **Placeholders are made as the photographs will be** (filtered, sRGB), so swapping a photograph in
   compiles nothing. A nearest-filtered placeholder would be bound without a sampler.
 
@@ -528,7 +601,20 @@ not of it, and the scripts cannot tell.
 
 ## Checks
 
-- `__tests__/survey-record.test.ts`: the contract and every refusal.
+- `__tests__/survey-record.test.ts`: the contract and every refusal. For `things`: the block read
+  with its files and nothing else of the record changed, a record without it read exactly as
+  before, an empty list, `repair` dropped whatever it holds, and each refusal (a file missing
+  from `files` or named with a folder, an id twice or empty, counts that are not whole numbers
+  from 1, bounds that are not six finite numbers, by an object and by JSON's `1e999`, bounds
+  that end below where they start, another `source`).
+- `__tests__/thing-mesh.test.ts`: a VTH1 file written field by field by the fixture
+  (`fixtures/thing-file.ts`) and read back element for element; 16- and 32-bit indices, the two
+  bytes of padding an odd count of 16-bit triangles leaves, an index only 32 bits hold; arrays
+  that are the reader's own copies; and every refusal by the file's name: another magic (a
+  relief's, a page's), a header cut short, an index width of 3 and of 8, a file cut short,
+  without its padding and with bytes past its end, counts its length does not bear out (the
+  largest 32 bits hold included), an index past the vertices, a position and a texture
+  coordinate that are not finite, and counts other than the record's.
 - `__tests__/room-geometry.test.ts`: winding (every flat wall's triangles face the room, a step
   along their front is inside the outline; the ceiling faces down; the floor up), bounds, the
   non-convex floor's area against the outline's, texture coordinates at known corners, the
@@ -541,14 +627,41 @@ not of it, and the scripts cannot tell.
   the hall cuts out of its doorways and the points those cuts add, the hall's ceiling (built from
   its specification, not a relief) and its drawn floor.
 - `__tests__/use-surveyed-room.test.ts`: each failure as its typed state, abort, progress, a change
-  of entry, with stubbed fetches (and the hall's shipped relief at its real size).
+  of entry, with stubbed fetches (and the hall's shipped relief at its real size). With things:
+  each mesh fetched after the reliefs at the entry's revision and counted in (5 files for the
+  fixture's two), the things handed over in the record's order, an empty list asking for
+  nothing more, and a mesh's failures by its name: missing, never answered, cut short or a page
+  in its place or another listed size (`integrity`), another file of the same size, a vertex
+  that is not a number or other counts than the record's (`format`); a missing mesh failing the
+  load whole and stopping the files still on their way; and the hook holding the room back
+  until the last mesh has come.
 - `__tests__/room-photos.test.ts`, `__tests__/SurveyedRoomModel.test.tsx`: the size a device takes,
   the decode's options, the swap, progress, the selection marker, and that every geometry,
   material, texture and bitmap is freed once when the room changes or the component unmounts.
+  For things: their pictures named after the surfaces' photographs at their one size, loaded by
+  the same loader with the same options and texture settings, each on a placeholder of its own
+  and apart from a surface's whatever the thing's id; in the model, a mesh a thing in the room's
+  group from its arrays as read (normals worked out, a 16-bit index, both sides, never culled),
+  out of the selection pick while a ray meets it from either side, its picture counted with the
+  photographs and named when it fails with the thing left in the plain tone, graded by exposure
+  and tint and never by the glow, everything of it freed once on unmount and when the room
+  changes (down to a room with no things), and the compile asked for again when the materials
+  are made again.
 - `__tests__/room-materials.test.ts`: three r186's own WGSL builder run on each material without a
   device, for the canvas, the planner's scene pass (colour, normal with weight 1, motion), a
   tablet's pass and a snapshot's unnamed target; the same text for two rooms; the same text before
-  and after a photograph replaces its placeholder.
+  and after a photograph replaces its placeholder. A thing's material: both sides drawn while
+  the room's surfaces keep to front faces; its own picture in one unbiased sample; exposure and
+  tint read and never the glow; on the canvas no normal among the attributes and nothing asked
+  of which way a face looks, in the scene pass the normal turned on a back face (the
+  `front_facing` builtin, which a front-faces material never asks for); and the same text for
+  every thing of every room.
+
+No published set holds things yet (`room-registry-files.test.ts` still counts the Saloon's 298
+files), so a room with things has not been loaded from real files or seen rendered by this code.
+What only a render can prove of them: that both sides draw under WebGPU and under the WebGL2
+fallback, the picture's orientation on its mesh (v up), the normal and occlusion on a two-sided
+mesh in the scene pass, and how a thing reads beside the photographed floor it stands on.
 
 Seen rendered, 14 November 2026: the Saloon's first build, staged and not yet published, on the
 development page in headless Chrome on an NVIDIA RTX 4090. The room reached ready with 3 of 3
