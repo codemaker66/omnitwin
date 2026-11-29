@@ -63,11 +63,40 @@ next run.
 
 `spine_join_old_records()` returns `(joined, events_made, listed, deals_skipped)`
 (`deals_skipped`: below, under Locks and the command's line). The migration
-calls it once; the nightly run, and a run by hand asked to join, call it again. Run
-twice, the second run changes nothing, unless the records needed more than the ten
-rounds one run makes (below): a later run finishes them. It is the only writer
-of `event_link_joins`, the record of every
-join it made (what makes it undoable). Its steps:
+calls it once, bounded (below); the nightly run, and a run by hand asked to join, call
+it again, unbounded. Run twice, the second run changes nothing, unless the records
+needed more than the ten rounds one run makes (below): a later run finishes them. It
+is the only writer of `event_link_joins`, the record of every
+join it made (what makes it undoable).
+
+**The release's own run is bounded.** From the migration's two LOCK statements to its
+COMMIT, which ends the migrator's whole run (every pending migration in one
+transaction, so later files lengthen it), the release holds `proposals`,
+`enquiries`, `opportunities`, `events` and `client_accounts` in ACCESS EXCLUSIVE (the
+application can neither read nor write them) and `venues` and `users` in SHARE ROW
+EXCLUSIVE (it can read them, not write them). The join is the long part of that
+hold, so the migration calls `spine_join_old_records(250)`: the function first counts
+what its three steps would read (enquiries that may become an event with none,
+undeleted deals with none, undeleted proposals with none: its own loops' predicates,
+which a case pins to them) and joins only when that is at most 250; otherwise it
+changes nothing and the nightly's run, which holds rows, not tables, does the first
+join. The bound, from measurements on seeded databases on a busy machine: about 0.1 s
+for the rest of the file, about 0.7 microseconds a row for the count (under 1 ms at 250, 22 ms
+over 33,000 rows), and 3.8 ms a record for the join at the slowest rate seen (0.95 s at
+250): about 1.05 s at the bound; over it, the hold is the file and the count (0.18 s
+at 33,000 records). The one-open-deal index's 100 ms wait cannot be reached inside the
+release: the file creates that column and index itself and holds `opportunities` from
+its LOCK, so no other transaction can hold an uncommitted open deal on an event; two
+deals the join itself puts on one event meet at once and the second is listed.
+
+**After a deploy, read** (1) the deploy log's line
+`{"status":"notice","message":"spine_join_old_records: N records to consider, at most 250: joining them now"}`
+(the join ran in the release) or `... N records to consider, more than 250: nothing
+joined; the nightly run joins them` (it waits; one of the two is always there, a count
+only); and (2) when it waits, the next morning's Event rules run: its `joinRun`
+(`joined`, `eventsMade`, `listed`, `dealsSkipped`) and its counts.
+
+Its steps:
 
 0. An open question whose record has its event by now (a writer gave it one) is
    closed as joined. One a person is answering at that moment is left to them.

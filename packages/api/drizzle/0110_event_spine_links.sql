@@ -40,7 +40,9 @@
 --      the id of the row it came from, through which the old text can still be
 --      read.
 --   7. spine_join_old_records(), the repeatable join of old records, and one
---      call of it: each proposal, deal and enquiry with no event joins the one
+--      call of it, which joins only when it has at most 250 records to consider
+--      (below); otherwise the nightly's run does the first join. It: each
+--      proposal, deal and enquiry with no event joins the one
 --      event a path reaches, goes on the list when paths disagree, or gets an
 --      event of its own when it must have one and nothing reaches any. The
 --      nightly Event rules workflow, and a run by hand asked to join, call it
@@ -418,7 +420,7 @@ ON CONFLICT DO NOTHING;
 -- counts as none. A proposal under another's deal (its enquiry, of its venue,
 -- is not its deal's) waits while that deal has no event, and is listed when
 -- that deal and its enquiry are in different live events.
-CREATE OR REPLACE FUNCTION "spine_join_old_records"()
+CREATE OR REPLACE FUNCTION "spine_join_old_records"("at_most" integer DEFAULT NULL)
   RETURNS TABLE ("joined" integer, "events_made" integer, "listed" integer, "deals_skipped" integer)
   LANGUAGE plpgsql
   AS $join$
@@ -576,7 +578,34 @@ DECLARE
   v_joined integer := 0;
   v_events_made integer := 0;
   v_listed integer := 0;
+  v_considered bigint;
 BEGIN
+  -- Given at_most (the release's own call passes it), the run first counts
+  -- what its three steps would read, by the predicates of their loops below,
+  -- exactly: enquiries that may become an event with none, undeleted deals
+  -- with none, undeleted proposals with none, and says which way it goes in
+  -- a NOTICE either way (the count and the bound, no text of any record). Over
+  -- at_most it changes nothing and returns zeros; the nightly's run, which
+  -- takes row locks only, joins them.
+  IF "at_most" IS NOT NULL THEN
+    v_considered := (SELECT count(*) FROM "enquiries" q
+        WHERE q."event_id" IS NULL AND q."state" <> 'draft'
+          AND (q."event_type" IS NULL OR btrim(q."event_type", js_whitespace) <> ALL (non_booking_enquiry_types)))
+      + (SELECT count(*) FROM "opportunities" o WHERE o."deleted_at" IS NULL AND o."event_id" IS NULL)
+      + (SELECT count(*) FROM "proposals" p WHERE p."deleted_at" IS NULL AND p."event_id" IS NULL);
+    IF v_considered > "at_most" THEN
+      RAISE NOTICE 'spine_join_old_records: % records to consider, more than %: nothing joined; the nightly run joins them',
+        v_considered, "at_most";
+      "joined" := 0;
+      "events_made" := 0;
+      "listed" := 0;
+      "deals_skipped" := 0;
+      RETURN NEXT;
+      RETURN;
+    END IF;
+    RAISE NOTICE 'spine_join_old_records: % records to consider, at most %: joining them now', v_considered, "at_most";
+  END IF;
+
   -- 0. An open question whose record has its event by now (a writer gave it
   --    one) is closed: joined, to that event, by nobody. A question a person
   --    is answering at this moment is left to them.
@@ -1581,8 +1610,24 @@ BEGIN
 END;
 $undo$;
 --> statement-breakpoint
--- Join what is already there.
-SELECT * FROM spine_join_old_records();
+-- Join what is already there, when that holds the tables for about a second.
+-- From the two LOCK statements of step 0 to the COMMIT, which ends the
+-- migrator's whole run (every pending migration in one transaction, so later
+-- files add to the hold), this release holds proposals, enquiries,
+-- opportunities, events and client_accounts in ACCESS EXCLUSIVE, so the
+-- application can neither read nor write them, and venues and users in SHARE
+-- ROW EXCLUSIVE, so it can read them but not write them. The join is the long
+-- part of the hold, so the call first counts what the join would consider
+-- (the predicates of its own three loops) and joins only when that is at most
+-- 250. Measured on seeded databases, on a busy machine: the rest of the file
+-- about 0.1 s; the count about 0.7 microseconds a row it scans (2.5 ms over
+-- 3,300 rows, 22 ms over 33,000), under 1 ms at 250; the join at the slowest
+-- rate seen, 3.8 ms a record (6.2 s for 1,650), so 0.95 s at 250: about
+-- 1.05 s in all at the bound. Over it, the call joins nothing and the hold is
+-- the rest of the file and the count (0.15 s for 3,300 records, 0.18 s for
+-- 33,000); the nightly's run does the first join, holding rows, not tables.
+-- Either way a NOTICE says which, with the count.
+SELECT * FROM spine_join_old_records(250);
 --> statement-breakpoint
 
 -- The five-second lock limit was for this file alone; anything after it in

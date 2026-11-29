@@ -1362,15 +1362,21 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       copies.push(whole, await copyOf(label, shape, "reversed"));
       for (let cut = 1; cut < whole.writes; cut += 1) copies.push(await copyOf(label, shape, cut));
     }
+    // The first part is settled by runs until one changes nothing (the migration's own run leaves this many
+    // records to the nightly's run), then the rest is written and settled the same way.
     await before.migrateToHead();
+    const settle = async (when: string): Promise<void> => {
+      for (let runs = 1; ; runs += 1) {
+        const ran = await runJoin();
+        if (ran?.["joined"] === 0 && ran["events_made"] === 0 && ran["listed"] === 0) return;
+        if (runs === 6) throw new Error(`Six runs ${when} still changed something`);
+      }
+    };
+    await settle("on the first part");
     const firstRun = new Map<Copy, State>();
     for (const c of copies) if (c.how !== "whole" && c.how !== "reversed") firstRun.set(c, await stateOf(c, c.early));
     for (const c of copies) await c.rest();
-    for (let runs = 1; ; runs += 1) {
-      const ran = await runJoin();
-      if (ran?.["joined"] === 0 && ran["events_made"] === 0 && ran["listed"] === 0) break;
-      if (runs === 6) throw new Error("Six runs after the rest was written still changed something");
-    }
+    await settle("after the rest was written");
 
     // Where a rule picks the older record, the reversed copy picks the other one, and ends as written here.
     const byAge: Readonly<Record<string, State>> = {
@@ -1458,6 +1464,119 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         enquiry: null, first: w.y, second: w.z, firstOnly: w.y, enquirys: w.y, secondOnly: w.z,
         listed: [[w.enquiryId, "reaches_many_events", [w.y, w.z].sort()]],
       });
+    }
+  }, 180_000);
+
+  // -- The release's own run, bounded -------------------------------------------------------------------------
+
+  /** In one venue: `alone` answered enquiries with nothing else, and `withDeals` more, each with an open deal and
+   *  a sent proposal under it: alone + 3 x withDeals records for the join to consider. */
+  async function toConsider(p: Place, alone: number, withDeals: number): Promise<void> {
+    await q(`INSERT INTO enquiries (venue_id, space_id, state, name, email, event_type, created_at,
+        first_response_at, first_response_channel, first_response_recorded_at)
+      SELECT $1, $2, 'under_review', 'TEST ONLY enquirer', 'consider-' || gen_random_uuid() || '@legacy.invalid', 'wedding',
+        now() - make_interval(secs => g), now(), 'email', now()
+      FROM generate_series(1, $3::int) g`, [p.venueId, p.room, alone + withDeals]);
+    await q(`INSERT INTO opportunities (venue_id, title, stage, source_enquiry_id)
+      SELECT q.venue_id, 'TEST ONLY deal', 'qualified', q.id
+      FROM (SELECT id, venue_id, row_number() OVER (ORDER BY created_at, id) AS r FROM enquiries WHERE venue_id = $1) q
+      WHERE q.r <= $2`, [p.venueId, withDeals]);
+    await q(`INSERT INTO proposals (venue_id, title, status, sent_at, opportunity_id, enquiry_id)
+      SELECT venue_id, 'TEST ONLY proposal', 'sent', now(), id, source_enquiry_id FROM opportunities WHERE venue_id = $1`, [p.venueId]);
+  }
+
+  /** A connection of the database's own pool that keeps the NOTICEs it is sent. */
+  async function noticing(): Promise<{ readonly client: PoolClient; readonly notices: string[] }> {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    const client = await before.pool.connect();
+    const notices: string[] = [];
+    client.on("notice", (notice) => { notices.push(notice.message ?? ""); });
+    return { client, notices };
+  }
+
+  it("joins in the migration's own run when it has at most 250 records to consider", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    const p = await place("250 records to consider");
+    await toConsider(p, 100, 50);
+    await before.migrateToHead();
+    // All 250 joined by the migration: 150 enquiries made events, each deal and proposal joined through them.
+    expect({
+      joins: await count("SELECT count(*)::int AS count FROM event_link_joins WHERE venue_id = $1", [p.venueId]),
+      made: await venueEvents(p.venueId),
+      left: await count(`SELECT ((SELECT count(*) FROM enquiries WHERE venue_id = $1 AND event_id IS NULL)
+        + (SELECT count(*) FROM opportunities WHERE venue_id = $1 AND event_id IS NULL)
+        + (SELECT count(*) FROM proposals WHERE venue_id = $1 AND event_id IS NULL))::int AS count`, [p.venueId]),
+    }).toEqual({ joins: 250, made: 150, left: 0 });
+  }, 180_000);
+
+  it("joins nothing in the migration's own run when it has 251 records to consider, says so, and the next run joins them all", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    const p = await place("251 records to consider");
+    await toConsider(p, 101, 50);
+    await before.migrateToHead();
+    // The schema and both functions are there; nothing is joined, made or listed.
+    expect({
+      functions: (await q(`SELECT proname FROM pg_proc WHERE proname IN ('spine_join_old_records', 'spine_undo_joins') ORDER BY proname`))
+        .rows.map((row) => row["proname"]),
+      joins: await count("SELECT count(*)::int AS count FROM event_link_joins"),
+      listed: await count("SELECT count(*)::int AS count FROM event_link_reviews WHERE binding_review_id IS NULL"),
+      made: await venueEvents(p.venueId),
+    }).toEqual({ functions: ["spine_join_old_records", "spine_undo_joins"], joins: 0, listed: 0, made: 0 });
+    // The release's call, made again, says why, in a count, and changes nothing.
+    const { client, notices } = await noticing();
+    try {
+      expect((await client.query("SELECT * FROM spine_join_old_records(250)")).rows[0])
+        .toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
+      expect(notices).toEqual(["spine_join_old_records: 251 records to consider, more than 250: nothing joined; the nightly run joins them"]);
+    } finally {
+      client.release();
+    }
+    // The nightly's call (no bound) joins all 251.
+    expect(await runJoin()).toEqual({ joined: 251, events_made: 151, listed: 0, deals_skipped: 0 });
+  }, 180_000);
+
+  it("counts exactly what its three loops read: the same predicates in its text, and as many records as a run then joins", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    // In its text: each loop's WHERE, and the count's, are one predicate (comments and spacing aside; the deals'
+    // loop also skips the deals whose update gave up earlier in the run, none when the count is taken).
+    const [fn] = (await q("SELECT prosrc FROM pg_proc WHERE proname = 'spine_join_old_records'")).rows;
+    const text = String(fn?.["prosrc"]).replace(/--[^\n]*/gu, " ").replace(/\s+/gu, " ");
+    const enquiries = `q."event_id" IS NULL AND q."state" <> 'draft' AND (q."event_type" IS NULL OR btrim(q."event_type", js_whitespace) <> ALL (non_booking_enquiry_types))`;
+    const deals = `o."deleted_at" IS NULL AND o."event_id" IS NULL`;
+    const proposals = `p."deleted_at" IS NULL AND p."event_id" IS NULL`;
+    expect({
+      enquiriesLoop: text.includes(`FROM "enquiries" q WHERE ${enquiries} ORDER BY q."created_at", q."id"`),
+      enquiriesCount: text.includes(`(SELECT count(*) FROM "enquiries" q WHERE ${enquiries})`),
+      dealsLoop: text.includes(`FROM "opportunities" o WHERE ${deals} AND o."id" <> ALL (v_waited) ORDER BY o."created_at", o."id"`),
+      dealsCount: text.includes(`(SELECT count(*) FROM "opportunities" o WHERE ${deals})`),
+      proposalsLoop: text.includes(`FROM "proposals" p WHERE ${proposals} ORDER BY p."created_at", p."id"`),
+      proposalsCount: text.includes(`(SELECT count(*) FROM "proposals" p WHERE ${proposals})`),
+    }).toEqual({ enquiriesLoop: true, enquiriesCount: true, dealsLoop: true, dealsCount: true, proposalsLoop: true, proposalsCount: true });
+
+    // In a run: eight records the run joins, each read by a loop; beside them, rows a loop would join if it read
+    // them, which the count must leave out as the loops do.
+    const p = await place("what the loops read");
+    await toConsider(p, 3, 1);
+    const y = await event(p, "Y");
+    const toY = await plan(p);
+    await linkPlan(y, toY);
+    const dealOfNone = await deal(p, { stage: "qualified" });
+    await proposal(p, { dealId: dealOfNone, plan: toY });
+    await enquiry(p, { state: "draft", replied: true });
+    await enquiry(p, { replied: true, eventType: "venue-access" });
+    const linked = await enquiry(p, { replied: true });
+    await q("UPDATE enquiries SET event_id = $2 WHERE id = $1", [linked, y]);
+    const gone = await deal(p, { stage: "qualified" });
+    await q("UPDATE opportunities SET deleted_at = now() WHERE id = $1", [gone]);
+    await proposal(p, { deleted: true });
+    const { client, notices } = await noticing();
+    try {
+      const ran = (await client.query("SELECT * FROM spine_join_old_records(1000)")).rows[0];
+      expect(notices).toEqual(["spine_join_old_records: 8 records to consider, at most 1000: joining them now"]);
+      expect(ran).toEqual({ joined: 8, events_made: 4, listed: 0, deals_skipped: 0 });
+    } finally {
+      client.release();
     }
   }, 180_000);
 
@@ -2518,7 +2637,7 @@ describe.skipIf(target === undefined)("the spine: the migration's locks on the t
         if (chunk.includes('LOCK TABLE "proposals", "enquiries", "opportunities", "events", "client_accounts"')) {
           afterTheLocks = await strongest();
         }
-        if (chunk.includes("SELECT * FROM spine_join_old_records()")) joinRuns.push(...result.rows);
+        if (chunk.includes("SELECT * FROM spine_join_old_records(")) joinRuns.push(...result.rows);
       }
       const atTheEnd = await strongest();
       await client.query("ROLLBACK");
