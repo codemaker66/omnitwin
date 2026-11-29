@@ -305,7 +305,8 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
   // away, and the record of that sheet stays waiting until it is kept, or
   // until what waits is dropped with it: when a delete asked for in this tab
   // ends, or another plan's list is opened while another tab is busy. A word
-  // that nothing was printed is put away, as it stops being so.
+  // that nothing was printed stops being so: said alone, it is put away; said
+  // with the busy words, it leaves the plain busy words.
   useEffect(() => {
     here.current = true;
     const onBeforePrint = (): void => {
@@ -357,6 +358,8 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
     let made = false;
     /** The button stopped with the paper still on the screen. */
     let held = false;
+    /** The press's last flush was answered busy. Noted as each answer is read, so a press the planner left knows it too. */
+    let lastFlushBusy = false;
     try {
       // The word that an earlier press was held is put away: this press answers it.
       if (page().notice?.kind === "print-held") page().dismissNotice();
@@ -367,6 +370,7 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       // and when that save goes over a copy another tab has printed, their print record comes
       // with it before this print takes its number.
       const first = await page().flush();
+      lastFlushBusy = first.busy;
       if (!stillHere()) return;
       // That save found the list gone (deleted in another tab, or removed under the rule). There
       // is nothing to print, and the page says so; recording a print would store an empty list
@@ -396,6 +400,7 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       for (let records = 1; ; records += 1) {
         page().recordPress(press, recordPrint);
         const kept = await page().flush();
+        lastFlushBusy = kept.busy;
         if (!stillHere()) return;
         // The save of that record found the list gone (another tab's delete can land while this
         // save waits for the lock that tab holds): no dialog opens on an empty sheet.
@@ -429,8 +434,9 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
     } finally {
       try {
         // No dialog opened, so nothing was printed: what this press alone left waiting, or said, is
-        // taken back or put away, and a press stopped on the paper says so when nothing waits.
-        if (!made) await page().printNotMade(press, held);
+        // taken back or put away, and a press stopped on the paper says so: alone when nothing
+        // waits, or with the busy words when only the planner's own change waits on a busy tab.
+        if (!made) await page().printNotMade(press, held, lastFlushBusy);
       } finally {
         busy.current = false;
         setPrinting(false);

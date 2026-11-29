@@ -118,6 +118,14 @@ export const PRINT_OF_OLDER_COPY =
   "That printout was made from an older copy of this list, which was changed in another tab. Do not use that printout: print it again.";
 
 /**
+ * The same word, after a dialog of the Print button during whose press the browser's own Print
+ * command printed too. The sheet from the dialog is of the list as kept; the one the word may be
+ * about is the other, so the words name it and the sheet just printed is not doubted.
+ */
+export const BROWSER_PRINT_OF_OLDER_COPY =
+  "A printout made with the browser's own Print during this print may be from an older copy of this list. Do not use it: print it again.";
+
+/**
  * A delete asked for in this tab was refused by the device, or could not be seen to have taken.
  * The page still shows the list, so the words do not say again that it is kept.
  */
@@ -132,6 +140,14 @@ export const NOT_DELETED = "This list could not be deleted from this browser jus
  */
 export const OTHER_TAB_BUSY =
   "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
+
+/**
+ * The same, when the Print button was stopped by it too: the planner's own change waits on the
+ * busy tab, and no print's record waits with it. One sentence says the consequence and the next
+ * step. Once the change is kept, `PRINT_HELD` takes its place.
+ */
+export const OTHER_TAB_BUSY_PRINT_HELD =
+  "Another tab is busy with this list, so your last change is not kept yet and nothing was printed. Stay on this page until it is kept, then press Print again.";
 
 /**
  * The Print button stopped before the dialog, and nothing of its press is left waiting: another
@@ -158,11 +174,11 @@ export function noticeWords(notice: Exclude<KitNotice, null>): string {
     case "removed-by-rule":
       return REMOVED_BY_RULE;
     case "print-of-older-copy":
-      return PRINT_OF_OLDER_COPY;
+      return notice.byBrowserPrint === true ? BROWSER_PRINT_OF_OLDER_COPY : PRINT_OF_OLDER_COPY;
     case "not-deleted":
       return NOT_DELETED;
     case "other-tab-busy":
-      return OTHER_TAB_BUSY;
+      return notice.printHeld === true ? OTHER_TAB_BUSY_PRINT_HELD : OTHER_TAB_BUSY;
     case "print-held":
       return PRINT_HELD;
     case "last-change-not-kept":

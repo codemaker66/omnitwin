@@ -2808,7 +2808,7 @@ describe("guest list page state: a press of the Print button", () => {
     // With a kit page there, the busy answer left a retry scheduled.
     expect(vi.getTimerCount()).toBe(1);
 
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     expect(state().notice).toEqual({ kind: "print-held" });
     // The very list the page held before the press: never printed.
     expect(state().list).toBe(before);
@@ -2869,7 +2869,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(await flushing).toEqual({ busy: true });
     await theirs;
 
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     expect(state().list).toBe(recorded);
     expect(state().changeWaiting()).toBe(true);
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
@@ -2900,7 +2900,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(await state().flush()).toEqual({ busy: true });
     expect(state().list).not.toBe(press.recorded);
 
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     // The busy word says the change is not kept yet. Nothing says no sheet went out: one did.
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
     expect(state().list?.paperVersion).toBe(1);
@@ -2949,7 +2949,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect([state().list?.title, state().list?.printedAt, state().list?.changedSincePrint]).toEqual(["Theirs", PRESSED_AT, true]);
     expect(state().changeWaiting()).toBe(true);
 
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     // No sheet left, so there is no older printout to speak of, and no print to record on their list.
     expect(state().notice).toEqual({ kind: "print-held" });
     expect(state().list).toEqual(theirs);
@@ -2989,7 +2989,7 @@ describe("guest list page state: a press of the Print button", () => {
     // The busy answer does not put that word away either.
     expect(state().notice).toEqual({ kind: "print-of-older-copy" });
 
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     expect(state().list).toBe(before);
     expect(state().changeWaiting()).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
@@ -3018,31 +3018,111 @@ describe("guest list page state: a press of the Print button", () => {
     // The button's first step is to keep what waits: it meets the busy tab, and the press stops with nothing recorded.
     const press = state().beginPrint();
     expect(await state().flush()).toEqual({ busy: true });
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     expect(press.recorded).toBeNull();
     expect(state().notice).toEqual({ kind: "print-of-older-copy" });
     expect(state().changeWaiting()).toBe(true);
     state().pageGone();
   });
 
-  it("a press stopped before it recorded anything, by the planner's own change waiting on a busy tab, leaves the busy word: that change is not kept yet", async () => {
-    const { backend, store } = device();
-    const { waits, say } = answering(store);
-    await openedWith(waits);
-    const noticed = noticing();
-
+  /**
+   * The planner's own change waits on a busy tab, and a press of the Print
+   * button is stopped by it at its first step, with nothing recorded.
+   */
+  async function heldByThePlannersOwnChange(say: (answer: Answer) => void): Promise<void> {
     say("busy");
     state().apply(titled("Waiting"));
     const press = state().beginPrint();
     expect(await state().flush()).toEqual({ busy: true });
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    await state().printNotMade(press, true, true);
+  }
 
-    await state().printNotMade(press, true);
-    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+  it("a press stopped before it recorded anything, by the planner's own change waiting on a busy tab, says both in one sentence; a later busy answer leaves it, and once the change is kept the page still says to press Print again", async () => {
+    const { backend, store } = device();
+    const { waits, say, tries } = answering(store);
+    await openedWith(waits);
+    const noticed = noticing();
+
+    await heldByThePlannersOwnChange(say);
+    // One sentence: the change is not kept yet, and nothing was printed.
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
     expect(noticed.kinds).not.toContain("print-held");
     expect(state().list?.title).toBe("Waiting");
     expect(state().changeWaiting()).toBe(true);
     expect(storedTitle(await reopened(backend, PLAN_A))).not.toBe("Waiting");
+
+    // The next try is answered busy too. The sentence stays: it says the same, and more.
+    const tried = tries();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(tries()).toBe(tried + 1);
+    expect(state().changeWaiting()).toBe(true);
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
+
+    // The other tab finishes and the change is kept. No press is going, so the cue to press Print again is kept.
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
+    expect(state().changeWaiting()).toBe(false);
+    expect(state().notice).toEqual({ kind: "print-held" });
+    noticed.stop();
+  });
+
+  it("once the change is kept by the first step of the next press, nothing takes that sentence's place: the press is about to print", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+    const noticed = noticing();
+
+    await heldByThePlannersOwnChange(say);
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
+
+    // The other tab finishes, and the planner presses Print again: the press keeps the change first.
+    say("as-kept");
+    const again = state().beginPrint();
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
+    expect(state().notice).toBeNull();
+    expect(noticed.kinds).not.toContain("print-held");
+    state().printMade(again);
+    noticed.stop();
+  });
+
+  it("the browser's own Print command turns that sentence into the plain busy words: a sheet is going out now", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    await heldByThePlannersOwnChange(say);
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
+
+    state().browserPrinting();
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(state().changeWaiting()).toBe(true);
+  });
+
+  it("a press stopped by a print's record that was already waiting on a busy tab leaves the plain busy words: that sheet did go out", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+    const noticed = noticing();
+
+    // The browser's own Print command printed a moment ago: its sheet went out, and its record waits on the busy tab.
+    say("busy");
+    printAt("2026-11-14T09:59:00.000Z")();
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+
+    // The Print button is then stopped at its first step, with nothing recorded.
+    const press = state().beginPrint();
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(press, true, true);
+    // "Nothing was printed" is not said, in any form: a sheet's record is what waits.
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(noticed.kinds).not.toContain("print-held");
+    expect(state().list?.paperVersion).toBe(1);
+    expect(state().changeWaiting()).toBe(true);
     noticed.stop();
   });
 
@@ -3070,7 +3150,7 @@ describe("guest list page state: a press of the Print button", () => {
     const press = state().beginPrint();
     state().recordPress(press, printAt(PRESSED_AT));
     expect(await state().flush()).toEqual({ busy: true });
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     expect(state().notice).toEqual({ kind: "print-held" });
 
     // A change made while the other tab is still at work is not kept yet, and the page says that:
@@ -3093,7 +3173,7 @@ describe("guest list page state: a press of the Print button", () => {
     const again = state().beginPrint();
     state().recordPress(again, printAt("2026-11-14T10:05:00.000Z"));
     expect(await state().flush()).toEqual({ busy: true });
-    await state().printNotMade(again, true);
+    await state().printNotMade(again, true, true);
     expect(state().notice).toEqual({ kind: "print-held" });
     say("as-kept");
     state().apply(titled("Kept at once"));
@@ -3119,7 +3199,7 @@ describe("guest list page state: a press of the Print button", () => {
     const made = state().beginPrint();
     state().printMade(made);
     const notMade = state().beginPrint();
-    await state().printNotMade(notMade, false);
+    await state().printNotMade(notMade, false, false);
 
     state().browserPrinting();
     expect([going.otherPrint, recorded.otherPrint]).toEqual([true, true]);
@@ -3135,7 +3215,7 @@ describe("guest list page state: a press of the Print button", () => {
     const press = state().beginPrint();
     state().recordPress(press, printAt(PRESSED_AT));
     expect(await state().flush()).toEqual({ busy: true });
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     expect(state().notice).toEqual({ kind: "print-held" });
 
     state().browserPrinting();
@@ -3166,7 +3246,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().changeWaiting()).toBe(false);
 
     // The button then stops with the paper still on the screen. Nothing waits, but a sheet did go out.
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, false);
     expect(state().notice).toBeNull();
     expect(noticed.kinds).not.toContain("print-held");
     const stored = await reopened(backend, PLAN_A);
@@ -3214,7 +3294,7 @@ describe("guest list page state: a press of the Print button", () => {
 
     // The planner has left the paper; the press, alone so far, waits for B's try before it ends.
     let ended = false;
-    const ending = state().printNotMade(press, false).then(() => {
+    const ending = state().printNotMade(press, false, true).then(() => {
       ended = true;
     });
     await vi.advanceTimersByTimeAsync(0);
@@ -3300,7 +3380,7 @@ describe("guest list page state: a press of the Print button", () => {
     // retry scheduled: a record left waiting would be tried again, and would show below.
     expect(vi.getTimerCount()).toBe(1);
 
-    await state().printNotMade(press, false);
+    await state().printNotMade(press, false, true);
     expect(state().list).toBe(before);
     expect(state().changeWaiting()).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
@@ -3330,7 +3410,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().changeWaiting()).toBe(false);
     const shown = state().list;
 
-    await state().printNotMade(press, false);
+    await state().printNotMade(press, false, false);
     // No sheet left, so the word is of no printout. Nothing waits, and nothing is taken back.
     expect(state().notice).toBeNull();
     expect(noticed.kinds).not.toContain("print-held");
@@ -3359,13 +3439,14 @@ describe("guest list page state: a press of the Print button", () => {
     expect(await state().flush()).toEqual({ busy: true });
     expect([state().list?.paperVersion, state().list?.printedAt]).toEqual([1, PRESSED_AT]);
 
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     // No sheet went out: the list is as never printed again, and the planner's change is still on it, still waiting.
     expect([state().list?.title, state().list?.paperVersion, state().list?.printedAt, state().list?.changedSincePrint])
       .toEqual(["Typed during the press", 0, null, true]);
     expect(state().changeWaiting()).toBe(true);
     expect(vi.getTimerCount()).toBe(1);
-    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    // The button stopped on the paper, and only the planner's change waits now: one sentence says both.
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
     expect(noticed.kinds).not.toContain("print-held");
 
     say("as-kept");
@@ -3375,6 +3456,8 @@ describe("guest list page state: a press of the Print button", () => {
     const stored = await reopened(backend, PLAN_A);
     expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt, stored.list.changedSincePrint] : null)
       .toEqual(["Typed during the press", 0, null, true]);
+    // The change is kept, and the page still says to press Print again.
+    expect(state().notice).toEqual({ kind: "print-held" });
     noticed.stop();
   });
 
@@ -3392,7 +3475,7 @@ describe("guest list page state: a press of the Print button", () => {
     state().apply(typed("Typed after the record was kept"));
     expect(await state().flush()).toEqual({ busy: true });
 
-    await state().printNotMade(press, false);
+    await state().printNotMade(press, false, false);
     // The device holds the record, so the page's list keeps it: one number used up.
     expect([state().list?.title, state().list?.paperVersion, state().list?.printedAt])
       .toEqual(["Typed after the record was kept", 1, PRESSED_AT]);
@@ -3441,7 +3524,7 @@ describe("guest list page state: a press of the Print button", () => {
 
     // The press, alone so far, waits for B's try before it ends.
     let ended = false;
-    const ending = state().printNotMade(press, false).then(() => {
+    const ending = state().printNotMade(press, false, true).then(() => {
       ended = true;
     });
     await vi.advanceTimersByTimeAsync(0);
@@ -3487,7 +3570,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(await state().flush()).toEqual({ busy: true });
     expect(state().list).toBe(press.recorded);
 
-    await state().printNotMade(press, true);
+    await state().printNotMade(press, true, true);
     expect(state().list).toBe(press.recorded);
     expect(state().changeWaiting()).toBe(true);
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
@@ -3522,8 +3605,8 @@ describe("guest list page state: a press of the Print button", () => {
     const kept = state().list;
     for (const stale of [press, orphan]) {
       state().printMade(stale);
-      await state().printNotMade(stale, true);
-      await state().printNotMade(stale, false);
+      await state().printNotMade(stale, true, true);
+      await state().printNotMade(stale, false, true);
       expect(state().list).toBe(kept);
       expect(state().notice).toEqual({ kind: "print-of-older-copy" });
       expect(state().changeWaiting()).toBe(false);
@@ -3536,15 +3619,15 @@ describe("guest list page state: a press of the Print button", () => {
     const waiting = state().list;
     for (const stale of [press, orphan]) {
       state().printMade(stale);
-      await state().printNotMade(stale, true);
-      await state().printNotMade(stale, false);
+      await state().printNotMade(stale, true, true);
+      await state().printNotMade(stale, false, true);
       expect(state().list).toBe(waiting);
       expect(state().notice).toEqual({ kind: "print-of-older-copy" });
       expect(state().changeWaiting()).toBe(true);
     }
   });
 
-  it("as the dialog opens, puts away the word of an older printout, unless the browser's own Print command printed during the press; and nothing else", async () => {
+  it("as the dialog opens, puts away the word of an older printout; when the browser's own Print command printed during the press, the word names that printout instead; and nothing else", async () => {
     const { backend, store } = device();
     const { waits, say } = answering(store);
     await openedWith(waits);
@@ -3553,12 +3636,15 @@ describe("guest list page state: a press of the Print button", () => {
     await state().flush();
     expect(state().notice).toEqual({ kind: "print-of-older-copy" });
 
-    // A sheet the browser's own command sent out during this press may be the one the word speaks of.
+    // A sheet the browser's own command sent out during this press may be the one the word speaks
+    // of. The word stays, and names that printout, so the sheet just printed is not doubted.
     const withOtherPrint = state().beginPrint();
-    withOtherPrint.otherPrint = true;
+    state().browserPrinting();
+    expect(withOtherPrint.otherPrint).toBe(true);
     state().printMade(withOtherPrint);
-    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().notice).toEqual({ kind: "print-of-older-copy", byBrowserPrint: true });
 
+    // A later press, with no such print during it, puts that word away like the plain one.
     const press = state().beginPrint();
     const shown = state().list;
     state().printMade(press);
@@ -3608,7 +3694,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(tries).toBe(2);
 
     let ended = false;
-    const ending = state().printNotMade(press, false).then(() => {
+    const ending = state().printNotMade(press, false, true).then(() => {
       ended = true;
     });
     await vi.advanceTimersByTimeAsync(0);

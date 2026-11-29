@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from "vitest";
 import { memoryBackend, withBackend, type CacheBackend } from "../../lib/idb-cache.js";
+import { noticeWords } from "../../components/guest-list/words.js";
 import { KIT_STORAGE_KEY } from "../../lib/guest-list/kit-switch.js";
 import { emptyGuestList, type Guest, type GuestList, type KitTable } from "../../lib/guest-list/model.js";
 import { createGuestListStore, stampOf, type GuestListStore, type Opened } from "../../lib/guest-list/store.js";
@@ -35,6 +36,8 @@ const PRINT_OF_OLDER_COPY_WORDS = "That printout was made from an older copy of 
 const REMOVED_BY_RULE_WORDS ="This list was removed from this browser: a list is removed 30 days after its event, or 90 days after its last change.";
 const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
 const PRINT_HELD_WORDS = "Another tab is busy with this list, so nothing was printed. Press Print again in a moment.";
+const OTHER_TAB_BUSY_PRINT_HELD_WORDS = "Another tab is busy with this list, so your last change is not kept yet and nothing was printed. Stay on this page until it is kept, then press Print again.";
+const BROWSER_PRINT_OF_OLDER_COPY_WORDS = "A printout made with the browser's own Print during this print may be from an older copy of this list. Do not use it: print it again.";
 const SHEET_LINKS = [
   ["Table plan", "table-plan"],
   ["Guests by table", "by-table"],
@@ -1898,16 +1901,29 @@ describe("the guest paper page: the Print button holds its print while another t
     await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
 
     expect(printSpy).not.toHaveBeenCalled();
-    // The planner's change still waits, so the words are the ones that say it is not kept yet, and
-    // to stay on the page. Nothing says only that nothing was printed.
+    // The planner's change still waits, so one sentence says both: the change is not kept yet, and
+    // nothing was printed; stay on the page, then press Print again. Nothing says only one half.
+    expect(within(tools()).getByText(OTHER_TAB_BUSY_PRINT_HELD_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
     expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
-    expect(within(tools()).getByText(OTHER_TAB_BUSY_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
+    expect(within(tools()).queryByText(OTHER_TAB_BUSY_WORDS)).toBeNull();
     expect(state().changeWaiting()).toBe(true);
     expect(currentList().title).toBe("Ours");
     // Nothing was recorded: the page's paper version has not moved.
     expect(currentList().paperVersion).toBe(0);
     expect(currentList().printedAt).toBeNull();
     expect(text(tools().querySelector(".gp-tools__version"))).toBe("Not yet printed");
+
+    // The other tab finishes, and the page tries again: the change is kept, and the page still says to press Print again.
+    setBusy(false);
+    await act(async () => {
+      await state().flush();
+    });
+    expect(state().changeWaiting()).toBe(false);
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion] : null).toEqual(["Ours", 0]);
+    expect(within(tools()).getByText(PRINT_HELD_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
+    expect(within(tools()).queryByText(OTHER_TAB_BUSY_PRINT_HELD_WORDS)).toBeNull();
+    expect(printSpy).not.toHaveBeenCalled();
   });
 
   it("opens no dialog on an empty sheet when the save of its print's record finds the list deleted in another tab", async () => {
@@ -2705,8 +2721,10 @@ describe("the guest paper page: the Print button holds its print while another t
       expect(guestNames(currentList())).toContain("Morag Example");
       expect([currentList().paperVersion, currentList().printedAt, currentList().changedSincePrint]).toEqual([3, PRINTED_BEFORE, true]);
       expect(state().changeWaiting()).toBe(true);
-      // No sheet was made, so nothing speaks of a printout from an older copy.
+      // No sheet was made, so nothing speaks of a printout from an older copy. In its place, at
+      // once, are the words for the guest that still waits on the busy tab.
       expect(screen.queryByText(PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
+      expect(screen.getByText(OTHER_TAB_BUSY_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("other-tab-busy");
 
       // The other tab finishes, and the page tries again: the device holds the same.
       finished = true;
@@ -2724,5 +2742,72 @@ describe("the guest paper page: the Print button holds its print while another t
       lockWait.resolve(undefined);
       vi.useRealTimers();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two notices have a second form, with words of its own: the busy words when
+// a press of the Print button was stopped by the same busy tab, and the word
+// of an older printout when it is about a printout made with the browser's
+// own Print command during a press.
+// ---------------------------------------------------------------------------
+
+describe("the guest paper page: the notices that have a second form", () => {
+  it("each form has its own fixed sentence, and the two forms are one kind of notice", () => {
+    expect(noticeWords({ kind: "other-tab-busy" })).toBe(OTHER_TAB_BUSY_WORDS);
+    expect(noticeWords({ kind: "other-tab-busy", printHeld: false })).toBe(OTHER_TAB_BUSY_WORDS);
+    expect(noticeWords({ kind: "other-tab-busy", printHeld: true })).toBe(OTHER_TAB_BUSY_PRINT_HELD_WORDS);
+    expect(noticeWords({ kind: "print-of-older-copy" })).toBe(PRINT_OF_OLDER_COPY_WORDS);
+    expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: false })).toBe(PRINT_OF_OLDER_COPY_WORDS);
+    expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: true })).toBe(BROWSER_PRINT_OF_OLDER_COPY_WORDS);
+  });
+
+  it("after a dialog during whose press the browser's own Print command printed, the word of an older printout names that printout, so the sheet just printed is not doubted", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    const backend = memoryBackend();
+    const store = await storeHolding(list180(), backend);
+    const faces = deferred<undefined>();
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+
+    // The browser's own Print command, over a list another tab changed unseen: its save gives way, and the page says so.
+    await otherTabSaves(backend, (kept) => ({ ...kept, title: "Changed in the other tab", changedSincePrint: true, updatedAt: "2026-11-14T10:00:00.000Z" }));
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    await act(async () => {
+      await state().flush();
+    });
+    expect(await within(tools()).findByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
+
+    // The planner presses Print. While the button waits for the faces, they use the browser's own Print as well.
+    fontsReady(faces.promise);
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    await act(async () => {
+      faces.resolve(undefined);
+      await faces.promise;
+    });
+    await waitFor(() => { expect(printSpy).toHaveBeenCalledTimes(1); });
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+
+    // The word stays, as a sheet the browser's own command sent out may be the one it speaks of.
+    // It now names that printout, and no longer reads as being about the sheet just printed.
+    const words = within(tools()).getByText(BROWSER_PRINT_OF_OLDER_COPY_WORDS);
+    expect(words.closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-of-older-copy");
+    expect(within(tools()).queryByText(PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
+    // The sheet in the dialog is the list as the device holds it, unchanged since its print.
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion, kept.list.changedSincePrint] : null)
+      .toEqual([currentList().title, currentList().paperVersion, false]);
+    expect(currentList().title).toBe("Changed in the other tab");
+
+    // Its Close goes with it, like any notice.
+    fireEvent.click(within(words.closest("[data-notice]") ?? tools()).getByRole("button", { name: "Close" }));
+    expect(within(tools()).queryByText(BROWSER_PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
   });
 });
