@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 import ghr1  # noqa: E402
 import roomlib  # noqa: E402
 import synth  # noqa: E402
-from roombuild import atlas, corners, floor, legacy, overhead, relief, windows  # noqa: E402
+from roombuild import atlas, corners, floor, legacy, overhead, relief, things, windows  # noqa: E402
 from roombuild.context import Room  # noqa: E402
 
 SCRATCH = os.environ.get("SURVEYED_ROOMS_TEST_SCRATCH", os.path.join(tempfile.gettempdir(), "surveyed-rooms-tests"))
@@ -198,6 +198,86 @@ class Floor(unittest.TestCase):
         for name in ("floor-2560.webp", "floor-1280.webp"):
             with open(os.path.join(work, "old", "proj", name), "rb") as f1, open(os.path.join(work, "new", "proj", name), "rb") as f2:
                 self.assertEqual(f1.read(), f2.read(), name)
+
+    # floor.patch_floor (gate B29) on a made-up floor of 3 x 2 m from x -1.5 and z 1.0: column j is x -1.5 + (j + 0.5) / ppm,
+    # row i is z 1.0 - (i + 0.5) / ppm.
+    X0, Z1 = -1.5, 1.0
+
+    def made_up_floor(self, ppm, seed=29):
+        return np.random.default_rng(seed).random((2 * ppm, 3 * ppm, 3))
+
+    def test_a_floor_patch_is_the_floor_a_stated_way_off_feathered_inward(self):
+        """The rectangle x 0.0..0.5 by z -0.2..0.2 takes the floor 0.6 m towards -x and 0.3 m towards +z. Inside the
+        rectangle less its feather the result is the source's texels exactly; outside it nothing changes, exactly;
+        between, each texel is a blend of what lay there and the source, as far in from the nearest edge as
+        atlas.patch's ramp says: nothing on the edge's own texels, everything from 5 cm in."""
+        for ppm in (100, 120, 20):
+            F = self.made_up_floor(ppm)
+            before = F.copy()
+            out = floor.patch_floor(F, [(0.0, 0.5, -0.2, 0.2, -0.6, 0.3)], self.X0, self.Z1, float(ppm))
+            self.assertTrue(same(F, before), "the floor handed in was changed")
+            r0, r1, c0, c1 = round(0.8 * ppm), round(1.2 * ppm), round(1.5 * ppm), round(2.0 * ppm)
+            up, left = round(0.3 * ppm), round(0.6 * ppm)                  # + z is up the image
+            was, src, got = F[r0:r1, c0:c1], F[r0 - up:r1 - up, c0 - left:c1 - left], out[r0:r1, c0:c1]
+            feather = round(0.05 * ppm)                                     # 5, 6 and 1 texels
+            self.assertEqual(feather, roomlib.FLOOR_PATCH_FEATHER * ppm)
+            # how many texels in from the rectangle's nearest edge each texel lies (0 along the edge itself)
+            depth = np.minimum.outer(np.minimum(np.arange(r1 - r0), np.arange(r1 - r0)[::-1]),
+                                     np.minimum(np.arange(c1 - c0), np.arange(c1 - c0)[::-1]))
+            inside, edge = depth >= feather, depth == 0
+            self.assertTrue(inside.any() and edge.any())
+            self.assertTrue(same(got[inside], src[inside]), f"{ppm} px/m: not the source's texels inside the feather")
+            self.assertTrue(same(got[edge], was[edge]), f"{ppm} px/m: the edge's own texels changed")
+            outside = np.ones(F.shape[:2], bool)
+            outside[r0:r1, c0:c1] = False
+            self.assertTrue(same(out[outside], F[outside]), f"{ppm} px/m: a texel outside the rectangle changed")
+            alpha = np.clip(depth / feather, 0, 1)[..., None]
+            self.assertTrue(np.allclose(got, was * (1 - alpha) + src * alpha, rtol=0, atol=1e-15))
+            band = ~inside & ~edge
+            if ppm > 20:                                                     # at 20 px/m the feather is the edge's texels alone
+                self.assertTrue(band.any())
+                low, high = np.minimum(was, src)[band], np.maximum(was, src)[band]
+                self.assertTrue(np.all((got[band] > low) & (got[band] < high)), "a texel of the feather is not between the two")
+                # one texel further in, a texel holds more of the source: 1/5 a texel at 100 px/m, 1/6 at 120
+                row = (r1 - r0) // 2
+                share = (got[row, :feather + 1, 0] - was[row, :feather + 1, 0]) / (src[row, :feather + 1, 0] - was[row, :feather + 1, 0])
+                self.assertTrue(np.allclose(share, np.arange(feather + 1) / feather))
+
+    def test_floor_patches_take_from_the_floor_as_it_was(self):
+        """Every patch takes from the floor as it was handed in. A patch whose source is another patch's rectangle
+        gets what lay there before, whichever is listed first; where two rectangles overlap, the later lies over
+        the earlier; and the edges and the offset are rounded to whole texels."""
+        ppm = 100
+        F = self.made_up_floor(ppm)
+        a = (0.0, 0.5, -0.2, 0.2, -0.6, 0.3)         # takes from x -0.6..-0.1, z 0.1..0.5
+        b = (-1.2, -0.7, -0.6, -0.2, 1.2, 0.4)       # takes from a's own rectangle
+        inner = (slice(5, -5), slice(5, -5))
+        for order in ([a, b], [b, a]):
+            out = floor.patch_floor(F, order, self.X0, self.Z1, float(ppm))
+            self.assertTrue(same(out[120:160, 30:80][inner], F[80:120, 150:200][inner]), "b took a's work, not the floor as it was")
+            self.assertTrue(same(out[80:120, 150:200][inner], F[50:90, 90:140][inner]))
+        self.assertTrue(same(floor.patch_floor(F, [a, b], self.X0, self.Z1, float(ppm)), floor.patch_floor(F, [b, a], self.X0, self.Z1, float(ppm))))
+        # c overlaps a's right half and takes from elsewhere: listed after a it lies over a there, listed before it a lies over c
+        c = (0.25, 0.75, -0.2, 0.2, 0.0, -0.5)
+        over = (slice(85, 115), slice(180, 195))      # full strength in both: 5 texels inside each one's edges
+        self.assertTrue(same(floor.patch_floor(F, [a, c], self.X0, self.Z1, float(ppm))[over], F[135:165, 180:195]))
+        self.assertTrue(same(floor.patch_floor(F, [c, a], self.X0, self.Z1, float(ppm))[over], F[55:85, 120:135]))
+        # x 0.004..0.496 is columns 150 to 200 still, and 0.604 m is 60 texels
+        rounded = floor.patch_floor(F, [(0.004, 0.496, -0.204, 0.196, -0.604, 0.296)], self.X0, self.Z1, float(ppm))
+        self.assertTrue(same(rounded, floor.patch_floor(F, [a], self.X0, self.Z1, float(ppm))))
+        self.assertTrue(same(floor.patch_floor(F, [], self.X0, self.Z1, float(ppm)), F))
+
+    def test_a_floor_patch_off_the_photograph_is_refused(self):
+        """check_room holds a patch and its source inside the outline; the function itself stops at the photograph's
+        edge rather than wrap round it or copy less than it was asked."""
+        F = self.made_up_floor(100)
+        for patch, want in (((1.2, 1.7, -0.2, 0.2, -0.6, 0.0), "floor-patch x 1.2..1.7, z -0.2..0.2: not a rectangle of the floor photograph"),
+                            ((0.0, 0.5, -0.2, 0.2, 0.0, -1.0), "its source, +0 m along x and -1 m along z, reaches outside the floor photograph"),
+                            ((0.0, 0.5, -0.2, 0.2, 1.2, 0.0), "its source, +1.2 m along x and +0 m along z, reaches outside the floor photograph"),
+                            ((0.5, 0.0, -0.2, 0.2, -0.6, 0.0), "not a rectangle of the floor photograph")):
+            with self.assertRaises(ValueError) as caught:
+                floor.patch_floor(F, [patch], self.X0, self.Z1, 100.0)
+            self.assertIn(want, str(caught.exception))
 
 
 class Projection(unittest.TestCase):
@@ -1523,6 +1603,462 @@ class Geometry(unittest.TestCase):
     def test_old_function_refuses_missing_names(self):
         with self.assertRaises(KeyError):
             old("pack-atlas.py", ["fill", "no_such_function"])
+
+
+class Things(unittest.TestCase):
+    """The things step's functions (roombuild/things.py) on small made-up meshes, placed by a wall's
+    frame in a 6 x 4 m room at quarter turn 1: u along the south wall, d before it, y above the floor."""
+    CFG = dict(transform=dict(centre=[10.0, 20.0], floorZ=0.5, quarterTurns=1),
+               walls=dict(vertices=[[3.0, 2.0], [3.0, -2.0], [-3.0, -2.0], [-3.0, 2.0]],
+                          segments=[dict(id=i, kind="solid", height=3.0) for i in ("east", "south", "west", "north")]))
+
+    def setUp(self):
+        self.walls = roomlib.wall_map(self.CFG)
+        self.south = self.walls["south"]
+
+    def in_frame(self, points, wall="south"):
+        """(u, d, y) points in a wall's frame as E57 positions."""
+        p = np.asarray(points, float).reshape(-1, 3)
+        w = self.walls[wall]
+        (cX, cY), (uX, uY), (nX, nY) = w["cornerE57"], w["uE57"], w["normalE57"]
+        return np.stack([cX + p[:, 0] * uX + p[:, 1] * nX, cY + p[:, 0] * uY + p[:, 1] * nY, 0.5 + p[:, 2]], axis=1)
+
+    def sheet(self, start, a, b, na, nb, page=0):
+        """A rectangle of na x nb squares, two triangles each, from `start` along `a` then `b` (all (u, d, y) in the
+        south wall's frame). Square (i, j) is triangles i * nb + j and na * nb + i * nb + j."""
+        start, a, b = (np.asarray(v, float) for v in (start, a, b))
+        i, j = (g.reshape(-1) for g in np.meshgrid(np.arange(na + 1), np.arange(nb + 1), indexing="ij"))
+        points = start + (i[:, None] / na) * a + (j[:, None] / nb) * b
+        uv = np.stack([0.1 + 0.8 * i / na, 0.1 + 0.8 * j / nb], axis=1)
+        k = (i * (nb + 1) + j).reshape(na + 1, nb + 1)[:-1, :-1].reshape(-1)
+        tris = np.concatenate([np.stack([k, k + nb + 1, k + nb + 2], axis=1), np.stack([k, k + nb + 2, k + 1], axis=1)])
+        return things.Mesh(self.in_frame(points), uv, np.full(len(points), page), tris)
+
+    def box(self, u, d, y, page=0):
+        """A closed box of twelve triangles on eight corners, every face turned one way (outwards in u, d, y)."""
+        (u0, u1), (d0, d1), (y0, y1) = u, d, y
+        corners_ = [(u0, d0, y0), (u1, d0, y0), (u1, d1, y0), (u0, d1, y0), (u0, d0, y1), (u1, d0, y1), (u1, d1, y1), (u0, d1, y1)]
+        tris = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5)]
+        uv = np.array([[0.25 + 0.5 * (c[0] - u0) / (u1 - u0), 0.25 + 0.5 * (c[2] - y0) / (y1 - y0)] for c in corners_])
+        return things.Mesh(self.in_frame(corners_), uv, np.full(8, page), np.array(tris, np.int64))
+
+    @staticmethod
+    def join(*parts):
+        offsets = np.cumsum([0] + [len(m.P) for m in parts[:-1]])
+        return things.Mesh(np.concatenate([m.P for m in parts]), np.concatenate([m.UV for m in parts]),
+                           np.concatenate([m.page for m in parts]), np.concatenate([m.tris + o for m, o in zip(parts, offsets)]))
+
+    @staticmethod
+    def without(mesh, triangles):
+        return mesh._replace(tris=np.delete(mesh.tris, triangles, axis=0))
+
+    @staticmethod
+    def area(mesh):
+        return float(things.triangle_areas(mesh.P, mesh.tris).sum())
+
+    @staticmethod
+    def volume(mesh):
+        """Six times nothing: the signed volume a closed mesh encloses (its sign says which way its faces turn)."""
+        a, b, c = (mesh.P[mesh.tris[:, k]] for k in range(3))
+        return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
+
+    def scan(self):
+        """A table before the south wall (a top and a front that meet along an edge, on two texture pages), the
+        floor under it, the wall's own face 3 cm out, a scrap beside it and something standing under it."""
+        return self.join(
+            self.sheet((1.0, 0.2, 0.8), (1.0, 0, 0), (0, 0.5, 0), 4, 2, page=3),         # the top: 0.5 m2
+            self.sheet((1.0, 0.7, 0.0), (1.0, 0, 0), (0, 0, 0.8), 4, 4, page=5),         # the front, floor to top: 0.8 m2
+            self.sheet((0.5, 0.0, 0.005), (2.0, 0, 0), (0, 1.5, 0), 4, 3, page=1),       # the floor, 5 mm up
+            self.sheet((0.5, 0.03, 0.0), (2.0, 0, 0), (0, 0, 1.0), 2, 2, page=2),        # the wall's own, 3 cm before its plane
+            self.sheet((2.2, 0.3, 0.5), (0.1, 0, 0), (0, 0.1, 0), 1, 1, page=4),         # a scrap: 0.01 m2
+            self.sheet((1.3, 0.3, 0.3), (0.4, 0, 0), (0, 0.3, 0), 2, 2, page=6))         # something else under the table
+
+    THING = dict(id="table", name="Table", walls=[dict(wall="south", u=[0.8, 2.4], d=[0.07, 1.2])], y=[0.0, 1.5], leastArea=0.05,
+                 drop=[dict(u=[1.2, 1.8], d=[0.2, 0.6], y=[0.0, 0.5])])
+
+    def test_a_walls_frame(self):
+        u, d = things.wall_coordinates(self.south, self.in_frame([(0.0, 0.0, 0.0), (1.5, 0.25, 0.8), (6.0, 4.0, 3.0)]))
+        self.assertTrue(np.allclose(u, [0.0, 1.5, 6.0], atol=1e-12) and np.allclose(d, [0.0, 0.25, 4.0], atol=1e-12))
+        # u = 0 is the wall's left end seen from inside, and d runs into the room: planner (x, y, z) of the three points
+        self.assertTrue(np.allclose(things.planner_positions(self.CFG, self.in_frame([(0.0, 0.0, 0.0), (1.5, 0.25, 0.8), (6.0, 4.0, 3.0)])),
+                                    [(-3.0, 0.0, -2.0), (-1.5, 0.8, -1.75), (3.0, 3.0, 2.0)], atol=1e-6))
+        self.assertEqual(things.planner_positions(self.CFG, self.in_frame([(0, 0, 0)])).dtype, np.float32)
+
+    def test_cut_floor_drop_boxes_and_pieces(self):
+        mesh, facts = things.build(self.CFG, self.scan(), self.THING)
+        # In the box: the top (16), the front (32), the floor's two squares wholly inside (4), the scrap (2), the other thing (8).
+        self.assertEqual(facts["cut"], dict(triangles=62, ofTheFloor=4, withoutPicture=0))
+        self.assertEqual(facts["drop"], dict(boxes=1, triangles=8))
+        self.assertEqual(facts["pieces"], dict(leastArea=0.05, kept=1, dropped=1, keptArea=1.3, droppedArea=0.01, largestDropped=0.01))
+        self.assertEqual(facts["repair"], dict(mirror=None, holes=None))
+        self.assertEqual((len(mesh.tris), len(mesh.P), sorted(set(mesh.page.tolist()))), (48, 15 + 25, [3, 5]))
+        self.assertAlmostEqual(self.area(mesh), 1.3, places=9)
+        self.assertEqual(facts["area"], 1.3)
+        u, d = things.wall_coordinates(self.south, mesh.P)
+        self.assertTrue(np.allclose([u.min(), u.max(), d.min(), d.max()], [1.0, 2.0, 0.2, 0.7], atol=1e-9))
+        # the same triangles whatever the order the scan lists them in
+        scan = self.scan()
+        again, _ = things.build(self.CFG, scan._replace(tris=scan.tris[::-1]), self.THING)
+        self.assertEqual(len(again.tris), 48)
+
+    def test_the_floor_drawn_up_to_a_foot_is_the_floors_and_a_leg_is_not(self):
+        """off_floor: a triangle wholly within 2 cm of the floor, or one that touches it and lies within 45
+        degrees of level, is the floor's; one that stands on the floor is the thing's, down to the floor."""
+        P = self.in_frame([
+            (1.0, 0.5, 0.005), (1.2, 0.5, 0.005), (1.1, 0.6, 0.015),        # 0: wholly within 2 cm of the floor
+            (1.0, 0.7, 0.0), (1.2, 0.7, 0.0), (1.1, 0.8, 0.05),             # 1: touches it and rises 5 cm in 10 (27 degrees)
+            (1.2, 0.9, 0.0), (1.0, 0.9, 0.0), (1.1, 1.0, 0.05),             # 2: the same, wound the other way
+            (1.0, 1.1, 0.0), (1.2, 1.1, 0.0), (1.1, 1.1, 0.3),              # 3: touches it and stands (a leg's side)
+            (1.0, 1.3, 0.0), (1.2, 1.3, 0.0), (1.1, 1.4, 0.1732),           # 4: touches it at 60 degrees
+            (1.0, 1.5, 0.3), (1.2, 1.5, 0.3), (1.1, 1.6, 0.3),              # 5: level, 30 cm up
+            (1.0, 1.7, 0.03), (1.2, 1.7, 0.03), (1.1, 1.8, 0.04),           # 6: all but level, 3 cm up: it touches nothing
+            (1.0, 1.9, 0.0), (1.0, 1.9, 0.0), (1.0, 1.9, 0.5)])             # 7: touches it and has no area (no way to lie)
+        tris = np.arange(24).reshape(8, 3)
+        self.assertTrue(np.allclose(things.upright(P, tris), [0.995, 0.894, 0.894, 0.0, 0.5, 1.0, 0.995, 0.0], atol=1e-3))
+        self.assertEqual(things.off_floor(P, tris, 0.5)[:, 0].tolist(), [9, 12, 15, 18, 21])
+        # the limit is 45 degrees: a rise of 9 cm in 10 is the floor's still, one of 11 cm in 10 is not
+        for rise, floors in ((0.09, True), (0.11, False)):
+            one = self.in_frame([(1.0, 0.7, 0.0), (1.2, 0.7, 0.0), (1.1, 0.8, rise)])
+            self.assertEqual(len(things.off_floor(one, np.array([(0, 1, 2)]), 0.5)), 0 if floors else 1)
+
+    def test_a_face_the_scan_has_no_picture_of_is_left_out(self):
+        """pictured: a triangle whose picture is thinner than NO_PICTURE of the cut's own (its median by area)."""
+        sheet = self.sheet((1.0, 0.5, 0.2), (1.0, 0, 0), (0, 0, 1.0), 4, 4)        # 1 m2 on 0.8 x 0.8 of its page: 32 triangles alike
+
+        def own(mesh, triangle, uv):
+            """The mesh with one triangle on three corners of its own, at these texture positions."""
+            corners_ = mesh.tris[triangle]
+            tris = mesh.tris.copy()
+            tris[triangle] = len(mesh.P) + np.arange(3)
+            return things.Mesh(np.concatenate([mesh.P, mesh.P[corners_]]), np.concatenate([mesh.UV, np.asarray(uv, float)]),
+                               np.concatenate([mesh.page, mesh.page[corners_]]), tris)
+
+        def shrunk(mesh, triangle, by):
+            uv = mesh.UV[mesh.tris[triangle]]
+            return own(mesh, triangle, uv.mean(axis=0) + by * (uv - uv.mean(axis=0)))
+
+        self.assertTrue(things.pictured(sheet.P, sheet.UV, sheet.tris).all())
+        spoiled = own(sheet, 3, [(0.5, 0.5)] * 3)                                   # its three corners on one texel
+        spoiled = own(spoiled, 9, [(0.1, 0.1), (0.5, 0.1), (0.9, 0.1)])             # along a line of them
+        spoiled = shrunk(spoiled, 17, 0.25)                                         # a quarter of the others' texels a metre
+        spoiled = shrunk(spoiled, 26, 0.35)                                         # a third and more: a picture, if a thin one
+        seen = things.pictured(spoiled.P, spoiled.UV, spoiled.tris)
+        self.assertEqual(np.nonzero(~seen)[0].tolist(), [3, 9, 17])
+        # whatever the order of the triangles
+        self.assertEqual(np.nonzero(~things.pictured(spoiled.P, spoiled.UV, spoiled.tris[::-1]))[0].tolist(), [31 - 17, 31 - 9, 31 - 3])
+        # a mesh with no picture at all has nothing to be measured against: every triangle stays
+        self.assertTrue(things.pictured(sheet.P, np.full_like(sheet.UV, 0.5), sheet.tris).all())
+        # through build: the thing under the table (its nine corners follow the first 73) has no picture, so it is
+        # left out before the drop box that used to take it, and the table comes out the same
+        scan = self.scan()
+        scan.UV[73:82] = 0.5
+        mesh, facts = things.build(self.CFG, scan, self.THING)
+        self.assertEqual((facts["cut"], facts["drop"]["triangles"], len(mesh.tris)), (dict(triangles=62, ofTheFloor=4, withoutPicture=8), 0, 48))
+
+    def test_corners_are_joined_by_distance_wherever_the_mesh_stands(self):
+        """welded: a texture seam's two copies of a corner, each rounded on its own page's steps, are one corner
+        when they stand within WELD of each other. A grid of 2 mm cells from the origin would part these two
+        pairs (0.9 mm and 1.1 mm lie either side of a cell's edge) and join them again were the mesh 1 mm along."""
+        P = np.array([(0.0009, 0, 0), (0.0009, 1, 0), (-1, 0.5, 0), (0.0011, 0, 0), (0.0011, 1, 0), (1, 0.5, 0)], float)
+        tris = np.array([(0, 1, 2), (3, 5, 4)])                             # both wound the same way; they share the edge at x = 1 mm
+        for moved in (0.0, 0.0005, 0.001, 0.0015, 123.4567):
+            Q = P + moved
+            joined = things.welded(Q, tris)
+            self.assertEqual((joined[0, 0], joined[0, 1], len(set(joined.reshape(-1).tolist()))), (joined[1, 0], joined[1, 2], 4), moved)
+            _, area = things.pieces(Q, tris)
+            self.assertTrue(len(area) == 1 and abs(area[0] - 1.0) < 1e-3, (moved, area))      # one piece, not two halves
+            loops, loose = things.open_loops(Q, tris)
+            self.assertEqual(([len(ring) for ring in loops], loose), ([4], 0), moved)      # its rim alone is open: the seam is no edge
+        # 3.1 mm apart is two corners, though no coordinate differs by 2 mm (one cell of such a grid would hold both)
+        apart = np.array([(0.0011, 0.0011, 0.0011), (0.0029, 0.0029, 0.0029), (1, 0, 0), (0, 1, 0)], float)
+        self.assertEqual(len(set(things.welded(apart, np.array([(0, 2, 3), (1, 3, 2)])).reshape(-1).tolist())), 4)
+        # and corners in a row 1.5 mm apart are one, the ends through the middle
+        row = np.array([(0, 0, 0), (0.0015, 0, 0), (0.003, 0, 0), (1, 0, 0), (0, 1, 0)], float)
+        joined = things.welded(row, np.array([(0, 3, 4), (1, 3, 4), (2, 3, 4)]))
+        self.assertEqual(len(set(joined[:, 0].tolist())), 1)
+        # a corner no triangle uses is not looked at, however near it stands
+        self.assertEqual(len(set(things.welded(np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0.0001, 0, 0)], float), np.array([(0, 1, 2)])).reshape(-1).tolist())), 3)
+
+    def test_a_thing_before_two_walls_is_cut_dropped_and_mirrored_in_the_right_frames(self):
+        """A thing in the corner of two walls: it is what lies in BOTH walls' boxes; its drop boxes are read in
+        its FIRST wall's frame; and its mirror stands on the wall the mirror names, here the second."""
+        # In the south wall's frame (u from the south-west corner, d before the south wall) the west wall's own
+        # d is this u, and its u is 4 less this d (it is 4 m long and its left end is its north end).
+        inside = self.sheet((0.5, 0.5, 0.5), (0.4, 0, 0), (0, 0.4, 0), 4, 4, page=1)           # in both boxes
+        beyond = self.sheet((1.1, 0.5, 0.5), (0.3, 0, 0), (0, 0.4, 0), 3, 4, page=2)           # in the south's box, past the west's (1 m out)
+        other = self.sheet((0.2, 1.0, 0.5), (0.1, 0, 0), (0, 0.2, 0), 1, 2, page=3)            # in both boxes: something else, to be dropped
+        scan = self.join(inside, beyond, other)
+        thing = dict(id="stand", name="Stand", y=[0.0, 1.0], leastArea=0.01,
+                     walls=[dict(wall="south", u=[0.0, 1.5], d=[0.07, 1.5]), dict(wall="west", u=[2.5, 4.0], d=[0.07, 1.0])],
+                     drop=[dict(u=[0.15, 0.35], d=[0.95, 1.25], y=[0.4, 0.6])])
+        mesh, facts = things.build(self.CFG, scan, thing)
+        self.assertEqual((facts["cut"]["triangles"], facts["drop"]["triangles"], facts["pieces"]["kept"], len(mesh.tris)), (32 + 4, 4, 1, 32))
+        u, d = things.wall_coordinates(self.south, mesh.P)
+        self.assertTrue(np.allclose([u.min(), u.max(), d.min(), d.max()], [0.5, 0.9, 0.5, 0.9], atol=1e-9))
+        # the same numbers read in the west wall's frame would be a box that holds nothing: the drop box is the south's
+        uw, dw = things.wall_coordinates(self.walls["west"], other.P)
+        self.assertTrue(np.allclose([uw.min(), uw.max(), dw.min(), dw.max()], [2.8, 3.0, 0.2, 0.3], atol=1e-9))
+        # mirrored on the WEST wall about its u 3.4 (0.6 m before the south wall), keeping its right (towards the corner):
+        # what lies from 0.5 to 0.6 m before the south wall, and its reflection from 0.6 to 0.7
+        mirrored, facts = things.build(self.CFG, scan, dict(thing, mirror=dict(wall="west", about=3.4, keep="right")))
+        u, d = things.wall_coordinates(self.south, mirrored.P)
+        self.assertTrue(np.allclose([u.min(), u.max(), d.min(), d.max()], [0.5, 0.9, 0.5, 0.7], atol=1e-9))
+        self.assertAlmostEqual(self.area(mirrored), 0.4 * 0.2, places=9)
+        self.assertEqual((facts["repair"]["mirror"]["wall"], facts["repair"]["mirror"]["trianglesBefore"]), ("west", 32))
+
+    def test_a_texture_position_off_its_page_is_refused(self):
+        scan = self.scan()
+        scan.UV[3] = (1.5, 0.5)                                             # a corner of the top: the scan would repeat its page there
+        with self.assertRaises(SystemExit) as refused:
+            things.build(self.CFG, scan, self.THING)
+        self.assertIn("thing table: a corner's texture position lies outside its page", str(refused.exception))
+        scan = self.scan()
+        scan.UV[:15, 0] *= (1.0 + 1e-7) / scan.UV[:15, 0].max()             # the top's picture stretched to end a float's breadth past the edge: on the page
+        self.assertGreater(float(scan.UV[:15, 0].max()), 1.0)
+        self.assertEqual(len(things.build(self.CFG, scan, self.THING)[0].tris), 48)
+
+    def test_pieces_are_joined_across_a_texture_seam_and_listed_largest_first(self):
+        scan = self.scan()
+        label, area = things.pieces(scan.P, scan.tris[:16 + 32 + 24])       # top, front, floor
+        self.assertTrue(np.allclose(area, [3.0, 1.3]))                      # the floor, then the table (two sheets, one piece)
+        self.assertEqual((sorted(set(label[:48].tolist())), sorted(set(label[48:].tolist()))), ([1], [0]))
+
+    def test_a_thing_that_is_not_there_is_refused_by_name(self):
+        for change, want in ((dict(walls=[dict(wall="south", u=[4.0, 5.0], d=[0.07, 1.2])]), "thing table: its box holds no triangle of the scan's mesh"),
+                             (dict(y=[0.0, 0.01]), "thing table: its box holds only the floor"),
+                             (dict(leastArea=5.0), "thing table: its largest piece is 1.300 m2, less than its leastArea 5"),
+                             (dict(drop=[dict(u=[0.0, 6.0], d=[0.0, 4.0], y=[0.0, 3.0])]), "thing table: its drop boxes leave nothing of it")):
+            with self.assertRaises(SystemExit) as refused:
+                things.build(self.CFG, self.scan(), dict(self.THING, **change))
+            self.assertIn(want, str(refused.exception))
+        two_pages = self.scan()
+        two_pages.page[1] = 9                                              # one corner of the top on another page
+        with self.assertRaises(SystemExit) as refused:
+            things.build(self.CFG, two_pages, self.THING)
+        self.assertIn("two texture pages", str(refused.exception))
+
+    def test_a_triangle_across_a_plane_is_cut_on_it(self):
+        P = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0),             # A = 0 1 2 and B = 1 3 2 share the edge 1-2
+                      (2, 0, 0), (3, 0, 0), (2, 1, 0),                         # C, wholly on the kept side
+                      (-2, 0, 0), (-1, 0, 0), (-2, 1, 0),                      # D, wholly on the other
+                      (0.5, 3, 0), (0.2, 4, 0), (0.3, 3, 1),                   # E touches the plane from the far side
+                      (0.5, 5, 0), (0.7, 5, 0), (0.8, 6, 0),                   # F touches it from the kept side
+                      (1.0, 7, 0), (0.5, 8, 0), (0.0, 7, 0)], float)           # G: one corner on it, one each side
+        tris = np.array([(0, 1, 2), (1, 3, 2), (4, 5, 6), (7, 8, 9), (10, 11, 12), (13, 14, 15), (16, 17, 18)])
+        page = np.array([20] * 4 + [21] * 3 + [22] * 3 + [23] * 3 + [25] * 3 + [26] * 3)
+        mesh = things.Mesh(P, 0.25 + 0.5 * P[:, :2] / 8, page, tris)
+        clipped, on_plane = things.clip(mesh, P[:, 0] - 0.5)
+        self.assertEqual(len(clipped.tris), 1 + 2 + 1 + 0 + 0 + 1 + 1)
+        # A and B are cut at three places, not four (their shared edge once), and G at one
+        self.assertEqual(int(on_plane.sum()), 3 + 1 + 1 + 1)                # the cuts, F's corner and G's corner on the plane
+        self.assertTrue((np.abs(clipped.P[on_plane, 0] - 0.5) < 1e-12).all())
+        self.assertTrue((clipped.P[:, 0] >= 0.5 - 1e-12).all())
+        self.assertEqual(len(clipped.P), len(np.unique(clipped.P, axis=0)))
+        # a new corner's texture position is its edge's own at that point (here the texture is one plane over the mesh)
+        self.assertTrue(np.allclose(clipped.UV, 0.25 + 0.5 * clipped.P[:, :2] / 8, atol=1e-12))
+        kept_ab = clipped.tris[(clipped.P[clipped.tris][:, :, 0].max(axis=1) <= 1.0) & (clipped.P[clipped.tris][:, :, 1].max(axis=1) <= 1.0)]
+        self.assertAlmostEqual(float(things.triangle_areas(clipped.P, kept_ab).sum()), 0.5, places=12)       # half the unit square
+        a, b, c = (clipped.P[kept_ab[:, k]] for k in range(3))
+        self.assertTrue((np.cross(b - a, c - a)[:, 2] > 0).all(), "a cut triangle was turned over")
+        self.assertEqual(sorted(set(clipped.page.tolist())), [20, 21, 25, 26])                               # each new corner on its triangle's page
+        # the other side of the same plane keeps the rest: nothing is lost and nothing doubled
+        other, _ = things.clip(mesh, 0.5 - P[:, 0])
+        self.assertAlmostEqual(self.area(clipped) + self.area(other), self.area(mesh), places=12)
+        # the cut does not depend on the order of the triangles
+        shuffled, _ = things.clip(mesh._replace(tris=tris[::-1]), P[:, 0] - 0.5)
+        self.assertEqual(sorted(map(tuple, np.round(shuffled.P, 12).tolist())), sorted(map(tuple, np.round(clipped.P, 12).tolist())))
+
+    def test_a_mirrored_thing_is_whole_and_its_halves_share_the_seam(self):
+        box = self.box((1.0, 2.0), (0.2, 0.6), (0.1, 0.5))                  # closed; the plane u = 1.6 passes through it off its middle
+        self.assertEqual(things.open_loops(box.P, box.tris), ([], 0))
+        both, did = things.mirror(box, self.south, 1.6, "right")
+        u, d = things.wall_coordinates(self.south, both.P)
+        self.assertTrue(np.allclose([u.min(), u.max()], [1.2, 2.0], atol=1e-12))                 # the right 0.4 m, and its reflection
+        self.assertEqual(did, dict(trianglesBefore=12, trianglesKept=len(both.tris) // 2, cornersOnThePlane=8))
+        # the plane meets four faces: their four long edges and their four diagonals are cut once each
+        on_plane = np.abs(u - 1.6) < 1e-12
+        self.assertEqual((int(on_plane.sum()), len(both.P)), (8, 2 * (4 + 8) - 8))
+        self.assertEqual(len(both.P), len(np.unique(np.round(both.P, 9), axis=0)), "a corner on the plane is doubled")
+        # closed again (no edge is open along the seam), with every face turned outwards: the volume is the box's
+        self.assertEqual(things.open_loops(both.P, both.tris), ([], 0))
+        self.assertAlmostEqual(self.area(both), 2 * (0.8 * 0.4 + 0.8 * 0.4 + 0.4 * 0.4), places=12)
+        self.assertAlmostEqual(self.volume(both), np.sign(self.volume(box)) * 0.8 * 0.4 * 0.4, places=12)
+        # each reflected corner has its twin's texture position and page
+        kept = (len(both.P) + 8) // 2                                   # the kept half's corners come first, then their twins
+        twins = np.nonzero(~on_plane[:kept])[0]
+        self.assertTrue(np.array_equal(both.UV[kept:], both.UV[twins]) and np.array_equal(both.page[kept:], both.page[twins]))
+        self.assertTrue(np.allclose(u[kept:], 3.2 - u[twins], atol=1e-12) and np.allclose(d[kept:], d[twins], atol=1e-12))
+        self.assertTrue(np.allclose(both.P[kept:, 2], both.P[twins, 2]))
+        # keeping the left instead
+        left, _ = things.mirror(box, self.south, 1.6, "left")
+        u, _ = things.wall_coordinates(self.south, left.P)
+        self.assertTrue(np.allclose([u.min(), u.max()], [1.0, 2.2], atol=1e-12))
+        self.assertEqual(things.open_loops(left.P, left.tris), ([], 0))
+        self.assertAlmostEqual(self.volume(left), np.sign(self.volume(box)) * 1.2 * 0.4 * 0.4, places=12)
+        # a sheet lying in the plane is its own reflection, and is kept once
+        flat = self.sheet((1.6, 0.2, 0.1), (0, 0.4, 0), (0, 0, 0.4), 2, 2)
+        once, did = things.mirror(flat, self.south, 1.6, "right")
+        self.assertEqual((len(once.tris), len(once.P), did["cornersOnThePlane"]), (8, 9, 9))
+
+    def test_small_holes_are_closed_and_the_open_back_is_not(self):
+        sheet = self.sheet((1.0, 0.5, 0.0), (1.0, 0, 0), (0, 0, 1.0), 10, 10, page=7)      # 1 m2 standing before the wall, open all round
+        holed = self.without(sheet, [45, 100 + 45])                                          # one square out of its middle
+        loops, loose = things.open_loops(holed.P, holed.tris)
+        rounds = sorted(round(sum(float(np.linalg.norm(holed.P[b] - holed.P[a])) for a, b in ring), 9) for ring in loops)
+        self.assertEqual((rounds, loose), ([0.4, 4.0], 0))
+        closed, did = things.close_holes(holed, 0.5)
+        self.assertEqual(did, dict(longest=0.5, closed=1, trianglesAdded=4, longestClosed=0.4, leftOpen=1, shortestLeftOpen=4.0, looseEdges=0))
+        self.assertAlmostEqual(self.area(closed), 1.0, places=12)
+        self.assertEqual([len(ring) for ring in things.open_loops(closed.P, closed.tris)[0]], [40])       # only the rim is open now
+        fan = closed.tris[-4:]
+        a, b, c = (closed.P[fan[:, k]] for k in range(3))
+        whole = np.cross(sheet.P[sheet.tris[0, 1]] - sheet.P[sheet.tris[0, 0]], sheet.P[sheet.tris[0, 2]] - sheet.P[sheet.tris[0, 0]])
+        self.assertTrue((np.cross(b - a, c - a) @ whole > 0).all(), "a fan triangle faces the other way from the sheet")
+        # each fan triangle is coloured along its own edge: its new corner's texture position is that edge's middle
+        self.assertTrue(np.allclose(closed.UV[fan[:, 2]], (closed.UV[fan[:, 0]] + closed.UV[fan[:, 1]]) / 2))
+        self.assertTrue((closed.page[fan[:, 2]] == 7).all() and np.allclose(closed.P[fan[:, 2]], closed.P[fan[:, 2]][0]))
+        # a hole no longer than the limit is closed, one longer is left, and nothing is closed with a limit under both
+        self.assertEqual(things.close_holes(holed, 0.41)[1]["closed"], 1)
+        untouched, did = things.close_holes(holed, 0.39)
+        self.assertEqual((did["closed"], did["leftOpen"], did["shortestLeftOpen"], len(untouched.tris)), (0, 2, 0.4, len(holed.tris)))
+        # two holes that meet at a corner: their open edges fork there, and they are counted and left alone
+        forked = self.without(sheet, [45, 100 + 45, 56, 100 + 56])
+        self.assertEqual((len(things.open_loops(forked.P, forked.tris)[0]), things.open_loops(forked.P, forked.tris)[1]), (1, 8))
+        self.assertEqual(things.close_holes(forked, 0.5)[1]["closed"], 0)
+        # two sheets that meet along an edge, each with its own corners there (a texture seam), are one surface
+        pair = self.join(self.sheet((1.0, 0.5, 0.0), (0.5, 0, 0), (0, 0, 1.0), 5, 10, page=1), self.sheet((1.5, 0.5, 0.0), (0.5, 0, 0), (0, 0, 1.0), 5, 10, page=2))
+        self.assertEqual([len(ring) for ring in things.open_loops(pair.P, pair.tris)[0]], [40])
+
+    def test_the_pages_are_packed_side_by_side_each_in_a_gutter_of_its_own_edge(self):
+        colours = {3: (200, 10, 10), 7: (10, 200, 10), 12: (10, 10, 200)}
+
+        def load_page(number):
+            return np.full((4, 4, 3), colours[number], np.uint8)
+
+        P = np.zeros((4, 3))
+        mesh = things.Mesh(P, np.array([(0.25, 0.25), (0.75, 0.75), (0.0, 1.0), (1.5, -0.5)]), np.array([7, 12, 3, 3]), np.array([(0, 1, 2), (1, 2, 3)]))
+        picture, uv, pages = things.pack(mesh, load_page)
+        g = things.GUTTER
+        cell = 4 + 2 * g                                                    # a page and its gutter on every side
+        side = 2 * cell
+        self.assertEqual((pages, picture.shape, things.page_grid(3), things.page_grid(4), things.page_grid(5), things.page_grid(1)),
+                         ([3, 7, 12], (side, side, 3), (2, 2), (2, 2), (3, 2), (1, 1)))
+        # in page order, a row from the left and rows from the top, each page GUTTER in from its cell's corner; the cell no page fills is black
+        self.assertEqual([tuple(picture[r, c]) for r, c in ((g, g), (g, cell + g), (cell + g, g), (cell + g, cell + g))],
+                         [colours[3], colours[7], colours[12], (0, 0, 0)])
+        # u from the left, v UP from the bottom: page 7's corner a quarter in from its own top left, and so on;
+        # the last is held to its page's edge, which is not its cell's
+        self.assertTrue(np.allclose(uv, [((cell + g + 1) / side, 1 - (g + 1) / side), ((g + 3) / side, 1 - (cell + g + 3) / side),
+                                         (g / side, 1 - (g + 4) / side), ((g + 4) / side, 1 - g / side)]))
+        for (u, v), page in zip(uv[:2], (7, 12)):
+            self.assertEqual(tuple(picture[int((1 - v) * side), int(u * side)]), colours[page])
+
+        # the gutter round a page is that page's own edge, its corners too, so a sample at the edge finds no other page
+        def patterned(number):
+            return (np.arange(16).reshape(4, 4, 1) * 10 + number + np.arange(3)).astype(np.uint8)
+
+        whole = things.Mesh(np.zeros((4, 3)), np.array([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]), np.array([3, 3, 3, 3]), np.array([(0, 1, 2), (1, 3, 2)]))
+        framed, _, _ = things.pack(whole, patterned)                        # a mesh that lies over the whole of its page
+        page = patterned(3)
+        self.assertEqual(framed.shape, (cell, cell, 3))
+        self.assertTrue(np.array_equal(framed[g:g + 4, g:g + 4], page))
+        self.assertTrue((framed[:g, g:g + 4] == page[0]).all() and (framed[g + 4:, g:g + 4] == page[3]).all())             # above and below
+        self.assertTrue((framed[g:g + 4, :g] == page[:, :1]).all() and (framed[g:g + 4, g + 4:] == page[:, 3:]).all())      # left and right
+        self.assertTrue((framed[:g, :g] == page[0, 0]).all() and (framed[g + 4:, g + 4:] == page[3, 3]).all())              # two of its corners
+        with self.assertRaises(SystemExit) as refused:
+            things.pack(mesh, lambda number: np.zeros((4, 4, 3) if number != 12 else (8, 8, 3), np.uint8))
+        self.assertIn("texture page 12 is 8 x 8, not 4 x 4", str(refused.exception))
+
+    def test_a_things_picture_holds_only_its_own_texels(self):
+        """A page of the scan holds many parts of the room; of it a thing's picture keeps the texels its own
+        triangles lie over (with two texels round them) and gives every other the nearest of those colours."""
+        side = 64
+        page = np.zeros((side, side, 3), np.uint8)
+        page[..., 0] = np.arange(side)[None, :] * 3                         # red rises to the right, green downwards
+        page[..., 1] = np.arange(side)[:, None] * 3
+        page[40:, 40:] = (9, 9, 250)                                        # another part of the room, blue, in the far corner
+        # one triangle over the page's top left: texture positions (u from the left, v from the TOP, as the dump has them)
+        mesh = things.Mesh(np.zeros((3, 3)), np.array([(0.1, 0.1), (0.4, 0.1), (0.1, 0.4)]), np.array([5, 5, 5]), np.array([(0, 1, 2)]))
+        own = things.own_texels(mesh, 5, side)
+        self.assertTrue(own[10, 10] and own[7, 7] and own[6, 20] and own[20, 6])        # inside it, and its margin of two texels
+        self.assertFalse(own[3, 3] or own[30, 30] or own[50, 50] or own[10, 40])
+        self.assertTrue(0.5 * 0.09 * side * side < own.sum() < 0.09 * side * side)        # half the square it lies in, and a margin
+        kept = things.only_its_own(page, own)
+        self.assertTrue(np.array_equal(kept[own], page[own]))                # its own texels are as they were
+        self.assertFalse((kept[..., 2] == 250).any())                        # nothing of the other part of the room is left
+        # every other texel has the colour of an own texel no further from it than any other
+        rows, columns = np.nonzero(own)
+        for r, c in ((0, 0), (63, 0), (0, 63), (50, 50), (30, 30)):
+            nearest = np.hypot(rows - r, columns - c)
+            best = [tuple(page[rows[i], columns[i]]) for i in np.nonzero(nearest == nearest.min())[0]]
+            self.assertIn(tuple(kept[r, c]), best)
+        # through pack: the cell holds the kept page, and its gutter that page's edge
+        picture, _, _ = things.pack(mesh, lambda number: page)
+        g = things.GUTTER
+        self.assertTrue(np.array_equal(picture[g:g + side, g:g + side], kept))
+        self.assertTrue(np.array_equal(picture[0, 0], kept[0, 0]) and np.array_equal(picture[-1, -1], kept[-1, -1]))
+        # a page the mesh lies wholly over, and one none of its triangles is on, are left as they are
+        self.assertTrue(np.array_equal(things.only_its_own(page, np.ones((side, side), bool)), page))
+        self.assertTrue(np.array_equal(things.only_its_own(page, np.zeros((side, side), bool)), page))
+
+    def test_the_mesh_file_round_trips_and_a_reader_s_refusals(self):
+        rng = np.random.default_rng(29)
+        positions = rng.normal(size=(7, 3)).astype(np.float32)
+        uvs = rng.random((7, 2)).astype(np.float32)
+        tris = np.array([(0, 1, 2), (2, 3, 4), (4, 5, 6)])
+        data = things.mesh_bytes(positions, uvs, tris)
+        self.assertEqual((data[:4], np.frombuffer(data, "<u4", 3, 4).tolist(), len(data), len(data) % 4),
+                         (b"VTH1", [7, 3, 2], 16 + 7 * 12 + 7 * 8 + 18 + 2, 0))
+        self.assertEqual(len(data), things.mesh_length(7, 3))
+        self.assertEqual(data[-2:], b"\0\0")                                 # nine 16-bit indices are padded to a multiple of four bytes
+        back = things.read_mesh(data)
+        self.assertTrue(same(back[0], positions) and same(back[1], uvs) and np.array_equal(back[2], tris))
+        self.assertEqual(len(things.mesh_bytes(positions, uvs, tris[:2])), 16 + 7 * 20 + 12)       # six indices need no padding
+        # more corners than 16 bits count: indices of four bytes
+        many = np.zeros((65537, 3), np.float32)
+        wide = things.mesh_bytes(many, many[:, :2], np.array([(0, 1, 65536)]))
+        self.assertEqual((np.frombuffer(wide, "<u4", 3, 4).tolist(), len(wide)), ([65537, 1, 4], things.mesh_length(65537, 1)))
+        self.assertEqual(int(things.read_mesh(wide)[2].max()), 65536)
+        # the reader's rule: 16-bit indices for 65,535 corners or fewer, so that none is 0xFFFF
+        self.assertEqual((things.index_width(65535), things.index_width(65536)), (2, 4))
+        self.assertEqual(things.mesh_length(65536, 1), 16 + 65536 * 20 + 12)
+        refused = [
+            ("not a VTH1 file", b"VTH2" + data[4:]),
+            ("not a VTH1 file", data[:10]),
+            ("172 bytes, but 7 corners and 3 triangles of 2-byte indices take 176", data[:-4]),
+            ("180 bytes, but 7 corners and 3 triangles of 2-byte indices take 176", data + b"\0\0\0\0"),
+            ("an index of 3 bytes", data[:12] + (3).to_bytes(4, "little") + data[16:]),
+            ("an index 7 past the last of 7 corners", things.mesh_bytes(positions, uvs, np.array([(0, 1, 7)]))),
+            ("a position that is not a finite number", things.mesh_bytes(np.where(np.arange(21).reshape(7, 3) == 4, np.nan, positions), uvs, tris)),
+            ("a texture position that is not a finite number", things.mesh_bytes(positions, np.where(np.arange(14).reshape(7, 2) == 9, np.inf, uvs), tris)),
+        ]
+        for want, spoiled in refused:
+            with self.assertRaises(ValueError) as caught:
+                things.read_mesh(spoiled)
+            self.assertIn(want, str(caught.exception))
+
+    def test_the_same_scan_gives_the_same_bytes(self):
+        thing = dict(self.THING, mirror=dict(wall="south", about=1.6, keep="right"), closeHoles=0.5)
+
+        def made():
+            mesh, facts = things.build(self.CFG, self.scan(), thing)
+            picture, uv, pages = things.pack(mesh, lambda number: np.full((8, 8, 3), number, np.uint8))
+            positions = things.planner_positions(self.CFG, mesh.P)
+            return things.mesh_bytes(positions, uv, mesh.tris), picture.tobytes(), json.dumps(things.entry(thing, positions, mesh.tris, facts, {}))
+
+        first, second = made(), made()
+        self.assertEqual(first, second)
+        positions, uv, tris = things.read_mesh(first[0])
+        self.assertTrue((uv >= 0).all() and (uv <= 1).all() and len(tris) > 48)
+        entry = json.loads(first[2])
+        self.assertEqual([entry[k] for k in ("id", "name", "mesh", "picture", "source")], ["table", "Table", "thing-table.bin", "thing-table.webp", "scan-mesh"])
+        self.assertEqual((entry["vertices"], entry["triangles"]), (len(positions), len(tris)))
+        # the bounds are the file's own float32 positions, so a reader that works them out finds the same numbers
+        self.assertEqual(entry["bounds"], dict(min=[float(v) for v in positions.min(axis=0)], max=[float(v) for v in positions.max(axis=0)]))
+        self.assertEqual(entry["repair"]["mirror"]["keep"], "right")
+        self.assertEqual(entry["config"], thing)
+        # mirrored about u 1.6, keeping u 1.6 to 2.0: planner x from -3 + 1.2 to -3 + 2.0
+        self.assertTrue(np.allclose([positions[:, 0].min(), positions[:, 0].max()], [-1.8, -1.0], atol=1e-6))
 
 
 class Inputs(unittest.TestCase):

@@ -94,9 +94,58 @@ steps.
   other walls; `"applies": ["photo"]` runs a photograph on without its relief). What lies beneath
   may be a place no station saw, which the atlas fills from whatever lies round it:
   `measure/walls/patch_seams.py` counts what a finished build's seams lie on.
+- **Things** (`things`, optional): what stands in the room and stays in its picture (a piano, a
+  sideboard), cut from the scan's own mesh by the things step and published beside the survey as
+  `thing-<id>.bin` and `thing-<id>.webp`. They are not `freeStanding`, which is for modelled solids
+  (columns). A thing is what lies in every one of its `walls`' boxes (`u` along the wall, `d`
+  before its plane) and in its height range `y`. In order: the triangles whose three corners all
+  lie in the boxes; less the floor's own (those wholly within 2 cm of it, and those that touch it
+  and lie within 45 degrees of level: the floor as the mesh draws it up to a foot); less those the
+  scan has no picture of (under 0.3 of the cut's own texels a metre, taken as the median by area:
+  a face the scan never saw has one texel or a sliver, and would draw as a shard of one colour);
+  less those whose centre lies in a
+  `drop` box (something else that stood in the box, in the first wall's frame); less every
+  connected piece then smaller than `leastArea` (corners within 2 mm of each other are one: a
+  distance, joined through the corners between, since a texture seam's copies of a corner stand up
+  to 1.4 mm apart in the Saloon's mesh). `mirror` is for a
+  symmetrical thing the scan saw one side of: it is cut on the plane `u = about` of one of its
+  walls, every triangle that crosses the plane being cut on it, the `keep` side stays and its
+  reflection stands in for the other, the two sharing the corners on the plane. `closeHoles`
+  closes each plain open loop of edges (one that neither forks nor stops) no longer round than
+  that many metres with a fan coloured from its rim; the back and the underside, which no scan
+  saw, stay open. It may be no longer than the shortest outline a piece of `leastArea` can have
+  (a circle's, 2 x the square root of pi x `leastArea`), or a small piece's own outline would be
+  closed as a hole. Start each box clear of what
+  is the wall's own and stands before its plane (a dado, its rail, a skirting): the wall's relief
+  already carries those, and how far they stand differs from wall to wall. Where a thing touches
+  such a wall in the mesh no box parts them, and a `drop` box may take the wall's slivers.
+  `check_room.py` holds the boxes to their walls and, together, to the outline (with the
+  reflection of a mirror's kept side), the mirror's plane to its wall's box, each drop box to
+  the thing and `closeHoles` to `leastArea`. `roombuild/things.py` says what the step does and how its mesh file is laid out.
 - **Stations**: list every one the room uses. `room` stations must lie inside the outline;
   `doorway` stations name the opening they stand in or just beyond (up to 2 m beyond its face);
   `outside` stations need a note.
+- **Floor patches**: a `floor-patch` edit fills a rectangle of the floor photograph (`x` and `z`,
+  planner metres) from the same floor a stated way off: `from: {dx, dz}`, so that the texel at
+  (x, z) takes the one at (x + dx, z + dz), the offset rounded to whole texels. It is for what
+  stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open
+  door's leaf). A `floor-refill` is a disc, rolls along the boards only and needs a
+  `refill.shift`; a floor patch is a rectangle, takes from any direction and needs none (gate
+  B29). It is feathered inward over 5 cm (`roomlib.FLOOR_PATCH_FEATHER`) as a wall's patch is:
+  nothing in the texels along the rectangle's edge, full strength from 5 cm inside it. So end the
+  rectangle 5 cm and a texel past what it covers; along an edge that lies on a wall the last 5 cm
+  still show what lay beneath. Every patch takes from the flattened floor as it was before any of
+  them (after the refills), so no patch copies another's work, and `check_room.py` refuses a
+  source that overlaps any floor-patch rectangle, its own included: it would copy a mark. Where
+  two rectangles overlap, the later in the list lies over the earlier: to cover one mark from two
+  sources, overlap them by twice the feather, so that each is at full strength where the other
+  fades. Choose the offset on the floor photograph. The floor's pattern has to run on across the
+  rectangle's edges, so the offset is a repeat of the pattern: the correlation of a band of clean
+  floor round the rectangle with itself moved has its peaks there. And the source has to be clean
+  floor: look at it. A herringbone field repeats along its courses and across them; a border of
+  straight planks only along its wall. A mark that lies on both takes a rectangle for each. The
+  check also holds the ranges in order and at least 10 cm wide, the offset to something, and the
+  rectangle and its source to the outline.
 - **Survey**: `walls.segments[].survey` keeps a wall's name in survey files (the Grand Hall's
   fireplace wall is `fire`), its tile count, an `anchorE57` where the rendered elevation starts
   if that is not the corner, and a `reliefId` when its id is longer than GHR1's 12 bytes.
@@ -152,9 +201,12 @@ statistics.
 | 11 | overhead | `step.py overhead proj` | `pack-overhead.py` |
 | 12 | floor | `step.py flatten-floor`, `step.py pack-floor` | `flatten-floor.py`, `pack-floor.py` |
 | 13 | detail | `step.py detail <wall>` per wall, then `step.py pack-detail`: the walls at `survey.detail`'s texel, cut into tiles with `detail/index.json` | `project-detail.py`, `pack-detail.py` |
-| 14 | publish | `build/survey.json` (schema version 2, below); with `--publish`, the outputs and the detail folder (DIR must be `survey.publish.folder`) | the tail of `build.sh` |
+| 14 | things | `step.py things`, only for a room whose config has `things` (gate B28): each thing cut from the scan's mesh (`data/mesh`) into `proj/thing-<id>.bin` and `proj/thing-<id>.webp`, with `proj/things.json` | none: this driver's own |
+| 15 | publish | `build/survey.json` (schema version 2, below); with `--publish`, the outputs (the things' files among them) and the detail folder (DIR must be `survey.publish.folder`) | the tail of `build.sh` |
 
-The order is `build.sh`'s, and `prove-build-identity.py --static` compares the two lists.
+The order is `build.sh`'s, and `prove-build-identity.py --static` compares the two lists. A room
+without `things` has no `things` sub-command at all, so the Grand Hall's list, its ids and its 32
+rows are as they were.
 
 ### How the walls are coloured
 
@@ -198,6 +250,7 @@ block the build needs is refused by that block's name, before the work directory
 
 `--from`/`--to` run a span of steps (the check always runs, and refuses if the views changed
 under rendered surfaces). No step rewrites another's files, so any step can be the start.
+A `floor-patch` edit on a built room is `--from floor`.
 Editing patches on a built room is `--from atlas` (the detail tiles repeat them, and the run goes
 on to `detail`); a `canvas` edit is `--from walls`. Changing a window, its glass block, the walls
 or the wall views needs `--from windows`: the windows step records a digest of those facts in
@@ -277,6 +330,7 @@ everything a reader needs to place the published files, and more that it drops.
 | `ceiling` | `extent` (the outline's bounding box, which the ceiling view covers exactly), `orientation`, `files` largest first, and `relief` (`file`, `id`, `reference`, `heightRange`, `ppm`, `convention`) where there is one | `survey.outputs.ceiling`, `survey.ceilingRelief` |
 | `floor` | `extent`, `orientation`, `files` largest first | `survey.outputs.floor`, `survey.floorPhoto` |
 | `detail` | `folder`, `texelMetres`, `tileTexels`, `gutterTexels`, `tiles` (a count), `totalBytes`, and `index`: the tiles' index (`file`, inside the folder, with its `bytes` and `sha256`) | `survey.outputs.detail`, `detail/index.json` |
+| `things[]` | only for a room whose config has `things`, one per thing in the config's order: `id`, `name`, `mesh` and `picture` (two names in `files`), `vertices`, `triangles`, `bounds` (`min` and `max`, each x y z in the planner frame: the mesh's own bounding box), `source` (`"scan-mesh"`) and `repair` (what the mirror and the hole closing did) | `things`, `proj/things.json` |
 | `files` | every published file in the room's folder: `bytes`, `sha256` | the files in `proj/` |
 | `openings[]`, `glassScan` | each window's glazing and glass planes; what the scan said about them | the config, `build/glass.json` |
 | `configSha256`, `methodRevision`, `tools`, `linkedInputs` | the config the files were built from, the method's revision, the tools' commit and the meshoptimizer behind each GHR1 file, the inputs taken from another work directory (`linkedInputs`: name relative to the work directory, `how` it was linked, and its `sha256` where `build/linked.json` has one; never the tree it came from) | `build/linked.json` |
@@ -309,6 +363,23 @@ everything a reader needs to place the published files, and more that it drops.
 - **An open segment** has no elevation: its wall is recorded in its place with `atlas` and
   `reliefId` null, which no reader can draw yet (the reader wants a strip and a relief for every
   segment).
+- **Things** are an optional block of version 2: a reader that does not know it draws the room
+  without them, and a room without things has no such key (never `null`, which the reader
+  refuses). A thing's mesh is `"VTH1"`, three little-endian uint32 (corners, triangles, bytes of an
+  index: 2 for 65,535 corners or fewer, else 4), the positions (float32 x y z, planner frame,
+  metres), the texture positions (float32 u v, v up from the picture's bottom), the indices, and
+  zero bytes to a multiple of four; its picture is the texture pages it uses, side by side, with
+  only the thing's own texels kept (every other texel of a page, which is some other part of the
+  room, takes the nearest of the thing's colours) and each page in a gutter of 8 texels of its
+  own edge (a face that reaches its page's edge is then never coloured from the page beside
+  it). The
+  block is the things step's own report (`proj/things.json`), which also holds each file's size
+  and SHA-256 and the config entry the thing was cut for. So `--publish` first holds the files to
+  the report: a config entry that changed since the step ran, a file that is not the step's, a
+  mesh the reader would refuse, or counts and bounds that are not the mesh file's own stop it,
+  with nothing copied. `record_faults` holds the block to the reader's shapes and to the record
+  (both names in `files` and nowhere else, the mesh file's length the one its counts make, the
+  bounds inside the outline's box and the room's height).
 
 `publish.record_faults` repeats the reader's refusals. First its shapes, field by field with the
 reader's types: a string is a string matched whole as JavaScript matches it (no final newline, ASCII
@@ -371,21 +442,44 @@ gates a config opens, computed before any work; `--plan` prints them and writes 
 | B17 | `floorPhoto` without `refill.shift` | floor refills skipped |
 | B18 | the outline is not a rectangle | floor texels outside it leave the floor mask |
 | B19 | boards run along z | refills roll along rows |
+| B29 | a `floor-patch` edit | after the refills, or with none (B17), each patch's rectangle of the flattened floor takes the same floor its `from` offset away, feathered inward over 5 cm (`floor.patch_floor`); every patch takes from the floor as it was before any of them. One ledger row a patch: its rectangle, its offset and its source's rectangle |
 | B20 | a `copy` patch | the patch is taken from another wall, after every wall's own edits, in the atlas (which then holds every wall's orthophoto at once) and in the detail images (`roombuild/walls.py`) |
 | B23 | a wall's tiles are narrower than its rounded length | each tile's width is rounded on its own, so the tiles can add up to fewer columns than `round(length x ppm)` (the Saloon's fireplace wall: 1556 against 1557). The Grand Hall's scripts count the wall's right end, its relief's width and its atlas crop from the rounded length, which lies inside its tiles (4227 of 4228); such a wall ends at its tiles' last column instead, in the corners, the relief, the atlas and the detail's mapping onto the atlas |
 | B24 | `survey.wallViews.strayTexels` is set | the corners step leaves out of each elevation tile (uncovered, as where the mesh has a hole) the covered texels whose rendered point lies more than 1 mm from the texel's own centre, up to that many a tile, and lists them in `build/stray-texels.json`; a tile with more stops the build. `render.mjs` draws a surface seen edge-on (the floor under a wall) as a sliver less than a texel high and can extrapolate along it, so the point it writes lies metres off the view's slab and millimetres off the texel. The labels and the photographs place every texel at its centre and refuse a tile with one elsewhere (`bestview.Grid`, as before): that check is unchanged and still runs on what the corners step wrote |
 | B25 | `survey.projection.walls.occluderMargin` is set | the walls' labels count a station's view of a texel only where nothing nearer stands within that margin of the ray, measured at the occluder (`bestview.OCCLUDER_MARGIN`, `occluder_cube`, `clear_of_occluders`; `label-views.py`). The scan's mesh outlines a thing standing proud of a wall smaller than the panoramas show it, so along the edge of the zone it hides from a station, the station's photograph still shows the thing on wall the mesh says is in view; one station a block prints that rim sharply, far from the thing. A surface counts as an occluder when it is nearer than the texel by more than the visibility test's tolerance plus what the wall's own slope explains over the margin. That allowance is the wall's alone, so a floor, a ceiling, a side wall or a pilaster's flank that meets the wall counts as an occluder of the texels beside it, though it hides nothing: a known cost, a band along every such junction about as wide as the margin, in which a station that faces the wall loses its view (0.50% of the views in an empty room at 50 mm, all within 5 cm of a junction; measured under "Real data, the ghosts above the Saloon's pediments"). The margin is looked for in a square of up to 16 cubemap texels round the ray, measured with the ray's own texel: along the square's diagonals it reaches up to 1.4 times the margin, and it reaches the margin in full only where the occluder stands far enough from the station (for 50 mm on 1024-texel depth maps, 1.6 m at a cube face's centre, 2.7 m at the middle of an edge and 3.65 m in a corner; nearer than that it is what 16 texels span there, at half a metre 16 mm at a face's centre and 7 mm in a corner). `labels-<wall>.json` counts the views the margin left out and those of them for which it was so capped; that second count is of views left out, and says nothing of the views the cap let through (a view whose occluder lies beyond the 16 texels, though within the margin, counts as clear). A texel none of its block's six ranked stations sees clear asks the block's one sequence (`block_sequence`: the block's ranked stations, then every station by how much of the block it saw at all, in a stable sort where a tie goes to the earlier station, so that a build made again is the same build): it takes the first station of the sequence that saw it clear (`clear_views`), and where none did, the first that saw it at all, a doubtful view (`doubtful_views`), so nothing a station saw becomes a hole; `labels-<wall>.json` counts both under `occluder_margin`, with how far the doubtful views given pass from the occluder's outline (`bestview.occluder_clearance`), which is reported and decides nothing |
 | B26 | a `behind` edit | the corners step moves the covered texels of the edit's rectangle that stand more than 0.06 m before its row's depth back to that depth, as it moves a corner's fin: each row's depth is the median depth of the strip of wall just beyond the rectangle on the named side (0.10 m wide; a row with no wall in the strip, where it lies in an opening (B7) or a hole in the mesh, takes a depth interpolated from the nearest rows that have one, and the step counts such rows), or the one depth given for every row (metres before the face; `check_room` holds it inside `survey.relief.depthRange`). Two edits on one wall each read the wall as scanned: where they overlap, a texel the later one moves takes its depth. An edit that can move nothing stops the build and says why: its rectangle lies between two texel rows or columns, or the strip lies in an opening or a hole on every row. The labels, the photographs, the 2 mm detail and the relief all read those positions (`out-walls/<view>.fixed.f32`), so the wall behind is photographed from the stations whose distance maps show it past the thing, the station that faces the thing no longer counts there, and the relief has no lump. Texels that no station saw stay without a photograph, as anywhere: a patch covers those |
+| B28 | the config has `things` | the things step runs (`things:1`): each thing is cut from the scan's mesh, its two files are among the outputs, and the record gains its `things` block (one ledger row a thing, with its walls and its repairs) |
 | B21 | `SURVEYED_ROOMS_TEST_DEPTH_SIZE` is set | test-sized depth maps (never published) |
 | B22 | `SURVEYED_ROOMS_NODE_ROOT` is set | another checkout's meshoptimizer meshes the relief (never published) |
 
 The Grand Hall opens none. The Saloon opens B5 (4 returns), B8 (4 returns), B6 and B9 (8 reflex
-ends), B7, B10 (3 bays), B14 (a 4096 × 2304 atlas), B16, B17, B18, B20 (three patches from
+ends), B7, B10 (3 bays), B14 (a 4096 × 2304 atlas), B16, B17, B18, B29 (six rectangles of its
+floor's photograph, described below), B20 (three patches from
 other walls: the dado behind the sideboard, the door and panelling behind the piano, and the
 passage door, which stood open), B23 (the fireplace wall), B24 (up to 8 texels a tile; its renders
 hold two, both in `wall-fireplace-0`), B25 (a margin of 50 mm) and B26 twice (the lobby door's
 open leaf moved back whole, to the door case's depth, and then the first lettered board behind it,
 each row to the board's own).
+
+The Saloon's six floor patches (B29, 29 November 2026) take two marks off its floor's photograph:
+a loudspeaker that lay under the sideboard, with its cable, and the band under the lobby door's
+open leaf with the unseen floor behind it. The floor is a herringbone field with a border of
+straight planks and an inlay line along the wall, both marks lie on both, and no one offset has a
+clean source that carries both: the field repeats every 0.70 m across its courses, and a repeat
+either way from the loudspeaker lie the marks of the sideboard's legs. So each mark takes three
+rectangles. The field's comes from the same field towards the room, three and seven repeats of the
+herringbone along its courses (0.3417 and 0.8167 m; the repeat is 13.7 to 14 texels of the
+photograph's 120 a metre, read off the correlation of the clean field round each rectangle with
+itself moved). The border's comes from along the wall: from under the same sideboard, where the
+border is in its shade, and for the stretch in the open from beside the store door. Under the
+sideboard's end one rectangle carries field and border together, two repeats of the field across
+its courses (1.3833 m). The config's notes give each measurement and what it does not settle (the
+open border's source is greyer than the strip it replaces, and no offset there was a measured
+best). On a scratch copy of the room's seventh build the floor step with these edits changed 17,569
+of the floor's 1.3 million texels, all between x 5.03 and 6.09 and z -1.55 and 0.29, and without
+them gave that build's own flattened floor bit for bit. The marks of three of the sideboard's legs
+and the fixture in the floor beside them are as they were; the fourth leg's mark lay inside the
+leaf's band and went with it.
 
 ## Proofs
 
@@ -399,7 +493,7 @@ holds them as numbers (each window's `sunLimitDeg`, the main door recess's `leaf
 opening); the build reads none of them.
 
 `prove-build-identity.py --static grand-hall.room.json --manifest <the twin's manifest.json>` (or
-`SURVEYED_ROOMS_MANIFEST`): 137 checks, none different. Every table the steps derive from the
+`SURVEYED_ROOMS_MANIFEST`): 138 checks, none different. Every table the steps derive from the
 config equals the old scripts' literals, including on the real manifest the 49 stations' positions
 and gains bit for bit (and `project.stations()` gives the same list with the room's `STATION_IDS`
 as it does as written), the floor's 3.2 million texel positions and the dome's 3.1 million texel
@@ -869,7 +963,41 @@ second). And the record
 (`test_static.SurveyRecord`, on stand-in files): the Saloon's and the Grand Hall's records pass
 `record_faults`, twenty-one spoiled records are each refused for their own reason, an open segment
 is named, and publishing copies `survey.json` for the Saloon, none for the Grand Hall, and nothing
-at all when the record would be refused.
+at all when the record would be refused. For the Saloon's things the stand-ins are the things
+step's own files, made by running it on a made-up scan that holds a box where each thing stands:
+the record's `things` block is then read against those files (counts, bounds, the reader's own
+refusals of the mesh), a room without things has no such key, twenty-three spoiled blocks are each
+refused, and a publish is refused, with nothing copied, when a thing's file, the config's entry or
+the report is not what the step left. T0 also holds the config's `things` to the room
+(`CheckRoom`: each refusal of the schema and of the checker by its own words, a box that a wall of
+the outline runs through though all its corners are inside, the reflection of a mirror's kept
+side), the Saloon's plan (two B28 rows, `things:1` last before the record, the four files among
+its outputs) and every other room's list of sub-commands unchanged.
+
+T1 covers the things step's functions on small made-up meshes (`test_units.Things`): the cut by
+the walls' boxes, the floor's triangles (the floor drawn up to a foot among them, and a leg's side
+that stays), the faces the scan has no picture of, the drop boxes and the pieces by area, joined
+across a texture seam; corners joined by distance wherever the mesh stands (a seam's two copies
+0.2 mm apart are one, corners 3 mm apart never); a thing before two walls (what lies in both
+boxes, its drop boxes read in the first wall's frame, its mirror on the wall the mirror names); a
+texture position off its page refused; a triangle across a plane cut on it, a shared edge once,
+whatever the order of the
+triangles; a closed box cut and mirrored that is closed again, with its volume, its faces
+outwards and no doubled corner on the plane; a small hole closed with a fan coloured from its
+rim, a long loop and forking edges left; the pages packed side by side with v up, each in a gutter
+of its own edge and holding only the thing's own texels; the mesh file
+written and read back, with each of the reader's refusals; and the same bytes from the same scan.
+
+T1 also covers the floor patch's function on made-up floors (`test_units.Floor`): inside the
+rectangle less its feather the result is the source's texels exactly, at 100, 120 and 20 texels a
+metre; outside it, and along its edge, nothing changes; each texel of the feather holds a fifth or
+a sixth more of the source than the one before it; a patch whose source is another patch's
+rectangle gets the floor as it was, whichever is listed first; of two that overlap the later lies
+over the earlier; and a rectangle or a source off the photograph is refused. T0 holds a
+`floor-patch` to the room (`CheckRoom`: each refusal of the checker and of the schema by its own
+words, a rectangle that a wall of the outline runs through, one that ends on a wall) and refuses a
+config whose patch has no offset before the ledger reads it (`MalformedConfigs`). The Saloon's
+plan lists its six rectangles, each with its offset and its source (`Plans`).
 
 CI runs T0, T1 and T4 in a job of their own ("Survey tools") whenever a change touches
 `tools/surveyed-rooms` or `tools/grand-hall-survey`, because the room build runs the hall's own
@@ -946,7 +1074,17 @@ T4 builds a small room for each gate that neither the Grand Hall nor T3 opens:
   checker holds the edit to one of `like` and `depth`, its strip to the wall, its depth to where
   the wall can be drawn, its rectangle to a texel at least, and its wall to one the corners step
   visits (B26);
+- a floor patch through the floor step, on a floor where the feather is one texel: its rectangle is
+  the flattened floor a stated way off and no other texel changes, with no `refill.shift` and,
+  with one, after the refills (its source then holds a refilled disc); its ledger row; and the
+  checker takes the config (B29);
 - the floor refills' roll along z and along x (B19);
+- a table before a wall, in a made-up scan with a floor under it and the wall's own face behind
+  it, through the things step as the build runs it: cut clear of both, mirrored about a plane
+  between its grid lines, a hole and its twin closed, its three pages in one picture, its bounds
+  in the planner frame; the same bytes on a second run; a thing whose box holds none of the mesh
+  refused by name with nothing written; and the report against the files, with each way a publish
+  finds them apart (B28);
 - the ceiling relief's fallback height, padding and spacing.
 
 ## Starting a room

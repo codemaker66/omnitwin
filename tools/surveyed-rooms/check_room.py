@@ -6,9 +6,11 @@ Schema: a built-in validator for the subset of JSON Schema that room.schema.json
 refuses any other keyword, so the schema stays inside it); when the `jsonschema` package can be
 imported (not under -I), the schema is also checked with its Draft 2020-12 validator.
 Geometry: a closed, simple outline running counter-clockwise with positive area; unique ids;
+a floor-patch's rectangle and its source inside the outline, the source clear of every floor-patch;
 openings inside their walls and not overlapping; edits inside their walls, with their sources;
-fittings, occluders, columns, domes and ceiling or floor regions inside the outline; survey
-views covering the walls. With --manifest, every station must exist, lie inside the outline
+fittings, occluders, columns, domes and ceiling or floor regions inside the outline; things (what
+is cut from the scan's mesh to stand in the room) with their boxes in order, before their walls
+and inside the outline, their mirror's plane inside its box; survey views covering the walls. With --manifest, every station must exist, lie inside the outline
 (role room) or in its opening's doorway (role doorway), and the mesh hash must match.
 Exit status 1 if anything is wrong; warnings do not fail.
 """
@@ -34,6 +36,7 @@ GEOMETRIC_GLAZING = ("stained-backlit", "frosted-lower", "sheer")
 SIGHT_SAMPLES = (0.1, 0.3, 0.5, 0.7, 0.9)   # along a wall: where a line of sight from a station is tried
 SIGHT_INSET = 0.01       # metres in front of the face, so the wall itself is not in the way
 SIGHT_BLOCKERS = ("solid", "partition")     # the kinds of wall a station does not see past
+FILE_NAME_LIMIT = 128    # characters of a published file's name (the web reader's rule, roombuild/publish.py FILE_NAME)
 
 
 # ---------------------------------------------------------------------------
@@ -417,12 +420,64 @@ def check_glass(rep, o, c):
     rep.fact(f"{label}: {width} wide, v {sill}..{top:.3f}, planes {[p['depth'] for p in planes]}")
 
 
+def rectangle_in_outline(room, x0, x1, z0, z1):
+    """Whether a rectangle of the plan (planner x and z) lies inside the room's outline: its corners inside it
+    or on it, and no wall of the outline running through it (a rectangle laid across a pier that stands into
+    the room has all four corners in the room and the pier's walls through its middle)."""
+    verts = room["walls"]["vertices"]
+    count = len(verts)
+    planes = [(1.0, 0.0, x0), (-1.0, 0.0, -x1), (0.0, 1.0, z0), (0.0, -1.0, -z1)]
+    if any(not (inside(room, x, z) or roomlib.distance_to_outline(verts, x, z) < TOL) for x in (x0, x1) for z in (z0, z1)):
+        return False
+    return not any(roomlib.length_inside(planes, verts[i], verts[(i + 1) % count], TOL) > TOL for i in range(count))
+
+
+def check_floor_patch(rep, room, k, e, rectangles):
+    """A `floor-patch` edit (gate B29), edit k of the config: its rectangle of the floor's photograph in order
+    and wide enough for its feather, an offset that is not nothing, the rectangle and its source both inside
+    the outline, and the source clear of every floor-patch rectangle, its own among them (`rectangles`: each
+    one's edit number and x0, x1, z0, z1). A source that overlapped one would copy the mark that patch covers:
+    every patch takes from the floor as it was before any of them."""
+    label = f"edit {k} ({e['type']})"
+    (x0, x1), (z0, z1) = e["x"], e["z"]
+    dx, dz = e["from"]["dx"], e["from"]["dz"]
+    feather = roomlib.FLOOR_PATCH_FEATHER
+    sound = True
+    for axis, a0, a1 in (("x", x0, x1), ("z", z0, z1)):
+        if not a0 < a1:
+            rep.error(f"{label}: {axis} {a0}..{a1} is not in order")
+            sound = False
+        elif a1 - a0 < 2 * feather - TOL:
+            rep.error(f"{label}: {axis} {a0}..{a1} is narrower than twice the feather ({2 * feather:g} m): a floor-patch is "
+                      f"feathered inward over {feather:g} m from each edge, so none of it would be laid at full strength")
+    if dx == 0 and dz == 0:
+        rep.error(f"{label}: from.dx and from.dz are both 0: the rectangle would take itself")
+        sound = False
+    if not sound:
+        return
+    s0, s1, t0, t1 = x0 + dx, x1 + dx, z0 + dz, z1 + dz
+    if not rectangle_in_outline(room, x0, x1, z0, z1):
+        rep.error(f"{label}: x {x0}..{x1}, z {z0}..{z1} is not inside the room's outline")
+    if not rectangle_in_outline(room, s0, s1, t0, t1):
+        rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, is not inside the room's outline")
+    for other, a0, a1, b0, b1 in rectangles:
+        if max(s0, a0) < min(s1, a1) - TOL and max(t0, b0) < min(t1, b1) - TOL:
+            whose = "its own rectangle" if other == k else f"the rectangle of edit {other} (floor-patch)"
+            rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, overlaps {whose}: "
+                      "it would copy what that rectangle is there to cover")
+    rep.fact(f"{label} x {x0:7.3f}..{x1:7.3f}  z {z0:7.3f}..{z1:7.3f}  from x {s0:7.3f}..{s1:7.3f}  z {t0:7.3f}..{t1:7.3f}")
+
+
 def check_edits(rep, room, wmap, openings):
+    floor_patches = [(k, *sorted(e["x"]), *sorted(e["z"])) for k, e in enumerate(room["edits"]) if e["type"] == "floor-patch"]
     for k, e in enumerate(room["edits"]):
         label = f"edit {k} ({e['type']})"
         if e["type"] == "floor-refill":
             if not inside(room, *e["centre"]):
                 rep.error(f"{label}: centre {e['centre']} is outside the outline")
+            continue
+        if e["type"] == "floor-patch":
+            check_floor_patch(rep, room, k, e, floor_patches)
             continue
         w = wmap.get(e["wall"])
         if w is None:
@@ -514,6 +569,89 @@ def check_edits(rep, room, wmap, openings):
             if e.get("leafPlane", 0) > e["depth"] + TOL:
                 rep.error(f"{label}: leafPlane {e['leafPlane']} lies behind the recess ({e['depth']})")
             rep.fact(f"{label} {w['id']:<10} u {u0:7.3f}..{u1:7.3f}  v {v0}..{v1}  depth {e['depth']}")
+
+
+def check_things(rep, room, wmap):
+    """The config's `things` (what the things step cuts from the scan's mesh). Each one's ranges are in
+    order; its boxes begin at or before no wall's plane (a box that reaches behind one would take the
+    wall itself) and end under its walls' tops; together the boxes hold some of the plan, all of it
+    inside the outline; a drop box overlaps the first wall's box, or it could drop nothing; a mirror
+    names one of the thing's walls, its plane lies inside that wall's box, and the reflection of the
+    side it keeps is inside the outline too; and `closeHoles` is no longer than the shortest outline a
+    piece of `leastArea` can have (a circle's), so that no piece's own outline is closed as a hole. The
+    file names an id gives are held to the length a published name may have."""
+    verts = room["walls"]["vertices"]
+    count = len(verts)
+
+    def leaves_the_room(planes, polygon):
+        """A corner of the region outside the outline, or a wall of the outline running through it."""
+        if any(not (inside(room, *p) or roomlib.distance_to_outline(verts, *p) < TOL) for p in polygon):
+            return True
+        return any(roomlib.length_inside(planes, verts[i], verts[(i + 1) % count], TOL) > TOL for i in range(count))
+
+    for t in room.get("things", []):
+        label = f"thing {t['id']}"
+        for name in roomlib.thing_files(t["id"]):
+            if len(name) > FILE_NAME_LIMIT:
+                rep.error(f"{label}: its file {name[:24]}... would have a name of {len(name)} characters (limit {FILE_NAME_LIMIT}): give a shorter id")
+        named = [b["wall"] for b in t["walls"]]
+        unknown = [w for w in named if w not in wmap]
+        for w in unknown:
+            rep.error(f"{label}: no wall {w}")
+        for w in sorted({w for w in named if named.count(w) > 1}):
+            rep.error(f"{label}: wall {w} is listed twice")
+        if unknown:
+            continue
+        sound = True
+        y0, y1 = t["y"]
+        top = min(wmap[w]["height"] for w in named)
+        if not -TOL <= y0 < y1 <= top + TOL:
+            rep.error(f"{label}: y {y0}..{y1} is not in order inside its walls' height (0..{top})")
+            sound = False
+        for b in t["walls"]:
+            for axis in ("u", "d"):
+                if not b[axis][0] < b[axis][1]:
+                    rep.error(f"{label}: on wall {b['wall']}, {axis} {b[axis][0]}..{b[axis][1]} is not in order")
+                    sound = False
+            if b["d"][0] < -TOL:
+                rep.error(f"{label}: its box on wall {b['wall']} begins at d {b['d'][0]}, behind the wall's plane: "
+                          "a thing stands before its walls (d from 0, and clear of the wall's own mouldings)")
+                sound = False
+        mirror = t.get("mirror")
+        if mirror:
+            box = next((b for b in t["walls"] if b["wall"] == mirror["wall"]), None)
+            if box is None:
+                rep.error(f"{label}: its mirror names wall {mirror['wall']}, which is not one of its walls ({', '.join(named)})")
+                sound = False
+            elif not box["u"][0] < mirror["about"] < box["u"][1]:
+                rep.error(f"{label}: its mirror's plane u = {mirror['about']} is not inside its box on wall {mirror['wall']} "
+                          f"(u {box['u'][0]}..{box['u'][1]})")
+                sound = False
+        close = t.get("closeHoles")
+        if close is not None and t["leastArea"] < close * close / (4 * math.pi):
+            # No outline is shorter than a circle's: a piece of area a has one of 2 * sqrt(pi * a) at least.
+            rep.error(f"{label}: closeHoles {close:g} with leastArea {t['leastArea']:g}: a piece that small may have an outline as short as "
+                      f"{2 * math.sqrt(math.pi * t['leastArea']):.2f} m round, and it would be closed as if it were a hole: give leastArea "
+                      f"{math.ceil(1000 * close * close / (4 * math.pi)) / 1000:g} or more, or a smaller closeHoles")
+        first = t["walls"][0]
+        for k, drop in enumerate(t.get("drop", [])):
+            for axis, (a0, a1), (b0, b1) in (("u", drop["u"], first["u"]), ("d", drop["d"], first["d"]), ("y", drop["y"], t["y"])):
+                if not a0 < a1:
+                    rep.error(f"{label}: drop box {k}: {axis} {a0}..{a1} is not in order")
+                elif a1 <= b0 or a0 >= b1:
+                    rep.error(f"{label}: drop box {k}: {axis} {a0}..{a1} lies outside the thing's own {axis} {b0}..{b1} "
+                              f"(wall {first['wall']}'s frame): it would drop nothing")
+        if not sound:
+            continue
+        for what, planes in roomlib.thing_regions(room, t, wmap):
+            polygon = roomlib.planes_polygon(planes)
+            if not polygon:
+                rep.error(f"{label}: {what}: no area in plan (the boxes do not meet)")
+            elif leaves_the_room(planes, polygon):
+                rep.error(f"{label}: {what}: outside the room's outline")
+            else:
+                xs, zs = [p[0] for p in polygon], [p[1] for p in polygon]
+                rep.fact(f"{label}: {what}: x {min(xs):.3f}..{max(xs):.3f}  z {min(zs):.3f}..{max(zs):.3f}  y {y0}..{y1}")
 
 
 def check_stations(rep, room, wmap, openings, manifest):
@@ -744,6 +882,8 @@ def check_survey(rep, room, wmap):
         names = [o["file"] for key in ("walls", "ceiling", "floor") for o in outputs.get(key, [])]
         names += [o["file"] for files in outputs.get("domes", {}).values() for o in files]
         names += [outputs[key] for key in ("relief", "ceilingRelief", "detail", "manifest") if outputs.get(key)]
+        # A thing's two files are published beside these (an id used twice is refused as that, above).
+        names += [name for thing_id in sorted({t["id"] for t in room.get("things", [])}) for name in roomlib.thing_files(thing_id)]
         for name in sorted({n for n in names if names.count(n) > 1}):
             rep.error(f"survey.outputs: {name} is named twice")
         for dome in outputs.get("domes", {}):
@@ -779,7 +919,7 @@ def check(room, schema, manifest):
     for label, items in [("segments", room["walls"]["segments"]), ("openings", room["openings"]),
                          ("stations", room["stations"]), ("fittings", room["fittings"]),
                          ("occluders", room["occluders"]), ("freeStanding", room["freeStanding"]),
-                         ("concealedLights", room.get("concealedLights", [])),
+                         ("concealedLights", room.get("concealedLights", [])), ("things", room.get("things", [])),
                          ("floor levels", room["floor"]["levels"]), ("domes", room["ceiling"].get("domes", [])),
                          ("ceiling regions", room["ceiling"].get("regions", []))]:
         check_unique(rep, label, items)
@@ -790,6 +930,7 @@ def check(room, schema, manifest):
         rep.fact(f"wall {w['id']:<10} {w['length']:7.3f} m x {w['height']} m  {w['segment']['kind']}")
     openings = check_openings(rep, room, wmap)
     check_edits(rep, room, wmap, openings)
+    check_things(rep, room, wmap)
     check_stations(rep, room, wmap, openings, manifest)
     check_room_contents(rep, room, wmap)
     check_survey(rep, room, wmap)
