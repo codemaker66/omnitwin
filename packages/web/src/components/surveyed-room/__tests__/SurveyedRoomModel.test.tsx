@@ -9,11 +9,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { replaceStoreRenderer } from "../../../lib/native-renderer.js";
 import { intersectSelectable, SELECTION_PICK_IGNORED } from "../../../lib/raycast-gate.js";
 import { mountInStubRoot, type StubRoot } from "../../__tests__/stub-r3f-root.js";
+import { thingBufferGeometry } from "../room-buffers.js";
 import { buildRoomFrame } from "../room-frame.js";
 import { buildRoomGeometry } from "../room-geometry.js";
 import { THING_MATERIAL_NAME } from "../room-materials.js";
 import { parseSurveyRecord } from "../survey-record.js";
 import { SurveyedRoomModel, type SurveyedRoomModelProps, type SurveyedRoomPhotoProgress } from "../SurveyedRoomModel.js";
+import type { ThingMesh } from "../thing-mesh.js";
 import type { SurveyedRoom } from "../use-surveyed-room.js";
 import { loadedThing, recordWithThings, SALOON_PIANO, SALOON_THINGS, type FixtureThing } from "./fixtures/thing-file.js";
 
@@ -608,6 +610,40 @@ describe("SurveyedRoomModel, with things standing in the room", () => {
     // The room's own three draws are as they are with nothing standing in it.
     expect(drawn(scene, "walls").geometry.getIndex()?.count).toBe(12 * 6);
     expect(drawn(scene, "floor").geometry.getIndex()?.count).toBe(30);
+  });
+
+  /**
+   * A mesh of so many vertices and two triangles: one on its first three
+   * vertices and one on its last three, so its highest vertex is indexed. The
+   * vertices between stand at the origin, in no triangle.
+   */
+  function meshOf(vertices: number): ThingMesh {
+    const positions = new Float32Array(vertices * 3);
+    positions.set([0, 0, 0, 1, 0, 0, 0, 1, 0], 0);
+    positions.set([0, 0, 2, 1, 0, 2, 0, 1, 2], (vertices - 3) * 3);
+    return { positions, uvs: new Float32Array(vertices * 2), indices: Uint32Array.from([0, 1, 2, vertices - 3, vertices - 2, vertices - 1]) };
+  }
+
+  it("gives a thing's geometry a 16-bit index up to 65,535 vertices, and its own 32-bit one from 65,536", () => {
+    // three r186's WebGPU backend copies a 16-bit index into 32 bits and writes 0xFFFF as the restart
+    // index, so a 16-bit index must never hold 0xFFFF as a vertex. With 65,535 vertices the highest is 65,534.
+    const narrow = meshOf(65535);
+    const narrowIndex = thingBufferGeometry(narrow).getIndex();
+    expect(narrowIndex?.array).toBeInstanceOf(Uint16Array);
+    expect(Array.from(narrowIndex?.array ?? [])).toEqual([0, 1, 2, 65532, 65533, 65534]);
+    // One vertex more and the last is vertex 65,535, which is 0xFFFF: the index stays the mesh's own 32-bit array.
+    const wide = meshOf(65536);
+    const geometry = thingBufferGeometry(wide);
+    const wideIndex = geometry.getIndex();
+    expect(wideIndex?.array).toBeInstanceOf(Uint32Array);
+    expect(wideIndex?.array).toBe(wide.indices);
+    expect(Array.from(wideIndex?.array ?? [])).toEqual([0, 1, 2, 65533, 65534, 65535]);
+    // The mesh is whole: a normal a vertex, the last vertex's along +z as its triangle is wound, and bounds over every vertex.
+    const normals = geometry.getAttribute("normal");
+    expect(normals.count).toBe(65536);
+    expect(normals.getZ(65535)).toBe(1);
+    expect(geometry.boundingBox?.max.toArray()).toEqual([1, 1, 2]);
+    expect(geometry.boundingSphere?.radius).toBeGreaterThan(0);
   });
 
   it("keeps the things out of the selection pick, while a measuring ray meets them from either side", () => {

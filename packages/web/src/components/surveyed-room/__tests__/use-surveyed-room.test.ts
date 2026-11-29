@@ -14,7 +14,7 @@ import {
 } from "../use-surveyed-room.js";
 import { grandHallFile, grandHallRecordJson } from "./fixtures/grand-hall-record.js";
 import { encodeReliefFile, flatCeilingEntry, flatWallEntry, type ReliefEntrySource } from "./fixtures/relief-file.js";
-import { addThings, SALOON_COUNTER, SALOON_PIANO, type RawThing } from "./fixtures/thing-file.js";
+import { addThings, boxThing, encodeThingFile, SALOON_COUNTER, SALOON_PIANO, type RawThing } from "./fixtures/thing-file.js";
 
 const SALOON: SurveyedRoomEntry = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 1 };
 const FIXTURE_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
@@ -372,11 +372,40 @@ describe("loading a surveyed room's things", () => {
       }),
       null, { reason: "format" }, /has a vertex count of 8 and a triangle count of 12, but the record says 9 and 12/,
     ],
+    [
+      // The piano's lid is 1 m up; the record says its box ends at 1.005 m.
+      "its own box is 5 mm from the record's bounds on one axis",
+      () => saloonWithThings((record) => {
+        const piano = record.things?.[0];
+        if (piano !== undefined) piano.bounds.max[1] = 1.005;
+      }),
+      null, { reason: "geometry" },
+      /^thing "piano"'s mesh ends at 1\.0000 m along y where the record's bounds end at 1\.005 m, 5\.00 mm apart: a thing's bounds are its mesh's own box, to within 1 mm/,
+    ],
+    [
+      // A box of the piano's counts and so of its size, standing somewhere else: every check before the bounds passes it.
+      "it is another mesh of the same counts, standing elsewhere", saloonWithThings,
+      () => new Response(encodeThingFile(boxThing([0, 0, 0], [1, 1, 1])), { status: 200 }),
+      { reason: "geometry" },
+      /mesh starts at 0\.0000 m along x where the record's bounds start at 1\.2 m, 1200\.00 mm apart, and ends at 1\.0000 m along x .* along z .* along z /,
+    ],
   ])("fails, naming the thing's mesh, when %s", async (_name, saloon, answer, expected, detail) => {
     serveThings(saloon(), answer === null ? {} : { "thing-piano.bin": answer });
     const failure = await failureOf(loadSurveyedRoom(SALOON));
     expect(failure).toMatchObject({ file: "thing-piano.bin", url: `${FOLDER}/thing-piano.bin?r=1`, ...expected });
     expect(failure.detail).toMatch(detail);
+  });
+
+  it("loads a thing whose bounds are a tenth of a millimetre from its mesh's own box", async () => {
+    // Far inside the millimetre the two may differ by, and far more than writing a float32 as text moves it.
+    const saloon = saloonWithThings((record) => {
+      const piano = record.things?.[0];
+      if (piano !== undefined) piano.bounds.max[1] = 1.0001;
+    });
+    serveThings(saloon);
+    const room = await loadSurveyedRoom(SALOON);
+    expect(room.things.map((thing) => thing.id)).toEqual(["piano", "counter"]);
+    expect(room.record.things?.[0]?.bounds.max).toEqual([3.4, 1.0001, -1.1]);
   });
 
   it("never draws a room without a thing whose mesh is missing: the load fails whole, and stops the files still on their way", async () => {

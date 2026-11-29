@@ -421,6 +421,13 @@ describe("survey.json's things: what stands in a room", () => {
     expect({ ...read, things: undefined }).toEqual(plain);
   });
 
+  it("refuses things: null, which is not the block left out", () => {
+    // The tools never publish it: a record that has it comes from a build whose things step did not run.
+    const record: Record<string, unknown> = saloon();
+    record.things = null;
+    expect(faults(record)).toEqual([expect.stringMatching(/^things: /)]);
+  });
+
   it("keeps nothing of a thing's repair, whatever the tools write there or leave out", () => {
     const { record, piano, counter } = saloonWithThings();
     piano.repair = { anything: ["at", "all"] };
@@ -443,6 +450,19 @@ describe("survey.json's things: what stands in a room", () => {
     const { record, counter } = saloonWithThings();
     counter.picture = "things/counter.webp";
     expect(faults(record)).toContainEqual(expect.stringMatching(/^things\[1\]\.picture: must be a plain file name/));
+  });
+
+  // A thing's mesh and its picture are files of its own, as the tools' publish step holds them to be.
+  it.each<[string, (things: ReturnType<typeof saloonWithThings>) => void, string]>([
+    ["two things share a mesh", ({ piano, counter }) => { counter.mesh = piano.mesh; }, 'things[1].mesh: names "thing-piano.bin", which things[0].mesh names too'],
+    ["two things share a picture", ({ piano, counter }) => { counter.picture = piano.picture; }, 'things[1].picture: names "thing-piano.webp", which things[0].picture names too'],
+    ["a thing's picture is the walls' atlas file", ({ piano }) => { piano.picture = "walls-4096.webp"; }, 'things[0].picture: names "walls-4096.webp", which atlas.files[0] names too'],
+    ["a thing's mesh and its picture are one name", ({ piano }) => { piano.picture = piano.mesh; }, 'things[0].picture: names "thing-piano.bin", which things[0].mesh names too'],
+    ["a thing's mesh is the walls' relief file", ({ counter }) => { counter.mesh = "walls-relief.bin"; }, 'things[1].mesh: names "walls-relief.bin", which relief.file names too'],
+  ])("refuses a record in which %s", (_name, change, fault) => {
+    const things = saloonWithThings();
+    change(things);
+    expect(faults(things.record)).toEqual([`${fault}: a thing's mesh and its picture must each be a file nothing else in the record names`]);
   });
 
   it("refuses a thing id used twice, and a thing without one", () => {

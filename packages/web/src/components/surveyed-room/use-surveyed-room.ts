@@ -28,11 +28,17 @@
 //   integrity  a relief file, or a thing's mesh, is not the size the record
 //              lists for it
 //   geometry   the surfaces cannot be built (a relief wound inside out, a flat
-//              ceiling that does not stand at the walls' tops)
+//              ceiling that does not stand at the walls' tops); or a thing's
+//              mesh, read whole, does not stand where the record says: its
+//              own box is not the record's `bounds`
 //   unexpected anything else, kept with its message
 //
 // A thing is part of the room: a room whose piano cannot be read is not shown
 // without its piano. Its mesh failing fails the load as a relief's does.
+//
+// A thing's `bounds` are the one thing the record says of where its mesh
+// stands, so the mesh is held to them here (THING_BOUNDS_TOLERANCE). Nothing
+// is drawn from them: a thing is drawn from its mesh alone.
 //
 // The photographs, and the things' pictures with them, are not loaded here:
 // they belong to the renderer and its device (room-photos.ts), and a room is
@@ -171,10 +177,63 @@ async function loadRelief(
 }
 
 /**
- * A thing's mesh read, held to the size the record lists and parsed. The size
- * comes first: a file cut short on its way, or a page served in a missing
- * file's place, is told as not being the file that was published, which is
- * what is wrong with it, before anything is said of what it holds.
+ * How far a thing's mesh's own box may stand from the record's `bounds`, at
+ * either end of any axis, metres. The survey tools write `bounds` as the mesh
+ * file's own box: the lowest and highest of the float32 positions this reader
+ * reads back, as plain numbers. So the two are the same values and a sound
+ * build needs no slack at all. A millimetre is far more than writing a number
+ * as text can move one, and far inside what a mesh in the wrong frame, or
+ * another thing's mesh, would differ by.
+ */
+export const THING_BOUNDS_TOLERANCE = 0.001;
+
+const AXES = ["x", "y", "z"] as const;
+
+/** The lowest and highest value of one axis (0 x, 1 y, 2 z) of a mesh's positions. */
+function positionSpan(positions: Float32Array, axis: 0 | 1 | 2): readonly [number, number] {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = axis; i < positions.length; i += 3) {
+    const value = positions[i] ?? 0;
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return [low, high];
+}
+
+/**
+ * Refuses a mesh whose own box is not the record's `bounds`: a "geometry"
+ * failure naming the file, each axis the two differ on and by how much. Such
+ * a mesh is in another frame than the room's, or is not the mesh these bounds
+ * were taken from, and would be drawn somewhere the record does not say. The
+ * mesh has parsed, so every position is finite and it has a vertex.
+ */
+function holdToRecordedBounds(entry: SurveyedRoomEntry, thing: SurveyThing, mesh: ThingMesh): void {
+  const apart: string[] = [];
+  for (const axis of [0, 1, 2] as const) {
+    const [low, high] = positionSpan(mesh.positions, axis);
+    const ends = [["starts", "start", low, thing.bounds.min[axis]], ["ends", "end", high, thing.bounds.max[axis]]] as const;
+    for (const [meshVerb, boundsVerb, own, recorded] of ends) {
+      const by = Math.abs(own - recorded);
+      if (by <= THING_BOUNDS_TOLERANCE) continue;
+      apart.push(`${meshVerb} at ${own.toFixed(4)} m along ${AXES[axis]} where the record's bounds ${boundsVerb} at ${String(recorded)} m, ${(by * 1000).toFixed(2)} mm apart`);
+    }
+  }
+  if (apart.length === 0) return;
+  const file = thing.mesh;
+  throw new SurveyedRoomLoadError({
+    file, url: surveyFileUrl(entry, file), reason: "geometry", status: null,
+    detail: `thing "${thing.id}"'s mesh ${apart.join(", and ")}: a thing's bounds are its mesh's own box, to within ${String(THING_BOUNDS_TOLERANCE * 1000)} mm, so this is not the mesh the record describes, or not in the room's frame`,
+  });
+}
+
+/**
+ * A thing's mesh read, held to the size the record lists, parsed and held to
+ * the record's `bounds`. The size comes first: a file cut short on its way,
+ * or a page served in a missing file's place, is told as not being the file
+ * that was published, which is what is wrong with it, before anything is said
+ * of what it holds. The bounds come last: they are asked of a mesh that is
+ * whole and is the one the record counts.
  */
 async function loadThing(entry: SurveyedRoomEntry, record: SurveyRecord, thing: SurveyThing, signal: AbortSignal): Promise<SurveyedRoomThing> {
   const file = thing.mesh;
@@ -187,6 +246,7 @@ async function loadThing(entry: SurveyedRoomEntry, record: SurveyRecord, thing: 
   } catch (error) {
     throw new SurveyedRoomLoadError({ file, url: surveyFileUrl(entry, file), reason: "format", status: null, detail: messageOf(error) }, error);
   }
+  holdToRecordedBounds(entry, thing, mesh);
   return { id: thing.id, name: thing.name, picture: thing.picture, positions: mesh.positions, uvs: mesh.uvs, indices: mesh.indices };
 }
 

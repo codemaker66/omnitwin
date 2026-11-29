@@ -29,10 +29,17 @@
 // both in the room's frame and both listed in `files` like every other file.
 // The block is optional and the version stays 2: the schema is not strict, so
 // a reader from before the block drops it and draws the room without its
-// things, and a record without it reads exactly as it did. A thing's
-// `vertices` and `triangles` are what its mesh file must hold when it loads
-// (use-surveyed-room.ts); `bounds` is the box the tools say it fills, which
-// nothing here draws from.
+// things, and a record without it reads exactly as it did. A room with
+// nothing standing in it leaves the block out or lists none: `things: null`
+// is refused, since the tools never publish it and a record that has it comes
+// from a build whose things step did not run. A thing's `vertices` and
+// `triangles` are what its mesh file must hold when it loads
+// (use-surveyed-room.ts). Its `bounds` is its mesh's own box, the lowest and
+// highest of the file's positions as the tools write them: nothing here draws
+// from it, and the loader holds the mesh to it when it loads
+// (use-surveyed-room.ts THING_BOUNDS_TOLERANCE). A thing's mesh and its
+// picture are files of its own: one that another part of the record names too
+// is refused, as the tools' publish step refuses it.
 //
 // Keys the web does not use (tools, glassScan, openings, linkedInputs,
 // configSha256, methodRevision, the atlas's packing, the relief's meshing
@@ -196,7 +203,7 @@ const ThingSchema = z.object({
   /** How many vertices and triangles the mesh file holds. */
   vertices: PositiveInt,
   triangles: PositiveInt,
-  /** The box it fills, in the room's frame. */
+  /** Its mesh's own box, in the room's frame. Not drawn from; the loader holds the mesh to it. */
   bounds: z.object({ min: Point3, max: Point3 }),
   source: z.literal(THING_SOURCE, { error: `must be "${THING_SOURCE}" (the only kind of thing this reader draws)` }),
 });
@@ -391,6 +398,22 @@ function crossChecks(record: Shape): Issue[] {
   ];
   for (const reference of references) {
     if (!listed(reference.name)) issues.push({ path: reference.path, message: `names "${reference.name}", which is missing from files` });
+  }
+
+  // A thing's mesh and its picture are files of its own. One that another part of the record names
+  // too (an image of the atlas, the ceiling or the floor, a relief, another thing's mesh or picture,
+  // the same thing's other file) is one file asked to be two kinds of file, or one part's file given
+  // to another; the tools' publish step refuses such a record, so one that has it was not published
+  // by them. The things come last in `references`, so the fault is told at the thing's own key, and
+  // of two things that name one file at the later's, naming the part that had the file first.
+  for (const reference of references) {
+    if (reference.path[0] !== "things") continue;
+    const first = references.find((other) => other.name === reference.name);
+    if (first === undefined || first === reference) continue;
+    issues.push({
+      path: reference.path,
+      message: `names "${reference.name}", which ${where(first.path)} names too: a thing's mesh and its picture must each be a file nothing else in the record names`,
+    });
   }
 
   const sizes: readonly (readonly [string, readonly string[]])[] = [

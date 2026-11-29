@@ -373,7 +373,7 @@ fault it finds. Keys the web does not use are dropped.
 | `floor.extent` | `{ x: [x0, x1], z: [z0, z1] }` the floor photograph covers | increasing; holds the outline's bounding box, to within 5 mm |
 | `floor.files` | the floor photograph at each size, **largest first** (may be empty) | listed in `files`; order against byte counts |
 | `ceiling.orientation`, `floor.orientation` | optional statement of how the image lies | if present, must be `"columns planner +x, rows from planner +z"` |
-| `things[]` | optional: what stands in the room and stays in it ([Things](#things-what-stands-in-a-room)). Each has `id`, `name`, `mesh` and `picture` (file names), `vertices`, `triangles`, `bounds` (`{ min, max }`, each an (x, y, z) in the room's frame) and `source` | `id` and `name` not empty, no `id` twice; `mesh` and `picture` plain file names, each listed in `files`; `vertices` and `triangles` whole numbers from 1; `bounds` six finite numbers, `min` not above `max` on any axis; `source` must be `"scan-mesh"`. A thing's `repair` is not read |
+| `things[]` | optional: what stands in the room and stays in it ([Things](#things-what-stands-in-a-room)). Each has `id`, `name`, `mesh` and `picture` (file names), `vertices`, `triangles`, `bounds` (`{ min, max }`, each an (x, y, z) in the room's frame: the mesh's own box) and `source` | a list where present (`null` is refused); `id` and `name` not empty, no `id` twice; `mesh` and `picture` plain file names, each listed in `files` and named by no other part of the record; `vertices` and `triangles` whole numbers from 1; `bounds` six finite numbers, `min` not above `max` on any axis, and the mesh's own box within 1 mm of it when it loads; `source` must be `"scan-mesh"`. A thing's `repair` is not read |
 | `files` | every published file's `bytes` and `sha256` | every file the record points at is listed |
 
 Version 2 adds to version 1, which the tools wrote before #452: `room`, each wall's `height` and
@@ -465,12 +465,26 @@ is counted in `SurveyedRoomModel`'s photograph progress. Whatever waits for a ro
 waits for its things' pictures too. A picture that fails leaves its thing in the plain tone and
 is named among the failed photographs.
 
-**Not held, on purpose or not yet.** `bounds` is read and its shape checked, but a loaded mesh is
-not held to it: the contract does not yet say whether it is the mesh's own box or the box the
-thing was cut by, and holding one to the other could refuse a sound build. A thing is not held to
-the room's outline or its height either: one published outside its room would be drawn there.
-And a thing is not in the opening view's reckoning: the opening fits the room's walls and floor,
-as it did.
+**Its files are its own.** A thing's `mesh` and `picture` are each a file no other part of the
+record names: not an image of the atlas, the ceiling or the floor, not a relief, not another
+thing's mesh or picture, and not the same thing's other file. The tools' publish step refuses a
+record that names one twice, and so does `parseSurveyRecord`: the fault is told at the thing's
+own key (of two things that name one file, at the later's) and names the part that had the file
+first.
+
+**`bounds` is the mesh's own box, and the loader holds the mesh to it.** The tools write a
+thing's `bounds` as its mesh file's own bounding box: the lowest and highest of the file's
+float32 positions, as plain numbers. Nothing is drawn from it. When a mesh has parsed,
+`loadThing` (`use-surveyed-room.ts`) works out the same box from the positions it read and
+refuses the room where the two differ by more than 1 mm (`THING_BOUNDS_TOLERANCE`) at either end
+of any axis: a `geometry` failure naming the mesh file, each axis that differs and by how much.
+The two are the same values, so a sound build needs none of the millimetre; it is far more than
+writing a number as text moves one, and far inside what a mesh in another frame than the room's,
+or another thing's mesh, would differ by.
+
+**Not held.** A thing is not held to the room's outline or its height: one published outside its
+room, with bounds that say so, would be drawn there. And a thing is not in the opening view's
+reckoning: the opening fits the room's walls and floor, as it did.
 
 ## Loading, and failing
 
@@ -493,12 +507,14 @@ left: its room is let go, and the same entry coming back loads afresh. Its secon
 | `revision` | the record's revision is not the one asked for |
 | `format` | a relief file is not a GHR1 container, or holds other entries than the record names; a thing's mesh is not a VTH1 file, or not the mesh the record describes (`parseThingMesh`'s refusals) |
 | `integrity` | a relief file's size, or a thing's mesh's, is not the one the record lists |
-| `geometry` | a surface cannot be built: a relief wound inside out, with no triangles, or reaching more than 5 mm (`RELIEF_BOUNDS_TOLERANCE`, the error the tools simplify to) outside what its record gives it (a wall's length and its strip's heights; a ceiling's extent and `heightRange`); or a flat ceiling more than 5 mm from the walls' tops |
+| `geometry` | a surface cannot be built: a relief wound inside out, with no triangles, or reaching more than 5 mm (`RELIEF_BOUNDS_TOLERANCE`, the error the tools simplify to) outside what its record gives it (a wall's length and its strip's heights; a ceiling's extent and `heightRange`); or a flat ceiling more than 5 mm from the walls' tops. Also a thing's mesh, read whole, whose own box is more than 1 mm (`THING_BOUNDS_TOLERANCE`) from the record's `bounds` |
 | `unexpected` | anything else, with its message |
 
 A thing's mesh is held to its listed size before it is read, so one cut short on its way, or a
 page served in a missing file's place, is told as `integrity`: not the file that was published. A
-relief is read first and held to its size after, as it was before things.
+relief is read first and held to its size after, as it was before things. A thing's mesh is held
+to the record's `bounds` last, once it has parsed
+([Things](#things-what-stands-in-a-room)).
 
 A file's SHA-256 is recorded but not verified in the browser. The photographs, and the things'
 pictures with them, are loaded by the
@@ -603,10 +619,12 @@ not of it, and the scripts cannot tell.
 
 - `__tests__/survey-record.test.ts`: the contract and every refusal. For `things`: the block read
   with its files and nothing else of the record changed, a record without it read exactly as
-  before, an empty list, `repair` dropped whatever it holds, and each refusal (a file missing
-  from `files` or named with a folder, an id twice or empty, counts that are not whole numbers
-  from 1, bounds that are not six finite numbers, by an object and by JSON's `1e999`, bounds
-  that end below where they start, another `source`).
+  before, an empty list, `repair` dropped whatever it holds, and each refusal (`things: null`, a
+  file missing from `files` or named with a folder, a file another part of the record names too
+  (two things sharing a mesh, two sharing a picture, a picture that is the walls' atlas image, a
+  mesh that is the walls' relief, a thing whose mesh and picture are one name), an id twice or
+  empty, counts that are not whole numbers from 1, bounds that are not six finite numbers, by an
+  object and by JSON's `1e999`, bounds that end below where they start, another `source`).
 - `__tests__/thing-mesh.test.ts`: a VTH1 file written field by field by the fixture
   (`fixtures/thing-file.ts`) and read back element for element; 16- and 32-bit indices, the two
   bytes of padding an odd count of 16-bit triangles leaves, an index only 32 bits hold; arrays
@@ -632,9 +650,11 @@ not of it, and the scripts cannot tell.
   fixture's two), the things handed over in the record's order, an empty list asking for
   nothing more, and a mesh's failures by its name: missing, never answered, cut short or a page
   in its place or another listed size (`integrity`), another file of the same size, a vertex
-  that is not a number or other counts than the record's (`format`); a missing mesh failing the
-  load whole and stopping the files still on their way; and the hook holding the room back
-  until the last mesh has come.
+  that is not a number or other counts than the record's (`format`), its own box 5 mm from the
+  record's `bounds` on one axis, or another mesh of the same counts standing elsewhere
+  (`geometry`, each axis named with how far apart); bounds 0.1 mm off loading; a missing mesh
+  failing the load whole and stopping the files still on their way; and the hook holding the
+  room back until the last mesh has come.
 - `__tests__/room-photos.test.ts`, `__tests__/SurveyedRoomModel.test.tsx`: the size a device takes,
   the decode's options, the swap, progress, the selection marker, and that every geometry,
   material, texture and bitmap is freed once when the room changes or the component unmounts.
@@ -642,6 +662,8 @@ not of it, and the scripts cannot tell.
   the same loader with the same options and texture settings, each on a placeholder of its own
   and apart from a surface's whatever the thing's id; in the model, a mesh a thing in the room's
   group from its arrays as read (normals worked out, a 16-bit index, both sides, never culled),
+  the index's width at its boundary (`thingBufferGeometry` called on its own: 16 bits for a mesh
+  of 65,535 vertices, the mesh's own 32-bit array for one of 65,536, whose last is 0xFFFF),
   out of the selection pick while a ray meets it from either side, its picture counted with the
   photographs and named when it fails with the thing left in the plain tone, graded by exposure
   and tint and never by the glow, everything of it freed once on unmount and when the room
