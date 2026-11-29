@@ -5,7 +5,7 @@ import { BookingSchema, VENUE_ACCESS_ENQUIRY_TYPE, type Booking } from "@omnitwi
 import { bookingRoutes } from "../routes/bookings.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { transitionBookingCore, updateBookingCore } from "../services/booking-mutations.js";
-import { createEventFor } from "../services/event-binding.js";
+import { bindBookingToEvent, createEventFor } from "../services/event-binding.js";
 import {
   deal as dealIn,
   enquiry as enquiryIn,
@@ -526,6 +526,129 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     expect(await listingOf("proposal", proposalId)).toEqual([
       { reason: "paths_disagree", candidate_event_ids: [hold.eventId, dealsEvent].sort() },
     ]);
+  });
+
+  // The bind beside the join, each first. The join takes a deal's enquiry
+  // before it decides the deal (FOR SHARE SKIP LOCKED, or FOR NO KEY UPDATE
+  // SKIP LOCKED when it makes the enquiry's event), and never waits for a row;
+  // the bind holds the enquiry FOR NO KEY UPDATE. Each case watches the join's
+  // backend the whole time it runs and asserts it never waited for a lock.
+
+  /** An open enquiry with an open deal of its own whose sent proposal, carrying no enquiry, has a plan linked to one event. */
+  async function dealReachingElsewhere(v: SpineVenue): Promise<{
+    readonly enquiryId: string; readonly dealId: string; readonly proposalId: string; readonly reached: string;
+  }> {
+    const enquiryId = await enquiryIn(pool, v.venueId);
+    const dealId = await dealIn(pool, v.venueId, "qualified", enquiryId);
+    const reached = await datelessEvent(v.venueId, "The event the deal's proposal reaches");
+    const proposalId = await proposalIn(pool, v.venueId, "sent", { opportunityId: dealId, configurationId: await planLinkedTo(v, reached) });
+    return { enquiryId, dealId, proposalId, reached };
+  }
+
+  async function dealEvent(dealId: string): Promise<string | null> {
+    const [row] = (await pool.query<{ event_id: string | null }>("SELECT event_id FROM opportunities WHERE id = $1", [dealId])).rows;
+    if (row === undefined) throw new Error("Missing deal");
+    return row.event_id;
+  }
+
+  /** Passes once a statement of the suite's pool like `pattern` waits on a lock; fails, as an assertion, when none does in time. */
+  async function waitsOnLock(pattern: string): Promise<void> {
+    await expect.poll(async () => Number((await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock' AND query ILIKE $2",
+      [APPLICATION_NAME, pattern],
+    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  }
+
+  /** One run of the join on `on`, its backend watched until the run returns for a lock it is not granted. */
+  async function watchedJoin(on: PoolClient): Promise<{ readonly dealsSkipped: number; readonly ungranted: number }> {
+    const pid = Number((await on.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid);
+    let done = false;
+    let ungranted = 0;
+    const running = on.query<{ deals_skipped: number }>("SELECT * FROM spine_join_old_records()").finally(() => { done = true; });
+    while (!done) {
+      const seen = Number((await pool.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM pg_locks WHERE pid = $1 AND NOT granted", [pid])).rows[0]?.count);
+      ungranted = Math.max(ungranted, seen);
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    const [row] = (await running).rows;
+    if (row === undefined) throw new Error("The join returned no row");
+    return { dealsSkipped: row.deals_skipped, ungranted };
+  }
+
+  it("a bind holding an enquiry makes the join's run leave its open deal, counted and not listed; the next run joins the deal to the bind's event and lists the proposal whose plan is elsewhere", { timeout: 30_000 }, async () => {
+    // Relies on step 2 leaving a deal whose enquiry it cannot take at once
+    // (counted in deals_skipped), on a proposal whose open deal has no event
+    // waiting with it, on an open deal whose enquiry's link names a live event
+    // joining that event, and on step 3 listing a proposal whose deal is in
+    // one event and whose plan is linked to another.
+    const v = await venue("the bind first, the join beside it");
+    const { enquiryId, dealId, proposalId, reached } = await dealReachingElsewhere(v);
+    let bound: ((eventId: string) => void) | undefined;
+    let release: (() => void) | undefined;
+    const held = new Promise<string>((resolve) => { bound = resolve; });
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const binding = spine.db.transaction(async (tx) => {
+      const outcome = await bindBookingToEvent(tx, {
+        venueId: v.venueId, title: "Held date", eventType: "wedding",
+        startsAt: new Date(at("18:00")), endsAt: new Date(at("23:00")), createdBy: v.admin.id,
+      }, { join: "enquiry", enquiryId });
+      if (!outcome.ok) throw new Error(`The bind refused: ${outcome.code}`);
+      bound?.(outcome.eventId);
+      await released;
+      return outcome.eventId;
+    });
+    const joiner = await pool.connect();
+    let boundTo: string;
+    try {
+      boundTo = await Promise.race([held, binding.then((): never => { throw new Error("The bind ended before it was held"); })]);
+      const first = await watchedJoin(joiner);
+      expect(first).toEqual({ dealsSkipped: 1, ungranted: 0 });
+      expect(await dealEvent(dealId)).toBeNull();
+      expect([await listingOf("enquiry", enquiryId), await listingOf("opportunity", dealId), await listingOf("proposal", proposalId)])
+        .toEqual([[], [], []]);
+    } finally {
+      release?.();
+      await binding;
+    }
+    try {
+      expect(await enquiryEvent(enquiryId)).toBe(boundTo);
+      const second = await watchedJoin(joiner);
+      expect(second.ungranted).toBe(0);
+    } finally {
+      joiner.release();
+    }
+    expect(await dealEvent(dealId)).toBe(boundTo);
+    expect(await listingOf("proposal", proposalId)).toEqual([{ reason: "paths_disagree", candidate_event_ids: [boundTo, reached].sort() }]);
+  });
+
+  it("a bind meeting the join's run waits on the enquiry the run holds until it commits, then joins the event the run put the enquiry and its deal in; nothing is left apart or listed", { timeout: 30_000 }, async () => {
+    // Relies on step 2 taking the deal's enquiry FOR SHARE before it joins the
+    // deal (and its proposal) to the one event the proposal reaches, and on a
+    // later round of the same run joining the enquiry there through its deal:
+    // the run holds the enquiry until it commits.
+    const v = await venue("the join first, a bind beside it");
+    const { enquiryId, dealId, proposalId, reached } = await dealReachingElsewhere(v);
+    const joiner = await pool.connect();
+    let open = false;
+    let holding: Promise<Booking> | null = null;
+    try {
+      await joiner.query("BEGIN");
+      open = true;
+      expect((await watchedJoin(joiner)).ungranted).toBe(0);
+      holding = holdFromEnquiry(v.admin, holdBody(v, enquiryId));
+      // The bind waits for the enquiry the run holds.
+      await waitsOnLock(`%from "enquiries"%for no key update%`);
+    } finally {
+      if (open) await joiner.query("COMMIT");
+      joiner.release();
+    }
+    if (holding === null) throw new Error("No hold was made");
+    const hold = await holding;
+    expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEvent(dealId), hold: hold.eventId })
+      .toEqual({ enquiry: reached, deal: reached, hold: reached });
+    expect([await listingOf("enquiry", enquiryId), await listingOf("opportunity", dealId), await listingOf("proposal", proposalId)])
+      .toEqual([[], [], []]);
   });
 
   it("a platform admin reopening a lost deal the join filed beside an open one is refused plainly, naming the open deal, and nothing changes", async () => {
