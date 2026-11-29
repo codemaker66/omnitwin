@@ -281,7 +281,7 @@ class Room:
 
     def things(self):
         """The config's `things` (gate B28): what stands in the room and is cut from the scan's mesh to stay
-        in its picture. None for a room without the key, as the Grand Hall."""
+        in its picture. An empty list for a room without the key, as the Grand Hall."""
         return self.cfg.get("things", [])
 
     def relief_id(self, w):

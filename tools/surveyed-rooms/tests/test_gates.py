@@ -1805,7 +1805,7 @@ class Things(unittest.TestCase):
         with open(other, "w", encoding="utf-8") as f:
             json.dump(dict(self.cfg, things=[dict(TABLE, y=[0.0, 1.4])]), f)
         self.assertEqual(in_dir(self.work, publish.things_problems, Room(other, self.work)),
-                         ["thing table: proj/things.json holds it as cut for another config's entry: run the things step again"])
+                         ["thing table: proj/things.json holds it as cut for another version of its config entry (a box, a repair or a note changed since the things step ran): run the things step again"])
         scratch = os.path.join(T4, "things-spoiled")
         shutil.rmtree(scratch, ignore_errors=True)
         shutil.copytree(os.path.join(self.work, "proj"), os.path.join(scratch, "proj"))

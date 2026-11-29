@@ -36,7 +36,9 @@ For each thing, in this order:
   holes    an open loop of edges no longer round than `closeHoles` is closed with a fan to its
            middle, each triangle coloured along the edge it stands on. A longer loop is left open:
            the back a thing turns to its wall and its underside were never scanned.
-  picture  the texture pages the thing uses, side by side in one picture, each with GUTTER texels
+  picture  the texture pages the thing uses, side by side in one picture. Of each page only the
+           thing's own texels are kept (a page of the scan holds many parts of the room; the
+           rest takes the nearest of the thing's own colours), and each page has GUTTER texels
            of its own edge repeated round it: the scan's mesh draws each page on its own, and a
            face that reaches its page's edge would otherwise be coloured from the page beside it
            wherever the picture is drawn smaller or at a slant.
@@ -61,7 +63,7 @@ import os
 import struct
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import roomlib
 
@@ -71,11 +73,13 @@ SOURCE = "scan-mesh"        # the record's word for where a thing's triangles ca
 REPORT = "things.json"      # in proj/, beside the files it describes
 SCAN = os.path.join("data", "mesh")
 WELD = 0.002                # metres: corners nearer than this are one corner (the mesh repeats a corner where its texture is cut)
+ON_PAGE = 1e-6              # how far past its page's edge (0 and 1) a texture position may lie and still be on it
 FLOOR = 0.02                # metres: a triangle wholly below this is the floor's own
 LEVEL = 0.7                 # the upright part of a unit normal from which a face lies within 45 degrees of level (cos 45 is 0.707)
 NO_PICTURE = 0.3            # a triangle with less than this share of the cut's own texels a metre has no picture of its own
 ON_PLANE = 1e-9             # metres: a corner this near a mirror's plane lies on it
 GUTTER = 8                  # texels of a page's own edge repeated round it in the packed picture (the atlas's and the detail tiles' gutter)
+OWN_MARGIN = 2              # texels round a triangle's place in its page that count as the mesh's own
 PICTURE_QUALITY = 90        # WebP, as the page pictures were encoded once already
 
 # A mesh: for every corner a position (E57, metres), a texture position in its page (u from the
@@ -152,10 +156,19 @@ def pictured(P, UV, tris):
 
 
 def welded(P, tris):
-    """Each triangle's corners as joined corners: positions in the same WELD cell are one."""
-    cells = np.round(P[tris.reshape(-1)] / WELD).astype(np.int64)
-    _, joined = np.unique(cells, axis=0, return_inverse=True)
-    return joined.reshape(-1, 3)
+    """Each triangle's corners as joined corners: two corners within WELD of each other are one, and
+    so are two joined through others between them. It is a distance, not a grid: the scan repeats
+    a corner wherever its texture is cut, each page's copy rounded on that page's own steps (the
+    Saloon's copies stand up to 1.4 mm apart), and copies sorted into cells of a grid would be
+    parted wherever a cell's edge fell between them, a different seam for every place the mesh
+    might stand. Only the corners the triangles use are looked at."""
+    from scipy.sparse import coo_matrix  # noqa: PLC0415 - only this step needs scipy
+    from scipy.sparse.csgraph import connected_components  # noqa: PLC0415
+    from scipy.spatial import cKDTree  # noqa: PLC0415
+    used, place = np.unique(tris.reshape(-1), return_inverse=True)
+    near = cKDTree(P[used]).query_pairs(WELD, output_type="ndarray")
+    _, joined = connected_components(coo_matrix((np.ones(len(near), bool), (near[:, 0], near[:, 1])), shape=(len(used), len(used))), directed=False)
+    return joined[place].reshape(-1, 3)
 
 
 def pieces(P, tris):
@@ -371,6 +384,9 @@ def build(cfg, scan, thing):
     if (across.min(axis=1) != across.max(axis=1)).any():
         raise SystemExit(f"thing {thing['id']}: a triangle's corners lie on two texture pages: the mesh dump is not one this step can colour")
     mesh, _ = compact(Mesh(scan.P, scan.UV, scan.page, tris))
+    if ((mesh.UV < -ON_PAGE) | (mesh.UV > 1 + ON_PAGE)).any():
+        raise SystemExit(f"thing {thing['id']}: a corner's texture position lies outside its page (u and v from 0 to 1): the scan's mesh "
+                         "repeats a page there, and this step packs each page once")
     repair = dict(mirror=None, holes=None)
     if "mirror" in thing:
         m = thing["mirror"]
@@ -393,14 +409,39 @@ def page_grid(count):
     return columns, int(np.ceil(count / columns))
 
 
+def own_texels(mesh, number, side):
+    """Which texels of one texture page (a square of `side` texels) the mesh's triangles on that
+    page lie over: each triangle's place in the page with its outline, and OWN_MARGIN texels
+    round it (a sample between texels reads its neighbours too)."""
+    from scipy.ndimage import binary_dilation  # noqa: PLC0415 - only this step needs scipy
+    mask = Image.new("1", (side, side), 0)
+    draw = ImageDraw.Draw(mask)
+    for tri in mesh.tris[mesh.page[mesh.tris[:, 0]] == number]:
+        draw.polygon([(float(u) * side, float(v) * side) for u, v in np.clip(mesh.UV[tri], 0, 1)], fill=1, outline=1)
+    return binary_dilation(np.asarray(mask, bool), iterations=OWN_MARGIN)
+
+
+def only_its_own(image, own):
+    """A page with every texel that is not the mesh's own given the colour of the nearest one that
+    is. A page of the scan holds many parts of the room side by side, and a thing uses a few
+    patches of it: the rest is not the thing's to publish, and its colours would run into the
+    thing's wherever the picture is drawn smaller. The mesh's own texels are not changed."""
+    from scipy.ndimage import distance_transform_edt  # noqa: PLC0415
+    if own.all() or not own.any():
+        return image
+    _, (rows, columns) = distance_transform_edt(~own, return_indices=True)
+    return image[rows, columns]
+
+
 def pack(mesh, load_page):
     """The pages a mesh uses, side by side in one picture in page order (a row fills from the left,
     rows from the top), and every corner's place in it: u from the left, v UP from the bottom,
-    each 0 to 1. Each page lies in a cell GUTTER texels wider all round, the gutter filled with
-    the page's own nearest edge texel, so that a sample taken at a page's edge (the picture drawn
-    smaller, or at a slant) finds that page's colour and not its neighbour's. `load_page(number)`
-    gives a page as an (h, w, 3) uint8 array; the pages must be squares of one size. Returns
-    (picture, uv, the pages in picture order)."""
+    each 0 to 1. Of each page only the mesh's own texels are kept (own_texels, only_its_own).
+    Each page lies in a cell GUTTER texels wider all round, the gutter filled with the page's
+    own nearest edge texel, so that a sample taken at a page's edge (the picture drawn smaller,
+    or at a slant) finds that page's colour and not its neighbour's. `load_page(number)` gives a
+    page as an (h, w, 3) uint8 array; the pages must be squares of one size. Returns (picture,
+    uv, the pages in picture order)."""
     used = sorted({int(p) for p in mesh.page})
     columns, rows = page_grid(len(used))
     side = load_page(used[0]).shape[0]
@@ -411,6 +452,7 @@ def pack(mesh, load_page):
         image = load_page(number)
         if image.shape != (side, side, 3):
             raise SystemExit(f"texture page {number} is {image.shape[1]} x {image.shape[0]}, not {side} x {side} like page {used[0]}")
+        image = only_its_own(image, own_texels(mesh, number, side))
         row, column = divmod(i, columns)
         picture[row * cell:(row + 1) * cell, column * cell:(column + 1) * cell] = np.pad(image, ((GUTTER, GUTTER), (GUTTER, GUTTER), (0, 0)), mode="edge")
         place[number] = (row, column)
@@ -519,10 +561,11 @@ def run(room, out="proj"):
         picture, uv, pages = pack(mesh, load_page)
         positions = planner_positions(room.cfg, mesh.P)
         data = mesh_bytes(positions, uv, mesh.tris)
-        read_mesh(data)                                           # what a reader would refuse stops the build here
         mesh_name, picture_name = roomlib.thing_files(thing["id"])
         with open(os.path.join(out, mesh_name), "wb") as f:
             f.write(data)
+        with open(os.path.join(out, mesh_name), "rb") as f:
+            read_mesh(f.read())                                   # read back: what a reader would refuse stops the build here
         picture_path = os.path.join(out, picture_name)
         Image.fromarray(picture).save(picture_path, "WEBP", quality=PICTURE_QUALITY, method=6)
         with open(picture_path, "rb") as f:

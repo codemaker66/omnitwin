@@ -105,18 +105,23 @@ steps.
   a face the scan never saw has one texel or a sliver, and would draw as a shard of one colour);
   less those whose centre lies in a
   `drop` box (something else that stood in the box, in the first wall's frame); less every
-  connected piece then smaller than `leastArea` (corners within 2 mm are one). `mirror` is for a
+  connected piece then smaller than `leastArea` (corners within 2 mm of each other are one: a
+  distance, joined through the corners between, since a texture seam's copies of a corner stand up
+  to 1.4 mm apart in the Saloon's mesh). `mirror` is for a
   symmetrical thing the scan saw one side of: it is cut on the plane `u = about` of one of its
   walls, every triangle that crosses the plane being cut on it, the `keep` side stays and its
   reflection stands in for the other, the two sharing the corners on the plane. `closeHoles`
-  closes each open loop of edges no longer round than that many metres with a fan coloured from
-  its rim; the back and the underside, which no scan saw, stay open. Start each box clear of what
+  closes each plain open loop of edges (one that neither forks nor stops) no longer round than
+  that many metres with a fan coloured from its rim; the back and the underside, which no scan
+  saw, stay open. It may be no longer than the shortest outline a piece of `leastArea` can have
+  (a circle's, 2 x the square root of pi x `leastArea`), or a small piece's own outline would be
+  closed as a hole. Start each box clear of what
   is the wall's own and stands before its plane (a dado, its rail, a skirting): the wall's relief
   already carries those, and how far they stand differs from wall to wall. Where a thing touches
   such a wall in the mesh no box parts them, and a `drop` box may take the wall's slivers.
   `check_room.py` holds the boxes to their walls and, together, to the outline (with the
-  reflection of a mirror's kept side), the mirror's plane to its wall's box and each drop box to
-  the thing. `roombuild/things.py` says what the step does and how its mesh file is laid out.
+  reflection of a mirror's kept side), the mirror's plane to its wall's box, each drop box to
+  the thing and `closeHoles` to `leastArea`. `roombuild/things.py` says what the step does and how its mesh file is laid out.
 - **Stations**: list every one the room uses. `room` stations must lie inside the outline;
   `doorway` stations name the opening they stand in or just beyond (up to 2 m beyond its face);
   `outside` stations need a note.
@@ -341,9 +346,11 @@ everything a reader needs to place the published files, and more that it drops.
   refuses). A thing's mesh is `"VTH1"`, three little-endian uint32 (corners, triangles, bytes of an
   index: 2 for 65,535 corners or fewer, else 4), the positions (float32 x y z, planner frame,
   metres), the texture positions (float32 u v, v up from the picture's bottom), the indices, and
-  zero bytes to a multiple of four; its picture is the texture pages it uses, side by side, each
-  in a gutter of 8 texels of its own edge (a face that reaches its page's edge is then never
-  coloured from the page beside it). The
+  zero bytes to a multiple of four; its picture is the texture pages it uses, side by side, with
+  only the thing's own texels kept (every other texel of a page, which is some other part of the
+  room, takes the nearest of the thing's colours) and each page in a gutter of 8 texels of its
+  own edge (a face that reaches its page's edge is then never coloured from the page beside
+  it). The
   block is the things step's own report (`proj/things.json`), which also holds each file's size
   and SHA-256 and the config entry the thing was cut for. So `--publish` first holds the files to
   the report: a config entry that changed since the step ran, a file that is not the step's, a
@@ -442,7 +449,7 @@ holds them as numbers (each window's `sunLimitDeg`, the main door recess's `leaf
 opening); the build reads none of them.
 
 `prove-build-identity.py --static grand-hall.room.json --manifest <the twin's manifest.json>` (or
-`SURVEYED_ROOMS_MANIFEST`): 137 checks, none different. Every table the steps derive from the
+`SURVEYED_ROOMS_MANIFEST`): 138 checks, none different. Every table the steps derive from the
 config equals the old scripts' literals, including on the real manifest the 49 stations' positions
 and gains bit for bit (and `project.stations()` gives the same list with the room's `STATION_IDS`
 as it does as written), the floor's 3.2 million texel positions and the dome's 3.1 million texel
@@ -925,12 +932,16 @@ its outputs) and every other room's list of sub-commands unchanged.
 
 T1 covers the things step's functions on small made-up meshes (`test_units.Things`): the cut by
 the walls' boxes, the floor's triangles (the floor drawn up to a foot among them, and a leg's side
-that stays), the faces the scan has no picture of, the drop boxes and the pieces by area, joined across a
-texture seam; a triangle across a plane cut on it, a shared edge once, whatever the order of the
+that stays), the faces the scan has no picture of, the drop boxes and the pieces by area, joined
+across a texture seam; corners joined by distance wherever the mesh stands (a seam's two copies
+0.2 mm apart are one, corners 3 mm apart never); a thing before two walls (what lies in both
+boxes, its drop boxes read in the first wall's frame, its mirror on the wall the mirror names); a
+texture position off its page refused; a triangle across a plane cut on it, a shared edge once,
+whatever the order of the
 triangles; a closed box cut and mirrored that is closed again, with its volume, its faces
 outwards and no doubled corner on the plane; a small hole closed with a fan coloured from its
 rim, a long loop and forking edges left; the pages packed side by side with v up, each in a gutter
-of its own edge; the mesh file
+of its own edge and holding only the thing's own texels; the mesh file
 written and read back, with each of the reader's refusals; and the same bytes from the same scan.
 
 CI runs T0, T1 and T4 in a job of their own ("Survey tools") whenever a change touches
