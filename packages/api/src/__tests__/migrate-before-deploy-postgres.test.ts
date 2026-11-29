@@ -1,3 +1,5 @@
+import { connect } from "node:net";
+import { neonConfig } from "@neondatabase/serverless";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { MIGRATIONS_FOLDER, deployLogNotice, migratePending } from "../scripts/migrate-before-deploy.js";
@@ -17,6 +19,43 @@ function withDatabase(url: string, database: string): string {
   const parsed = new URL(url);
   parsed.pathname = `/${database}`;
   return parsed.toString();
+}
+
+/** What Neon's driver reads from the WebSocket it is given: a binary message, or an open, close or error. */
+type SocketEvent = { readonly data: Buffer } | Error | null;
+
+/**
+ * Neon's driver carries PostgreSQL's protocol through a WebSocket to Neon's proxy. This stands in for that socket
+ * in process: the same bytes over a plain TCP connection to the test cluster, so the driver's own pool, client and
+ * notice handling run against a real server, and only the transport differs from production's.
+ */
+function clusterWebSockets(cluster: URL): { readonly WebSocket: new () => object; readonly opened: () => number } {
+  let opened = 0;
+  class ClusterWebSocket {
+    binaryType = "arraybuffer";
+    private readonly listeners = new Map<string, ((event: SocketEvent) => void)[]>();
+    private readonly socket = connect({ host: cluster.hostname, port: Number(cluster.port) });
+    constructor() {
+      opened += 1;
+      this.socket.on("connect", () => { this.dispatch("open", null); });
+      this.socket.on("data", (data: Buffer) => { this.dispatch("message", { data }); });
+      this.socket.on("error", (error: Error) => { this.dispatch("error", error); });
+      this.socket.on("close", () => { this.dispatch("close", null); });
+    }
+    addEventListener(type: string, listener: (event: SocketEvent) => void): void {
+      this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+    }
+    send(data: Uint8Array): void {
+      this.socket.write(data);
+    }
+    close(): void {
+      this.socket.end();
+    }
+    private dispatch(type: string, event: SocketEvent): void {
+      for (const listener of this.listeners.get(type) ?? []) listener(event);
+    }
+  }
+  return { WebSocket: ClusterWebSocket, opened: () => opened };
 }
 
 describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated PostgreSQL", () => {
@@ -105,6 +144,50 @@ describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated Post
       const teardown = new Pool({ connectionString: admin });
       try {
         await teardown.query(`DROP DATABASE IF EXISTS ${database}`);
+      } finally {
+        await teardown.end();
+      }
+    }
+  }, 300_000);
+
+  it("through Neon's driver, the one a production URL takes, the join's notice reaches the deployment log and no other does", async () => {
+    if (admin === null || sourceUrl === undefined) throw new Error("no admin database");
+    const database = `${TEST_DATABASE}_neon`;
+    // Any host but this machine's takes the script's Neon branch; the stand-in socket goes to the test cluster.
+    const neonUrl = new URL(withDatabase(sourceUrl, database));
+    neonUrl.hostname = "neon-driver.invalid";
+    const sockets = clusterWebSockets(new URL(sourceUrl));
+    const socketBefore: unknown = neonConfig.webSocketConstructor;
+    const pipelineBefore = neonConfig.pipelineConnect;
+    const setup = new Pool({ connectionString: admin });
+    try {
+      await setup.query(`DROP DATABASE IF EXISTS ${database}`);
+      await setup.query(`CREATE DATABASE ${database}`);
+    } finally {
+      await setup.end();
+    }
+    try {
+      neonConfig.webSocketConstructor = sockets.WebSocket;
+      // Neon's proxy takes a cleartext password sent with the start-up; the test cluster asks for its own method.
+      neonConfig.pipelineConnect = false;
+      const notices: string[] = [];
+      const printed: string[] = [];
+      const outcome = await migratePending(neonUrl.toString(), (message) => {
+        notices.push(message);
+        deployLogNotice(message, (line) => { printed.push(line); });
+      });
+      expect(sockets.opened()).toBeGreaterThan(0);
+      expect(outcome.appliedAfter).toBe(outcome.local);
+      expect(notices.filter((message) => !message.startsWith("spine_join_old_records: ")).length).toBeGreaterThan(0);
+      expect(printed).toEqual([
+        JSON.stringify({ status: "notice", message: "spine_join_old_records: 0 records to consider, at most 250: joining them now" }),
+      ]);
+    } finally {
+      neonConfig.webSocketConstructor = socketBefore;
+      neonConfig.pipelineConnect = pipelineBefore;
+      const teardown = new Pool({ connectionString: admin });
+      try {
+        await teardown.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
       } finally {
         await teardown.end();
       }
