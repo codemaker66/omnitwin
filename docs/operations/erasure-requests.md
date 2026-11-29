@@ -248,7 +248,8 @@ The nightly cleanup (`scripts/run-cleanup.ts`, `services/people-retention.ts`) r
 
 Who is looked at is decided from their own records first: someone in touch through those is not a candidate, and
 nor is someone kept for a booking or a contract whose every enquiry that never became a booking is kept too, read
-through the same links their step reads, so such people do not hold the queue up night after night. The step then
+through the same links their step reads and, as the step reads them, through their venue's deals, proposals and
+events only, so such people do not hold the queue up night after night. The step then
 checks everything of theirs, the records merged into them included: it can still keep a few the reading took up
 (what keeps them is on a merged record, or the reading counts as another person's an event the step counts as
 theirs), and the reading never passes over someone the step would take.
@@ -257,6 +258,9 @@ no step after two and a half minutes (the job stops at five, and the passes afte
 leaves the rest for the next night (the People Book's backfill falls due together in 2028, so expect a few nights of
 catching up then). One person or enquiry failing is rolled back, counted with its SQLSTATE only, and tried again
 the next night; the job then fails, after every pass has run. The log carries counts and SQLSTATEs only.
+A record of theirs, or a lone enquiry, edited while its step runs is such a failure: the step answers RETRY
+(SQLSTATE 40001) rather than erase what it read before the edit, and the next night reads what the edit wrote. A
+night whose only failures are 40001 needs nothing done.
 
 `POST /admin/retention/people` (platform admins) runs every step in one transaction and rolls it back, so its counts
 are exactly what the night would do now. A step that changes nothing is rolled back at once; the erasures it

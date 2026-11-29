@@ -125,7 +125,11 @@ red master CI never puts a migration-bearing build live. A release without
 a new migration passes the probe at once.
 
 How to watch one: the Railway deploy log shows the pre-deploy's
-`"status":"migrated"` line, or, when the probe is doing the waiting, the 503
+`"status":"migrated"` line (a release that applies the spine's links
+migration prints one `"status":"notice"` line of its join of old records
+before it, the only migration notice the log carries; what each of its three
+lines means is in [the spine's note](../engineering/the-spine.md)), or, when
+the probe is doing the waiting, the 503
 answers with the pending tags until `gh run watch` reports the Deploy run's
 "Migrations applied for commit <sha>"; the next probe then answers 200, the
 deployment goes active and `/health/version` reports the new `gitSha`. If

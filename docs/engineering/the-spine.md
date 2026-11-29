@@ -89,11 +89,15 @@ release: the file creates that column and index itself and holds `opportunities`
 its LOCK, so no other transaction can hold an uncommitted open deal on an event; two
 deals the join itself puts on one event meet at once and the second is listed.
 
-**After a deploy, read** (1) the deploy log's line
-`{"status":"notice","message":"spine_join_old_records: N records to consider, at most 250: joining them now"}`
-(the join ran in the release) or `... N records to consider, more than 250: nothing
-joined; the nightly run joins them` (it waits; one of the two is always there, a count
-only, and no other migration's notice is printed there); and (2) when it waits, the next morning's Event rules run: its `joinRun`
+**After a deploy, read** (1) the deploy log: the release's run of the join prints exactly
+one `{"status":"notice","message":"spine_join_old_records: ..."}` line, a count only, and
+no other migration's notice is printed there. It is one of three (the bounds in them are
+the migration's own, set in its header):
+`... N records to consider, at most ...: joining them now` (the join ran in the release);
+`... N records to consider, more than ...: nothing joined; the nightly run joins them`
+(too many records to join inside the release); or `... M quotes to read, more than ...:
+nothing joined; the nightly run joins them` (too many quotes to read inside the release).
+And (2) when it waits, the next morning's Event rules run: its `joinRun`
 (`joined`, `eventsMade`, `listed`, `dealsSkipped`) and its counts.
 
 Its steps:
@@ -406,7 +410,9 @@ join has no name to copy back.
   answer RETRY, as a booking written meanwhile does. So does an enquiry of theirs
   edited then (its name, an address, its guest's details, or whose it is): read again
   under its lock, a change answers RETRY, and the retry reads what the edit wrote,
-  the name it carried onto the event the join made among it.
+  the name it carried onto the event the join made among it. Their addresses are taken
+  from their enquiries one read before the enquiries themselves; the two reads must
+  agree, so an address written between them answers RETRY too.
 - The join copies a name only from a row it holds (above). An erasure under way when
   the join reaches the person's records makes it leave them for its next run, which
   reads the reworded text; an erasure that meets rows the join holds waits for the
@@ -415,7 +421,9 @@ join has no name to copy back.
 - The pass reads the same links with the same expression, so what it reads as kept
   or near agrees with what its step finds. An enquiry it reads as one that never
   became a booking is read through that enquiry's own links too (its own, its deals'
-  and proposals' and the join's records of them), less any event another live
+  and proposals' and the join's records of them, its deals and proposals and the
+  events of its deals and plans taken at the person's venue only, as the step takes
+  them), less any event another live
   person's record points at, any near deal's event and any event laid out from a
   near deal's proposal (more than the step leaves out), so a kept person whose spare
   enquiry the step
