@@ -4,7 +4,7 @@ import type { SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { events } from "../db/schema.js";
+import { events, quotes } from "../db/schema.js";
 import {
   openSpineDatabase,
   openSpineDatabaseBefore,
@@ -16,12 +16,13 @@ import {
 // ---------------------------------------------------------------------------
 // What an event was made for (migration *_event_made_for): events gain
 // made_for_kind and made_for_id, null together, the kind one of three, with a
-// partial index on the id and no key. The migration locks events alone,
-// first, in ACCESS EXCLUSIVE, and holds that to the end of the migrate run;
-// no other table is locked more strongly than ROW EXCLUSIVE, and no row is
-// written. These cases read that from pg_locks on a database with rows, pin
-// the columns, the check and the index against the Drizzle model, and run the
-// file again over itself.
+// partial index on the id and no key; and quotes gain an index on their
+// enquiry for the undeleted ones. The migration locks events first, in ACCESS
+// EXCLUSIVE, then, after its work on events, quotes, in SHARE, and holds both
+// to the end of the migrate run; no other table is locked more strongly than ROW EXCLUSIVE, and no row
+// is written. These cases read that from pg_locks on a database with rows,
+// pin the columns, the check and the two indexes against the Drizzle model,
+// and run the file again over itself.
 //
 // Each suite makes and drops a database of its own on the platform test
 // cluster (openSpineDatabase); the shared platform database is only the door.
@@ -42,13 +43,15 @@ async function madeForChunks(): Promise<string[]> {
 const STRONGER_THAN_ROW_EXCLUSIVE = ["ShareUpdateExclusiveLock", "ShareLock", "ShareRowExclusiveLock", "ExclusiveLock", "AccessExclusiveLock"];
 
 describe.skipIf(target === undefined)("what an event was made for: the migration's locks on the tables it found", () => {
-  it("locks events alone, ACCESS EXCLUSIVE, from its LOCK statement to the end, and no other table more strongly than ROW EXCLUSIVE", async () => {
+  it("locks events, ACCESS EXCLUSIVE, then quotes, SHARE, each from its LOCK statement to the end, and no other table more strongly than ROW EXCLUSIVE", async () => {
     const before = await openSpineDatabaseBefore("made_for_locks", TAG_END);
     const client = await before.pool.connect();
     let open = false;
     try {
       const v = await venueIn(client, "made for locks");
       await client.query(`INSERT INTO events (venue_id, name, status) SELECT $1, 'TEST ONLY event ' || g, 'draft'
+        FROM generate_series(1, 2000) g`, [v.venueId]);
+      await client.query(`INSERT INTO quotes (venue_id, name, status) SELECT $1, 'TEST ONLY quote ' || g, 'draft'
         FROM generate_series(1, 2000) g`, [v.venueId]);
       const found = new Map((await client.query<{ oid: string; name: string }>(`SELECT c.oid::text AS oid, c.relname AS name
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')`))
@@ -67,23 +70,28 @@ describe.skipIf(target === undefined)("what an event was made for: the migration
         return held;
       };
       const chunks = await madeForChunks();
-      const firstLock = chunks.findIndex((chunk) => /^\s*LOCK TABLE/mu.test(chunk));
+      const locks = chunks.flatMap((chunk, index) => (/^\s*LOCK TABLE/mu.test(chunk) ? [index] : []));
+      const [firstLock, secondLock] = locks;
       // The session's lock limit, which the file sets for itself before its LOCK and puts back at its end.
       const limit = async (): Promise<string> =>
         (await client.query<{ value: string }>("SELECT current_setting('lock_timeout') AS value")).rows[0]?.value ?? "";
       const sessionLimit = await limit();
-      let limitAtTheLock: string | null = null;
+      const limitsAtTheLocks: string[] = [];
       await client.query("BEGIN");
       open = true;
       let beforeTheLock: Record<string, string> | null = null;
-      let afterTheLock: Record<string, string> | null = null;
+      let afterTheFirst: Record<string, string> | null = null;
+      let afterTheSecond: Record<string, string> | null = null;
+      // A statement on events (its comments aside), and whether quotes was already held when one ran.
+      const onEvents = (chunk: string): boolean => /"events"/u.test(chunk.replace(/--[^\n]*\n/gu, ""));
+      let quotesHeldForEvents = false;
       for (const [index, chunk] of chunks.entries()) {
-        if (index === firstLock) {
-          beforeTheLock = await strongest();
-          limitAtTheLock = await limit();
-        }
+        if (index === firstLock) beforeTheLock = await strongest();
+        if (onEvents(chunk) && (await strongest()).quotes !== undefined) quotesHeldForEvents = true;
+        if (locks.includes(index)) limitsAtTheLocks.push(await limit());
         await client.query(chunk);
-        if (index === firstLock) afterTheLock = await strongest();
+        if (index === firstLock) afterTheFirst = await strongest();
+        if (index === secondLock) afterTheSecond = await strongest();
       }
       const atTheEnd = await strongest();
       const limitAtTheEnd = await limit();
@@ -91,15 +99,20 @@ describe.skipIf(target === undefined)("what an event was made for: the migration
         "SELECT count(*)::int AS count FROM events WHERE made_for_kind IS NOT NULL OR made_for_id IS NOT NULL")).rows;
       await client.query("ROLLBACK");
       open = false;
-      // Nothing is held before its LOCK statement (the lock limit's SET takes none), events alone after it, and
-      // the same at the end, after the check's scan and the index's build: no later statement takes a new lock.
+      // Nothing is held before its first LOCK statement (the lock limit's SET takes none), events alone after
+      // it, events and quotes (SHARE: reads go on) after the second, and the same at the end, after the check's
+      // scan and the two indexes' builds: no later statement takes a new lock or a stronger one.
+      expect(locks).toHaveLength(2);
       expect(beforeTheLock).toEqual({});
-      expect(afterTheLock).toEqual({ events: "AccessExclusiveLock" });
-      expect(atTheEnd).toEqual({ events: "AccessExclusiveLock" });
+      expect(afterTheFirst).toEqual({ events: "AccessExclusiveLock" });
+      expect(afterTheSecond).toEqual({ events: "AccessExclusiveLock", quotes: "ShareLock" });
+      expect(atTheEnd).toEqual({ events: "AccessExclusiveLock", quotes: "ShareLock" });
+      // Quotes is taken only after the work on events, so a quote writer waits for the index on quotes alone.
+      expect(quotesHeldForEvents, "quotes held while a statement on events ran").toBe(false);
       expect(written).toEqual([{ count: 0 }]);
-      // Its LOCK waits five seconds at most, and the session's own limit is back by the file's end.
+      // Each LOCK waits five seconds at most, and the session's own limit is back by the file's end.
       expect(sessionLimit).not.toBe("5s");
-      expect(limitAtTheLock).toBe("5s");
+      expect(limitsAtTheLocks).toEqual(["5s", "5s"]);
       expect(limitAtTheEnd).toBe(sessionLimit);
     } finally {
       if (open) await client.query("ROLLBACK");
@@ -109,7 +122,7 @@ describe.skipIf(target === undefined)("what an event was made for: the migration
   }, 180_000);
 });
 
-describe.skipIf(target === undefined)("what an event was made for: the columns, the check and the index", () => {
+describe.skipIf(target === undefined)("what an event was made for: the columns, the check and the indexes", () => {
   let spine: SpineDatabase;
   let pool: Pool;
 
@@ -119,7 +132,7 @@ describe.skipIf(target === undefined)("what an event was made for: the columns, 
   }, 180_000);
   afterAll(async () => { await spine?.close(); }, 120_000);
 
-  /** What the migration puts on events, as the database holds it. */
+  /** What the migration puts on events and quotes, as the database holds it. */
   async function shape(): Promise<Record<string, unknown[]>> {
     return {
       columns: (await pool.query(`SELECT column_name, data_type, character_maximum_length, is_nullable, column_default
@@ -131,10 +144,12 @@ describe.skipIf(target === undefined)("what an event was made for: the columns, 
         WHERE c.conrelid = 'events'::regclass AND c.contype = 'f' AND a.attname IN ('made_for_kind', 'made_for_id')`)).rows,
       indexes: (await pool.query(`SELECT indexname, indexdef FROM pg_indexes
         WHERE schemaname = 'public' AND tablename = 'events' AND indexname = 'events_made_for_idx'`)).rows,
+      quoteIndexes: (await pool.query(`SELECT indexname, indexdef FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'quotes' AND indexname = 'quotes_enquiry_idx'`)).rows,
     };
   }
 
-  it("holds the two columns, the check and the partial index the Drizzle model declares, and no key", async () => {
+  it("holds the two columns, the check and the partial indexes on events and on quotes the Drizzle model declares, and no key", async () => {
     const model = getTableConfig(events);
     const column = (name: string) => model.columns.find((candidate) => candidate.name === name);
     expect({ kind: column("made_for_kind")?.getSQLType(), kindNotNull: column("made_for_kind")?.notNull,
@@ -158,22 +173,32 @@ describe.skipIf(target === undefined)("what an event was made for: the columns, 
         indexname: "events_made_for_idx",
         indexdef: "CREATE INDEX events_made_for_idx ON public.events USING btree (made_for_id) WHERE (made_for_id IS NOT NULL)",
       }],
+      quoteIndexes: [{
+        indexname: "quotes_enquiry_idx",
+        indexdef: "CREATE INDEX quotes_enquiry_idx ON public.quotes USING btree (enquiry_id) WHERE (deleted_at IS NULL)",
+      }],
     });
 
     // The model's CHECK and partial index by definition, not only by name: each is put on a scratch table and read
     // back as PostgreSQL writes it, beside the migration's own.
     const dialect = new PgDialect();
-    const rendered = (value: SQL | undefined): string => (value === undefined ? "" : dialect.sqlToQuery(value).sql.replaceAll('"events".', ""));
+    const rendered = (value: SQL | undefined): string => (value === undefined ? ""
+      : dialect.sqlToQuery(value).sql.replaceAll('"events".', "").replaceAll('"quotes".', ""));
     const modelCheck = model.checks.find((check) => check.name === "events_made_for_check");
     const modelIndex = model.indexes.find((index) => index.config.name === "events_made_for_idx");
     expect(modelIndex?.config.columns.map((column) => ("name" in column ? column.name : null))).toEqual(["made_for_id"]);
     const where = rendered(modelIndex?.config.where);
+    const quoteModel = getTableConfig(quotes).indexes.find((index) => index.config.name === "quotes_enquiry_idx");
+    expect(quoteModel?.config.columns.map((column) => ("name" in column ? column.name : null))).toEqual(["enquiry_id"]);
+    const quoteWhere = rendered(quoteModel?.config.where);
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       await client.query(`CREATE TEMP TABLE made_for_model (made_for_kind varchar(20), made_for_id uuid,
         CONSTRAINT made_for_model_check CHECK (${rendered(modelCheck?.value)}))`);
       await client.query(`CREATE INDEX made_for_model_idx ON made_for_model (made_for_id)${where === "" ? "" : ` WHERE ${where}`}`);
+      await client.query("CREATE TEMP TABLE quotes_model (enquiry_id uuid, deleted_at timestamptz)");
+      await client.query(`CREATE INDEX quotes_model_idx ON quotes_model (enquiry_id)${quoteWhere === "" ? "" : ` WHERE ${quoteWhere}`}`);
       const checkOf = async (name: string): Promise<readonly string[]> => (await client.query<{ definition: string }>(
         "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = $1", [name])).rows.map((row) => row.definition);
       // An index's definition from its method on: the names before it are the table's and the index's own.
@@ -182,6 +207,7 @@ describe.skipIf(target === undefined)("what an event was made for: the columns, 
           WHERE c.relname = $1`, [name])).rows.map((row) => row.definition.slice(row.definition.indexOf(" USING ")));
       expect(await checkOf("made_for_model_check")).toEqual(await checkOf("events_made_for_check"));
       expect(await indexOf("made_for_model_idx")).toEqual(await indexOf("events_made_for_idx"));
+      expect(await indexOf("quotes_model_idx")).toEqual(await indexOf("quotes_enquiry_idx"));
     } finally {
       await client.query("ROLLBACK");
       client.release();

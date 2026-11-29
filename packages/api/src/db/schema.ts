@@ -2745,6 +2745,8 @@ export const quotes = pgTable("quotes", {
   index("quotes_venue_status_idx").on(table.venueId, table.status),
   index("quotes_opportunity_idx").on(table.opportunityId),
   index("quotes_proposal_idx").on(table.proposalId),
+  // The undeleted quotes by enquiry: the join of old records' test of a worked enquiry (migration *_event_made_for).
+  index("quotes_enquiry_idx").on(table.enquiryId).where(sql`${table.deletedAt} IS NULL`),
 ]);
 
 // ---------------------------------------------------------------------------

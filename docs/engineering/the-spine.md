@@ -308,12 +308,15 @@ not run after it.
   hours late, into the working day, so what protects the venue's writers is the
   join's short limits and its never waiting for a row it can skip, not the hour.
 - **A night with nothing to join still costs.** The join decides again every enquiry
-  left with no event (one nobody has answered, say), every night, and its test of
-  whether an enquiry is worked reads `quotes` by enquiry, which no index serves, so
-  that cost grows with the left-over enquiries times the quotes. Measured on a
+  left with no event (one nobody has answered, say), every night. Its test of
+  whether an enquiry is worked reads `quotes` by enquiry. With no index for that
+  read, the cost grew with the left-over enquiries times the quotes. Measured on a
   throwaway database: 3,600 left-over enquiries took 0.26 to 0.28 s with no quotes,
   and 2.7 to 3.1 s beside 5,000 quotes on other enquiries, against the run's 60 s
-  statement limit.
+  statement limit. The `*_event_made_for` migration adds that index,
+  `quotes_enquiry_idx` (the undeleted quotes by enquiry). On the same shape, run
+  alternately with the index and with it dropped, the join took 0.67 to 0.95 s with
+  it and 3.1 to 3.4 s without.
 - **To know it read the right database**, look at `migrations` in its line. A
   database that Railway's releases migrate
   ([deploy flow](../operations/deploy-flow-current.md)) shows nothing pending once
@@ -490,21 +493,35 @@ it made in `event_link_joins`; a live writer's record is on the event itself
   comparison. Whatever follows the name is taken as part of the copy, since an event
   made with a new deal takes the deal's occasion.
 - Nothing was backfilled: no live writer made an event before the migration, which
-  the release applies before it deploys the writers. The migration locks `events`
-  alone, `ACCESS EXCLUSIVE`, from its `LOCK` statement (its second; the first sets a
-  5 s lock limit) to the end of the release's whole migrate run, through one scan of
-  the table for its CHECK and one for its index. Both release paths run every
+  the release applies before it deploys the writers. The migration locks `events`,
+  `ACCESS EXCLUSIVE`, from its `LOCK` statement (its second; the first sets a 5 s
+  lock limit) to the end of the release's whole migrate run, through one scan of
+  the table for its CHECK and one for its index. After its last statement on
+  `events`, a second `LOCK` takes `quotes` in `SHARE` mode, under the same limit,
+  for the index on the undeleted quotes by enquiry (`quotes_enquiry_idx`, which the
+  join's test of a worked enquiry reads). `SHARE` lets reads of `quotes` go on and
+  stops writes to it to the end of the run. It is taken after `events`, as the live
+  writers that touch both take them: a quote priced for an enquiry gives the
+  enquiry its event first, and an erasure locks the events it rewrites before it
+  deletes an enquiry. Both release paths run every
   pending migration of a deploy in one transaction: Railway's pre-deploy command
   (`scripts/migrate-before-deploy.ts`) calls drizzle-orm's migrator once, and the
   deploy workflow's second pass runs `drizzle-kit migrate`, which loads the same
   migrator. A release that also carries the links migration already holds `events`
   from that migration's own `LOCK`, through its join's first run, and this file adds
   its statements to that hold. Timed on generated rows on a throwaway PostgreSQL
-  16.6 database, with the file's own statements, from its `LOCK` to its last
-  statement: 17 ms on 20,000 events; 246 ms on 500,000 (143 MB), of which 88 ms
-  validate the CHECK and 110 ms build the index. Adding the CHECK at once instead
-  measured 189 ms at 500,000: with `ACCESS EXCLUSIVE` already held, `NOT VALID` then
-  `VALIDATE` shortens nothing, and the two steps cost that much more. The writer
+  16.6 database, with the file's own statements, from each `LOCK` to its last
+  statement:
+  - Before the quotes index, `events` was held 17 ms on 20,000 events and 246 ms
+    on 500,000 (143 MB), of which 88 ms validate the CHECK and 110 ms build the
+    index.
+  - With it, beside as many quotes, `events` is held 29 ms on 20,000 and 501 ms
+    on 500,000. `quotes` is held 13 ms on 20,000 and 215 ms on 500,000 (99 MB),
+    nearly all of it the index's build.
+
+  Adding the CHECK at once instead measured 189 ms at 500,000: with `ACCESS
+  EXCLUSIVE` already held, `NOT VALID` then `VALIDATE` shortens nothing, and the
+  two steps cost that much more. The writer
   branch's lookup by `made_for_id = any(...)` used the partial index (an EXPLAIN on
   20,000 generated events); the edit's lookups through a subquery were not examined.
 
@@ -657,7 +674,7 @@ forward. Stop the joins (step 1), run the undo (step 2), then take the spine's c
 out by a new commit that keeps the migration file and its journal entry (and the
 `*_event_made_for` migration's, which ships with the live writers and is applied
 after it: its two columns stay too, nullable, and older code neither reads nor
-writes them). The columns
+writes them; its index on quotes stays and changes nothing a query answers). The columns
 stay, nullable, holding only the links that writers other than the join wrote (the
 bind's, in this pull request) and any join the undo left alone; the older writers
 ignore them. (The backup branch remains the last resort.)
@@ -838,13 +855,14 @@ ignore them. (The backup branch remains the last resort.)
   the four readers calls the definition; a fifth reader with a query of its own, in
   each form it reads, fails it.
 - `packages/api/src/__tests__/event-made-for-migration-postgres.test.ts`: on a
-  database with rows, the migration locks `events` alone, `ACCESS EXCLUSIVE`, from
-  its `LOCK` statement to the end, under its own 5 s lock limit, which is the
-  session's again at its end; it writes no row, and leaves the columns, the CHECK
-  and the partial index the Drizzle model declares (the CHECK and the index compared
-  by definition, as PostgreSQL writes each), with no key; the CHECK refuses a kind
-  without an id, an id without a kind and an unknown kind; run again, it changes
-  nothing.
+  database with rows, the migration locks `events`, `ACCESS EXCLUSIVE`, from its
+  first `LOCK` statement to the end, and `quotes`, `SHARE`, from its second, which
+  comes after every statement on `events`. Each `LOCK` runs under the file's own
+  5 s lock limit, which is the session's again at the end. It writes no row. It
+  leaves the columns, the CHECK and the two partial indexes the Drizzle model
+  declares, compared by definition as PostgreSQL writes each, with no key. The
+  CHECK refuses a kind without an id, an id without a kind and an unknown kind.
+  Run again, it changes nothing.
 - `packages/api/src/__tests__/event-spine-writers-postgres.test.ts` (beside its
   other cases): each live writer records what it made the event for, and an event
   the bind (for a hold from an enquiry, or of none), staff or the join make records
