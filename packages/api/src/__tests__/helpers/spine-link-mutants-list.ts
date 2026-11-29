@@ -19,9 +19,11 @@ export const MIGRATION = "drizzle/*_event_spine_links.sql";
 export const BIND = "src/__tests__/event-spine-bind-postgres.test.ts";
 export const MIGRATION_SUITE = "src/__tests__/event-spine-links-migration-postgres.test.ts";
 export const DEPOSIT_SUITE = "src/__tests__/deposits-postgres.test.ts";
+export const MIGRATE_SCRIPT = "src/scripts/migrate-before-deploy.ts";
+export const MIGRATE_SUITE = "src/__tests__/migrate-before-deploy-postgres.test.ts";
 
-export type Source = typeof ERASURE | typeof ROUTE | typeof RETENTION | typeof BINDING | typeof DEPOSITS | typeof MIGRATION;
-export type Suite = typeof LINKS | typeof GUARD | typeof BIND | typeof MIGRATION_SUITE | typeof DEPOSIT_SUITE;
+export type Source = typeof ERASURE | typeof ROUTE | typeof RETENTION | typeof BINDING | typeof DEPOSITS | typeof MIGRATION | typeof MIGRATE_SCRIPT;
+export type Suite = typeof LINKS | typeof GUARD | typeof BIND | typeof MIGRATION_SUITE | typeof DEPOSIT_SUITE | typeof MIGRATE_SUITE;
 
 export const CASES = {
   passWhateverPoints: { suite: LINKS, title: "the 24-month pass, removing a kept person's enquiry that never became a booking, renames the event the join made for it while it holds the name the join copied, whatever still points at it" },
@@ -74,6 +76,11 @@ export const CASES = {
   joinAtBound: { suite: MIGRATION_SUITE, title: "joins in the migration's own run when it has at most 250 records to consider" },
   joinCount: { suite: MIGRATION_SUITE, title: "counts exactly what its three loops read: the same predicates in its text, and as many records as a run then joins" },
   depositLock: { suite: DEPOSIT_SUITE, title: "is the event the proposal holds once its lock is had, not the one read before it" },
+  spareOtherVenue: { suite: LINKS, title: "the 24-month pass reads as spare an enquiry tied to an event that keeps something only by a row of another venue, as its step reads it, and its step removes it" },
+  reAddresses: { suite: LINKS, title: "an address of their enquiry written between the erasure's read of their addresses and its read of their enquiries answers RETRY, and the retry takes the address off a comment signed from it" },
+  bindJoinFirst: { suite: BIND, title: "a bind meeting the join's run as it joins the enquiry's deal waits on the share the run holds of the enquiry until it commits, then joins the event the run put the enquiry and its deal in; nothing is left apart or listed" },
+  deployLogOnly: { suite: MIGRATE_SUITE, title: "another notice raised during the migrate run is not printed; the join's line still is" },
+  deployLogNeon: { suite: MIGRATE_SUITE, title: "through Neon's driver, the one a production URL takes, the join's notice reaches the deployment log and no other does" },
 } as const satisfies Record<string, { readonly suite: Suite; readonly title: string }>;
 
 export type CaseKey = keyof typeof CASES;
@@ -378,13 +385,13 @@ export const MUTANTS: readonly Mutant[] = [
   },
   {
     name: "the spare reading without its deals' links", file: RETENTION,
-    swaps: [{ from: "                select so.\"event_id\" from \"opportunities\" as so where so.\"source_enquiry_id\" = se.\"id\"\n                union\n", to: "" }],
+    swaps: [{ from: "                select so.\"event_id\" from \"opportunities\" as so where so.\"source_enquiry_id\" = se.\"id\" and so.\"venue_id\" = c.\"venue_id\"\n                union\n", to: "" }],
     rule: "The pass reads an enquiry kept through its deal's link as kept.",
     cases: ["spareThree"],
   },
   {
     name: "the spare reading without its proposals' links", file: RETENTION,
-    swaps: [{ from: "                select spe.\"event_id\" from \"proposals\" as spe\n                where spe.\"enquiry_id\" = se.\"id\"\n                  or spe.\"opportunity_id\" in (select sd3.\"id\" from \"opportunities\" as sd3 where sd3.\"source_enquiry_id\" = se.\"id\")\n                union\n", to: "" }],
+    swaps: [{ from: "                select spe.\"event_id\" from \"proposals\" as spe\n                where spe.\"venue_id\" = c.\"venue_id\"\n                  and (spe.\"enquiry_id\" = se.\"id\"\n                    or spe.\"opportunity_id\" in (select sd3.\"id\" from \"opportunities\" as sd3\n                      where sd3.\"source_enquiry_id\" = se.\"id\" and sd3.\"venue_id\" = c.\"venue_id\"))\n                union\n", to: "" }],
     rule: "The pass reads an enquiry kept through its proposal's link as kept.",
     cases: ["spareThree"],
   },
@@ -531,6 +538,102 @@ export const MUTANTS: readonly Mutant[] = [
     swaps: [{ from: "          eventId: held.eventId,", to: "          eventId: proposal.eventId," }],
     rule: "A deposit request names the event the proposal holds once its lock is had.",
     cases: ["depositLock"],
+  },
+  {
+    name: "the spare reading counts the enquiry's proposals of another venue", file: RETENTION,
+    swaps: [{ from: "sp.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts proposals under the enquiry's deals of another venue", file: RETENTION,
+    swaps: [{ from: "sd.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts events of another venue laid out from the enquiry's plans", file: RETENTION,
+    swaps: [{ from: "sle.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts events of another venue carrying the enquiry's deals", file: RETENTION,
+    swaps: [{ from: "sev.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts the links of the enquiry's deals of another venue", file: RETENTION,
+    swaps: [{ from: "so.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts the links of the enquiry's proposals of another venue", file: RETENTION,
+    swaps: [{ from: "spe.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts the links of proposals under the enquiry's deals of another venue", file: RETENTION,
+    swaps: [{ from: "sd3.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts the join's records of the enquiry's deals of another venue", file: RETENTION,
+    swaps: [{ from: "sd4.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts the join's records of the enquiry's proposals of another venue", file: RETENTION,
+    swaps: [{ from: "sp4.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the spare reading counts the join's records of proposals under the enquiry's deals of another venue", file: RETENTION,
+    swaps: [{ from: "sd5.\"venue_id\" = c.\"venue_id\"", to: "true" }],
+    rule: "The pass never keeps an enquiry its step removes: a row of another venue, which the step never reads, keeps nothing.",
+    cases: ["spareOtherVenue"],
+  },
+  {
+    name: "the address read's email not compared with the enquiries' read", file: ERASURE,
+    swaps: [{ from: "now === undefined || now.email !== row.email || now.guestEmail !== row.guestEmail", to: "now === undefined || now.guestEmail !== row.guestEmail" }],
+    rule: "An address of their enquiry written between the read of their addresses and the read of their enquiries answers RETRY.",
+    cases: ["reAddresses"],
+  },
+  {
+    name: "the address read's guest email not compared with the enquiries' read", file: ERASURE,
+    swaps: [{ from: "now === undefined || now.email !== row.email || now.guestEmail !== row.guestEmail", to: "now === undefined || now.email !== row.email" }],
+    rule: "An address of their enquiry written between the read of their addresses and the read of their enquiries answers RETRY.",
+    cases: ["reAddresses"],
+  },
+  {
+    name: "step 2 holds a deal's enquiry only for an event made from it, against the real bind", file: MIGRATION,
+    swaps: [{ from: "      ELSIF v_q_id IS NOT NULL THEN\n        PERFORM 1 FROM \"enquiries\" q WHERE q.\"id\" = v_q_id AND q.\"event_id\" IS NOT DISTINCT FROM v_q_event FOR SHARE SKIP LOCKED;\n        CONTINUE deal_loop WHEN NOT FOUND;\n", to: "      ELSIF v_make AND v_q_id IS NOT NULL THEN\n        PERFORM 1 FROM \"enquiries\" q WHERE q.\"id\" = v_q_id FOR SHARE SKIP LOCKED;\n        CONTINUE deal_loop WHEN NOT FOUND;\n" }, { from: "    CONTINUE WHEN v_q_id IS NOT NULL\n      AND v_q_id IS DISTINCT FROM v_enquiry_locked AND v_q_id IS DISTINCT FROM v_enquiry_shared;\n\n    IF v_reason IS NOT NULL THEN\n      INSERT INTO \"event_link_reviews\" (\"venue_id\", \"subject_kind\", \"subject_id\", \"reason\", \"candidate_event_ids\", \"detail\")\n      VALUES (this_deal.", to: "    CONTINUE WHEN v_make AND v_q_id IS NOT NULL\n      AND v_q_id IS DISTINCT FROM v_enquiry_locked AND v_q_id IS DISTINCT FROM v_enquiry_shared;\n\n    IF v_reason IS NOT NULL THEN\n      INSERT INTO \"event_link_reviews\" (\"venue_id\", \"subject_kind\", \"subject_id\", \"reason\", \"candidate_event_ids\", \"detail\")\n      VALUES (this_deal." }],
+    rule: "A bind arriving while the join's run has decided an enquiry's deal waits on the run's share of that enquiry.",
+    cases: ["bindJoinFirst"],
+  },
+  {
+    name: "the deploy log relays every notice", file: MIGRATE_SCRIPT,
+    swaps: [{ from: "  if (message.startsWith(JOIN_NOTICE_PREFIX)) write(", to: "  write(" }],
+    rule: "Only the join's notices reach the deployment log.",
+    cases: ["deployLogOnly"],
+  },
+  {
+    name: "the deploy log relays nothing", file: MIGRATE_SCRIPT,
+    swaps: [{ from: "  if (message.startsWith(JOIN_NOTICE_PREFIX)) write(", to: "  if (message.startsWith(JOIN_NOTICE_PREFIX)) return; void (" }],
+    rule: "The join's line reaches the deployment log.",
+    cases: ["deployLogOnly", "deployLogNeon"],
+  },
+  {
+    name: "the Neon pool relays no notice", file: MIGRATE_SCRIPT,
+    swaps: [{ from: "  const pool = new NeonPool({ connectionString: databaseUrl });\n  if (onNotice !== undefined) {", to: "  const pool = new NeonPool({ connectionString: databaseUrl });\n  if (onNotice === undefined) {" }],
+    rule: "On the driver a production URL takes, the join's notice reaches the deployment log.",
+    cases: ["deployLogNeon"],
   },
 ];
 
