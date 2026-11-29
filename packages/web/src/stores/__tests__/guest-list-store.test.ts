@@ -2350,6 +2350,111 @@ describe("guest list page state: the browser is asked before the tab goes while 
     expect([state().planId, state().phase, state().list, state().notice]).toEqual([null, "opening", null, null]);
   });
 
+  // On a device that is not keeping the list, the page says to download it before leaving. Once
+  // the planner has, the file holds what the page holds, and the browser's question over that same
+  // list would be a dead end: it is not asked again until the list changes.
+
+  /** A print's record, as the paper page makes one: it gives way to another tab's copy, and changes nothing a downloaded file holds. */
+  function recordsAPrint(at: string): void {
+    let printed = 0;
+    state().apply(
+      (list) => {
+        const next = markPrinted(list, at);
+        printed = next.paperVersion;
+        return next;
+      },
+      { undo: false, ifOtherCopy: (theirs) => printedFromOlderCopy(theirs, printed, at) },
+    );
+  }
+
+  it("on a device that is not keeping the list, does not ask over a list the planner has downloaded, until the list changes; a print's record is not such a change", async () => {
+    const { store } = device();
+    const listeners = leaveListeners();
+    // The device refuses every save: the list is in this tab's memory only.
+    const waits: GuestListStore = { ...store, save: () => Promise.resolve({ kind: "not-kept" }) };
+    await state().open(PLAN_A, waits, clock());
+
+    // A change, which the device refuses to keep: the browser is asked.
+    state().apply(titled("Dinner"));
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().kept).toBe(false);
+    expect(asked()).toBe(true);
+    expect(listeners()).toBe(1);
+
+    // The planner downloads the list, as the page asks: the file holds it, and the browser is not asked.
+    state().listDownloaded();
+    expect(asked()).toBe(false);
+    expect(listeners()).toBe(0);
+    // The change still waits, as far as the page state goes.
+    expect(state().changeWaiting()).toBe(true);
+
+    // A print's record changes nothing the file holds: still not asked, before its save is tried and after.
+    recordsAPrint("2026-11-14T10:00:00.000Z");
+    expect(asked()).toBe(false);
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(asked()).toBe(false);
+    expect(listeners()).toBe(0);
+    expect(state().changeWaiting()).toBe(true);
+
+    // The planner changes the list: the file no longer holds it, and the browser is asked again.
+    state().apply(titled("Supper"));
+    expect(asked()).toBe(true);
+    expect(listeners()).toBe(1);
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(asked()).toBe(true);
+  });
+
+  it("on a device that is keeping the list, a download changes nothing: a change waiting on a busy tab is still asked about", async () => {
+    const { store } = device();
+    const listeners = leaveListeners();
+    const { waits } = busyDevice(store);
+    await state().open(PLAN_A, waits, clock());
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().kept).toBe(true);
+    expect(asked()).toBe(true);
+
+    state().listDownloaded();
+    expect(asked()).toBe(true);
+    expect(listeners()).toBe(1);
+    expect(state().changeWaiting()).toBe(true);
+  });
+
+  it("asks again, after a download, once the device is keeping the list: a print's record that then waits on a busy tab is asked about", async () => {
+    const { backend, store } = device();
+    let answer: "not-kept" | "busy" | "as-kept" = "not-kept";
+    const waits: GuestListStore = {
+      ...store,
+      save: (list, loaded, opts) => (answer === "as-kept" ? store.save(list, loaded, opts) : Promise.resolve({ kind: answer })),
+    };
+    await state().open(PLAN_A, waits, clock());
+    state().apply(titled("Dinner"));
+    await state().flush();
+    expect(state().kept).toBe(false);
+    state().listDownloaded();
+    expect(asked()).toBe(false);
+
+    // The device keeps the list after all: the next save lands.
+    answer = "as-kept";
+    recordsAPrint("2026-11-14T10:00:00.000Z");
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().kept).toBe(true);
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Dinner");
+    expect(asked()).toBe(false);
+
+    // Another tab is then busy as a print is recorded: that record waits, and the browser is asked.
+    answer = "busy";
+    recordsAPrint("2026-11-14T11:00:00.000Z");
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().changeWaiting()).toBe(true);
+    expect(asked()).toBe(true);
+  });
+
+  it("a download with no plan open does nothing", () => {
+    expect(() => { state().listDownloaded(); }).not.toThrow();
+    expect(asked()).toBe(false);
+  });
+
   it("listens for the browser's question only while something waits: not for an open plan, from a change until its save lands, and not after a reset", async () => {
     const added = vi.spyOn(window, "addEventListener");
     const removed = vi.spyOn(window, "removeEventListener");

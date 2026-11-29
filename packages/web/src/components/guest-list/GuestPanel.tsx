@@ -88,6 +88,8 @@ export interface GuestPanelProps {
   readonly onSetTables: (count: number, seats: number) => boolean;
   readonly onSeatEveryone: () => void;
   readonly onUndo: () => void;
+  /** The list has just been handed over as a file. */
+  readonly onDownloaded: () => void;
   readonly onErase: () => Promise<void>;
 }
 
@@ -193,7 +195,16 @@ export function GuestPanel(props: GuestPanelProps): ReactElement {
         <section className="gl-panel__section gl-keeping" aria-label="Keeping the list">
           {kept && <p className="gl-panel__note">{keepingLine(list)}</p>}
           <div className="gl-actions">
-            <button type="button" className="gl-button gl-button--quiet" onClick={() => { download(list); }}>Download the list</button>
+            <button
+              type="button"
+              className="gl-button gl-button--quiet"
+              onClick={() => {
+                download(list);
+                props.onDownloaded();
+              }}
+            >
+              Download the list
+            </button>
             <button type="button" className="gl-button gl-button--quiet" disabled={!canUndo} onClick={props.onUndo}>Undo</button>
           </div>
           {props.canDelete && <DeleteList guests={counts.guests} onErase={props.onErase} />}

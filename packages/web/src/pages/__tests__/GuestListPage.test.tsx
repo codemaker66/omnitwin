@@ -1062,6 +1062,40 @@ describe("the guest list page: leaving with a change not yet kept", () => {
     expect(kept.kind === "ready" ? kept.list.title : null).toBe("");
   });
 
+  it("on a device that is not keeping the list, stops asking once the planner has downloaded the list, and asks again after the next change", async () => {
+    const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    // The device refuses every save: the list is in this tab's memory only.
+    const store: GuestListStore = { ...inner, save: () => Promise.resolve({ kind: "not-kept" }) };
+    const createSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:guest-list");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    open(PAGE, store);
+    await desk();
+    // The file's address is let go on a timer, which this case holds.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+      await flush();
+      expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
+      expect(askToLeave().defaultPrevented).toBe(true);
+
+      // The planner does what those words ask: the file now holds the list, and the browser no longer asks.
+      fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(askToLeave().defaultPrevented).toBe(false);
+      // The page still says the browser is not keeping the list.
+      expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
+
+      // The next change is not in that file: the browser asks again.
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
+      expect(askToLeave().defaultPrevented).toBe(true);
+      await flush();
+      expect(askToLeave().defaultPrevented).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks while a save is still on its way to the device", async () => {
     const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
     const held = deferred<undefined>();

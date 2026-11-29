@@ -170,9 +170,21 @@ export interface GuestListState {
    * kept (true from a change until its save has finished), or a delete asked
    * for here still going (true from the asking until the delete has ended,
    * done or refused). While it is, the page state asks the browser to confirm
-   * before the tab is closed or reloaded, whatever page of the app is showing.
+   * before the tab is closed or reloaded, whatever page of the app is showing:
+   * but for a list the planner has downloaded on a device that is not keeping
+   * it (`listDownloaded`), which changes what is asked and not this answer.
    */
   changeWaiting(): boolean;
+  /**
+   * The planner has just downloaded the list as a file. On a device that is
+   * not keeping the list (it refuses to, or could not be read), the file now
+   * holds what the page holds, so the browser is no longer asked before the
+   * tab goes over a change that only waits there: until the next ordinary
+   * change (a print's record is not one: it changes nothing the file holds),
+   * or until a save lands after all. Where the device is keeping the list,
+   * nothing changes.
+   */
+  listDownloaded(): void;
   /**
    * A press of the Print button begins: a press with nothing recorded and
    * every flag false. It belongs to the plan open at this moment.
@@ -322,6 +334,15 @@ interface Session {
   /** While erasing, nothing is saved. */
   erasing: boolean;
   /**
+   * The planner downloaded the list while this device was not keeping it, and
+   * has not changed it since: the file holds what the page holds, so the
+   * browser is not asked over a change that only waits. An ordinary change
+   * ends it; a print's record does not (the file is names, parties, tables
+   * and seats). So does a save that lands: the device is keeping the list
+   * then, and what waits afterwards is to be kept there.
+   */
+  downloaded: boolean;
+  /**
    * The list was deleted from the device in this tab, and this session has
    * stored none since. A list found stored while this stands was put there by
    * another tab after the delete, and the page says so when it takes it up.
@@ -408,19 +429,33 @@ const deletesGoing = new Set<object>();
 /**
  * Whether anything is waiting: a change waiting to be kept or being kept, or a
  * delete asked for here still going, on the page's plan or on one the page
- * has left. This is the one definition: `changeWaiting()` answers it, and the
- * browser is asked by it.
+ * has left. This is the one definition of what waits: `changeWaiting()`
+ * answers it. Whether the browser is asked is `asksOnLeaving()`, which
+ * differs from it in one case.
  */
 function waitingNow(): boolean {
   return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.unsaved || current.running !== null));
 }
 
 /**
+ * Whether the browser is asked to confirm as the tab is closed or reloaded:
+ * while anything waits, but for one case. On a device that is not keeping the
+ * list, a change waits for as long as the tab lives, and the page says to
+ * download the list before leaving. Once the planner has, and until the list
+ * next changes, the file holds what the page holds, so a change that only
+ * waits there (no save of it is running) is not asked about: the question
+ * could never be satisfied.
+ */
+function asksOnLeaving(): boolean {
+  return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.running !== null || (current.unsaved && !current.downloaded)));
+}
+
+/**
  * The browser's question as the tab is closed or reloaded: it is asked to
- * confirm only when something is waiting at that moment.
+ * confirm only when `asksOnLeaving()` holds at that moment.
  */
 function onLeaving(event: BeforeUnloadEvent): void {
-  if (!waitingNow()) return;
+  if (!asksOnLeaving()) return;
   event.preventDefault();
   // Older engines ask only when a return value is set; current ones go by preventDefault.
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- set for those older engines only
@@ -431,24 +466,25 @@ function onLeaving(event: BeforeUnloadEvent): void {
 let listensForLeaving = false;
 
 /**
- * Keeps the one listener for the browser's question there while something
- * waits (a change, or a delete still going), and only then: a listener kept
- * for ever can cost a page its place in a browser's back-forward cache. The
- * listener is the page state's, not a page's, so the browser is asked whatever
- * page of the app is showing: a change another tab was busy over waits here,
- * in this tab's memory, after the kit's pages have gone. It only asks. No
- * timer and no save is started here, so nothing tries again once those pages
- * have gone.
+ * Keeps the one listener for the browser's question there while the browser
+ * is to be asked (`asksOnLeaving()`: a change that waits, or a delete still
+ * going), and only then: a listener kept for ever can cost a page its place
+ * in a browser's back-forward cache. The listener is the page state's, not a
+ * page's, so the browser is asked whatever page of the app is showing: a
+ * change another tab was busy over waits here, in this tab's memory, after
+ * the kit's pages have gone. It only asks. No timer and no save is started
+ * here, so nothing tries again once those pages have gone.
  *
- * Called wherever waiting can begin or end. A removal missed does no harm
- * (the listener asks only while something waits); an add must not be missed.
+ * Called wherever asking can begin or end. A removal missed does no harm
+ * (the listener asks only while there is something to ask about); an add
+ * must not be missed.
  */
 function watchLeaving(): void {
   if (typeof window === "undefined") return;
-  const waiting = waitingNow();
-  if (waiting === listensForLeaving) return;
-  listensForLeaving = waiting;
-  if (waiting) window.addEventListener("beforeunload", onLeaving);
+  const asks = asksOnLeaving();
+  if (asks === listensForLeaving) return;
+  listensForLeaving = asks;
+  if (asks) window.addEventListener("beforeunload", onLeaving);
   else window.removeEventListener("beforeunload", onLeaving);
 }
 
@@ -661,6 +697,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           // This session has stored a list itself since any delete here, or any sweep.
           session.erasedHere = false;
           session.sweptHere = false;
+          // The device is keeping the list: a file downloaded while it was not no longer stands in for it.
+          session.downloaded = false;
           if (isCurrent(session)) {
             set({ kept: true });
             // The change that was waiting on another tab is kept now, and the busy words go. When
@@ -735,8 +773,13 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
      */
     function setChanged(session: Session, list: GuestList, ifOtherCopy?: (theirs: GuestList) => GuestList): void {
       set({ list: { ...list, updatedAt: session.now() }, canUndo: session.undo.length > 0 });
-      if (ifOtherCopy === undefined) session.ordinary = true;
-      else session.ifOther = ifOtherCopy;
+      if (ifOtherCopy === undefined) {
+        session.ordinary = true;
+        // The list is no longer what a file downloaded earlier holds.
+        session.downloaded = false;
+      } else {
+        session.ifOther = ifOtherCopy;
+      }
       scheduleSave(session);
     }
 
@@ -765,6 +808,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           timer: null,
           running: null,
           erasing: false,
+          downloaded: false,
           erasedHere: false,
           sweptHere: false,
           live: true,
@@ -979,6 +1023,16 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
 
       changeWaiting() {
         return waitingNow();
+      },
+
+      listDownloaded() {
+        const session = current;
+        if (session === null) return;
+        // Only where the device is not keeping the list. Where it is, a change that waits is still
+        // to be kept, and the browser goes on being asked.
+        if (get().kept && !get().unread) return;
+        session.downloaded = true;
+        watchLeaving();
       },
 
       beginPrint() {
