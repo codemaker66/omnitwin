@@ -127,8 +127,8 @@ class Plans(unittest.TestCase):
         gates = Counter(re.findall(r"^    (B\d+) ", r.stdout, re.M))
         self.assertEqual(gates, Counter({"B5": 4, "B8": 4, "B6": 8, "B9": 8, "B7": 1, "B10": 3, "B14": 1, "B16": 1, "B17": 1, "B18": 1, "B20": 3,
                                          "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 2}))
-        # What stands in the room and stays in its picture, cut from the scan's mesh: the piano as scanned, the counter repaired.
-        self.assertRegex(r.stdout, r"B28 +thing piano .*\(before rear, fireplace-rear-end\)")
+        # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the counter mirrored too.
+        self.assertRegex(r.stdout, r"B28 +thing piano .*\(before rear, fireplace-rear-end; holes to 0\.9 m round closed\)")
         self.assertRegex(r.stdout, r"B28 +thing counter .*\(before front; mirrored about u 3\.55 on front; holes to 0\.45 m round closed\)")
         self.assertRegex(r.stdout, r"outputs: .*ceiling-relief\.bin, thing-piano\.bin, thing-piano\.webp, thing-counter\.bin, thing-counter\.webp, detail/")
         self.assertRegex(r.stdout, r"\n  detail:13 .*pack-detail\n  things:1 +roombuild.step\.py things\n  publish:1 ")
@@ -798,7 +798,7 @@ class SurveyRecord(unittest.TestCase):
             self.assertIn(t["picture"], record["files"])
             self.assertEqual(t["bounds"], dict(min=[float(v) for v in positions.min(axis=0)], max=[float(v) for v in positions.max(axis=0)]))
         piano, counter = record["things"]
-        self.assertEqual((piano["name"], piano["repair"]), ("Grand piano", dict(mirror=None, holes=None)))
+        self.assertEqual((piano["name"], piano["repair"]["mirror"], piano["repair"]["holes"]["longest"]), ("Grand piano", None, 0.9))
         self.assertEqual([counter["repair"]["mirror"][k] for k in ("wall", "about", "keep")], ["front", 3.55, "right"])
         self.assertEqual(counter["repair"]["holes"]["longest"], 0.45)
         # the stand-in box (0.6 m along the wall) straddles the counter's plane at u 3.55: what is right of it, and its reflection
