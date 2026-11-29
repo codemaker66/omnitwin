@@ -1461,6 +1461,61 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     }
   }, 180_000);
 
+  it("breaks a tie of age by id: of two open deals made at the same moment for one event, and of two enquiries made at the same moment waiting on each other's deal, the one with the smaller id goes first", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    const at = "2026-01-05T09:00:00.000Z";
+    const pair = (): readonly [small: string, big: string] => {
+      const [a, b] = [randomUUID(), randomUUID()].sort();
+      if (a === undefined || b === undefined) throw new Error("No ids");
+      return [a, b];
+    };
+    // Rows written larger id first, so a read in the order written would pick the other one.
+    const enquiryAt = async (p: Place, enquiryId: string): Promise<void> => {
+      await q(`INSERT INTO enquiries (id, venue_id, space_id, state, name, email, event_type, created_at,
+          first_response_at, first_response_channel, first_response_recorded_at)
+        VALUES ($1, $2, $3, 'under_review', 'TEST ONLY enquirer', $4, 'wedding', $5, $5, 'email', $5)`,
+      [enquiryId, p.venueId, p.room, `${enquiryId}@legacy.invalid`, at]);
+    };
+    const dealAt = async (p: Place, dealId: string, enquiryId: string): Promise<void> => {
+      await q(`INSERT INTO opportunities (id, venue_id, title, stage, source_enquiry_id, created_at)
+        VALUES ($1, $2, 'TEST ONLY deal', 'qualified', $3, $4)`, [dealId, p.venueId, enquiryId, at]);
+    };
+    // Two open deals of an enquiry held in Y, made at the same moment.
+    const held = await place("two open deals made at the same moment");
+    const y = await event(held, "Y");
+    const heldEnquiry = await enquiry(held);
+    await hold(held, heldEnquiry, y);
+    const [smallDeal, bigDeal] = pair();
+    await dealAt(held, bigDeal, heldEnquiry);
+    await dealAt(held, smallDeal, heldEnquiry);
+    // Two enquiries made at the same moment, each with an open deal and a proposal under the other's.
+    const waiting = await place("two enquiries made at the same moment");
+    const [small, big] = pair();
+    await enquiryAt(waiting, big);
+    await enquiryAt(waiting, small);
+    const [smallsDeal, bigsDeal] = [randomUUID(), randomUUID()];
+    await dealAt(waiting, bigsDeal, big);
+    await dealAt(waiting, smallsDeal, small);
+    const smallsProposal = await proposal(waiting, { dealId: bigsDeal, enquiryId: small });
+    const bigsProposal = await proposal(waiting, { dealId: smallsDeal, enquiryId: big });
+    await before.migrateToHead();
+    const reasonsOf = async (subjectId: string): Promise<unknown[]> =>
+      (await q("SELECT reason FROM event_link_reviews WHERE subject_id = $1", [subjectId])).rows.map((row) => row["reason"]);
+    expect({
+      smallDeal: [await eventOf("opportunities", smallDeal), await reasonsOf(smallDeal)],
+      bigDeal: [await eventOf("opportunities", bigDeal), await reasonsOf(bigDeal)],
+      small: await joinOf("enquiry", small), big: await joinOf("enquiry", big),
+      sameEvent: (await eventOf("enquiries", small)) === (await eventOf("enquiries", big)),
+      smallsDeal: await joinOf("opportunity", smallsDeal), bigsDeal: [await eventOf("opportunities", bigsDeal), await reasonsOf(bigsDeal)],
+      bigsProposal: await joinOf("proposal", bigsProposal), smallsProposal: await eventOf("proposals", smallsProposal),
+    }).toEqual({
+      smallDeal: [y, []], bigDeal: [null, ["second_open_deal"]],
+      small: ["new_event", true], big: ["proposal", false], sameEvent: true,
+      smallsDeal: ["enquiry", false], bigsDeal: [null, ["second_open_deal"]],
+      bigsProposal: ["deal", false], smallsProposal: null,
+    });
+  }, 180_000);
+
   it("joins a chain of records linked through proposals one link a round, ten rounds a run, and finishes it in the next run", async () => {
     if (before === undefined) throw new Error("The database before the spine was not made");
     // An enquiry held in E with a lost deal; then eleven links, each a withdrawn enquiry named by a declined
