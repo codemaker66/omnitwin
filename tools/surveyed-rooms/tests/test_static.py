@@ -125,6 +125,16 @@ class Plans(unittest.TestCase):
         r = py("build-room.py", SALOON, os.path.join(T0, "plan-saloon"), "--plan")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         gates = Counter(re.findall(r"^    (B\d+) ", r.stdout, re.M))
+        # Off the floor's photograph: the loudspeaker that lay under the sideboard and the band under the lobby door's open
+        # leaf, three rectangles each (the field's from the field towards the room, the border's from along the wall).
+        self.assertEqual(gates.pop("B29"), 6)
+        for where, source in (("x 5.39..5.73, z -0.26..0.3", "from -0.3417 m along x and +0 m along z: x 5.0483..5.3883, z -0.26..0.3"),
+                              ("x 5.63..6.095, z -0.16..0.3", "from +0 m along x and +0.4667 m along z: x 5.63..6.095, z 0.3067..0.7667"),
+                              ("x 5.63..6.095, z -0.31..-0.06", "from +0 m along x and -0.2833 m along z: x 5.63..6.095, z -0.5933..-0.3433"),
+                              ("x 5.02..5.73, z -1.35..-0.71", "from -0.8167 m along x and +0 m along z: x 4.2033..4.9133, z -1.35..-0.71"),
+                              ("x 5.63..6.095, z -1.56..-0.98", "from +0 m along x and +3.5 m along z: x 5.63..6.095, z 1.94..2.52"),
+                              ("x 5.45..6.095, z -1.08..-0.6", "from +0 m along x and +1.3833 m along z: x 5.45..6.095, z 0.3033..0.7833")):
+            self.assertRegex(r.stdout, rf"B29 +floor {re.escape(where)} .*\({re.escape(source)}\)")
         self.assertEqual(gates, Counter({"B5": 4, "B8": 4, "B6": 8, "B9": 8, "B7": 1, "B10": 3, "B14": 1, "B16": 1, "B17": 1, "B18": 1, "B20": 3,
                                          "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 2}))
         # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the counter mirrored too.

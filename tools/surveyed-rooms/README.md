@@ -453,12 +453,33 @@ gates a config opens, computed before any work; `--plan` prints them and writes 
 | B22 | `SURVEYED_ROOMS_NODE_ROOT` is set | another checkout's meshoptimizer meshes the relief (never published) |
 
 The Grand Hall opens none. The Saloon opens B5 (4 returns), B8 (4 returns), B6 and B9 (8 reflex
-ends), B7, B10 (3 bays), B14 (a 4096 × 2304 atlas), B16, B17, B18, B20 (three patches from
+ends), B7, B10 (3 bays), B14 (a 4096 × 2304 atlas), B16, B17, B18, B29 (six rectangles of its
+floor's photograph, described below), B20 (three patches from
 other walls: the dado behind the sideboard, the door and panelling behind the piano, and the
 passage door, which stood open), B23 (the fireplace wall), B24 (up to 8 texels a tile; its renders
 hold two, both in `wall-fireplace-0`), B25 (a margin of 50 mm) and B26 twice (the lobby door's
 open leaf moved back whole, to the door case's depth, and then the first lettered board behind it,
 each row to the board's own).
+
+The Saloon's six floor patches (B29, 29 November 2026) take two marks off its floor's photograph:
+a loudspeaker that lay under the sideboard, with its cable, and the band under the lobby door's
+open leaf with the unseen floor behind it. The floor is a herringbone field with a border of
+straight planks and an inlay line along the wall, both marks lie on both, and no one offset has a
+clean source that carries both: the field repeats every 0.70 m across its courses, and a repeat
+either way from the loudspeaker lie the marks of the sideboard's legs. So each mark takes three
+rectangles. The field's comes from the same field towards the room, three and seven repeats of the
+herringbone along its courses (0.3417 and 0.8167 m; the repeat is 13.7 to 14 texels of the
+photograph's 120 a metre, read off the correlation of the clean field round each rectangle with
+itself moved). The border's comes from along the wall: from under the same sideboard, where the
+border is in its shade, and for the stretch in the open from beside the store door. Under the
+sideboard's end one rectangle carries field and border together, two repeats of the field across
+its courses (1.3833 m). The config's notes give each measurement and what it does not settle (the
+open border's source is greyer than the strip it replaces, and no offset there was a measured
+best). On a scratch copy of the room's seventh build the floor step with these edits changed 17,569
+of the floor's 1.3 million texels, all between x 5.03 and 6.09 and z -1.55 and 0.29, and without
+them gave that build's own flattened floor bit for bit. The marks of three of the sideboard's legs
+and the fixture in the floor beside them are as they were; the fourth leg's mark lay inside the
+leaf's band and went with it.
 
 ## Proofs
 
@@ -975,7 +996,8 @@ rectangle gets the floor as it was, whichever is listed first; of two that overl
 over the earlier; and a rectangle or a source off the photograph is refused. T0 holds a
 `floor-patch` to the room (`CheckRoom`: each refusal of the checker and of the schema by its own
 words, a rectangle that a wall of the outline runs through, one that ends on a wall) and refuses a
-config whose patch has no offset before the ledger reads it (`MalformedConfigs`).
+config whose patch has no offset before the ledger reads it (`MalformedConfigs`). The Saloon's
+plan lists its six rectangles, each with its offset and its source (`Plans`).
 
 CI runs T0, T1 and T4 in a job of their own ("Survey tools") whenever a change touches
 `tools/surveyed-rooms` or `tools/grand-hall-survey`, because the room build runs the hall's own

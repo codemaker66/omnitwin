@@ -2442,6 +2442,102 @@
         "relief"
       ],
       "note": "The passage door stood open in the scan (its leaf ajar in the passage), and the elevation holds nothing in its opening. It takes the picture and the relief of the stair door, closed, in the window wall's other end, mirrored: that end is this one's mirror twin, and its door is 1.09 m wide to this one's 1.12 m. Replaces the plain recess proposed on 18 October."
+    },
+    {
+      "type": "floor-patch",
+      "x": [
+        5.39,
+        5.73
+      ],
+      "z": [
+        -0.26,
+        0.3
+      ],
+      "from": {
+        "dx": -0.3417,
+        "dz": 0.0
+      },
+      "note": "A loudspeaker lay on the floor under the sideboard when the room was scanned. In the floor's photograph it is a black rectangle from x 5.44 to the dark by the wall and from z -0.10 to 0.235, with its cable running from under its lower edge (x 5.56, z -0.11) to the dark by the wall (x 6.0, z -0.28) and the floor between the two in its shade. The sideboard now stands there as a thing, with the floor under it in view, so the mark goes, in three rectangles: this one where it lies on the herringbone field, which ends at x 5.70, and the next two where it lies on the border. The field is taken from the same field 0.3417 m towards the room, 41 texels of the photograph's 120 a metre: three repeats of the herringbone along its courses, which run along x. Measured on the photograph: the band of clean field round the rectangle's three field sides, 0.2 m wide (4,153 texels), set against itself moved along x, texel by texel. The correlation of its joints peaks at 28, 41 and 55 texels (0.200, 0.134 and 0.168) and is near nothing midway between them: a repeat of 13.7 texels, 0.114 m. 28 texels is narrower than the rectangle, which would then take from its own mark; 55 reaches a greyer patch of floor beyond about x 5.07. The source, x 5.05 to 5.39, is clean field at the sideboard's front. A patch is feathered inward over 5 cm, so the rectangle begins 5 cm before the mark and ends more than 5 cm above it and below the cable; its last 5 cm towards the wall lie under the border's rectangles, which are listed after it and so lie over it there. One offset along the wall for field and border together would have been simpler, and there is none: the field repeats every 0.70 m across its courses, and 0.70 m either way from here lie the marks of the sideboard's legs, a brown cast over the floor at its far end and the leaf's own mark."
+    },
+    {
+      "type": "floor-patch",
+      "x": [
+        5.63,
+        6.095
+      ],
+      "z": [
+        -0.16,
+        0.3
+      ],
+      "from": {
+        "dx": 0.0,
+        "dz": 0.4667
+      },
+      "note": "The loudspeaker's mark on the border (see the edit before this one). From x 5.70 to the wall the floor is straight planks and an inlay line that run along the wall, so the border can only be taken from along the wall: here from 0.4667 m (56 texels) towards +z, the same border under the same sideboard. By the wall the floor is in the sideboard's shade there as it is round the mark: the border's mean brightness across x in the source's rows correlates 0.91 with the border just below the mark, at 0.153 against 0.159; the lit border beside the store door gives 0.49 at 0.266, and would lay a bright rectangle in the shade. Any offset along z carries the planks. This one is the least that clears the rectangles themselves (the source is z 0.307 to 0.767), and it ends short of a white speck in the border at z 0.80, which would otherwise be seen twice, and of a brown cast over the border from z 0.83. That is 0.46 m of border, so this rectangle covers the loudspeaker's body and the next one its cable. It begins at x 5.63, to be at full strength from x 5.68, just before the border's first line, where the field's rectangle begins to fade."
+    },
+    {
+      "type": "floor-patch",
+      "x": [
+        5.63,
+        6.095
+      ],
+      "z": [
+        -0.31,
+        -0.06
+      ],
+      "from": {
+        "dx": 0.0,
+        "dz": -0.2833
+      },
+      "note": "The loudspeaker's cable where it crosses the border, and the shade under the loudspeaker's lower edge. Taken from the same border 0.2833 m (34 texels) towards -z, the stretch between the cable and the shade of the lobby door's open leaf, which begins at z -0.65: the source is z -0.593 to -0.343, and the border's mean brightness across x there correlates 0.91 with the border above the mark. This rectangle and the one before it overlap by 10 cm, twice the feather, so that each is at full strength where the other fades. The cable's last 5 cm, in the dark by the wall beyond x 5.95, lie in this rectangle's feather: they are faded to a trace, not gone."
+    },
+    {
+      "type": "floor-patch",
+      "x": [
+        5.02,
+        5.73
+      ],
+      "z": [
+        -1.35,
+        -0.71
+      ],
+      "from": {
+        "dx": -0.8167,
+        "dz": 0.0
+      },
+      "note": "The lobby door stood open in the scan, its leaf swung a metre into the room before the sideboard's end (the front wall's `behind` edits take it off the wall). On the floor's photograph it left a dark band about 0.2 m wide from x 5.11, z -0.84 to the wall at z -1.49, a thin red line above the band, and behind it, towards the sideboard, floor that no station saw: black from x 5.75 to the wall, from the band up to z -0.66. The door is now drawn shut, so the mark goes, in three rectangles. This one is the herringbone field, to x 5.70: taken from the same field 0.8167 m towards the room (98 texels), seven repeats of the herringbone along its courses. Measured as for the loudspeaker: the band of clean field round the rectangle (4,366 texels) against itself moved along x peaks every 14 texels, most at 70 and 98 (0.291 and 0.213, with 0.086 and 0.062 a texel either side of 98, and below nothing midway). 70 texels is narrower than the rectangle's 85. The source, x 4.20 to 4.91, is open, clean field. One rectangle for field and border together, from beside the store door 3.5 m along the wall, was tried first: the field there is another tone and its boards do not line up with these (the correlation is 0.12 at most anywhere near that offset, and not at dx 0), and the rectangle showed as a grey tile. The top edge is at z -0.71 because a leg of the sideboard stands just above it: the leg's mark, a blob from x 5.33 to 5.42 and z -0.67 to -0.73, stays, and the leaf's thin line, which begins at that blob, fades out under it over the feather's 5 cm. The sideboard's fourth leg should have left its mark at about x 5.47 to 5.57, z -1.00 to -1.08, where the mirror image of the leg at its other end falls and the leaf's band is at its blackest: there it cannot be told from the band, and it goes with it. The rectangle ends at z -1.35, 5 cm below the band where the band leaves the field."
+    },
+    {
+      "type": "floor-patch",
+      "x": [
+        5.63,
+        6.095
+      ],
+      "z": [
+        -1.56,
+        -0.98
+      ],
+      "from": {
+        "dx": 0.0,
+        "dz": 3.5
+      },
+      "note": "The leaf's mark on the border, in the open between the lobby door and the sideboard's end. The border can only be taken from along the wall, and the nearest stretch of it that is in the light and clear of marks is beside the store door, this wall's other door: under the sideboard the border is in shade, past the sideboard's far end it is dull or dark as far as z 1.75, and before the lobby door itself the floor was seen through the open doorway and is blurred. Beside the store door the border's lines stand where they do under the sideboard (the field's edge at x 5.70 to 5.71, a joint at 5.79, the inlay line at 5.87), so any offset from 3.31 to 3.73 m lays them in place; further on the border turns at the room's corner, from z 2.75. 3.5 m (420 texels; the source is z 1.94 to 2.52) is the stretch whose outer plank has the fewest cross joints, 23 dark texels against up to 37. No offset here is a measured best. The border that is in view below the leaf's band (x 5.70 to 5.87, z -1.53 to -1.40) is brighter and warmer than any stretch beside the store door (brightness 0.32 against 0.26 to 0.29, red to blue 3.0 against 2.1 to 2.3), so the rectangle is a little greyer than the strip of border it replaces, as the floor before both doors is. It ends at z -0.98, under the next rectangle."
+    },
+    {
+      "type": "floor-patch",
+      "x": [
+        5.45,
+        6.095
+      ],
+      "z": [
+        -1.08,
+        -0.6
+      ],
+      "from": {
+        "dx": 0.0,
+        "dz": 1.3833
+      },
+      "note": "The leaf's mark under the sideboard's end, field and border together: behind the leaf the floor was not seen at all. Taken from 1.3833 m (166 texels) towards +z, the floor under the same sideboard above the loudspeaker's place, where the border by the wall is in the sideboard's shade, as it should be here (the sideboard ends at about z -1.09). 1.3833 m is two repeats of the herringbone across its courses, so the field's boards run on as well as the border's planks. Measured: the clean field just above the leaf's shade (x 5.45 to 5.69, z -0.62 to -0.45), set against itself moved by every offset within 4 texels along x and from 158 to 178 texels along z, correlates most at dx 0 and 166 texels (0.445; 0.241 with the field beside it, x 5.05 to 5.33, counted in). One repeat is 84 texels, 0.70 m (0.212 at dx 0 on the field beside the leaf), and one repeat from here is the loudspeaker's mark. The source is z 0.303 to 0.783: it begins just above the loudspeaker's rectangles and ends short of the speck in the border at z 0.80, and the border's mean brightness across x there correlates 0.90 with the border just above the leaf's shade. Listed last because it lies over the two before it where they meet it: over the field's rectangle from x 5.45, just past the leg's mark, and over the open border's from z -1.03, where the sideboard ends and its shade with it."
     }
   ],
   "things": [
