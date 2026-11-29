@@ -334,10 +334,11 @@ describe("PlannerScene with a surveyed room", () => {
     expect(sceneComponent("CameraRig")?.props.defaultPose).toBeNull();
   });
 
-  it("never draws Trades Hall's surveyed room for another venue's room of the same slug", async () => {
+  // By both ways a survey is asked for: a staged folder, and the planner's own table, the only way in a production build.
+  it.each([["a staged folder", STAGED], ["the listed Saloon", "?rooms=surveyed"]])("never draws Trades Hall's surveyed room for another venue's room of the same slug, asked for by %s", async (_by, search) => {
     venue.tradesHall = false;
     const fake = serveSaloon();
-    openPlanner(STAGED);
+    openPlanner(search);
     chooseRoom("Saloon", "saloon");
     render(<PlannerScene />);
     // A survey is asked for by the room's slug, and its code reads the venue: until that is known the room is
@@ -374,6 +375,12 @@ describe("PlannerScene with a surveyed room", () => {
     if (typeof opening !== "function") throw new Error("the rig was not handed the Saloon's own view as a pose for each window");
     // On the window it was chosen on, the pose itself; the rig asks again for each shape of window.
     expect(opening(1536 / 704)).toEqual({ position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] });
+    // The space set again as an equal object (SM3): the rig is handed the opening it already has. A fitted opening
+    // made again would be a new one to the rig, which opens the camera afresh for it and so takes the view back.
+    const before = useEditorStore.getState().space;
+    act(() => { chooseRoom("Saloon", "saloon"); });
+    expect(useEditorStore.getState().space).not.toBe(before);
+    expect(sceneComponent("CameraRig")?.props.defaultPose).toBe(opening);
   });
 
   it("leaves the Grand Hall to its own model, whatever the switch and the address say", async () => {

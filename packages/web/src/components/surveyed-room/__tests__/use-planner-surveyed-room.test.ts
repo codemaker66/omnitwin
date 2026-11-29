@@ -23,6 +23,11 @@ vi.mock("../../../hooks/use-trades-hall-venue.js", async (importOriginal) => ({
 }));
 
 const { plannerSurveyedRoomAsk, plannerSurveyedRoomEntry, surveyedRoomCode, usePlannerSurveyedRoom } = await import("../use-planner-surveyed-room.js");
+// The surveyed room's own code is read here, where no test's clock runs. It brings three's WebGPU build and the
+// scene's renderer, and a first import takes seconds on a loaded runner: left to the first test that asks for the
+// real code, it was awaited inside Testing Library's one-second `waitFor`, the likely cause of that test failing
+// twice on 22 November 2026 beside a production build. Each asking still goes through `surveyedRoomCode.load`.
+await import("../PlannerSurveyedRoom.js");
 
 const FOLDER = "/rooms/saloon/survey-2026-07-11";
 const STAGED = `?rooms=surveyed&roomsBase=${FOLDER}&roomsRev=1`;
@@ -121,6 +126,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // A room's code rendered without the seam (below) publishes its own word and has no seam to take it back.
+  useSurveyedRoomStore.getState().publish(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -338,11 +345,17 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     expect(status()?.failure).toMatch(/^survey\.json \(room\): the record is of "saloon"/);
   });
 
-  it.each<[TradesHallVenueStatus, string]>([["other", "another venue's"], ["unknown", "a venue that could not be read"]])(
-    "never loads Trades Hall's survey for a room of the same slug where the venue is %s (%s), and stops saying one is arriving", async (venueStatus) => {
+  // By both ways a survey is asked for: a staged folder, and the planner's own table, the only way in a production build.
+  it.each<[TradesHallVenueStatus, string, string, string]>([
+    ["other", "another venue's", "a staged folder", STAGED],
+    ["unknown", "a venue that could not be read", "a staged folder", STAGED],
+    ["other", "another venue's", "the listed Saloon", "?rooms=surveyed"],
+    ["unknown", "a venue that could not be read", "the listed Saloon", "?rooms=surveyed"],
+  ])(
+    "never loads Trades Hall's survey for a room of the same slug where the venue is %s (%s), asked for by %s, and stops saying one is arriving", async (venueStatus, _whose, _by, search) => {
       venue.status = venueStatus;
       const fake = serveSaloon();
-      openPlanner(STAGED);
+      openPlanner(search);
       plan({ space: SALOON_SPACE });
       // A survey is asked for by the room's slug, so until its venue is read the room is said to be arriving.
       expect(status()?.phase).toBe("loading");
@@ -396,7 +409,7 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     const request = { entry: { slug: "saloon", base: FOLDER, revision: 1, opening: chosen }, venueId: SALOON_SPACE.venueId };
     const drawn: { current: PlannerSurveyedRoomDrawn | null } = { current: null };
     const onDrawn = (handed: PlannerSurveyedRoomDrawn | null): void => { drawn.current = handed; };
-    render(createElement(PlannerSurveyedRoom, { request, roomName: "Saloon", dimensions: DIMENSIONS, fovDeg: FOV, onDrawn }));
+    const view = render(createElement(PlannerSurveyedRoom, { request, roomName: "Saloon", dimensions: DIMENSIONS, fovDeg: FOV, onDrawn }));
     await waitFor(() => { expect(drawn.current).not.toBeNull(); });
     const opening = drawn.current?.opening;
     const room = drawn.current?.model.props.room;
@@ -405,13 +418,16 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     expect(opening(1536 / 704)).toEqual(chosen);
     expect(opening(1.2)).toEqual(surveyedRoomChosenOpening(room.geometry, chosen, DIMENSIONS, FOV)(1.2));
     expect(opening(1.2)).not.toEqual(chosen);
-    act(() => { useSurveyedRoomStore.getState().publish(null); });
+    // Rendered again with the same numbers in a new object: the fitted opening is the one already handed over. A
+    // new one at each render would be a new opening to the rig at each, and the camera would never keep a hand's view.
+    view.rerender(createElement(PlannerSurveyedRoom, { request, roomName: "Saloon", dimensions: { ...DIMENSIONS }, fovDeg: FOV, onDrawn }));
+    expect(drawn.current?.opening).toBe(opening);
   });
 
-  it("loads the listed Saloon where the switch is on, and hands over its own chosen view fitted to each window", async () => {
+  it("loads the listed Saloon where the switch is on, and hands over its own chosen view fitted to each window, the one opening for as long as the room stands", async () => {
     const fake = serveSaloon();
     openPlanner("?rooms=surveyed");
-    plan({ space: SALOON_SPACE });
+    const view = plan({ space: SALOON_SPACE });
     await waitFor(() => { expect(seam.model).not.toBeNull(); });
     const listed = plannerSurveyedRoomEntry({ enabled: true, staged: null }, "saloon");
     const room = seam.model?.props.room;
@@ -423,6 +439,11 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     if (typeof opening !== "function" || room === undefined || chosen === undefined) throw new Error("the listed Saloon's own view was not handed over");
     expect(opening(1536 / 704)).toEqual(chosen);
     expect(opening(1.2)).toEqual(surveyedRoomChosenOpening(room.geometry, chosen, DIMENSIONS, FOV)(1.2));
+    // The space read again and found equal (SM3): the rig opens the camera afresh for a new opening, and a fitted
+    // one made again at each render would take the view back from every hand. The one handed over stands.
+    view.rerender(createElement(Planner, { space: { ...SALOON_SPACE }, dimensions: { ...DIMENSIONS } }));
+    expect(seam.opening).toBe(opening);
+    expect(seam.model?.props.room).toBe(room);
   });
 
   it("never draws a room handed over for an earlier request: another venue's room of the same slug has its shell from its first pass", async () => {

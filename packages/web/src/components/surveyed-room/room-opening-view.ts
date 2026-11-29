@@ -33,6 +33,14 @@
 // line of sight from as far back as does, up to the camera's limit for the
 // room. Never nearer than the chosen pose.
 //
+// The frame, for both openings, is the canvas the rig draws in. A chrome that
+// ends the canvas where its own furniture begins leaves that frame whole (the
+// HUD's shelf is the picture's foot). One that lays panels over the canvas
+// covers part of it: the v2 chrome's two docks stand over the canvas's sides,
+// and neither a chosen pose nor the fit knows of them, as the Grand Hall's own
+// opening does not. Under that chrome a room held in frame can have its ends
+// behind a dock (docs/engineering/surveyed-rooms.md has the Saloon's numbers).
+//
 // Plain numbers in the planner's frame; no renderer.
 // ---------------------------------------------------------------------------
 

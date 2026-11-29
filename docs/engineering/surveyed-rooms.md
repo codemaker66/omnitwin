@@ -257,6 +257,17 @@ drawn, not for one pass.
   long as the room and the numbers of its data stand (`PlannerSurveyedRoom.tsx` keys it on the
   width, length and height, as the rig steadies its own dimensions): the editor sets a freshly
   read space on every configuration load, and an equal one must not open the camera afresh.
+- **The frame is the canvas, not what a chrome leaves of it.** Both openings fit the room to the
+  canvas the rig draws in. The HUD chrome ends the canvas where its shelf begins, so there the
+  frame is the picture. The v2 chrome lays its two docks over the canvas's sides (on a window wider
+  than 1200 px the left one reaches 272 px in from the edge and the right one 262 px), and neither
+  a chosen pose nor the fit knows of them, as the Grand Hall's own opening does not. On its chosen
+  view at 1536 by 704 the Saloon's box (12.19 m by 7.47 m, 5.5 m high) reaches about 74% of the
+  frame's half-width, 197 px to 1339 px, against the 65% those docks leave: about 75 px of the
+  room's left end and 65 px of its right stand behind a dock (76% against 60% at 1366 by 641, 80%
+  against 72% at 1920 by 953). Worked out on 28 November 2026 from the stylesheet
+  (`ReferenceViewer.css`), the pose and the room's box; not yet seen on a capture. Fitting an
+  opening to what the mounted chrome leaves clear is not done in this version.
 - **Not wired to a surveyed room in this version:** the walls' Cut and Full control and a wall's
   click (the plain shell's), the section plane's cut, and the shell's metre grid on the floor.
 
