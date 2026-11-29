@@ -163,10 +163,13 @@ development builds only) shows the room alone, posed through a window bridge for
   Relief standing in a corner against the neighbouring wall (the doorcases' sides and the radiator
   cases, which each wall's depth map also saw) takes the lower of the two walls' cuts
   (`sharedNeighbour`, `aWallB`). The end and fireplace walls' own radiator cases, which run into the
-  door wall's corners, are not shared: a triangle of those walls wholly under `CORNER_CASE_TOP`
-  (1.48 m) keeps its own wall's cut, so the cases stand whole wherever the door wall is cut below
-  them (the stage lowers it under the floor); the door wall's own copy of the fireplace wall's
-  case is still shared.
+  door wall's corners, are not shared: in the door wall's corners a triangle of those walls wholly
+  under `CORNER_CASE_TOP` (1.48 m) keeps its own wall's cut, so the cases stand whole wherever the
+  door wall is cut below them (the stage lowers it under the floor); the door wall's own copy of
+  the fireplace wall's case is still shared. The relief's end is closed there too: under the same
+  height each edge of its last column that stands in front of the wall's plane is joined to that
+  plane by a face in the corner's own plane (`closeCaseEnds`), looking where the door wall stands
+  and cut with its own wall alone, so no slit opens into a case's hollow.
   In front of the wall's plane the section goes on through the scanned
   relief (`hall-relief-section.ts`): the relief is a height field, so its outline at a cut is a
   profile (how far it stands proud, per centimetre of the wall), cut on the CPU from a bucket index of
