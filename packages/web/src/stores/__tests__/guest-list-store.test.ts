@@ -2468,6 +2468,11 @@ describe("guest list page state: the browser is asked before the tab goes while 
     state().apply(titled("Dinner"));
     expect(forLeaving(added.mock.calls)).toBe(1);
     expect(asked()).toBe(true);
+    // Engines from before the preventDefault rule ask on a truthy return value: an empty string asks nothing.
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    expect(Reflect.get(leaving, "returnValue")).toBe(true);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     await state().flush();
     expect(forLeaving(added.mock.calls)).toBe(1);

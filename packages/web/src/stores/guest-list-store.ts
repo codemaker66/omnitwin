@@ -457,9 +457,10 @@ function asksOnLeaving(): boolean {
 function onLeaving(event: BeforeUnloadEvent): void {
   if (!asksOnLeaving()) return;
   event.preventDefault();
-  // Older engines ask only when a return value is set; current ones go by preventDefault.
+  // Current engines go by preventDefault. Engines from before that rule ask only when the return
+  // value is set to something truthy: an empty string, the value it starts with, asks nothing.
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- set for those older engines only
-  event.returnValue = "";
+  event.returnValue = true;
 }
 
 /** Whether the one listener for the browser's question is there now. */
