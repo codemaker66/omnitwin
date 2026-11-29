@@ -662,6 +662,35 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     }
   });
 
+  it("an enquiry of theirs deleted while the erasure waits for it answers RETRY, and the retry finishes without it", async () => {
+    const v = await venueIn(pool, "erasure, an enquiry deleted meanwhile");
+    const nora = await person(v, "Nora Goneaway");
+    const kept = await enquiry(v, { contactId: nora, name: "Nora Goneaway" });
+    const gone = await enquiry(v, { contactId: nora, name: "Nora Goneaway" });
+    const writer = await pool.connect();
+    let committed = false;
+    try {
+      await writer.query("BEGIN");
+      await writer.query("DELETE FROM enquiries WHERE id = $1", [gone]);
+      const erasing: Promise<Settled> = erase(v, nora)
+        .then((outcome): Settled => ({ ok: true, outcome }), (error: unknown): Settled => ({ ok: false, error }));
+      try {
+        await waitForLockWait(`%from "enquiries"%for update%`);
+      } finally {
+        await writer.query("COMMIT");
+        committed = true;
+      }
+      const settled = await erasing;
+      expect(settled.ok).toBe(false);
+      if (!settled.ok) expect(settled.error).toBeInstanceOf(ErasureMovedOn);
+    } finally {
+      if (!committed) await writer.query("ROLLBACK");
+      writer.release();
+    }
+    expect(await count("enquiries WHERE id = $1", [kept])).toBe(1);
+    expect(await erase(v, nora)).toMatchObject({ ok: true, counts: { people: 1, enquiries: 1 } });
+  });
+
   it("an edit of a lone enquiry's name while the 24-month pass waits for its booking answers RETRY, counted, and the run goes on; a later night removes it and the name the edit carried", async () => {
     const v = await venueIn(pool, "retention, a lone enquiry edited meanwhile");
     const lone = await enquiry(v, { name: "Lorna Loneedit", replied: true, at: longAgo });
