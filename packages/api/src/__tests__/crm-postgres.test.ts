@@ -95,9 +95,12 @@ describe.skipIf(testUrl === undefined)("CRM pipeline on isolated PostgreSQL", ()
     // the enquiry's own reaches an event is read (its held dates, deals and
     // proposals, its floor plan, and what its proposals with no event reach
     // through their deposit requests and agreements), and a new event is made
-    // with its phases on the venue's clock, and linked.
+    // with its phases on the venue's clock, and linked. Before that, an older
+    // open deal of the enquiry still waiting for the event is looked for, and
+    // one with an open question of its own (event_link_reviews) is passed over.
     schema.venues, schema.bookings, schema.proposals, schema.events, schema.eventPhases,
     schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventLinkReviews,
   ];
 
   beforeAll(async () => {
@@ -128,7 +131,8 @@ describe.skipIf(testUrl === undefined)("CRM pipeline on isolated PostgreSQL", ()
 
   beforeEach(async () => {
     await pool.query(`TRUNCATE opportunities, follow_up_tasks, activities, opportunity_status_history, enquiries, client_accounts, contacts, contact_points, account_memberships, users,
-      venues, bookings, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests, proposal_contract_versions`);
+      venues, bookings, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests, proposal_contract_versions,
+      event_link_reviews`);
     // The venue's clock, as the real column's default gives it (a deal's new event is made on it).
     await pool.query("INSERT INTO venues (id, name, slug, timezone) VALUES ($1, 'Fixture venue', 'fixture-venue', 'Europe/London')", [VENUE]);
     // Five opportunities created on five consecutive days, inserted
