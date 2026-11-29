@@ -2065,6 +2065,31 @@ class Things(unittest.TestCase):
         # and they are one where they share a whole side of a triangle
         beside = self.join(low, self.sheet((1.3, 0.5, 0.4), (0.2, 0, 0), (0, 0, 0.2), 2, 2))      # its lower left square's side lies on the first one's right edge
         self.assertTrue(np.allclose(things.pieces(beside.P, beside.tris)[1], [0.13]))
+        # `leastArea` leaves out what is SMALLER: a piece of exactly that area stays (half a metre square is 0.25 m2 to the last bit)
+        exact = self.sheet((1.0, 0.5, 0.25), (0.5, 0, 0), (0, 0, 0.5), 1, 1)
+        self.assertEqual(things.pieces(exact.P, exact.tris)[1].tolist(), [0.25])
+        thing = dict(id="panel", name="Panel", walls=[dict(wall="south", u=[0.5, 2.5], d=[0.07, 1.0])], y=[0.0, 1.5], leastArea=0.25)
+        mesh, facts = things.build(self.CFG, exact, thing)
+        self.assertEqual((len(mesh.tris), facts["pieces"]["kept"], facts["pieces"]["dropped"]), (2, 1, 0))
+        with self.assertRaises(SystemExit) as refused:
+            things.build(self.CFG, exact, dict(thing, leastArea=0.26))
+        self.assertIn("thing panel: its largest piece is 0.250 m2, less than its leastArea 0.26", str(refused.exception))
+
+    def test_a_drop_box_takes_a_triangle_by_its_centre(self):
+        """outside_boxes: a triangle is a drop box's when its CENTRE lies in the box, in the first wall's frame.
+        One that reaches into the box from outside stays, and one that reaches out of it from inside goes."""
+        P = self.in_frame([(1.9, 0.4, 0.3), (2.3, 0.4, 0.3), (2.3, 0.4, 0.4),          # 0: a corner in the box, its centre (u 2.17) past the box's end
+                           (1.5, 0.4, 0.2), (2.2, 0.4, 0.2), (1.6, 0.4, 0.4),          # 1: a corner past the box's end, its centre (u 1.77) inside
+                           (1.2, 0.4, 0.3), (1.4, 0.4, 0.3), (1.3, 0.4, 0.6),          # 2: its top above the box, its centre (y 0.4) inside
+                           (1.2, 0.5, 0.45), (1.4, 0.5, 0.45), (1.3, 0.5, 0.75),       # 3: the same 15 cm higher: its centre (y 0.55) above the box
+                           (1.2, 0.7, 0.1), (1.4, 0.7, 0.1), (1.3, 0.7, 0.2)])         # 4: wholly inside in u and y, and 10 cm past the box in d
+        tris = np.arange(15).reshape(5, 3)
+        box = dict(u=[1.0, 2.0], d=[0.2, 0.6], y=[0.0, 0.5])
+        self.assertEqual(things.outside_boxes(P, tris, 0.5, self.south, [box]).tolist(), [True, False, False, True, True])
+        # two boxes: a triangle in either is left out; no box, nothing is
+        other = dict(u=[1.0, 2.0], d=[0.6, 0.8], y=[0.0, 0.5])
+        self.assertEqual(things.outside_boxes(P, tris, 0.5, self.south, [box, other]).tolist(), [True, False, False, True, False])
+        self.assertTrue(things.outside_boxes(P, tris, 0.5, self.south, []).all())
 
     def test_a_thing_that_is_not_there_is_refused_by_name(self):
         for change, want in ((dict(walls=[dict(wall="south", u=[4.0, 5.0], d=[0.07, 1.2])]), "thing table: its box holds no triangle of the scan's mesh"),
@@ -2228,6 +2253,7 @@ class Things(unittest.TestCase):
         mesh = things.Mesh(P, np.array([(0.25, 0.25), (0.75, 0.75), (0.0, 1.0), (1.5, -0.5)]), np.array([7, 12, 3, 3]), np.array([(0, 1, 2), (1, 2, 3)]))
         picture, uv, pages = things.pack(mesh, load_page)
         g = things.GUTTER
+        self.assertEqual(g, 8)                                              # the README's eight texels: half a 16-texel block, so five mip levels keep to a cell
         cell = 4 + 2 * g                                                    # a page and its gutter on every side
         side = 2 * cell
         self.assertEqual((pages, picture.shape, things.page_grid(3), things.page_grid(4), things.page_grid(5), things.page_grid(1)),
