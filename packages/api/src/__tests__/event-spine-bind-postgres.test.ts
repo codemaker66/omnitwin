@@ -501,6 +501,33 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     expect(await enquiryEvent(fresh)).toBe(made.eventId);
   });
 
+  /** The open listing of a record, with the events it names. */
+  async function listingOf(kind: "enquiry" | "opportunity" | "proposal", id: string): Promise<unknown> {
+    return (await pool.query("SELECT reason, candidate_event_ids FROM event_link_reviews WHERE subject_kind = $1 AND subject_id = $2 AND resolved_at IS NULL",
+      [kind, id])).rows;
+  }
+
+  it("a hold on an enquiry whose proposal sits under another enquiry's deal in another event writes the link; the join lists the proposal", async () => {
+    // The join reads a proposal under another enquiry's deal apart from the
+    // enquiry's own paths; the bind does the same, so that deal's event is
+    // not one of the enquiry's own.
+    const v = await venue("a proposal under another enquiry's deal");
+    const enquiryId = await enquiryIn(pool, v.venueId);
+    const othersDeal = await dealIn(pool, v.venueId, "qualified", await enquiryIn(pool, v.venueId));
+    const dealsEvent = await datelessEvent(v.venueId, "The other enquiry's deal's event");
+    await link(pool, "opportunities", othersDeal, dealsEvent);
+    const proposalId = await proposalIn(pool, v.venueId, "sent", { opportunityId: othersDeal, enquiryId });
+
+    const hold = await holdFromEnquiry(v.admin, holdBody(v, enquiryId));
+    expect(hold.eventId).not.toBe(dealsEvent);
+    expect(await enquiryEvent(enquiryId)).toBe(hold.eventId);
+
+    await joinOldRecords();
+    expect(await listingOf("proposal", proposalId)).toEqual([
+      { reason: "paths_disagree", candidate_event_ids: [hold.eventId, dealsEvent].sort() },
+    ]);
+  });
+
   it("a platform admin reopening a lost deal the join filed beside an open one is refused plainly, naming the open deal, and nothing changes", async () => {
     const v = await venue("reopened beside an open deal");
     const enquiryId = await enquiryIn(pool, v.venueId);

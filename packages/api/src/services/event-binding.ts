@@ -324,11 +324,14 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
  * or undeleted proposal (enquiry_id) of the enquiry is joined to it; (B) the
  * enquiry's floor plan is linked to it (event_configuration_links), or an
  * undeleted proposal of the enquiry with no event reaches it, as the join's
- * proposals_reach reads one: through its deal's event, through its deposit
- * request in force, or through its floor plan when the plan is linked to
- * exactly one live event; a plan linked to several reaches them all, but only
- * for a proposal that must have an event. When one does, the join would list
- * the enquiry rather than choose, so the bind does not choose for it either.
+ * proposals_reach reads one for an enquiry: through its deal's event when the
+ * deal is the enquiry's own (a proposal under another enquiry's deal, or under
+ * a deal with no enquiry, is read apart by the join, and that deal's event is
+ * none of the enquiry's own paths), through its deposit request in force, or
+ * through its floor plan when the plan is linked to exactly one live event; a
+ * plan linked to several reaches them all, but only for a proposal that must
+ * have an event. When one does, the join would list the enquiry rather than
+ * choose, so the bind does not choose for it either.
  * Plain reads, under the enquiry's lock the caller already holds; no lock is
  * taken here.
  */
@@ -359,6 +362,7 @@ async function enquiryReachesAnotherEvent(
         CROSS JOIN LATERAL (
           SELECT e.id AS event_id FROM opportunities o JOIN events e ON e.id = o.event_id
             WHERE o.id = s.opportunity_id AND e.venue_id = s.venue_id AND e.deleted_at IS NULL
+              AND o.source_enquiry_id = ${enquiry.id}
           UNION ALL
           SELECT e.id FROM proposal_deposit_requests d JOIN events e ON e.id = d.event_id
             WHERE d.proposal_id = s.id AND d.cancelled_at IS NULL AND e.deleted_at IS NULL
