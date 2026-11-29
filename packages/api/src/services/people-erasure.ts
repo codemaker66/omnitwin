@@ -972,7 +972,7 @@ export async function findPersonRecords(tx: PeopleTx, person: ContactRow): Promi
     .from(contacts).where(inArray(contacts.id, ids)).for("update");
   const points = await tx.select({ value: contactPoints.value }).from(contactPoints)
     .where(allOf(inArray(contactPoints.contactId, ids), eq(contactPoints.kind, "email")));
-  const linked = await tx.select({ email: enquiries.email, guestEmail: enquiries.guestEmail }).from(enquiries)
+  const linked = await tx.select({ id: enquiries.id, email: enquiries.email, guestEmail: enquiries.guestEmail }).from(enquiries)
     .where(allOf(eq(enquiries.venueId, venueId), inArray(enquiries.contactId, ids)));
   const known = addresses([
     ...people.map((row) => row.email),
@@ -989,6 +989,16 @@ export async function findPersonRecords(tx: PeopleTx, person: ContactRow): Promi
       allOf(isNull(enquiries.contactId), or(among(lower(enquiries.email), own), among(lower(enquiries.guestEmail), own)) ?? sql`false`),
     ) ?? sql`false`,
   ));
+  // Their addresses above were read from their enquiries one statement
+  // earlier than these, which the re-read under the enquiries' lock compares
+  // (around()). An address written between the two reads would be compared
+  // from its new value and searched for by its old one, so the two must agree:
+  // otherwise the erasure is tried again (RETRY), and the retry reads it once.
+  const readNow = new Map(theirEnquiries.map((row) => [row.id, row]));
+  if (linked.some((row) => {
+    const now = readNow.get(row.id);
+    return now === undefined || now.email !== row.email || now.guestEmail !== row.guestEmail;
+  })) throw new ErasureMovedOn();
 
   const led = await tx.select({ id: clientAccounts.id }).from(clientAccounts)
     .where(allOf(eq(clientAccounts.venueId, venueId), inArray(clientAccounts.primaryContactId, ids)));

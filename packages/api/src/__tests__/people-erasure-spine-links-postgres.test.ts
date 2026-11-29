@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
-import type { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
+import * as schema from "../db/schema.js";
 import { enquiryRoutes, writeEnquiryEdit } from "../routes/enquiries.js";
 import { ErasureMovedOn, eraseLockedPerson, findPersonRecords, type ErasureOutcome } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
@@ -195,8 +197,8 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
   }
 
   /** The erase route's own transaction: the person locked, then erased. */
-  async function erase(v: SpineVenue, personId: string): Promise<ErasureOutcome> {
-    return db.transaction(async (tx) => {
+  async function erase(v: SpineVenue, personId: string, on: Database = db): Promise<ErasureOutcome> {
+    return on.transaction(async (tx) => {
       const lock = await lockPerson(tx, v.venueId, personId);
       if (lock.state !== "live") throw new Error("The person is not live");
       return eraseLockedPerson(tx, lock.row, { actorUserId: v.admin.id, now: new Date() });
@@ -689,6 +691,72 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     }
     expect(await count("enquiries WHERE id = $1", [kept])).toBe(1);
     expect(await erase(v, nora)).toMatchObject({ ok: true, counts: { people: 1, enquiries: 1 } });
+  });
+
+  /** The start of the erasure's first read of other live people's addresses (heldByOthers), as drizzle writes it. */
+  const OTHERS_ADDRESSES = 'select lower("email") from "contacts"';
+
+  /**
+   * An erasure on a connection of its own that stops just before its first
+   * read of other live people's addresses, which comes after its read of
+   * their enquiries' addresses and before its read of their enquiries:
+   * `meanwhile` runs and commits there, then the erasure goes on.
+   */
+  async function eraseWithWriteBetweenReads(
+    v: SpineVenue,
+    personId: string,
+    meanwhile: () => Promise<void>,
+  ): Promise<{ readonly met: boolean; readonly settled: Settled }> {
+    if (spine === undefined) throw new Error("No database");
+    const paused = new Pool({ connectionString: spine.url, max: 1, options: "-c statement_timeout=30000 -c lock_timeout=20000" });
+    let met = false;
+    paused.on("connect", (client) => {
+      const send: unknown = Reflect.get(client, "query");
+      if (typeof send !== "function") throw new Error("The client has no query to wrap");
+      Object.defineProperty(client, "query", {
+        value: async (...args: unknown[]): Promise<unknown> => {
+          const [first] = args;
+          const text = typeof first === "object" && first !== null && "text" in first ? first.text : first;
+          if (!met && typeof text === "string" && text.startsWith(OTHERS_ADDRESSES)) {
+            met = true;
+            await meanwhile();
+          }
+          const sent: unknown = Reflect.apply(send, client, args);
+          return sent;
+        },
+      });
+    });
+    try {
+      const settled = await erase(v, personId, drizzle(paused, { schema }))
+        .then((outcome): Settled => ({ ok: true, outcome }), (error: unknown): Settled => ({ ok: false, error }));
+      return { met, settled };
+    } finally {
+      await paused.end();
+    }
+  }
+
+  it("an address of their enquiry written between the erasure's read of their addresses and its read of their enquiries answers RETRY, and the retry takes the address off a comment signed from it", async () => {
+    for (const column of ["email", "guest_email"] as const) {
+      const v = await venueIn(pool, `erasure, an enquiry's ${column} written between two reads`);
+      const who = column === "email" ? "Petra Twiceread" : "Rhona Twiceread";
+      const theirs = await person(v, who);
+      const asked = await enquiry(v, { contactId: theirs, name: who });
+      // A comment from that address on someone else's proposal, which only the address ties to them.
+      const written = `${column}-${randomUUID()}@people-links.invalid`;
+      const elsewhere = await proposal(v, { title: "TEST ONLY someone else's proposal", status: "sent" });
+      await pool.query(`INSERT INTO proposal_comments (proposal_id, author_type, author_email, body)
+        VALUES ($1, 'client', $2, 'TEST ONLY a comment')`, [elsewhere, written]);
+      const { met, settled } = await eraseWithWriteBetweenReads(v, theirs, async () => {
+        await pool.query(`UPDATE enquiries SET ${column} = $2 WHERE id = $1`, [asked, written]);
+      });
+      expect(met, column).toBe(true);
+      expect(settled.ok, column).toBe(false);
+      if (!settled.ok) expect(settled.error, column).toBeInstanceOf(ErasureMovedOn);
+      expect(await count("contacts WHERE id = $1 AND erased_at IS NULL", [theirs]), column).toBe(1);
+      // Tried again, the erasure reads the written address as theirs and takes it off the comment.
+      expect(await erase(v, theirs), column).toMatchObject({ ok: true });
+      expect(await count("proposal_comments WHERE author_email = $1", [written]), column).toBe(0);
+    }
   });
 
   it("an edit of a lone enquiry's name while the 24-month pass waits for its booking answers RETRY, counted, and the run goes on; a later night removes it and the name the edit carried", async () => {
