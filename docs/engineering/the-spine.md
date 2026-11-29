@@ -78,22 +78,31 @@ EXCLUSIVE (it can read them, not write them). The join is the long part of that
 hold, so the migration calls `spine_join_old_records(250)`: the function first counts
 what its three steps would read (enquiries that may become an event with none,
 undeleted deals with none, undeleted proposals with none: its own loops' predicates,
-which a case pins to them) and joins only when that is at most 250; otherwise it
-changes nothing and the nightly's run, which holds rows, not tables, does the first
-join. The bound, from measurements on seeded databases on a busy machine: about 0.1 s
-for the rest of the file, about 0.7 microseconds a row for the count (under 1 ms at 250, 22 ms
-over 33,000 rows), and 3.8 ms a record for the join at the slowest rate seen (0.95 s at
-250): about 1.05 s at the bound; over it, the hold is the file and the count (0.18 s
-at 33,000 records). The one-open-deal index's 100 ms wait cannot be reached inside the
+which a case pins to them) and the quotes it would read, and joins only when there are
+at most 250 records and at most 1,000 quotes (`release_quotes_at_most`, a constant in
+the function); otherwise it changes nothing and the nightly's run, which holds rows,
+not tables, does the first join. Quotes are bounded because an enquiry's worked test
+reads them by enquiry with no index, once for every left-over enquiry in every round,
+so they, not the records, set the worst hold (the index belongs to a later
+migration). The bounds, from measurements on seeded databases on a busy machine:
+about 0.1 s for the rest of the file; under 1 ms for the counts at the bounds (0.7
+microseconds a row); 3.8 ms a record for the join at the slowest rate seen on mixed
+records (0.95 s at 250): about 1.05 s in all; and the worst shape found at exactly 250
+records and 1,000 quotes (a chain that needs all ten rounds beside 215 unanswered
+enquiries) held the tables 0.76 s, against 2.45 s beside 5,000 quotes and 7.1 s beside
+20,000. The bounds do not bound the server's speed, nor a shape that needs more than
+ten rounds (a later run finishes it). Over either bound, the hold is the file and the
+counts (0.10 s to 0.18 s measured). The one-open-deal index's 100 ms wait cannot be reached inside the
 release: the file creates that column and index itself and holds `opportunities` from
 its LOCK, so no other transaction can hold an uncommitted open deal on an event; two
 deals the join itself puts on one event meet at once and the second is listed.
 
 **After a deploy, read** (1) the deploy log's line
 `{"status":"notice","message":"spine_join_old_records: N records to consider, at most 250: joining them now"}`
-(the join ran in the release) or `... N records to consider, more than 250: nothing
-joined; the nightly run joins them` (it waits; one of the two is always there, a count
-only); and (2) when it waits, the next morning's Event rules run: its `joinRun`
+(the join ran in the release), or `... N records to consider, more than 250: nothing
+joined; the nightly run joins them` or `... M quotes to read, more than 1000: nothing
+joined; the nightly run joins them` (it waits; one of the three is always there, a
+count only); and (2) when it waits, the next morning's Event rules run: its `joinRun`
 (`joined`, `eventsMade`, `listed`, `dealsSkipped`) and its counts.
 
 Its steps:

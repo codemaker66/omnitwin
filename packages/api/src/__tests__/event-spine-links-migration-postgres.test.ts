@@ -1590,6 +1590,35 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect(await runJoin()).toEqual({ joined: 251, events_made: 151, listed: 0, deals_skipped: 0 });
   }, 180_000);
 
+  it("joins nothing in the migration's own run when it would read more than 1,000 quotes, says so, and joins at 1,000", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    // Three records to consider, beside 1,001 quotes on a draft enquiry (which the join never considers): every
+    // left-over enquiry's worked test would read them all, in every round.
+    const p = await place("1,001 quotes to read");
+    await toConsider(p, 0, 1);
+    const draft = await enquiry(p, { state: "draft" });
+    await q(`INSERT INTO quotes (venue_id, enquiry_id, name) SELECT $1, $2, 'TEST ONLY quote' FROM generate_series(1, 1001)`,
+      [p.venueId, draft]);
+    await before.migrateToHead();
+    expect([await count("SELECT count(*)::int AS count FROM event_link_joins"), await venueEvents(p.venueId)]).toEqual([0, 0]);
+    const { client, notices } = await noticing();
+    try {
+      // The release's call, made again, says why, in a count.
+      expect((await client.query("SELECT * FROM spine_join_old_records(250)")).rows[0])
+        .toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
+      // One quote fewer: it joins the three.
+      await q("DELETE FROM quotes WHERE id = (SELECT id FROM quotes WHERE enquiry_id = $1 LIMIT 1)", [draft]);
+      expect((await client.query("SELECT * FROM spine_join_old_records(250)")).rows[0])
+        .toEqual({ joined: 3, events_made: 1, listed: 0, deals_skipped: 0 });
+      expect(notices).toEqual([
+        "spine_join_old_records: 1001 quotes to read, more than 1000: nothing joined; the nightly run joins them",
+        "spine_join_old_records: 3 records to consider, at most 250: joining them now",
+      ]);
+    } finally {
+      client.release();
+    }
+  }, 180_000);
+
   it("is dropped whole by the engineering note's rollback, as written there", async () => {
     if (before === undefined) throw new Error("The database before the spine was not made");
     await before.migrateToHead();

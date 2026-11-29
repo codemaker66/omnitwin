@@ -41,7 +41,9 @@
 --      read.
 --   7. spine_join_old_records(), the repeatable join of old records, and one
 --      call of it, which joins only when it has at most 250 records to consider
---      (below) and otherwise leaves the first join to the nightly's run. The
+--      and at most 1,000 quotes to read (release_quotes_at_most, in the
+--      function; below), and otherwise leaves the first join to the nightly's
+--      run. The
 --      join: each proposal, deal and enquiry with no event joins the one
 --      event a path reaches, goes on the list when paths disagree, or gets an
 --      event of its own when it must have one and nothing reaches any. The
@@ -453,6 +455,9 @@ DECLARE
   -- U+FEFF. The vertical tab is written \x0B: in an E'' string, \v is a plain
   -- "v". The \u escapes need a UTF8 database.
   js_whitespace CONSTANT text := E' \t\n\x0B\f\r\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF';
+  -- The most quotes a bounded run reads: an enquiry's worked test reads quotes
+  -- by enquiry with no index, once for every left-over enquiry in every round.
+  release_quotes_at_most CONSTANT bigint := 1000;
   -- The longest a deal's update may wait for a writer's uncommitted open deal
   -- on the same event: below deadlock_timeout (1 s by default).
   deal_update_wait CONSTANT text := '100ms';
@@ -603,23 +608,31 @@ DECLARE
   v_events_made integer := 0;
   v_listed integer := 0;
   v_considered bigint;
+  v_quotes bigint;
 BEGIN
   -- Given at_most (the release's own call passes it), the run first counts
   -- what its three steps would read, by the predicates of their loops below,
   -- exactly: enquiries that may become an event with none, undeleted deals
-  -- with none, undeleted proposals with none, and says which way it goes in
-  -- a NOTICE either way (the count and the bound, no text of any record). Over
-  -- at_most it changes nothing and returns zeros; the nightly's run, which
-  -- takes row locks only, joins them.
+  -- with none, undeleted proposals with none, and the quotes it would read
+  -- (release_quotes_at_most, above), and says which way it goes in a NOTICE
+  -- either way (counts and bounds, no text of any record). Over at_most, or
+  -- over that many quotes, it changes nothing and returns zeros; the nightly's
+  -- run, which takes row locks only, joins them.
   IF "at_most" IS NOT NULL THEN
     v_considered := (SELECT count(*) FROM "enquiries" q
         WHERE q."event_id" IS NULL AND q."state" <> 'draft'
           AND (q."event_type" IS NULL OR btrim(q."event_type", js_whitespace) <> ALL (non_booking_enquiry_types)))
       + (SELECT count(*) FROM "opportunities" o WHERE o."deleted_at" IS NULL AND o."event_id" IS NULL)
       + (SELECT count(*) FROM "proposals" p WHERE p."deleted_at" IS NULL AND p."event_id" IS NULL);
-    IF v_considered > "at_most" THEN
-      RAISE NOTICE 'spine_join_old_records: % records to consider, more than %: nothing joined; the nightly run joins them',
-        v_considered, "at_most";
+    v_quotes := (SELECT count(*) FROM "quotes");
+    IF v_considered > "at_most" OR v_quotes > release_quotes_at_most THEN
+      IF v_considered > "at_most" THEN
+        RAISE NOTICE 'spine_join_old_records: % records to consider, more than %: nothing joined; the nightly run joins them',
+          v_considered, "at_most";
+      ELSE
+        RAISE NOTICE 'spine_join_old_records: % quotes to read, more than %: nothing joined; the nightly run joins them',
+          v_quotes, release_quotes_at_most;
+      END IF;
       "joined" := 0;
       "events_made" := 0;
       "listed" := 0;
@@ -1648,15 +1661,22 @@ $undo$;
 -- application can neither read nor write them, and venues and users in SHARE
 -- ROW EXCLUSIVE, so it can read them but not write them. The join is the long
 -- part of the hold, so the call first counts what the join would consider
--- (the predicates of its own three loops) and joins only when that is at most
--- 250. Measured on seeded databases, on a busy machine: the rest of the file
--- about 0.1 s; the count about 0.7 microseconds a row it scans (2.5 ms over
--- 3,300 rows, 22 ms over 33,000), under 1 ms at 250; the join at the slowest
--- rate seen, 3.8 ms a record (6.2 s for 1,650), so 0.95 s at 250: about
--- 1.05 s in all at the bound. Over it, the call joins nothing and the hold is
--- the rest of the file and the count (0.15 s for 3,300 records, 0.18 s for
--- 33,000); the nightly's run does the first join, holding rows, not tables.
--- Either way a NOTICE says which, with the count.
+-- (the predicates of its own three loops) and the quotes it would read, and
+-- joins only when there are at most 250 records and at most 1,000 quotes
+-- (release_quotes_at_most, in the function). The quotes are bounded because
+-- an enquiry's worked test reads them by enquiry with no index, once for every
+-- left-over enquiry in every round, so they, not the records, set the worst
+-- hold. Measured on seeded databases, on a busy machine: the rest of the file
+-- about 0.1 s; the counts under 1 ms at the bounds (0.7 microseconds a row);
+-- the join at the slowest rate seen on mixed records, 3.8 ms a record (6.2 s
+-- for 1,650), so 0.95 s at 250: about 1.05 s in all; the worst shape found at
+-- exactly 250 records and 1,000 quotes (a chain that needs all ten rounds
+-- beside 215 unanswered enquiries) held the tables 0.76 s. The bounds do not
+-- bound the server's speed, nor a shape that needs more than ten rounds
+-- (that is finished by a later run). Over either bound, the call joins
+-- nothing and the hold is the rest of the file and the counts (0.10 s to
+-- 0.18 s measured); the nightly's run does the first join, holding rows, not
+-- tables. Either way a NOTICE says which, with the count.
 SELECT * FROM spine_join_old_records(250);
 --> statement-breakpoint
 
