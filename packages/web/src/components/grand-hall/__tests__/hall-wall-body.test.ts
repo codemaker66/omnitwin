@@ -188,6 +188,50 @@ function fromDoorCorner(wall: HallWall, u0: number, u1: number): number | null {
   return toDoor <= toOther ? toDoor : null;
 }
 
+interface WallTri {
+  /** The wall its vertices are tagged with, and the neighbour whose cut they take too (-1: none). */
+  readonly wall: number;
+  readonly neighbour: number;
+  readonly corners: readonly [Vec3, Vec3, Vec3];
+  /** The normal stored on its first vertex. */
+  readonly normal: Vec3;
+}
+
+/** The built walls' triangles with the tags their vertices carry: one wall and one neighbour a triangle. */
+function builtWallTriangles(walls: ReturnType<typeof buildHallWallGeometry>): WallTri[] {
+  const out: WallTri[] = [];
+  let mixed = 0;
+  for (const geometry of walls.geometries.values()) {
+    const position = geometry.getAttribute("position");
+    const normal = geometry.getAttribute("normal");
+    const wallOf = geometry.getAttribute("aWall");
+    const neighbourOf = geometry.getAttribute("aWallB");
+    const index = geometry.getIndex();
+    if (index === null) throw new Error("the hall's walls are indexed");
+    const at = (i: number): Vec3 => [position.getX(i), position.getY(i), position.getZ(i)];
+    for (let k = 0; k < index.count; k += 3) {
+      const [i, j, l] = [index.getX(k), index.getX(k + 1), index.getX(k + 2)];
+      if (wallOf.getX(j) !== wallOf.getX(i) || wallOf.getX(l) !== wallOf.getX(i)) mixed += 1;
+      if (neighbourOf.getX(j) !== neighbourOf.getX(i) || neighbourOf.getX(l) !== neighbourOf.getX(i)) mixed += 1;
+      out.push({ wall: Math.round(wallOf.getX(i)), neighbour: Math.round(neighbourOf.getX(i)), corners: [at(i), at(j), at(l)], normal: [normal.getX(i), normal.getY(i), normal.getZ(i)] });
+    }
+  }
+  // A triangle's three vertices are copies made for its wall and its neighbour: none mixes two.
+  expect(mixed).toBe(0);
+  return out;
+}
+
+/** Whether (x, y) lies in the triangle `t` of the plane, edges included. */
+function inTriangle(t: readonly (readonly [number, number])[], x: number, y: number): boolean {
+  const [a, b, c] = t;
+  if (a === undefined || b === undefined || c === undefined) return false;
+  const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (Math.abs(area) < 1e-14) return false;
+  const s = Math.sign(area);
+  const side = (p: readonly [number, number], q: readonly [number, number]): number => s * ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]));
+  return side(a, b) >= -1e-9 && side(b, c) >= -1e-9 && side(c, a) >= -1e-9;
+}
+
 /** Whether a triangle's projection onto two coordinates contains the point. */
 function contains2(t: Tri, axes: readonly [0 | 1 | 2, 0 | 1 | 2], x: number, y: number, slack = 1e-6): boolean {
   const [i, j] = axes;
@@ -723,6 +767,18 @@ describe("the walls' bodies against the scanned relief", () => {
       // And the corner holds that case's own profile and nothing more of the door wall's.
       expect(corner.proud).toBeLessThan(along.proud + 0.03);
       expect(corner.top).toBeLessThan(along.top + 0.03);
+      // Between the case's top and the height that parts it from the door wall's, nothing in the corner stands
+      // proud enough for the corner rule to have taken it (a doorcase's side would): the rule gives back whatever
+      // is more than SHARED_MIN_PROUD proud there, so that band has to be clear. (The end wall's panelling lies
+      // 2 cm behind its plane there; the fireplace wall's a millimetre in front.)
+      let band = -Infinity;
+      for (let i = 0; i < p.length; i += 3) {
+        const from = fromDoorCorner(wall, p[i] ?? 0, p[i] ?? 0);
+        const v = p[i + 1] ?? 0;
+        if (from === null || from >= CORNER_REACH || v < along.top + 0.03 || v >= CORNER_CASE_TOP) continue;
+        band = Math.max(band, p[i + 2] ?? 0);
+      }
+      expect(band).toBeLessThanOrEqual(SHARED_MIN_PROUD);
       let own = 0;
       let longest = 0;
       let lowShared = 0;
@@ -775,6 +831,138 @@ describe("the walls' bodies against the scanned relief", () => {
     const doorLength = hallWall("door").length;
     expect(sharedNeighbour(wallIndex("door"), doorLength, low(doorLength - 3, doorLength - 0.1, 0.81))).toBe(wallIndex("fireplace"));
     expect(sharedNeighbour(wallIndex("door"), doorLength, low(0.1, 3, 0.81))).toBe(end);
+  });
+
+  it("tags the built relief as the corner rule says, triangle for triangle", () => {
+    // The builder works the rule out from numbers of its own (reliefWall); the slicer and these tests call
+    // sharedNeighbour. Here the built vertices' own tag, aWallB, is held to it for every drawn triangle.
+    const built = builtWallTriangles(buildHallWallGeometry(relief));
+    const exact = (p: Vec3): string => `${String(Math.fround(p[0]))},${String(Math.fround(p[1]))},${String(Math.fround(p[2]))}`;
+    const keyOf = (wall: number, corners: readonly Vec3[]): string => `${String(wall)}|${corners.map(exact).sort().join("|")}`;
+    const builtBy = new Map<string, WallTri[]>();
+    for (const tri of built) {
+      const key = keyOf(tri.wall, tri.corners);
+      const list = builtBy.get(key) ?? [];
+      list.push(tri);
+      builtBy.set(key, list);
+    }
+    const door = wallIndex("door");
+    let drawnTriangles = 0;
+    let unbuilt = 0;
+    let disagreed = 0;
+    const givenBack: Record<string, number> = { end: 0, fireplace: 0 };
+    const stillTheDoorWalls: number[] = [];
+    HALL_WALLS.forEach((wall, index) => {
+      const mesh = drawn.get(wall.id);
+      if (mesh === undefined) return;
+      const { positions: p, indices } = mesh;
+      for (let t = 0; t < indices.length; t += 3) {
+        const corners = [indices[t] ?? 0, indices[t + 1] ?? 0, indices[t + 2] ?? 0].map((i) => [p[i * 3] ?? 0, p[i * 3 + 1] ?? 0, p[i * 3 + 2] ?? 0] as const);
+        drawnTriangles += 1;
+        const twin = builtBy.get(keyOf(index, corners.map((c) => wallPoint(wall, c[0], c[1], c[2]))))?.pop();
+        if (twin === undefined) { unbuilt += 1; continue; }
+        if (twin.neighbour !== sharedNeighbour(index, wall.length, corners)) disagreed += 1;
+        // What the corner rule alone would hand to the door wall: as proud as it is near that corner.
+        const us = corners.map((c) => c[0]);
+        const from = fromDoorCorner(wall, Math.min(...us), Math.max(...us));
+        const proud = Math.max(...corners.map((c) => c[2]));
+        if (from === null || proud <= SHARED_MIN_PROUD || proud <= from + SHARED_REACH_MARGIN) continue;
+        const top = Math.max(...corners.map((c) => c[1]));
+        if (top < CORNER_CASE_TOP && twin.neighbour === -1) givenBack[wall.id] = (givenBack[wall.id] ?? 0) + 1;
+        if (top >= CORNER_CASE_TOP && twin.neighbour === door) stillTheDoorWalls.push(top);
+      }
+    });
+    expect({ unbuilt, disagreed }).toEqual({ unbuilt: 0, disagreed: 0 });
+    // Counted 28 November 2026 on the shipped relief: the cases' 88 and 67 triangles are their own walls', and
+    // above the cases the fireplace wall's four in that corner (a fitting at about two metres) are still shared.
+    expect(givenBack).toEqual({ end: 88, fireplace: 67 });
+    expect(stillTheDoorWalls.length).toBe(4);
+    expect(Math.min(...stillTheDoorWalls)).toBeGreaterThan(1.6);
+    expect(Math.max(...stillTheDoorWalls)).toBeLessThan(2.2);
+    // What the builder made besides the drawn relief: the faces that close the cases' ends (below), and no more.
+    const besides = [...builtBy.values()].flat();
+    expect(built.length - besides.length).toBe(drawnTriangles);
+    for (const face of besides) {
+      expect(face.neighbour).toBe(-1);
+      expect(["end", "fireplace"]).toContain(HALL_WALLS[face.wall]?.id);
+      for (const corner of face.corners) expect(Math.abs(corner[2] - hallWall("door").origin[2])).toBeLessThan(1e-4);
+    }
+    // Three on the end wall (its last column dips behind the wall's plane 2 cm over its case) and six on the fireplace wall.
+    expect(besides.length).toBe(9);
+  });
+
+  it("closes the cases' ends in the door wall's corners", () => {
+    const built = builtWallTriangles(buildHallWallGeometry(relief));
+    for (const id of ["end", "fireplace"] as const) {
+      const index = wallIndex(id);
+      const wall = hallWall(id);
+      const mesh = drawn.get(id);
+      expect(mesh).toBeDefined();
+      if (mesh === undefined) continue;
+      // In HALL_WALLS' order the end wall meets the door wall at its far end, the fireplace wall at its start.
+      const corner = id === "end" ? wall.length : 0;
+      // The faces in the corner's own plane, each as a triangle of (height, how far in front of the wall's plane).
+      const faces = built.filter((tri) => tri.wall === index && tri.corners.every((c) => Math.abs(local(wall, c).u - corner) < 1e-4));
+      expect(faces.length).toBeGreaterThan(0);
+      for (const face of faces) {
+        // Its own wall's alone, and looking where the door wall stands: by its normal and by the way it is wound.
+        expect(face.neighbour).toBe(-1);
+        expect(face.normal[2]).toBeGreaterThan(0.999);
+        expect(cross(sub(face.corners[1], face.corners[0]), sub(face.corners[2], face.corners[0]))[2]).toBeGreaterThan(0);
+      }
+      const flat = faces.map((face) => face.corners.map((c) => [c[1], local(wall, c).d] as const));
+      const covered = (v: number, depth: number): boolean => flat.some((t) => inTriangle(t, v, depth));
+      // The relief's last column: its edges at the corner, each held by one triangle.
+      const { positions: p, indices } = mesh;
+      const inColumn = (i: number): boolean => Math.abs((p[i * 3] ?? 0) - corner) < 1e-3;
+      const edges = new Map<string, { readonly a: number; readonly b: number; uses: number }>();
+      for (let t = 0; t < indices.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const a = indices[t + k] ?? 0;
+          const b = indices[t + ((k + 1) % 3)] ?? 0;
+          if (!inColumn(a) || !inColumn(b)) continue;
+          const key = `${String(Math.min(a, b))}-${String(Math.max(a, b))}`;
+          const known = edges.get(key);
+          if (known === undefined) edges.set(key, { a, b, uses: 1 });
+          else known.uses += 1;
+        }
+      }
+      let walked = 0;
+      let open = 0;
+      let proudOfTheRelief = 0;
+      let under = 0;
+      for (const edge of edges.values()) {
+        expect(edge.uses).toBe(1);
+        const [va, da] = [p[edge.a * 3 + 1] ?? 0, p[edge.a * 3 + 2] ?? 0];
+        const [vb, db] = [p[edge.b * 3 + 1] ?? 0, p[edge.b * 3 + 2] ?? 0];
+        if (Math.max(va, vb) >= CORNER_CASE_TOP) continue;
+        // The area between this edge and the wall's plane, where the edge stands in front of it.
+        const high = Math.max(da, db);
+        const low = Math.min(da, db);
+        if (high > 0) under += Math.abs(vb - va) * (low >= 0 ? (high + low) / 2 : (high * high) / (2 * (high - low)));
+        for (const along of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+          const v = va + (vb - va) * along;
+          const depth = da + (db - da) * along;
+          if (depth < 0.002) continue;
+          walked += 1;
+          // Closed from the wall's plane out to the edge, and nothing standing proud of the edge.
+          if (!covered(v, 0.001) || !covered(v, depth / 2) || !covered(v, depth - 0.001)) open += 1;
+          if (covered(v, depth + 0.004)) proudOfTheRelief += 1;
+        }
+      }
+      expect(walked).toBeGreaterThan(5);
+      expect({ open, proudOfTheRelief }).toEqual({ open: 0, proudOfTheRelief: 0 });
+      // The faces hold exactly what lies between the column and the plane under the cases' height: 0.095 m2 on
+      // the end wall and 0.091 m2 on the fireplace wall (the cases stand 0.12 m out there, 0.79 and 0.74 m high).
+      const held = flat.reduce((sum, t) => {
+        const [a, b, c] = t;
+        if (a === undefined || b === undefined || c === undefined) return sum;
+        return sum + Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+      }, 0);
+      expect(held).toBeCloseTo(under, 6);
+      expect(held).toBeGreaterThan(0.085);
+      expect(held).toBeLessThan(0.1);
+    }
   });
 
   it("puts no two surfaces in the same plane over the same ground", () => {
