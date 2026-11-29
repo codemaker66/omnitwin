@@ -203,15 +203,28 @@ export interface GuestListState {
    *
    * Nothing was printed, so what this press alone left is taken back or put
    * away. Alone means: it recorded a print, nothing was waiting when it did,
-   * and the browser's own Print command recorded none meanwhile. Then, when
-   * the press's record is all that waits, the page's list is the one from
-   * before the press again; when that record gave way to another tab's list
-   * and is waiting on it, the page's list is their list as the device holds
-   * it. Either way nothing is left waiting or scheduled, so no later save
-   * speaks of a printout that never left. A word of an older printout that
-   * this press alone caused is put away too. Whatever the press did not leave
-   * alone stays as it was: the planner's own change, a print the browser's own
-   * command recorded (that sheet did go out), an earlier print's word.
+   * and the browser's own Print command recorded none meanwhile. There are
+   * two cases, both for a record still waiting to be kept.
+   *
+   * The press's record is all that waits: the page's list is the one from
+   * before the press again; or, when that record gave way to another tab's
+   * list and is waiting on it, their list as the device holds it. Nothing is
+   * left waiting or scheduled, so no later save speaks of a printout that
+   * never left.
+   *
+   * A change was made on top of the record and waits with it (the planner
+   * left the paper and typed before the press's last save was answered): only
+   * the print is taken out. The page's list keeps that change, with the
+   * number and print day of the list the device holds (the list from before
+   * the press, or their list after a give-way), marked changed since its
+   * print; the change stays waiting and is tried again as any change is.
+   *
+   * A record the device has kept by then is not taken back in either case:
+   * that number went to no sheet. A word of an older printout that this press
+   * alone caused is put away too. Whatever the press did not leave alone
+   * stays as it was: a change that was waiting before the press, a print the
+   * browser's own command recorded (that sheet did go out), an earlier
+   * print's word.
    *
    * A held press then says that nothing was printed, but only when that is so
    * and nothing is left waiting; while a change still waits, the busy word the
@@ -360,6 +373,13 @@ const pressSession = new WeakMap<PrintPress, Session>();
  * them through `browserPrinting`.
  */
 const pressesGoing = new Set<PrintPress>();
+/**
+ * What the device held, as the press's plan last saw it, just before the press
+ * last recorded its print: the stamp of the copy loaded, and the last give-way
+ * known then. By these a press that ends with no dialog can tell whether its
+ * record has been kept since, and which list the device holds if not.
+ */
+const sawAtRecord = new WeakMap<PrintPress, { readonly loaded: Stamp | null; readonly gaveWay: Session["gaveWay"] }>();
 /**
  * The deletes asked for in this tab that are still going, on the page's plan
  * or on one it has left: one token each, there from the moment the delete is
@@ -957,6 +977,11 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         if (press.recorded === null) press.olderCopySaid = get().notice?.kind === "print-of-older-copy";
         if (get().changeWaiting()) press.waitingBefore = true;
         press.before = get().list;
+        // Noted for a press that ends with no dialog and a change typed on top of this record.
+        const session = current;
+        if (session !== null && pressSession.get(press) === session) {
+          sawAtRecord.set(press, { loaded: session.loaded, gaveWay: session.gaveWay });
+        }
         record();
         press.recorded = get().list;
       },
@@ -988,22 +1013,44 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           // may have recorded a print during that wait.
           const alone = isAlone();
           let tookBack = false;
-          if (alone && session.unsaved && !session.ordinary && session.running === null) {
+          if (alone && session.unsaved && session.running === null) {
             const onPage = get().list;
             const gaveWay = session.gaveWay;
-            let back: GuestList | null = null;
-            if (onPage === press.recorded) {
-              // The record is all that waits: the list from before the press is the page's list again.
-              back = press.before;
-            } else if (gaveWay !== null && onPage === gaveWay.shown) {
-              // Or the record gave way and is waiting on their list: their list, as the device holds it.
-              back = gaveWay.theirs;
-            }
-            if (back !== null) {
-              clearTimer(session);
-              nothingWaiting(session);
-              set({ list: back });
-              tookBack = true;
+            if (!session.ordinary) {
+              let back: GuestList | null = null;
+              if (onPage === press.recorded) {
+                // The record is all that waits: the list from before the press is the page's list again.
+                back = press.before;
+              } else if (gaveWay !== null && onPage === gaveWay.shown) {
+                // Or the record gave way and is waiting on their list: their list, as the device holds it.
+                back = gaveWay.theirs;
+              }
+              if (back !== null) {
+                clearTimer(session);
+                nothingWaiting(session);
+                set({ list: back });
+                tookBack = true;
+              }
+            } else {
+              // A change was made on top of the record and waits with it, so the record cannot be
+              // taken back whole. The list the device holds, as this plan last saw it, gives the
+              // paper its number and print day back: provided the record has not been kept.
+              const seen = sawAtRecord.get(press);
+              let base: GuestList | null = null;
+              if (seen !== undefined) {
+                if (gaveWay !== null && gaveWay !== seen.gaveWay) {
+                  // A save since the record gave way, so the device holds their list: unless something has been kept since.
+                  if (session.loaded !== null && sameStamp(session.loaded, stampOf(gaveWay.theirs))) base = gaveWay.theirs;
+                } else if (session.loaded === seen.loaded || (session.loaded !== null && seen.loaded !== null && sameStamp(session.loaded, seen.loaded))) {
+                  // Nothing has been kept since the record: the device holds the list from before it.
+                  base = press.before;
+                }
+              }
+              if (base !== null && onPage !== null) {
+                // Only the print is taken out. The planner's change stays on the page and stays waiting.
+                session.ifOther = null;
+                set({ list: { ...onPage, paperVersion: base.paperVersion, printedAt: base.printedAt, changedSincePrint: true } });
+              }
             }
           }
           const showing = get().notice?.kind;

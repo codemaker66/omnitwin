@@ -7,6 +7,7 @@ import { KIT_STORAGE_KEY } from "../../lib/guest-list/kit-switch.js";
 import { emptyGuestList, type Guest, type GuestList, type KitTable } from "../../lib/guest-list/model.js";
 import { createGuestListStore, stampOf, type GuestListStore, type Opened } from "../../lib/guest-list/store.js";
 import { AUTOSAVE_MS, useGuestListStore } from "../../stores/guest-list-store.js";
+import { GuestListPage } from "../GuestListPage.js";
 import { GuestPaperPage } from "../GuestPaperPage.js";
 
 // ---------------------------------------------------------------------------
@@ -2551,6 +2552,172 @@ describe("the guest paper page: the Print button holds its print while another t
       expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion, kept.list.printedAt, kept.list.changedSincePrint] : null)
         .toEqual(["Theirs", 1, "2026-11-15T10:00:05.000Z", true]);
       expect(within(tools()).getByText(PRINT_OF_OLDER_COPY_WORDS)).toBeTruthy();
+      expect(printSpy).not.toHaveBeenCalled();
+    } finally {
+      // Let go even when a check above failed, so the next case is not left waiting on this save.
+      lockWait.resolve(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  // A press the planner left has made no sheet. When the planner types on the list page before
+  // the press's last save is answered, that change waits with the press's record, so the record
+  // cannot be taken back whole: only the print is taken out of it. Both pages are the real ones.
+
+  const PRINTED_BEFORE = "2026-11-10T09:00:00.000Z";
+
+  /** A short list, printed as version 3 some days ago and changed since. */
+  function printedAndChangedSince(): GuestList {
+    return list180({ guests: list180().guests.slice(0, 3), paperVersion: 3, changedSincePrint: true, printedAt: PRINTED_BEFORE });
+  }
+
+  /** The paper and the real list page in one router: "Back to the list" leads to the list page itself. */
+  function openWithTheListPage(store: GuestListStore): void {
+    // The list page's one read of the plan (to count the room's tables) finds none here; the desk never waits for it.
+    mocks.getPublicConfig.mockRejectedValue(new Error("no plan is read here"));
+    render(
+      <MemoryRouter initialEntries={[`${PAPER}?kit=on`]}>
+        <Routes>
+          <Route path="/plan/:code/guests/paper" element={<GuestPaperPage store={store} />} />
+          <Route path="/plan/:code/guests" element={<GuestListPage store={store} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  /** Goes from the paper to the real list page by the paper's own link, and waits for the desk. */
+  async function backToTheRealList(): Promise<void> {
+    fireEvent.click(within(tools()).getByRole("link", { name: "Back to the list" }));
+    await turnsUntil(() => screen.queryByTestId("guest-list-desk") !== null);
+    expect(screen.queryByTestId("guest-paper-page")).toBeNull();
+  }
+
+  /** On the list page: one guest added through its own paste field. */
+  function addAGuestOnTheListPage(name: string): void {
+    fireEvent.click(screen.getByRole("button", { name: "Add guests" }));
+    fireEvent.change(screen.getByLabelText("Paste the names"), { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 guest" }));
+  }
+
+  function guestNames(list: GuestList): readonly string[] {
+    return list.guests.map((g) => g.name);
+  }
+
+  it("takes only the print out of a record the planner typed a guest on top of after leaving the paper: the guest stays and waits, and the paper is as before the press", async () => {
+    const backend = memoryBackend();
+    const { store, save, setBusy, holdNext, boundRunsOut } = busyWithALockWait(await storeHolding(printedAndChangedSince(), backend));
+    openWithTheListPage(store);
+    await paper("table-plan");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    try {
+      // Another tab holds the lock. Print: the press records version 4, and the save of that record waits.
+      setBusy(true);
+      holdNext();
+      fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+      await turnsUntil(() => save.mock.calls.length === 1);
+      expect([currentList().paperVersion, currentList().printedAt]).toEqual([4, "2026-11-15T10:00:00.000Z"]);
+
+      // The planner goes back to the list and adds a guest while that save still waits.
+      await backToTheRealList();
+      addAGuestOnTheListPage("Morag Example");
+      expect(guestNames(currentList())).toContain("Morag Example");
+
+      // The bound runs out: the save is answered busy, and the press ends with no dialog.
+      boundRunsOut();
+      await settle();
+      expect(printSpy).not.toHaveBeenCalled();
+      // No sheet went out, so the print is taken out of the list: its number and print day are those
+      // from before the press. The guest stays on the page, and still waits to be kept.
+      expect(guestNames(currentList())).toContain("Morag Example");
+      expect([currentList().paperVersion, currentList().printedAt, currentList().changedSincePrint]).toEqual([3, PRINTED_BEFORE, true]);
+      expect(state().changeWaiting()).toBe(true);
+      expect(screen.getByText(OTHER_TAB_BUSY_WORDS)).toBeTruthy();
+
+      // The next try is answered busy too: nothing has moved.
+      const tried = save.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_MS); });
+      expect(save).toHaveBeenCalledTimes(tried + 1);
+      expect(guestNames(currentList())).toContain("Morag Example");
+      expect([currentList().paperVersion, currentList().printedAt, currentList().changedSincePrint]).toEqual([3, PRINTED_BEFORE, true]);
+      expect(state().changeWaiting()).toBe(true);
+
+      // The other tab finishes, and the page tries again: the device holds the guest, and no print of this press.
+      setBusy(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_MS); });
+      await act(async () => { await state().flush(); });
+      expect(state().changeWaiting()).toBe(false);
+      const kept = await memoryStore(backend).open(PLAN_ID);
+      if (kept.kind !== "ready") throw new Error("the list was not kept");
+      expect(guestNames(kept.list)).toContain("Morag Example");
+      expect([kept.list.paperVersion, kept.list.printedAt, kept.list.changedSincePrint]).toEqual([3, PRINTED_BEFORE, true]);
+      expect(printSpy).not.toHaveBeenCalled();
+    } finally {
+      // Let go even when a check above failed, so the next case is not left waiting on this save.
+      boundRunsOut();
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes only the print out when the record gave way to another tab's list and the planner typed a guest during the next save's wait: their list and their print stand, with the guest", async () => {
+    const backend = memoryBackend();
+    const real = await storeHolding(printedAndChangedSince(), backend);
+    const lockWait = deferred<undefined>();
+    let armed = false;
+    let gaveWay = false;
+    let finished = false;
+    const save = vi.fn<GuestListStore["save"]>(async (list, loaded, opts) => {
+      if (armed) {
+        armed = false;
+        // Another tab renames the event and keeps it, just before the record of this print is saved.
+        await otherTabSaves(backend, (theirs) => ({ ...theirs, title: "Theirs", updatedAt: "2026-11-14T10:00:00.000Z" }));
+      }
+      if (gaveWay && !finished) {
+        // Once a save here has given way, a tab holds the list's lock past the bound, until it has finished.
+        await lockWait.promise;
+        return { kind: "busy" };
+      }
+      const answer = await real.save(list, loaded, opts);
+      if (answer.kind === "other-kept") gaveWay = true;
+      return answer;
+    });
+    openWithTheListPage({ ...real, save });
+    await paper("table-plan");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
+    try {
+      // Print: the record's save gives way to the other tab's list, and the save of the record on their list waits for the lock.
+      armed = true;
+      fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+      await turnsUntil(() => save.mock.calls.length === 2);
+      expect([currentList().title, currentList().paperVersion, currentList().printedAt]).toEqual(["Theirs", 4, "2026-11-15T10:00:00.000Z"]);
+
+      // The planner goes back to the list and adds a guest during that wait.
+      await backToTheRealList();
+      addAGuestOnTheListPage("Morag Example");
+
+      // The bound runs out: that save is answered busy, and the press ends with no dialog.
+      lockWait.resolve(undefined);
+      await settle();
+      expect(printSpy).not.toHaveBeenCalled();
+      // The page's list is theirs with the guest, under THEIR number and print day: no print of this press.
+      expect(currentList().title).toBe("Theirs");
+      expect(guestNames(currentList())).toContain("Morag Example");
+      expect([currentList().paperVersion, currentList().printedAt, currentList().changedSincePrint]).toEqual([3, PRINTED_BEFORE, true]);
+      expect(state().changeWaiting()).toBe(true);
+      // No sheet was made, so nothing speaks of a printout from an older copy.
+      expect(screen.queryByText(PRINT_OF_OLDER_COPY_WORDS)).toBeNull();
+
+      // The other tab finishes, and the page tries again: the device holds the same.
+      finished = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_MS); });
+      await act(async () => { await state().flush(); });
+      expect(state().changeWaiting()).toBe(false);
+      const kept = await memoryStore(backend).open(PLAN_ID);
+      if (kept.kind !== "ready") throw new Error("the list was not kept");
+      expect(kept.list.title).toBe("Theirs");
+      expect(guestNames(kept.list)).toContain("Morag Example");
+      expect([kept.list.paperVersion, kept.list.printedAt, kept.list.changedSincePrint]).toEqual([3, PRINTED_BEFORE, true]);
       expect(printSpy).not.toHaveBeenCalled();
     } finally {
       // Let go even when a check above failed, so the next case is not left waiting on this save.

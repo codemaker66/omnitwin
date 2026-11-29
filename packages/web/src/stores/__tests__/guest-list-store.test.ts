@@ -3343,7 +3343,10 @@ describe("guest list page state: a press of the Print button", () => {
     noticed.stop();
   });
 
-  it("takes nothing back when an ordinary change was made after the record: that change is still tried again, and kept", async () => {
+  /** A change as the list page makes one: it also marks the list changed since its print. */
+  const typed = (title: string) => (list: GuestList): GuestList => ({ ...list, title, changedSincePrint: true });
+
+  it("takes only the print out of a record an ordinary change was made on top of: the change stays, is still tried again, and is kept with no print", async () => {
     const { backend, store } = device();
     const { waits, say } = answering(store);
     await openedWith(waits);
@@ -3352,12 +3355,16 @@ describe("guest list page state: a press of the Print button", () => {
     say("busy");
     const press = state().beginPrint();
     state().recordPress(press, printAt(PRESSED_AT));
-    state().apply(titled("Typed during the press"));
+    state().apply(typed("Typed during the press"));
     expect(await state().flush()).toEqual({ busy: true });
+    expect([state().list?.paperVersion, state().list?.printedAt]).toEqual([1, PRESSED_AT]);
 
     await state().printNotMade(press, true);
-    expect([state().list?.title, state().list?.paperVersion]).toEqual(["Typed during the press", 1]);
+    // No sheet went out: the list is as never printed again, and the planner's change is still on it, still waiting.
+    expect([state().list?.title, state().list?.paperVersion, state().list?.printedAt, state().list?.changedSincePrint])
+      .toEqual(["Typed during the press", 0, null, true]);
     expect(state().changeWaiting()).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
     expect(noticed.kinds).not.toContain("print-held");
 
@@ -3366,8 +3373,101 @@ describe("guest list page state: a press of the Print button", () => {
     await state().flush();
     expect(state().changeWaiting()).toBe(false);
     const stored = await reopened(backend, PLAN_A);
-    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion] : null).toEqual(["Typed during the press", 1]);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt, stored.list.changedSincePrint] : null)
+      .toEqual(["Typed during the press", 0, null, true]);
     noticed.stop();
+  });
+
+  it("takes no print out of a record that was kept before the planner's change was typed on top of it: the device holds that record", async () => {
+    const { backend, store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    // The press's record is kept; the planner has left the paper by then, so no dialog opens.
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: false });
+    // A change typed on the list page then waits on a busy tab as the press ends.
+    say("busy");
+    state().apply(typed("Typed after the record was kept"));
+    expect(await state().flush()).toEqual({ busy: true });
+
+    await state().printNotMade(press, false);
+    // The device holds the record, so the page's list keeps it: one number used up.
+    expect([state().list?.title, state().list?.paperVersion, state().list?.printedAt])
+      .toEqual(["Typed after the record was kept", 1, PRESSED_AT]);
+    expect(state().changeWaiting()).toBe(true);
+
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt] : null)
+      .toEqual(["Typed after the record was kept", 1, PRESSED_AT]);
+  });
+
+  it("takes no print out of a record the planner typed on top of when the browser's own Print command printed while the press waited to end", async () => {
+    const { backend, store } = device();
+    const first = aLockWait();
+    const second = aLockWait();
+    let busy = false;
+    let tries = 0;
+    // Once busy, each save waits for the lock until the bound runs out, then answers busy; the third and later answer at once.
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (!busy) return store.save(list, loaded, opts);
+        tries += 1;
+        if (tries === 1) await first.promise;
+        if (tries === 2) await second.promise;
+        return { kind: "busy" };
+      },
+    };
+    await openedWith(waits);
+    const LATER = "2026-11-14T10:00:05.000Z";
+
+    busy = true;
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    // Flush A is the press's own. The planner, on the list page by now, types a change while its
+    // save waits; flush B is that page's (it keeps a change as it goes out of sight).
+    const a = state().flush();
+    await vi.advanceTimersByTimeAsync(0);
+    state().apply(typed("Typed during the press"));
+    const b = state().flush();
+    first.resolve(undefined);
+    expect(await a).toEqual({ busy: true });
+    expect(tries).toBe(2);
+
+    // The press, alone so far, waits for B's try before it ends.
+    let ended = false;
+    const ending = state().printNotMade(press, false).then(() => {
+      ended = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ended).toBe(false);
+
+    // During that wait the browser's own Print command prints: a sheet goes out as version 2.
+    state().browserPrinting();
+    printAt(LATER)();
+    expect([state().list?.paperVersion, state().list?.printedAt]).toEqual([2, LATER]);
+
+    second.resolve(undefined);
+    await ending;
+    await b;
+    // That sheet did go out, so nothing is taken out of the list: its number and print day stand.
+    expect([state().list?.title, state().list?.paperVersion, state().list?.printedAt, state().list?.changedSincePrint])
+      .toEqual(["Typed during the press", 2, LATER, false]);
+    expect(state().changeWaiting()).toBe(true);
+
+    // The other tab finishes: the device holds that sheet's number.
+    busy = false;
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(state().changeWaiting()).toBe(false);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt] : null)
+      .toEqual(["Typed during the press", 2, LATER]);
   });
 
   it("takes nothing back while a change that was waiting before the press waits with the record: that change is still tried again, and kept", async () => {
