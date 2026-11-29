@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../../constants/scale.js";
 import { resolveRoomGeometry, roomGeometries } from "../../data/room-geometries.js";
@@ -286,6 +288,37 @@ describe("a floor's main body (mainBodyCentre)", () => {
     near(moved(wallsOf("Reception Room"), 1, 0.01), 0, 0, "the Reception Room's north wall 1 cm out");
   });
 
+  it("takes a wall's line while it leans no more than a hundredth of its length from an axis, and not beyond", () => {
+    const adam = wallsOf("Robert Adam Room");
+    // The north wall, 11.4 m from (-5.7, -3.7) to (5.7, -3.7), its east end moved by 0.113 m (0.991/100) or 0.115 m (1.009/100).
+    const leaning = (dz: number): { readonly x: number; readonly z: number } => mainBodyCentre(floorOf(adam.map(([x, z], i) => (i === 1 ? [x, z + dz] as const : [x, z] as const))));
+    const under = leaning(0.113);
+    expect(Math.abs(under.x)).toBeLessThan(0.01);
+    expect(Math.abs(under.z - 0.0565)).toBeLessThan(0.001);
+    // Over the lean the wall gives no line, and the upper section has no north side to stand on.
+    const over = leaning(0.115);
+    expect(Math.hypot(over.x, over.z)).toBeGreaterThan(1);
+  });
+
+  it("finds the measured Robert Adam Room's larger section, its outline turned by up to 0.003 rad", () => {
+    // The measured outline, checked in with the surveyed-room tools: 64 corners, 22 lines along x and 20 along z.
+    const parsed: unknown = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../..", "tools/surveyed-rooms/robert-adam-room.room.json"), "utf8"));
+    const vertices = typeof parsed === "object" && parsed !== null && "walls" in parsed && typeof parsed.walls === "object" && parsed.walls !== null && "vertices" in parsed.walls ? parsed.walls.vertices : undefined;
+    if (!Array.isArray(vertices)) throw new Error("the measured outline has no walls.vertices");
+    const measured: Polygon = vertices.map((vertex: unknown) => {
+      if (!Array.isArray(vertex) || typeof vertex[0] !== "number" || typeof vertex[1] !== "number") throw new Error("a corner is not [x, z]");
+      return [vertex[0], vertex[1]] as const;
+    });
+    expect(measured).toHaveLength(64);
+    for (const angle of [-0.003, -0.002, -0.001, 0, 0.001, 0.002, 0.003]) {
+      const floor = floorOf(measured.map(([x, z]) => [x * Math.cos(angle) - z * Math.sin(angle), x * Math.sin(angle) + z * Math.cos(angle)] as const));
+      const centre = mainBodyCentre(floor);
+      // Searched, not the bounds' middle (on the steps): the larger section about (0.07, -4.79).
+      expect(Math.hypot(centre.x - floorCentre(floor).x, centre.z - floorCentre(floor).z), `turned ${String(angle)} rad`).toBeGreaterThan(4);
+      expect(Math.hypot(centre.x - 0.0695, centre.z + 4.7945), `turned ${String(angle)} rad`).toBeLessThan(0.05);
+    }
+  });
+
   it("is found in milliseconds on outlines of 96 to 150 corners, and is the middle of the bounds where no wall runs near an axis or the lines are more than its budget", () => {
     const ellipse = floorOf(tracedEllipse(128));
     const scattered = floorOf(scatteredRectangle(96));
@@ -304,10 +337,13 @@ describe("a floor's main body (mainBodyCentre)", () => {
     for (const [floor, centre] of [[ellipse, centres[0]], [overBudget, centres[2]]] as const) {
       expect(centre).toEqual(floorCentre(floor));
     }
-    // The scattered rectangle's walls lean under a hundredth of their length, so it is searched: its main body is itself.
+    // The scattered rectangle's walls lean under a hundredth of their length, so it is searched: its main body is
+    // itself, within a centimetre of the bounds' middle but not on it, as a fall-back would be.
     const scatteredCentre = centres[1];
     if (scatteredCentre === undefined) throw new Error("no centre");
-    expect(Math.hypot(scatteredCentre.x - floorCentre(scattered).x, scatteredCentre.z - floorCentre(scattered).z)).toBeLessThan(0.01);
+    const fromMiddle = Math.hypot(scatteredCentre.x - floorCentre(scattered).x, scatteredCentre.z - floorCentre(scattered).z);
+    expect(fromMiddle).toBeGreaterThan(0);
+    expect(fromMiddle).toBeLessThan(0.01);
     // At the budget the search runs: its main body is the larger part of the floor, off the bounds' middle.
     const searched = centres[3];
     if (searched === undefined) throw new Error("no centre");

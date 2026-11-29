@@ -188,7 +188,7 @@ const MAIN_BODY_LEAN = 1 / 100;
 /** Lines of walls nearer each other than this are one line to mainBodyCentre, metres. */
 const MAIN_BODY_LINE_MERGE_M = 0.01;
 
-/** One line a rectangle's side may run along: the lines of walls within MAIN_BODY_LINE_MERGE_M of each other, lowest to highest. */
+/** One line a rectangle's side may run along: the span of one or more walls near an axis, lowest to highest. */
 interface MainBodyLine {
   readonly lo: number;
   readonly hi: number;
@@ -196,28 +196,28 @@ interface MainBodyLine {
 
 /**
  * The lines along each axis that a main body's sides may run along, render
- * space: those of every wall within MAIN_BODY_LEAN of the axis, each end of a
- * wall giving its own value, and values within MAIN_BODY_LINE_MERGE_M of the
- * next merged into one line. A measured wall a hair or a centimetre off the
- * axis still gives its line.
+ * space: one for every wall within MAIN_BODY_LEAN of the axis, the span of
+ * its two ends, and spans within MAIN_BODY_LINE_MERGE_M of each other merged
+ * into one line. A measured wall a hair or a centimetre off the axis still
+ * gives its line, and a leaning wall gives one line, not two.
  */
 function mainBodyLines(floor: RoomFloor): { readonly x: readonly MainBodyLine[]; readonly z: readonly MainBodyLine[] } {
-  const xs: number[] = [];
-  const zs: number[] = [];
+  const xs: (readonly [number, number])[] = [];
+  const zs: (readonly [number, number])[] = [];
   for (const edge of floor.edges) {
     const dx = edge.bx - edge.ax;
     const dz = edge.bz - edge.az;
     const length = Math.hypot(dx, dz);
-    if (Math.abs(dx) <= length * MAIN_BODY_LEAN) xs.push(edge.ax, edge.bx);
-    else if (Math.abs(dz) <= length * MAIN_BODY_LEAN) zs.push(edge.az, edge.bz);
+    if (Math.abs(dx) <= length * MAIN_BODY_LEAN) xs.push([Math.min(edge.ax, edge.bx), Math.max(edge.ax, edge.bx)]);
+    else if (Math.abs(dz) <= length * MAIN_BODY_LEAN) zs.push([Math.min(edge.az, edge.bz), Math.max(edge.az, edge.bz)]);
   }
   const merge = toRenderSpace(MAIN_BODY_LINE_MERGE_M);
-  const merged = (values: number[]): MainBodyLine[] => {
+  const merged = (spans: (readonly [number, number])[]): MainBodyLine[] => {
     const lines: { lo: number; hi: number }[] = [];
-    for (const value of values.sort((a, b) => a - b)) {
+    for (const [lo, hi] of spans.sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
       const last = lines[lines.length - 1];
-      if (last !== undefined && value - last.hi <= merge) last.hi = value;
-      else lines.push({ lo: value, hi: value });
+      if (last !== undefined && lo - last.hi <= merge) last.hi = Math.max(last.hi, hi);
+      else lines.push({ lo, hi });
     }
     return lines;
   };
