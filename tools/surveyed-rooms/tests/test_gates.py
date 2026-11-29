@@ -1847,6 +1847,14 @@ class Things(unittest.TestCase):
         from roombuild import publish  # noqa: PLC0415
         (entry,) = self.report["things"]
         self.assertEqual(entry["config"], TABLE)
+        # the frame it was cut in: the room's transform and its wall's place in the scan, as JSON keeps them
+        self.assertEqual(entry["frame"], json.loads(json.dumps(self.things.frame(self.cfg, TABLE))))
+        self.assertEqual((sorted(entry["frame"]), sorted(entry["frame"]["walls"]), sorted(entry["frame"]["walls"]["window"])),
+                         (["transform", "walls"], ["window"], ["cornerE57", "normalE57", "uE57"]))
+        # the scan's floor here lies 4 mm ABOVE the plane, and the table's own faces begin on the plane: nothing was laid on it
+        self.assertEqual(entry["floor"], dict(cornersLaid=0, lowest=0.0))
+        self.assertGreater(entry["usualDensity"], 0)
+        self.assertEqual(sorted(entry["files"]), ["thing-table.bin", "thing-table.webp"])
         for name, facts in entry["files"].items():
             self.assertEqual((facts["bytes"], facts["sha256"]), (len(self.outputs[name]), self.things.sha256(self.outputs[name])))
         self.assertEqual(publish.output_files(self.room)[-2:], ["thing-table.bin", "thing-table.webp"])
@@ -1892,6 +1900,8 @@ class Things(unittest.TestCase):
         ghost = dict(TABLE, id="ghost", walls=[dict(wall="window", u=[4.5, 5.5], d=[0.07, 1.5])], mirror=dict(wall="window", about=5.0, keep="left"))
         write_room(work, dict(self.cfg, things=[ghost]))
         shutil.copytree(os.path.join(self.work, "data"), os.path.join(work, "data"))
+        # a report an earlier run left: the step takes it away before it cuts, so a step that stops leaves none to be believed
+        shutil.copyfile(os.path.join(self.work, "proj", "things.json"), os.path.join(work, "proj", "things.json"))
         r = subprocess.run([sys.executable, "-X", "utf8", STEP_PY, "things", "room.json"], cwd=work, env=ENV, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         self.assertNotEqual(r.returncode, 0)

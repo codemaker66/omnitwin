@@ -650,14 +650,20 @@ def things_block(room):
 
 def things_report():
     """The things step's report (proj/things.json) as {id: entry}, or None where there is none or it is
-    not one this publish can read: every entry must hold the record's keys, the config entry it was cut
-    for and its files' sizes and hashes (a report cut short, or one an older step wrote, does not)."""
-    report = _json(os.path.join("proj", things_step.REPORT))
+    not one this publish can read: a file that is not JSON (one cut short, or empty), or an entry that
+    does not hold the record's keys, the config entry and the frame it was cut for, and the size and
+    hash of each of its two files, by their names (a report an older step wrote does not)."""
+    try:
+        report = _json(os.path.join("proj", things_step.REPORT))
+    except ValueError:              # not JSON, or not UTF-8: both are ValueErrors
+        return None
     entries = report.get("things") if isinstance(report, dict) else None
     if not isinstance(entries, list):
         return None
     for entry in entries:
-        if not (isinstance(entry, dict) and all(key in entry for key in (*THING_KEYS, "config", "files")) and isinstance(entry["files"], dict)
+        if not (isinstance(entry, dict) and all(key in entry for key in (*THING_KEYS, "config", "frame", "files"))
+                and is_text(entry["id"], THING_ID) and isinstance(entry["files"], dict)
+                and set(entry["files"]) == set(roomlib.thing_files(entry["id"]))
                 and all(isinstance(f, dict) and "bytes" in f and "sha256" in f for f in entry["files"].values())):
             return None
     return {entry["id"]: entry for entry in entries}
@@ -667,10 +673,11 @@ def things_problems(room):
     """What stands between a room's things and their publishing: no report, or one this publish cannot
     read; a thing the report does not hold, or holds for another version of its config entry (the whole
     entry is compared, its notes too: any change to it since the things step ran, and the step runs
-    again); a file that is not the one that step wrote (its size and SHA-256 are in the
-    report), or a mesh file whose header and bounding box are not what the report says (the web's
-    reader holds the record's counts and bounds to the file). The record's block is copied from the
-    report, so this is what ties the record to the files beside it."""
+    again) or for another frame (the room's transform or one of the thing's walls moved: the same
+    boxes then hold another part of the scan); a file that is not the one that step wrote (its size
+    and SHA-256 are in the report), or a mesh file whose header and bounding box are not what the
+    report says (the web's reader holds the record's counts and bounds to the file). The record's
+    block is copied from the report, so this is what ties the record to the files beside it."""
     if not room.things():
         return []
     where = f"proj/{things_step.REPORT}"
@@ -687,6 +694,9 @@ def things_problems(room):
             continue
         if entry["config"] != thing:
             out.append(f"thing {thing['id']}: {where} holds it as cut for another version of its config entry (a box, a repair or a note "
+                       "changed since the things step ran): run the things step again")
+        if entry["frame"] != json.loads(json.dumps(things_step.frame(room.cfg, thing))):
+            out.append(f"thing {thing['id']}: {where} holds it as cut in another frame (the room's transform or one of its walls "
                        "changed since the things step ran): run the things step again")
         for name, want in entry["files"].items():
             path = os.path.join("proj", name)

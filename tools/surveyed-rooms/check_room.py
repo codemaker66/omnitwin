@@ -577,9 +577,9 @@ def check_things(rep, room, wmap):
     wall itself) and end under its walls' tops; together the boxes hold some of the plan, all of it
     inside the outline; a drop box overlaps the first wall's box, or it could drop nothing; a mirror
     names one of the thing's walls, its plane lies inside that wall's box, and the reflection of the
-    side it keeps is inside the outline too; and `closeHoles` is no longer than the shortest outline a
-    piece of `leastArea` can have (a circle's), so that no piece's own outline is closed as a hole. The
-    file names an id gives are held to the length a published name may have."""
+    side it keeps is inside the outline too. The file names an id gives are held to the length a
+    published name may have. `closeHoles` is held to nothing here: which loops are holes is the
+    step's to tell, on the mesh (roombuild/things.py, close_holes)."""
     verts = room["walls"]["vertices"]
     count = len(verts)
 
@@ -627,12 +627,6 @@ def check_things(rep, room, wmap):
                 rep.error(f"{label}: its mirror's plane u = {mirror['about']} is not inside its box on wall {mirror['wall']} "
                           f"(u {box['u'][0]}..{box['u'][1]})")
                 sound = False
-        close = t.get("closeHoles")
-        if close is not None and t["leastArea"] < close * close / (4 * math.pi):
-            # No outline is shorter than a circle's: a piece of area a has one of 2 * sqrt(pi * a) at least.
-            rep.error(f"{label}: closeHoles {close:g} with leastArea {t['leastArea']:g}: a piece that small may have an outline as short as "
-                      f"{2 * math.sqrt(math.pi * t['leastArea']):.2f} m round, and it would be closed as if it were a hole: give leastArea "
-                      f"{math.ceil(1000 * close * close / (4 * math.pi)) / 1000:g} or more, or a smaller closeHoles")
         first = t["walls"][0]
         for k, drop in enumerate(t.get("drop", [])):
             for axis, (a0, a1), (b0, b1) in (("u", drop["u"], first["u"]), ("d", drop["d"], first["d"]), ("y", drop["y"], t["y"])):

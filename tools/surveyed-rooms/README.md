@@ -98,30 +98,39 @@ steps.
   sideboard), cut from the scan's own mesh by the things step and published beside the survey as
   `thing-<id>.bin` and `thing-<id>.webp`. They are not `freeStanding`, which is for modelled solids
   (columns). A thing is what lies in every one of its `walls`' boxes (`u` along the wall, `d`
-  before its plane) and in its height range `y`. In order: the triangles whose three corners all
+  before its plane) and in its height range `y`, measured from the floor's plane. That plane is
+  one height for the whole room and the scan's own floor lies a centimetre or two either side of
+  it (13 mm below it under the Saloon's sideboard), so the step first lays every corner of the
+  scan that is up to 5 cm below the plane on it: a `y` from 0 then takes a leg's faces down to
+  the floor wherever the scan has it, and no thing reaches under the floor a reader draws. In
+  order: the triangles whose three corners all
   lie in the boxes; less the floor's own (those wholly within 2 cm of it, and those that touch it
   and lie within 45 degrees of level: the floor as the mesh draws it up to a foot); less those the
-  scan has no picture of (under 0.3 of the cut's own texels a metre, taken as the median by area:
-  a face the scan never saw has one texel or a sliver, and would draw as a shard of one colour);
+  scan has no picture of (under 0.3 of the scan's usual texels a metre, the median of its whole
+  mesh by area: a face the scan never saw has one texel or a sliver, and would draw as a shard of
+  one colour);
   less those whose centre lies in a
   `drop` box (something else that stood in the box, in the first wall's frame); less every
   connected piece then smaller than `leastArea` (corners within 2 mm of each other are one: a
   distance, joined through the corners between, since a texture seam's copies of a corner stand up
-  to 1.4 mm apart in the Saloon's mesh). `mirror` is for a
+  to 1.4 mm apart in the Saloon's mesh; and a piece is triangles joined side to side, so what
+  hangs on a thing by one corner is a piece of its own). `mirror` is for a
   symmetrical thing the scan saw one side of: it is cut on the plane `u = about` of one of its
   walls, every triangle that crosses the plane being cut on it, the `keep` side stays and its
   reflection stands in for the other, the two sharing the corners on the plane. `closeHoles`
   closes each plain open loop of edges (one that neither forks nor stops) no longer round than
   that many metres with a fan coloured from its rim; the back and the underside, which no scan
-  saw, stay open. It may be no longer than the shortest outline a piece of `leastArea` can have
-  (a circle's, 2 x the square root of pi x `leastArea`), or a small piece's own outline would be
-  closed as a hole. Start each box clear of what
+  saw, stay open. So does a loop that may be its own piece's outline: one whose piece has no more
+  area than a circle that long round. No flat shape has an outline shorter than the circle's of
+  its own area, so a flat piece is never given a second skin, whatever `leastArea` and
+  `closeHoles` are; the cost is that a frame too thin to tell from an outline keeps its hole.
+  Start each box clear of what
   is the wall's own and stands before its plane (a dado, its rail, a skirting): the wall's relief
   already carries those, and how far they stand differs from wall to wall. Where a thing touches
   such a wall in the mesh no box parts them, and a `drop` box may take the wall's slivers.
   `check_room.py` holds the boxes to their walls and, together, to the outline (with the
-  reflection of a mirror's kept side), the mirror's plane to its wall's box, each drop box to
-  the thing and `closeHoles` to `leastArea`. `roombuild/things.py` says what the step does and how its mesh file is laid out.
+  reflection of a mirror's kept side), the mirror's plane to its wall's box and each drop box to
+  the thing. `roombuild/things.py` says what the step does and how its mesh file is laid out.
 - **Stations**: list every one the room uses. `room` stations must lie inside the outline;
   `doorway` stations name the opening they stand in or just beyond (up to 2 m beyond its face);
   `outside` stations need a note.
@@ -368,15 +377,20 @@ everything a reader needs to place the published files, and more that it drops.
   refuses). A thing's mesh is `"VTH1"`, three little-endian uint32 (corners, triangles, bytes of an
   index: 2 for 65,535 corners or fewer, else 4), the positions (float32 x y z, planner frame,
   metres), the texture positions (float32 u v, v up from the picture's bottom), the indices, and
-  zero bytes to a multiple of four; its picture is the texture pages it uses, side by side, with
-  only the thing's own texels kept (every other texel of a page, which is some other part of the
-  room, takes the nearest of the thing's colours) and each page in a gutter of 8 texels of its
-  own edge (a face that reaches its page's edge is then never coloured from the page beside
-  it). The
+  zero bytes to a multiple of four; its picture is the texture pages it uses, side by side. Of a
+  page only the texels the thing's triangles read are kept as the scan has them (those whose
+  centres lie within a texel of a triangle's place in the page); every other texel, which is
+  some other part of the room, takes the colour of the nearest kept one. Each page lies in a
+  gutter of 8 texels of its own edge, so a face that reaches its page's edge is not coloured
+  from the page beside it, drawn at full size or down to a sixteenth of it (the Saloon's pages
+  are 512 texels; smaller than a sixteenth, a page's edge takes some of its neighbour). The
   block is the things step's own report (`proj/things.json`), which also holds each file's size
-  and SHA-256 and the config entry the thing was cut for. So `--publish` first holds the files to
-  the report: a config entry that changed since the step ran, a file that is not the step's, a
-  mesh the reader would refuse, or counts and bounds that are not the mesh file's own stop it,
+  and SHA-256, the config entry the thing was cut for and the frame it was cut in (the room's
+  transform and its walls' places in the scan). The step takes an old report away before it
+  cuts and writes the new one last, whole or not at all. So `--publish` first holds the files to
+  the report: a report that is not whole, a config entry or a frame that changed since the step
+  ran, a file that is not the step's, a mesh the reader would refuse, or counts and bounds that
+  are not the mesh file's own stop it,
   with nothing copied. `record_faults` holds the block to the reader's shapes and to the record
   (both names in `files` and nowhere else, the mesh file's length the one its counts make, the
   bounds inside the outline's box and the room's height).

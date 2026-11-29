@@ -532,10 +532,6 @@ class CheckRoom(unittest.TestCase):
                 (lambda r: r["things"][1]["drop"][0].__setitem__("u", [6.0, 6.5]),
                  "thing counter: drop box 0: u 6.0..6.5 lies outside the thing's own u 2.66..4.95 (wall front's frame): it would drop nothing"),
                 (lambda r: r["things"][1]["drop"][1].__setitem__("y", [0.2, 0.0]), "thing counter: drop box 1: y 0.2..0.0 is not in order"),
-                # a piece of 0.01 m2 may have an outline of 0.35 m, which closeHoles 0.75 would close as a hole
-                (thing(1, "leastArea", 0.01), "thing counter: closeHoles 0.75 with leastArea 0.01: a piece that small may have an outline as short as 0.35 m round"),
-                (thing(1, "leastArea", 0.01), "give leastArea 0.045 or more, or a smaller closeHoles"),
-                (thing(0, "closeHoles", 2.0), "thing piano: closeHoles 2 with leastArea 0.07"),
                 (thing(0, "id", "p" * 130), "characters (limit 128): give a shorter id"),
                 (lambda r: r["survey"]["outputs"].__setitem__("relief", "thing-piano.bin"), "survey.outputs: thing-piano.bin is named twice"),
                 # the schema's own refusals
@@ -554,6 +550,10 @@ class CheckRoom(unittest.TestCase):
         said = self.errors(far_end)
         self.assertIn("thing counter: the reflection of its left side: outside the room's outline", said)
         self.assertNotIn("its walls' boxes", said)
+        # closeHoles and leastArea are held to nothing between them: the step itself leaves open a loop that may
+        # be its own part's outline (roombuild/things.py, close_holes), whatever the two are
+        self.assertEqual(self.errors(thing(1, "leastArea", 0.001)), "")
+        self.assertEqual(self.errors(thing(0, "closeHoles", 2.0)), "")
         # a room without the key, and one with an empty list, are as before
         self.assertEqual(self.errors(lambda r: r.pop("things")), "")
         self.assertEqual(self.errors(lambda r: r.__setitem__("things", [])), "")
@@ -962,12 +962,40 @@ class SurveyRecord(unittest.TestCase):
         self.assertIn("things: proj/things.json is missing (the things step has not run)", said)
         self.assertIn("survey.json: things is None, not a list (the things step has not run)", said)
 
-        # a report cut short, or one an older step wrote, is refused in words and not by a traceback
-        for spoiled in (dict(things=[dict(id="piano", name="Grand piano")]), dict(things="none"), ["piano"]):
-            room, work = self.staged(SALOON, "publish-things-cut-short")
+        # the room moved under the things: the same boxes would now hold another part of the scan
+        _, work = self.staged(SALOON, "publish-things-frame")
+        for name, change in (("floor", lambda r: r["transform"].__setitem__("floorZ", r["transform"]["floorZ"] + 0.05)),
+                             ("centre", lambda r: r["transform"]["centre"].__setitem__(0, r["transform"]["centre"][0] + 0.1))):
+            path, _ = variant(SALOON, f"saloon-things-frame-{name}.room.json", change)
+            said = refused(Room(path, work), work)
+            self.assertIn("thing piano: proj/things.json holds it as cut in another frame (the room's transform or one of its walls changed since the things step ran): run the things step again", said)
+            self.assertIn("thing counter: proj/things.json holds it as cut in another frame", said)
+        # ... and a note on the transform is not a move
+        path, _ = variant(SALOON, "saloon-things-frame-note.room.json", lambda r: r["transform"].__setitem__("note", "said another way"))
+        self.assertEqual(self.inside(work, lambda: publish.things_problems(Room(path, work))), [])
+
+        # a report an older step wrote, or one with a file's facts missing, is refused in words and not by a traceback
+        room, work = self.staged(SALOON, "publish-things-cut-short")
+        with open(os.path.join(work, "proj", "things.json"), encoding="utf-8") as f:
+            whole = f.read()
+        good = json.loads(whole)
+        without_frame = dict(things=[{key: value for key, value in entry.items() if key != "frame"} for entry in good["things"]])
+        no_files = dict(things=[dict(entry, files={}) for entry in good["things"]])
+        one_file = dict(things=[dict(entry, files={entry["mesh"]: entry["files"][entry["mesh"]]}) for entry in good["things"]])
+        for spoiled in (dict(things=[dict(id="piano", name="Grand piano")]), dict(things="none"), ["piano"], without_frame, no_files, one_file):
             with open(os.path.join(work, "proj", "things.json"), "w", encoding="utf-8") as f:
                 json.dump(spoiled, f)
             self.assertIn("things: proj/things.json is not a report of the things step as it now is: run that step again", refused(room, work))
+        # and so is a file that is no JSON at all: one cut short half way (a write that was stopped), an empty one, one that is not text
+        for spoiled in (whole[:len(whole) // 2].encode(), b"", b"\xff\xfe\x00"):
+            with open(os.path.join(work, "proj", "things.json"), "wb") as f:
+                f.write(spoiled)
+            self.assertIn("things: proj/things.json is not a report of the things step as it now is: run that step again", refused(room, work))
+            self.assertIsNone(self.inside(work, publish.things_report))
+        # the whole report again, and nothing stands in the way
+        with open(os.path.join(work, "proj", "things.json"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(whole)
+        self.assertEqual(self.inside(work, lambda: publish.things_problems(room)), [])
 
     def test_walls_follow_the_outline_and_images_their_sizes(self):
         """A reader pairs walls with outline segments by position, so the record's walls are in
