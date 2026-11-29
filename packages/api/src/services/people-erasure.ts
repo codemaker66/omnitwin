@@ -1462,6 +1462,49 @@ export function holdsWrittenName(name: string, copy: WrittenCopy): boolean {
   return "cut" in after ? name === after.cut : name.startsWith(after.startsWith) && name.length > after.startsWith.length;
 }
 
+/** An enquiry's name in both makers' forms: the join's (joinedNameOf) and the live writers' (writtenCopyOf). */
+interface Copies {
+  readonly joined: string | null;
+  readonly written: WrittenCopy;
+}
+
+function copiesOf(enquiry: { readonly name: string; readonly email: string }): Copies {
+  return { joined: joinedNameOf(enquiry.name), written: writtenCopyOf(enquiry) };
+}
+
+/**
+ * Who made an event for a record, as the one definition says (eventsMadeFor's made_by). An event's columns are
+ * tested for a copy in its maker's form only: each maker writes only its own form, so the other maker's form on an
+ * event was typed by a person, and a name typed since stays. No event is made by both today (the join records
+ * nothing on the event, and never makes an event a writer made); one that were would be tested in either form,
+ * since each would be a maker's copy.
+ */
+interface MadeByWhom {
+  readonly join: boolean;
+  readonly writer: boolean;
+}
+
+/** Whether a column holds the join's copy of the name (the name trimmed and cut; there is none of a blank name or one
+ *  holding an "@"). */
+function inJoinsForm(value: string | null, copy: Copies): boolean {
+  return value !== null && copy.joined !== null && value === copy.joined;
+}
+
+/** Whether a client name holds the live writers' copy of the name (the name as stored, unless the writers copy none). */
+function inWritersClient(value: string | null, copy: Copies): boolean {
+  return value !== null && copy.written.client !== null && value === copy.written.client;
+}
+
+/** Whether an event's name holds a copy of the name in its maker's form. */
+function holdsCopiedName(name: string, copy: Copies, by: MadeByWhom): boolean {
+  return (by.join && inJoinsForm(name, copy)) || (by.writer && holdsWrittenName(name, copy.written));
+}
+
+/** Whether an event's client name holds a copy of the name in its maker's form. */
+function holdsCopiedClient(client: string | null, copy: Copies, by: MadeByWhom): boolean {
+  return (by.join && inJoinsForm(client, copy)) || (by.writer && inWritersClient(client, copy));
+}
+
 /** An event the pass or an edit may change, as read under the erasure's or the edit's lock on it. */
 const ChangeableEvent = z.object({
   id: z.string(),
@@ -1548,12 +1591,13 @@ async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
  *     client name, whatever they hold;
  *   - one something still points at may be in use, so a name typed on it
  *     since stays: it loses its name while that holds a copy of the name of
- *     an enquiry removed here, in either maker's form (the join's: the name
- *     trimmed and cut; a live writer's: writtenCopyOf), and its client name
+ *     an enquiry removed here in its maker's form (the join's: the name
+ *     trimmed and cut; a live writer's: writtenCopyOf; never the other
+ *     maker's, which only a person can have typed there), and its client name
  *     while that is such a copy;
  *   - an event made for a deal or a proposal of the removed enquiry loses only
- *     its client name, on the same test; its own name is the deal's or the
- *     proposal's.
+ *     its client name, on the same test in that event's maker's form; its own
+ *     name is the deal's or the proposal's.
  * An event the join made is then named "Event", as the join names one; an
  * event a live writer made takes the house's own name for an event with no
  * title (its occasion and day, untitledEventName), computed here from the row
@@ -1569,10 +1613,7 @@ async function unnameLeftEvents(
 ): Promise<readonly string[]> {
   const reached = distinct([...records.eventIds, ...records.nearby.eventIds]);
   if (reached.length === 0) return [];
-  const copies = removed.map((row) => ({ joined: joinedNameOf(row.name), written: writtenCopyOf(row) }));
-  const holdsName = (name: string): boolean => copies.some((copy) => name === copy.joined || holdsWrittenName(name, copy.written));
-  const holdsClient = (client: string | null): boolean =>
-    client !== null && copies.some((copy) => client === copy.joined || client === copy.written.client);
+  const copies = removed.map(copiesOf);
   // Made for an enquiry that no longer exists: one removed here, or one that went before it.
   const goneEnquiry: MadeForRecords = { enquiry: (id) => sql`not exists (select 1 from "enquiries" as "gone" where "gone"."id" = ${id})` };
   const itsDealsAndProposals: MadeForRecords = {
@@ -1585,19 +1626,22 @@ async function unnameLeftEvents(
     select "ev"."id", "ev"."name", "ev"."client_name", "ev"."event_type", "ev"."starts_at",
       ${madeIn(records.venueId, goneEnquiry, "writer")} as "gone_by_writer",
       ${madeIn(records.venueId, goneEnquiry, "join")} as "gone_by_join",
-      (${madeIn(records.venueId, itsDealsAndProposals, "writer")} or ${madeIn(records.venueId, itsDealsAndProposals, "join")}) as "for_deal_or_proposal",
+      ${madeIn(records.venueId, itsDealsAndProposals, "writer")} as "deal_by_writer",
+      ${madeIn(records.venueId, itsDealsAndProposals, "join")} as "deal_by_join",
       ${unused} as "unused"
     from "events" as "ev"
     where "ev"."id" in (${sql.join(reached.map((id) => sql`${id}::uuid`), sql`, `)})`);
   const rows = z.array(ChangeableEvent.extend({
-    gone_by_writer: z.boolean(), gone_by_join: z.boolean(), for_deal_or_proposal: z.boolean(), unused: z.boolean(),
+    gone_by_writer: z.boolean(), gone_by_join: z.boolean(), deal_by_writer: z.boolean(), deal_by_join: z.boolean(), unused: z.boolean(),
   })).parse(read.rows);
   const timeZone = await venueClock(tx, records.venueId);
   const changes = rows.flatMap((row) => {
-    const forGone = row.gone_by_writer || row.gone_by_join;
-    const orphan = forGone && row.unused;
-    const nameGoes = orphan || (forGone && holdsName(row.name));
-    const clientGoes = orphan || ((forGone || row.for_deal_or_proposal) && holdsClient(row.client_name));
+    const gone: MadeByWhom = { join: row.gone_by_join, writer: row.gone_by_writer };
+    const forItsDeal: MadeByWhom = { join: row.deal_by_join, writer: row.deal_by_writer };
+    const orphan = (gone.join || gone.writer) && row.unused;
+    const nameGoes = orphan || copies.some((copy) => holdsCopiedName(row.name, copy, gone));
+    const clientGoes = orphan || copies.some((copy) =>
+      holdsCopiedClient(row.client_name, copy, gone) || holdsCopiedClient(row.client_name, copy, forItsDeal));
     const name = !nameGoes ? row.name : row.gone_by_join ? UNNAMED_EVENT : untitledEventName(row, timeZone);
     const client = clientGoes ? null : row.client_name;
     return name === row.name && client === row.client_name ? [] : [{ id: row.id, name, client }];
@@ -1624,15 +1668,16 @@ export interface EnquiryNaming {
  * name typed since stays:
  *   - an event made for the enquiry: its name and its client name;
  *   - an event made for a deal or a proposal of the enquiry: its client name.
- * A copy in the join's form (the name trimmed and cut) takes the new name in
- * that form, or "Event" and no client when the join would copy none. A name
- * in a live writer's form (writtenCopyOf) takes the new who and keeps what
- * followed the old one (the occasion, or what staff typed after it), cut to
- * the column as an event is named; the house's own name for an event with no
- * title when the writers' title would name nobody. A client name in that form
- * takes the new name as the writers copy it, or none. Where a column holds a
- * copy in both forms (a name with no occasion), the form of the event's maker
- * decides. Nothing changes when the old name gave no copy in either form.
+ * Each column is tested in its event's maker's form only (MadeByWhom). On an
+ * event the join made, a copy in the join's form (the name trimmed and cut)
+ * takes the new name in that form, or "Event" and no client when the join
+ * would copy none. On an event a live writer made, a name in the writers' form
+ * (writtenCopyOf) takes the new who and keeps what followed the old one (the
+ * occasion, or what staff typed after it), cut to the column as an event is
+ * named; the house's own name for an event with no title when the writers'
+ * title would name nobody; and a client name in that form takes the new name
+ * as the writers copy it, or none. Nothing changes when the old name gave no
+ * copy in either form.
  * Since what follows the who is kept, an edit of the enquiry's occasion alone
  * carries nothing (writeEnquiryEdit calls this only when the name changes).
  * Returns the events changed.
@@ -1641,9 +1686,8 @@ export async function followEnquiryName(
   tx: PeopleTx,
   input: { readonly enquiryId: string; readonly venueId: string; readonly from: EnquiryNaming; readonly to: EnquiryNaming },
 ): Promise<readonly string[]> {
-  const joinedBefore = joinedNameOf(input.from.name);
-  const writtenBefore = writtenCopyOf(input.from);
-  if (joinedBefore === null && writtenBefore.alone === null && writtenBefore.client === null) return [];
+  const before = copiesOf(input.from);
+  if (before.joined === null && before.written.alone === null && before.written.client === null) return [];
   const joinedAfter = joinedNameOf(input.to.name);
   const writtenAfter = writtenCopyOf(input.to);
   const enquiryId = sql`${input.enquiryId}::uuid`;
@@ -1670,20 +1714,15 @@ export async function followEnquiryName(
   if (rows.length === 0) return [];
   const timeZone = await venueClock(tx, input.venueId);
   const changes = rows.flatMap((row) => {
-    const forTheEnquiry = row.it_by_writer || row.it_by_join;
-    const byTheJoin = forTheEnquiry ? row.it_by_join : row.deal_by_join;
+    // The event's maker, for the enquiry (its name and client) and for any made for its deal or proposal (the client).
+    const it: MadeByWhom = { join: row.it_by_join, writer: row.it_by_writer };
+    const forAll: MadeByWhom = { join: row.it_by_join || row.deal_by_join, writer: row.it_by_writer || row.deal_by_writer };
     let name = row.name;
-    if (forTheEnquiry) {
-      const inJoined = joinedBefore !== null && row.name === joinedBefore;
-      const inWritten = holdsWrittenName(row.name, writtenBefore);
-      if (inJoined && (byTheJoin || !inWritten)) name = joinedAfter ?? UNNAMED_EVENT;
-      else if (inWritten) name = writtenRename(row, writtenBefore, input.to, timeZone);
-    }
+    if (it.join && inJoinsForm(row.name, before)) name = joinedAfter ?? UNNAMED_EVENT;
+    else if (it.writer && holdsWrittenName(row.name, before.written)) name = writtenRename(row, before.written, input.to, timeZone);
     let client = row.client_name;
-    const inJoinedClient = joinedBefore !== null && row.client_name === joinedBefore;
-    const inWrittenClient = writtenBefore.client !== null && row.client_name === writtenBefore.client;
-    if (inJoinedClient && (byTheJoin || !inWrittenClient)) client = joinedAfter;
-    else if (inWrittenClient) client = writtenAfter.client;
+    if (forAll.join && inJoinsForm(row.client_name, before)) client = joinedAfter;
+    else if (forAll.writer && inWritersClient(row.client_name, before)) client = writtenAfter.client;
     return name === row.name && client === row.client_name ? [] : [{ id: row.id, name, client }];
   });
   return renameEvents(tx, changes);

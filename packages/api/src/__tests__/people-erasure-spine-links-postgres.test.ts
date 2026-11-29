@@ -1742,6 +1742,80 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
   });
 
+  // Each event is tested in its maker's form only: a maker writes only its own form, so the other maker's form on an
+  // event was typed by a person, and a name typed since stays.
+
+  it("the 24-month pass tests an event the join made in the join's form only: a name staff typed in the writers' shape, and a client typed as the name is stored, stay", async () => {
+    const v = await venueIn(pool, "maker's form, the pass and the join's events");
+    const { personId: elspeth } = await keptByAnInk(v, "Elspeth Shapekept");
+    // Staff renamed one, in use, as a live writer would have named it, with words of their own after the dash.
+    const { made: shaped } = await spareAndMade(v, elspeth, "Elspeth Shapekept");
+    await pool.query("UPDATE events SET name = 'Elspeth Shapekept — summer ball' WHERE id = $1", [shaped]);
+    await planOn(v, shaped);
+    // Staff typed another's client as the enquiry's name is stored, untrimmed, as a live writer would copy it.
+    const { made: padded } = await spareAndMade(v, elspeth, "  Pia Shapekept \t");
+    expect(await names(padded)).toEqual({ name: "Pia Shapekept", client_name: "Pia Shapekept" });
+    await pool.query("UPDATE events SET client_name = $2 WHERE id = $1", [padded, "  Pia Shapekept \t"]);
+    await planOn(v, padded);
+
+    await passKeeps(v, elspeth);
+    expect(await names(shaped)).toEqual({ name: "Elspeth Shapekept — summer ball", client_name: null });
+    expect(await names(padded)).toEqual({ name: "Event", client_name: "  Pia Shapekept \t" });
+  });
+
+  it("an edit of an enquiry's name tests an event the join made in the join's form only: a name staff typed in the writers' shape, and a client typed as the name is stored, stay", async () => {
+    const v = await venueIn(pool, "maker's form, an edit and the join's events");
+    const { asked: first, made: shaped } = await madeFor(v, "Elspeth Shapeedit");
+    await pool.query("UPDATE events SET name = 'Elspeth Shapeedit — summer ball' WHERE id = $1", [shaped]);
+    expect((await edit(v, first, { name: "Elspeth Smith" })).statusCode).toBe(200);
+    expect(await names(shaped)).toEqual({ name: "Elspeth Shapeedit — summer ball", client_name: "Elspeth Smith" });
+
+    const asked = await enquiry(v, { name: "  Pia Shapeedit \t", replied: true });
+    await join();
+    const padded = await eventOf("enquiries", asked);
+    expect(await names(padded)).toEqual({ name: "Pia Shapeedit", client_name: "Pia Shapeedit" });
+    await pool.query("UPDATE events SET client_name = $2 WHERE id = $1", [padded, "  Pia Shapeedit \t"]);
+    expect((await edit(v, asked, { name: "Pia Newname" })).statusCode).toBe(200);
+    expect(await names(padded)).toEqual({ name: "Pia Newname", client_name: "  Pia Shapeedit \t" });
+  });
+
+  it("a live writer's event is tested in the writers' form only: a client staff typed as the join would copy the name stays, in the pass and in an edit", async () => {
+    const v = await venueIn(pool, "maker's form, a writer's events");
+    const { personId: bo } = await keptByAnInk(v, "Bo Paddedkept");
+    const spare = await enquiry(v, { contactId: bo, name: "  Bo Paddedkept  ", at: longAgo });
+    const made = await openAsEvent(v, spare);
+    await longSince("enquiries", spare);
+    expect(await names(made)).toEqual({ name: "Bo Paddedkept — Wedding", client_name: "  Bo Paddedkept  " });
+    await pool.query("UPDATE events SET client_name = 'Bo Paddedkept' WHERE id = $1", [made]);
+    await planOn(v, made);
+    await passKeeps(v, bo);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: "Bo Paddedkept" });
+
+    const asked = await enquiry(v, { name: "  Cy Paddededit  " });
+    const edited = await openAsEvent(v, asked);
+    await pool.query("UPDATE events SET client_name = 'Cy Paddededit' WHERE id = $1", [edited]);
+    expect((await edit(v, asked, { name: "Cy Newname" })).statusCode).toBe(200);
+    expect(await names(edited)).toEqual({ name: "Cy Newname — Wedding", client_name: "Cy Paddededit" });
+  });
+
+  it("a live writer's event whose name staff set to the bare name holds the writers' copy (the name with no occasion): the pass takes it out, and an edit carries it", async () => {
+    const v = await venueIn(pool, "maker's form, a writer's event renamed bare");
+    const { personId: di } = await keptByAnInk(v, "Di Barekept");
+    const spare = await enquiry(v, { contactId: di, name: "Di Barekept", at: longAgo });
+    const made = await openAsEvent(v, spare);
+    await longSince("enquiries", spare);
+    await pool.query("UPDATE events SET name = 'Di Barekept' WHERE id = $1", [made]);
+    await planOn(v, made);
+    await passKeeps(v, di);
+    expect(await names(made)).toEqual({ name: "Wedding", client_name: null });
+
+    const asked = await enquiry(v, { name: "Di Bareedit" });
+    const edited = await openAsEvent(v, asked);
+    await pool.query("UPDATE events SET name = 'Di Bareedit' WHERE id = $1", [edited]);
+    expect((await edit(v, asked, { name: "Di Newname" })).statusCode).toBe(200);
+    expect(await names(edited)).toEqual({ name: "Di Newname", client_name: "Di Newname" });
+  });
+
   it("an edit of an enquiry's name carries a live writer's copy: the new who takes the old one's place, what followed it stays, and the client follows", async () => {
     const v = await venueIn(pool, "edit, a writer's copy follows");
     const asked = await enquiry(v, { name: "Maren Oldname" });
