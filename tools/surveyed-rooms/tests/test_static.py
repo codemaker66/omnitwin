@@ -129,7 +129,7 @@ class Plans(unittest.TestCase):
                                          "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 2}))
         # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the counter mirrored too.
         self.assertRegex(r.stdout, r"B28 +thing piano .*\(before rear, fireplace-rear-end; holes to 0\.9 m round closed\)")
-        self.assertRegex(r.stdout, r"B28 +thing counter .*\(before front; mirrored about u 3\.55 on front; holes to 0\.45 m round closed\)")
+        self.assertRegex(r.stdout, r"B28 +thing counter .*\(before front; mirrored about u 3\.55 on front; holes to 0\.75 m round closed\)")
         self.assertRegex(r.stdout, r"outputs: .*ceiling-relief\.bin, thing-piano\.bin, thing-piano\.webp, thing-counter\.bin, thing-counter\.webp, detail/")
         self.assertRegex(r.stdout, r"\n  detail:13 .*pack-detail\n  things:1 +roombuild.step\.py things\n  publish:1 ")
         # The room's movable things and open doors, patched from their twins on other walls.
@@ -468,6 +468,10 @@ class CheckRoom(unittest.TestCase):
                 (lambda r: r["things"][1]["drop"][0].__setitem__("u", [6.0, 6.5]),
                  "thing counter: drop box 0: u 6.0..6.5 lies outside the thing's own u 2.66..4.95 (wall front's frame): it would drop nothing"),
                 (lambda r: r["things"][1]["drop"][1].__setitem__("y", [0.2, 0.0]), "thing counter: drop box 1: y 0.2..0.0 is not in order"),
+                # a piece of 0.01 m2 may have an outline of 0.35 m, which closeHoles 0.75 would close as a hole
+                (thing(1, "leastArea", 0.01), "thing counter: closeHoles 0.75 with leastArea 0.01: a piece that small may have an outline as short as 0.35 m round"),
+                (thing(1, "leastArea", 0.01), "give leastArea 0.045 or more, or a smaller closeHoles"),
+                (thing(0, "closeHoles", 2.0), "thing piano: closeHoles 2 with leastArea 0.07"),
                 (thing(0, "id", "p" * 130), "characters (limit 128): give a shorter id"),
                 (lambda r: r["survey"]["outputs"].__setitem__("relief", "thing-piano.bin"), "survey.outputs: thing-piano.bin is named twice"),
                 # the schema's own refusals
@@ -800,7 +804,7 @@ class SurveyRecord(unittest.TestCase):
         piano, counter = record["things"]
         self.assertEqual((piano["name"], piano["repair"]["mirror"], piano["repair"]["holes"]["longest"]), ("Grand piano", None, 0.9))
         self.assertEqual([counter["repair"]["mirror"][k] for k in ("wall", "about", "keep")], ["front", 3.55, "right"])
-        self.assertEqual(counter["repair"]["holes"]["longest"], 0.45)
+        self.assertEqual(counter["repair"]["holes"]["longest"], 0.75)
         # the stand-in box (0.6 m along the wall) straddles the counter's plane at u 3.55: what is right of it, and its reflection
         self.assertAlmostEqual(counter["bounds"]["max"][2] - counter["bounds"]["min"][2], 2 * (3.805 + 0.3 - 3.55), places=5)
         self.assertEqual(publish.record_faults(json.loads(json.dumps(record))), [])
@@ -885,14 +889,21 @@ class SurveyRecord(unittest.TestCase):
         self.assertIn("survey.json: thing 'counter': 'thing-counter.bin' is", said)          # and the record no longer fits the file
 
         _, work = self.staged(SALOON, "publish-things-moved")
-        path, _ = variant(SALOON, "saloon-things-moved.room.json", lambda r: r["things"][0].__setitem__("leastArea", 0.06))
-        self.assertIn("thing piano: proj/things.json holds it as cut for another config's entry: run the things step again", refused(Room(path, work), work))
+        path, _ = variant(SALOON, "saloon-things-moved.room.json", lambda r: r["things"][0].__setitem__("leastArea", 0.08))
+        self.assertIn("thing piano: proj/things.json holds it as cut for another version of its config entry (a box, a repair or a note changed since the things step ran): run the things step again", refused(Room(path, work), work))
 
         room, work = self.staged(SALOON, "publish-things-unbuilt")
         os.remove(os.path.join(work, "proj", "things.json"))
         said = refused(room, work)
         self.assertIn("things: proj/things.json is missing (the things step has not run)", said)
         self.assertIn("survey.json: things is None, not a list (the things step has not run)", said)
+
+        # a report cut short, or one an older step wrote, is refused in words and not by a traceback
+        for spoiled in (dict(things=[dict(id="piano", name="Grand piano")]), dict(things="none"), ["piano"]):
+            room, work = self.staged(SALOON, "publish-things-cut-short")
+            with open(os.path.join(work, "proj", "things.json"), "w", encoding="utf-8") as f:
+                json.dump(spoiled, f)
+            self.assertIn("things: proj/things.json is not a report of the things step as it now is: run that step again", refused(room, work))
 
     def test_walls_follow_the_outline_and_images_their_sizes(self):
         """A reader pairs walls with outline segments by position, so the record's walls are in
