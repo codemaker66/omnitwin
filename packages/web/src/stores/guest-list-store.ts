@@ -158,10 +158,11 @@ export interface GuestListState {
    */
   flush(): Promise<Flushed>;
   /**
-   * Whether a change is still waiting to be kept, or being kept: true from a
-   * change until its save has finished. While it is, the page state asks the
-   * browser to confirm before the tab is closed or reloaded, whatever page of
-   * the app is showing.
+   * Whether anything is still waiting: a change waiting to be kept or being
+   * kept (true from a change until its save has finished), or a delete asked
+   * for here still going (true from the asking until the delete has ended,
+   * done or refused). While it is, the page state asks the browser to confirm
+   * before the tab is closed or reloaded, whatever page of the app is showing.
    */
   changeWaiting(): boolean;
   /**
@@ -359,14 +360,23 @@ const pressSession = new WeakMap<PrintPress, Session>();
  * them through `browserPrinting`.
  */
 const pressesGoing = new Set<PrintPress>();
+/**
+ * The deletes asked for in this tab that are still going, on the page's plan
+ * or on one it has left: one token each, there from the moment the delete is
+ * asked for until it has ended, whichever way. A set and not the page's own
+ * plan: a delete still going when another plan's list is opened is still a
+ * delete in flight.
+ */
+const deletesGoing = new Set<object>();
 
 /**
- * Whether anything is waiting to be kept, or being kept: on the page's plan,
- * or on one the page has left. This is the one definition: `changeWaiting()`
- * answers it, and the browser is asked by it.
+ * Whether anything is waiting: a change waiting to be kept or being kept, or a
+ * delete asked for here still going, on the page's plan or on one the page
+ * has left. This is the one definition: `changeWaiting()` answers it, and the
+ * browser is asked by it.
  */
 function waitingNow(): boolean {
-  return retiring !== null || (current !== null && (current.unsaved || current.running !== null));
+  return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.unsaved || current.running !== null));
 }
 
 /**
@@ -386,12 +396,13 @@ let listensForLeaving = false;
 
 /**
  * Keeps the one listener for the browser's question there while something
- * waits, and only then: a listener kept for ever can cost a page its place in
- * a browser's back-forward cache. The listener is the page state's, not a
- * page's, so the browser is asked whatever page of the app is showing: a
- * change another tab was busy over waits here, in this tab's memory, after
- * the kit's pages have gone. It only asks. No timer and no save is started
- * here, so nothing tries again once those pages have gone.
+ * waits (a change, or a delete still going), and only then: a listener kept
+ * for ever can cost a page its place in a browser's back-forward cache. The
+ * listener is the page state's, not a page's, so the browser is asked whatever
+ * page of the app is showing: a change another tab was busy over waits here,
+ * in this tab's memory, after the kit's pages have gone. It only asks. No
+ * timer and no save is started here, so nothing tries again once those pages
+ * have gone.
  *
  * Called wherever waiting can begin or end. A removal missed does no harm
  * (the listener asks only while something waits); an add must not be missed.
@@ -851,48 +862,60 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         const session = current;
         if (session === null || get().phase === "opening") return false;
         session.erasing = true;
-        clearTimer(session);
-        nothingWaiting(session);
-        if (session.running !== null) await session.running;
-        // A list this session never read is not erased unseen: only the page is cleared.
-        let gone = true;
-        let stillKept: GuestList | null = null;
-        if (!session.unread) {
-          await eraseSafely(session.store, session.planId);
-          // The device is read again: only a delete seen to have taken is remembered, and only that
-          // empties the page. A device that refused it still holds the list.
-          const after = await openSafely(session.store, session.planId);
-          gone = after.kind === "new" || after.kind === "no-storage";
-          session.erasedHere = after.kind === "new";
-          if (after.kind === "ready") stillKept = after.list;
-        }
-        // Anything changed while erasing is dropped with the rest of the list, and so are the lists
-        // remembered from the last give-way: no name of a deleted list stays in memory here.
-        clearTimer(session);
-        nothingWaiting(session);
-        session.gaveWay = null;
-        session.erasing = false;
-        if (!isCurrent(session)) return gone;
-        session.undo = [];
-        if (!gone) {
-          // The delete was refused, or could not be seen to have taken. A list stays on the page
-          // (what the device still holds, when that could be read) and the page says so.
-          if (stillKept !== null) {
-            session.loaded = stampOf(stillKept);
-            set({ phase: "ready", list: stillKept, kept: true, notice: { kind: "not-deleted" }, canUndo: false });
-          } else {
-            set({ notice: { kind: "not-deleted" }, canUndo: false });
+        // From here until the delete has ended the browser is asked before the tab goes: closed
+        // while the delete waits for another tab, the tab would leave the names on the device.
+        const going = {};
+        deletesGoing.add(going);
+        watchLeaving();
+        try {
+          clearTimer(session);
+          nothingWaiting(session);
+          if (session.running !== null) await session.running;
+          // A list this session never read is not erased unseen: only the page is cleared.
+          let gone = true;
+          let stillKept: GuestList | null = null;
+          if (!session.unread) {
+            await eraseSafely(session.store, session.planId);
+            // The device is read again: only a delete seen to have taken is remembered, and only that
+            // empties the page. A device that refused it still holds the list.
+            const after = await openSafely(session.store, session.planId);
+            gone = after.kind === "new" || after.kind === "no-storage";
+            session.erasedHere = after.kind === "new";
+            if (after.kind === "ready") stillKept = after.list;
           }
-          return false;
+          // Anything changed while erasing is dropped with the rest of the list, and so are the lists
+          // remembered from the last give-way: no name of a deleted list stays in memory here.
+          clearTimer(session);
+          nothingWaiting(session);
+          session.gaveWay = null;
+          session.erasing = false;
+          if (!isCurrent(session)) return gone;
+          session.undo = [];
+          if (!gone) {
+            // The delete was refused, or could not be seen to have taken. A list stays on the page
+            // (what the device still holds, when that could be read) and the page says so.
+            if (stillKept !== null) {
+              session.loaded = stampOf(stillKept);
+              set({ phase: "ready", list: stillKept, kept: true, notice: { kind: "not-deleted" }, canUndo: false });
+            } else {
+              set({ notice: { kind: "not-deleted" }, canUndo: false });
+            }
+            return false;
+          }
+          session.loaded = null;
+          set({
+            phase: "ready",
+            list: emptyGuestList(session.planId, session.now()),
+            notice: null,
+            canUndo: false,
+          });
+          return true;
+        } finally {
+          // The delete has ended, whichever way this returned. After a reset its token is gone
+          // already, and this takes nothing out.
+          deletesGoing.delete(going);
+          watchLeaving();
         }
-        session.loaded = null;
-        set({
-          phase: "ready",
-          list: emptyGuestList(session.planId, session.now()),
-          notice: null,
-          canUndo: false,
-        });
-        return true;
       },
 
       async flush() {
@@ -1078,6 +1101,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       reset() {
         if (current !== null) retire(current, false);
         current = null;
+        // A delete still going is no longer this page state's to ask about.
+        deletesGoing.clear();
         watchLeaving();
         pressesGoing.clear();
         pagesHere = 0;

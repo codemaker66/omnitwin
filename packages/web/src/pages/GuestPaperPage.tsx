@@ -343,9 +343,10 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
   const run = async (): Promise<void> => {
     const page = (): GuestListState => useGuestListStore.getState();
     /**
-     * Something is still waiting to be kept on a device that is keeping the list. A flush answers
-     * not busy while it is so when a delete asked for in this tab is going: no save runs until
-     * that delete has finished.
+     * On a device that is keeping the list, something is still waiting to be kept, or a delete
+     * asked for in this tab is still going. A flush answers not busy all through such a delete
+     * (no save runs until it has finished, and what waits then is dropped with it), so the
+     * button asks this as well as the flush.
      */
     const stillWaits = (): boolean => {
       const s = page();
@@ -371,9 +372,9 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       // is nothing to print, and the page says so; recording a print would store an empty list
       // again.
       if (foundGone(takenUp)) return;
-      // Or it found another tab busy with the list, or a delete asked for in this tab is holding
-      // it back: the change is still not kept. The button stops here with nothing recorded, and
-      // the page goes on saying what it was saying of that change.
+      // Or it found another tab busy with the list, so the change is still not kept; or a delete
+      // asked for in this tab is still going, and nothing can be kept until it has ended. The
+      // button stops here with nothing recorded.
       if (first.busy || stillWaits()) {
         held = true;
         return;
@@ -386,7 +387,7 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       // The print is recorded, and its record kept, before the dialog opens. The dialog opens only
       // on a list that says it has not changed since its print, and only when nothing is left
       // waiting to be kept on a device that is keeping the list: not after a save of this press
-      // was answered busy, and not while a delete asked for in this tab holds every save back. So
+      // was answered busy, and not while a delete asked for in this tab is still going. So
       // where this tab's saves are kept, the sheet's number is on the device before the sheet
       // goes out. There are two exceptions. A device that is not keeping the list (it refuses the
       // save, or this page could not read what is kept there) still prints, under a number the
@@ -399,9 +400,9 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
         // The save of that record found the list gone (another tab's delete can land while this
         // save waits for the lock that tab holds): no dialog opens on an empty sheet.
         if (foundGone(takenUp)) return;
-        // Or it found another tab busy, or the record still waits behind a delete asked for in
-        // this tab: the sheet's number is not on the device, so no dialog opens, and the button is
-        // free to be pressed again.
+        // Or it found another tab busy, or a delete asked for in this tab began meanwhile and is
+        // still going: the sheet's number is not on the device, so no dialog opens, and the button
+        // is free to be pressed again.
         if (kept.busy || stillWaits()) {
           held = true;
           return;

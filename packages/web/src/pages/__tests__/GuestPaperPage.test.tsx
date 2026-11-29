@@ -2269,17 +2269,19 @@ describe("the guest paper page: the Print button holds its print while another t
     expect(printSpy).not.toHaveBeenCalled();
     expect(within(tools()).getByText(PRINT_HELD_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
     // Nothing of the press is left: the paper version has not moved, on the page or on the device.
+    // What still waits is the delete itself, which the browser is asked about until it has ended.
     expect(currentList().paperVersion).toBe(0);
-    expect(state().changeWaiting()).toBe(false);
+    expect(state().changeWaiting()).toBe(true);
     const kept = await memoryStore(backend).open(PLAN_ID);
     expect(kept.kind === "ready" ? kept.list.paperVersion : null).toBe(0);
 
-    // The delete then takes, and nothing was printed meanwhile.
+    // The delete then takes, and nothing was printed meanwhile. Nothing waits any more.
     await act(async () => {
       letGo();
       await deleted;
     });
     expect((await memoryStore(backend).open(PLAN_ID)).kind).toBe("new");
+    expect(state().changeWaiting()).toBe(false);
     expect(printSpy).not.toHaveBeenCalled();
   });
 

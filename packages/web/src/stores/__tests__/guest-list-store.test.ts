@@ -2237,6 +2237,119 @@ describe("guest list page state: the browser is asked before the tab goes while 
     expect(kept.kind === "ready" ? kept.repaired : -1).toBe(0);
   });
 
+  // A delete asked for in this tab waits for the lock like a save. Closed during that wait, the tab
+  // would leave on the device the very names the planner asked to remove, so the browser is asked.
+
+  /**
+   * A device whose delete waits, as for the lock another tab holds, until it is
+   * let go. With `refuses`, the delete then removes nothing.
+   */
+  function slowDelete(store: GuestListStore, refuses = false): { readonly waits: GuestListStore; readonly letGo: () => void } {
+    const lock = aLockWait();
+    const waits: GuestListStore = {
+      ...store,
+      erase: async (planId) => {
+        await lock.promise;
+        if (!refuses) await store.erase(planId);
+      },
+    };
+    return { waits, letGo: () => { lock.resolve(undefined); } };
+  }
+
+  /** Answers how many listeners for the browser's question are on the window, counted from now. */
+  function leaveListeners(): () => number {
+    const added = vi.spyOn(window, "addEventListener");
+    const removed = vi.spyOn(window, "removeEventListener");
+    const forLeaving = (calls: readonly (readonly unknown[])[]): number => calls.filter((call) => call[0] === "beforeunload").length;
+    return () => forLeaving(added.mock.calls) - forLeaving(removed.mock.calls);
+  }
+
+  /** A list of one guest, kept on the device for a plan. */
+  async function keptList(store: GuestListStore, planId: string): Promise<void> {
+    expect((await store.save({ ...emptyGuestList(planId, START), guests: [guest(1)] }, null)).kind).toBe("saved");
+  }
+
+  it("asks while a delete asked for here is still going, through one listener, and no longer once it has ended: refused, or done", async () => {
+    const { backend, store } = device();
+    await keptList(store, PLAN_A);
+    const listeners = leaveListeners();
+    // First a delete the device then refuses; then one that takes.
+    for (const refuses of [true, false]) {
+      const { waits, letGo } = slowDelete(store, refuses);
+      await state().open(PLAN_A, waits, clock());
+      expect(asked()).toBe(false);
+      expect(listeners()).toBe(0);
+
+      // The planner confirms the delete, and it waits for the lock another tab holds.
+      const deleting = state().eraseList();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked()).toBe(true);
+      expect(state().changeWaiting()).toBe(true);
+      expect(listeners()).toBe(1);
+      expect((await reopened(backend, PLAN_A)).kind).toBe("ready");
+
+      letGo();
+      expect(await deleting).toBe(!refuses);
+      expect(asked()).toBe(false);
+      expect(state().changeWaiting()).toBe(false);
+      expect(listeners()).toBe(0);
+      expect(state().notice).toEqual(refuses ? { kind: "not-deleted" } : null);
+      expect((await reopened(backend, PLAN_A)).kind).toBe(refuses ? "ready" : "new");
+    }
+  });
+
+  it("still asks when another plan's list is opened while the delete is going, until the delete ends", async () => {
+    const { backend, store } = device();
+    await keptList(store, PLAN_A);
+    const listeners = leaveListeners();
+    const { waits, letGo } = slowDelete(store);
+    await state().open(PLAN_A, waits, clock());
+    const deleting = state().eraseList();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked()).toBe(true);
+
+    // The planner opens another plan's list while the delete still waits for the lock.
+    await state().open(PLAN_B, store, clock());
+    expect(state().planId).toBe(PLAN_B);
+    expect(asked()).toBe(true);
+    expect(state().changeWaiting()).toBe(true);
+    expect(listeners()).toBe(1);
+    expect((await reopened(backend, PLAN_A)).kind).toBe("ready");
+
+    letGo();
+    expect(await deleting).toBe(true);
+    expect(asked()).toBe(false);
+    expect(state().changeWaiting()).toBe(false);
+    expect(listeners()).toBe(0);
+    expect((await reopened(backend, PLAN_A)).kind).toBe("new");
+    // The other plan's page is as it was.
+    expect([state().planId, state().phase, state().notice]).toEqual([PLAN_B, "ready", null]);
+  });
+
+  it("does not ask after a reset with a delete still going, and the delete ending afterwards changes nothing", async () => {
+    const { store } = device();
+    await keptList(store, PLAN_A);
+    const listeners = leaveListeners();
+    const { waits, letGo } = slowDelete(store);
+    await state().open(PLAN_A, waits, clock());
+    const deleting = state().eraseList();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked()).toBe(true);
+    expect(listeners()).toBe(1);
+
+    state().reset();
+    expect(asked()).toBe(false);
+    expect(state().changeWaiting()).toBe(false);
+    expect(listeners()).toBe(0);
+
+    letGo();
+    await deleting;
+    expect(asked()).toBe(false);
+    expect(state().changeWaiting()).toBe(false);
+    expect(listeners()).toBe(0);
+    expect([state().planId, state().phase, state().list, state().notice]).toEqual([null, "opening", null, null]);
+  });
+
   it("listens for the browser's question only while something waits: not for an open plan, from a change until its save lands, and not after a reset", async () => {
     const added = vi.spyOn(window, "addEventListener");
     const removed = vi.spyOn(window, "removeEventListener");
