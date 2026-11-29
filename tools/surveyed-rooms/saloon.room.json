@@ -2477,7 +2477,39 @@
         1.3
       ],
       "leastArea": 0.05,
-      "note": "The grand piano in the rear corner by the fireplace wall, with the stool at its keyboard, as the scan's mesh holds them: one connected piece of 10.68 m2, from u 0.07 to 1.57 of the rear wall and out to 1.95 m before it, its lid at 1.0 m. The two boxes reach 2.6 m out from the corner and 1.3 m up, clear of it on the room's side and above (the fireplace wall's rear end is 2.2 m long: past its end the rear wall's box bounds the cut). They begin 7 cm before each wall's plane. That does not part the piano from the fireplace wall's rear end: the mesh draws the lid to within 8 cm of that wall's plane, where the wall's own dado stands 12.6 cm out (the wall's note), and a box begun 0.13 m out leaves two of the lid's large triangles behind (0.45 m2; tried on the build of 28 November). So the piece holds, with the piano, what of the walls' dado and rail stands more than 7 cm out and is joined to it in the mesh: 0.15 m2 of faces within 0.10 m of the rear wall, from the corner to u 0.42 and between 0.34 and 1.09 m high, and 0.3 m2 within 0.15 m of the fireplace wall's rear end. Twelve scraps of 0.03 m2 at most (0.09 m2 together) are left out by the least area. Published as scanned, with no repair. The scan saw neither its underside nor the sides it turns to the walls, and they are open. About 1.2 m2 of the piece lies wholly below 0.12 m: its feet, and the floor between its legs, which the mesh draws as low ridges wearing the floor's own picture. The cut cannot tell the two apart, and both are kept."
+      "drop": [
+        {
+          "u": [
+            0.0,
+            2.6
+          ],
+          "d": [
+            0.07,
+            0.13
+          ],
+          "y": [
+            0.0,
+            1.3
+          ],
+          "note": "The rear wall's own. From the corner to u 0.42 the mesh has that wall's faces 9 to 12 cm before its plane, to 1.21 m above the floor: its rail's mouldings, which its relief carries, and below them a part of the wall no station saw behind the piano. They are joined to what stands before them: 51 triangles with their centres within 0.13 m of the plane, 0.30 m2, 0.27 m2 of it facing the room. The piano and its stool stand 0.3 m and more before the dado (that wall's patch note)."
+        },
+        {
+          "u": [
+            0.07,
+            0.13
+          ],
+          "d": [
+            0.07,
+            0.34
+          ],
+          "y": [
+            0.0,
+            1.3
+          ],
+          "note": "The fireplace wall's own, between the corner and its door's leaf: the door's case stands before the wall's plane there, and the mesh joins its faces to the piano: 32 triangles with their centres within 0.13 m of that wall's plane, 0.06 m2, 0.03 m2 of it facing the room. Like every drop box this one is in the first wall's frame, the rear wall's: its u is the distance from the fireplace wall's plane, its d the distance from the corner along that wall. It ends where the door's leaf begins (0.34 m): past that the leaf is flush with the plane, and what the mesh has before it is the piano's own side (the thing's note)."
+        }
+      ],
+      "note": "The grand piano in the rear corner by the fireplace wall, with the stool at its keyboard and the low frame that joins its legs, as the scan's mesh holds them: one connected piece of 10.33 m2, from u 0.07 to 1.57 of the rear wall and out to 1.95 m before it, its lid at 1.01 m. The two boxes reach 2.6 m out from the corner and 1.3 m up, clear of it on the room's side and above (the fireplace wall's rear end is 2.2 m long: past its end the rear wall's box bounds the cut). They begin 7 cm before each wall's plane. In this corner each wall has faces of its own further out than that, joined in the mesh to the piano, and the two drop boxes leave them to the walls (0.35 m2 together). The side the piano turns to the fireplace wall is not dropped: it stands 8 to 13 cm before that wall's plane, before the wall's door, whose leaf is flush with the plane from 0.34 m from the corner, and the mesh has 0.12 m2 of it, turned to the wall, 0.35 to 0.98 m from the corner. Twelve scraps of 0.03 m2 at most (0.09 m2 together) are left out by the least area. Published as scanned, with no repair. The scan saw little of its underside and of the sides it turns to the walls: they are open or rough. About 1.2 m2 of the piece lies wholly below 0.12 m: its feet and frame, and the floor between its legs, which the mesh draws as low ridges wearing the floor's own picture. The cut cannot tell the two apart, and both are kept."
     },
     {
       "id": "counter",
