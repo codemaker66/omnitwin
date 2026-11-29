@@ -113,7 +113,8 @@ Its steps:
 2. **Deals** with no event, oldest first: joined to their enquiry's live event. With
    none, an open deal waits for its enquiry when the enquiry may become an event,
    has none, and something of the enquiry's own other than its deals reaches one
-   (or a deal of a proposal of it under another's deal has no event yet); otherwise
+   (or the deals of its proposals under another's deal are in one, or one of those has
+   no event yet and may still get one); otherwise
    it joins the one live event its own proposals with no event reach, or is listed
    when they reach several, and an event is made for it only when they reach none:
    for its enquiry too when the enquiry may become one and has none, so
@@ -153,19 +154,27 @@ event, follows its deal.
 
 **Rounds.** Steps 1 to 3 run in **up to ten rounds** (what needs more is finished by
 a later run). Rounds only join and list until one joins nothing anywhere in the
-database; the next may also make events; and when a round that may make changes nothing while
-something waits on another's deal, a last round decides that with what the run has,
-waiting there only for a deal that will still join its enquiry's live event in the
-run. After any round that joins or makes, rounds only join again. So an enquiry is
-settled from all of its deals and proposals together, nothing is made while
-something of the record's can still join an existing event, and nothing waits on
-another's deal from one run to the next. The rounds are the whole run's, over every
-venue, so one record's chain of joins puts off another's make by as many rounds; the
-migration suite's twenty-eight reach groups, written together, need nine to settle in one
-run, hence ten. **What a run leaves does not depend on the
-order records are read in**, but where a rule picks the older of two: of two open
-deals for one event the older joins it, and of enquiries that wait on each other's
-deal the older is made an event and the other joins it. Nor does a run between two
+database; the next may also make events. When a round that may make joins and makes
+nothing (a listing does not count) while something waits on another's deal, a last
+round decides that, waiting there only for a deal whose enquiry can still get an
+event in the run: it is in a live event, or it may become one, has none, is not
+listed, and is open (it can be made) or has a proposal under another's deal (it can be
+joined). Whether it can does not turn on what the same round has read or made before
+it. When that round too joins and makes nothing, what still waits waits on each
+other's deals: a cycle round decides it, reading what it has itself made, so the
+enquiry read first is made an event and the others then join it. After any round
+that joins or makes, rounds only join again. So an enquiry is settled from all of its
+deals and proposals together, nothing is made while something of the record's can
+still join an existing event (but in a cycle round, for what waits on the cycle), and
+nothing waits on another's deal from one run to the next. The rounds are the whole
+run's, over every venue, so one record's chain of joins puts off another's make by as
+many rounds; ten caps what one run costs (see the release's bound, above), and what
+needs more is finished the next night: the migration suite's thirty-one reach
+groups, written together, need more than one run's ten rounds. **What a run leaves
+does not depend on the order records are read in**, but where a rule picks the older
+of two (by `created_at`, then `id`): of two open deals for one event the older joins
+it, and of enquiries that wait on each other's deal the older is made an event and
+the others join it. Nor does a run between two
 records' arrivals change it, unless that run had already settled a record
 otherwise (a worked enquiry made an event the night before its proposal under
 another's deal was written, say). The migration suite checks both over every reach

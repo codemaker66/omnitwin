@@ -990,6 +990,26 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         ["first's proposal", "proposal", await w.proposal({ dealId: secondDeal, enquiryId: first })],
         ["second's proposal", "proposal", await w.proposal({ dealId: firstDeal, enquiryId: second })]];
     }],
+    // A worked enquiry whose proposal sits under a lost deal of no enquiry (a deal that never gets an event),
+    // with an open deal of its own; a second worked enquiry whose proposal sits under that open deal. Written
+    // the first enquiry first, the second first, and with the lost deal from a withdrawn enquiry.
+    ...([["first", false], ["second", false], ["first", true]] as const).map(([older, deadsEnquiry]): readonly [string, Shape] => [
+      `a proposal under a deal that never gets an event, and another's under its enquiry's open deal (${older} written first${
+        deadsEnquiry ? ", the dead deal from a withdrawn enquiry" : ""})`,
+      async (w) => {
+        const pair: Record<string, string> = {};
+        for (const name of older === "first" ? ["first", "second"] : ["second", "first"]) pair[name] = await w.enquiry({ replied: true });
+        const first = pair["first"], second = pair["second"];
+        if (first === undefined || second === undefined) throw new Error("No enquiries");
+        const withdrawn = deadsEnquiry ? await w.enquiry({ state: "withdrawn" }) : undefined;
+        const dead = await w.deal(withdrawn === undefined ? { stage: "lost" } : { stage: "lost", enquiryId: withdrawn });
+        const firstsDeal = await w.deal({ stage: "qualified", enquiryId: first });
+        return [["first", "enquiry", first], ["second", "enquiry", second], ["dead deal", "opportunity", dead],
+          ["first's deal", "opportunity", firstsDeal],
+          ["first's proposal", "proposal", await w.proposal({ dealId: dead, enquiryId: first })],
+          ["second's proposal", "proposal", await w.proposal({ dealId: firstsDeal, enquiryId: second })]];
+      },
+    ]),
   ];
 
   it("counts what a proposal with no event reaches before it makes an event, and lists what disagrees", async () => {
@@ -1039,7 +1059,15 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       cases.set(label, { reaching: { place: p, records }, eventsBefore: await venueEvents(p.venueId) });
     }
 
+    // The migration's run, then runs as the nightly makes them until one changes nothing: the groups written
+    // together need more rounds than one run makes (the rounds are the run's, over every venue), and what a
+    // group ends as is the same either way.
     await before.migrateToHead();
+    for (let runs = 1; ; runs += 1) {
+      const ran = await runJoin();
+      if (ran?.["joined"] === 0 && ran["events_made"] === 0 && ran["listed"] === 0) break;
+      if (runs === 4) throw new Error("Four runs after the migration's still changed something");
+    }
 
     const outcomes: Record<string, unknown> = {};
     for (const [label, { reaching, eventsBefore }] of cases) outcomes[label] = await outcome(reaching, eventsBefore);
@@ -1169,6 +1197,15 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
           first: { event: "made", join: ["new_event", true] }, second: { event: "made", join: joined("proposal") },
           "first deal": { event: "made", join: joined("enquiry") }, "second deal": { event: null, join: null },
           "first's proposal": { event: null, join: null }, "second's proposal": { event: "made", join: joined("deal") } } },
+      // Whichever enquiry is older: the first, whose other deal can never get an event, is made one; the
+      // second waits while the first can still get one, then joins it through its proposal under the first's
+      // deal, which joined it; nothing is listed.
+      ...Object.fromEntries(["first written first", "second written first", "first written first, the dead deal from a withdrawn enquiry"]
+        .map((how) => [`a proposal under a deal that never gets an event, and another's under its enquiry's open deal (${how})`, {
+          made: 1, listed: [], count: {}, records: {
+            first: { event: "made", join: ["new_event", true] }, second: { event: "made", join: joined("proposal") },
+            "dead deal": { event: null, join: null }, "first's deal": { event: "made", join: joined("enquiry") },
+            "first's proposal": { event: "made", join: joined("enquiry") }, "second's proposal": { event: "made", join: joined("deal") } } }])),
     });
     // A neighbour's proposal joined the event made for its enquiry, not another.
     for (const label of ["a plan linked only to a deleted event", "a plan linked only to another venue's event",
@@ -1424,8 +1461,14 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect(differences).toEqual({});
     // Each pick by age was met, and it differs from the group written in time order.
     expect(pickedByAge.sort()).toEqual(Object.keys(byAge).map((label) => `${label}: the other picked`).sort());
-    // Every group's reversed copy was compared, and so was at least one cut of every group.
-    for (const [label, tally] of Object.entries(coverage)) expect([label, tally.compared >= 2]).toEqual([label, true]);
+    // Every group's reversed copy was compared, and so was at least one cut of every group but one: the group whose
+    // first write is a worked enquiry with nothing else of its own, which any first part makes an event while the
+    // whole joins it elsewhere, so no cut of it can be compared; its twin written the other way round has them.
+    const noComparableCut = "a proposal under a deal that never gets an event, and another's under its enquiry's open deal (second written first)";
+    for (const [label, tally] of Object.entries(coverage)) {
+      expect([label, tally.compared >= (label === noComparableCut ? 1 : 2)]).toEqual([label, true]);
+    }
+    expect(coverage[noComparableCut]).toEqual({ cuts: 5, compared: 1 });
   }, 600_000);
 
   it("decides each deal of an enquiry by its own proposals, not by the enquiry's other deal, whichever deal is the older", async () => {

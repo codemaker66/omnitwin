@@ -41,8 +41,8 @@
 --      read.
 --   7. spine_join_old_records(), the repeatable join of old records, and one
 --      call of it, which joins only when it has at most 250 records to consider
---      (below); otherwise the nightly's run does the first join. It: each
---      proposal, deal and enquiry with no event joins the one
+--      (below) and otherwise leaves the first join to the nightly's run. The
+--      join: each proposal, deal and enquiry with no event joins the one
 --      event a path reaches, goes on the list when paths disagree, or gets an
 --      event of its own when it must have one and nothing reaches any. The
 --      nightly Event rules workflow, and a run by hand asked to join, call it
@@ -51,7 +51,8 @@
 --      operator's tool, run by hand. This file never calls it.
 --
 -- Re-running the file changes nothing: every step skips what is already in
--- place, a review row is copied once, and the join finds nothing left to do.
+-- place, a review row is copied once, and the join finds nothing left to do,
+-- or, with more than its bound to consider, leaves it all to the nightly again.
 -- ---------------------------------------------------------------------------
 
 SET LOCAL lock_timeout = '5s';
@@ -369,19 +370,26 @@ ON CONFLICT DO NOTHING;
 --
 -- Rounds. Steps 1 to 3 run in rounds, at most ten (what needs more is
 -- finished by a later run). Rounds only join and list until one joins
--- nothing anywhere; the next may also make events; and when a round that
--- may make changes nothing while something waits on another's deal (below),
--- a last round decides that with what the run has, waiting there only for a
--- deal that will still join its enquiry's live event in the run. After a
+-- nothing anywhere; the next may also make events. When a round that may make
+-- joins and makes nothing (a listing does not count) while something waits on
+-- another's deal (below), a last round decides that, waiting there only for a
+-- deal whose enquiry can still get an event in the run: it is in a live event,
+-- or it may become one, has none, is not listed, and is open (it can be made)
+-- or has a proposal under another's deal (it can be joined). Whether it can
+-- does not turn on what the same round has read or made before it. When that
+-- round too joins and makes nothing, what still waits waits on each other's
+-- deals: a cycle round decides it, reading what it has itself made, so the
+-- enquiry read first is made an event and the others then join it. After a
 -- round that joined or made anything, rounds only join again. So an enquiry
 -- whose deals or proposals were joined in one round is settled from all of
 -- them together in the next, no event is made while something of the
--- record's can still join an existing event in the run, and nothing waits on
--- another's deal from one run to the next. And what a run leaves does not
--- depend on the order records are read in, but where a rule picks the older
--- of two: of two open deals for one event the older joins it, and of
--- enquiries that wait on each other's deal the older is made an event and the
--- other joins it.
+-- record's can still join an existing event in the run (but in a cycle round,
+-- for what waits on the cycle), and nothing waits on another's deal from one
+-- run to the next. And what a run leaves does not depend on the order records
+-- are read in, but where a rule picks the older of two (by created_at, then
+-- id): of two open deals for one event the older joins it, and of enquiries
+-- that wait on each other's deal the older is made an event and the others
+-- join it.
 --
 -- Enquiries. After a run no enquiry that may become an event is left without
 -- one while an undeleted booking, deal or proposal of it has a live event,
@@ -401,8 +409,9 @@ ON CONFLICT DO NOTHING;
 --
 -- Deals. Step 2 joins a deal to its enquiry's live event. With none, an open
 -- deal waits for its enquiry when the enquiry may become an event, has none,
--- and something of the enquiry's own other than its deals reaches one (or a
--- deal of a proposal of it under another's deal has no event yet); otherwise
+-- and something of the enquiry's own other than its deals reaches one (or the
+-- deals of its proposals under another's deal are in one, or one of those has
+-- no event yet and may still get one); otherwise
 -- it joins the one live event its own proposals with no event reach, or is
 -- listed when they reach several, and an event is made for it only when they
 -- reach none. An open deal is listed, not joined, where an open deal already
@@ -497,17 +506,31 @@ DECLARE
   -- later in the run. Run with EXECUTE ... USING, after the same EXISTS as
   -- proposals_reach, it returns the live events those deals are in, each once
   -- and in order, or '{}', and whether one of those deals, undeleted, has no
-  -- event yet and may still get one in this run: in a last round ($3), only
-  -- one whose enquiry, of its venue, is in a live event (step 2 joins it
-  -- there) and that is not listed.
+  -- event yet and may still get one in this run. In a last round ($3) that is a
+  -- deal not listed whose enquiry, of its venue, is in a live event (step 2
+  -- joins it there) or, but in a cycle round ($4), can still get one: it may
+  -- become an event ($5, $6: the rule of step 1), has none, is not listed, and
+  -- is open ($7: the closed states), so it can be made, or has a proposal
+  -- under another's deal, so it can be joined. Whether an enquiry can still
+  -- get an event does not turn on whether another enquiry was read before it
+  -- in the same round; only a cycle round reads what that round has made.
   other_deals CONSTANT text := $other$
     SELECT coalesce(array_agg(DISTINCT e."id" ORDER BY e."id") FILTER (WHERE e."id" IS NOT NULL), '{}'),
       coalesce(bool_or(o."event_id" IS NULL AND o."deleted_at" IS NULL AND (NOT $3 OR (
-        EXISTS (SELECT 1 FROM "enquiries" q JOIN "events" qe ON qe."id" = q."event_id"
-          WHERE q."id" = o."source_enquiry_id" AND q."venue_id" = o."venue_id"
-            AND qe."venue_id" = o."venue_id" AND qe."deleted_at" IS NULL)
-        AND NOT EXISTS (SELECT 1 FROM "event_link_reviews" l WHERE l."subject_kind" = 'opportunity'
-          AND l."subject_id" = o."id" AND l."resolved_at" IS NULL AND l."binding_review_id" IS NULL)))), false)
+        NOT EXISTS (SELECT 1 FROM "event_link_reviews" l WHERE l."subject_kind" = 'opportunity'
+          AND l."subject_id" = o."id" AND l."resolved_at" IS NULL AND l."binding_review_id" IS NULL)
+        AND EXISTS (SELECT 1 FROM "enquiries" q WHERE q."id" = o."source_enquiry_id" AND q."venue_id" = o."venue_id"
+          AND (EXISTS (SELECT 1 FROM "events" qe WHERE qe."id" = q."event_id"
+                AND qe."venue_id" = o."venue_id" AND qe."deleted_at" IS NULL)
+            OR (NOT $4 AND q."event_id" IS NULL AND q."state" <> 'draft'
+              AND (q."event_type" IS NULL OR btrim(q."event_type", $5) <> ALL ($6))
+              AND NOT EXISTS (SELECT 1 FROM "event_link_reviews" l WHERE l."subject_kind" = 'enquiry'
+                AND l."subject_id" = q."id" AND l."resolved_at" IS NULL AND l."binding_review_id" IS NULL)
+              AND (q."state" <> ALL ($7)
+                OR EXISTS (SELECT 1 FROM "proposals" s2
+                  JOIN "opportunities" o2 ON o2."id" = s2."opportunity_id" AND o2."venue_id" = s2."venue_id"
+                  WHERE s2."enquiry_id" = q."id" AND s2."venue_id" = q."venue_id" AND s2."deleted_at" IS NULL
+                    AND s2."event_id" IS NULL AND o2."source_enquiry_id" IS DISTINCT FROM q."id")))))))), false)
     FROM "proposals" s
     JOIN "opportunities" o ON o."id" = s."opportunity_id" AND o."venue_id" = s."venue_id"
     LEFT JOIN "events" e ON e."id" = o."event_id" AND e."venue_id" = s."venue_id" AND e."deleted_at" IS NULL
@@ -522,6 +545,7 @@ DECLARE
   v_joined_before integer;
   v_may_make boolean := false;  -- this round may make an event: the round before joined nothing
   v_last boolean := false;      -- this round decides what waited on a deal of another enquiry's
+  v_cycle boolean := false;     -- and that round, a cycle round, may read what it has itself made
   v_held boolean;            -- a decision this round held back for a later kind of round
   v_phase integer;
   v_locked boolean;          -- the record's rows are held: decide again, then act
@@ -724,7 +748,8 @@ BEGIN
         v_x := '{}';
         v_xu := false;
         IF v_open THEN
-          EXECUTE other_deals INTO v_x, v_xu USING this_enquiry."venue_id", this_enquiry."id", v_last;
+          EXECUTE other_deals INTO v_x, v_xu USING this_enquiry."venue_id", this_enquiry."id", v_last, v_cycle,
+            js_whitespace, non_booking_enquiry_types, closed_enquiry_states;
         END IF;
         IF v_xu AND cardinality(v_x) > 0 THEN
           v_held := true;
@@ -865,7 +890,8 @@ BEGIN
             -- With none, what the enquiry's proposals under other deals reach,
             -- or one of those deals with no event yet (the rule of step 1).
             IF NOT v_q_reaches THEN
-              EXECUTE other_deals INTO v_x, v_xu USING this_deal."venue_id", v_q_id, v_last;
+              EXECUTE other_deals INTO v_x, v_xu USING this_deal."venue_id", v_q_id, v_last, v_cycle,
+                js_whitespace, non_booking_enquiry_types, closed_enquiry_states;
               v_q_reaches := cardinality(v_x) > 0 OR v_xu;
               v_held := v_held OR v_xu;
             END IF;
@@ -1193,7 +1219,8 @@ BEGIN
           EXECUTE proposals_reach INTO v_p USING this_proposal."venue_id", v_q_id, NULL::uuid, sent_proposal_statuses, true;
           v_q_reaches := cardinality(v_p) > 0;
           IF NOT v_q_reaches THEN
-            EXECUTE other_deals INTO v_x, v_xu USING this_proposal."venue_id", v_q_id, v_last;
+            EXECUTE other_deals INTO v_x, v_xu USING this_proposal."venue_id", v_q_id, v_last, v_cycle,
+              js_whitespace, non_booking_enquiry_types, closed_enquiry_states;
             v_q_reaches := cardinality(v_x) > 0 OR v_xu;
             v_held := v_held OR v_xu;
           END IF;
@@ -1315,10 +1342,13 @@ BEGIN
       -- It joined or made something: join again before anything more is made.
       v_may_make := false;
       v_last := false;
+      v_cycle := false;
     ELSIF v_held AND NOT v_may_make THEN
       v_may_make := true;
     ELSIF v_held AND NOT v_last THEN
       v_last := true;
+    ELSIF v_held AND NOT v_cycle THEN
+      v_cycle := true;
     ELSE
       EXIT;
     END IF;
