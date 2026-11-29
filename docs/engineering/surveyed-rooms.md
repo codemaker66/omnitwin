@@ -485,8 +485,10 @@ float32 positions, as plain numbers. Nothing is drawn from it. When a mesh has p
 refuses the room where the two differ by more than 1 mm (`THING_BOUNDS_TOLERANCE`) at either end
 of any axis: a `geometry` failure naming the mesh file, each axis that differs and by how much.
 The two are the same values, so a sound build needs none of the millimetre; it is far more than
-writing a number as text moves one, and far inside what a mesh in another frame than the room's,
-or another thing's mesh, would differ by.
+writing a number as text moves one, and far less than a mesh that stands somewhere else in the
+room differs by. It is a check of where the mesh stands and no more: a mesh that fills the same
+box (the right one mirrored within it, another of the same extent) passes it, and the file's
+SHA-256, which the record lists, is not worked out in the browser.
 
 **Not held.** A thing is not held to the room's outline or its height: one published outside its
 room, with bounds that say so, would be drawn there. And a thing is not in the opening view's

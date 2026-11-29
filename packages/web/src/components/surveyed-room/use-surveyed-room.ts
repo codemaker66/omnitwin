@@ -182,8 +182,10 @@ async function loadRelief(
  * file's own box: the lowest and highest of the float32 positions this reader
  * reads back, as plain numbers. So the two are the same values and a sound
  * build needs no slack at all. A millimetre is far more than writing a number
- * as text can move one, and far inside what a mesh in the wrong frame, or
- * another thing's mesh, would differ by.
+ * as text can move one, and far less than a mesh that stands somewhere else
+ * in the room differs by. It is a check of where the mesh stands and no more:
+ * a mesh that fills the same box (the right one mirrored within it, another
+ * of the same extent) passes it.
  */
 export const THING_BOUNDS_TOLERANCE = 0.001;
 
@@ -204,8 +206,8 @@ function positionSpan(positions: Float32Array, axis: 0 | 1 | 2): readonly [numbe
 /**
  * Refuses a mesh whose own box is not the record's `bounds`: a "geometry"
  * failure naming the file, each axis the two differ on and by how much. Such
- * a mesh is in another frame than the room's, or is not the mesh these bounds
- * were taken from, and would be drawn somewhere the record does not say. The
+ * a mesh would be drawn somewhere the record does not say: it is in another
+ * frame than the room's, or is not the mesh these bounds were taken from. The
  * mesh has parsed, so every position is finite and it has a vertex.
  */
 function holdToRecordedBounds(entry: SurveyedRoomEntry, thing: SurveyThing, mesh: ThingMesh): void {
@@ -216,7 +218,7 @@ function holdToRecordedBounds(entry: SurveyedRoomEntry, thing: SurveyThing, mesh
     for (const [meshVerb, boundsVerb, own, recorded] of ends) {
       const by = Math.abs(own - recorded);
       if (by <= THING_BOUNDS_TOLERANCE) continue;
-      apart.push(`${meshVerb} at ${own.toFixed(4)} m along ${AXES[axis]} where the record's bounds ${boundsVerb} at ${String(recorded)} m, ${(by * 1000).toFixed(2)} mm apart`);
+      apart.push(`${meshVerb} at ${own.toFixed(4)} m along ${AXES[axis]} where the record's bounds ${boundsVerb} at ${recorded.toFixed(4)} m, ${(by * 1000).toFixed(2)} mm apart`);
     }
   }
   if (apart.length === 0) return;

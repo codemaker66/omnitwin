@@ -100,8 +100,9 @@ export function parseThingMesh(buffer: ArrayBuffer, options: ThingMeshOptions): 
   const positions = new Float32Array(buffer.slice(HEADER_BYTES, uvStart));
   const uvs = new Float32Array(buffer.slice(uvStart, indexStart));
   const rawIndices = indexWidth === 2 ? new Uint16Array(buffer.slice(indexStart, indexEnd)) : new Uint32Array(buffer.slice(indexStart, indexEnd));
-  // A position that is not a number loses the triangles it is a corner of and leaves the mesh without
-  // bounds. A thing's mesh is never culled, so three would still draw the rest of it: it is refused whole.
+  // A position that is not finite (not a number, or infinite) loses the triangles it is a corner of and
+  // leaves the mesh without bounds it can be placed by. A thing's mesh is never culled, so three would
+  // still draw the rest of it: it is refused whole.
   const strayPosition = vertexNotFinite(positions, 3);
   if (strayPosition !== -1) fail(`vertex ${String(strayPosition)} has a position that is not finite`);
   const strayUv = vertexNotFinite(uvs, 2);

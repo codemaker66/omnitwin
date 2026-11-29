@@ -453,7 +453,7 @@ export type SurveyFloor = SurveyRecord["floor"];
 export type SurveyExtent = SurveyCeiling["extent"];
 /** A thing that stands in the room: a mesh cut from the scan, and the picture it wears. */
 export type SurveyThing = NonNullable<SurveyRecord["things"]>[number];
-/** The box a thing fills, in the room's frame: its lowest and highest (x, y, z), metres. */
+/** A thing's mesh's own box, in the room's frame: its lowest and highest (x, y, z), metres. */
 export type SurveyThingBounds = SurveyThing["bounds"];
 
 /** A survey.json that cannot be used, with every fault found. */

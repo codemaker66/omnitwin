@@ -380,14 +380,24 @@ describe("loading a surveyed room's things", () => {
         if (piano !== undefined) piano.bounds.max[1] = 1.005;
       }),
       null, { reason: "geometry" },
-      /^thing "piano"'s mesh ends at 1\.0000 m along y where the record's bounds end at 1\.005 m, 5\.00 mm apart: a thing's bounds are its mesh's own box, to within 1 mm/,
+      /^thing "piano"'s mesh ends at 1\.0000 m along y where the record's bounds end at 1\.0050 m, 5\.00 mm apart: a thing's bounds are its mesh's own box, to within 1 mm/,
+    ],
+    [
+      // Just past the millimetre: with the load below, at nine tenths of one, this holds the tolerance where it is.
+      "its own box is 1.1 mm from the record's bounds on one axis",
+      () => saloonWithThings((record) => {
+        const piano = record.things?.[0];
+        if (piano !== undefined) piano.bounds.max[1] = 1.0011;
+      }),
+      null, { reason: "geometry" },
+      /^thing "piano"'s mesh ends at 1\.0000 m along y where the record's bounds end at 1\.0011 m, 1\.10 mm apart: /,
     ],
     [
       // A box of the piano's counts and so of its size, standing somewhere else: every check before the bounds passes it.
       "it is another mesh of the same counts, standing elsewhere", saloonWithThings,
       () => new Response(encodeThingFile(boxThing([0, 0, 0], [1, 1, 1])), { status: 200 }),
       { reason: "geometry" },
-      /mesh starts at 0\.0000 m along x where the record's bounds start at 1\.2 m, 1200\.00 mm apart, and ends at 1\.0000 m along x .* along z .* along z /,
+      /mesh starts at 0\.0000 m along x where the record's bounds start at 1\.2000 m, 1200\.00 mm apart, and ends at 1\.0000 m along x .* along z .* along z /,
     ],
   ])("fails, naming the thing's mesh, when %s", async (_name, saloon, answer, expected, detail) => {
     serveThings(saloon(), answer === null ? {} : { "thing-piano.bin": answer });
@@ -396,16 +406,17 @@ describe("loading a surveyed room's things", () => {
     expect(failure.detail).toMatch(detail);
   });
 
-  it("loads a thing whose bounds are a tenth of a millimetre from its mesh's own box", async () => {
-    // Far inside the millimetre the two may differ by, and far more than writing a float32 as text moves it.
+  // A tenth of a millimetre is far more than writing a float32 as text moves it; nine tenths is still inside the
+  // millimetre the two may differ by (the failure at 1.1 mm, above, is its other side).
+  it.each([1.0001, 1.0009])("loads a thing whose mesh ends at 1 m where the record's bounds end at %f m", async (recorded) => {
     const saloon = saloonWithThings((record) => {
       const piano = record.things?.[0];
-      if (piano !== undefined) piano.bounds.max[1] = 1.0001;
+      if (piano !== undefined) piano.bounds.max[1] = recorded;
     });
     serveThings(saloon);
     const room = await loadSurveyedRoom(SALOON);
     expect(room.things.map((thing) => thing.id)).toEqual(["piano", "counter"]);
-    expect(room.record.things?.[0]?.bounds.max).toEqual([3.4, 1.0001, -1.1]);
+    expect(room.record.things?.[0]?.bounds.max).toEqual([3.4, recorded, -1.1]);
   });
 
   it("never draws a room without a thing whose mesh is missing: the load fails whole, and stops the files still on their way", async () => {
