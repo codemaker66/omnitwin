@@ -138,10 +138,7 @@ async function main(): Promise<void> {
   }
   runTailGate();
   const outcome = await migratePending(databaseUrl, (message) => {
-    deployLogNotice(message, (line) => {
-      // eslint-disable-next-line no-console -- the deployment log is the operator's record
-      console.log(line);
-    });
+    deployLogNotice(message, (line) => { process.stdout.write(`${line}\n`); });
   });
   if (outcome.appliedAfter !== outcome.local) {
     throw new MigrationError(`The ledger holds ${String(outcome.appliedAfter)} migrations; the journal has ${String(outcome.local)}.`);
