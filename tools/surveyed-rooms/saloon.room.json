@@ -2444,6 +2444,103 @@
       "note": "The passage door stood open in the scan (its leaf ajar in the passage), and the elevation holds nothing in its opening. It takes the picture and the relief of the stair door, closed, in the window wall's other end, mirrored: that end is this one's mirror twin, and its door is 1.09 m wide to this one's 1.12 m. Replaces the plain recess proposed on 18 October."
     }
   ],
+  "things": [
+    {
+      "id": "piano",
+      "name": "Grand piano",
+      "walls": [
+        {
+          "wall": "rear",
+          "u": [
+            0.0,
+            2.6
+          ],
+          "d": [
+            0.07,
+            2.6
+          ]
+        },
+        {
+          "wall": "fireplace-rear-end",
+          "u": [
+            0.0,
+            2.6
+          ],
+          "d": [
+            0.07,
+            2.6
+          ]
+        }
+      ],
+      "y": [
+        0.0,
+        1.3
+      ],
+      "leastArea": 0.05,
+      "note": "The grand piano in the rear corner by the fireplace wall, with the stool at its keyboard, as the scan's mesh holds them: one connected piece of 10.68 m2, from u 0.07 to 1.57 of the rear wall and out to 1.95 m before it, its lid at 1.0 m. The two boxes reach 2.6 m out from the corner and 1.3 m up, clear of it on the room's side and above (the fireplace wall's rear end is 2.2 m long: past its end the rear wall's box bounds the cut). They begin 7 cm before each wall's plane. That does not part the piano from the fireplace wall's rear end: the mesh draws the lid to within 8 cm of that wall's plane, where the wall's own dado stands 12.6 cm out (the wall's note), and a box begun 0.13 m out leaves two of the lid's large triangles behind (0.45 m2; tried on the build of 28 November). So the piece holds, with the piano, what of the walls' dado and rail stands more than 7 cm out and is joined to it in the mesh: 0.15 m2 of faces within 0.10 m of the rear wall, from the corner to u 0.42 and between 0.34 and 1.09 m high, and 0.3 m2 within 0.15 m of the fireplace wall's rear end. Twelve scraps of 0.03 m2 at most (0.09 m2 together) are left out by the least area. Published as scanned, with no repair. The scan saw neither its underside nor the sides it turns to the walls, and they are open. About 1.2 m2 of the piece lies wholly below 0.12 m: its feet, and the floor between its legs, which the mesh draws as low ridges wearing the floor's own picture. The cut cannot tell the two apart, and both are kept."
+    },
+    {
+      "id": "counter",
+      "name": "Counter",
+      "walls": [
+        {
+          "wall": "front",
+          "u": [
+            2.66,
+            4.95
+          ],
+          "d": [
+            0.07,
+            1.2
+          ]
+        }
+      ],
+      "y": [
+        0.0,
+        1.3
+      ],
+      "leastArea": 0.05,
+      "drop": [
+        {
+          "u": [
+            3.3,
+            3.83
+          ],
+          "d": [
+            0.07,
+            1.0
+          ],
+          "y": [
+            0.0,
+            0.67
+          ],
+          "note": "A loudspeaker stood on the floor under the sideboard's middle: in the mesh from u 3.41 to 3.71 and 0.07 to 0.65 m before the wall, its top at 0.62 to 0.65 m. The sideboard's underside above it begins at 0.69 m, and the box ends between the two."
+        },
+        {
+          "u": [
+            2.66,
+            4.95
+          ],
+          "d": [
+            0.07,
+            0.1
+          ],
+          "y": [
+            0.0,
+            0.2
+          ],
+          "note": "The skirting. Below 0.2 m this wall's faces stand 6 to 9 cm before its plane, so a cut from 7 cm takes slivers of the skirting's face along the whole span (38 triangles joined to the sideboard, 0.09 m2, none with a corner more than 0.12 m out). They are the wall's own and its relief carries them. The sideboard's back legs stand further out."
+        }
+      ],
+      "mirror": {
+        "wall": "front",
+        "about": 3.55,
+        "keep": "right"
+      },
+      "closeHoles": 0.45,
+      "note": "The carved sideboard against the front wall between its two doors (see that wall's note), which serves as a counter. Its box begins at u 2.66, where the lobby door's open leaf ends in the mesh, and runs past its right end (u 4.70) to 4.95; from 7 cm before the wall's plane (between the skirting and 0.6 m this wall's faces stand 3 to 6 cm before it) out to 1.2 m (its body reaches 0.82 m); and up to 1.3 m (its top is at 0.90 to 0.93 m, its upstand's at 1.12 m). The open leaf stood before its left end, and the scan saw little of that end: what the mesh holds from u 2.3 to 2.65 reaches 1.0 m out and above 1.3 m, the leaf and not the sideboard. So the right half is kept and mirrored about u 3.55. Its inner front legs stand at u 2.80 and 4.29 (the middles of their triangles, by area), midway 3.545; and what the scan holds of the left half from u 2.95, clear of the leaf, lies a median 8 mm from the right half's reflection (9 in 10 points within 3 cm) for any plane from 3.54 to 3.57. Its left end is therefore drawn at u 2.40, 16 cm past the lobby door's case. The scan saw neither its back nor its underside, and they stay open. Seven loops of open edges, 0.20 to 0.40 m round, are closed: four in its top and two in its upstand (twins about the plane), and one under its body on the plane."
+    }
+  ],
   "occluders": [
     {
       "id": "electrolier-front-body",

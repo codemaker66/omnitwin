@@ -8,7 +8,11 @@
 - a config that is missing, not JSON or not well-formed is refused by what is wrong with it, in
   every mode and before anything is written, never by a traceback; so is a config without the
   survey block a publish reads.
-- check_room.py's new checks fire (relief ids, view depth, glass outline, outputs, occluders).
+- check_room.py's new checks fire (relief ids, view depth, glass outline, outputs, occluders), and
+  it holds the config's `things` to the room (their boxes, their mirror, their drop boxes).
+- the record's `things` block: what the Saloon's says (from the things step run on a stand-in scan),
+  none for a room without things, each spoiled block refused, and a publish refused when the files
+  are not the step's own.
 - the prover's self-test (including a linked depth map reported as linked, not identical).
 - the driver's refusals before anything is written (--reuse-depth without --inputs-from, --publish
   with another checkout's node modules, a pinned atlas with nothing published to take the alpha
@@ -19,7 +23,9 @@
 The --static proofs and the manifest check need the twin's manifest (SURVEYED_ROOMS_MANIFEST);
 without it they are skipped and say so.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -120,7 +126,12 @@ class Plans(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         gates = Counter(re.findall(r"^    (B\d+) ", r.stdout, re.M))
         self.assertEqual(gates, Counter({"B5": 4, "B8": 4, "B6": 8, "B9": 8, "B7": 1, "B10": 3, "B14": 1, "B16": 1, "B17": 1, "B18": 1, "B20": 3,
-                                         "B23": 1, "B24": 1, "B25": 1, "B26": 2}))
+                                         "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 2}))
+        # What stands in the room and stays in its picture, cut from the scan's mesh: the piano as scanned, the counter repaired.
+        self.assertRegex(r.stdout, r"B28 +thing piano .*\(before rear, fireplace-rear-end\)")
+        self.assertRegex(r.stdout, r"B28 +thing counter .*\(before front; mirrored about u 3\.55 on front; holes to 0\.45 m round closed\)")
+        self.assertRegex(r.stdout, r"outputs: .*ceiling-relief\.bin, thing-piano\.bin, thing-piano\.webp, thing-counter\.bin, thing-counter\.webp, detail/")
+        self.assertRegex(r.stdout, r"\n  detail:13 .*pack-detail\n  things:1 +roombuild.step\.py things\n  publish:1 ")
         # The room's movable things and open doors, patched from their twins on other walls.
         for target, source in (("front", "rear"), ("fireplace-rear-end", "fireplace-front-end"), ("window-front-end", "window-rear-end")):
             self.assertRegex(r.stdout, rf"B20 +wall {target} .*from {source}\b")
@@ -427,6 +438,103 @@ class CheckRoom(unittest.TestCase):
                                       **{"from": dict(wall="fireplace-front-end", u=1.2)}, applies=["photo"]))
         self.assertIn("runs outside wall fireplace-front-end", self.errors(copy))
 
+    def test_things_are_held_to_the_room(self):
+        """The config's `things` (what the things step cuts from the scan's mesh): the schema closes each entry,
+        and the checker holds its boxes to its walls and the outline, its mirror to its box and its drop boxes to
+        itself. Things 0 and 1 are the Saloon's piano (two walls' boxes) and its counter (drop boxes, a mirror)."""
+        def thing(index, key, value):
+            return lambda r: r["things"][index].__setitem__(key, value)
+
+        def box(index, wall, key, value):
+            return lambda r: r["things"][index]["walls"][wall].__setitem__(key, value)
+
+        for change, want in (
+                (lambda r: r["things"].append(dict(r["things"][0])), "things: duplicate id piano"),
+                (box(0, 0, "wall", "nowhere"), "thing piano: no wall nowhere"),
+                (lambda r: r["things"][0]["walls"].append(dict(r["things"][0]["walls"][0])), "thing piano: wall rear is listed twice"),
+                (box(1, 0, "u", [4.95, 2.66]), "thing counter: on wall front, u 4.95..2.66 is not in order"),
+                (box(1, 0, "d", [-0.05, 1.2]), "thing counter: its box on wall front begins at d -0.05, behind the wall's plane"),
+                (thing(1, "y", [0.0, 6.0]), "thing counter: y 0.0..6.0 is not in order inside its walls' height (0..5.515)"),
+                (thing(1, "y", [1.3, 1.3]), "thing counter: y 1.3..1.3 is not in order"),
+                # the piano's two boxes no longer share any of the plan; the counter's runs past the front wall's end
+                (box(0, 1, "d", [3.0, 3.5]), "thing piano: its walls' boxes: no area in plan (the boxes do not meet)"),
+                (box(1, 0, "u", [2.66, 7.5]), "thing counter: its walls' boxes: outside the room's outline"),
+                # a box that runs on past the fireplace wall's end, across the step where its recess ends
+                (lambda r: r["things"][0].__setitem__("walls", [dict(wall="fireplace", u=[7.5, 8.2], d=[0.07, 0.3])]),
+                 "thing piano: its walls' boxes: outside the room's outline"),
+                (lambda r: r["things"][1]["mirror"].__setitem__("wall", "rear"), "thing counter: its mirror names wall rear, which is not one of its walls (front)"),
+                (lambda r: r["things"][1]["mirror"].__setitem__("about", 5.2), "thing counter: its mirror's plane u = 5.2 is not inside its box on wall front (u 2.66..4.95)"),
+                (lambda r: r["things"][1]["mirror"].__setitem__("about", 2.66), "is not inside its box on wall front"),
+                (lambda r: r["things"][1]["drop"][0].__setitem__("u", [6.0, 6.5]),
+                 "thing counter: drop box 0: u 6.0..6.5 lies outside the thing's own u 2.66..4.95 (wall front's frame): it would drop nothing"),
+                (lambda r: r["things"][1]["drop"][1].__setitem__("y", [0.2, 0.0]), "thing counter: drop box 1: y 0.2..0.0 is not in order"),
+                (thing(0, "id", "p" * 130), "characters (limit 128): give a shorter id"),
+                (lambda r: r["survey"]["outputs"].__setitem__("relief", "thing-piano.bin"), "survey.outputs: thing-piano.bin is named twice"),
+                # the schema's own refusals
+                (thing(0, "colour", "brown"), "schema $.things[0]: unexpected property colour"),
+                (thing(0, "id", "Grand Piano"), "schema $.things[0].id: 'Grand Piano' does not match"),
+                (lambda r: r["things"][0].pop("leastArea"), "schema $.things[0]: missing leastArea"),
+                (thing(0, "walls", []), "schema $.things[0].walls: fewer than 1 items"),
+                (thing(1, "closeHoles", 0), "schema $.things[1].closeHoles: 0 must exceed 0"),
+                (lambda r: r["things"][1]["mirror"].__setitem__("keep", "middle"), "schema $.things[1].mirror.keep: \"middle\" is not one of ['left', 'right']"),
+                (lambda r: r["things"][1]["drop"][0].pop("y"), "schema $.things[1].drop[0]: missing y"),
+                (box(0, 0, "u", [0.0, 1.0, 2.0]), "schema $.things[0].walls[0].u: more than 2 items")):
+            self.assertIn(want, self.errors(change))
+        # the reflection of the side a mirror keeps must stand in the room too: a counter moved to the wall's far end
+        def far_end(r):
+            r["things"][1].update(walls=[dict(wall="front", u=[5.0, 6.9], d=[0.07, 1.2])], mirror=dict(wall="front", about=6.8, keep="left"), drop=[])
+        said = self.errors(far_end)
+        self.assertIn("thing counter: the reflection of its left side: outside the room's outline", said)
+        self.assertNotIn("its walls' boxes", said)
+        # a room without the key, and one with an empty list, are as before
+        self.assertEqual(self.errors(lambda r: r.pop("things")), "")
+        self.assertEqual(self.errors(lambda r: r.__setitem__("things", [])), "")
+        # what the Saloon's own two are held to be, in plan
+        facts = "\n".join(check(roomlib.load(SALOON), manifest=False).facts)
+        self.assertIn("thing piano: its walls' boxes: x -6.026..-3.897  z 0.961..3.491  y 0.0..1.3", facts)
+        self.assertIn("thing counter: its walls' boxes: x 4.895..6.025  z -0.834..1.456  y 0.0..1.3", facts)
+        self.assertIn("thing counter: the reflection of its right side: x 4.895..6.025  z -1.344..0.056  y 0.0..1.3", facts)
+
+    def test_a_region_of_the_plan_is_tried_against_every_wall_of_the_outline(self):
+        """roomlib's plan regions (half-planes): a thing's boxes together are a convex region, and a region lies in
+        a room only if no wall of the outline runs through it, which its corners alone do not show."""
+        room = dict(transform=dict(centre=[0.0, 0.0], floorZ=0.0, quarterTurns=0),
+                    walls=dict(vertices=[[3.0, 2.0], [3.0, -2.0], [-3.0, -2.0], [-3.0, 2.0]],
+                               segments=[dict(id=i, kind="solid", height=3.0) for i in ("east", "south", "west", "north")]))
+        south = roomlib.wall_map(room)["south"]
+        planes = roomlib.box_planes(south, [1.0, 2.0], [0.5, 1.5])               # u from x -3, d from z -2
+        self.assertEqual(sorted((round(x, 9), round(z, 9)) for x, z in roomlib.planes_polygon(planes)),
+                         [(-2.0, -1.5), (-2.0, -0.5), (-1.0, -1.5), (-1.0, -0.5)])
+        self.assertEqual(roomlib.planes_polygon(planes + roomlib.box_planes(south, [2.5, 3.0], [0.5, 1.5])), [])       # two boxes apart
+        self.assertEqual(roomlib.planes_polygon(planes + roomlib.box_planes(south, [2.0, 3.0], [0.5, 1.5])), [])       # two that only touch
+        # a segment through the region, one along its edge, one outside it, one that ends inside it
+        self.assertAlmostEqual(roomlib.length_inside(planes, (-5.0, -1.0), (5.0, -1.0), 1e-6), 1.0, places=5)
+        self.assertEqual(roomlib.length_inside(planes, (-5.0, -1.5), (5.0, -1.5), 1e-6), 0.0)
+        self.assertEqual(roomlib.length_inside(planes, (-5.0, 0.0), (5.0, 0.0), 1e-6), 0.0)
+        self.assertAlmostEqual(roomlib.length_inside(planes, (-1.5, -1.0), (-1.5, 5.0), 1e-6), 0.5, places=5)
+        # the side a mirror keeps, and its reflection: right of u 1.8 is x -1.2 to -1.0, which comes back as x -1.4 to -1.2
+        kept = planes + [roomlib.side_plane(south, 1.8, "right")]
+        mirrored = [roomlib.reflect_plane(plane, south, 1.8) for plane in kept]
+        self.assertEqual(sorted({round(x, 9) for x, _ in roomlib.planes_polygon(kept)}), [-1.2, -1.0])
+        self.assertEqual(sorted({round(x, 9) for x, _ in roomlib.planes_polygon(mirrored)}), [-1.4, -1.2])
+        self.assertEqual(sorted({round(x, 9) for x, _ in roomlib.planes_polygon(planes + [roomlib.side_plane(south, 1.8, "left")])}), [-2.0, -1.2])
+        thing = dict(walls=[dict(wall="south", u=[1.0, 2.0], d=[0.5, 1.5])], mirror=dict(wall="south", about=1.8, keep="right"))
+        self.assertEqual([what for what, _ in roomlib.thing_regions(room, thing)], ["its walls' boxes", "the reflection of its right side"])
+        self.assertEqual(roomlib.thing_files("piano"), ("thing-piano.bin", "thing-piano.webp"))
+        # A room with a fin 10 cm thick standing 3 m into it from its south wall, and a box before the north wall that
+        # straddles the fin: all four of the box's corners are inside the room, and the fin runs through it.
+        fin = dict(room, walls=dict(vertices=[[3.0, 2.0], [3.0, -2.0], [0.05, -2.0], [0.05, 1.0], [-0.05, 1.0], [-0.05, -2.0], [-3.0, -2.0], [-3.0, 2.0]],
+                                    segments=[dict(id=i, kind="solid", height=3.0)
+                                              for i in ("east", "south-a", "fin-a", "fin-tip", "fin-b", "south-b", "west", "north")]),
+                   things=[dict(id="chest", name="Chest", walls=[dict(wall="north", u=[2.0, 4.0], d=[1.5, 3.0])], y=[0.0, 1.0], leastArea=0)])
+        rep = check_room.Report()
+        check_room.check_things(rep, fin, roomlib.wall_map(fin))
+        self.assertEqual(rep.errors, ["thing chest: its walls' boxes: outside the room's outline"])
+        fin["things"][0]["walls"][0]["u"] = [0.5, 2.5]                           # beside the fin
+        rep = check_room.Report()
+        check_room.check_things(rep, fin, roomlib.wall_map(fin))
+        self.assertEqual((rep.errors, rep.facts), ([], ["thing chest: its walls' boxes: x 0.500..2.500  z -1.000..0.500  y 0.0..1.0"]))
+
 
 def load_driver():
     spec = importlib.util.spec_from_file_location("build_room", os.path.join(ROOMS, "build-room.py"))
@@ -581,7 +689,39 @@ class SurveyRecord(unittest.TestCase):
                 f.write(fname.encode() + b"." * (pixels.get(fname, 0) // 4096))
         with open(os.path.join(work, "proj", "detail", "index.json"), "w", encoding="utf-8") as f:
             json.dump(dict(texelMetres=0.002, tileTexels=512, gutterTexels=8, tiles=3, totalBytes=30), f)
+        if room.things():
+            SurveyRecord.stand_in_things(room, work)
         return room, work
+
+    @staticmethod
+    def stand_in_things(room, work):
+        """For a room with things, the things step's own files and report in place of the stand-ins: the step is
+        run on a made-up scan (data/mesh, one small texture page) that holds a box open underneath, 0.6 m square
+        and 0.3 m high, in the middle of each thing's plan and 0.2 m under the top of its height range."""
+        import numpy as np
+        from PIL import Image
+        from roombuild import things
+        P, tris = [], []
+        for thing in room.things():
+            wall = room.wmap[thing["walls"][0]["wall"]]
+            polygon = roomlib.planes_polygon(roomlib.thing_regions(room.cfg, thing, room.wmap)[0][1])
+            x, z = (sum(p[k] for p in polygon) / len(polygon) for k in (0, 1))
+            u = (x - wall["origin"][0]) * wall["u"][0] + (z - wall["origin"][1]) * wall["u"][1]
+            d = (x - wall["origin"][0]) * wall["normal"][0] + (z - wall["origin"][1]) * wall["normal"][1]
+            top = thing["y"][1] - 0.2
+            corners = [(u + a, d + b, y) for y in (top - 0.3, top) for a, b in ((-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3))]
+            (cX, cY), (uX, uY), (nX, nY) = wall["cornerE57"], wall["uE57"], wall["normalE57"]
+            tris += [[len(P) + k for k in t] for t in ((4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5))]
+            P += [(cX + a * uX + b * nX, cY + a * uY + b * nY, room.cfg["transform"]["floorZ"] + y) for a, b, y in corners]
+        folder = os.path.join(work, "data", "mesh")
+        os.makedirs(os.path.join(folder, "tex"))
+        np.array(P, np.float32).tofile(os.path.join(folder, "positions.f32"))
+        np.array(tris, np.uint32).tofile(os.path.join(folder, "indices.u32"))
+        np.full((len(P), 2), 0.5, np.float32).tofile(os.path.join(folder, "uvs.f32"))
+        np.zeros(len(P), np.uint16).tofile(os.path.join(folder, "chunks.u16"))
+        Image.fromarray(np.full((8, 8, 3), 120, np.uint8)).save(os.path.join(folder, "tex", "000.webp"), "WEBP", lossless=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            SurveyRecord.inside(work, lambda: things.run(room))
 
     @staticmethod
     def inside(work, call):
@@ -635,6 +775,124 @@ class SurveyRecord(unittest.TestCase):
         self.assertEqual(record["ceiling"]["relief"]["id"], "ceiling")
         self.assertEqual(publish.record_faults(record), [])
         json.dumps(record)
+
+    def test_the_things_block_says_what_stands_in_the_room(self):
+        """A room whose config has `things` records each one: its id and name, the names of its mesh and its
+        picture (both in `files`), its corners and triangles, its bounds in the planner frame, where its triangles
+        came from and what was repaired. The block is the things step's own report of the files beside it; the
+        record stays schema version 2, and a room without things has no such key (its record is as it was)."""
+        from roombuild import publish, things
+        room, work, record = self.record(SALOON, "record-things")
+        self.assertEqual(record["schemaVersion"], 2)
+        self.assertEqual(list(record)[-2:], ["things", "files"])
+        self.assertEqual([t["id"] for t in record["things"]], ["piano", "counter"])
+        self.assertEqual(publish.output_files(room)[-4:], ["thing-piano.bin", "thing-piano.webp", "thing-counter.bin", "thing-counter.webp"])
+        for t in record["things"]:
+            self.assertEqual(list(t), ["id", "name", "mesh", "picture", "vertices", "triangles", "bounds", "source", "repair"])
+            self.assertEqual((t["mesh"], t["picture"], t["source"]), (f"thing-{t['id']}.bin", f"thing-{t['id']}.webp", "scan-mesh"))
+            with open(os.path.join(work, "proj", t["mesh"]), "rb") as f:
+                data = f.read()
+            positions, uv, tris = things.read_mesh(data)                     # the reader's own refusals pass
+            self.assertEqual((t["vertices"], t["triangles"]), (len(positions), len(tris)))
+            self.assertEqual(record["files"][t["mesh"]], dict(bytes=things.mesh_length(len(positions), len(tris)), sha256=things.sha256(data)))
+            self.assertIn(t["picture"], record["files"])
+            self.assertEqual(t["bounds"], dict(min=[float(v) for v in positions.min(axis=0)], max=[float(v) for v in positions.max(axis=0)]))
+        piano, counter = record["things"]
+        self.assertEqual((piano["name"], piano["repair"]), ("Grand piano", dict(mirror=None, holes=None)))
+        self.assertEqual([counter["repair"]["mirror"][k] for k in ("wall", "about", "keep")], ["front", 3.55, "right"])
+        self.assertEqual(counter["repair"]["holes"]["longest"], 0.45)
+        # the stand-in box (0.6 m along the wall) straddles the counter's plane at u 3.55: what is right of it, and its reflection
+        self.assertAlmostEqual(counter["bounds"]["max"][2] - counter["bounds"]["min"][2], 2 * (3.805 + 0.3 - 3.55), places=5)
+        self.assertEqual(publish.record_faults(json.loads(json.dumps(record))), [])
+        self.assertEqual(self.inside(work, lambda: publish.things_problems(room)), [])
+        # a room without things: no key, no files of theirs, and nothing for a publish to ask
+        gh_room, gh_work, gh = self.record(GH, "record-gh-things")
+        self.assertNotIn("things", gh)
+        self.assertEqual((len(publish.output_files(gh_room)), self.inside(gh_work, lambda: publish.things_problems(gh_room))), (9, []))
+        path, _ = variant(SALOON, "saloon-no-things.room.json", lambda r: r.pop("things"))
+        plain_room, _, plain = self.record(path, "record-no-things")
+        self.assertNotIn("things", plain)
+        self.assertEqual(publish.output_files(plain_room), publish.output_files(room)[:-4])
+        self.assertEqual({k: v for k, v in record.items() if k not in ("things", "files", "configSha256")},
+                         {k: v for k, v in plain.items() if k not in ("files", "configSha256")})
+        self.assertEqual(publish.record_faults(plain), [])
+
+    def test_record_faults_refuse_a_spoiled_things_block(self):
+        import copy
+        from roombuild import publish
+        _, _, good = self.record(SALOON, "record-thing-faults")
+        good = json.loads(json.dumps(good))
+        self.assertEqual(publish.record_faults(good), [])
+
+        def first(key, value):
+            return lambda r: r["things"][0].__setitem__(key, value)
+
+        cases = [
+            # shapes
+            (lambda r: r.__setitem__("things", None), "things is None, not a list (the things step has not run)"),
+            (lambda r: r.__setitem__("things", {}), "things is {}, not a list"),
+            (lambda r: r["things"].__setitem__(0, "piano"), "things[0] is 'piano', not an object"),
+            (first("id", "Grand Piano"), "things[0].id is 'Grand Piano'; it must be lower-case words joined by '-'"),
+            (first("name", ""), "thing 'piano': name is ''; it must be a string that is not empty"),
+            (first("mesh", "proj/thing-piano.bin"), "thing 'piano': mesh 'proj/thing-piano.bin' is not a plain file name"),
+            (first("picture", None), "thing 'piano': picture None is not a plain file name"),
+            (first("vertices", 2), "thing 'piano': vertices is 2; it must be a whole number from 3"),
+            (first("triangles", 1.5), "thing 'piano': triangles is 1.5; it must be a whole number from 1"),
+            (first("bounds", dict(min=[0, 0], max=[1, 1, 1])), "thing 'piano': bounds is {'min': [0, 0], 'max': [1, 1, 1]}; it must be min and max"),
+            (lambda r: r["things"][0]["bounds"]["min"].__setitem__(1, 9.0), "has a min above its max"),
+            (first("source", "model"), "thing 'piano': source is 'model'; it must be 'scan-mesh'"),
+            (first("repair", "mirrored"), "thing 'piano': repair is 'mirrored', not an object"),
+            (lambda r: r["things"][0].pop("repair"), "thing 'piano': repair is None, not an object"),
+            # against the rest of the record
+            (lambda r: r["things"][1].__setitem__("id", "piano"), "things: id 'piano' is used twice"),
+            (lambda r: r["files"].pop("thing-piano.webp"), "thing 'piano': picture names 'thing-piano.webp', which is missing from files (not built?)"),
+            (lambda r: r["things"][1].__setitem__("mesh", "thing-piano.bin"), "thing 'counter': mesh names 'thing-piano.bin', which another part of the record names too"),
+            (first("picture", "floor-1463.webp"), "thing 'piano': picture names 'floor-1463.webp', which another part of the record names too"),
+            (lambda r: r["things"][0].__setitem__("triangles", r["things"][0]["triangles"] + 1), "triangles make a file of"),
+            (lambda r: r["files"]["thing-piano.bin"].__setitem__("bytes", 16), "'thing-piano.bin' is 16 bytes, but 8 corners and 10 triangles make a file of 236"),
+            (lambda r: r["things"][0]["bounds"]["max"].__setitem__(0, 7.0), "along x, outside the room (-6.096 m to 6.095 m)"),
+            (lambda r: r["things"][0]["bounds"]["max"].__setitem__(1, 6.0), "along y, outside the room (0.0 m to 5.515 m)"),
+            (lambda r: r["things"][0]["bounds"]["min"].__setitem__(2, -4.0), "along z, outside the room (-3.734 m to 3.739 m)"),
+        ]
+        for change, want in cases:
+            record = copy.deepcopy(good)
+            change(record)
+            faults = publish.record_faults(record)
+            self.assertTrue(any(want in fault for fault in faults), f"{want!r} not among {faults}")
+        # an empty list is a block that holds nothing, and is no fault
+        empty = copy.deepcopy(good)
+        empty["things"] = []
+        self.assertEqual(publish.record_faults(empty), [])
+
+    def test_publishing_refuses_things_that_are_not_the_steps_own(self):
+        """The record's block is the things step's report, so a publish first holds the files to it: a file changed
+        since the step ran, a config whose entry changed, or no report at all stops it, with nothing copied."""
+        from roombuild import publish
+        dest = os.path.join(T0, "published-things")
+
+        def refused(room, work):
+            shutil.rmtree(dest, ignore_errors=True)
+            with self.assertRaises(SystemExit) as caught:
+                self.inside(work, lambda: publish.publish(room, dest))
+            self.assertFalse(os.path.exists(dest), "a refused publish copied files")
+            return str(caught.exception)
+
+        room, work = self.staged(SALOON, "publish-things-changed")
+        with open(os.path.join(work, "proj", "thing-counter.bin"), "ab") as f:
+            f.write(b"\0\0\0\0")
+        said = refused(room, work)
+        self.assertIn("thing counter: proj/thing-counter.bin is not the file the things step wrote: run that step again", said)
+        self.assertIn("survey.json: thing 'counter': 'thing-counter.bin' is", said)          # and the record no longer fits the file
+
+        _, work = self.staged(SALOON, "publish-things-moved")
+        path, _ = variant(SALOON, "saloon-things-moved.room.json", lambda r: r["things"][0].__setitem__("leastArea", 0.06))
+        self.assertIn("thing piano: proj/things.json holds it as cut for another config's entry: run the things step again", refused(Room(path, work), work))
+
+        room, work = self.staged(SALOON, "publish-things-unbuilt")
+        os.remove(os.path.join(work, "proj", "things.json"))
+        said = refused(room, work)
+        self.assertIn("things: proj/things.json is missing (the things step has not run)", said)
+        self.assertIn("survey.json: things is None, not a list (the things step has not run)", said)
 
     def test_walls_follow_the_outline_and_images_their_sizes(self):
         """A reader pairs walls with outline segments by position, so the record's walls are in
@@ -1139,6 +1397,15 @@ class SubCommands(unittest.TestCase):
         saloon = [s["id"] for s in drv.sub_commands(Room(SALOON, T0))]
         self.assertEqual(sum(1 for i in saloon if i.startswith("labels:")), 12)
         self.assertEqual(len(saloon), len(set(saloon)))
+        # The things step is a sub-command only of a room that has things: the Saloon's one, last before the record, and
+        # none in the Grand Hall's list (its 32 rows and their ids are as they were) or in a Saloon without them.
+        self.assertEqual(saloon[-3:], ["detail:13", "things:1", "publish:1"])
+        self.assertEqual([i for i in rows if i.startswith("things")], [])
+        self.assertEqual((drv.commands(Room(GH, T0))["things"], drv.STEPS[-2:]), ([], ["things", "publish"]))
+        path, _ = variant(SALOON, "saloon-thingless.room.json", lambda r: r.pop("things"))
+        self.assertEqual([s["id"] for s in drv.sub_commands(Room(path, T0))], saloon[:-2] + ["publish:1"])
+        (argv,) = drv.commands(Room(SALOON, T0))["things"]
+        self.assertEqual(argv[-3:], [drv.STEP_PY, "things", "room.json"])
 
     def test_only_refuses_an_unknown_id_and_a_span(self):
         work = os.path.join(T0, "only-gh")
