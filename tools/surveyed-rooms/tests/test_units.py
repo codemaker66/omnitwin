@@ -1607,7 +1607,7 @@ class Things(unittest.TestCase):
     def test_cut_floor_drop_boxes_and_pieces(self):
         mesh, facts = things.build(self.CFG, self.scan(), self.THING)
         # In the box: the top (16), the front (32), the floor's two squares wholly inside (4), the scrap (2), the other thing (8).
-        self.assertEqual(facts["cut"], dict(triangles=62, ofTheFloor=4))
+        self.assertEqual(facts["cut"], dict(triangles=62, ofTheFloor=4, withoutPicture=0))
         self.assertEqual(facts["drop"], dict(boxes=1, triangles=8))
         self.assertEqual(facts["pieces"], dict(leastArea=0.05, kept=1, dropped=1, keptArea=1.3, droppedArea=0.01, largestDropped=0.01))
         self.assertEqual(facts["repair"], dict(mirror=None, holes=None))
@@ -1620,6 +1620,60 @@ class Things(unittest.TestCase):
         scan = self.scan()
         again, _ = things.build(self.CFG, scan._replace(tris=scan.tris[::-1]), self.THING)
         self.assertEqual(len(again.tris), 48)
+
+    def test_the_floor_drawn_up_to_a_foot_is_the_floors_and_a_leg_is_not(self):
+        """off_floor: a triangle wholly within 2 cm of the floor, or one that touches it and lies within 45
+        degrees of level, is the floor's; one that stands on the floor is the thing's, down to the floor."""
+        P = self.in_frame([
+            (1.0, 0.5, 0.005), (1.2, 0.5, 0.005), (1.1, 0.6, 0.015),        # 0: wholly within 2 cm of the floor
+            (1.0, 0.7, 0.0), (1.2, 0.7, 0.0), (1.1, 0.8, 0.05),             # 1: touches it and rises 5 cm in 10 (27 degrees)
+            (1.2, 0.9, 0.0), (1.0, 0.9, 0.0), (1.1, 1.0, 0.05),             # 2: the same, wound the other way
+            (1.0, 1.1, 0.0), (1.2, 1.1, 0.0), (1.1, 1.1, 0.3),              # 3: touches it and stands (a leg's side)
+            (1.0, 1.3, 0.0), (1.2, 1.3, 0.0), (1.1, 1.4, 0.1732),           # 4: touches it at 60 degrees
+            (1.0, 1.5, 0.3), (1.2, 1.5, 0.3), (1.1, 1.6, 0.3),              # 5: level, 30 cm up
+            (1.0, 1.7, 0.03), (1.2, 1.7, 0.03), (1.1, 1.8, 0.04),           # 6: all but level, 3 cm up: it touches nothing
+            (1.0, 1.9, 0.0), (1.0, 1.9, 0.0), (1.0, 1.9, 0.5)])             # 7: touches it and has no area (no way to lie)
+        tris = np.arange(24).reshape(8, 3)
+        self.assertTrue(np.allclose(things.upright(P, tris), [0.995, 0.894, 0.894, 0.0, 0.5, 1.0, 0.995, 0.0], atol=1e-3))
+        self.assertEqual(things.off_floor(P, tris, 0.5)[:, 0].tolist(), [9, 12, 15, 18, 21])
+        # the limit is 45 degrees: a rise of 9 cm in 10 is the floor's still, one of 11 cm in 10 is not
+        for rise, floors in ((0.09, True), (0.11, False)):
+            one = self.in_frame([(1.0, 0.7, 0.0), (1.2, 0.7, 0.0), (1.1, 0.8, rise)])
+            self.assertEqual(len(things.off_floor(one, np.array([(0, 1, 2)]), 0.5)), 0 if floors else 1)
+
+    def test_a_face_the_scan_has_no_picture_of_is_left_out(self):
+        """pictured: a triangle whose picture is thinner than NO_PICTURE of the cut's own (its median by area)."""
+        sheet = self.sheet((1.0, 0.5, 0.2), (1.0, 0, 0), (0, 0, 1.0), 4, 4)        # 1 m2 on 0.8 x 0.8 of its page: 32 triangles alike
+
+        def own(mesh, triangle, uv):
+            """The mesh with one triangle on three corners of its own, at these texture positions."""
+            corners_ = mesh.tris[triangle]
+            tris = mesh.tris.copy()
+            tris[triangle] = len(mesh.P) + np.arange(3)
+            return things.Mesh(np.concatenate([mesh.P, mesh.P[corners_]]), np.concatenate([mesh.UV, np.asarray(uv, float)]),
+                               np.concatenate([mesh.page, mesh.page[corners_]]), tris)
+
+        def shrunk(mesh, triangle, by):
+            uv = mesh.UV[mesh.tris[triangle]]
+            return own(mesh, triangle, uv.mean(axis=0) + by * (uv - uv.mean(axis=0)))
+
+        self.assertTrue(things.pictured(sheet.P, sheet.UV, sheet.tris).all())
+        spoiled = own(sheet, 3, [(0.5, 0.5)] * 3)                                   # its three corners on one texel
+        spoiled = own(spoiled, 9, [(0.1, 0.1), (0.5, 0.1), (0.9, 0.1)])             # along a line of them
+        spoiled = shrunk(spoiled, 17, 0.25)                                         # a quarter of the others' texels a metre
+        spoiled = shrunk(spoiled, 26, 0.35)                                         # a third and more: a picture, if a thin one
+        seen = things.pictured(spoiled.P, spoiled.UV, spoiled.tris)
+        self.assertEqual(np.nonzero(~seen)[0].tolist(), [3, 9, 17])
+        # whatever the order of the triangles
+        self.assertEqual(np.nonzero(~things.pictured(spoiled.P, spoiled.UV, spoiled.tris[::-1]))[0].tolist(), [31 - 17, 31 - 9, 31 - 3])
+        # a mesh with no picture at all has nothing to be measured against: every triangle stays
+        self.assertTrue(things.pictured(sheet.P, np.full_like(sheet.UV, 0.5), sheet.tris).all())
+        # through build: the thing under the table (its nine corners follow the first 73) has no picture, so it is
+        # left out before the drop box that used to take it, and the table comes out the same
+        scan = self.scan()
+        scan.UV[73:82] = 0.5
+        mesh, facts = things.build(self.CFG, scan, self.THING)
+        self.assertEqual((facts["cut"], facts["drop"]["triangles"], len(mesh.tris)), (dict(triangles=62, ofTheFloor=4, withoutPicture=8), 0, 48))
 
     def test_pieces_are_joined_across_a_texture_seam_and_listed_largest_first(self):
         scan = self.scan()
@@ -1733,7 +1787,7 @@ class Things(unittest.TestCase):
         pair = self.join(self.sheet((1.0, 0.5, 0.0), (0.5, 0, 0), (0, 0, 1.0), 5, 10, page=1), self.sheet((1.5, 0.5, 0.0), (0.5, 0, 0), (0, 0, 1.0), 5, 10, page=2))
         self.assertEqual([len(ring) for ring in things.open_loops(pair.P, pair.tris)[0]], [40])
 
-    def test_the_pages_are_packed_side_by_side(self):
+    def test_the_pages_are_packed_side_by_side_each_in_a_gutter_of_its_own_edge(self):
         colours = {3: (200, 10, 10), 7: (10, 200, 10), 12: (10, 10, 200)}
 
         def load_page(number):
@@ -1742,14 +1796,32 @@ class Things(unittest.TestCase):
         P = np.zeros((4, 3))
         mesh = things.Mesh(P, np.array([(0.25, 0.25), (0.75, 0.75), (0.0, 1.0), (1.5, -0.5)]), np.array([7, 12, 3, 3]), np.array([(0, 1, 2), (1, 2, 3)]))
         picture, uv, pages = things.pack(mesh, load_page)
+        g = things.GUTTER
+        cell = 4 + 2 * g                                                    # a page and its gutter on every side
+        side = 2 * cell
         self.assertEqual((pages, picture.shape, things.page_grid(3), things.page_grid(4), things.page_grid(5), things.page_grid(1)),
-                         ([3, 7, 12], (8, 8, 3), (2, 2), (2, 2), (3, 2), (1, 1)))
-        # in page order, a row from the left and rows from the top; the cell no page fills is black
-        self.assertEqual([tuple(picture[r, c]) for r, c in ((0, 0), (0, 4), (4, 0), (4, 4))], [colours[3], colours[7], colours[12], (0, 0, 0)])
-        # u from the left, v UP from the bottom: page 7's corner a quarter in from its top left, and so on
-        self.assertTrue(np.allclose(uv, [(0.625, 0.875), (0.375, 0.125), (0.0, 0.5), (0.5, 1.0)]))      # the last is held to its page's edge
+                         ([3, 7, 12], (side, side, 3), (2, 2), (2, 2), (3, 2), (1, 1)))
+        # in page order, a row from the left and rows from the top, each page GUTTER in from its cell's corner; the cell no page fills is black
+        self.assertEqual([tuple(picture[r, c]) for r, c in ((g, g), (g, cell + g), (cell + g, g), (cell + g, cell + g))],
+                         [colours[3], colours[7], colours[12], (0, 0, 0)])
+        # u from the left, v UP from the bottom: page 7's corner a quarter in from its own top left, and so on;
+        # the last is held to its page's edge, which is not its cell's
+        self.assertTrue(np.allclose(uv, [((cell + g + 1) / side, 1 - (g + 1) / side), ((g + 3) / side, 1 - (cell + g + 3) / side),
+                                         (g / side, 1 - (g + 4) / side), ((g + 4) / side, 1 - g / side)]))
         for (u, v), page in zip(uv[:2], (7, 12)):
-            self.assertEqual(tuple(picture[int((1 - v) * 8), int(u * 8)]), colours[page])
+            self.assertEqual(tuple(picture[int((1 - v) * side), int(u * side)]), colours[page])
+
+        # the gutter round a page is that page's own edge, its corners too, so a sample at the edge finds no other page
+        def patterned(number):
+            return (np.arange(16).reshape(4, 4, 1) * 10 + number + np.arange(3)).astype(np.uint8)
+
+        framed, _, _ = things.pack(things.Mesh(P[:3], np.full((3, 2), 0.5), np.array([3, 3, 3]), np.array([(0, 1, 2)])), patterned)
+        page = patterned(3)
+        self.assertEqual(framed.shape, (cell, cell, 3))
+        self.assertTrue(np.array_equal(framed[g:g + 4, g:g + 4], page))
+        self.assertTrue((framed[:g, g:g + 4] == page[0]).all() and (framed[g + 4:, g:g + 4] == page[3]).all())             # above and below
+        self.assertTrue((framed[g:g + 4, :g] == page[:, :1]).all() and (framed[g:g + 4, g + 4:] == page[:, 3:]).all())      # left and right
+        self.assertTrue((framed[:g, :g] == page[0, 0]).all() and (framed[g + 4:, g + 4:] == page[3, 3]).all())              # two of its corners
         with self.assertRaises(SystemExit) as refused:
             things.pack(mesh, lambda number: np.zeros((4, 4, 3) if number != 12 else (8, 8, 3), np.uint8))
         self.assertIn("texture page 12 is 8 x 8, not 4 x 4", str(refused.exception))

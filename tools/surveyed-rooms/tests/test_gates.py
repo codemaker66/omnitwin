@@ -1764,9 +1764,10 @@ class Things(unittest.TestCase):
                          ("table", "Table", "thing-table.bin", "thing-table.webp", "scan-mesh"))
         self.assertEqual((entry["vertices"], entry["triangles"]), (len(positions), len(tris)))
         # neither the floor nor the wall's own face came with it: three pages, the top's, the front's and the ends'
-        self.assertEqual((entry["pages"], entry["pictureSize"]), ([0, 1, 2], [32, 32]))
+        # (each 16-pixel page in a cell of 16 and twice the gutter of 8, two cells a side)
+        self.assertEqual((entry["pages"], entry["pictureSize"]), ([0, 1, 2], [64, 64]))
         with Image.open(os.path.join(self.work, "proj", "thing-table.webp")) as picture:
-            self.assertEqual(picture.size, (32, 32))
+            self.assertEqual(picture.size, (64, 64))
         self.assertEqual(entry["cut"]["ofTheFloor"], 16)                     # the floor's eight squares that lie wholly in the box
         self.assertEqual((entry["pieces"]["kept"], entry["pieces"]["dropped"]), (1, 0))
         # planner frame: the window wall's u = 0 is at x -3, its plane at z -2. Left of u 2.0 and its reflection: u 1.42 to 2.58

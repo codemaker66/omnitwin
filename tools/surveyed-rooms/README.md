@@ -99,7 +99,11 @@ steps.
   `thing-<id>.bin` and `thing-<id>.webp`. They are not `freeStanding`, which is for modelled solids
   (columns). A thing is what lies in every one of its `walls`' boxes (`u` along the wall, `d`
   before its plane) and in its height range `y`. In order: the triangles whose three corners all
-  lie in the boxes; less those wholly within 2 cm of the floor; less those whose centre lies in a
+  lie in the boxes; less the floor's own (those wholly within 2 cm of it, and those that touch it
+  and lie within 45 degrees of level: the floor as the mesh draws it up to a foot); less those the
+  scan has no picture of (under 0.3 of the cut's own texels a metre, taken as the median by area:
+  a face the scan never saw has one texel or a sliver, and would draw as a shard of one colour);
+  less those whose centre lies in a
   `drop` box (something else that stood in the box, in the first wall's frame); less every
   connected piece then smaller than `leastArea` (corners within 2 mm are one). `mirror` is for a
   symmetrical thing the scan saw one side of: it is cut on the plane `u = about` of one of its
@@ -337,7 +341,9 @@ everything a reader needs to place the published files, and more that it drops.
   refuses). A thing's mesh is `"VTH1"`, three little-endian uint32 (corners, triangles, bytes of an
   index: 2 for 65,535 corners or fewer, else 4), the positions (float32 x y z, planner frame,
   metres), the texture positions (float32 u v, v up from the picture's bottom), the indices, and
-  zero bytes to a multiple of four; its picture is the texture pages it uses, side by side. The
+  zero bytes to a multiple of four; its picture is the texture pages it uses, side by side, each
+  in a gutter of 8 texels of its own edge (a face that reaches its page's edge is then never
+  coloured from the page beside it). The
   block is the things step's own report (`proj/things.json`), which also holds each file's size
   and SHA-256 and the config entry the thing was cut for. So `--publish` first holds the files to
   the report: a config entry that changed since the step ran, a file that is not the step's, a
@@ -918,11 +924,13 @@ side), the Saloon's plan (two B28 rows, `things:1` last before the record, the f
 its outputs) and every other room's list of sub-commands unchanged.
 
 T1 covers the things step's functions on small made-up meshes (`test_units.Things`): the cut by
-the walls' boxes, the floor's triangles, the drop boxes and the pieces by area, joined across a
+the walls' boxes, the floor's triangles (the floor drawn up to a foot among them, and a leg's side
+that stays), the faces the scan has no picture of, the drop boxes and the pieces by area, joined across a
 texture seam; a triangle across a plane cut on it, a shared edge once, whatever the order of the
 triangles; a closed box cut and mirrored that is closed again, with its volume, its faces
 outwards and no doubled corner on the plane; a small hole closed with a fan coloured from its
-rim, a long loop and forking edges left; the pages packed side by side with v up; the mesh file
+rim, a long loop and forking edges left; the pages packed side by side with v up, each in a gutter
+of its own edge; the mesh file
 written and read back, with each of the reader's refusals; and the same bytes from the same scan.
 
 CI runs T0, T1 and T4 in a job of their own ("Survey tools") whenever a change touches

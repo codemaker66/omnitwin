@@ -13,7 +13,14 @@ For each thing, in this order:
            its left end, d before its plane) and in the height range. The config starts each box
            some centimetres before the wall's plane: what stands nearer is the wall's own (a dado's
            mouldings, its rail), and the wall's relief already carries it.
-  floor    a triangle wholly within FLOOR of the floor is the floor's.
+  floor    a triangle wholly within FLOOR of the floor is the floor's; so is one that touches the
+           floor (a corner within FLOOR) and lies within 45 degrees of level: the floor as the
+           mesh draws it up to a foot or a frame that stands on it. A leg's own faces stand
+           steeper than that and stay, down to the floor.
+  seen     a triangle the scan has no picture of is left out. The mesh gives a face it
+           photographed a steady number of texels a metre (the Saloon's, about 83) and a face it
+           never saw one texel or a sliver, which draws as a shard of one colour. A triangle with
+           less than NO_PICTURE of the cut's own density (its median by area) is such a face.
   drop     a triangle whose centre lies in one of the `drop` boxes is left out: something else
            that stood inside the thing's box (boxes in the first wall's frame).
   pieces   corners within WELD of each other are one, and a connected piece of less than
@@ -29,7 +36,10 @@ For each thing, in this order:
   holes    an open loop of edges no longer round than `closeHoles` is closed with a fan to its
            middle, each triangle coloured along the edge it stands on. A longer loop is left open:
            the back a thing turns to its wall and its underside were never scanned.
-  picture  the texture pages the thing uses, side by side in one picture.
+  picture  the texture pages the thing uses, side by side in one picture, each with GUTTER texels
+           of its own edge repeated round it: the scan's mesh draws each page on its own, and a
+           face that reaches its page's edge would otherwise be coloured from the page beside it
+           wherever the picture is drawn smaller or at a slant.
   files    proj/thing-<id>.bin and proj/thing-<id>.webp, and proj/things.json for all of them:
            what was cut, kept, left out and repaired, and each file's size and SHA-256.
 
@@ -62,7 +72,10 @@ REPORT = "things.json"      # in proj/, beside the files it describes
 SCAN = os.path.join("data", "mesh")
 WELD = 0.002                # metres: corners nearer than this are one corner (the mesh repeats a corner where its texture is cut)
 FLOOR = 0.02                # metres: a triangle wholly below this is the floor's own
+LEVEL = 0.7                 # the upright part of a unit normal from which a face lies within 45 degrees of level (cos 45 is 0.707)
+NO_PICTURE = 0.3            # a triangle with less than this share of the cut's own texels a metre has no picture of its own
 ON_PLANE = 1e-9             # metres: a corner this near a mirror's plane lies on it
+GUTTER = 8                  # texels of a page's own edge repeated round it in the packed picture (the atlas's and the detail tiles' gutter)
 PICTURE_QUALITY = 90        # WebP, as the page pictures were encoded once already
 
 # A mesh: for every corner a position (E57, metres), a texture position in its page (u from the
@@ -94,15 +107,48 @@ def cut(P, tris, floor_z, boxes, y_range):
     return tris[in_boxes(P, floor_z, boxes, y_range)[tris].all(axis=1)]
 
 
-def off_floor(P, tris, floor_z):
-    """The triangles that are not the floor's: all but those wholly within FLOOR of it."""
-    y = P[:, 2] - floor_z
-    return tris[~(y[tris] < FLOOR).all(axis=1)]
-
-
 def triangle_areas(P, tris):
     a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
     return np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
+
+
+def upright(P, tris):
+    """How far each triangle lies from standing: the size of its unit normal's upward part, 1 for a
+    level face (whichever way up it is wound) and 0 for one that stands. A triangle without area
+    counts as standing."""
+    a, b, c = P[tris[:, 0]], P[tris[:, 1]], P[tris[:, 2]]
+    normal = np.cross(b - a, c - a)
+    length = np.linalg.norm(normal, axis=1)
+    return np.abs(normal[:, 2]) / np.where(length > 0, length, np.inf)
+
+
+def off_floor(P, tris, floor_z):
+    """The triangles that are not the floor's. The floor's are those wholly within FLOOR of it, and
+    those that touch it (a corner within FLOOR) and lie within 45 degrees of level (LEVEL): where a
+    foot or a frame stands on the floor the mesh draws the floor up to it, in the floor's own
+    picture. A face that stands (a leg's side) stays, down to the floor."""
+    low = (P[:, 2] - floor_z)[tris] < FLOOR
+    return tris[~(low.all(axis=1) | (low.any(axis=1) & (upright(P, tris) >= LEVEL)))]
+
+
+def pictured(P, UV, tris):
+    """Which triangles the scan has a picture of. A triangle's texels a metre are the square root
+    of its picture's area (in its page, whose side is 1) over its own area; the scan gives every
+    face it photographed about the same, and a face it never saw next to none (its corners share
+    a texel, or lie along a line of them). A triangle with less than NO_PICTURE of the median of
+    them all (by area, so that many small triangles do not outvote a few large ones) has none.
+    Where the median itself is nothing (a mesh with no picture at all, or one whose triangles
+    have no area), every triangle is kept: there is nothing to measure against."""
+    area = triangle_areas(P, tris)
+    a, b, c = UV[tris[:, 0]], UV[tris[:, 1]], UV[tris[:, 2]]
+    picture = np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / 2
+    density = np.sqrt(picture / np.where(area > 0, area, np.inf))
+    order = np.lexsort((np.arange(len(tris)), density))             # by density; equal ones in the order given
+    total = float(area.sum())
+    if total <= 0:
+        return np.ones(len(tris), bool)
+    median = float(density[order][np.searchsorted(np.cumsum(area[order]), total / 2)])
+    return density >= NO_PICTURE * median
 
 
 def welded(P, tris):
@@ -303,10 +349,13 @@ def build(cfg, scan, thing):
     tris = off_floor(scan.P, tris, floor_z)
     floor_count = in_box - len(tris)
     if not len(tris):
-        raise SystemExit(f"thing {thing['id']}: its box holds only the floor (every triangle lies within {FLOOR * 100:g} cm of it)")
+        raise SystemExit(f"thing {thing['id']}: its box holds only the floor (every triangle lies within {FLOOR * 100:g} cm of it, or touches it and lies level)")
+    seen = pictured(scan.P, scan.UV, tris)
+    tris = tris[seen]
     drops = thing.get("drop", [])
     keep = outside_boxes(scan.P, tris, floor_z, boxes[0][0], drops)
-    facts = dict(cut=dict(triangles=int(in_box), ofTheFloor=int(floor_count)), drop=dict(boxes=len(drops), triangles=int((~keep).sum())))
+    facts = dict(cut=dict(triangles=int(in_box), ofTheFloor=int(floor_count), withoutPicture=int((~seen).sum())),
+                 drop=dict(boxes=len(drops), triangles=int((~keep).sum())))
     tris = tris[keep]
     if not len(tris):
         raise SystemExit(f"thing {thing['id']}: its drop boxes leave nothing of it")
@@ -347,24 +396,28 @@ def page_grid(count):
 def pack(mesh, load_page):
     """The pages a mesh uses, side by side in one picture in page order (a row fills from the left,
     rows from the top), and every corner's place in it: u from the left, v UP from the bottom,
-    each 0 to 1. `load_page(number)` gives a page as an (h, w, 3) uint8 array; the pages must be
-    squares of one size. Returns (picture, uv, the pages in picture order)."""
+    each 0 to 1. Each page lies in a cell GUTTER texels wider all round, the gutter filled with
+    the page's own nearest edge texel, so that a sample taken at a page's edge (the picture drawn
+    smaller, or at a slant) finds that page's colour and not its neighbour's. `load_page(number)`
+    gives a page as an (h, w, 3) uint8 array; the pages must be squares of one size. Returns
+    (picture, uv, the pages in picture order)."""
     used = sorted({int(p) for p in mesh.page})
     columns, rows = page_grid(len(used))
     side = load_page(used[0]).shape[0]
-    picture = np.zeros((rows * side, columns * side, 3), np.uint8)
-    cell = {}
+    cell = side + 2 * GUTTER
+    picture = np.zeros((rows * cell, columns * cell, 3), np.uint8)
+    place = {}
     for i, number in enumerate(used):
         image = load_page(number)
         if image.shape != (side, side, 3):
             raise SystemExit(f"texture page {number} is {image.shape[1]} x {image.shape[0]}, not {side} x {side} like page {used[0]}")
         row, column = divmod(i, columns)
-        picture[row * side:(row + 1) * side, column * side:(column + 1) * side] = image
-        cell[number] = (row, column)
-    at = np.array([cell[int(p)] for p in mesh.page], float).reshape(-1, 2)
+        picture[row * cell:(row + 1) * cell, column * cell:(column + 1) * cell] = np.pad(image, ((GUTTER, GUTTER), (GUTTER, GUTTER), (0, 0)), mode="edge")
+        place[number] = (row, column)
+    at = np.array([place[int(p)] for p in mesh.page], float).reshape(-1, 2)
     uv = np.empty((len(mesh.P), 2))
-    uv[:, 0] = (at[:, 1] + np.clip(mesh.UV[:, 0], 0, 1)) / columns
-    uv[:, 1] = 1 - (at[:, 0] + np.clip(mesh.UV[:, 1], 0, 1)) / rows
+    uv[:, 0] = (at[:, 1] * cell + GUTTER + np.clip(mesh.UV[:, 0], 0, 1) * side) / (columns * cell)
+    uv[:, 1] = 1 - (at[:, 0] * cell + GUTTER + np.clip(mesh.UV[:, 1], 0, 1) * side) / (rows * cell)
     return picture, uv, used
 
 
