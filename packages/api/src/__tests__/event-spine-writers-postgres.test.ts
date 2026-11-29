@@ -1422,6 +1422,28 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(await eventCount(v.venueId)).toBe(2);
     });
 
+    it("an older deal whose own question was resolved waits for the event again, and of two older deals waiting the oldest is named", async () => {
+      const v = await venue("older deals, a resolved question and two waiting");
+      const enquiryId = await enquiry(v);
+      // The oldest: its question of its own (as the join lists a second open deal) was resolved since.
+      const oldest = await olderDealWaiting(enquiryId, v.venueId);
+      await pool.query("UPDATE opportunities SET created_at = now() - interval '2 hours' WHERE id = $1", [oldest]);
+      const question = await insertReview(pool, { venue_id: v.venueId, subject_kind: "opportunity", subject_id: oldest, reason: "second_open_deal", detail: "Fixture question." });
+      await pool.query("UPDATE event_link_reviews SET resolved_at = now(), resolution = 'kept_apart' WHERE id = $1", [question]);
+      // A newer one, also waiting.
+      const newer = await olderDealWaiting(enquiryId, v.venueId);
+      const before = await leftAsFound(v.venueId, enquiryId, oldest);
+
+      refusedNaming(await createDeal(v, { title: "A newest deal", sourceEnquiryId: enquiryId }), oldest);
+      expect(await leftAsFound(v.venueId, enquiryId, oldest)).toEqual(before);
+
+      // The join, which takes deals oldest first and reads a resolved question as closed, gives the oldest the event.
+      await joinOldRecords();
+      const madeForBoth = known(await enquiryEvent(enquiryId));
+      expect(await dealEvent(oldest)).toBe(madeForBoth);
+      expect(await dealEvent(newer)).toBeNull();
+    });
+
     it("Create opportunity on an enquiry whose booking sits in an event with another enquiry's open deal is refused naming it, and keeps nothing it wrote", async () => {
       const v = await venue("crm press refused");
       const shared = await datelessEvent(v.venueId, "The shared event");
@@ -1652,7 +1674,7 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(await madeForOf(known(fromDraft.eventId))).toEqual({ made_for_kind: "opportunity", made_for_id: fromDraft.id });
     });
 
-    it("an event the bind makes for a hold, one staff make, and one the join makes record nothing", async () => {
+    it("an event the bind makes for a hold (from an enquiry, or on its own), one staff make, and one the join makes record nothing", async () => {
       const v = await venue("made for nothing");
       const held = await holdFromEnquiry(v, await enquiry(v, { eventType: null }));
       const bound = held.eventId;
@@ -1667,7 +1689,16 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       const joinsEvent = known(await enquiryEvent(worked));
       expect(await joinsRecordedFor(worked)).toBe(1);
 
-      for (const eventId of [bound, staffEvent?.id ?? "", joinsEvent]) {
+      // A hold of no enquiry: the bind makes it an event of its own.
+      const alone = await post(v.admin, "/bookings", {
+        venueId: v.venueId, spaceId: v.rooms.hall, kind: "hold", title: "TEST ONLY a held date",
+        startsAt: at("18:00", 3), endsAt: at("23:00", 3), ...hygiene(v.admin.id),
+      });
+      expect(alone.statusCode, alone.body).toBe(201);
+      const aloneEvent = BookingSchema.parse(alone.json<{ data: unknown }>().data).eventId;
+      if (aloneEvent === null) throw new Error("The hold of no enquiry has no event");
+
+      for (const eventId of [bound, staffEvent?.id ?? "", joinsEvent, aloneEvent]) {
         expect(await madeForOf(eventId), eventId).toEqual({ made_for_kind: null, made_for_id: null });
       }
     });

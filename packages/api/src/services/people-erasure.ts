@@ -1696,6 +1696,9 @@ export async function followEnquiryName(
     opportunity: (id) => sql`${id} in (select d."id" from "opportunities" as d where d."source_enquiry_id" = ${enquiryId})`,
     proposal: (id) => sql`${id} in (select p."id" from "proposals" as p where p."enquiry_id" = ${enquiryId})`,
   };
+  // Locked in id order, as erasure takes events (lockRows sorts them), so an edit and an erasure never take the
+  // same events in opposite orders. No case pins the order: without it the rows come in the plan's and the heap's
+  // order, which a case cannot set reliably.
   const read = await tx.execute(sql`
     select "ev"."id", "ev"."name", "ev"."client_name", "ev"."event_type", "ev"."starts_at",
       ${madeIn(input.venueId, forIt, "writer")} as "it_by_writer",

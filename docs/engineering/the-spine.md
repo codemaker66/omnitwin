@@ -720,9 +720,11 @@ ignore them. (The backup branch remains the last resort.)
   form only (the pass and an edit leave a name staff typed on a join-made event in
   the writers' shape, and a client typed as the name is stored; they leave a client
   typed as the join would copy it on a writer's event; a writer's event set to the
-  bare name holds the writers' copy); and every kind of name (plain, padded,
-  long to the cut, blank, holding an address, starting with a dash) the writers make
-  is recognised by the writers' form, name and client.
+  bare name holds the writers' copy); a writer's event nothing points at takes its
+  occasion and its start's day on the venue's clock; and every kind of name (plain,
+  padded, long to the cut, blank, holding an address, starting with a dash) the
+  writers make is recognised by the writers' form, name and client, against names
+  and clients written out in the case for the fixed kinds.
 - `packages/api/src/__tests__/enquiry-name-writers-guard.test.ts`: every production
   write to the enquiries table that it can read (an update builder on the table, or
   SQL text that updates it) either cannot write its name or carries the join's
@@ -735,13 +737,17 @@ ignore them. (The backup branch remains the last resort.)
   each form it reads, fails it.
 - `packages/api/src/__tests__/event-made-for-migration-postgres.test.ts`: on a
   database with rows, the migration locks `events` alone, `ACCESS EXCLUSIVE`, from
-  its `LOCK` statement to the end, writes no row, and leaves the columns, the CHECK
-  and the partial index the Drizzle model declares, with no key; the CHECK refuses a
-  kind without an id, an id without a kind and an unknown kind; run again, it changes
+  its `LOCK` statement to the end, under its own 5 s lock limit, which is the
+  session's again at its end; it writes no row, and leaves the columns, the CHECK
+  and the partial index the Drizzle model declares (the CHECK and the index compared
+  by definition, as PostgreSQL writes each), with no key; the CHECK refuses a kind
+  without an id, an id without a kind and an unknown kind; run again, it changes
   nothing.
 - `packages/api/src/__tests__/event-spine-writers-postgres.test.ts` (beside its
   other cases): each live writer records what it made the event for, and an event
-  the bind, staff or the join make records nothing.
+  the bind (for a hold from an enquiry, or of none), staff or the join make records
+  nothing; an older deal whose own question was resolved waits for the event again,
+  and of two older deals waiting the oldest is named.
 
 Each spine suite makes and drops a database of its own on the platform test
 cluster; the platform gate (`test:platform-db`) names them all.

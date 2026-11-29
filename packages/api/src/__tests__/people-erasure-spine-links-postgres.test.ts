@@ -1729,6 +1729,18 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await names(dealsOwn)).toEqual({ name: "Lior Writtenfor", client_name: null });
   });
 
+  it("the 24-month pass names a live writer's event that nothing points at by its occasion and its start's day on the venue's clock", async () => {
+    const v = await venueIn(pool, "retention, a writer's event with a date");
+    await pool.query("UPDATE venues SET timezone = 'Pacific/Auckland' WHERE id = $1", [v.venueId]);
+    const { personId: tia } = await keptByAnInk(v, "Tia Datedkept");
+    const { made } = await spareOpened(v, tia, "Tia Datedkept");
+    // Its date, set since: noon UTC on 14 March is already 15 March on the venue's clock.
+    await pool.query("UPDATE events SET starts_at = '2027-03-14T12:00:00Z', ends_at = '2027-03-14T16:00:00Z' WHERE id = $1", [made]);
+
+    await passKeeps(v, tia);
+    expect(await names(made)).toEqual({ name: "Wedding, 15 March 2027", client_name: null });
+  });
+
   it("the 24-month pass compares a live writer's copy as the writer made it: a padded name's client, as stored", async () => {
     const v = await venueIn(pool, "retention, a writer's padded copy");
     const { personId: maia } = await keptByAnInk(v, "Maia Writtenfor");
@@ -1920,6 +1932,16 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     const long = (length: number): string => "Long".repeat(60).slice(0, length);
     const probes = ["Sian Formwell", "  Padded Formwell  ", "Ann @ the Hall", "ann@people-links.invalid", "", "— Dashwell",
       long(200), long(199), long(198), long(197), long(196)];
+    // What the writers make of each fixed kind of name, written out here (not read off the form's own rule): the
+    // event's name, its client, and whether that name holds a copy. Every long name's event holds one.
+    const fixed: Readonly<Record<string, { readonly name: string; readonly client: string | null; readonly holds: boolean }>> = {
+      "Sian Formwell": { name: "Sian Formwell — Wedding", client: "Sian Formwell", holds: true },
+      "  Padded Formwell  ": { name: "Padded Formwell — Wedding", client: "  Padded Formwell  ", holds: true },
+      "Ann @ the Hall": { name: "Ann @ the Hall — Wedding", client: "Ann @ the Hall", holds: true },
+      "ann@people-links.invalid": { name: "Wedding", client: null, holds: false },
+      "": { name: "Wedding", client: null, holds: false },
+      "— Dashwell": { name: "Wedding", client: "— Dashwell", holds: false },
+    };
     for (const name of probes) {
       const asked = await enquiry(v, { name });
       const email = await value("SELECT email AS value FROM enquiries WHERE id = $1", [asked]);
@@ -1932,6 +1954,11 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
       // writer titled it after, and the client is the writer's copy.
       expect(holdsWrittenName(event.name, copy), `${JSON.stringify(name)}: ${event.name}`).toBe(event.name.startsWith(enquiryTitleName({ name, email })));
       expect(copy.client, JSON.stringify(name)).toBe(event.client_name);
+      const expected = fixed[name];
+      if (expected !== undefined) {
+        expect({ name: event.name, client: event.client_name }, JSON.stringify(name)).toEqual({ name: expected.name, client: expected.client });
+      }
+      expect(holdsWrittenName(event.name, copy), `the form, ${JSON.stringify(name)}`).toBe(expected?.holds ?? true);
     }
   });
 

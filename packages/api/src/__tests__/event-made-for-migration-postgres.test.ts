@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { getTableConfig } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { events } from "../db/schema.js";
@@ -67,16 +68,25 @@ describe.skipIf(target === undefined)("what an event was made for: the migration
       };
       const chunks = await madeForChunks();
       const firstLock = chunks.findIndex((chunk) => /^\s*LOCK TABLE/mu.test(chunk));
+      // The session's lock limit, which the file sets for itself before its LOCK and puts back at its end.
+      const limit = async (): Promise<string> =>
+        (await client.query<{ value: string }>("SELECT current_setting('lock_timeout') AS value")).rows[0]?.value ?? "";
+      const sessionLimit = await limit();
+      let limitAtTheLock: string | null = null;
       await client.query("BEGIN");
       open = true;
       let beforeTheLock: Record<string, string> | null = null;
       let afterTheLock: Record<string, string> | null = null;
       for (const [index, chunk] of chunks.entries()) {
-        if (index === firstLock) beforeTheLock = await strongest();
+        if (index === firstLock) {
+          beforeTheLock = await strongest();
+          limitAtTheLock = await limit();
+        }
         await client.query(chunk);
         if (index === firstLock) afterTheLock = await strongest();
       }
       const atTheEnd = await strongest();
+      const limitAtTheEnd = await limit();
       const written = (await client.query<{ count: number }>(
         "SELECT count(*)::int AS count FROM events WHERE made_for_kind IS NOT NULL OR made_for_id IS NOT NULL")).rows;
       await client.query("ROLLBACK");
@@ -87,6 +97,10 @@ describe.skipIf(target === undefined)("what an event was made for: the migration
       expect(afterTheLock).toEqual({ events: "AccessExclusiveLock" });
       expect(atTheEnd).toEqual({ events: "AccessExclusiveLock" });
       expect(written).toEqual([{ count: 0 }]);
+      // Its LOCK waits five seconds at most, and the session's own limit is back by the file's end.
+      expect(sessionLimit).not.toBe("5s");
+      expect(limitAtTheLock).toBe("5s");
+      expect(limitAtTheEnd).toBe(sessionLimit);
     } finally {
       if (open) await client.query("ROLLBACK");
       client.release();
@@ -145,6 +159,33 @@ describe.skipIf(target === undefined)("what an event was made for: the columns, 
         indexdef: "CREATE INDEX events_made_for_idx ON public.events USING btree (made_for_id) WHERE (made_for_id IS NOT NULL)",
       }],
     });
+
+    // The model's CHECK and partial index by definition, not only by name: each is put on a scratch table and read
+    // back as PostgreSQL writes it, beside the migration's own.
+    const dialect = new PgDialect();
+    const rendered = (value: SQL | undefined): string => (value === undefined ? "" : dialect.sqlToQuery(value).sql.replaceAll('"events".', ""));
+    const modelCheck = model.checks.find((check) => check.name === "events_made_for_check");
+    const modelIndex = model.indexes.find((index) => index.config.name === "events_made_for_idx");
+    expect(modelIndex?.config.columns.map((column) => ("name" in column ? column.name : null))).toEqual(["made_for_id"]);
+    const where = rendered(modelIndex?.config.where);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`CREATE TEMP TABLE made_for_model (made_for_kind varchar(20), made_for_id uuid,
+        CONSTRAINT made_for_model_check CHECK (${rendered(modelCheck?.value)}))`);
+      await client.query(`CREATE INDEX made_for_model_idx ON made_for_model (made_for_id)${where === "" ? "" : ` WHERE ${where}`}`);
+      const checkOf = async (name: string): Promise<readonly string[]> => (await client.query<{ definition: string }>(
+        "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = $1", [name])).rows.map((row) => row.definition);
+      // An index's definition from its method on: the names before it are the table's and the index's own.
+      const indexOf = async (name: string): Promise<readonly string[]> => (await client.query<{ definition: string }>(
+        `SELECT pg_get_indexdef(i.indexrelid) AS definition FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid
+          WHERE c.relname = $1`, [name])).rows.map((row) => row.definition.slice(row.definition.indexOf(" USING ")));
+      expect(await checkOf("made_for_model_check")).toEqual(await checkOf("events_made_for_check"));
+      expect(await indexOf("made_for_model_idx")).toEqual(await indexOf("events_made_for_idx"));
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   });
 
   it("refuses a kind without an id, an id without a kind and a kind it does not know; takes both or neither", async () => {
