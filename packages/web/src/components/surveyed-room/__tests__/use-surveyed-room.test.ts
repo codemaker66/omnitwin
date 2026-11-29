@@ -14,6 +14,7 @@ import {
 } from "../use-surveyed-room.js";
 import { grandHallFile, grandHallRecordJson } from "./fixtures/grand-hall-record.js";
 import { encodeReliefFile, flatCeilingEntry, flatWallEntry, type ReliefEntrySource } from "./fixtures/relief-file.js";
+import { addThings, SALOON_COUNTER, SALOON_PIANO, type RawThing } from "./fixtures/thing-file.js";
 
 const SALOON: SurveyedRoomEntry = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 1 };
 const FIXTURE_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
@@ -25,6 +26,7 @@ interface RawSaloon {
   room: { venue: string; [key: string]: unknown };
   walls: { id: string; reliefId: string; length: number; height: number }[];
   ceiling: { extent: { x: [number, number]; z: [number, number] }; relief?: { file: string; id: string } };
+  things?: RawThing[];
   files: Record<string, { bytes: number; sha256: string }>;
 }
 
@@ -71,6 +73,35 @@ const bytes = (buffer: ArrayBuffer): Answer => () => new Response(buffer.slice(0
 
 function serveSaloon(files: SaloonFiles, overrides: Readonly<Record<string, Answer>> = {}): Mock<FetchFn> {
   return serve({ "survey.json": json(files.record), "walls-relief.bin": bytes(files.walls), "ceiling-relief.bin": bytes(files.ceiling), ...overrides });
+}
+
+interface SaloonWithThings {
+  readonly files: SaloonFiles;
+  /** The things' mesh files by name, each the size the record lists for it. */
+  readonly meshes: ReadonlyMap<string, ArrayBuffer>;
+}
+
+/** The Saloon's files with the fixture's two things (a piano, then a counter) written into the record, and their meshes. */
+function saloonWithThings(change: (record: RawSaloon) => void = () => undefined): SaloonWithThings {
+  let meshes = new Map<string, ArrayBuffer>();
+  const files = saloonFiles((record) => {
+    meshes = addThings(record);
+    change(record);
+  });
+  return { files, meshes };
+}
+
+/** Serves the Saloon with its things' meshes beside its reliefs; a mesh left out of `meshes` is a 404. */
+function serveThings(saloon: SaloonWithThings, overrides: Readonly<Record<string, Answer>> = {}): Mock<FetchFn> {
+  const meshes = Object.fromEntries([...saloon.meshes].map(([name, buffer]) => [name, bytes(buffer)]));
+  return serveSaloon(saloon.files, { ...meshes, ...overrides });
+}
+
+/** One of the fixture's mesh files, whole. */
+function meshFile(name: string): ArrayBuffer {
+  const file = saloonWithThings().meshes.get(name);
+  if (file === undefined) throw new Error(`the fixture has no ${name}`);
+  return file;
 }
 
 /** The failure a load ends in. */
@@ -128,6 +159,8 @@ describe("loading a surveyed room", () => {
     expect(room.geometry.walls.runs.map((run) => run.measured)).toEqual(Array.from({ length: 12 }, () => true));
     expect(room.geometry.ceiling.measured).toBe(true);
     expect(room.geometry.floor.indices).toHaveLength(30);
+    // The record lists nothing that stands in the room.
+    expect(room.things).toEqual([]);
   });
 
   it("loads a room without a ceiling relief from two files", async () => {
@@ -258,6 +291,117 @@ describe("loading a surveyed room", () => {
     const reported = progress.length;
     await Promise.resolve();
     expect(progress).toHaveLength(reported);
+  });
+});
+
+describe("loading a surveyed room's things", () => {
+  const FOLDER = "/rooms/saloon/survey-2026-07-11";
+
+  it("reads each thing's mesh after the reliefs, counts it in, and hands the things over in the record's order", async () => {
+    const fake = serveThings(saloonWithThings());
+    const progress: SurveyedRoomProgress[] = [];
+    const room = await loadSurveyedRoom(SALOON, undefined, (step) => { progress.push(step); });
+    expect(fake.mock.calls.map((call) => call[0])).toEqual([
+      `${FOLDER}/survey.json?r=1`,
+      `${FOLDER}/walls-relief.bin?r=1`,
+      `${FOLDER}/ceiling-relief.bin?r=1`,
+      `${FOLDER}/thing-piano.bin?r=1`,
+      `${FOLDER}/thing-counter.bin?r=1`,
+    ]);
+    // The record, two reliefs and a mesh a thing. The things' pictures are the renderer's to load, with the photographs.
+    expect(progress).toEqual([1, 2, 3, 4, 5].map((settled) => ({ settled, expected: 5 })));
+    expect(room.things.map((thing) => [thing.id, thing.name, thing.picture])).toEqual([
+      ["piano", "Grand piano", "thing-piano.webp"],
+      ["counter", "Counter", "thing-counter.webp"],
+    ]);
+    const [piano, counter] = room.things;
+    if (piano === undefined || counter === undefined) throw new Error("the room has no things");
+    expect(Array.from(piano.positions)).toEqual(Array.from(Float32Array.from(SALOON_PIANO.mesh.positions)));
+    expect(Array.from(piano.uvs)).toEqual(SALOON_PIANO.mesh.uvs);
+    expect(Array.from(piano.indices)).toEqual(SALOON_PIANO.mesh.indices);
+    expect(Array.from(counter.positions)).toEqual(Array.from(Float32Array.from(SALOON_COUNTER.mesh.positions)));
+    expect(Array.from(counter.indices)).toEqual(SALOON_COUNTER.mesh.indices);
+    // The room itself is built as it is without them.
+    expect(room.record.things).toHaveLength(2);
+    expect(room.geometry.walls.runs).toHaveLength(12);
+    expect(room.geometry.floor.indices).toHaveLength(30);
+  });
+
+  it("asks for nothing more of a room whose record lists an empty set of things", async () => {
+    const fake = serveSaloon(saloonFiles((record) => { record.things = []; }));
+    const progress: SurveyedRoomProgress[] = [];
+    const room = await loadSurveyedRoom(SALOON, undefined, (step) => { progress.push(step); });
+    expect(fake).toHaveBeenCalledTimes(3);
+    expect(progress.at(-1)).toEqual({ settled: 3, expected: 3 });
+    expect(room.things).toEqual([]);
+  });
+
+  /** The piano's mesh with its first vertex's x no longer a number: the same size, another file. */
+  const spoiled = (): ArrayBuffer => {
+    const file = meshFile("thing-piano.bin").slice(0);
+    new DataView(file).setFloat32(16, Number.NaN, true);
+    return file;
+  };
+  const zero = "0".repeat(64);
+
+  it.each<[string, () => SaloonWithThings, Answer | null, Partial<SurveyedRoomFailure>, RegExp]>([
+    ["the server does not have it", saloonWithThings, () => new Response("not found", { status: 404 }), { reason: "http", status: 404 }, /HTTP 404/],
+    ["its request never completes", saloonWithThings, () => Promise.reject(new TypeError("Failed to fetch")), { reason: "network" }, /could not be fetched/],
+    [
+      "it was cut short on its way", saloonWithThings, () => new Response(meshFile("thing-piano.bin").slice(0, 100), { status: 200 }),
+      { reason: "integrity" }, /is 100 bytes but the record lists 248/,
+    ],
+    [
+      "a page is served in its place", saloonWithThings, () => new Response("<!doctype html>", { status: 200 }),
+      { reason: "integrity" }, /is 15 bytes but the record lists 248: it is not the file this record was published with/,
+    ],
+    [
+      "the record lists another size for it", () => saloonWithThings((record) => { record.files["thing-piano.bin"] = { bytes: 252, sha256: zero }; }), null,
+      { reason: "integrity" }, /is 248 bytes but the record lists 252/,
+    ],
+    [
+      "it is another file of the same size", saloonWithThings, () => new Response(new ArrayBuffer(248), { status: 200 }),
+      { reason: "format" }, /not a thing mesh file/,
+    ],
+    ["a vertex of it is not a number", saloonWithThings, () => new Response(spoiled(), { status: 200 }), { reason: "format" }, /vertex 0 has a position that is not finite/],
+    [
+      "it holds other counts than the record says",
+      () => saloonWithThings((record) => {
+        const piano = record.things?.[0];
+        if (piano !== undefined) piano.vertices = 9;
+      }),
+      null, { reason: "format" }, /has a vertex count of 8 and a triangle count of 12, but the record says 9 and 12/,
+    ],
+  ])("fails, naming the thing's mesh, when %s", async (_name, saloon, answer, expected, detail) => {
+    serveThings(saloon(), answer === null ? {} : { "thing-piano.bin": answer });
+    const failure = await failureOf(loadSurveyedRoom(SALOON));
+    expect(failure).toMatchObject({ file: "thing-piano.bin", url: `${FOLDER}/thing-piano.bin?r=1`, ...expected });
+    expect(failure.detail).toMatch(detail);
+  });
+
+  it("never draws a room without a thing whose mesh is missing: the load fails whole, and stops the files still on their way", async () => {
+    const saloon = saloonWithThings();
+    const walls = held();
+    // The last thing's mesh is not on the server, which answers as a static host does.
+    const meshes = new Map(saloon.meshes);
+    meshes.delete("thing-counter.bin");
+    serveThings({ files: saloon.files, meshes }, { "walls-relief.bin": walls.answer });
+    const failure = await failureOf(loadSurveyedRoom(SALOON));
+    expect(failure).toMatchObject({ file: "thing-counter.bin", url: `${FOLDER}/thing-counter.bin?r=1`, reason: "http", status: 404 });
+    expect(walls.signal()?.aborted).toBe(true);
+  });
+
+  it("counts the things' meshes in on the hook's way to ready, and holds the room back until the last has come", async () => {
+    const saloon = saloonWithThings();
+    const counter = held();
+    serveThings(saloon, { "thing-counter.bin": counter.answer });
+    const { result } = renderHook(() => useSurveyedRoom(SALOON));
+    await waitFor(() => { expect(result.current).toEqual({ status: "loading", settled: 4, expected: 5 }); });
+    act(() => { counter.release(new Response(meshFile("thing-counter.bin"), { status: 200 })); });
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    const state: SurveyedRoomState = result.current;
+    if (state.status !== "ready") throw new Error("not ready");
+    expect(state.room.things.map((thing) => thing.id)).toEqual(["piano", "counter"]);
   });
 });
 

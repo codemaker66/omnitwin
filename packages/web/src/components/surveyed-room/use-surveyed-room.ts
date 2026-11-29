@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 // Loading a surveyed room: its record, its reliefs and its surfaces
 //
-// A room listed in the registry (room-registry.ts) is drawn from three kinds
-// of file: survey.json, the walls' relief and, where the record describes
-// one, the ceiling's. loadSurveyedRoom fetches them at the entry's revision,
+// A room listed in the registry (room-registry.ts) is drawn from four kinds
+// of file: survey.json, the walls' relief, where the record describes one the
+// ceiling's, and a mesh for each thing the record says stands in the room
+// (thing-mesh.ts). loadSurveyedRoom fetches them at the entry's revision,
 // checks each against the record and builds the room's surfaces
 // (room-geometry.ts); useSurveyedRoom does that for a component and holds the
 // outcome as one state.
@@ -22,15 +23,21 @@
 //   revision   the record is another revision than the registry asks for, so
 //              files kept by a browser could be paired with the wrong record
 //   format     a relief file is not a GHR1 container, or holds other entries
-//              than the record names
-//   integrity  a relief file is not the size the record lists for it
+//              than the record names; a thing's mesh is not a VTH1 file, or
+//              not the mesh the record describes
+//   integrity  a relief file, or a thing's mesh, is not the size the record
+//              lists for it
 //   geometry   the surfaces cannot be built (a relief wound inside out, a flat
 //              ceiling that does not stand at the walls' tops)
 //   unexpected anything else, kept with its message
 //
-// The photographs are not loaded here: they belong to the renderer and its
-// device (room-photos.ts), and a room is drawn in a plain tone until they
-// arrive. An abort is passed through untouched and is never a failure.
+// A thing is part of the room: a room whose piano cannot be read is not shown
+// without its piano. Its mesh failing fails the load as a relief's does.
+//
+// The photographs, and the things' pictures with them, are not loaded here:
+// they belong to the renderer and its device (room-photos.ts), and a room is
+// drawn in a plain tone until they arrive. An abort is passed through
+// untouched and is never a failure.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useState } from "react";
@@ -42,7 +49,8 @@ import {
   buildCeilingGeometry, buildFloorGeometry, buildWallsGeometry, holdCeilingToWalls, type RoomGeometry, type RoomReliefs,
 } from "./room-geometry.js";
 import type { SurveyedRoomEntry } from "./room-registry.js";
-import type { SurveyRecord } from "./survey-record.js";
+import type { SurveyRecord, SurveyThing } from "./survey-record.js";
+import { parseThingMesh, type ThingMesh } from "./thing-mesh.js";
 
 /** The record's file name in every survey folder. */
 export const SURVEY_RECORD_FILE = "survey.json";
@@ -76,6 +84,16 @@ export class SurveyedRoomLoadError extends Error {
   }
 }
 
+/** A thing that stands in the room, its mesh read and checked: one more draw of SurveyedRoomModel's. */
+export interface SurveyedRoomThing extends ThingMesh {
+  /** The record's id for it, which no other thing of the room has. */
+  readonly id: string;
+  /** What a person calls it. */
+  readonly name: string;
+  /** The file of the room's folder that holds the picture its mesh wears. */
+  readonly picture: string;
+}
+
 /** A surveyed room, loaded and checked: what SurveyedRoomModel draws. */
 export interface SurveyedRoom {
   readonly entry: SurveyedRoomEntry;
@@ -85,6 +103,8 @@ export interface SurveyedRoom {
   readonly reliefs: RoomReliefs;
   /** The room's surfaces as plain arrays, built from the record and the reliefs. */
   readonly geometry: RoomGeometry;
+  /** What stands in the room, in the record's order; none for a room whose record lists nothing. */
+  readonly things: readonly SurveyedRoomThing[];
 }
 
 /** How many of the room's data files have been read; `expected` is unknown until the record says. */
@@ -101,8 +121,8 @@ function rethrowIfAborted(signal: AbortSignal, error: unknown): void {
   if (signal.aborted) throw error;
 }
 
-/** One relief file's bytes, or a typed failure. */
-async function fetchReliefFile(entry: SurveyedRoomEntry, file: string, signal: AbortSignal): Promise<ArrayBuffer> {
+/** The bytes of one of the room's binary files (a relief, a thing's mesh), or a typed failure. */
+async function fetchRoomFile(entry: SurveyedRoomEntry, file: string, signal: AbortSignal): Promise<ArrayBuffer> {
   const url = surveyFileUrl(entry, file);
   const fail = (reason: SurveyedRoomFailureReason, detail: string, status: number | null, cause?: unknown): never => {
     throw new SurveyedRoomLoadError({ file, url, reason, status, detail }, cause);
@@ -123,28 +143,51 @@ async function fetchReliefFile(entry: SurveyedRoomEntry, file: string, signal: A
   }
 }
 
+/** Refuses a file that is not the size the record lists for it: an "integrity" failure naming the file. */
+function holdToListedSize(entry: SurveyedRoomEntry, record: SurveyRecord, file: string, buffer: ArrayBuffer): void {
+  const listed = record.files[file]?.bytes;
+  if (listed === undefined || listed === buffer.byteLength) return;
+  throw new SurveyedRoomLoadError({
+    file, url: surveyFileUrl(entry, file), reason: "integrity", status: null,
+    detail: `is ${String(buffer.byteLength)} bytes but the record lists ${String(listed)}: it is not the file this record was published with`,
+  });
+}
+
 /** A relief file read, parsed and held to what the record says of it. */
 async function loadRelief(
   entry: SurveyedRoomEntry, record: SurveyRecord, file: string, ids: readonly string[], signal: AbortSignal,
 ): Promise<ReadonlyMap<string, ReliefMesh>> {
-  const buffer = await fetchReliefFile(entry, file, signal);
+  const buffer = await fetchRoomFile(entry, file, signal);
   signal.throwIfAborted();
-  const url = surveyFileUrl(entry, file);
   let relief: Map<string, ReliefMesh>;
   try {
     relief = parseReliefContainer(buffer, { maxEntries: ids.length, label: file });
     assertReliefIds(relief, ids, file);
   } catch (error) {
-    throw new SurveyedRoomLoadError({ file, url, reason: "format", status: null, detail: messageOf(error) }, error);
+    throw new SurveyedRoomLoadError({ file, url: surveyFileUrl(entry, file), reason: "format", status: null, detail: messageOf(error) }, error);
   }
-  const listed = record.files[file]?.bytes;
-  if (listed !== undefined && listed !== buffer.byteLength) {
-    throw new SurveyedRoomLoadError({
-      file, url, reason: "integrity", status: null,
-      detail: `is ${String(buffer.byteLength)} bytes but the record lists ${String(listed)}: it is not the file this record was published with`,
-    });
-  }
+  holdToListedSize(entry, record, file, buffer);
   return relief;
+}
+
+/**
+ * A thing's mesh read, held to the size the record lists and parsed. The size
+ * comes first: a file cut short on its way, or a page served in a missing
+ * file's place, is told as not being the file that was published, which is
+ * what is wrong with it, before anything is said of what it holds.
+ */
+async function loadThing(entry: SurveyedRoomEntry, record: SurveyRecord, thing: SurveyThing, signal: AbortSignal): Promise<SurveyedRoomThing> {
+  const file = thing.mesh;
+  const buffer = await fetchRoomFile(entry, file, signal);
+  signal.throwIfAborted();
+  holdToListedSize(entry, record, file, buffer);
+  let mesh: ThingMesh;
+  try {
+    mesh = parseThingMesh(buffer, { vertices: thing.vertices, triangles: thing.triangles, label: file });
+  } catch (error) {
+    throw new SurveyedRoomLoadError({ file, url: surveyFileUrl(entry, file), reason: "format", status: null, detail: messageOf(error) }, error);
+  }
+  return { id: thing.id, name: thing.name, picture: thing.picture, positions: mesh.positions, uvs: mesh.uvs, indices: mesh.indices };
 }
 
 /** A failure nothing above foresaw, kept with its message so it is never silent. */
@@ -185,7 +228,9 @@ async function load(entry: SurveyedRoomEntry, signal: AbortSignal, onProgress: (
     });
   }
   const ceilingRelief = record.ceiling.relief;
-  const expected = ceilingRelief === undefined ? 2 : 3;
+  const listedThings = record.things ?? [];
+  // The record itself, the walls' relief, the ceiling's where there is one, and a mesh a thing.
+  const expected = (ceilingRelief === undefined ? 2 : 3) + listedThings.length;
   let settled = 1;
   onProgress({ settled, expected });
   const counted = async <T>(work: Promise<T>): Promise<T> => {
@@ -194,11 +239,13 @@ async function load(entry: SurveyedRoomEntry, signal: AbortSignal, onProgress: (
     if (!signal.aborted) onProgress({ settled, expected });
     return value;
   };
-  const [walls, ceiling] = await Promise.all([
+  const [walls, ceiling, things] = await Promise.all([
     counted(loadRelief(entry, record, record.relief.file, record.relief.order, signal)),
     ceilingRelief === undefined
       ? Promise.resolve(null)
       : counted(loadRelief(entry, record, ceilingRelief.file, [ceilingRelief.id], signal)).then((relief) => relief.get(ceilingRelief.id) ?? null),
+    // In the record's order, whichever arrives first.
+    Promise.all(listedThings.map((thing) => counted(loadThing(entry, record, thing, signal)))),
   ]);
   signal.throwIfAborted();
   const reliefs: RoomReliefs = { walls, ceiling };
@@ -211,7 +258,7 @@ async function load(entry: SurveyedRoomEntry, signal: AbortSignal, onProgress: (
   // A flat ceiling against the walls as measured. The record's own heights already agree
   // (survey-record.ts), so what disagrees here is the walls' relief.
   built(entry, record.relief.file, () => { holdCeilingToWalls(record, geometry.walls, geometry.ceiling); });
-  return { entry, record, frame, reliefs, geometry };
+  return { entry, record, frame, reliefs, geometry, things };
 }
 
 /**

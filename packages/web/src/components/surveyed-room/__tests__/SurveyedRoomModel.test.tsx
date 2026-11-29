@@ -3,7 +3,7 @@ import path from "node:path";
 import { advance, useFrame, useThree, type RootState } from "@react-three/fiber";
 import { act } from "@testing-library/react";
 import { StrictMode, useEffect, useState, type ReactElement } from "react";
-import { Color, Mesh, Raycaster, Texture, Vector3, type BufferGeometry, type Camera, type Object3D } from "three";
+import { Color, DoubleSide, Mesh, Raycaster, Texture, Vector3, type BufferGeometry, type Camera, type Object3D } from "three";
 import { MeshBasicNodeMaterial, type WebGPURenderer } from "three/webgpu";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { replaceStoreRenderer } from "../../../lib/native-renderer.js";
@@ -11,9 +11,11 @@ import { intersectSelectable, SELECTION_PICK_IGNORED } from "../../../lib/raycas
 import { mountInStubRoot, type StubRoot } from "../../__tests__/stub-r3f-root.js";
 import { buildRoomFrame } from "../room-frame.js";
 import { buildRoomGeometry } from "../room-geometry.js";
+import { THING_MATERIAL_NAME } from "../room-materials.js";
 import { parseSurveyRecord } from "../survey-record.js";
 import { SurveyedRoomModel, type SurveyedRoomModelProps, type SurveyedRoomPhotoProgress } from "../SurveyedRoomModel.js";
 import type { SurveyedRoom } from "../use-surveyed-room.js";
+import { loadedThing, recordWithThings, SALOON_PIANO, SALOON_THINGS, type FixtureThing } from "./fixtures/thing-file.js";
 
 // The photographs decode through createImageBitmap, off the main thread; a
 // fake loader stands in for it here and records what it was asked to do.
@@ -75,13 +77,20 @@ vi.mock("../../../lib/native-frame-composer.js", async (importOriginal) => ({
 
 const FIXTURE_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
 
-/** The Saloon as the hook hands it over, here with flat walls and ceiling. */
-function saloon(revision = 1): SurveyedRoom {
-  const json: unknown = JSON.parse(FIXTURE_TEXT);
+/**
+ * The Saloon as the hook hands it over, here with flat walls and ceiling, and
+ * with `standing` in it: the things its record lists, each read back from its
+ * file. None, as the fixture's record lists none, where left out.
+ */
+function saloon(revision = 1, standing: readonly FixtureThing[] = []): SurveyedRoom {
+  const json: unknown = standing.length === 0 ? JSON.parse(FIXTURE_TEXT) : recordWithThings(FIXTURE_TEXT, standing);
   const record = parseSurveyRecord(typeof json === "object" && json !== null ? { ...json, revision } : json);
   const frame = buildRoomFrame(record.room.outline);
   const reliefs = { walls: null, ceiling: null };
-  return { entry: { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision }, record, frame, reliefs, geometry: buildRoomGeometry(record, frame, reliefs) };
+  return {
+    entry: { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision }, record, frame, reliefs,
+    geometry: buildRoomGeometry(record, frame, reliefs), things: standing.map(loadedThing),
+  };
 }
 
 /** A decoded image, with its close() kept apart for assertions. */
@@ -127,30 +136,49 @@ function drawn(scene: Object3D, surface: Surface): Drawn {
   return { mesh, geometry: mesh.geometry, material };
 }
 
-/** What a surface's material samples: its photograph, or its placeholder. */
-function sampled(scene: Object3D, surface: Surface): Texture {
+/** A thing that stands in the room, as it is drawn: found by its id in the record. */
+function drawnThing(scene: Object3D, id: string): Drawn {
+  const mesh = scene.getObjectByName(`surveyed-room-thing-${id}`);
+  if (!isMesh(mesh)) throw new Error(`the ${id} is not drawn`);
+  const material: unknown = mesh.material;
+  if (!(material instanceof MeshBasicNodeMaterial)) throw new Error(`the ${id} has no node material`);
+  return { mesh, geometry: mesh.geometry, material };
+}
+
+/** What a material samples: a photograph, or a placeholder. `what` names it should it sample nothing. */
+function sampledBy(material: MeshBasicNodeMaterial, what: string): Texture {
   const found: Texture[] = [];
-  drawn(scene, surface).material.colorNode?.traverse((node) => {
+  material.colorNode?.traverse((node) => {
     if (!("isTextureNode" in node) || node.isTextureNode !== true || !("value" in node)) return;
     const value: unknown = node.value;
     if (isTexture(value)) found.push(value);
   });
   const [first] = found;
-  if (first === undefined) throw new Error(`the ${surface} sample no texture`);
+  if (first === undefined) throw new Error(`the ${what} sample no texture`);
   return first;
 }
 
-/** The numbers and colours (linear r, g, b) a surface's colour reads from uniforms. */
-function uniformValues(scene: Object3D, surface: Surface): { readonly numbers: number[]; readonly colours: string[] } {
+/** What a surface's material samples: its photograph, or its placeholder. */
+function sampled(scene: Object3D, surface: Surface): Texture {
+  return sampledBy(drawn(scene, surface).material, surface);
+}
+
+/** The numbers and colours (linear r, g, b) a material's colour reads from uniforms. */
+function uniformsOf(material: MeshBasicNodeMaterial): { readonly numbers: number[]; readonly colours: string[] } {
   const numbers = new Set<number>();
   const colours = new Set<string>();
-  drawn(scene, surface).material.colorNode?.traverse((node) => {
+  material.colorNode?.traverse((node) => {
     if (!("isUniformNode" in node) || node.isUniformNode !== true || !("value" in node)) return;
     const value: unknown = node.value;
     if (typeof value === "number") numbers.add(value);
     if (value instanceof Color) colours.add(value.toArray().join(" "));
   });
   return { numbers: [...numbers].sort((a, b) => a - b), colours: [...colours] };
+}
+
+/** The numbers and colours (linear r, g, b) a surface's colour reads from uniforms. */
+function uniformValues(scene: Object3D, surface: Surface): { readonly numbers: number[]; readonly colours: string[] } {
+  return uniformsOf(drawn(scene, surface).material);
 }
 
 interface Disposable {
@@ -545,5 +573,187 @@ describe("SurveyedRoomModel", () => {
     expect(filesAsked()).toEqual(["walls-2048.webp?r=1", "ceiling-915.webp?r=1", "floor-732.webp?r=1"]);
     // The room is the same: its geometry stays.
     expect(drawn(scene, "walls").geometry).toBe(geometry);
+  });
+});
+
+describe("SurveyedRoomModel, with things standing in the room", () => {
+  const FOLDER = "/rooms/saloon/survey-2026-07-11";
+
+  it("draws each thing as one more mesh in the room's group, from its mesh as read: both sides, and never culled", () => {
+    const room = saloon(1, SALOON_THINGS);
+    const scene = mount({ room, photoQuality: 1 });
+    const group = scene.getObjectByName("surveyed-room");
+    expect(room.things.map((thing) => thing.id)).toEqual(["piano", "counter"]);
+    for (const thing of room.things) {
+      const { mesh, geometry, material } = drawnThing(scene, thing.id);
+      expect(mesh.parent, thing.id).toBe(group);
+      // Its arrays as the load handed them over, uncopied, and an index of 16 bits, which so few vertices fit.
+      expect(geometry.getAttribute("position").array, thing.id).toBe(thing.positions);
+      expect(geometry.getAttribute("uv").array, thing.id).toBe(thing.uvs);
+      const index = geometry.getIndex();
+      expect(index?.array, thing.id).toBeInstanceOf(Uint16Array);
+      expect(Array.from(index?.array ?? []), thing.id).toEqual(Array.from(thing.indices));
+      // A normal a vertex, which its file does not carry: the scene pass writes one for every opaque surface.
+      expect(geometry.getAttribute("normal").count, thing.id).toBe(thing.positions.length / 3);
+      expect(geometry.boundingSphere, thing.id).not.toBeNull();
+      expect(material.side, thing.id).toBe(DoubleSide);
+      expect(material.name, thing.id).toBe(THING_MATERIAL_NAME);
+      expect(mesh.frustumCulled, thing.id).toBe(false);
+    }
+    // The piano here is a box: the normal at its lowest corner leans out of the three faces that meet there, a unit long.
+    const normals = drawnThing(scene, "piano").geometry.getAttribute("normal");
+    const corner = [normals.getX(0), normals.getY(0), normals.getZ(0)];
+    expect(corner.every((part) => part < 0)).toBe(true);
+    expect(Math.hypot(...corner)).toBeCloseTo(1, 5);
+    // The room's own three draws are as they are with nothing standing in it.
+    expect(drawn(scene, "walls").geometry.getIndex()?.count).toBe(12 * 6);
+    expect(drawn(scene, "floor").geometry.getIndex()?.count).toBe(30);
+  });
+
+  it("keeps the things out of the selection pick, while a measuring ray meets them from either side", () => {
+    const scene = mount({ room: saloon(1, SALOON_THINGS), photoQuality: 1 });
+    const marked = (object: Object3D): unknown => object.userData[SELECTION_PICK_IGNORED];
+    expect(marked(drawnThing(scene, "piano").mesh)).toBe(true);
+    expect(marked(drawnThing(scene, "counter").mesh)).toBe(true);
+    scene.updateMatrixWorld(true);
+    // Straight down from 3 m onto the piano's lid, which here is 1 m above the floor.
+    const down = new Raycaster(new Vector3(2, 3, -1.5), new Vector3(0, -1, 0));
+    const hits = down.intersectObject(scene, true);
+    expect(hits[0]?.object.name).toBe("surveyed-room-thing-piano");
+    expect(hits[0]?.distance).toBeCloseTo(2, 5);
+    expect(intersectSelectable(down, [scene])).toEqual([]);
+    // And from inside it, looking up: the lid's back is a surface too, where a wall's back is none.
+    const up = new Raycaster(new Vector3(2, 0.5, -1.5), new Vector3(0, 1, 0));
+    const fromInside = up.intersectObject(scene, true)[0];
+    expect(fromInside?.object.name).toBe("surveyed-room-thing-piano");
+    expect(fromInside?.distance).toBeCloseTo(0.5, 5);
+  });
+
+  it("counts the things' pictures in with the photographs, and names one that fails, its thing left in the plain tone", () => {
+    const progress: SurveyedRoomPhotoProgress[] = [];
+    const scene = mount({ room: saloon(1, SALOON_THINGS), photoQuality: 1, onPhotoProgress: (step) => { progress.push(step); } });
+    expect(recorded.loads.map((load) => load.url)).toEqual([
+      `${FOLDER}/walls-4096.webp?r=1`,
+      `${FOLDER}/ceiling-1829.webp?r=1`,
+      `${FOLDER}/floor-1463.webp?r=1`,
+      `${FOLDER}/thing-piano.webp?r=1`,
+      `${FOLDER}/thing-counter.webp?r=1`,
+    ]);
+    expect(progress).toEqual([{ expected: 5, settled: 0, failed: [] }]);
+    const piano = drawnThing(scene, "piano").material;
+    const counter = drawnThing(scene, "counter").material;
+    const resting = { piano: sampledBy(piano, "piano"), counter: sampledBy(counter, "counter") };
+    // Each thing on a placeholder of its own.
+    expect(resting.piano).not.toBe(resting.counter);
+
+    const picture = bitmap();
+    act(() => { loadFor("thing-piano").onLoad(picture.image); });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 1, failed: [] });
+    expect(sampledBy(piano, "piano").image).toBe(picture.image);
+    expect(sampledBy(piano, "piano")).not.toBe(resting.piano);
+
+    act(() => { loadFor("thing-counter").onError(); });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 2, failed: ["thing-counter.webp"] });
+    expect(sampledBy(counter, "counter")).toBe(resting.counter);
+
+    // The room's own three: only with the last of them is everything in, the counter's picture still named.
+    act(() => { loadFor("walls-4096").onLoad(bitmap().image); });
+    act(() => { loadFor("ceiling-1829").onLoad(bitmap().image); });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 4, failed: ["thing-counter.webp"] });
+    act(() => { loadFor("floor-1463").onLoad(bitmap().image); });
+    expect(progress.at(-1)).toEqual({ expected: 5, settled: 5, failed: ["thing-counter.webp"] });
+    expect(progress).toHaveLength(6);
+  });
+
+  it("asks for a thing's one picture whichever size of the photographs the device takes", () => {
+    mount({ room: saloon(1, SALOON_THINGS), photoQuality: 0.5 });
+    expect(filesAsked()).toEqual([
+      "walls-2048.webp?r=1", "ceiling-915.webp?r=1", "floor-732.webp?r=1", "thing-piano.webp?r=1", "thing-counter.webp?r=1",
+    ]);
+  });
+
+  it("grades the things with the room, by its exposure and tint and never by the glow", () => {
+    const room = saloon(1, SALOON_THINGS);
+    const scene = mount({ room, photoQuality: 1 });
+    const piano = drawnThing(scene, "piano").material;
+    expect(uniformsOf(piano)).toEqual({ numbers: [1], colours: ["1 1 1"] });
+    act(() => { setProps({ room, photoQuality: 1, grade: { exposure: 0.5, glow: 2.25, tint: new Color(1, 0.5, 0) } }); });
+    // The same material, read again: the glow, 2.25, is the walls' glass's alone.
+    expect(drawnThing(scene, "piano").material).toBe(piano);
+    expect(uniformsOf(piano)).toEqual({ numbers: [0.5], colours: ["1 0.5 0"] });
+    expect(uniformsOf(drawnThing(scene, "counter").material)).toEqual({ numbers: [0.5], colours: ["1 0.5 0"] });
+    expect(uniformValues(scene, "walls")).toEqual({ numbers: [0.5, 2.25], colours: ["1 0.5 0"] });
+  });
+
+  it("frees each thing's geometry, material, picture and placeholder once when it unmounts, with the room's own", () => {
+    const scene = mount({ room: saloon(1, SALOON_THINGS), photoQuality: 1 });
+    const kept = bitmap();
+    act(() => { loadFor("thing-piano").onLoad(kept.image); });
+    const piano = drawnThing(scene, "piano");
+    const counter = drawnThing(scene, "counter");
+    const counts = watchDisposal({
+      ...resources(scene),
+      "piano geometry": piano.geometry,
+      "piano material": piano.material,
+      "piano picture": sampledBy(piano.material, "piano"),
+      "counter geometry": counter.geometry,
+      "counter material": counter.material,
+      "counter placeholder": sampledBy(counter.material, "counter"),
+    });
+
+    unmount();
+    expect(counts).toEqual({
+      "walls geometry": 1, "ceiling geometry": 1, "floor geometry": 1,
+      "walls material": 1, "ceiling material": 1, "floor material": 1,
+      "piano geometry": 1, "piano material": 1, "piano picture": 1,
+      "counter geometry": 1, "counter material": 1, "counter placeholder": 1,
+    });
+    expect(kept.close).toHaveBeenCalledTimes(1);
+    // A picture still on its way is closed as it lands.
+    const late = bitmap();
+    loadFor("thing-counter").onLoad(late.image);
+    expect(late.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("frees one room's things and draws the next room's when the room changes, down to a room with none", () => {
+    const scene = mount({ room: saloon(1, SALOON_THINGS), photoQuality: 1 });
+    const before = { piano: drawnThing(scene, "piano"), counter: drawnThing(scene, "counter") };
+    const counts = watchDisposal({
+      "piano geometry": before.piano.geometry,
+      "piano material": before.piano.material,
+      "counter geometry": before.counter.geometry,
+      "counter material": before.counter.material,
+    });
+    recorded.loads.length = 0;
+
+    // The room published again, with its piano alone.
+    const second = saloon(2, [SALOON_PIANO]);
+    act(() => { setProps({ room: second, photoQuality: 1 }); });
+    expect(counts).toEqual({ "piano geometry": 1, "piano material": 1, "counter geometry": 1, "counter material": 1 });
+    expect(filesAsked()).toEqual(["walls-4096.webp?r=2", "ceiling-1829.webp?r=2", "floor-1463.webp?r=2", "thing-piano.webp?r=2"]);
+    const piano = drawnThing(scene, "piano");
+    expect(piano.geometry).not.toBe(before.piano.geometry);
+    expect(piano.material).not.toBe(before.piano.material);
+    expect(piano.geometry.getAttribute("position").array).toBe(second.things[0]?.positions);
+    expect(scene.getObjectByName("surveyed-room-thing-counter")).toBeUndefined();
+
+    // And with nothing standing in it: the room alone.
+    act(() => { setProps({ room: saloon(3), photoQuality: 1 }); });
+    expect(scene.getObjectByName("surveyed-room-thing-piano")).toBeUndefined();
+    expect(drawn(scene, "walls").geometry.getIndex()?.count).toBe(12 * 6);
+  });
+
+  it("asks for its pipelines to be compiled again when its materials are made again, the things' among them", () => {
+    native.on = true;
+    const room = saloon(1, SALOON_THINGS);
+    const scene = mount({ room, photoQuality: 1 });
+    expect(native.jobs).toHaveLength(1);
+    const before = drawnThing(scene, "piano");
+    // The other size of the photographs: new photographs, so new materials for the room and for each thing, on the same geometry.
+    act(() => { setProps({ room, photoQuality: 0.5 }); });
+    const after = drawnThing(scene, "piano");
+    expect(after.material).not.toBe(before.material);
+    expect(after.geometry).toBe(before.geometry);
+    expect(native.jobs).toHaveLength(2);
   });
 });

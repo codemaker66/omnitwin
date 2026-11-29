@@ -23,9 +23,20 @@
 // highest z). The tools state that as `orientation`; where a record states
 // one, it must be that one, since it is the only one drawn.
 //
+// A record may also list `things`: what stands in the room and is to stay in
+// it (the Saloon's grand piano and its counter). Each is published as a small
+// mesh cut from the scan (thing-mesh.ts) and the one picture that mesh wears,
+// both in the room's frame and both listed in `files` like every other file.
+// The block is optional and the version stays 2: the schema is not strict, so
+// a reader from before the block drops it and draws the room without its
+// things, and a record without it reads exactly as it did. A thing's
+// `vertices` and `triangles` are what its mesh file must hold when it loads
+// (use-surveyed-room.ts); `bounds` is the box the tools say it fills, which
+// nothing here draws from.
+//
 // Keys the web does not use (tools, glassScan, openings, linkedInputs,
 // configSha256, methodRevision, the atlas's packing, the relief's meshing
-// parameters) may be present and are dropped.
+// parameters, a thing's `repair`) may be present and are dropped.
 // ---------------------------------------------------------------------------
 
 import { z } from "zod";
@@ -160,6 +171,36 @@ const FloorSchema = z.object({
   files: z.array(FileName),
 });
 
+/**
+ * Where a thing's mesh came from: cut from the scan's own mesh. The only kind
+ * this reader draws, since how a thing is drawn follows from it (both sides,
+ * unlit, in its own picture: room-materials.ts).
+ */
+export const THING_SOURCE = "scan-mesh";
+
+/** One coordinate in the room's frame, metres. JSON has no word for infinity, but 1e999 reads as it. */
+const Coordinate = z.number({ error: "must be a finite number" });
+/** A point in the room's frame: planner (x, y, z), metres, y up. */
+const Point3 = z.tuple([Coordinate, Coordinate, Coordinate]);
+const AXES = ["x", "y", "z"] as const;
+
+const ThingSchema = z.object({
+  /** Names the thing in the scene and in a fault; no two things of a room share one. */
+  id: z.string().min(1),
+  /** What a person calls it. */
+  name: z.string().min(1),
+  /** Its mesh, a VTH1 file (thing-mesh.ts). */
+  mesh: FileName,
+  /** The picture its mesh's texture coordinates are laid over. */
+  picture: FileName,
+  /** How many vertices and triangles the mesh file holds. */
+  vertices: PositiveInt,
+  triangles: PositiveInt,
+  /** The box it fills, in the room's frame. */
+  bounds: z.object({ min: Point3, max: Point3 }),
+  source: z.literal(THING_SOURCE, { error: `must be "${THING_SOURCE}" (the only kind of thing this reader draws)` }),
+});
+
 const FileEntrySchema = z.object({
   bytes: z.number().int().nonnegative(),
   sha256: z.string().regex(SHA256, "must be a lower-case hex SHA-256"),
@@ -176,6 +217,8 @@ const SurveyRecordShape = z.object({
   relief: ReliefSchema,
   ceiling: CeilingSchema,
   floor: FloorSchema,
+  /** What stands in the room and stays in it; left out by a room with nothing of the kind. */
+  things: z.array(ThingSchema).optional(),
   files: z.record(FileName, FileEntrySchema),
 });
 
@@ -320,6 +363,23 @@ function crossChecks(record: Shape): Issue[] {
     }
   }
 
+  // What stands in the room. A thing is found by its id (its mesh in the scene, its picture among
+  // the photographs), so two of one id would be one to everything that looks one up. Its box runs
+  // from `min` up to `max`: the other way round it was written by something that took one for the other.
+  const things = record.things ?? [];
+  for (const id of duplicates(things.map((thing) => thing.id))) issues.push({ path: ["things"], message: `thing id "${id}" is used twice` });
+  things.forEach((thing, index) => {
+    for (const axis of [0, 1, 2] as const) {
+      const low = thing.bounds.min[axis];
+      const high = thing.bounds.max[axis];
+      if (high >= low) continue;
+      issues.push({
+        path: ["things", index, "bounds", "max", axis],
+        message: `thing "${thing.id}"'s bounds end at ${String(high)} m along ${AXES[axis]}, below the ${String(low)} m they start at: min must not be above max on any axis`,
+      });
+    }
+  });
+
   const listed = (name: string): boolean => Object.hasOwn(record.files, name);
   const references: { readonly path: readonly (string | number)[]; readonly name: string }[] = [
     ...record.atlas.files.map((name, i) => ({ path: ["atlas", "files", i], name })),
@@ -327,6 +387,7 @@ function crossChecks(record: Shape): Issue[] {
     ...record.ceiling.files.map((name, i) => ({ path: ["ceiling", "files", i], name })),
     ...record.floor.files.map((name, i) => ({ path: ["floor", "files", i], name })),
     ...(record.ceiling.relief === undefined ? [] : [{ path: ["ceiling", "relief", "file"], name: record.ceiling.relief.file }]),
+    ...things.flatMap((thing, i) => [{ path: ["things", i, "mesh"], name: thing.mesh }, { path: ["things", i, "picture"], name: thing.picture }]),
   ];
   for (const reference of references) {
     if (!listed(reference.name)) issues.push({ path: reference.path, message: `names "${reference.name}", which is missing from files` });
@@ -367,6 +428,10 @@ export type SurveyCeiling = SurveyRecord["ceiling"];
 export type SurveyFloor = SurveyRecord["floor"];
 /** The planner rectangle a ceiling or floor photograph covers. */
 export type SurveyExtent = SurveyCeiling["extent"];
+/** A thing that stands in the room: a mesh cut from the scan, and the picture it wears. */
+export type SurveyThing = NonNullable<SurveyRecord["things"]>[number];
+/** The box a thing fills, in the room's frame: its lowest and highest (x, y, z), metres. */
+export type SurveyThingBounds = SurveyThing["bounds"];
 
 /** A survey.json that cannot be used, with every fault found. */
 export class SurveyRecordError extends Error {
