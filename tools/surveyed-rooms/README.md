@@ -136,7 +136,10 @@ steps.
   `outside` stations need a note.
 - **Floor patches**: a `floor-patch` edit fills a rectangle of the floor photograph (`x` and `z`,
   planner metres) from the same floor a stated way off: `from: {dx, dz}`, so that the texel at
-  (x, z) takes the one at (x + dx, z + dz), the offset rounded to whole texels. It is for what
+  (x, z) takes the one at (x + dx, z + dz). The floor step lays it in whole texels: each edge of
+  the rectangle and each part of the offset is rounded to a texel on its own
+  (`roomlib.floor_patch_texels`), so the texels laid can be one wider or narrower than the metres
+  say, and their source one nearer or further. It is for what
   stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open
   door's leaf). A `floor-refill` is a disc, rolls along the boards only and needs a
   `refill.shift`; a floor patch is a rectangle, takes from any direction and needs none (gate
@@ -145,16 +148,27 @@ steps.
   rectangle 5 cm and a texel past what it covers; along an edge that lies on a wall the last 5 cm
   still show what lay beneath. Every patch takes from the flattened floor as it was before any of
   them (after the refills), so no patch copies another's work, and `check_room.py` refuses a
-  source that overlaps any floor-patch rectangle, its own included: it would copy a mark. Where
-  two rectangles overlap, the later in the list lies over the earlier: to cover one mark from two
-  sources, overlap them by twice the feather, so that each is at full strength where the other
-  fades. Choose the offset on the floor photograph. The floor's pattern has to run on across the
+  source that overlaps any floor-patch rectangle, its own included: it would copy a mark. The
+  patches are laid in the order of `edits`, and where two rectangles overlap the later in the list
+  lies over the earlier. So the order of the `floor-patch` edits matters wherever their rectangles
+  overlap, and nowhere else: the same edits in another order are another floor there. To cover one
+  mark from two sources, overlap them by twice the feather, so that each is at full strength where
+  the other fades, and list last the one that is to show where they meet. Choose the offset on the
+  floor photograph. The floor's pattern has to run on across the
   rectangle's edges, so the offset is a repeat of the pattern: the correlation of a band of clean
   floor round the rectangle with itself moved has its peaks there. And the source has to be clean
   floor: look at it. A herringbone field repeats along its courses and across them; a border of
   straight planks only along its wall. A mark that lies on both takes a rectangle for each. The
-  check also holds the ranges in order and at least 10 cm wide, the offset to something, and the
-  rectangle and its source to the outline.
+  check also holds the ranges in order, the offset to something, and the rectangle and its source
+  to the outline: no wall through either and its middle in the room, so a rectangle that is
+  exactly a pier is refused. Then it works the texels out with the floor step's own function and
+  holds them to the floor photograph, which is laid in whole texels from the outline's lowest x
+  and highest z and can stop up to half a texel short of its other two sides: a source that ends
+  on a wall in metres can end a texel past the photograph. And it holds the rectangle to one
+  texel at full strength each way (`roomlib.floor_patch_least`): 13 texels at 120 a metre, where
+  10 cm is 12 and its strongest texel would take five sixths of its source. So the floor step
+  refuses nothing the check has passed. A room without `survey.floorPhoto.ppm` has no floor
+  photograph, and the check refuses its floor patch.
 - **Survey**: `walls.segments[].survey` keeps a wall's name in survey files (the Grand Hall's
   fireplace wall is `fire`), its tile count, an `anchorE57` where the rendered elevation starts
   if that is not the corner, and a `reliefId` when its id is longer than GHR1's 12 bytes.
@@ -456,7 +470,7 @@ gates a config opens, computed before any work; `--plan` prints them and writes 
 | B17 | `floorPhoto` without `refill.shift` | floor refills skipped |
 | B18 | the outline is not a rectangle | floor texels outside it leave the floor mask |
 | B19 | boards run along z | refills roll along rows |
-| B29 | a `floor-patch` edit | after the refills, or with none (B17), each patch's rectangle of the flattened floor takes the same floor its `from` offset away, feathered inward over 5 cm (`floor.patch_floor`); every patch takes from the floor as it was before any of them. One ledger row a patch: its rectangle, its offset and its source's rectangle |
+| B29 | a `floor-patch` edit | after the refills, or with none (B17), each patch's rectangle of the flattened floor takes the same floor its `from` offset away, feathered inward over 5 cm (`floor.patch_floor`); every patch takes from the floor as it was before any of them, and they are laid in the config's order, a later one over an earlier where they overlap. One ledger row a patch, in that order: its rectangle, its offset and its source's rectangle |
 | B20 | a `copy` patch | the patch is taken from another wall, after every wall's own edits, in the atlas (which then holds every wall's orthophoto at once) and in the detail images (`roombuild/walls.py`) |
 | B23 | a wall's tiles are narrower than its rounded length | each tile's width is rounded on its own, so the tiles can add up to fewer columns than `round(length x ppm)` (the Saloon's fireplace wall: 1556 against 1557). The Grand Hall's scripts count the wall's right end, its relief's width and its atlas crop from the rounded length, which lies inside its tiles (4227 of 4228); such a wall ends at its tiles' last column instead, in the corners, the relief, the atlas and the detail's mapping onto the atlas |
 | B24 | `survey.wallViews.strayTexels` is set | the corners step leaves out of each elevation tile (uncovered, as where the mesh has a hole) the covered texels whose rendered point lies more than 1 mm from the texel's own centre, up to that many a tile, and lists them in `build/stray-texels.json`; a tile with more stops the build. `render.mjs` draws a surface seen edge-on (the floor under a wall) as a sliver less than a texel high and can extrapolate along it, so the point it writes lies metres off the view's slab and millimetres off the texel. The labels and the photographs place every texel at its centre and refuse a tile with one elsewhere (`bestview.Grid`, as before): that check is unchanged and still runs on what the corners step wrote |
@@ -489,7 +503,10 @@ border is in its shade, and for the stretch in the open from beside the store do
 sideboard's end one rectangle carries field and border together, two repeats of the field across
 its courses (1.3833 m). The config's notes give each measurement and what it does not settle (the
 open border's source is greyer than the strip it replaces, and no offset there was a measured
-best). On a scratch copy of the room's seventh build the floor step with these edits changed 17,569
+best). Their order in `edits` is part of the result: each mark's border rectangles are listed
+after its field's and lie over it where they meet, and the last lies over the two before it (the
+plan's test holds the six rows in that order). On a scratch copy of the room's seventh build the
+floor step with these edits changed 17,569
 of the floor's 1.3 million texels, all between x 5.03 and 6.09 and z -1.55 and 0.29, and without
 them gave that build's own flattened floor bit for bit. The marks of three of the sideboard's legs
 and the fixture in the floor beside them are as they were; the fourth leg's mark lay inside the
@@ -1007,11 +1024,21 @@ rectangle less its feather the result is the source's texels exactly, at 100, 12
 metre; outside it, and along its edge, nothing changes; each texel of the feather holds a fifth or
 a sixth more of the source than the one before it; a patch whose source is another patch's
 rectangle gets the floor as it was, whichever is listed first; of two that overlap the later lies
-over the earlier; and a rectangle or a source off the photograph is refused. T0 holds a
+over the earlier; and a rectangle or a source off the photograph is refused. It also holds the
+checker and the function to each other: the texels `roomlib.floor_patch_texels` gives are the
+ones the function lays; `roomlib.floor_patch_least` is the fewest texels across with one at full
+strength, at eight resolutions and both ways; the photograph's size the checker reads is the size
+the floor is projected, published and packed at; a room's patches come in its config's order; and
+the function refuses nothing the checker passes, on the second review's case (a source that ends
+on a wall in metres and a texel past the photograph), on 3,000 random patches by the edges of
+rooms whose photographs stop off their outlines, and on 1,500 whose source ends on a far wall,
+where the checker refuses exactly the ones the function does. T0 holds a
 `floor-patch` to the room (`CheckRoom`: each refusal of the checker and of the schema by its own
-words, a rectangle that a wall of the outline runs through, one that ends on a wall) and refuses a
-config whose patch has no offset before the ledger reads it (`MalformedConfigs`). The Saloon's
-plan lists its six rectangles, each with its offset and its source (`Plans`).
+words; a rectangle that a wall of the outline runs through, one that ends on a wall, one that is
+exactly a pier; a source a texel past the photograph, a rectangle a texel too narrow, a room with
+no floor photograph) and refuses a config whose patch has no offset before the ledger reads it,
+and the Saloon's patches without a floor photograph (`MalformedConfigs`). The Saloon's
+plan lists its six rectangles in the config's order, each with its offset and its source (`Plans`).
 
 CI runs T0, T1 and T4 in a job of their own ("Survey tools") whenever a change touches
 `tools/surveyed-rooms` or `tools/grand-hall-survey`, because the room build runs the hall's own
@@ -1090,8 +1117,9 @@ T4 builds a small room for each gate that neither the Grand Hall nor T3 opens:
   visits (B26);
 - a floor patch through the floor step, on a floor where the feather is one texel: its rectangle is
   the flattened floor a stated way off and no other texel changes, with no `refill.shift` and,
-  with one, after the refills (its source then holds a refilled disc); its ledger row; and the
-  checker takes the config (B29);
+  with one, after the refills (its source then holds a refilled disc); its ledger row; the
+  checker takes the config; and of two patches that overlap, listed in either order, the later
+  lies over the earlier, with the ledger's rows in the config's order (B29);
 - the floor refills' roll along z and along x (B19);
 - a table before a wall, in a made-up scan with a floor under it and the wall's own face behind
   it, through the things step as the build runs it: cut clear of both, mirrored about a plane

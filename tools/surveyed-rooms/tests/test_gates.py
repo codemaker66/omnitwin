@@ -17,7 +17,8 @@ synthetic room built for it (seconds each).
   wall is labelled and coloured; more of them than allowed, or a grid in the wrong place, still
   stop the build.
 - B29: a floor-patch edit through the floor step: its rectangle of the flattened floor is the same
-  floor a stated way off, with no refill.shift and, with one, after the refills.
+  floor a stated way off, with no refill.shift and, with one, after the refills; and of two that
+  overlap, listed in either order, the later lies over the earlier.
 - B19: the floor refills roll along the boards towards the middle, for boards along z (rows) and
   along x (columns).
 - B28: the things step as the build runs it, on a made-up scan of a table before a wall: cut clear
@@ -1735,6 +1736,25 @@ class FloorPatches(unittest.TestCase):
         self.assertFalse(np.allclose(refilled[self.SOURCE], plain[self.SOURCE]), "the disc changed nothing in the patch's source")
         self.assertPatched(both, refilled)
         self.assertEqual([r["gate"] for r in room.ledger() if r["gate"] in ("B17", "B19", "B29")], ["B19", "B29"])
+
+    def test_where_rectangles_overlap_the_later_edit_lies_over_the_earlier(self):
+        """A second patch, x 1.0..2.0 by z -1.0..0.0 (columns 80 to 100) from 1 m towards +z (20 rows up), shares columns 80
+        to 90 with the first. The edits are laid in the config's order: listed after the first it lies over it there,
+        listed before it the first lies over it, so the two orders are two floors. The ledger's rows are in that order
+        too, and the checker takes both."""
+        import check_room  # noqa: PLC0415
+        other = dict(type="floor-patch", x=[1.0, 2.0], z=[-1.0, 0.0], **{"from": dict(dx=0.0, dz=1.0)})
+        rows = {"first": "floor x 0.5..1.5, z -1..0", "other": "floor x 1..2, z -1..0"}
+        shared = (slice(41, 59), slice(81, 89))               # at full strength in both: inside each one's edge texels
+        _, plain = self.flatten("plain", [], False)
+        from_other, from_first = plain[21:39, 81:89], plain[31:49, 41:49]
+        self.assertFalse(np.allclose(from_other, from_first))
+        for name, edits, want, order in (("first-then-other", [self.PATCH, other], from_other, ["first", "other"]),
+                                         ("other-then-first", [other, self.PATCH], from_first, ["other", "first"])):
+            room, laid = self.flatten(name, edits, False)
+            self.assertTrue(np.array_equal(laid[shared], want), f"{name}: the later edit does not lie over the earlier")
+            self.assertEqual([r["where"] for r in room.ledger() if r["gate"] == "B29"], [rows[k] for k in order])
+            self.assertEqual(check_room.check(room.cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
 
 
 # --- B28: a thing cut from the scan's mesh -------------------------------------------------------------------------

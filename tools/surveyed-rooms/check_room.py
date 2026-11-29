@@ -6,7 +6,8 @@ Schema: a built-in validator for the subset of JSON Schema that room.schema.json
 refuses any other keyword, so the schema stays inside it); when the `jsonschema` package can be
 imported (not under -I), the schema is also checked with its Draft 2020-12 validator.
 Geometry: a closed, simple outline running counter-clockwise with positive area; unique ids;
-a floor-patch's rectangle and its source inside the outline, the source clear of every floor-patch;
+a floor-patch's rectangle and its source inside the outline and, in the floor step's whole texels,
+inside the floor photograph, the source clear of every floor-patch;
 openings inside their walls and not overlapping; edits inside their walls, with their sources;
 fittings, occluders, columns, domes and ceiling or floor regions inside the outline; things (what
 is cut from the scan's mesh to stand in the room) with their boxes in order, before their walls
@@ -422,49 +423,98 @@ def check_glass(rep, o, c):
 
 def rectangle_in_outline(room, x0, x1, z0, z1):
     """Whether a rectangle of the plan (planner x and z) lies inside the room's outline: its corners inside it
-    or on it, and no wall of the outline running through it (a rectangle laid across a pier that stands into
-    the room has all four corners in the room and the pier's walls through its middle)."""
+    or on it, no wall of the outline running through it, and its middle inside it.
+
+    The last two decide it; the corners are the plain first look. The outline is one closed line that nowhere
+    crosses or touches itself (check_outline refuses any other before this is asked), so it parts the plan into
+    the room and what is not the room, and a point can pass from one to the other only across a wall. A
+    rectangle no wall runs through is therefore all room or all not, and its middle says which. The corners
+    alone do not: a rectangle laid across a pier that stands into the room has all four in the room and the
+    pier's walls through its middle, and a rectangle that is exactly a pier's width has all four ON the outline,
+    no wall through it (the pier's faces lie along its edges), and its middle in the pier.
+
+    That holds for every outline the schema allows and the checker lets this far, with two limits. A wall
+    counts as running through the rectangle when more than TOL of its length lies more than TOL inside every
+    edge (so a rectangle may end on a wall), and what gets past both tests is a sliver under TOL wide along an
+    edge or across a corner. And the walls are read as straight from vertex to vertex, as everywhere in this
+    checker: the schema has a curved wall (`sagitta`), which the build refuses."""
     verts = room["walls"]["vertices"]
     count = len(verts)
     planes = [(1.0, 0.0, x0), (-1.0, 0.0, -x1), (0.0, 1.0, z0), (0.0, -1.0, -z1)]
     if any(not (inside(room, x, z) or roomlib.distance_to_outline(verts, x, z) < TOL) for x in (x0, x1) for z in (z0, z1)):
         return False
-    return not any(roomlib.length_inside(planes, verts[i], verts[(i + 1) % count], TOL) > TOL for i in range(count))
+    if any(roomlib.length_inside(planes, verts[i], verts[(i + 1) % count], TOL) > TOL for i in range(count)):
+        return False
+    return inside(room, (x0 + x1) / 2, (z0 + z1) / 2)
 
 
 def check_floor_patch(rep, room, k, e, rectangles):
-    """A `floor-patch` edit (gate B29), edit k of the config: its rectangle of the floor's photograph in order
-    and wide enough for its feather, an offset that is not nothing, the rectangle and its source both inside
-    the outline, and the source clear of every floor-patch rectangle, its own among them (`rectangles`: each
-    one's edit number and x0, x1, z0, z1). A source that overlapped one would copy the mark that patch covers:
-    every patch takes from the floor as it was before any of them."""
+    """A `floor-patch` edit (gate B29), edit k of the config.
+
+    In metres: its rectangle of the floor's photograph in order, an offset that is not nothing, the rectangle
+    and its source both inside the outline, and the source clear of every floor-patch rectangle, its own among
+    them (`rectangles`: each one's edit number and x0, x1, z0, z1). A source that overlapped one would copy the
+    mark that patch covers: every patch takes from the floor as it was before any of them.
+
+    In whole texels, worked out by the function the floor step lays them with (roomlib.floor_patch_texels: each
+    edge and the offset rounded on its own, so the texels are not the metres): the rectangle and its source
+    inside the floor photograph the config lays, and the rectangle wide enough each way for one texel at full
+    strength. floor.patch_floor refuses nothing that passes here. Rounding can bring a source's outermost row
+    or column onto a rectangle the metres hold it clear of, and no further; a patch takes nothing from its
+    source there (its edge's own texels take nothing), so the metres are enough for that test.
+
+    A room without survey.floorPhoto.ppm has no floor photograph. The floor step is what lays a floor-patch, and
+    the build's own check refuses a room without survey.floorPhoto whole (Room.build_problems), so nothing would
+    lay it: the floor-patch is refused here, as that."""
     label = f"edit {k} ({e['type']})"
     (x0, x1), (z0, z1) = e["x"], e["z"]
     dx, dz = e["from"]["dx"], e["from"]["dz"]
-    feather = roomlib.FLOOR_PATCH_FEATHER
     sound = True
     for axis, a0, a1 in (("x", x0, x1), ("z", z0, z1)):
         if not a0 < a1:
             rep.error(f"{label}: {axis} {a0}..{a1} is not in order")
             sound = False
-        elif a1 - a0 < 2 * feather - TOL:
-            rep.error(f"{label}: {axis} {a0}..{a1} is narrower than twice the feather ({2 * feather:g} m): a floor-patch is "
-                      f"feathered inward over {feather:g} m from each edge, so none of it would be laid at full strength")
     if dx == 0 and dz == 0:
         rep.error(f"{label}: from.dx and from.dz are both 0: the rectangle would take itself")
         sound = False
     if not sound:
         return
     s0, s1, t0, t1 = x0 + dx, x1 + dx, z0 + dz, z1 + dz
-    if not rectangle_in_outline(room, x0, x1, z0, z1):
+    in_room = rectangle_in_outline(room, x0, x1, z0, z1)
+    source_in_room = rectangle_in_outline(room, s0, s1, t0, t1)
+    if not in_room:
         rep.error(f"{label}: x {x0}..{x1}, z {z0}..{z1} is not inside the room's outline")
-    if not rectangle_in_outline(room, s0, s1, t0, t1):
+    if not source_in_room:
         rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, is not inside the room's outline")
     for other, a0, a1, b0, b1 in rectangles:
         if max(s0, a0) < min(s1, a1) - TOL and max(t0, b0) < min(t1, b1) - TOL:
             whose = "its own rectangle" if other == k else f"the rectangle of edit {other} (floor-patch)"
             rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, overlaps {whose}: "
                       "it would copy what that rectangle is there to cover")
+    if room["survey"].get("floorPhoto", {}).get("ppm") is None:
+        rep.error(f"{label}: the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on (the floor step is "
+                  "what lays a floor-patch)")
+    else:
+        ppm = float(room["survey"]["floorPhoto"]["ppm"])
+        left, _, _, top = roomlib.bounding_box(room)
+        columns, rows = roomlib.floor_photo_size(room)
+        c0, c1, r0, r1, sc, sr = roomlib.floor_patch_texels(left, top, ppm, x0, x1, z0, z1, dx, dz)
+        photo = (f"the floor photograph (columns 0..{columns - 1}, rows 0..{rows - 1}: {ppm:g} texels a metre from the "
+                 "outline's lowest x and highest z)")
+        rounded = "each edge and the offset is rounded to a whole texel on its own, and the floor step would refuse it"
+        least, feather = roomlib.floor_patch_least(ppm), roomlib.FLOOR_PATCH_FEATHER
+        for axis, a0, a1, n in (("x", x0, x1, c1 - c0), ("z", z0, z1, r1 - r0)):
+            if n < least:
+                rep.error(f"{label}: {axis} {a0}..{a1} is {n} texels of the floor photograph ({ppm:g} a metre), and a "
+                          f"floor-patch needs {least} or more each way: it is feathered inward over {feather:g} m from each "
+                          f"edge, whose own texels take nothing, so with fewer none of it would be laid at full strength")
+        # One fault, one line: a rectangle the outline refuses in metres is not named again in texels.
+        if in_room and not (0 <= c0 and c1 <= columns and 0 <= r0 and r1 <= rows):
+            rep.error(f"{label}: in whole texels it is columns {c0}..{c1 - 1}, rows {r0}..{r1 - 1}, and reaches outside "
+                      f"{photo}: {rounded}")
+        if source_in_room and not (0 <= c0 + sc and c1 + sc <= columns and 0 <= r0 + sr and r1 + sr <= rows):
+            rep.error(f"{label}: in whole texels its source is columns {c0 + sc}..{c1 + sc - 1}, rows {r0 + sr}..{r1 + sr - 1}, "
+                      f"and reaches outside {photo}: {rounded}. Move the rectangle or the offset by a texel")
     rep.fact(f"{label} x {x0:7.3f}..{x1:7.3f}  z {z0:7.3f}..{z1:7.3f}  from x {s0:7.3f}..{s1:7.3f}  z {t0:7.3f}..{t1:7.3f}")
 
 

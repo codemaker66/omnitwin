@@ -127,14 +127,17 @@ class Plans(unittest.TestCase):
         gates = Counter(re.findall(r"^    (B\d+) ", r.stdout, re.M))
         # Off the floor's photograph: the loudspeaker that lay under the sideboard and the band under the lobby door's open
         # leaf, three rectangles each (the field's from the field towards the room, the border's from along the wall).
+        # The rows come in the order of the config's edits, which is the order the rectangles are laid in, and where two
+        # overlap the later lies over the earlier: each mark's border rectangles over its field's, and the last over the
+        # two before it. So the order is part of the Saloon's floor, and it is held here with the rows.
         self.assertEqual(gates.pop("B29"), 6)
-        for where, source in (("x 5.39..5.73, z -0.26..0.3", "from -0.3417 m along x and +0 m along z: x 5.0483..5.3883, z -0.26..0.3"),
-                              ("x 5.63..6.095, z -0.16..0.3", "from +0 m along x and +0.4667 m along z: x 5.63..6.095, z 0.3067..0.7667"),
-                              ("x 5.63..6.095, z -0.31..-0.06", "from +0 m along x and -0.2833 m along z: x 5.63..6.095, z -0.5933..-0.3433"),
-                              ("x 5.02..5.73, z -1.35..-0.71", "from -0.8167 m along x and +0 m along z: x 4.2033..4.9133, z -1.35..-0.71"),
-                              ("x 5.63..6.095, z -1.56..-0.98", "from +0 m along x and +3.5 m along z: x 5.63..6.095, z 1.94..2.52"),
-                              ("x 5.45..6.095, z -1.08..-0.6", "from +0 m along x and +1.3833 m along z: x 5.45..6.095, z 0.3033..0.7833")):
-            self.assertRegex(r.stdout, rf"B29 +floor {re.escape(where)} .*\({re.escape(source)}\)")
+        self.assertEqual(re.findall(r"^    B29 +floor (x \S+, z \S+) .*\((from [^()]+)\)$", r.stdout, re.M),
+                         [("x 5.39..5.73, z -0.26..0.3", "from -0.3417 m along x and +0 m along z: x 5.0483..5.3883, z -0.26..0.3"),
+                          ("x 5.63..6.095, z -0.16..0.3", "from +0 m along x and +0.4667 m along z: x 5.63..6.095, z 0.3067..0.7667"),
+                          ("x 5.63..6.095, z -0.31..-0.06", "from +0 m along x and -0.2833 m along z: x 5.63..6.095, z -0.5933..-0.3433"),
+                          ("x 5.02..5.73, z -1.35..-0.71", "from -0.8167 m along x and +0 m along z: x 4.2033..4.9133, z -1.35..-0.71"),
+                          ("x 5.63..6.095, z -1.56..-0.98", "from +0 m along x and +3.5 m along z: x 5.63..6.095, z 1.94..2.52"),
+                          ("x 5.45..6.095, z -1.08..-0.6", "from +0 m along x and +1.3833 m along z: x 5.45..6.095, z 0.3033..0.7833")])
         self.assertEqual(gates, Counter({"B5": 4, "B8": 4, "B6": 8, "B9": 8, "B7": 1, "B10": 3, "B14": 1, "B16": 1, "B17": 1, "B18": 1, "B20": 3,
                                          "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 2}))
         # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the counter mirrored too.
@@ -193,6 +196,9 @@ class Plans(unittest.TestCase):
         def strip(room):
             for key in ("relief", "outputs", "floorPhoto", "ceilingRelief", "detail"):
                 room["survey"].pop(key)
+            # The Saloon's floor patches go with its floor photograph: the checker refuses a floor patch that has none to
+            # be laid on, in its own words and before the build's checks name the blocks (MalformedConfigs, CheckRoom).
+            room["edits"] = [e for e in room["edits"] if e["type"] != "floor-patch"]
         path, _ = variant(SALOON, "saloon-unready.room.json", strip)
         r = py("build-room.py", path, os.path.join(T0, "plan-unready"), "--plan")
         self.assertEqual(r.returncode, 1)
@@ -222,6 +228,9 @@ class MalformedConfigs(unittest.TestCase):
         # The ledger reads a floor patch's offset for its row (B29).
         ("a floor patch with no offset", lambda room: room["edits"].insert(0, {"type": "floor-patch", "x": [0.0, 0.5], "z": [0.0, 0.5]}),
          "schema $.edits[0]: must match exactly one of oneOf"),
+        # The floor step lays a floor patch, and reads floorPhoto.ppm to do it: the Saloon's six with no floor photograph.
+        ("floor patches and no floor photograph", lambda room: room["survey"].pop("floorPhoto"),
+         "(floor-patch): the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on"),
     )
 
     @classmethod
@@ -461,7 +470,6 @@ class CheckRoom(unittest.TestCase):
         for change, want in (
                 (add(patch(x=[-0.5, -1.0])), f"{label}: x -0.5..-1.0 is not in order"),
                 (add(patch(z=[0.5, 0.5])), f"{label}: z 0.5..0.5 is not in order"),
-                (add(patch(z=[0.0, 0.08])), f"{label}: z 0.0..0.08 is narrower than twice the feather (0.1 m)"),
                 (add(patch(**{"from": dict(dx=0.0, dz=0)})), f"{label}: from.dx and from.dz are both 0: the rectangle would take itself"),
                 (add(patch(x=[5.9, 6.3])), f"{label}: x 5.9..6.3, z 0.0..0.5 is not inside the room's outline"),
                 # in the window wall's recess and on past its end, where the room is 24 cm shallower
@@ -494,7 +502,75 @@ class CheckRoom(unittest.TestCase):
         self.assertFalse(check_room.rectangle_in_outline(fin, -0.5, 0.5, 0.0, 0.5))
         self.assertTrue(check_room.rectangle_in_outline(fin, -0.5, 0.5, 1.2, 1.8))             # past the fin's tip
         self.assertTrue(check_room.rectangle_in_outline(fin, 0.05, 3.0, -2.0, 2.0))            # the whole room east of the fin, its edges on the walls
+        self.assertTrue(check_room.rectangle_in_outline(fin, -3.0, -0.05, -2.0, 2.0))          # and the whole room west of it
         self.assertFalse(check_room.rectangle_in_outline(fin, 2.5, 3.5, 0.0, 1.0))
+        # A rectangle that is the fin itself, or a stretch of it exactly as wide: every corner ON the outline and no wall
+        # through it (the fin's faces lie along its edges), and none of it in the room. Its middle says so.
+        for z0, z1 in ((-2.0, 1.0), (-2.0, 0.0), (-1.5, 0.5)):
+            self.assertFalse(check_room.rectangle_in_outline(fin, -0.05, 0.05, z0, z1), (z0, z1))
+        self.assertEqual(self.said(fin["walls"]["vertices"], 100, patch(x=[-0.05, 0.05], z=[-1.5, 0.5]))[0],
+                         "edit 0 (floor-patch): x -0.05..0.05, z -1.5..0.5 is not inside the room's outline")
+
+    @staticmethod
+    def said(vertices, ppm, edit):
+        """What check_floor_patch says of one floor patch in a made-up room with that outline and floor photograph."""
+        room = dict(walls=dict(vertices=vertices), edits=[edit], survey=dict(floorPhoto=dict(ppm=ppm)))
+        rep = check_room.Report()
+        check_room.check_floor_patch(rep, room, 0, edit, [(0, *sorted(edit["x"]), *sorted(edit["z"]))])
+        return rep.errors
+
+    def test_a_floor_patch_is_held_to_the_floor_photographs_texels(self):
+        """The floor step lays a floor patch in whole texels, each edge of the rectangle and the offset rounded on its
+        own, so the checker holds those texels, worked out by the same function, to the photograph the config lays:
+        a source that is in the room in metres and a texel off the photograph is refused here, not by the floor step
+        after a build. It holds the rectangle to one texel at full strength each way, counted in texels. And a room
+        with no floor photograph has nothing to lay a floor patch on."""
+        count = len(roomlib.load(SALOON)["edits"])
+        label = f"edit {count} (floor-patch)"
+
+        def patch(**changes):
+            return dict(dict(type="floor-patch", x=[-1.0, -0.5], z=[0.0, 0.5], **{"from": dict(dx=1.0, dz=0.0)}), **changes)
+
+        def add(*edits):
+            return lambda r: r["edits"].extend(edits)
+
+        # The second review's room, x -1.5..1.502 at 100 texels a metre: 300 columns, so the photograph stops 2 mm short
+        # of the wall. The source ends on that wall (0.506 + 0.996 = 1.502 m) and, in texels, on column 300 of 0..299.
+        box = [[1.502, 1.0], [1.502, -1.0], [-1.5, -1.0], [-1.5, 1.0]]
+        self.assertEqual(self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=0.996, dz=0.0)})),
+                         ["edit 0 (floor-patch): in whole texels its source is columns 251..300, rows 80..119, and reaches outside the "
+                          "floor photograph (columns 0..299, rows 0..199: 100 texels a metre from the outline's lowest x and highest z): "
+                          "each edge and the offset is rounded to a whole texel on its own, and the floor step would refuse it. "
+                          "Move the rectangle or the offset by a texel"])
+        self.assertEqual(self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=0.986, dz=0.0)})), [])
+        # One fault, one line: a source past the wall in metres is refused as that, and not again for its texels.
+        self.assertEqual(self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=1.1, dz=0.0)})),
+                         ["edit 0 (floor-patch): its source, x 1.106..1.606, z -0.200..0.200, is not inside the room's outline"])
+        # The narrowest rectangle. At the Saloon's 120 texels a metre the feather is 6 texels, counted from the edge's own
+        # texel, which takes nothing: 13 texels have one at full strength, and 0.10 m (twice the feather) is 12, whose
+        # strongest texel would take five sixths of its source.
+        for change, want in ((add(patch(z=[0.0, 0.1])), f"{label}: z 0.0..0.1 is 12 texels of the floor photograph (120 a metre), and a "
+                              "floor-patch needs 13 or more each way: it is feathered inward over 0.05 m from each edge, whose own texels "
+                              "take nothing, so with fewer none of it would be laid at full strength"),
+                             (add(patch(x=[-1.0, -0.9])), f"{label}: x -1.0..-0.9 is 12 texels of the floor photograph (120 a metre)"),
+                             (add(patch(z=[0.0, 0.08])), f"{label}: z 0.0..0.08 is 10 texels of the floor photograph (120 a metre)")):
+            self.assertIn(want, self.errors(change))
+        self.assertEqual(self.errors(add(patch(z=[0.0, 0.105]))), "")                          # 13 texels
+        self.assertIn("z 0..0.1 is 2 texels of the floor photograph (20 a metre), and a floor-patch needs 3 or more each way",
+                      self.said(box, 20, patch(x=[0, 0.5], z=[0, 0.1]))[0])
+        self.assertEqual(self.said(box, 20, patch(x=[0, 0.5], z=[0, 0.15])), [])
+        # No floor photograph (or one with no ppm, which the schema allows): each floor patch is refused by name, the
+        # Saloon's own six among them. The same room without floor patches passes: the checker asks for a floor
+        # photograph only to hold a floor patch to (the build's own check names the missing block, Plans).
+        for strip in (lambda r: r["survey"].pop("floorPhoto"), lambda r: r["survey"]["floorPhoto"].pop("ppm")):
+            said = self.errors(lambda r: (strip(r), add(patch())(r)))
+            self.assertEqual(said.count("(floor-patch): the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on"), 7, said)
+            self.assertIn(f"{label}: the room has no survey.floorPhoto.ppm", said)
+
+        def bare(room):
+            room["survey"].pop("floorPhoto")
+            room["edits"] = [e for e in room["edits"] if e["type"] != "floor-patch"]
+        self.assertEqual(self.errors(bare), "")
 
     def test_copy_patch_source_must_fit(self):
         def copy(room):

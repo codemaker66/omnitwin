@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -268,8 +269,8 @@ class Floor(unittest.TestCase):
         self.assertTrue(same(floor.patch_floor(F, [], self.X0, self.Z1, float(ppm)), F))
 
     def test_a_floor_patch_off_the_photograph_is_refused(self):
-        """check_room holds a patch and its source inside the outline; the function itself stops at the photograph's
-        edge rather than wrap round it or copy less than it was asked."""
+        """check_room holds a patch's texels and its source's inside the photograph; the function itself stops at the
+        photograph's edge rather than wrap round it or copy less than it was asked."""
         F = self.made_up_floor(100)
         for patch, want in (((1.2, 1.7, -0.2, 0.2, -0.6, 0.0), "floor-patch x 1.2..1.7, z -0.2..0.2: not a rectangle of the floor photograph"),
                             ((0.0, 0.5, -0.2, 0.2, 0.0, -1.0), "its source, +0 m along x and -1 m along z, reaches outside the floor photograph"),
@@ -278,6 +279,162 @@ class Floor(unittest.TestCase):
             with self.assertRaises(ValueError) as caught:
                 floor.patch_floor(F, [patch], self.X0, self.Z1, 100.0)
             self.assertIn(want, str(caught.exception))
+
+    def test_a_floor_patchs_texels_are_worked_out_in_one_place(self):
+        """roomlib.floor_patch_texels rounds each edge of the rectangle and each part of the offset to a whole texel
+        on its own, and patch_floor lays exactly the texels it gives: nothing outside them changes, and inside their
+        feather they are the floor the texel offset away. The metres do not say which texels: from x -1.5 at 100
+        texels a metre, x 0.006..0.506 is columns 151 to 200 and 0.996 m is 100 columns, so the source's last column
+        is 300, though 0.506 + 0.996 m is 300.2 columns from x -1.5 and its last would be 299."""
+        self.assertEqual(roomlib.floor_patch_texels(self.X0, self.Z1, 100.0, 0.0, 0.5, -0.2, 0.2, -0.6, 0.3), (150, 200, 80, 120, -60, -30))
+        self.assertEqual(roomlib.floor_patch_texels(self.X0, self.Z1, 100.0, 0.006, 0.506, -0.2, 0.2, 0.996, 0.0), (151, 201, 80, 120, 100, 0))
+        rng = np.random.default_rng(31)
+        laid = 0
+        for ppm in (100.0, 120.0, 133.3, 20.0):
+            F = self.made_up_floor(int(ppm))                         # 3 x 2 m at 100, 120 and 20; a texel short of it at 133.3
+            h, w = F.shape[:2]
+            for _ in range(60):
+                xa, za = rng.uniform(-1.4, 0.6), rng.uniform(-0.9, 0.2)
+                patch = (xa, xa + rng.uniform(0.15, 0.7), za, za + rng.uniform(0.15, 0.7), rng.uniform(-0.9, 0.9), rng.uniform(-0.6, 0.6))
+                c0, c1, r0, r1, sc, sr = roomlib.floor_patch_texels(self.X0, self.Z1, ppm, *patch)
+                if not (0 <= c0 and c1 <= w and 0 <= r0 and r1 <= h and 0 <= c0 + sc and c1 + sc <= w and 0 <= r0 + sr and r1 + sr <= h):
+                    with self.assertRaises(ValueError):
+                        floor.patch_floor(F, [patch], self.X0, self.Z1, ppm)
+                    continue
+                out = floor.patch_floor(F, [patch], self.X0, self.Z1, ppm)
+                outside = np.ones((h, w), bool)
+                outside[r0 + 1:r1 - 1, c0 + 1:c1 - 1] = False           # the edge's own texels take nothing
+                self.assertTrue(same(out[outside], F[outside]), f"{ppm} px/m {patch}: a texel outside the helper's rectangle changed")
+                inner = int(np.ceil(roomlib.FLOOR_PATCH_FEATHER * ppm))
+                if min(c1 - c0, r1 - r0) >= roomlib.floor_patch_least(ppm):
+                    self.assertTrue(same(out[r0 + inner:r1 - inner, c0 + inner:c1 - inner],
+                                         F[r0 + sr + inner:r1 + sr - inner, c0 + sc + inner:c1 + sc - inner]), f"{ppm} px/m {patch}")
+                    laid += 1
+        self.assertGreater(laid, 60)
+
+    def test_the_least_floor_patch_has_one_texel_at_full_strength(self):
+        """roomlib.floor_patch_least is the fewest texels across that patch_floor lays one of at full strength, each
+        way: with one fewer the strongest texel takes less than all of its source. At 120 texels a metre that is 13,
+        and a rectangle of 12 (0.10 m, twice the feather) takes five sixths at most."""
+        self.assertEqual([roomlib.floor_patch_least(ppm) for ppm in (20, 100, 101, 120)], [3, 11, 13, 13])
+        for ppm in (7.0, 20.0, 50.0, 100.0, 101.0, 120.0, 133.3, 240.0):
+            least = roomlib.floor_patch_least(ppm)
+            for n in range(1, least + 3):
+                # a floor of n texels of nothing beside n of 1.0, long enough the other way: the first n take the second
+                long = 2 * least + 5
+                F = np.zeros((long, 2 * n, 1))
+                F[:, n:] = 1.0
+                across = floor.patch_floor(F, [(0.0, n / ppm, 0.0, long / ppm, n / ppm, 0.0)], 0.0, long / ppm, ppm)[:, :n]
+                # and the same floor turned: the top n rows take the n below them
+                down = floor.patch_floor(F.transpose(1, 0, 2), [(0.0, long / ppm, n / ppm, 2 * n / ppm, 0.0, -n / ppm)], 0.0, 2 * n / ppm, ppm)[:n]
+                for strongest in (float(across.max()), float(down.max())):
+                    self.assertEqual(strongest == 1.0, n >= least, f"{ppm} px/m, {n} texels: {strongest}")
+                    if ppm == 120.0 and n == 12:
+                        self.assertAlmostEqual(strongest, 5 / 6)
+
+    @staticmethod
+    def made_up_room(vertices, ppm, *patches):
+        """As much of a config as check_room.check_floor_patch reads, with (x0, x1, z0, z1, dx, dz) floor patches."""
+        edits = [dict(type="floor-patch", x=[xa, xb], z=[za, zb], **{"from": dict(dx=dx, dz=dz)}) for xa, xb, za, zb, dx, dz in patches]
+        return dict(walls=dict(vertices=vertices), edits=edits, survey=dict(floorPhoto=dict(ppm=ppm)))
+
+    def checked_and_laid(self, room):
+        """(what check_room says of the room's first floor patch, what patch_floor says of it on the room's own
+        photograph: None when it is laid)."""
+        import check_room  # noqa: PLC0415
+        rep = check_room.Report()
+        e = room["edits"][0]
+        check_room.check_floor_patch(rep, room, 0, e, [(k, *sorted(o["x"]), *sorted(o["z"])) for k, o in enumerate(room["edits"])])
+        x0, _, _, z1 = roomlib.bounding_box(room)
+        w, h = roomlib.floor_photo_size(room)
+        try:
+            floor.patch_floor(np.zeros((h, w, 1)), [(*e["x"], *e["z"], e["from"]["dx"], e["from"]["dz"])], x0, z1,
+                              float(room["survey"]["floorPhoto"]["ppm"]))
+        except ValueError as refused:
+            return rep.errors, str(refused)
+        return rep.errors, None
+
+    def test_the_checker_passes_no_floor_patch_the_function_refuses(self):
+        """check_room works a floor patch's texels out with the function patch_floor lays them with, and holds them
+        to the photograph the config lays, so the function refuses nothing the checker passes. First the second
+        review's case: a room x -1.5..1.502 at 100 texels a metre, whose photograph is 300 columns and stops 2 mm
+        short of the wall, and a source that ends on that wall in metres and a column past the photograph in texels.
+        Then random patches at the edges of rooms whose photographs stop a part of a texel short of the outline or
+        past it."""
+        room = self.made_up_room([[1.502, 1.0], [1.502, -1.0], [-1.5, -1.0], [-1.5, 1.0]], 100, (0.006, 0.506, -0.2, 0.2, 0.996, 0.0))
+        self.assertEqual(roomlib.floor_photo_size(room), (300, 200))
+        said, refused = self.checked_and_laid(room)
+        self.assertIn("reaches outside the floor photograph", refused)
+        self.assertEqual(len(said), 1)
+        self.assertIn("edit 0 (floor-patch): in whole texels its source is columns 251..300, rows 80..119, and reaches outside "
+                      "the floor photograph (columns 0..299, rows 0..199: 100 texels a metre", said[0])
+        # one texel less of offset, or of rectangle, and both take it
+        for patch in ((0.006, 0.506, -0.2, 0.2, 0.986, 0.0), (0.004, 0.504, -0.2, 0.2, 0.996, 0.0)):
+            self.assertEqual(self.checked_and_laid(self.made_up_room(room["walls"]["vertices"], 100, patch)), ([], None))
+        # The rectangle's own texels: one that ends under a micrometre past the wall counts as ending on it, and here
+        # that is the far side of a texel's middle, where the photograph's 301 columns stop just short of it.
+        room = self.made_up_room([[1.5149995, 1.0], [1.5149995, -1.0], [-1.5, -1.0], [-1.5, 1.0]], 100, (1.0, 1.5150004, -0.2, 0.2, -1.0, 0.0))
+        said, refused = self.checked_and_laid(room)
+        self.assertIn("not a rectangle of the floor photograph (301 x 200 texels", refused)
+        self.assertEqual(len(said), 1)
+        self.assertIn("edit 0 (floor-patch): in whole texels it is columns 250..301, rows 80..119, and reaches outside the floor "
+                      "photograph (columns 0..300, rows 0..199", said[0])
+        rng = random.Random(662)                                     # the standard library's: a config's numbers are Python's own
+        both, neither = 0, 0
+        for _ in range(3000):
+            ppm = rng.choice([20, 60, 100, 101, 120, 133.3])
+            x1, z0 = round(rng.uniform(1.0, 2.0), 4), -round(rng.uniform(0.8, 1.6), 4)
+            wx, wz = rng.uniform(0.02, 0.6), rng.uniform(0.02, 0.6)
+            xa = round(rng.choice([-1.5, x1 - wx, rng.uniform(-1.5, x1 - wx)]), 4)
+            za = round(rng.choice([z0, 1.0 - wz, rng.uniform(z0, 1.0 - wz)]), 4)
+            xb, zb = round(xa + wx, 4), round(za + wz, 4)
+            # the source at an edge of the room as often as not, and a part of a texel past it or short of it
+            dx = rng.choice([0.0, -1.5 - xa, x1 - xb, rng.uniform(-1.5 - xa, x1 - xb)]) + rng.choice([0, 0, 1, -1, 0.4, -0.4, 0.6, -0.6]) / ppm
+            dz = rng.choice([0.0, z0 - za, 1.0 - zb, rng.uniform(z0 - za, 1.0 - zb)]) + rng.choice([0, 0, 1, -1, 0.4, -0.4, 0.6, -0.6]) / ppm
+            room = self.made_up_room([[x1, 1.0], [x1, z0], [-1.5, z0], [-1.5, 1.0]], ppm, (xa, xb, za, zb, round(dx, 6), round(dz, 6)))
+            said, refused = self.checked_and_laid(room)
+            self.assertFalse(refused and not said, f"the checker passed what the function refuses: {room}: {refused}")
+            both += not said
+            neither += bool(said and refused)
+        self.assertGreater(min(both, neither), 300, (both, neither))       # enough laid, and enough refused by both, to mean something
+        # The review's kind alone: a rectangle well inside the room whose source ends on the far wall along x or the low
+        # wall along z, in metres. The metres are in the room every time, so the texels alone decide, and the checker
+        # refuses exactly the ones the function refuses: the rounded edge and the rounded offset add up to a texel past
+        # the photograph in about one of eight.
+        laid, texels = 0, 0
+        for _ in range(1500):
+            ppm = rng.choice([20, 60, 100, 101, 120, 133.3])
+            x1, z0 = round(rng.uniform(1.0, 2.0), 4), -round(rng.uniform(0.8, 1.6), 4)
+            wx, wz = rng.uniform(0.2, 0.5), rng.uniform(0.2, 0.5)
+            xa, za = round(rng.uniform(-1.4, x1 - 2 * wx - 0.1), 4), round(rng.uniform(z0 + wz + 0.1, 0.9 - wz), 4)
+            xb, zb = round(xa + wx, 4), round(za + wz, 4)
+            dx, dz = rng.choice([(x1 - xb, 0.0), (0.0, z0 - za), (x1 - xb, z0 - za)])
+            room = self.made_up_room([[x1, 1.0], [x1, z0], [-1.5, z0], [-1.5, 1.0]], ppm, (xa, xb, za, zb, dx, dz))
+            said, refused = self.checked_and_laid(room)
+            self.assertEqual(bool(said), bool(refused), f"{room}: the checker {said}, the function {refused}")
+            self.assertTrue(all("in whole texels its source is columns" in line for line in said), said)
+            laid += not said
+            texels += bool(said)
+        self.assertGreater(min(laid, texels), 100, (laid, texels))
+
+    def test_the_floor_photographs_size_is_the_one_the_floor_is_laid_at(self):
+        """roomlib.floor_photo_size, which check_room holds a floor patch's texels to, is the size the floor is
+        projected at (surfaces.floor_grid), published at (publish.floor_extent) and, for the Saloon, packed at."""
+        from roombuild import publish, surfaces  # noqa: PLC0415
+        self.assertEqual(roomlib.floor_photo_size(SALOON.cfg), surfaces.floor_grid(SALOON)[1:3])
+        self.assertEqual(list(roomlib.floor_photo_size(SALOON.cfg)), SALOON.survey["outputs"]["floor"][0]["size"])
+        for name in ("grand-hall", "saloon", "reception-room", "robert-adam-room"):
+            room = Room(os.path.join(ROOMS, f"{name}.room.json"), work=ROOMS)
+            (x0, _, _, z1), ppm, (w, h) = room.bbox(), float(room.survey["floorPhoto"]["ppm"]), roomlib.floor_photo_size(room.cfg)
+            self.assertEqual(publish.floor_extent(room), dict(x=[x0, round(x0 + w / ppm, 6)], z=[round(z1 - h / ppm, 6), z1]), name)
+
+    def test_floor_patches_come_in_the_configs_order(self):
+        """Room.floor_patches is the config's floor patches in the order of its edits, which is the order they are
+        laid in (the later over the earlier where they overlap); and an empty list for a room with none."""
+        self.assertEqual(GH.floor_patches(), [])
+        edits = [e for e in SALOON.cfg["edits"] if e["type"] == "floor-patch"]
+        self.assertEqual(len(edits), 6)
+        self.assertEqual(SALOON.floor_patches(), [(*e["x"], *e["z"], e["from"]["dx"], e["from"]["dz"]) for e in edits])
 
 
 class Projection(unittest.TestCase):

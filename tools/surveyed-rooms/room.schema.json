@@ -484,7 +484,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["type", "x", "z", "from"],
-          "description": "Fill a rectangle of the floor photograph from the same floor a stated way off: where something stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open door's leaf). Every texel of the rectangle takes the flattened floor's texel from.dx along x and from.dz along z from it, the offset rounded to whole texels, feathered inward over 5 cm. Every patch takes from the floor as it was before any of them. check_room holds the rectangle and its source inside the outline and the source clear of every floor-patch rectangle.",
+          "description": "Fill a rectangle of the floor photograph from the same floor a stated way off: where something stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open door's leaf). Every texel of the rectangle takes the flattened floor's texel from.dx along x and from.dz along z from it, the rectangle's edges and the offset each rounded to whole texels, feathered inward over 5 cm. Every patch takes from the floor as it was before any of them, and where two rectangles overlap the later edit lies over the earlier, so there their order matters. check_room holds the rectangle and its source inside the outline and, in whole texels, inside the floor photograph (survey.floorPhoto.ppm, which a floor-patch needs), the rectangle to one texel at full strength each way, and the source clear of every floor-patch rectangle.",
           "properties": {
             "type": { "const": "floor-patch" },
             "x": { "$ref": "#/$defs/pair", "description": "The rectangle along planner x: its low and high edge." },
