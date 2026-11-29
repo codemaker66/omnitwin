@@ -68,8 +68,8 @@ const LABEL = "reach_parity";
 type Live = "E1" | "E2";
 type Reached = readonly Live[];
 
-/** How held dates, deals or proposals already in an event put the enquiry in it (two rows of the last into each event). */
-const HELD_PATHS = ["booking", "deal", "proposal", "a booking and a deal"] as const;
+/** How held dates, deals or proposals already in an event put the enquiry in it ("a booking and a deal": two rows into each event). */
+const HELD_PATHS = ["booking", "deal", "proposal", "a booking and a deal", "a deal and a proposal of it under the deal"] as const;
 type HeldPath = (typeof HELD_PATHS)[number];
 
 /** How one proposal of the enquiry with no event reaches one event. */
@@ -95,6 +95,7 @@ const NOTHING_PATHS = [
   "a deleted proposal's deposit request",
   "a withdrawn deposit request",
   "a deal in a deleted event",
+  "a deal of its own in a deleted event",
   "a deposit request naming the deleted event",
 ] as const;
 type NothingPath = (typeof NOTHING_PATHS)[number];
@@ -381,6 +382,10 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
       } else if (held.path === "deal") {
         // A lost deal: it puts the enquiry in its event and leaves the event free for a new open deal.
         await deal("lost", enquiryId, eventOf(live));
+      } else if (held.path === "a deal and a proposal of it under the deal") {
+        // As "deal", with a proposal of the enquiry with no event under that deal of its own: the one path by which
+        // what its proposals reach counts the deal's event.
+        await proposal("declined", { enquiryId, dealId: await deal("lost", enquiryId, eventOf(live)) });
       } else if (held.path === "a booking and a deal") {
         // Two rows put the enquiry in one event: it is held there once.
         await c.query(`INSERT INTO bookings (venue_id, space_id, kind, title, starts_at, ends_at, event_id, enquiry_id, created_by)
@@ -428,6 +433,8 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
         await depositRequest(await proposal("declined", { enquiryId }), fixed.events.E2, true);
       } else if (path === "a deal in a deleted event") {
         await proposal("declined", { enquiryId, dealId: await deal("lost", null, fixed.events.deleted) });
+      } else if (path === "a deal of its own in a deleted event") {
+        await proposal("declined", { enquiryId, dealId: await deal("lost", enquiryId, fixed.events.deleted) });
       } else if (path === "a deposit request naming the deleted event") {
         await depositRequest(await proposal("sent", { enquiryId }), fixed.events.deleted);
       }
@@ -603,11 +610,11 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
   const cases = generate();
 
   it("generates every combination of the join's dimensions, each once", () => {
-    // ensureEnquiryEvent: 21 proposal paths x 3 held sets x 4 plans, and 3 more held paths x 2 held sets x 4 plans x
-    // 4 proposal sets (348); 48 sets x 2 states x 6 carriers (576, of which the 48 open with no carrier are among
-    // the paths); 48 sets x 3 gates (144). eventForNewDeal: 48 sets x 6 enquiries x 4 carriers, and a deal with no
+    // ensureEnquiryEvent: 22 proposal paths x 3 held sets x 4 plans, and 4 more held paths x 2 held sets x 4 plans x
+    // 4 proposal sets (392); 48 sets x 2 states x 6 carriers (576, of which the 48 open with no carrier are among
+    // the paths); 48 sets x 3 gates (144). eventForNewDeal: 48 sets x 6 enquiries x 6 carriers, and a deal with no
     // enquiry.
-    expect(cases.filter((k) => k.writer === "ensureEnquiryEvent")).toHaveLength(348 + 576 - 48 + 144);
+    expect(cases.filter((k) => k.writer === "ensureEnquiryEvent")).toHaveLength(392 + 576 - 48 + 144);
     expect(cases.filter((k) => k.writer === "eventForNewDeal")).toHaveLength(48 * 6 * CARRIERS.length + 1);
     expect(cases.filter(writerAbstains)).toHaveLength(1);
     // The enquiry's writer: 2 states x 4 carriers; the deal's writer: 2 states x 2 carriers.
