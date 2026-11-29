@@ -169,7 +169,11 @@ development builds only) shows the room alone, posed through a window bridge for
   the fireplace wall's case is still shared. The relief's end is closed there too: under the same
   height each edge of its last column that stands in front of the wall's plane is joined to that
   plane by a face in the corner's own plane (`closeCaseEnds`), looking where the door wall stands
-  and cut with its own wall alone, so no slit opens into a case's hollow.
+  and cut with its own wall alone, so no slit opens into a case's hollow. Above that height nothing
+  is closed: the relief's last column stands up to 9.5 cm (the end wall) and 11.5 cm (the fireplace
+  wall) proud of its wall at about 2 m, and with the door wall cut the stage's picture still shows a
+  few pixels of background past those ends at its edges
+  (a follow-up row is to come, its number from the merges chat).
   In front of the wall's plane the section goes on through the scanned
   relief (`hall-relief-section.ts`): the relief is a height field, so its outline at a cut is a
   profile (how far it stands proud, per centimetre of the wall), cut on the CPU from a bucket index of

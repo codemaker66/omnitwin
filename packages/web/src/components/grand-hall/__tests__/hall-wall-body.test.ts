@@ -189,6 +189,8 @@ function fromDoorCorner(wall: HallWall, u0: number, u1: number): number | null {
 }
 
 interface WallTri {
+  /** The material its geometry is built under: the varnished panelling's photograph or the matte one above it. */
+  readonly material: string;
   /** The wall its vertices are tagged with, and the neighbour whose cut they take too (-1: none). */
   readonly wall: number;
   readonly neighbour: number;
@@ -201,7 +203,7 @@ interface WallTri {
 function builtWallTriangles(walls: ReturnType<typeof buildHallWallGeometry>): WallTri[] {
   const out: WallTri[] = [];
   let mixed = 0;
-  for (const geometry of walls.geometries.values()) {
+  for (const [material, geometry] of walls.geometries) {
     const position = geometry.getAttribute("position");
     const normal = geometry.getAttribute("normal");
     const wallOf = geometry.getAttribute("aWall");
@@ -213,7 +215,7 @@ function builtWallTriangles(walls: ReturnType<typeof buildHallWallGeometry>): Wa
       const [i, j, l] = [index.getX(k), index.getX(k + 1), index.getX(k + 2)];
       if (wallOf.getX(j) !== wallOf.getX(i) || wallOf.getX(l) !== wallOf.getX(i)) mixed += 1;
       if (neighbourOf.getX(j) !== neighbourOf.getX(i) || neighbourOf.getX(l) !== neighbourOf.getX(i)) mixed += 1;
-      out.push({ wall: Math.round(wallOf.getX(i)), neighbour: Math.round(neighbourOf.getX(i)), corners: [at(i), at(j), at(l)], normal: [normal.getX(i), normal.getY(i), normal.getZ(i)] });
+      out.push({ material, wall: Math.round(wallOf.getX(i)), neighbour: Math.round(neighbourOf.getX(i)), corners: [at(i), at(j), at(l)], normal: [normal.getX(i), normal.getY(i), normal.getZ(i)] });
     }
   }
   // A triangle's three vertices are copies made for its wall and its neighbour: none mixes two.
@@ -891,6 +893,24 @@ describe("the walls' bodies against the scanned relief", () => {
     expect(besides.length).toBe(9);
   });
 
+  it("takes a triangle's highest point for the corner rule, on a made-up relief", () => {
+    // On the shipped relief no shared triangle in a door corner crosses CORNER_CASE_TOP, so its tags cannot tell
+    // a triangle's highest point from its middle or its lowest. A made-up wall can: 5 cm from the door wall's
+    // corner and half a metre proud, a triangle from 1.30 m up to 1.60 m is the door wall's too, and one wholly
+    // under the height is its own wall's alone.
+    for (const id of ["end", "fireplace"] as const) {
+      const wall = hallWall(id);
+      // In HALL_WALLS' order the end wall meets the door wall at its far end, the fireplace wall at its start.
+      const near = id === "end" ? wall.length - 0.15 : 0.05;
+      const triangle = (foot: number, top: number): number[] => [near, foot, 0.5, near + 0.1, foot, 0.5, near + 0.05, top, 0.5];
+      const made: WallRelief = new Map([[id, { wall: id, positions: new Float32Array([...triangle(1.3, 1.6), ...triangle(0.9, 1.2)]), indices: new Uint32Array([0, 1, 2, 3, 4, 5]) }]]);
+      const own = builtWallTriangles(buildHallWallGeometry(made)).filter((tri) => tri.wall === wallIndex(id) && tri.corners.every((c) => local(wall, c).d > 0.4));
+      const tagAt = (top: number): number | undefined => own.find((tri) => Math.abs(Math.max(...tri.corners.map((c) => c[1])) - top) < 1e-3)?.neighbour;
+      expect(own.length).toBe(2);
+      expect({ crossing: tagAt(1.6), under: tagAt(1.2) }).toEqual({ crossing: wallIndex("door"), under: -1 });
+    }
+  });
+
   it("closes the cases' ends in the door wall's corners", () => {
     const built = builtWallTriangles(buildHallWallGeometry(relief));
     for (const id of ["end", "fireplace"] as const) {
@@ -909,9 +929,14 @@ describe("the walls' bodies against the scanned relief", () => {
         expect(face.neighbour).toBe(-1);
         expect(face.normal[2]).toBeGreaterThan(0.999);
         expect(cross(sub(face.corners[1], face.corners[0]), sub(face.corners[2], face.corners[0]))[2]).toBeGreaterThan(0);
+        // Varnished as the case is: the panelling's photograph, not the matte one of the wall above the dado.
+        expect(face.material).toBe("wallPhotoGloss");
       }
       const flat = faces.map((face) => face.corners.map((c) => [c[1], local(wall, c).d] as const));
       const covered = (v: number, depth: number): boolean => flat.some((t) => inTriangle(t, v, depth));
+      // The relief as built for this wall, to find the one triangle that holds a column edge by its two points.
+      const worldKey = (c: Vec3): string => `${String(Math.fround(c[0]))},${String(Math.fround(c[1]))},${String(Math.fround(c[2]))}`;
+      const ownRelief = built.filter((tri) => tri.wall === index && !faces.includes(tri));
       // The relief's last column: its edges at the corner, each held by one triangle.
       const { positions: p, indices } = mesh;
       const inColumn = (i: number): boolean => Math.abs((p[i * 3] ?? 0) - corner) < 1e-3;
@@ -931,11 +956,28 @@ describe("the walls' bodies against the scanned relief", () => {
       let open = 0;
       let proudOfTheRelief = 0;
       let under = 0;
+      let finished = 0;
       for (const edge of edges.values()) {
         expect(edge.uses).toBe(1);
         const [va, da] = [p[edge.a * 3 + 1] ?? 0, p[edge.a * 3 + 2] ?? 0];
         const [vb, db] = [p[edge.b * 3 + 1] ?? 0, p[edge.b * 3 + 2] ?? 0];
         if (Math.max(va, vb) >= CORNER_CASE_TOP) continue;
+        // Each face over this edge is built under the material of the relief triangle that holds the edge, so a
+        // case's end takes the light as the case beside it does.
+        const middle = (da + db) / 2;
+        if (middle >= 0.002) {
+          const ka = worldKey(wallPoint(wall, p[edge.a * 3] ?? 0, va, da));
+          const kb = worldKey(wallPoint(wall, p[edge.b * 3] ?? 0, vb, db));
+          const holders = ownRelief.filter((tri) => {
+            const keys = tri.corners.map(worldKey);
+            return keys.includes(ka) && keys.includes(kb);
+          });
+          expect(holders.length).toBe(1);
+          const over = faces.filter((_, k) => inTriangle(flat[k] ?? [], (va + vb) / 2, middle / 2));
+          expect(over.length).toBeGreaterThan(0);
+          for (const face of over) expect(face.material).toBe(holders[0]?.material);
+          finished += 1;
+        }
         // The area between this edge and the wall's plane, where the edge stands in front of it.
         const high = Math.max(da, db);
         const low = Math.min(da, db);
@@ -951,6 +993,7 @@ describe("the walls' bodies against the scanned relief", () => {
         }
       }
       expect(walked).toBeGreaterThan(5);
+      expect(finished).toBeGreaterThan(0);
       expect({ open, proudOfTheRelief }).toEqual({ open: 0, proudOfTheRelief: 0 });
       // The faces hold exactly what lies between the column and the plane under the cases' height: 0.095 m2 on
       // the end wall and 0.091 m2 on the fireplace wall (the cases stand 0.12 m out there, 0.79 and 0.74 m high).

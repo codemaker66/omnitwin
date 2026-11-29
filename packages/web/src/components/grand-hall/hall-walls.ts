@@ -556,8 +556,12 @@ type ReliefPoint = readonly [number, number, number];
  * edge of the last column that stands in front of the wall's plane is joined
  * to that plane by a face in the corner's own plane. The face looks where the
  * door wall stands and takes its own wall's cut alone. Above that height the
- * corner may hold the door wall's fittings, which go with that wall, and the
- * relief's last column stands a few centimetres at most.
+ * corner may hold the door wall's fittings, which go with that wall, and
+ * nothing is closed. The shipped relief's last column stands proud there too:
+ * up to 9.5 cm on the end wall (at about 2.1 m, its own wall's) and 11.5 cm on
+ * the fireplace wall (at about 2 m, shared with the door wall). With the door
+ * wall cut below them the stage shows a few pixels of background at those
+ * heights at its picture's edges, as it did before the cases' ends were closed.
  */
 function closeCaseEnds(hb: HallBuilders, wall: HallWall, wallIndex: number, mesh: WallReliefMesh): void {
   const walls = HALL_WALLS.length;
