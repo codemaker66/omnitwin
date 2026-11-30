@@ -62,8 +62,14 @@ import type { HallSun } from "./hall-sun.js";
 import type { DoorSwingUniforms } from "./hall-doors.js";
 import type { HallSectionUniforms } from "./hall-materials.js";
 import type { HallTextures } from "./hall-textures.js";
-import { HALL_DOORS, HALL_HALF_LENGTH, HALL_HALF_WIDTH } from "./hall-spec.js";
+import { HALL_DOORS, HALL_HALF_LENGTH } from "./hall-spec.js";
 import { hallSurveyUrl } from "./hall-photos.js";
+import {
+  BEYOND_CELLS, BEYOND_WALL_SIDES, NODE_CUTS, beyondCellOf, beyondCut, beyondPiece, beyondPieceY, beyondUnder, clipToCell, solidAlong, splitAtPlanes,
+  type PlanXZ, type WallCuts,
+} from "./hall-beyond-cut.js";
+
+export { beyondKeptAt, beyondPieceAt } from "./hall-beyond-cut.js";
 import {
   BEYOND_FLOOR_Y,
   BEYOND_SPACES,
@@ -528,9 +534,24 @@ export const BEYOND_SURFACE: Readonly<Record<BeyondFinish | "well", number>> = {
 
 const UP: V3 = [0, 1, 0];
 
-/** A builder whose vertices carry aBeyond (door index in HALL_DOORS, and a code). */
-function taggedBuilder(tag: { door: number; code: number }): MeshBuilder {
-  return new MeshBuilder({ extraSize: 2, extraName: "aBeyond", extra: () => [tag.door, tag.code] });
+/** What a vertex of the beyond carries: aBeyond (its door in HALL_DOORS, and a code), and on the volumes aPiece (hall-beyond-cut.ts beyondPiece). */
+interface BeyondTag {
+  door: number;
+  code: number;
+  piece?: readonly [number, number, number];
+}
+
+/** A piece no wall cuts: anchored within the hall's span. */
+const WHOLE_PIECE = beyondPiece({ ix: 1, iz: 1 }, 0);
+
+/** A builder whose vertices carry aBeyond, and with `pieces` aPiece too: the volumes, which come down to their piece's cut. */
+function taggedBuilder(tag: BeyondTag, pieces = false): MeshBuilder {
+  if (!pieces) return new MeshBuilder({ extraSize: 2, extraName: "aBeyond", extra: () => [tag.door, tag.code] });
+  return new MeshBuilder({
+    extraSize: 5,
+    extraLayout: [{ name: "aBeyond", size: 2 }, { name: "aPiece", size: 3 }],
+    extra: () => [tag.door, tag.code, ...(tag.piece ?? WHOLE_PIECE)],
+  });
 }
 
 /** A plan polygon (with holes) triangulated, faced up, at height `y`. */
@@ -565,6 +586,75 @@ function addPlanPolygon(builder: MeshBuilder, outline: readonly PlanPoint[], hol
     count += 1;
   }
   return count;
+}
+
+/** A plan polygon's signed area in (x, z): negative when it turns clockwise there, which faces it up. */
+function planArea(points: readonly PlanXZ[]): number {
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const q = points[(i + 1) % points.length];
+    if (p !== undefined && q !== undefined) sum += p[0] * q[1] - q[0] * p[1];
+  }
+  return sum / 2;
+}
+
+/**
+ * A plan polygon (with holes) at height `y`, faced up, as a volume's face: its
+ * triangles split at the walls' planes into the cells they cross, each piece
+ * anchored in its cell and standing on `foot` (hall-beyond-cut.ts), so each
+ * comes down with its own cut.
+ */
+function addPlanPolygonInCells(builder: MeshBuilder, tag: BeyondTag, outline: readonly PlanPoint[], holes: readonly (readonly PlanPoint[])[], y: number, foot: number): void {
+  const contour = outline.map(([x, z]) => new Vector2(x, -z));
+  if (ShapeUtils.isClockWise(contour)) contour.reverse();
+  const holeRings = holes.map((hole) => {
+    const ringPoints = hole.map(([x, z]) => new Vector2(x, -z));
+    if (!ShapeUtils.isClockWise(ringPoints)) ringPoints.reverse();
+    return ringPoints;
+  });
+  const points = [...contour, ...holeRings.flat()];
+  for (const corners of ShapeUtils.triangulateShape(contour, holeRings)) {
+    const triangle: PlanXZ[] = [];
+    for (const index of corners) {
+      const p = points[index];
+      if (p !== undefined) triangle.push([p.x, -p.y]);
+    }
+    if (triangle.length !== 3) continue;
+    for (const cell of BEYOND_CELLS) {
+      const piece = clipToCell(triangle, cell);
+      const area = planArea(piece);
+      if (piece.length < 3 || Math.abs(area) < 1e-9) continue;
+      // Faced up: clockwise in (x, z).
+      const up = area < 0 ? piece : [...piece].reverse();
+      tag.piece = beyondPiece(cell, foot);
+      builder.polygon(up.map(([x, z]): V3 => [x, y, z]), up.map(([x, z]): V2 => [x, z]), UP);
+    }
+  }
+}
+
+/**
+ * Where the walls' planes cut through a volume (rings extruded from 0 to
+ * `height`), its pieces on either side meet, and each closes its end there: a
+ * face in the plane turned toward the other piece, seen when the other is cut
+ * lower. While both stand to the same height the two faces lie back to back
+ * inside the volume, and nothing of them is seen.
+ */
+function addPlaneEnds(builder: MeshBuilder, tag: BeyondTag, rings: readonly (readonly PlanXZ[])[], height: number): void {
+  for (const side of BEYOND_WALL_SIDES) {
+    const at = side.sign * side.edge;
+    for (const [from, to] of solidAlong(rings, side.axis, at)) {
+      const mid = (from + to) / 2;
+      const corner = (u: number, y: number): V3 => (side.axis === "x" ? [at, y, u] : [u, y, at]);
+      for (const facing of [1, -1] as const) {
+        // A face turned toward +axis closes the piece whose material lies behind it, on the -axis side.
+        const behind = at - facing * 1e-4;
+        tag.piece = beyondPiece(side.axis === "x" ? beyondCellOf(behind, mid) : beyondCellOf(mid, behind), 0);
+        const normal: V3 = side.axis === "x" ? [facing, 0, 0] : [0, 0, facing];
+        builder.quadFacing(corner(from, 0), corner(to, 0), corner(to, height), corner(from, height), [from, 0], [to, 0], [to, height], [from, height], normal);
+      }
+    }
+  }
 }
 
 /** The four doors' floors and the main door's stairwell (Ashlar), at BEYOND_FLOOR_Y. */
@@ -602,11 +692,12 @@ function boxFaces(builder: MeshBuilder, min: V3, max: V3, skip: readonly ("+x" |
 /**
  * A turned baluster's profile (radius, height), from the scan's 6.7 cm at its
  * widest: a plain foot, a vase swelling low, a slender neck and a block under
- * the rail. The rail's underside meets its top.
+ * the rail. The rail's underside meets its top, which is closed: a cut that
+ * takes the rail leaves the block's head to be seen.
  */
 function balusterProfile(top: number, width: number): V2[] {
   const r = width / 2;
-  return [[r * 0.82, 0], [r * 0.82, 0.07], [r * 0.6, 0.1], [r, 0.24], [r * 0.5, 0.48], [r * 0.42, 0.58], [r * 0.7, top - 0.05], [r * 0.7, top]];
+  return [[r * 0.82, 0], [r * 0.82, 0.07], [r * 0.6, 0.1], [r, 0.24], [r * 0.5, 0.48], [r * 0.42, 0.58], [r * 0.7, top - 0.05], [r * 0.7, top], [0, top]];
 }
 
 /** Segments round a turned baluster or finial. */
@@ -621,8 +712,12 @@ const TURNED_SEGMENTS = 6;
  * outer face (whose own face is never doubled: the dado has no back).
  */
 export function buildBeyondSolids(): BufferGeometry {
-  const tag = { door: HALL_DOORS.findIndex((door) => door.opening === "door-main"), code: 0 };
-  const builder = taggedBuilder(tag);
+  const tag: BeyondTag = { door: HALL_DOORS.findIndex((door) => door.opening === "door-main"), code: 0 };
+  const builder = taggedBuilder(tag, true);
+  // Each part is a piece (hall-beyond-cut.ts): its cell, and the height it stands on; a cut below that takes it whole.
+  const standing = (x: number, z: number, foot: number): void => {
+    tag.piece = beyondPiece(beyondCellOf(x, z), foot);
+  };
   const b = LANDING_BALUSTRADE;
   const railBottom = b.railTop - 0.07;
   const railZ0 = b.railZ[0];
@@ -634,9 +729,13 @@ export function buildBeyondSolids(): BufferGeometry {
   for (const newel of b.newels) {
     const cx = (newel.x[0] + newel.x[1]) / 2;
     const cz = (newel.z[0] + newel.z[1]) / 2;
+    standing(cx, cz, 0);
     boxFaces(builder, [newel.x[0], 0, newel.z[0]], [newel.x[1], 0.25, newel.z[1]]);
+    standing(cx, cz, 0.25);
     boxFaces(builder, [cx - post, 0.25, cz - post], [cx + post, 0.98, cz + post]);
+    standing(cx, cz, 0.98);
     boxFaces(builder, [cx - 0.16, 0.98, cz - 0.16], [cx + 0.16, 1.04, cz + 0.16]);
+    standing(cx, cz, 1.04);
     builder.lathe([cx, 1.04, cz], [[0.06, 0], [0.075, 0.05], [0.04, 0.09], [0.055, 0.13], [0, newel.top - 1.04]], TURNED_SEGMENTS);
   }
   // The rail and the curb run between the posts' faces.
@@ -647,6 +746,7 @@ export function buildBeyondSolids(): BufferGeometry {
     [railZ0 + 0.012, railBottom], [railZ0, railBottom + 0.02], [railZ0 + 0.006, b.railTop - 0.02], [railZ0 + 0.025, b.railTop - 0.004],
     [railMid, b.railTop], [railZ1 - 0.025, b.railTop - 0.004], [railZ1 - 0.006, b.railTop - 0.02], [railZ1, railBottom + 0.02], [railZ1 - 0.012, railBottom],
   ];
+  standing((left + right) / 2, railMid, railBottom);
   for (let i = 0; i < section.length; i++) {
     const p = section[i];
     const q = section[(i + 1) % section.length];
@@ -659,10 +759,12 @@ export function buildBeyondSolids(): BufferGeometry {
     builder.quadFacing([left, p[1], p[0]], [right, p[1], p[0]], [right, q[1], q[0]], [left, q[1], q[0]], [left, p[1]], [right, p[1]], [right, q[1]], [left, q[1]], normal);
   }
   // The curb the balusters stand on, along the landing's edge.
+  standing((left + right) / 2, railMid, 0);
   boxFaces(builder, [left, 0, railZ0 + 0.005], [right, 0.06, railZ1 - 0.005], ["+x", "-x"]);
   const { first, last, count, width, z } = b.balusters;
   for (let i = 0; i < count; i++) {
     const x = first + ((last - first) * i) / (count - 1);
+    standing(x, z, 0.06);
     builder.lathe([x, 0.06, z], balusterProfile(railBottom - 0.06, width), TURNED_SEGMENTS);
   }
   // The Saloon's dado beside the end door: panelling 3.9 cm proud of the door wall's outer face,
@@ -670,8 +772,19 @@ export function buildBeyondSolids(): BufferGeometry {
   tag.door = HALL_DOORS.findIndex((door) => door.opening === "door-end");
   const face = BEYOND_DOORWAYS[tag.door];
   const wallZ = face === undefined ? 6.435 : face.a[1];
-  boxFaces(builder, [SALOON_DADO.from, 0, wallZ], [SALOON_DADO.to, SALOON_DADO.top - 0.05, wallZ + SALOON_DADO.proud], ["-z"]);
-  boxFaces(builder, [SALOON_DADO.from - 0.01, SALOON_DADO.top - 0.05, wallZ], [SALOON_DADO.to + 0.01, SALOON_DADO.top, wallZ + SALOON_DADO.proud + 0.02], ["-z"]);
+  // Split where the end wall's plane crosses it: the part past the end wall goes with that wall's cut as well.
+  const across = (from: number, to: number): [number, number][] => {
+    const spans: [number, number][] = [[from, Math.min(to, HALL_HALF_LENGTH)], [Math.max(from, HALL_HALF_LENGTH), to]];
+    return spans.filter(([a, b0]) => b0 - a > 1e-6);
+  };
+  for (const [x0, x1] of across(SALOON_DADO.from, SALOON_DADO.to)) {
+    standing((x0 + x1) / 2, wallZ + SALOON_DADO.proud / 2, 0);
+    boxFaces(builder, [x0, 0, wallZ], [x1, SALOON_DADO.top - 0.05, wallZ + SALOON_DADO.proud], ["-z"]);
+  }
+  for (const [x0, x1] of across(SALOON_DADO.from - 0.01, SALOON_DADO.to + 0.01)) {
+    standing((x0 + x1) / 2, wallZ + SALOON_DADO.proud / 2, SALOON_DADO.top - 0.05);
+    boxFaces(builder, [x0, SALOON_DADO.top - 0.05, wallZ], [x1, SALOON_DADO.top, wallZ + SALOON_DADO.proud + 0.02], ["-z"]);
+  }
   const geometry = builder.build();
   geometry.name = "grand-hall-beyond-solids";
   return geometry;
@@ -709,8 +822,8 @@ export function buildBeyondPools(): BufferGeometry {
 /** The first floor's walls are cut at this height (Atelier), metres. */
 export const CARD_WALL_HEIGHT = 1.2;
 
-/** aBeyond.y on the first floor's card: a wall's side, its cut top, the floor. */
-export const CARD_PART = { side: 0, top: 1, floor: 2 } as const;
+/** aBeyond.y on the first floor's card: a wall's side, its cut top, the floor, and a wall's end where a wall's plane splits it (in the section's card, as the top). */
+export const CARD_PART = { side: 0, top: 1, floor: 2, end: 3 } as const;
 
 /**
  * The whole first floor in card (Atelier), from the 2010 plan: every wall
@@ -719,13 +832,18 @@ export const CARD_PART = { side: 0, top: 1, floor: 2 } as const;
  * drawn), the floor between them at BEYOND_FLOOR_Y. The published plan never
  * reaches the hall's bodies or its plinth ring (measure/first-floor.py cuts
  * them away), so nothing here meets the hall in a shared plane.
+ *
+ * Every wall comes down with the cut of the walls it lies past (hall-beyond-cut.ts):
+ * its top, sides and floor are split where the hall's walls' planes cross them
+ * (w000 and w015 wrap round the hall's ends), each piece anchored in its cell,
+ * and where a plane splits a wall each piece closes its end there (CARD_PART.end).
  */
 export function buildFirstFloorCard(plan: FirstFloorPlan, withFloor: boolean): BufferGeometry {
-  const tag: { door: number; code: number } = { door: -1, code: CARD_PART.side };
-  const builder = taggedBuilder(tag);
+  const tag: BeyondTag = { door: -1, code: CARD_PART.side };
+  const builder = taggedBuilder(tag, true);
   for (const wall of plan.walls) {
     tag.code = CARD_PART.top;
-    addPlanPolygon(builder, wall.outline, wall.holes, CARD_WALL_HEIGHT);
+    addPlanPolygonInCells(builder, tag, wall.outline, wall.holes, CARD_WALL_HEIGHT, 0);
     tag.code = CARD_PART.side;
     for (const ringPoints of [wall.outline, ...wall.holes]) {
       // Each side faces away from the polygon's inside: outward round its outline, inward round a hole.
@@ -745,13 +863,28 @@ export function buildFirstFloorCard(plan: FirstFloorPlan, withFloor: boolean): B
         // In (x, z) a counter-clockwise ring (positive area) has its outside to the right of each edge: (dz, -dx).
         const sense = (area > 0 ? 1 : -1) * (isHole ? -1 : 1);
         const out: V3 = [(sense * dz) / l, 0, (-sense * dx) / l];
-        builder.quadFacing([p[0], 0, p[1]], [q[0], 0, q[1]], [q[0], CARD_WALL_HEIGHT, q[1]], [p[0], CARD_WALL_HEIGHT, p[1]], [0, 0], [l, 0], [l, CARD_WALL_HEIGHT], [0, CARD_WALL_HEIGHT], out);
+        const ends = splitAtPlanes(p, q);
+        for (let k = 0; k + 1 < ends.length; k++) {
+          const t0 = ends[k];
+          const t1 = ends[k + 1];
+          if (t0 === undefined || t1 === undefined || (t1 - t0) * l < 1e-6) continue;
+          const a: PlanXZ = [p[0] + dx * t0, p[1] + dz * t0];
+          const b: PlanXZ = [p[0] + dx * t1, p[1] + dz * t1];
+          // A side bounds the wall's material behind it: its piece is that material's cell.
+          tag.piece = beyondPiece(beyondCellOf((a[0] + b[0]) / 2 - out[0] * 1e-4, (a[1] + b[1]) / 2 - out[2] * 1e-4), 0);
+          builder.quadFacing(
+            [a[0], 0, a[1]], [b[0], 0, b[1]], [b[0], CARD_WALL_HEIGHT, b[1]], [a[0], CARD_WALL_HEIGHT, a[1]],
+            [t0 * l, 0], [t1 * l, 0], [t1 * l, CARD_WALL_HEIGHT], [t0 * l, CARD_WALL_HEIGHT], out,
+          );
+        }
       }
     }
+    tag.code = CARD_PART.end;
+    addPlaneEnds(builder, tag, [wall.outline, ...wall.holes], CARD_WALL_HEIGHT);
   }
   if (withFloor) {
     tag.code = CARD_PART.floor;
-    for (const floor of plan.floor) addPlanPolygon(builder, floor.outline, floor.holes, BEYOND_FLOOR_Y);
+    for (const floor of plan.floor) addPlanPolygonInCells(builder, tag, floor.outline, floor.holes, BEYOND_FLOOR_Y, BEYOND_FLOOR_Y);
   }
   const geometry = builder.build();
   geometry.name = "grand-hall-first-floor-card";
@@ -792,29 +925,38 @@ function onWalk(section: HallSectionUniforms): Node<"bool"> {
   return section.cuts[4].greaterThan(50);
 }
 
+/** The four walls' cuts as the rule reads them (hall-beyond-cut.ts), in HALL_WALLS order. */
+function wallCutNodes(section: HallSectionUniforms): WallCuts<Node<"float">> {
+  return [section.cuts[0], section.cuts[1], section.cuts[2], section.cuts[3]];
+}
+
 /**
- * Whether a fragment of the beyond stands under the cut of every wall it lies
- * past, as the walls' own bodies are clipped: what stands past a wall goes
- * with that wall's cut. Only a cut under the floor bites, the stage's fourth
- * wall's (hall-stage-cuts.ts STAGE_NEAR_CUT_M): everything past it goes, the
- * first floor's card in Atelier and the rooms past its doors with it (#512's
- * review, MS1). The card and the rooms stand under every other cut: 1.2 m
- * against the dado rail's 1.92 m, Plan's 3.12 m and a walk's none.
+ * Whether a fragment of the beyond's flat floors and pools stands under the cut
+ * of every wall it lies past, as the walls' own bodies are cut: what lies past
+ * a wall goes with that wall's cut (hall-beyond-cut.ts, one rule with the CPU's
+ * beyondKeptAt). It bites wherever a wall is cut lower than what lies past it:
+ * the stage's fourth wall, under the floor (hall-stage-cuts.ts
+ * STAGE_NEAR_CUT_M); a wall a camera stands low behind, under its eye; the new
+ * screen's orbit close behind a wall. The volumes come down instead, closed
+ * (beyondPiecePosition).
  */
 export function beyondKept(section: HallSectionUniforms): Node<"bool"> {
   const p = positionWorld;
-  const under = (past: Node<"bool">, cut: Node<"float">): Node<"bool"> => past.not().or(p.y.lessThan(cut));
-  return under(p.z.lessThan(-HALL_HALF_WIDTH), section.cuts[0])
-    .and(under(p.x.greaterThan(HALL_HALF_LENGTH), section.cuts[1]))
-    .and(under(p.z.greaterThan(HALL_HALF_WIDTH), section.cuts[2]))
-    .and(under(p.x.lessThan(-HALL_HALF_LENGTH), section.cuts[3]));
+  return beyondUnder(NODE_CUTS, p.y, beyondCut(NODE_CUTS, p.x, p.z, wallCutNodes(section)));
 }
 
-/** beyondKept on the CPU, for the tests: a point and the four walls' cuts, in HALL_WALLS order. */
-export function beyondKeptAt(point: readonly [number, number, number], cuts: readonly number[]): boolean {
-  const [x, y, z] = point;
-  const under = (past: boolean, cut: number | undefined): boolean => !past || y < (cut ?? Number.POSITIVE_INFINITY);
-  return under(z < -HALL_HALF_WIDTH, cuts[0]) && under(x > HALL_HALF_LENGTH, cuts[1]) && under(z > HALL_HALF_WIDTH, cuts[2]) && under(x < -HALL_HALF_LENGTH, cuts[3]);
+/**
+ * Where a vertex of the beyond's volumes (the first floor's card, the joinery)
+ * is drawn: no higher than its piece's cut, so a cut wall keeps its lid and
+ * its section stays closed; nowhere when the cut lies under the piece's foot,
+ * as everything past the stage's fourth wall; and nowhere on a walk. aPiece
+ * carries the piece's anchor and foot (hall-beyond-cut.ts, one rule with the
+ * CPU's beyondPieceAt).
+ */
+export function beyondPiecePosition(section: HallSectionUniforms): Node<"vec3"> {
+  const piece = attribute("aPiece", "vec3");
+  const placed = beyondPieceY(NODE_CUTS, positionLocal.y, piece.y, beyondCut(NODE_CUTS, piece.x, piece.z, wallCutNodes(section)));
+  return onWalk(section).or(placed.gone).select(COLLAPSED, vec3(positionLocal.x, placed.y, positionLocal.z));
 }
 
 /** A floor surface's photograph coordinates: planner (x, z) to its rect in the atlas. */
@@ -916,8 +1058,7 @@ export function createBeyondSolidMaterial(context: BeyondMaterialContext, textur
   const shade = mix(float(0.55), float(1), geometryNormal().y.mul(0.5).add(0.5));
   material.colorNode = relitBeyondPhoto(albedo.mul(shade), mood, spillLight(mood, door, p, open).mul(0.6));
   material.opacityNode = presenceNode(open);
-  material.positionNode = onWalk(section).select(COLLAPSED, positionLocal);
-  material.maskNode = beyondKept(section);
+  material.positionNode = beyondPiecePosition(section);
   material.name = "grand-hall-beyond-solids";
   return material;
 }
@@ -951,9 +1092,10 @@ export function createBeyondPoolMaterial(context: BeyondMaterialContext, strengt
 
 /**
  * The first floor in card (Atelier): its walls' sides in the city's wall card,
- * their cut tops in its section card, the floor in its section card, all lit
- * as the city is (cardLit), with the light from each open door warming the
- * floor and the walls' feet near it.
+ * their cut tops in its section card, the floor in its section card, a wall's
+ * end where a wall's plane splits it in the section card too (it shows the
+ * wall cut through), all lit as the city is (cardLit), with the light from
+ * each open door warming the floor and the walls' feet near it.
  */
 export function createFirstFloorCardMaterial(context: BeyondMaterialContext): MeshBasicNodeMaterial {
   const { mood, swing, section, sun } = context;
@@ -961,9 +1103,10 @@ export function createFirstFloorCardMaterial(context: BeyondMaterialContext): Me
   const code = attribute("aBeyond", "vec2").y;
   const top = code.greaterThan(CARD_PART.top - 0.5).and(code.lessThan(CARD_PART.top + 0.5));
   const side = code.lessThan(CARD_PART.side + 0.5);
+  const end = code.greaterThan(CARD_PART.end - 0.5);
   const albedo = side.select(cardColour(CARD.wall), cardColour(CARD.section));
   const normal = geometryNormal();
-  const lit = cardLit(albedo, normal, sun, mood, side.select(float(1), float(0)));
+  const lit = cardLit(albedo, normal, sun, mood, side.or(end).select(float(1), float(0)));
   // Each open door's light on the card near it.
   const p = vec2(positionWorld.x, positionWorld.z);
   let spill: Node<"vec3"> = vec3(0, 0, 0);
@@ -971,8 +1114,7 @@ export function createFirstFloorCardMaterial(context: BeyondMaterialContext): Me
     spill = spill.add(spillLight(mood, float(index), p, doorOpen(float(index), swing)));
   }
   material.colorNode = lit.add(albedo.mul(spill).mul(top.select(float(0.5), float(1))));
-  material.positionNode = onWalk(section).select(COLLAPSED, positionLocal);
-  material.maskNode = beyondKept(section);
+  material.positionNode = beyondPiecePosition(section);
   material.name = "grand-hall-first-floor-card";
   return material;
 }

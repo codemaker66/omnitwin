@@ -51,7 +51,8 @@ touching it answers at once and in proportion; and it could not be taken away wi
   2.5 m above the walls' tops and the lens is about 72 degrees across, and past about 3.11:1, whatever the
   slope, the camera would stand below the walls' tops. So on a canvas flatter still (a 768-line laptop, full HD at 125 %, a 21:9 monitor) the
   camera stays where 2.7:1 puts it, and the hall stands whole in the middle of the canvas with its end walls' cut
-  stone ends and the night beside it. Only a picture under 240 px high gets no stage (a phone on its side).
+  stone ends and the night beside it (under the Atelier section, the first floor's card stands there, behind the
+  picture's foot). Only a picture under 240 px high gets no stage (a phone on its side).
 - The shift lives where the camera builds its projection, because temporal anti-aliasing sets and clears a view
   offset on every frame.
 - A wheel, a drag or an arrow-key pan lets go in one frame, to an ordinary orbit that shows the same picture (the

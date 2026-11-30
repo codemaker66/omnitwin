@@ -37,7 +37,8 @@ export const STAGE_MIN_CANVAS_ASPECT = 1.25;
  * WALL_TOP_M). So on a flatter canvas (a short laptop window, a very wide
  * monitor) the camera stays where 2.7:1 puts it, the picture keeps its top and
  * its foot, and the canvas shows what stands beside the hall: the end walls'
- * cut ends, and the night.
+ * cut ends, and the night, or under the Atelier section the first floor's
+ * card there (behind the picture's foot, past walls the stage keeps standing).
  */
 export const STAGE_WIDEST_PICTURE = 2.7;
 /** A picture shorter than this is not worth holding (a phone on its side): no stage. */
