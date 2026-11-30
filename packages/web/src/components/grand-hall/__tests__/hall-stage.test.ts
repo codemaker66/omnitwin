@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
-import { computeDistanceLimits } from "../../../lib/camera-rig.js";
+import { computeDistanceLimits, MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from "../../../lib/camera-rig.js";
 import { setLensShift } from "../../../lib/lens-shift.js";
 import { SHEET_SETTLE } from "../../planner-chrome/sheet-motion.js";
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_HEIGHT, HALL_LENGTH, HALL_WIDTH } from "../hall-spec.js";
@@ -137,14 +137,49 @@ describe("the hall as a stage", () => {
     expect(short.picture.height).toBe(616 - SKY);
   });
 
-  it("looks at the floor's near edge at 45 degrees, from above the walls and under the chandeliers' ceiling", () => {
-    for (const [width, height] of EVERY_CANVAS) {
+  it("looks at the floor's near edge about 33 degrees down, the slope the founder chose, from above the walls and under the chandeliers' ceiling", () => {
+    let highest = 0;
+    for (const [width, height] of [...EVERY_CANVAS, ...TALL_CANVASES]) {
       const { position } = framed(width, height);
       expect(position[0]).toBe(0);
-      expect(position[1] / (position[2] - HALL_HALF_WIDTH)).toBeCloseTo(1, 9);
+      expect(position[1] / (position[2] - HALL_HALF_WIDTH)).toBeCloseTo(0.643, 9);
       expect(position[1]).toBeGreaterThan(HALL_HEIGHT);
       expect(position[1]).toBeLessThan(STAGE_CHANDELIER_CEILING_M);
+      highest = Math.max(highest, position[1]);
     }
+    // The highest camera: any canvas with the height for the film frame's 2.39:1, 12.7 m up.
+    expect(highest).toBeCloseTo(12.7, 1);
+  });
+
+  it("draws the hall through a lens about 65 degrees across at a full-HD browser window, wider only on a flatter canvas", () => {
+    // Across the floor's near edge, whose two ends the picture's foot corners hold, in degrees.
+    const across = (width: number, height: number): number => {
+      const { position } = framed(width, height);
+      return (2 * Math.atan(HALL_HALF_LENGTH / (position[2] - HALL_HALF_WIDTH)) * 180) / Math.PI;
+    };
+    expect(across(1920, 801)).toBeCloseTo(65, 0);
+    expect(across(1440, 748)).toBeCloseTo(56.3, 1);
+    for (const [width, height] of FLAT_CANVASES) expect(across(width, height)).toBeCloseTo(72.5, 1);
+    for (const [width, height] of [...EVERY_CANVAS, ...TALL_CANVASES]) expect(across(width, height)).toBeLessThan(73);
+  });
+
+  it.each([...EVERY_CANVAS, ...TALL_CANVASES])("gives the floor half the picture's height (%i x %i)", (width, height) => {
+    const { framing, camera } = held(width, height);
+    // The floor runs from the picture's foot up to the far wall's foot.
+    const farFoot = drawn(camera, width, height, [0, 0, -HALL_HALF_WIDTH]);
+    expect((height - farFoot.y) / framing.picture.height).toBeCloseTo(0.498, 3);
+  });
+
+  it.each([...EVERY_CANVAS, ...TALL_CANVASES])("stands the stage's camera inside the orbit's reach and angles, so letting go never pulls it in (%i x %i)", (width, height) => {
+    const framing = framed(width, height);
+    const [x, y, z] = framing.position;
+    const [tx, ty, tz] = framing.freeTarget;
+    const reach = computeDistanceLimits({ width: HALL_WIDTH, length: HALL_LENGTH, height: HALL_HEIGHT }).maxDistance;
+    expect(Math.hypot(x - tx, y - ty, z - tz)).toBeLessThan(reach - 1);
+    // The orbit's polar angle, from straight down onto the floor's middle.
+    const polar = Math.atan2(Math.hypot(x - tx, z - tz), y - ty);
+    expect(polar).toBeGreaterThan(MIN_POLAR_ANGLE);
+    expect(polar).toBeLessThan(MAX_POLAR_ANGLE - 0.1);
   });
 
   it.each(EVERY_CANVAS)("shows the same picture when let go, top and bottom (%i x %i)", (width, height) => {

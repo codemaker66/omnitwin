@@ -30,23 +30,31 @@ export const STAGE_PICTURE_RATIO = 2.39;
 export const STAGE_MIN_CANVAS_ASPECT = 1.25;
 /**
  * The widest the hall's own picture is drawn. A wider picture needs the camera
- * closer and lower: by 2.7:1 the lens is a hundred degrees across, the end
- * walls balloon and the far wall shrinks, and at 3.1:1 the camera would stand
- * below the walls' tops. So on a flatter canvas (a short laptop window, a very
- * wide monitor) the camera stays where 2.7:1 puts it, the picture keeps its
- * top and its foot, and the canvas shows what stands beside the hall: the end
- * walls' cut ends, and the night.
+ * closer and lower: at 2.7:1 it stands 2.5 m above the walls' tops and the
+ * lens is about 72 degrees across, and at 3.1:1 the camera would stand below
+ * the walls' tops. So on a flatter canvas (a short laptop window, a very wide
+ * monitor) the camera stays where 2.7:1 puts it, the picture keeps its top and
+ * its foot, and the canvas shows what stands beside the hall: the end walls'
+ * cut ends, and the night.
  */
 export const STAGE_WIDEST_PICTURE = 2.7;
 /** A picture shorter than this is not worth holding (a phone on its side): no stage. */
 export const STAGE_MIN_PICTURE_PX = 240;
 /**
- * The slope of the camera's sight to the floor's near edge: 1 is 45°, where a
- * round table at the picture's foot is drawn as deep as it is wide. Steeper,
- * an upright picture plane stretches the near floor; shallower, the far
- * tables hide one another.
+ * The slope of the camera's sight to the floor's near edge, rise over run:
+ * about 33 degrees down. From there the hall is drawn through a lens about 65
+ * degrees across at a full-HD browser window (56 where the canvas has the
+ * height for 2.39:1, 72 at 2.7:1), so what stands on the end walls keeps its
+ * width, and the floor takes half the picture's height on every canvas. The
+ * founder chose it on 29 November 2026 from real frames of three lenses: a
+ * slope of 1 (45 degrees down, a lens about 95 degrees across, which widened
+ * the end walls and the fireplace), 0.745 (about 75 degrees) and this one.
+ * Steeper, an upright picture plane stretches the near floor and the end
+ * walls; shallower, the far tables hide one another, and the camera stands
+ * higher: the chandeliers show under STAGE_CHANDELIER_CEILING_M
+ * (hall-stage-cuts.ts), which stands above it.
  */
-const NEAR_EDGE_SLOPE = 1;
+const NEAR_EDGE_SLOPE = 0.643;
 /** What the picture's top edge meets: the wall's coping, a hand above the ceiling line. */
 const WALL_TOP_M = HALL_HEIGHT + 0.12;
 /** The picture's foot stands this far above the floor's near edge, clear of the skirting's line. */

@@ -13,5 +13,9 @@
  */
 export const STAGE_NEAR_CUT_M = -1;
 
-/** The chandeliers show in the overview below this camera height on the stage: above every stage camera (the highest stands near 11.1 m). */
-export const STAGE_CHANDELIER_CEILING_M = 12.5;
+/**
+ * The chandeliers show in the overview below this camera height on the stage:
+ * above every stage camera. The highest stands near 12.7 m, on any canvas with
+ * the height for the film frame's 2.39:1 (hall-stage.ts, NEAR_EDGE_SLOPE).
+ */
+export const STAGE_CHANDELIER_CEILING_M = 13.5;
