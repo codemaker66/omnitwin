@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { Mesh, MeshBasicMaterial, Raycaster, Texture, Vector3, type BufferGeometry, type Intersection } from "three";
-import { HALL_CUTS, hallDoorCuts, wallCutHeight } from "../GrandHallModel.js";
+import { HALL_CUTS, hallDoorCuts, hallWallTargets, wallCutHeight } from "../GrandHallModel.js";
 import { hallStageFraming } from "../hall-stage.js";
 import { parseWallRelief, type WallRelief } from "../hall-relief.js";
 import { DOOR_OUTLINES, LEAF_RELIEF_PROUD, REVEAL_SIDE_DEPTH as REVEAL_STOP, doorReliefFate, doorwayBehind, drawnRelief, insideReliefCut, leafColumn } from "../hall-walls.js";
@@ -14,6 +14,7 @@ import { HallPhotos } from "../hall-photos.js";
 import { DOOR_LINING_SET, bodyOpenings, doorRevealDepth } from "../hall-wall-body.js";
 import {
   DOOR_OPEN_ANGLE,
+  DOOR_OPEN_CUT,
   DOOR_WALLS,
   DoorSwing,
   DoorSwingUniforms,
@@ -37,7 +38,7 @@ import {
   swingPoint,
   type HallDoorLeaf,
 } from "../hall-doors.js";
-import { HALL_DOORS, HALL_OPENINGS, HALL_WALLS, hallWall, wallPoint, type HallWall } from "../hall-spec.js";
+import { HALL_DOORS, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS, hallWall, wallPoint, type HallWall } from "../hall-spec.js";
 
 type Vec3 = readonly [number, number, number];
 
@@ -427,6 +428,27 @@ describe("the doors' swing", () => {
     const fireplace = HALL_WALLS.indexOf(hallWall("fireplace"));
     const eased = HALL_WALLS.map((wall) => wallCutHeight("overview", wall, behind));
     expect(doorTarget(hallDoorCuts("overview", behind, false, eased)[fireplace] ?? 100, false)).toBe(DOOR_OPEN_ANGLE);
+  });
+
+  it("swings each wall's doors by its eased cut while the stage keeps its fourth wall's shut (#512's third review)", () => {
+    // The cuts still easing from a camera behind both the fireplace and the door wall, on the stage: the fireplace
+    // wall's eased cut (0.39 m) opens the fire exit, while the stage camera's own targets would leave that wall whole.
+    // So a door rule keyed to the targets, or one that shuts every wall's doors once one wall heads under, fails here.
+    const eased = hallWallTargets("overview", [-12, 6, 10], true);
+    const fireplace = HALL_WALLS.indexOf(hallWall("fireplace"));
+    expect(eased[fireplace]).toBeGreaterThan(0);
+    expect(eased[fireplace]).toBeLessThan(DOOR_OPEN_CUT);
+    const framing = hallStageFraming(1920, 801, 48);
+    if (framing === null) throw new Error("no stage at a full-HD window");
+    const targets = hallWallTargets("overview", framing.position, true);
+    expect(targets[fireplace]).toBeGreaterThan(DOOR_OPEN_CUT);
+    const cuts = hallDoorCuts("overview", framing.position, true, eased);
+    expect(DOOR_WALLS.map((wall) => doorTarget(cuts[wall] ?? 100, false))).toEqual([0, 0, 0, DOOR_OPEN_ANGLE]);
+    // Off the stage a wall cut down to the kerb (a camera low behind it, 0.05 m) is not headed under the floor: its doors swing.
+    const low = [0, 0.3, HALL_HALF_WIDTH + 9] as const;
+    const kerb = hallWallTargets("overview", low, false);
+    expect(kerb[HALL_WALLS.indexOf(hallWall("door"))]).toBeCloseTo(0.05, 9);
+    expect(DOOR_WALLS.map((wall) => doorTarget(hallDoorCuts("overview", low, false, kerb)[wall] ?? 100, false))).toEqual([DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, 0]);
   });
 
   it("opens every door in Plan, the door wall's three from the opening view, and none on a walk", () => {

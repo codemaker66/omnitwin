@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Texture, type BufferGeometry, type Material } from "three";
-import { uv } from "three/tsl";
-import { NodeMaterial } from "three/webgpu";
+import { float, uv } from "three/tsl";
+import { NodeMaterial, type Node } from "three/webgpu";
+import type { HallStageFraming } from "../hall-stage.js";
 
 // The atlas decodes through createImageBitmap, off the main thread; a fake
 // loader stands in for it, as in hall-photos.test.ts.
@@ -30,9 +31,10 @@ vi.mock("three", async (importOriginal) => {
 const {
   BEYOND_ATLAS, BEYOND_DOORWAYS, BEYOND_FADE_END, BEYOND_FADE_START, BEYOND_MAX_LIFT, BEYOND_PHOTO_FADE, BEYOND_REACH, BEYOND_SURFACE, CARD, CARD_PART, CARD_WALL_HEIGHT,
   HallBeyondPhotos, POOL, SPILL, beyondAtlasUrl, beyondFade, beyondLift, beyondPresence, buildBeyondFloors, buildBeyondPools, buildBeyondSolids,
-  beyondKeptAt, buildFirstFloorCard, createBeyondFloorMaterial, createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial,
+  beyondKeptAt, beyondPieceAt, buildFirstFloorCard, createBeyondFloorMaterial, createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial,
   spillShare, triangleCount,
 } = await import("../hall-beyond.js");
+const { BEYOND_WALL_SIDES, NODE_CUTS, beyondCellOf } = await import("../hall-beyond-cut.js");
 const { BEYOND_FLOOR_Y, BEYOND_SPACES, LANDING_BALUSTRADE, parseFirstFloor } = await import("../hall-neighbours.js");
 const { COPING, buildCoping, copingBase, copingProfile, copingRuns, copingShown, createCopingMaterial } = await import("../hall-coping.js");
 const { SECTION_PRESETS, createHallSection } = await import("../hall-section.js");
@@ -41,7 +43,7 @@ const { HallMoodUniforms } = await import("../hall-mood.js");
 const { DoorSwingUniforms } = await import("../hall-doors.js");
 const { HallPhotos, HALL_SURVEY_REVISION } = await import("../hall-photos.js");
 const { DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, buildWallBody } = await import("../hall-wall-body.js");
-const { HALL_DOORS, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS } = await import("../hall-spec.js");
+const { HALL_DOORS, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS } = await import("../hall-spec.js");
 const { hallWallTargets } = await import("../GrandHallModel.js");
 const { hallStageFraming } = await import("../hall-stage.js");
 const { STAGE_NEAR_CUT_M } = await import("../hall-stage-cuts.js");
@@ -472,29 +474,139 @@ function samplesShadowMap(material: Material): boolean {
   return found;
 }
 
-/** Whether a node material's mask reads every one of `nodes`, compared by id (TSL hands out proxies of its nodes). */
-function maskReads(material: Material, nodes: readonly { readonly id: number }[]): boolean {
-  if (!(material instanceof NodeMaterial) || material.maskNode === null) return false;
+/** Whether a node graph reads every one of `nodes`, compared by id (TSL hands out proxies of its nodes). */
+function graphReads(root: Node | null, nodes: readonly { readonly id: number }[]): boolean {
+  if (root === null) return false;
   const seen = new Set<number>();
-  material.maskNode.traverse((child) => { seen.add(child.id); });
+  root.traverse((child) => { seen.add(child.id); });
   return nodes.every((node) => seen.has(node.id));
 }
 
-describe("what stands past the stage's fourth wall", () => {
-  /** Every vertex of a geometry, as world points. */
-  const pointsOf = (geometry: BufferGeometry): [number, number, number][] => {
+/** Whether a node graph reads the vertex attribute `name` (three r186's AttributeNode keeps it as _attributeName). */
+function graphReadsAttribute(root: Node | null, name: string): boolean {
+  if (root === null) return false;
+  let found = false;
+  root.traverse((child) => { if (Reflect.get(child, "_attributeName") === name) found = true; });
+  return found;
+}
+
+describe("what stands past the hall's walls goes with their cuts, and stays closed", () => {
+  type Point = [number, number, number];
+  interface Triangle {
+    readonly corners: readonly [Point, Point, Point];
+    /** Each corner's aPiece: its piece's anchor and foot. */
+    readonly pieces: readonly [Point, Point, Point];
+    /** aBeyond's code (CARD_PART on the card). */
+    readonly code: number;
+  }
+  /** Every triangle of one of the beyond's volumes. */
+  const trianglesOf = (geometry: BufferGeometry): Triangle[] => {
     const position = geometry.getAttribute("position");
-    const out: [number, number, number][] = [];
+    const piece = geometry.getAttribute("aPiece");
+    const tags = geometry.getAttribute("aBeyond");
+    const index = geometry.getIndex();
+    const count = index === null ? position.count : index.count;
+    const at = (i: number): number => (index === null ? i : index.getX(i));
+    const point = (i: number): Point => [position.getX(i), position.getY(i), position.getZ(i)];
+    const pieceOf = (i: number): Point => [piece.getX(i), piece.getY(i), piece.getZ(i)];
+    const out: Triangle[] = [];
+    for (let t = 0; t + 2 < count; t += 3) {
+      const a = at(t);
+      const b = at(t + 1);
+      const c = at(t + 2);
+      out.push({ corners: [point(a), point(b), point(c)], pieces: [pieceOf(a), pieceOf(b), pieceOf(c)], code: tags.getY(a) });
+    }
+    return out;
+  };
+  const card = trianglesOf(buildFirstFloorCard(firstFloor(), true));
+  const joinery = trianglesOf(buildBeyondSolids());
+  const VOLUMES = [{ name: "the first floor's card", triangles: card }, { name: "the joinery", triangles: joinery }] as const;
+  /** A triangle as its piece's rule draws it under `cuts` (beyondPieceAt), or null when its piece is gone. */
+  const drawn = (triangle: Triangle, cuts: readonly number[]): [Point, Point, Point] | null => {
+    const [p0, p1, p2] = triangle.corners;
+    const [k0, k1, k2] = triangle.pieces;
+    const a = beyondPieceAt(p0, k0, cuts);
+    const b = beyondPieceAt(p1, k1, cuts);
+    const c = beyondPieceAt(p2, k2, cuts);
+    return a === null || b === null || c === null ? null : [a, b, c];
+  };
+  const unchanged = (triangle: Triangle, cuts: readonly number[]): boolean => {
+    const placed = drawn(triangle, cuts);
+    return placed !== null && placed.every((p, k) => p[1] === triangle.corners[k]?.[1]);
+  };
+  const pastDoorWall = (triangle: Triangle): boolean => triangle.pieces[0][2] > HALL_HALF_WIDTH;
+  const floorPoints = (): Point[] => {
+    const position = buildBeyondFloors().getAttribute("position");
+    const out: Point[] = [];
     for (let i = 0; i < position.count; i++) out.push([position.getX(i), position.getY(i), position.getZ(i)]);
     return out;
   };
   const CANVASES = [[1440, 748], [1920, 928], [1366, 616], [2560, 1288], [1180, 668], [1920, 801], [1920, 768], [1366, 489], [1366, 456], [1536, 552], [1280, 408], [3440, 1288], [5120, 1288], [1280, 872], [1600, 1048]] as const;
 
-  it("goes with that wall's cut on every stage canvas: the first floor's card, the rooms' solids and floors, nothing drawn", () => {
-    // Atelier's card (its walls cut at 1.2 m, and its floor), and the rooms past the doors (the Saloon's dado and the landing).
-    const beyond = [buildFirstFloorCard(firstFloor(), true), buildBeyondSolids(), buildBeyondFloors()].flatMap(pointsOf);
-    const past = beyond.filter((p) => p[2] > HALL_HALF_WIDTH + 0.01 && p[1] > -0.5);
-    expect(past.length).toBeGreaterThan(100);
+  it("names each wall's far side from the hall's own walls (hall-spec.ts), in their order", () => {
+    BEYOND_WALL_SIDES.forEach((side, index) => {
+      const wall = HALL_WALLS[side.wall];
+      if (wall === undefined) throw new Error(`no wall ${String(side.wall)}`);
+      const k = side.axis === "x" ? 0 : 2;
+      expect(side.wall).toBe(index);
+      // The wall stands in the side's plane and faces into the hall, away from what lies past it.
+      expect(wall.origin[k]).toBeCloseTo(side.sign * side.edge, 9);
+      expect(wall.normal[k] * side.sign).toBeLessThan(0);
+    });
+  });
+
+  it("builds the GPU's copy with the operations its names say (three r186's nodes)", () => {
+    // The rule is one function over NODE_CUTS and NUMBER_CUTS (hall-beyond-cut.ts); the node arithmetic is the only
+    // part the CPU cases do not run.
+    const a = float(1);
+    const b = float(2);
+    // r186 hands an expression out wrapped in a VarNode (its intent); the operation is that VarNode's node.
+    const inner = (node: unknown): unknown => (typeof node === "object" && node !== null && Reflect.get(node, "isVarNode") === true ? Reflect.get(node, "node") : node);
+    const field = (node: unknown, key: string): unknown => {
+      const n = inner(node);
+      return typeof n === "object" && n !== null ? Reflect.get(n, key) : undefined;
+    };
+    const idOf = (node: unknown): unknown => (typeof node === "object" && node !== null ? Reflect.get(node, "id") : undefined);
+    const greater = NODE_CUTS.greaterThan(a, b);
+    expect(field(greater, "op")).toBe(">");
+    expect([idOf(field(greater, "aNode")), idOf(field(greater, "bNode"))]).toEqual([a.id, b.id]);
+    const less = NODE_CUTS.lessThan(a, b);
+    expect(field(less, "op")).toBe("<");
+    expect([idOf(field(less, "aNode")), idOf(field(less, "bNode"))]).toEqual([a.id, b.id]);
+    const scaled = NODE_CUTS.scale(a, -1);
+    expect(field(scaled, "op")).toBe("*");
+    expect(idOf(field(scaled, "aNode"))).toBe(a.id);
+    expect(field(field(scaled, "bNode"), "value")).toBe(-1);
+    const least = NODE_CUTS.min(a, b);
+    expect(field(least, "method")).toBe("min");
+    expect([idOf(field(least, "aNode")), idOf(field(least, "bNode"))]).toEqual([a.id, b.id]);
+    const chosen = NODE_CUTS.select(less, a, b);
+    expect([idOf(field(chosen, "condNode")), idOf(field(chosen, "ifNode")), idOf(field(chosen, "elseNode"))]).toEqual([less.id, a.id, b.id]);
+    expect(field(NODE_CUTS.constant(7), "value")).toBe(7);
+  });
+
+  it("splits the volumes where the walls' planes cross them: each triangle in its piece's cell, its corners one piece", () => {
+    // A piece takes its cut at one anchor: a triangle across a plane would slope from one cut down to the other.
+    const inSpan = (value: number, i: number, edge: number): boolean => (i === 0 ? value <= -edge + 1e-6 : i === 2 ? value >= edge - 1e-6 : Math.abs(value) <= edge + 1e-6);
+    for (const { name, triangles } of VOLUMES) {
+      expect(triangles.length, name).toBeGreaterThan(300);
+      let outside = 0;
+      let mixed = 0;
+      for (const { corners, pieces } of triangles) {
+        const [first] = pieces;
+        const cell = beyondCellOf(first[0], first[2]);
+        if (pieces.some((piece) => piece[0] !== first[0] || piece[1] !== first[1] || piece[2] !== first[2])) mixed += 1;
+        if (corners.some(([x, , z]) => !inSpan(x, cell.ix, HALL_HALF_LENGTH) || !inSpan(z, cell.iz, HALL_HALF_WIDTH))) outside += 1;
+      }
+      expect({ name, outside, mixed }).toEqual({ name, outside: 0, mixed: 0 });
+    }
+    // The card's walls that wrap round the hall's ends are split: pieces in the corners past two walls.
+    expect(card.some((t) => Math.abs(t.pieces[0][0]) > HALL_HALF_LENGTH && t.pieces[0][2] > HALL_HALF_WIDTH)).toBe(true);
+  });
+
+  it("takes away everything past the stage's fourth wall on every stage canvas, and changes nothing else", () => {
+    const floors = floorPoints().filter((p) => p[2] > HALL_HALF_WIDTH + 0.01 && p[1] > -0.5);
+    expect(floors.length).toBeGreaterThan(10);
     for (const [width, height] of CANVASES) {
       const framing = hallStageFraming(width, height, 48);
       expect(framing).not.toBeNull();
@@ -502,33 +614,201 @@ describe("what stands past the stage's fourth wall", () => {
       // The walls' targets as the hall's model takes them each frame: the door wall, the stage's fourth, under the floor.
       const cuts = hallWallTargets("overview", framing.position, true);
       expect(cuts[2]).toBe(STAGE_NEAR_CUT_M);
-      expect(past.filter((p) => beyondKeptAt(p, cuts)).length).toBe(0);
+      for (const { name, triangles } of VOLUMES) {
+        const past = triangles.filter(pastDoorWall);
+        expect(past.length, name).toBeGreaterThan(0);
+        expect(past.filter((t) => drawn(t, cuts) !== null).length, `${name} at ${String(width)}x${String(height)}`).toBe(0);
+        expect(triangles.filter((t) => !pastDoorWall(t) && !unchanged(t, cuts)).length, name).toBe(0);
+      }
+      expect(floors.filter((p) => beyondKeptAt(p, cuts)).length).toBe(0);
     }
   });
 
-  it("keeps everything past the walls under every other cut: the dado rail's, Plan's and a walk's", () => {
-    const beyond = [buildFirstFloorCard(firstFloor(), true), buildBeyondSolids(), buildBeyondFloors()].flatMap(pointsOf);
+  it("keeps every piece whole under the dado rail's cut from the Room pose, Plan's and a walk's", () => {
     // The default planner from its Room pose, behind the door wall: that wall cut through the dado rail (1.92 m).
     const room = hallWallTargets("overview", [10.2, 12.6, 13.2], false);
     const plan = hallWallTargets("plan", [10.2, 12.6, 13.2], false);
     const walk = hallWallTargets("walk", [0, 1.6, 0], false);
-    for (const cuts of [room, plan, walk]) expect(beyond.filter((p) => !beyondKeptAt(p, cuts)).length).toBe(0);
+    const floors = floorPoints();
+    for (const cuts of [room, plan, walk]) {
+      for (const { name, triangles } of VOLUMES) expect(triangles.filter((t) => !unchanged(t, cuts)).length, name).toBe(0);
+      expect(floors.filter((p) => !beyondKeptAt(p, cuts)).length).toBe(0);
+    }
   });
 
-  it("is each beyond material's own mask, read from the four walls' cuts", () => {
-    // beyondKeptAt is the rule's copy on the CPU; the materials carry beyondKept, its copy on the GPU, as their mask.
-    // A material without it, or a mask that reads no wall's cut, would draw the card at the stage's foot again.
+  it("brings what stands past a wall the camera is low behind down to that wall's cut, the parts above it gone (the T-777 low camera)", () => {
+    const cuts = hallWallTargets("overview", [-8, 1.3, 9], false);
+    expect(cuts[2]).toBeCloseTo(0.7, 9);
+    for (const { name, triangles } of VOLUMES) {
+      const past = triangles.filter(pastDoorWall);
+      const kept = past.map((t) => drawn(t, cuts)).filter((t): t is [Point, Point, Point] => t !== null);
+      expect(Math.max(...kept.flatMap((t) => t.map((p) => p[1]))), name).toBeLessThanOrEqual(0.7 + 1e-9);
+      expect(kept.length, name).toBeGreaterThan(0);
+    }
+    // The landing's rail, the newels' caps and finials stand wholly above 0.7 m: gone, not flattened onto the posts.
+    expect(joinery.filter((t) => pastDoorWall(t) && t.pieces[0][1] > 0.7 && drawn(t, cuts) !== null).length).toBe(0);
+    expect(joinery.filter((t) => t.pieces[0][1] > 0.7).length).toBeGreaterThan(50);
+  });
+
+  it("shows no hollow where a cut takes a volume, at a 32:9 stage and the T-777 low cameras, where the mask alone opened them", () => {
+    const wide = hallStageFraming(5120, 1288, 48);
+    if (wide === null) throw new Error("no stage at 32:9");
+    const scenes = [
+      { name: "Atelier's card on the stage at 32:9", triangles: card, eye: stageEye(wide, 1280, 322), cuts: hallWallTargets("overview", wide.position, true), least: 300 },
+      { name: "Atelier's card from the low camera at the fireplace corner", triangles: card, eye: lookingEye([-8, 1.3, 9], [-10.5, 0.4, 5.3], 50, 960, 400), cuts: hallWallTargets("overview", [-8, 1.3, 9], false), least: 300 },
+      // The dado stands only 3.9 cm proud: from the low camera at the end corner, a 15 degree lens on it.
+      { name: "the Saloon's dado from the low camera at the end corner", triangles: joinery, eye: lookingEye([8, 1.3, 9], [10.35, 0.7, 6.45], 15, 960, 400), cuts: hallWallTargets("overview", [8, 1.3, 9], false), least: 10 },
+      { name: "the landing's balustrade from the low camera", triangles: joinery, eye: lookingEye([-8, 1.3, 9], [0, 0.5, 8], 50, 960, 400), cuts: hallWallTargets("overview", [-8, 1.3, 9], false), least: 10 },
+    ];
+    for (const scene of scenes) {
+      // As the build before #512's third review drew them: the mask alone, and no ends where a plane splits a wall.
+      const masked = zBuffer(scene.triangles.filter((t) => t.code !== CARD_PART.end).map((t) => t.corners), scene.eye, (p) => beyondKeptAt(p, scene.cuts));
+      const clamped = zBuffer(scene.triangles.flatMap((t) => { const placed = drawn(t, scene.cuts); return placed === null ? [] : [placed]; }), scene.eye, null);
+      expect(masked.open, `${scene.name}: the mask alone`).toBeGreaterThanOrEqual(scene.least);
+      expect(clamped.covered, `${scene.name}: in sight`).toBeGreaterThan(500);
+      expect(clamped.open, `${scene.name}: ${String(clamped.open)} open of ${String(clamped.covered)}`).toBe(0);
+    }
+  });
+
+  it("is drawn by the rule the tests run: the floors' masks and the volumes' clamp read the four walls' cuts, the volumes their pieces", () => {
     const shared = context();
     const photos = new HallBeyondPhotos();
-    const materials = [
-      createBeyondFloorMaterial(shared, photos),
-      createBeyondSolidMaterial(shared, { mahoganyDark: new Texture() }),
-      createBeyondPoolMaterial(shared, 1),
-      createFirstFloorCardMaterial(shared),
-    ];
     const walls = shared.section.cuts.slice(0, 4);
-    for (const material of materials) expect(maskReads(material, walls), material.name).toBe(true);
-    for (const material of materials) material.dispose();
+    const masked = [createBeyondFloorMaterial(shared, photos), createBeyondPoolMaterial(shared, 1)];
+    const clamped = [createBeyondSolidMaterial(shared, { mahoganyDark: new Texture() }), createFirstFloorCardMaterial(shared)];
+    for (const material of masked) expect(graphReads(material.maskNode, walls), material.name).toBe(true);
+    for (const material of clamped) {
+      expect(material.maskNode, material.name).toBeNull();
+      expect(graphReads(material.positionNode, walls), material.name).toBe(true);
+      expect(graphReadsAttribute(material.positionNode, "aPiece"), material.name).toBe(true);
+    }
+    for (const material of [...masked, ...clamped]) material.dispose();
     photos.dispose();
   });
 });
+
+type Vec = readonly [number, number, number];
+const sub3 = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot3 = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit3 = (a: Vec): Vec => {
+  const l = Math.hypot(a[0], a[1], a[2]);
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+
+/** A camera for the software z-buffer: its frame, and where a direction's tangents (across, up) fall, in pixels. */
+interface Eye {
+  readonly origin: Vec;
+  readonly right: Vec;
+  readonly up: Vec;
+  readonly forward: Vec;
+  readonly width: number;
+  readonly height: number;
+  readonly pixel: (across: number, upward: number) => readonly [number, number];
+}
+
+/** The stage's own lens (hall-stage.ts): level, toward the window wall, its canvas between the sight lines topRay and bottomRay. */
+function stageEye(framing: HallStageFraming, width: number, height: number): Eye {
+  const top = Math.tan(framing.topRay);
+  const bottom = Math.tan(framing.bottomRay);
+  const halfAcross = ((width / height) * (bottom - top)) / 2;
+  return {
+    origin: framing.position, right: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, -1], width, height,
+    pixel: (across, upward) => [((across / halfAcross + 1) / 2) * width, ((-upward - top) / (bottom - top)) * height],
+  };
+}
+
+/** A camera at `origin` looking at `target`, `fov` degrees high, as the default planner's rig poses it. */
+function lookingEye(origin: Vec, target: Vec, fov: number, width: number, height: number): Eye {
+  const forward = unit3(sub3(target, origin));
+  const right = unit3(cross3(forward, [0, 1, 0]));
+  const up = cross3(right, forward);
+  const tanUp = Math.tan((fov * Math.PI) / 360);
+  const tanAcross = (tanUp * width) / height;
+  return { origin, right, up, forward, width, height, pixel: (across, upward) => [((across / tanAcross + 1) / 2) * width, ((1 - upward / tanUp) / 2) * height] };
+}
+
+/**
+ * A software z-buffer of triangles seen from `eye`: for each pixel the nearest
+ * face turned toward the eye and the nearest turned away, by its winding. A
+ * pixel is open where a face turned away lies nearest: the GPU draws front
+ * faces only, so there it shows whatever lies beyond, through the volume's
+ * hollow. `keep`, when given, drops fragments, as a mask does.
+ */
+function zBuffer(triangles: readonly (readonly [Vec, Vec, Vec])[], eye: Eye, keep: ((point: Vec) => boolean) | null): { readonly open: number; readonly covered: number } {
+  const size = eye.width * eye.height;
+  const front = new Float64Array(size).fill(Number.POSITIVE_INFINITY);
+  const back = new Float64Array(size).fill(Number.POSITIVE_INFINITY);
+  const near = 0.05;
+  interface Corner { readonly eye: Vec; readonly world: Vec }
+  interface OnScreen { readonly x: number; readonly y: number; readonly depth: number; readonly world: Vec }
+  for (const [a, b, c] of triangles) {
+    const normal = cross3(sub3(b, a), sub3(c, a));
+    if (Math.hypot(normal[0], normal[1], normal[2]) < 1e-12) continue;
+    const toward = dot3(normal, sub3(eye.origin, a)) > 0;
+    const corners: Corner[] = [a, b, c].map((world) => {
+      const d = sub3(world, eye.origin);
+      return { eye: [dot3(d, eye.right), dot3(d, eye.up), dot3(d, eye.forward)], world };
+    });
+    // Clipped to the near plane (Sutherland-Hodgman on depth).
+    const clipped: Corner[] = [];
+    for (let i = 0; i < corners.length; i++) {
+      const p = corners[i];
+      const q = corners[(i + 1) % corners.length];
+      if (p === undefined || q === undefined) continue;
+      const dp = p.eye[2] - near;
+      const dq = q.eye[2] - near;
+      if (dp >= 0) clipped.push(p);
+      if ((dp >= 0) !== (dq >= 0)) {
+        const t = dp / (dp - dq);
+        const mix = (u: Vec, v: Vec): Vec => [u[0] + t * (v[0] - u[0]), u[1] + t * (v[1] - u[1]), u[2] + t * (v[2] - u[2])];
+        clipped.push({ eye: mix(p.eye, q.eye), world: mix(p.world, q.world) });
+      }
+    }
+    const screen: OnScreen[] = clipped.map((corner) => {
+      const [x, y] = eye.pixel(corner.eye[0] / corner.eye[2], corner.eye[1] / corner.eye[2]);
+      return { x, y, depth: corner.eye[2], world: corner.world };
+    });
+    const s0 = screen[0];
+    if (s0 === undefined) continue;
+    for (let k = 1; k + 1 < screen.length; k++) {
+      const s1 = screen[k];
+      const s2 = screen[k + 1];
+      if (s1 === undefined || s2 === undefined) continue;
+      const area = (s1.x - s0.x) * (s2.y - s0.y) - (s2.x - s0.x) * (s1.y - s0.y);
+      if (Math.abs(area) < 1e-12) continue;
+      const x0 = Math.max(0, Math.floor(Math.min(s0.x, s1.x, s2.x)));
+      const x1 = Math.min(eye.width - 1, Math.ceil(Math.max(s0.x, s1.x, s2.x)));
+      const y0 = Math.max(0, Math.floor(Math.min(s0.y, s1.y, s2.y)));
+      const y1 = Math.min(eye.height - 1, Math.ceil(Math.max(s0.y, s1.y, s2.y)));
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const cx = px + 0.5;
+          const cy = py + 0.5;
+          const w0 = ((s1.x - cx) * (s2.y - cy) - (s2.x - cx) * (s1.y - cy)) / area;
+          const w1 = ((s2.x - cx) * (s0.y - cy) - (s0.x - cx) * (s2.y - cy)) / area;
+          const w2 = 1 - w0 - w1;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          const inverse = w0 / s0.depth + w1 / s1.depth + w2 / s2.depth;
+          if (keep !== null) {
+            const axis = (i: 0 | 1 | 2): number => (w0 * s0.world[i] / s0.depth + w1 * s1.world[i] / s1.depth + w2 * s2.world[i] / s2.depth) / inverse;
+            if (!keep([axis(0), axis(1), axis(2)])) continue;
+          }
+          const at = py * eye.width + px;
+          const buffer = toward ? front : back;
+          const depth = 1 / inverse;
+          if (depth < (buffer[at] ?? Number.POSITIVE_INFINITY)) buffer[at] = depth;
+        }
+      }
+    }
+  }
+  let open = 0;
+  let covered = 0;
+  for (let i = 0; i < size; i++) {
+    const nearestFront = front[i] ?? Number.POSITIVE_INFINITY;
+    const nearestBack = back[i] ?? Number.POSITIVE_INFINITY;
+    if (nearestFront < Number.POSITIVE_INFINITY || nearestBack < Number.POSITIVE_INFINITY) covered += 1;
+    if (nearestBack < nearestFront - (1e-4 + nearestBack * 1e-5)) open += 1;
+  }
+  return { open, covered };
+}
