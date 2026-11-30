@@ -31,8 +31,10 @@ export const STAGE_MIN_CANVAS_ASPECT = 1.25;
 /**
  * The widest the hall's own picture is drawn. A wider picture needs the camera
  * closer and lower: at 2.7:1 it stands 2.5 m above the walls' tops and the
- * lens is about 72 degrees across, and at 3.1:1 the camera would stand below
- * the walls' tops. So on a flatter canvas (a short laptop window, a very wide
+ * lens is about 72 degrees across, and past 3.11:1, whatever the slope, the
+ * camera would stand below the walls' tops (it does once the picture is less
+ * than the walls' height tall at the floor's near edge: `span` below under
+ * WALL_TOP_M). So on a flatter canvas (a short laptop window, a very wide
  * monitor) the camera stays where 2.7:1 puts it, the picture keeps its top and
  * its foot, and the canvas shows what stands beside the hall: the end walls'
  * cut ends, and the night.

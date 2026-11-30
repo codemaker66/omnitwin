@@ -27,6 +27,7 @@ import {
   PANEL_GROOVE_OCCLUSION,
   PANEL_SINK,
   buildHallDoorGeometry,
+  doorCuts,
   doorTarget,
   leafHinge,
   leafVertex,
@@ -385,6 +386,26 @@ describe("the doors' swing", () => {
   const unit = (v: Vec3): Vec3 => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
   const dir = unit([11.2, 12.6, 14.2]);
   const openingPose: Vec3 = [-1 + dir[0] * 22, dir[1] * 22, -1 + dir[2] * 22];
+
+  it("keeps the doors of a wall headed under the floor shut while its cut eases down, so the stage shows nothing past them", () => {
+    // The stage lowers the wall its camera stands behind under the floor (STAGE_NEAR_CUT_M, -1). Its doors opening
+    // would bring the rooms past them into the picture's foot: through a 65 degree lens the Saloon's dado stood over
+    // the end wall's radiator case at the picture's lower right corner (#512's review, 30 Nov 2026).
+    const door = HALL_WALLS.indexOf(hallWall("door"));
+    const whole = HALL_CUTS.none;
+    const headed = HALL_WALLS.map((_, wall) => (wall === door ? -1 : whole));
+    const easing = HALL_WALLS.map((_, wall) => (wall === door ? 1.5 : whole));
+    const targetsOf = (cuts: readonly number[], toward: readonly number[]): number[] => DOOR_WALLS.map((wall) => doorTarget(doorCuts(cuts, toward)[wall] ?? 100, false));
+    expect(targetsOf(easing, headed)).toEqual([0, 0, 0, 0]);
+    expect(targetsOf(headed, headed)).toEqual([0, 0, 0, 0]);
+    // Swung for two seconds while the cut eases down, they never leave shut.
+    const swing = new DoorSwing();
+    for (let frame = 0; frame < 120; frame += 1) swing.step(doorCuts(easing, headed), false, 1 / 60, () => false);
+    HALL_DOORS.forEach((_, index) => { expect(swing.angle(index)).toBe(0); });
+    // The same wall cut through the dado rail, as the default planner cuts it, opens its three as before.
+    const dado = HALL_WALLS.map((_, wall) => (wall === door ? HALL_CUTS.near : whole));
+    expect(targetsOf(dado, dado)).toEqual([DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, 0]);
+  });
 
   it("opens every door in Plan, the door wall's three from the opening view, and none on a walk", () => {
     const targets = (cuts: readonly number[], walk: boolean): number[] => DOOR_WALLS.map((wall) => doorTarget(cuts[wall] ?? 100, walk));

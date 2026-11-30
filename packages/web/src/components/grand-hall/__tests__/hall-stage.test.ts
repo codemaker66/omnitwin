@@ -5,7 +5,7 @@ import { setLensShift } from "../../../lib/lens-shift.js";
 import { SHEET_SETTLE } from "../../planner-chrome/sheet-motion.js";
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_HEIGHT, HALL_LENGTH, HALL_WIDTH } from "../hall-spec.js";
 import { hallStageFraming, mixLens, PLAN_MAX_HEIGHT_M, STAGE_MIN_PICTURE_PX, STAGE_PICTURE_RATIO, STAGE_SQUARING_SPRING, STAGE_WIDEST_PICTURE, stageLens, stagePoseAt, type HallStageFraming, type StageLens } from "../hall-stage.js";
-import { STAGE_CHANDELIER_CEILING_M, STAGE_NEAR_CUT_M } from "../hall-stage-cuts.js";
+import { HUD_CHANDELIER_CEILING_M, OVERVIEW_CHANDELIER_CEILING_M, STAGE_CHANDELIER_CEILING_M, STAGE_NEAR_CUT_M, overviewChandelierCeiling } from "../hall-stage-cuts.js";
 
 type Vec3 = readonly [number, number, number];
 
@@ -264,6 +264,18 @@ describe("the hall as a stage", () => {
 
   it("lowers the fourth wall under the floor", () => {
     expect(STAGE_NEAR_CUT_M).toBeLessThan(0);
+  });
+
+  it("shows the chandeliers from every stage camera while the stage is held or arriving, and only then from higher", () => {
+    expect(overviewChandelierCeiling(true, true)).toBe(STAGE_CHANDELIER_CEILING_M);
+    expect(overviewChandelierCeiling(true, false)).toBe(HUD_CHANDELIER_CEILING_M);
+    expect(overviewChandelierCeiling(false, false)).toBe(OVERVIEW_CHANDELIER_CEILING_M);
+    expect(overviewChandelierCeiling(false, true)).toBe(OVERVIEW_CHANDELIER_CEILING_M);
+    // The rig's Room pose stands 12.6 m up: on the new screen with no stage held the chandeliers stay put away there,
+    // between the camera and the tables, as they were before the lens changed.
+    expect(12.6).toBeGreaterThan(overviewChandelierCeiling(true, false));
+    // Every stage camera stands under the held stage's ceiling (the slope's case above finds the highest, 12.7 m).
+    expect(STAGE_CHANDELIER_CEILING_M).toBeGreaterThan(12.71);
   });
 
   it("carries a lens part of the way between two views", () => {

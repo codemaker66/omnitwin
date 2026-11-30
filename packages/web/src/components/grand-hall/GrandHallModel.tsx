@@ -46,7 +46,7 @@ import { prepareWallRelief } from "./hall-arrival.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useHallFinish, type HallFinish } from "./hall-finish.js";
 import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterials } from "./hall-materials.js";
-import { DoorSwing, DoorSwingUniforms, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
+import { DoorSwing, DoorSwingUniforms, doorCuts, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { buildGlazingPanes, createGlassMaterial, GLASS_PRESETS, parseGlassPreset, withGlazingClosed } from "./hall-glazing.js";
 import { HALL_MOODS, HallMoodUniforms, hallFrameStep, moodEase, type HallMoodName, type HallMoodSpec } from "./hall-mood.js";
@@ -58,7 +58,7 @@ import { getNativeRenderer } from "../../lib/native-renderer.js";
 import { nativeFramePrecompile } from "../../lib/native-frame-composer.js";
 import { requestNativePrecompile } from "../../lib/native-precompile.js";
 import { HALL_CAPTURE_POINT, HallEnvironmentCapture } from "./hall-capture.js";
-import { STAGE_CHANDELIER_CEILING_M, STAGE_NEAR_CUT_M } from "./hall-stage-cuts.js";
+import { STAGE_NEAR_CUT_M, overviewChandelierCeiling } from "./hall-stage-cuts.js";
 import { createHallSection, parseSectionPreset, SECTION_PRESETS, sectionRoomLine, type HallSection, type SectionPreset } from "./hall-section.js";
 import { hallFrontCut } from "./hall-exterior-cut.js";
 import { sectionCapGeometry } from "./hall-relief-section.js";
@@ -736,7 +736,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     const group = chandelierGroup.current;
     if (group !== null) {
       const shown = chandeliersShown.current;
-      const chandelierCeiling = stage ? STAGE_CHANDELIER_CEILING_M : 10.5;
+      // Higher while the stage is held or the camera is on its way to it (hall-stage-cuts.ts).
+      const chandelierCeiling = overviewChandelierCeiling(stage, stage && useHallViewStore.getState().stagePhase !== "off");
       const show = effective === "walk" || (effective === "overview" && overviewChandeliers
         && (shown ? camera[1] < chandelierCeiling + 1 : camera[1] < chandelierCeiling));
       if (shown !== show) { chandeliersShown.current = show; moving = true; }
@@ -770,7 +771,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     // Each wall's doors swing open while it is cut, and shut on a walk; under
     // reduced motion they are there at once. A door that starts to move does
     // not spend the demand loop's idle gap.
-    const swinging = doorSwing.current.step(cutState.current, effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
+    // A wall headed under the floor (the stage's fourth wall) keeps its doors shut, so nothing past them shows (doorCuts).
+    const swinging = doorSwing.current.step(doorCuts(cutState.current, targets), effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
     doorsMoving.current = swinging;
     resources.doorSwing.set((door) => doorSwing.current.angle(door));
     moving = moving || swinging;
