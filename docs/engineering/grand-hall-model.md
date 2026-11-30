@@ -134,7 +134,12 @@ development builds only) shows the room alone, posed through a window bridge for
   joints lined up with the next row's against 2% on the door side. While the chandeliers are put
   away (in Plan, and in the overview from high up) the floor's reflections of them soften
   (roughness to 0.62, eased): sharp, they read as five spotlights on the floor with nothing to cast
-  them.
+  them. The varnish carries the windows' and the chandeliers' images by measurement (`hall-floor-light.ts`,
+  T-776): each fragment's reflected ray is followed to the window wall's outlines and past each fitting, the
+  image spread by roughness and ray length, with Fresnel, capped at 0.42 (a sheen, never a glare), and the
+  windows' image fading as the square of the daylight's strength. The varnish is worn in patches at 0.3 of a
+  tiling map, the windows' pools are 1.8 times the bake's, and none of this light is drawn on a software
+  rasteriser.
 - **Cut walls** (`hall-wall-body.ts`, `hall-section.ts`): every wall has a body as thick as the wall
   (`HALL_WALL_THICKNESS`: the window wall 0.95 m from the 2010 plan, the door wall 1.14 m from the
   scan, the end and fireplace walls 1.21 m from the plan only; `HALL_WALL_STRETCHES`: the door wall's
