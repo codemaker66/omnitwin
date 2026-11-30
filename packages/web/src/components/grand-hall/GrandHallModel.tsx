@@ -293,7 +293,7 @@ interface HallShared {
   readonly beyondPhotos: HallBeyondPhotos | null;
 }
 
-function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared): HallResources {
+function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared, liveLight: boolean): HallResources {
   const textures = paintHallTextures(quality);
   const { photos, detail } = shared;
   const mood = new HallMoodUniforms();
@@ -310,6 +310,8 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
     glazing, alphaToCoverage: multisampled, detail: fine,
     // A near wall's slivers of moulding past its cut take the section's room line (hall-materials.ts outsideSliver).
     sliverColour: sectionRoomLine(sectionPreset, mood, sun !== null, sun),
+    // The floor's light goes where the reflection map goes: not on a software rasteriser (hall-finish.ts).
+    floorLight: liveLight,
   });
   const casters = sun === null ? null : createHallCasterMaterials(photos);
   const doorSwing = new DoorSwingUniforms();
@@ -401,8 +403,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
   const beyondPhotos = useMemo(() => (wantsBeyondPhotos(sectionPreset) ? new HallBeyondPhotos() : null), [sectionPreset]);
   useEffect(() => () => { beyondPhotos?.dispose(); }, [beyondPhotos]);
   const resources = useMemo(
-    () => createResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }),
-    [beyondPhotos, detail, multisampled, photos, quality, sectionPreset, sun],
+    () => createResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }, liveLight),
+    [beyondPhotos, detail, liveLight, multisampled, photos, quality, sectionPreset, sun],
   );
   const thresholds = useMemo(() => hallThresholdGeometry(), []);
   // The doors' leaves (hall-doors.ts): built once, swung in the shader.

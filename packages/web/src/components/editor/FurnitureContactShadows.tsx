@@ -39,8 +39,16 @@ import {
   type PresentationFrame,
 } from "../../floor/presentation-channel.js";
 
-/** How far a shadow reaches beyond its footprint, metres. */
-const SPREAD = 0.28;
+/**
+ * How far a shadow reaches beyond its footprint, metres: far enough for the
+ * soft shade the room's own light leaves round a piece (AMBIENT_SHADE), not
+ * only the dark line where it meets the floor. The founder chose the wider,
+ * softer shade with the floor's light on 29 November 2026 (T-776); it was
+ * 0.28 m before.
+ */
+const SPREAD = 0.62;
+/** The soft shade round a piece against its contact shadow's darkness (it falls off over a few tenths of a metre). */
+const AMBIENT_SHADE = 0.5;
 /** Height above the floor the shadows lie at, metres (with a depth bias). */
 const LIFT = 0.002;
 /** At this height and above, a piece in motion casts its lightest, widest shadow, metres. */
@@ -147,7 +155,8 @@ function createShadowMesh(capacity: number): ShadowBuffers {
   const under = lookNode.y;
   const contact = exp(distance.max(0).mul(-11)).mul(strength);
   const beneath = float(1).sub(smoothstep(-0.18, 0.0, distance)).mul(under);
-  const alpha = contact.max(beneath).mul(float(1).sub(smoothstep(SPREAD * 0.75, SPREAD, distance)));
+  const ambient = exp(distance.max(0).mul(-3.4)).mul(strength).mul(AMBIENT_SHADE);
+  const alpha = contact.max(beneath).max(ambient).mul(float(1).sub(smoothstep(SPREAD * 0.75, SPREAD, distance)));
   const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: NormalBlending });
   material.colorNode = vec3(0.02, 0.015, 0.01);
   material.opacityNode = alpha;

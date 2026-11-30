@@ -3,14 +3,18 @@ import {
   FLOOR_BOARD_LENGTH,
   FLOOR_BOARD_WIDTH,
   FLOOR_DETAIL_FADE,
+  FLOOR_POOLS,
   FLOOR_SEAM,
   FLOOR_SEED_OFFSET,
+  FLOOR_WEAR,
+  WEAR_SPAN,
   createOakFloorMaterial,
   floorHash,
   floorSeedInputs,
+  generateFloorWear,
 } from "../hall-floor.js";
 import { HallFloorLights } from "../hall-floor-lights.js";
-import { HALL_HALF_LENGTH, HALL_HALF_WIDTH } from "../hall-spec.js";
+import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_LENGTH, HALL_WIDTH } from "../hall-spec.js";
 import { float, vec3 } from "three/tsl";
 
 describe("the drawn oak floor's distance fades", () => {
@@ -33,6 +37,52 @@ describe("the drawn oak floor's distance fades", () => {
     expect(material.emissiveNode).not.toBeNull();
     expect(material.roughnessNode).not.toBeNull();
     material.dispose();
+  });
+
+  it("builds its material with its light, and with the chandeliers put away", () => {
+    const light = { daylight: vec3(1.25), chandelier: vec3(0.42), daylightStrength: float(1.25), pool: vec3(0.3) };
+    for (const away of [null, float(1)]) {
+      const material = createOakFloorMaterial(vec3(1, 1, 1), away, light);
+      expect(material.emissiveNode).not.toBeNull();
+      expect(material.lightsNode).toBeInstanceOf(HallFloorLights);
+      material.dispose();
+    }
+  });
+});
+
+describe("the floor's wear", () => {
+  const SIZE = 256;
+  const map = generateFloorWear(SIZE);
+
+  it("is one map, the same every time, and wider than the hall, so it never repeats there", () => {
+    expect(generateFloorWear(SIZE)).toEqual(map);
+    expect(WEAR_SPAN[0]).toBeGreaterThan(HALL_LENGTH);
+    expect(WEAR_SPAN[1]).toBeGreaterThan(HALL_WIDTH);
+  });
+
+  it("tiles: its last row and column run on into its first as any two neighbours do", () => {
+    let step = 0;
+    let seam = 0;
+    for (let i = 0; i < SIZE; i++) {
+      for (let j = 0; j + 1 < SIZE; j++) step += Math.abs((map[i * SIZE + j] ?? 0) - (map[i * SIZE + j + 1] ?? 0));
+      seam += Math.abs((map[i * SIZE + SIZE - 1] ?? 0) - (map[i * SIZE] ?? 0));
+      seam += Math.abs((map[(SIZE - 1) * SIZE + i] ?? 0) - (map[i] ?? 0));
+    }
+    // The mean step across the wrap, against the mean step between neighbours.
+    expect(seam / (2 * SIZE)).toBeLessThan(2 * (step / (SIZE * (SIZE - 1))));
+  });
+
+  it("wears some of the floor dull and leaves most of it polished", () => {
+    // Worn: the share the shader reads past the middle of its ramp (smoothstep 0.38 to 0.7, hall-floor.ts).
+    const ramp = (value: number): number => { const t = Math.min(1, Math.max(0, (value - 0.38) / 0.32)); return t * t * (3 - 2 * t); };
+    const worn = [...map].filter((value) => ramp(value / 255) > 0.5).length / map.length;
+    expect(worn).toBeGreaterThan(0.1);
+    expect(worn).toBeLessThan(0.6);
+  });
+
+  it("holds the wear and the windows' pools the founder chose on 29 November 2026", () => {
+    expect(FLOOR_WEAR).toBe(0.3);
+    expect(FLOOR_POOLS).toBe(1.8);
   });
 });
 
