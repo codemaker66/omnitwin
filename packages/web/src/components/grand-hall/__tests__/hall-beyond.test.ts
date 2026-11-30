@@ -30,7 +30,7 @@ vi.mock("three", async (importOriginal) => {
 const {
   BEYOND_ATLAS, BEYOND_DOORWAYS, BEYOND_FADE_END, BEYOND_FADE_START, BEYOND_MAX_LIFT, BEYOND_PHOTO_FADE, BEYOND_REACH, BEYOND_SURFACE, CARD, CARD_PART, CARD_WALL_HEIGHT,
   HallBeyondPhotos, POOL, SPILL, beyondAtlasUrl, beyondFade, beyondLift, beyondPresence, buildBeyondFloors, buildBeyondPools, buildBeyondSolids,
-  buildFirstFloorCard, createBeyondFloorMaterial, createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial,
+  beyondKeptAt, buildFirstFloorCard, createBeyondFloorMaterial, createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial,
   spillShare, triangleCount,
 } = await import("../hall-beyond.js");
 const { BEYOND_FLOOR_Y, BEYOND_SPACES, LANDING_BALUSTRADE, parseFirstFloor } = await import("../hall-neighbours.js");
@@ -41,7 +41,10 @@ const { HallMoodUniforms } = await import("../hall-mood.js");
 const { DoorSwingUniforms } = await import("../hall-doors.js");
 const { HallPhotos, HALL_SURVEY_REVISION } = await import("../hall-photos.js");
 const { DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, buildWallBody } = await import("../hall-wall-body.js");
-const { HALL_DOORS, HALL_OPENINGS, HALL_WALLS } = await import("../hall-spec.js");
+const { HALL_DOORS, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS } = await import("../hall-spec.js");
+const { hallWallTargets } = await import("../GrandHallModel.js");
+const { hallStageFraming } = await import("../hall-stage.js");
+const { STAGE_NEAR_CUT_M } = await import("../hall-stage-cuts.js");
 const { createSunCaster } = await import("../hall-sun.js");
 
 const PUBLIC = path.resolve("public/rooms/grand-hall/survey-2026-07-11");
@@ -468,3 +471,64 @@ function samplesShadowMap(material: Material): boolean {
   }
   return found;
 }
+
+/** Whether a node material's mask reads every one of `nodes`, compared by id (TSL hands out proxies of its nodes). */
+function maskReads(material: Material, nodes: readonly { readonly id: number }[]): boolean {
+  if (!(material instanceof NodeMaterial) || material.maskNode === null) return false;
+  const seen = new Set<number>();
+  material.maskNode.traverse((child) => { seen.add(child.id); });
+  return nodes.every((node) => seen.has(node.id));
+}
+
+describe("what stands past the stage's fourth wall", () => {
+  /** Every vertex of a geometry, as world points. */
+  const pointsOf = (geometry: BufferGeometry): [number, number, number][] => {
+    const position = geometry.getAttribute("position");
+    const out: [number, number, number][] = [];
+    for (let i = 0; i < position.count; i++) out.push([position.getX(i), position.getY(i), position.getZ(i)]);
+    return out;
+  };
+  const CANVASES = [[1440, 748], [1920, 928], [1366, 616], [2560, 1288], [1180, 668], [1920, 801], [1920, 768], [1366, 489], [1366, 456], [1536, 552], [1280, 408], [3440, 1288], [5120, 1288], [1280, 872], [1600, 1048]] as const;
+
+  it("goes with that wall's cut on every stage canvas: the first floor's card, the rooms' solids and floors, nothing drawn", () => {
+    // Atelier's card (its walls cut at 1.2 m, and its floor), and the rooms past the doors (the Saloon's dado and the landing).
+    const beyond = [buildFirstFloorCard(firstFloor(), true), buildBeyondSolids(), buildBeyondFloors()].flatMap(pointsOf);
+    const past = beyond.filter((p) => p[2] > HALL_HALF_WIDTH + 0.01 && p[1] > -0.5);
+    expect(past.length).toBeGreaterThan(100);
+    for (const [width, height] of CANVASES) {
+      const framing = hallStageFraming(width, height, 48);
+      expect(framing).not.toBeNull();
+      if (framing === null) continue;
+      // The walls' targets as the hall's model takes them each frame: the door wall, the stage's fourth, under the floor.
+      const cuts = hallWallTargets("overview", framing.position, true);
+      expect(cuts[2]).toBe(STAGE_NEAR_CUT_M);
+      expect(past.filter((p) => beyondKeptAt(p, cuts)).length).toBe(0);
+    }
+  });
+
+  it("keeps everything past the walls under every other cut: the dado rail's, Plan's and a walk's", () => {
+    const beyond = [buildFirstFloorCard(firstFloor(), true), buildBeyondSolids(), buildBeyondFloors()].flatMap(pointsOf);
+    // The default planner from its Room pose, behind the door wall: that wall cut through the dado rail (1.92 m).
+    const room = hallWallTargets("overview", [10.2, 12.6, 13.2], false);
+    const plan = hallWallTargets("plan", [10.2, 12.6, 13.2], false);
+    const walk = hallWallTargets("walk", [0, 1.6, 0], false);
+    for (const cuts of [room, plan, walk]) expect(beyond.filter((p) => !beyondKeptAt(p, cuts)).length).toBe(0);
+  });
+
+  it("is each beyond material's own mask, read from the four walls' cuts", () => {
+    // beyondKeptAt is the rule's copy on the CPU; the materials carry beyondKept, its copy on the GPU, as their mask.
+    // A material without it, or a mask that reads no wall's cut, would draw the card at the stage's foot again.
+    const shared = context();
+    const photos = new HallBeyondPhotos();
+    const materials = [
+      createBeyondFloorMaterial(shared, photos),
+      createBeyondSolidMaterial(shared, { mahoganyDark: new Texture() }),
+      createBeyondPoolMaterial(shared, 1),
+      createFirstFloorCardMaterial(shared),
+    ];
+    const walls = shared.section.cuts.slice(0, 4);
+    for (const material of materials) expect(maskReads(material, walls), material.name).toBe(true);
+    for (const material of materials) material.dispose();
+    photos.dispose();
+  });
+});

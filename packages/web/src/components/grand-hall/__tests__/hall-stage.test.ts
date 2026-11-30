@@ -5,7 +5,7 @@ import { setLensShift } from "../../../lib/lens-shift.js";
 import { SHEET_SETTLE } from "../../planner-chrome/sheet-motion.js";
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_HEIGHT, HALL_LENGTH, HALL_WIDTH } from "../hall-spec.js";
 import { hallStageFraming, mixLens, PLAN_MAX_HEIGHT_M, STAGE_MIN_PICTURE_PX, STAGE_PICTURE_RATIO, STAGE_SQUARING_SPRING, STAGE_WIDEST_PICTURE, stageLens, stagePoseAt, type HallStageFraming, type StageLens } from "../hall-stage.js";
-import { HUD_CHANDELIER_CEILING_M, OVERVIEW_CHANDELIER_CEILING_M, STAGE_CHANDELIER_CEILING_M, STAGE_NEAR_CUT_M, overviewChandelierCeiling } from "../hall-stage-cuts.js";
+import { HUD_CHANDELIER_CEILING_M, OVERVIEW_CHANDELIER_CEILING_M, STAGE_CHANDELIER_CEILING_M, STAGE_NEAR_CUT_M, hallChandelierCeiling, overviewChandelierCeiling } from "../hall-stage-cuts.js";
 
 type Vec3 = readonly [number, number, number];
 
@@ -276,6 +276,11 @@ describe("the hall as a stage", () => {
     expect(12.6).toBeGreaterThan(overviewChandelierCeiling(true, false));
     // Every stage camera stands under the held stage's ceiling (the slope's case above finds the highest, 12.7 m).
     expect(STAGE_CHANDELIER_CEILING_M).toBeGreaterThan(12.71);
+    // As the hall's model asks it each frame, by the stage's phase.
+    expect(hallChandelierCeiling(true, "held")).toBe(STAGE_CHANDELIER_CEILING_M);
+    expect(hallChandelierCeiling(true, "arriving")).toBe(STAGE_CHANDELIER_CEILING_M);
+    expect(hallChandelierCeiling(true, "off")).toBe(HUD_CHANDELIER_CEILING_M);
+    expect(hallChandelierCeiling(false, "held")).toBe(OVERVIEW_CHANDELIER_CEILING_M);
   });
 
   it("carries a lens part of the way between two views", () => {
