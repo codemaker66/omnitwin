@@ -6,6 +6,8 @@
 // screen that holds the stage (components/planner-hud/hud-scene.ts).
 // ---------------------------------------------------------------------------
 
+import type { HallStagePhase } from "../../stores/hall-view-store.js";
+
 /**
  * Walls the camera stands behind are lowered to this on the stage: under the
  * floor, so nothing of the fourth wall, its doors or its section is left
@@ -34,4 +36,9 @@ export const OVERVIEW_CHANDELIER_CEILING_M = 10.5;
 export function overviewChandelierCeiling(stageAsked: boolean, stageShown: boolean): number {
   if (!stageAsked) return OVERVIEW_CHANDELIER_CEILING_M;
   return stageShown ? STAGE_CHANDELIER_CEILING_M : HUD_CHANDELIER_CEILING_M;
+}
+
+/** The ceiling the hall's model uses each frame: the stage counts as shown while it is held or arriving (the view store's stagePhase). */
+export function hallChandelierCeiling(stageAsked: boolean, phase: HallStagePhase): number {
+  return overviewChandelierCeiling(stageAsked, stageAsked && phase !== "off");
 }

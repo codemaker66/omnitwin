@@ -62,7 +62,7 @@ import type { HallSun } from "./hall-sun.js";
 import type { DoorSwingUniforms } from "./hall-doors.js";
 import type { HallSectionUniforms } from "./hall-materials.js";
 import type { HallTextures } from "./hall-textures.js";
-import { HALL_DOORS } from "./hall-spec.js";
+import { HALL_DOORS, HALL_HALF_LENGTH, HALL_HALF_WIDTH } from "./hall-spec.js";
 import { hallSurveyUrl } from "./hall-photos.js";
 import {
   BEYOND_FLOOR_Y,
@@ -792,6 +792,31 @@ function onWalk(section: HallSectionUniforms): Node<"bool"> {
   return section.cuts[4].greaterThan(50);
 }
 
+/**
+ * Whether a fragment of the beyond stands under the cut of every wall it lies
+ * past, as the walls' own bodies are clipped: what stands past a wall goes
+ * with that wall's cut. Only a cut under the floor bites, the stage's fourth
+ * wall's (hall-stage-cuts.ts STAGE_NEAR_CUT_M): everything past it goes, the
+ * first floor's card in Atelier and the rooms past its doors with it (#512's
+ * review, MS1). The card and the rooms stand under every other cut: 1.2 m
+ * against the dado rail's 1.92 m, Plan's 3.12 m and a walk's none.
+ */
+export function beyondKept(section: HallSectionUniforms): Node<"bool"> {
+  const p = positionWorld;
+  const under = (past: Node<"bool">, cut: Node<"float">): Node<"bool"> => past.not().or(p.y.lessThan(cut));
+  return under(p.z.lessThan(-HALL_HALF_WIDTH), section.cuts[0])
+    .and(under(p.x.greaterThan(HALL_HALF_LENGTH), section.cuts[1]))
+    .and(under(p.z.greaterThan(HALL_HALF_WIDTH), section.cuts[2]))
+    .and(under(p.x.lessThan(-HALL_HALF_LENGTH), section.cuts[3]));
+}
+
+/** beyondKept on the CPU, for the tests: a point and the four walls' cuts, in HALL_WALLS order. */
+export function beyondKeptAt(point: readonly [number, number, number], cuts: readonly number[]): boolean {
+  const [x, y, z] = point;
+  const under = (past: boolean, cut: number | undefined): boolean => !past || y < (cut ?? Number.POSITIVE_INFINITY);
+  return under(z < -HALL_HALF_WIDTH, cuts[0]) && under(x > HALL_HALF_LENGTH, cuts[1]) && under(z > HALL_HALF_WIDTH, cuts[2]) && under(x < -HALL_HALF_LENGTH, cuts[3]);
+}
+
 /** A floor surface's photograph coordinates: planner (x, z) to its rect in the atlas. */
 function floorCoordinates(map: BeyondFloorMap, p: Node<"vec2">): Node<"vec2"> {
   const column = p.x.sub(map.x0).mul(map.ppm).clamp(0.5, map.rect[2] - 0.5).add(map.rect[0]);
@@ -864,6 +889,7 @@ export function createBeyondFloorMaterial(context: BeyondMaterialContext, photos
   material.colorNode = relitBeyondPhoto(colour, mood, spill).mul(fade.mul(0.6).add(0.4));
   material.opacityNode = fade.mul(presenceNode(open));
   material.positionNode = onWalk(section).select(COLLAPSED, positionLocal);
+  material.maskNode = beyondKept(section);
   material.name = "grand-hall-beyond-floors";
   return material;
 }
@@ -891,6 +917,7 @@ export function createBeyondSolidMaterial(context: BeyondMaterialContext, textur
   material.colorNode = relitBeyondPhoto(albedo.mul(shade), mood, spillLight(mood, door, p, open).mul(0.6));
   material.opacityNode = presenceNode(open);
   material.positionNode = onWalk(section).select(COLLAPSED, positionLocal);
+  material.maskNode = beyondKept(section);
   material.name = "grand-hall-beyond-solids";
   return material;
 }
@@ -917,6 +944,7 @@ export function createBeyondPoolMaterial(context: BeyondMaterialContext, strengt
   const light = mood.chandelier.rgb.mul(mood.chandelierIntensity).mul(strength).mul(pool).mul(presenceNode(open));
   material.colorNode = sun === null ? light : light.mul(float(1).sub(smoothstep(0.02, 0.33, sky.sunStrength)));
   material.positionNode = onWalk(section).select(COLLAPSED, positionLocal);
+  material.maskNode = beyondKept(section);
   material.name = "grand-hall-beyond-pools";
   return material;
 }
@@ -944,6 +972,7 @@ export function createFirstFloorCardMaterial(context: BeyondMaterialContext): Me
   }
   material.colorNode = lit.add(albedo.mul(spill).mul(top.select(float(0.5), float(1))));
   material.positionNode = onWalk(section).select(COLLAPSED, positionLocal);
+  material.maskNode = beyondKept(section);
   material.name = "grand-hall-first-floor-card";
   return material;
 }

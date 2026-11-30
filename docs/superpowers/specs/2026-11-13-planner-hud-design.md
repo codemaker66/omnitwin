@@ -48,8 +48,8 @@ touching it answers at once and in proportion; and it could not be taken away wi
   above the walls. That puts the camera about 12.7 m up, and the stage shows the chandeliers under 13.5 m.
 - A flatter canvas is filled, and the camera comes closer and lower to do it, as far as 2.7:1: a maximised
   full-HD browser window is 2.55:1, and 2.67:1 under a bookmarks bar. No further: at 2.7:1 the camera stands
-  2.5 m above the walls' tops and the lens is about 72 degrees across, and at 3.1:1 the camera would stand
-  below the walls' tops. So on a canvas flatter still (a 768-line laptop, full HD at 125 %, a 21:9 monitor) the
+  2.5 m above the walls' tops and the lens is about 72 degrees across, and past about 3.11:1, whatever the
+  slope, the camera would stand below the walls' tops. So on a canvas flatter still (a 768-line laptop, full HD at 125 %, a 21:9 monitor) the
   camera stays where 2.7:1 puts it, and the hall stands whole in the middle of the canvas with its end walls' cut
   stone ends and the night beside it. Only a picture under 240 px high gets no stage (a phone on its side).
 - The shift lives where the camera builds its projection, because temporal anti-aliasing sets and clears a view

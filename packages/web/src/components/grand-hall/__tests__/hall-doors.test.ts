@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { Mesh, MeshBasicMaterial, Raycaster, Texture, Vector3, type BufferGeometry, type Intersection } from "three";
-import { HALL_CUTS, wallCutHeight } from "../GrandHallModel.js";
+import { HALL_CUTS, hallDoorCuts, wallCutHeight } from "../GrandHallModel.js";
+import { hallStageFraming } from "../hall-stage.js";
 import { parseWallRelief, type WallRelief } from "../hall-relief.js";
 import { DOOR_OUTLINES, LEAF_RELIEF_PROUD, REVEAL_SIDE_DEPTH as REVEAL_STOP, doorReliefFate, doorwayBehind, drawnRelief, insideReliefCut, leafColumn } from "../hall-walls.js";
 import { wallAtlasUv } from "../hall-atlas.js";
@@ -405,6 +406,27 @@ describe("the doors' swing", () => {
     // The same wall cut through the dado rail, as the default planner cuts it, opens its three as before.
     const dado = HALL_WALLS.map((_, wall) => (wall === door ? HALL_CUTS.near : whole));
     expect(targetsOf(dado, dado)).toEqual([DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, 0]);
+  });
+
+  it("swings the doors as the hall's model does: the stage's fourth wall's shut on every stage canvas, the others by their cuts", () => {
+    const door = HALL_WALLS.indexOf(hallWall("door"));
+    for (const [width, height] of [[1440, 748], [1920, 928], [1366, 616], [2560, 1288], [1180, 668], [1920, 801], [1920, 768], [1366, 489], [1366, 456], [1536, 552], [1280, 408], [3440, 1288], [5120, 1288], [1280, 872], [1600, 1048]] as const) {
+      const framing = hallStageFraming(width, height, 48);
+      expect(framing).not.toBeNull();
+      if (framing === null) continue;
+      // The door wall's cut still on its way down from the dado rail, the others whole.
+      const eased = HALL_WALLS.map((_, wall) => (wall === door ? 1.5 : HALL_CUTS.none));
+      const cuts = hallDoorCuts("overview", framing.position, true, eased);
+      expect(DOOR_WALLS.map((wall) => doorTarget(cuts[wall] ?? 100, false))).toEqual([0, 0, 0, 0]);
+    }
+    // In Plan every wall is cut through, on the new screen too, and every door opens, the fire exit with them.
+    const plan = HALL_WALLS.map(() => HALL_CUTS.plan);
+    expect(DOOR_WALLS.map((wall) => doorTarget(hallDoorCuts("plan", [0, 30, 0], true, plan)[wall] ?? 100, false))).toEqual([DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE, DOOR_OPEN_ANGLE]);
+    // Off the stage a camera behind the fireplace wall cuts it at the dado rail and opens the fire exit.
+    const behind = [-12, 6, 10] as const;
+    const fireplace = HALL_WALLS.indexOf(hallWall("fireplace"));
+    const eased = HALL_WALLS.map((wall) => wallCutHeight("overview", wall, behind));
+    expect(doorTarget(hallDoorCuts("overview", behind, false, eased)[fireplace] ?? 100, false)).toBe(DOOR_OPEN_ANGLE);
   });
 
   it("opens every door in Plan, the door wall's three from the opening view, and none on a walk", () => {

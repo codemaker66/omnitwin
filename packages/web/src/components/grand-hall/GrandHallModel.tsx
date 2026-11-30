@@ -58,7 +58,7 @@ import { getNativeRenderer } from "../../lib/native-renderer.js";
 import { nativeFramePrecompile } from "../../lib/native-frame-composer.js";
 import { requestNativePrecompile } from "../../lib/native-precompile.js";
 import { HALL_CAPTURE_POINT, HallEnvironmentCapture } from "./hall-capture.js";
-import { STAGE_NEAR_CUT_M, overviewChandelierCeiling } from "./hall-stage-cuts.js";
+import { STAGE_NEAR_CUT_M, hallChandelierCeiling } from "./hall-stage-cuts.js";
 import { createHallSection, parseSectionPreset, SECTION_PRESETS, sectionRoomLine, type HallSection, type SectionPreset } from "./hall-section.js";
 import { hallFrontCut } from "./hall-exterior-cut.js";
 import { sectionCapGeometry } from "./hall-relief-section.js";
@@ -167,6 +167,25 @@ export function wallCutHeight(view: Exclude<HallView, "auto">, wall: HallWall, c
   if (behind <= 0) return cut;
   // Never lower than a kerb, unless `near` itself asks for the wall to be gone.
   return Math.max(Math.min(0.05, near), Math.min(cut, camera[1] - EYE_CLEARANCE));
+}
+
+/**
+ * The cut each wall heads for this frame, in HALL_WALLS order: the walls the
+ * camera stands behind go down to the dado rail, or under the floor where the
+ * hall is shown as a stage (STAGE_NEAR_CUT_M). The walls' cuts and the doors'
+ * rule both read it, so the two cannot part.
+ */
+export function hallWallTargets(view: Exclude<HallView, "auto">, camera: readonly [number, number, number], stage: boolean): number[] {
+  const near = stage ? STAGE_NEAR_CUT_M : HALL_CUTS.near;
+  return HALL_WALLS.map((wall) => wallCutHeight(view, wall, camera, near));
+}
+
+/**
+ * The cuts the doors swing by this frame: each wall's eased cut, and a wall the
+ * view heads under the floor (the stage's fourth wall) shut (hall-doors.ts doorCuts).
+ */
+export function hallDoorCuts(view: Exclude<HallView, "auto">, camera: readonly [number, number, number], stage: boolean, eased: readonly number[]): number[] {
+  return doorCuts(eased, hallWallTargets(view, camera, stage));
 }
 
 /**
@@ -731,7 +750,7 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     state.camera.getWorldDirection(lookDirection);
     const effective = view === "auto" ? resolveHallView(camera, -lookDirection.y, resolvedView.current) : view;
     resolvedView.current = effective;
-    const targets = HALL_WALLS.map((wall) => wallCutHeight(effective, wall, camera, stage ? STAGE_NEAR_CUT_M : HALL_CUTS.near));
+    const targets = hallWallTargets(effective, camera, stage);
     targets.push(effective === "walk" ? HALL_CUTS.none : HALL_CUTS.hidden);
     // Chandeliers: always on a walk, never in plan, and in the overview only
     // once the camera comes down toward the room (with hysteresis).
@@ -739,7 +758,7 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     if (group !== null) {
       const shown = chandeliersShown.current;
       // Higher while the stage is held or the camera is on its way to it (hall-stage-cuts.ts).
-      const chandelierCeiling = overviewChandelierCeiling(stage, stage && useHallViewStore.getState().stagePhase !== "off");
+      const chandelierCeiling = hallChandelierCeiling(stage, useHallViewStore.getState().stagePhase);
       const show = effective === "walk" || (effective === "overview" && overviewChandeliers
         && (shown ? camera[1] < chandelierCeiling + 1 : camera[1] < chandelierCeiling));
       if (shown !== show) { chandeliersShown.current = show; moving = true; }
@@ -774,7 +793,7 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     // reduced motion they are there at once. A door that starts to move does
     // not spend the demand loop's idle gap.
     // A wall headed under the floor (the stage's fourth wall) keeps its doors shut, so nothing past them shows (doorCuts).
-    const swinging = doorSwing.current.step(doorCuts(cutState.current, targets), effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
+    const swinging = doorSwing.current.step(hallDoorCuts(effective, camera, stage, cutState.current), effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
     doorsMoving.current = swinging;
     resources.doorSwing.set((door) => doorSwing.current.angle(door));
     moving = moving || swinging;
