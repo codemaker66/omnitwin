@@ -719,16 +719,20 @@ const TURNED_SEGMENTS = 6;
  * is never doubled: the dado has no back).
  *
  * Each part is a piece (hall-beyond-cut.ts): a cut through it brings its top
- * down to the cut, and a cut passing less than BEYOND_JOINT (2 mm) over its
- * foot takes it whole. Clamping a part's corners is a true cut only of upright
- * sides, so the turned work is built in bands, a piece each with a lid at its
- * top (#512's fourth review, OS1): a cut takes the bands above it, and squashes
- * the band it passes through under that band's lid, the review's option (b).
- * The squashed band keeps its top's radius, so where its sides lean the cut
- * shows up to a centimetre off the true section (cut at 0.2 m, a vase's band
- * shows a lid 3.35 cm in radius where its section there is 2.39). The parts are
- * kept in the geometry's userData.parts (BeyondPart), so a case can hold every
- * foot to its faces.
+ * down to the cut, and a cut at most BEYOND_JOINT (2 mm) over its foot takes it
+ * whole. Clamping a part's corners is a true cut only of upright sides, so the
+ * turned work is built in bands, a piece each with a lid at its top (#512's
+ * fourth review, OS1): a cut takes the bands above it, and squashes the band it
+ * passes through under that band's lid, the review's option (b). The heights
+ * are exact; the radii are not: the squashed band keeps its top's radius. A
+ * band that widens upward shows a lid wider than the true section, by up to
+ * 1.3 cm on the balusters and 1.4 cm on the finials, just over the band's foot;
+ * one that narrows shows a lid smaller than the section on a sloped shoulder,
+ * by up to 1.7 cm on the balusters (just over 0.30 m) and 3.3 cm on the
+ * finials (a 4.0 cm lid on a 7.3 cm section, just over 1.09 m); the finials'
+ * top band, which has no lid, becomes a shorter cone. The parts are kept in
+ * the geometry's userData.parts (BeyondPart), so a case can hold every foot to
+ * its faces.
  */
 export function buildBeyondSolids(): BufferGeometry {
   const tag: BeyondTag = { door: HALL_DOORS.findIndex((door) => door.opening === "door-main"), code: 0 };

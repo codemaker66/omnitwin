@@ -44,7 +44,8 @@ const { HallMoodUniforms } = await import("../hall-mood.js");
 const { DoorSwingUniforms } = await import("../hall-doors.js");
 const { HallPhotos, HALL_SURVEY_REVISION } = await import("../hall-photos.js");
 const { DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP, buildWallBody } = await import("../hall-wall-body.js");
-const { HALL_DOORS, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, HALL_WALLS } = await import("../hall-spec.js");
+const { HALL_DOORS, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_HEIGHT, HALL_OPENINGS, HALL_WALLS } = await import("../hall-spec.js");
+const { MAX_POLAR_ANGLE, computeDistanceLimits, computePanBounds } = await import("../../../lib/camera-rig.js");
 const { hallWallTargets } = await import("../GrandHallModel.js");
 const { hallStageFraming } = await import("../hall-stage.js");
 const { STAGE_NEAR_CUT_M } = await import("../hall-stage-cuts.js");
@@ -576,6 +577,10 @@ describe("what stands past the hall's walls goes with their cuts, and stays clos
     const less = NODE_CUTS.lessThan(a, b);
     expect(field(less, "op")).toBe("<");
     expect([idOf(field(less, "aNode")), idOf(field(less, "bNode"))]).toEqual([a.id, b.id]);
+    // The snap's own test (#512's fifth review, PC2): the cut at most the snapped foot, in that order.
+    const most = NODE_CUTS.atMost(a, b);
+    expect(field(most, "op")).toBe("<=");
+    expect([idOf(field(most, "aNode")), idOf(field(most, "bNode"))]).toEqual([a.id, b.id]);
     const scaled = NODE_CUTS.scale(a, -1);
     expect(field(scaled, "op")).toBe("*");
     expect(idOf(field(scaled, "aNode"))).toBe(a.id);
@@ -693,47 +698,63 @@ describe("what stands past the hall's walls goes with their cuts, and stays clos
     photos.dispose();
   });
 
-  it("cuts the turned work band by band: at no cut from 2 cm to 1.25 m, nor at or just over a joint, do two faces lie on each other in its plane (#512's fourth review, OS1)", () => {
-    // The door wall alone cut, as the GPU takes a cut (a 32-bit float): every centimetre, and at each part's foot (its
-    // joint with the part under it), the next float over it, and either side of the joint's snap (BEYOND_JOINT), where
-    // a sliver of a part would lie on the top of the part under it. The faces within 0.1 mm of the cut's plane, which
-    // no depth buffer tells apart, may not overlap in plan: they would flicker against each other, as a turning's
-    // rings did, clamped onto the cut with their radii whole.
-    // The feet as the GPU reads them, from the joinery's aPiece (32-bit floats).
-    const feet = [...new Set(joinery.map((t) => t.pieces[0][1]))];
+  it("cuts the turned work band by band: at no cut from 2 cm to 1.25 m, nor at or just over a joint, under any wall, do two faces lie on each other in its plane (#512's fourth and fifth reviews, OS1, PT4)", () => {
+    // Each wall cut alone, and the door wall's two corners (with the end wall, with the fireplace wall), as the GPU
+    // takes a cut (a 32-bit float): every centimetre, and at each part's foot (its joint with the part under it), the
+    // next float over it, and either side of the joint's snap as the GPU adds it, where a sliver of a part would lie on
+    // the top of the part under it. Two faces turned the same way within 0.1 mm of the cut's plane, which no depth
+    // buffer tells apart, may not overlap in plan: they would flicker against each other, as a turning's rings did,
+    // clamped onto the cut with their radii whole. Faces back to back never draw together. Over the joinery and the
+    // first floor's card; the hall's own bodies are cut by their own rule (hall-section.ts) and are not swept here.
+    const CONFIGS: readonly { readonly name: string; readonly walls: readonly number[] }[] = [
+      { name: "the window wall", walls: [0] }, { name: "the end wall", walls: [1] }, { name: "the door wall", walls: [2] },
+      { name: "the fireplace wall", walls: [3] }, { name: "the door and end walls", walls: [2, 1] }, { name: "the door and fireplace walls", walls: [2, 3] },
+    ];
     const centimetres = Array.from({ length: 124 }, (_, k) => Math.fround((k + 2) / 100));
-    const joints = feet.flatMap((foot) => {
-      const snapped = Math.fround(foot + BEYOND_JOINT);
-      return [foot, nextFloat32(foot), snapped, nextFloat32(snapped)];
-    });
-    const sweep = [...new Set([...centimetres, ...joints])].filter((cut) => cut > 0).sort((p, q) => p - q);
     const overlapping: string[] = [];
-    let centimetresWithFaces = 0;
-    for (const cut of sweep) {
-      const cuts = [BEYOND_UNCUT, BEYOND_UNCUT, cut, BEYOND_UNCUT];
-      const flat: FlatTriangle[] = [];
-      for (const triangle of joinery) {
-        const placed = drawn(triangle, cuts);
-        if (placed === null || placed.some((p) => Math.abs(p[1] - cut) > 1e-4)) continue;
-        const [a, b, c] = placed;
-        const plan: FlatTriangle = [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]]];
-        if (Math.abs(flatArea(plan)) > 1e-10) flat.push(plan);
-      }
-      if (flat.length > 0 && centimetres.includes(cut)) centimetresWithFaces += 1;
-      let pairs = 0;
-      flat.forEach((p, i) => {
-        for (const q of flat.slice(i + 1)) if (overlapInPlan(p, q)) pairs += 1;
+    let jointSamples = 0;
+    let doorCentimetresWithFaces = 0;
+    for (const { name, triangles } of VOLUMES) {
+      // The feet as the GPU reads them, from aPiece (32-bit floats), and each snap as the GPU adds it.
+      const feet = [...new Set(triangles.map((t) => t.pieces[0][1]))];
+      const joints = feet.flatMap((foot) => {
+        const snapped = Math.fround(foot + Math.fround(BEYOND_JOINT));
+        return [foot, nextFloat32(foot), snapped, nextFloat32(snapped)];
       });
-      if (pairs > 0) overlapping.push(`${cut.toFixed(7)} m: ${String(pairs)} pairs`);
+      const sweep = [...new Set([...centimetres, ...joints])].filter((cut) => cut > 0).sort((p, q) => p - q);
+      jointSamples += sweep.length - centimetres.length;
+      // A face can lie in a cut's plane only if none of its corners stands more than 0.1 mm under the cut.
+      const byLowest = triangles.map((t) => ({ t, lowest: Math.min(t.corners[0][1], t.corners[1][1], t.corners[2][1]) })).sort((p, q) => q.lowest - p.lowest);
+      for (const config of CONFIGS) {
+        for (const cut of sweep) {
+          const cuts = [0, 1, 2, 3].map((wall) => (config.walls.includes(wall) ? cut : BEYOND_UNCUT));
+          const up: FlatTriangle[] = [];
+          const down: FlatTriangle[] = [];
+          for (const { t, lowest } of byLowest) {
+            if (lowest < cut - 1e-4) break;
+            const placed = drawn(t, cuts);
+            if (placed === null || placed.some((p) => Math.abs(p[1] - cut) > 1e-4)) continue;
+            const [a, b, c] = placed;
+            const plan: FlatTriangle = [[a[0], a[2]], [b[0], b[2]], [c[0], c[2]]];
+            // Flat in plan, a triangle faces up when it winds clockwise in (x, z).
+            const area = flatArea(plan);
+            if (area < -1e-10) up.push(plan);
+            else if (area > 1e-10) down.push(plan);
+          }
+          if (name === "the joinery" && config.name === "the door wall" && up.length + down.length > 0 && centimetres.includes(cut)) doorCentimetresWithFaces += 1;
+          const pairs = overlapPairs(up) + overlapPairs(down);
+          if (pairs > 0) overlapping.push(`${name} under ${config.name} at ${cut.toFixed(7)} m: ${String(pairs)} pairs`);
+        }
+      }
     }
     // (Soft, so the cameras below report their counts as well when it fails.)
-    expect.soft(overlapping, overlapping.join("; ")).toEqual([]);
+    expect.soft(overlapping.length, overlapping.slice(0, 40).join("; ")).toBe(0);
     // The joints are swept: besides the centimetres, the float over each foot and either side of its snap.
-    expect(feet.length).toBeGreaterThan(12);
-    expect(sweep.length).toBeGreaterThanOrEqual(124 + 3 * feet.length);
-    // Every centimetre from 2 cm to 1.20 m lays a face in the cut's plane (a band's lid, a box's top, the rail's);
-    // from 1.18 m only the dado's cap rail does (the finials' tips are cones), and at 1.21 m nothing.
-    expect(centimetresWithFaces).toBe(119);
+    expect(jointSamples).toBeGreaterThan(50);
+    // Under the door wall every centimetre from 2 cm to 1.20 m lays a face of the joinery in the cut's plane (a band's
+    // lid, a box's top, the rail's); from 1.18 m only the dado's cap rail does (the finials' tips are cones), and at
+    // 1.21 m nothing.
+    expect(doorCentimetresWithFaces).toBe(119);
     // The lead's two cameras: the eye 0.8 m high behind the door wall, toward the landing (its cut 0.2 m, through
     // the balusters' vases), and the near finial (its cut 1.07 m, through the finials' first band). Nothing shows a
     // turning's inside, and nothing flickers.
@@ -816,7 +837,7 @@ describe("what stands past the hall's walls goes with their cuts, and stays clos
     expect(parts.length).toBeGreaterThan(100);
   });
 
-  it("draws on the GPU what the tests run: the volumes' and the floors' node graphs, run on the CPU, agree with beyondPieceAt and beyondKeptAt (#512's fourth review, OC2)", () => {
+  it("draws on the GPU what the tests run: the volumes' and the floors' node graphs, run on the CPU in 32-bit floats, agree with beyondPieceAt and beyondKeptAt, inside each joint's snap too (#512's fourth and fifth reviews, OC2, PC2)", () => {
     const shared = context();
     const photos = new HallBeyondPhotos();
     const volumes = [
@@ -841,6 +862,22 @@ describe("what stands past the hall's walls goes with their cuts, and stays clos
     const sets: number[][] = [];
     for (let i = 0; i < 8; i++) sets.push([0, 1, 2, 3].map(() => Math.fround(-0.3 + random() * 2)));
     for (let wall = 0; wall < 4; wall++) for (const height of [0.15, 1.1]) sets.push([0, 1, 2, 3].map((w) => Math.fround(w === wall ? height : BEYOND_UNCUT)));
+    // And inside each foot's snap window, every wall cut alike (#512's fifth review, PC2): 1 mm over the foot, the
+    // foot snapped as the GPU adds BEYOND_JOINT to it, and the floats either side of that.
+    const feet = new Set<number>();
+    for (const { geometry } of volumes) {
+      const piece = geometry.getAttribute("aPiece");
+      for (let v = 0; v < piece.count; v++) feet.add(piece.getY(v));
+    }
+    let windows = 0;
+    for (const foot of feet) {
+      const snapped = Math.fround(foot + Math.fround(BEYOND_JOINT));
+      for (const cut of [Math.fround(foot + 0.001), prevFloat32(snapped), snapped, nextFloat32(snapped)]) {
+        sets.push([cut, cut, cut, cut]);
+        windows += 1;
+      }
+    }
+    expect(windows).toBeGreaterThan(50);
     const COLLAPSED: Vec = [0, -50, 0];
     let compared = 0;
     let differ = 0;
@@ -889,6 +926,64 @@ describe("what stands past the hall's walls goes with their cuts, and stays clos
     for (const { material } of [...volumes, ...floors]) material.dispose();
     photos.dispose();
   });
+
+  it("takes a piece at a cut exactly BEYOND_JOINT over its foot, as the GPU adds it, and draws it at the next float over (#512's fifth review, PC2)", () => {
+    // In 32-bit floats, as the GPU computes it: gone while the cut is at most the foot plus BEYOND_JOINT. Every foot of
+    // both volumes, each wall cut alike; a piece within the hall's span takes no wall's cut.
+    const wrong: string[] = [];
+    let feet = 0;
+    for (const { name, triangles } of VOLUMES) {
+      const byFoot = new Map<number, Triangle>();
+      for (const t of triangles) {
+        const piece = t.pieces[0];
+        const cell = beyondCellOf(piece[0], piece[2]);
+        if (!(cell.ix === 1 && cell.iz === 1) && !byFoot.has(piece[1])) byFoot.set(piece[1], t);
+      }
+      for (const [foot, t] of byFoot) {
+        feet += 1;
+        const snapped = Math.fround(foot + Math.fround(BEYOND_JOINT));
+        const drawnAt = (cut: number): boolean => drawn(t, [cut, cut, cut, cut]) !== null;
+        if (drawnAt(snapped)) wrong.push(`${name}: foot ${String(foot)} drawn at ${String(snapped)}`);
+        if (!drawnAt(nextFloat32(snapped))) wrong.push(`${name}: foot ${String(foot)} gone at ${String(nextFloat32(snapped))}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(feet).toBeGreaterThan(14);
+  });
+
+  it("snaps a cut at a joint by enough to part the two lids by eight depth steps wherever the orbit can see them (#512's fifth review, PC3)", () => {
+    // The default planner's camera (PlannerScene.tsx) has its near plane at 0.1 m, and its depth buffer resolves 2^-24 of
+    // the depth range near its far end (24 bits, or a 32-bit float in [0.5, 1)): one step at a distance D is about
+    // D^2 / (near * 2^24). A sliver's lid would stand at most BEYOND_JOINT over the lid under it; seen from an eye h over
+    // them, a ray runs BEYOND_JOINT * D / h between their planes, and never less than BEYOND_JOINT (looking straight
+    // down). Eight steps leave a margin for the rasteriser's own error in interpolating depth across a face.
+    const near = 0.1;
+    const step = (distance: number): number => (distance * distance) / (near * 2 ** 24);
+    // The highest eye whose door wall's cut still passes through the joinery: the joinery's top, plus the clearance a
+    // wall the camera stands behind keeps under the eye (GrandHallModel's wallCutHeight).
+    const top = Math.max(...joinery.flatMap((t) => t.corners.map((p) => p[1])));
+    const clearance = 1.5 - (hallWallTargets("overview", [0, 1.5, 30], false)[2] ?? Number.NaN);
+    const eye = top + clearance;
+    // Farthest from the joinery the orbit can stand with that eye: within its reach of its target and at least
+    // 90 degrees less MAX_POLAR_ANGLE over it, the target within the pan bounds (lib/camera-rig.ts).
+    const dimensions = { width: 2 * HALL_HALF_LENGTH, length: 2 * HALL_HALF_WIDTH, height: HALL_HEIGHT };
+    const reach = Math.min(computeDistanceLimits(dimensions).maxDistance, eye / Math.cos(MAX_POLAR_ANGLE));
+    const pan = computePanBounds(dimensions);
+    const xs = joinery.flatMap((t) => t.corners.map((p) => p[0]));
+    const zs = joinery.flatMap((t) => t.corners.map((p) => p[2]));
+    let fromTarget = 0;
+    for (const tx of [pan.minX, pan.maxX]) {
+      for (const tz of [pan.minZ, pan.maxZ]) {
+        for (const jx of [Math.min(...xs), Math.max(...xs)]) for (const jz of [Math.min(...zs), Math.max(...zs)]) fromTarget = Math.max(fromTarget, Math.hypot(jx - tx, jz - tz));
+      }
+    }
+    const farthest = reach + fromTarget;
+    const parted = (BEYOND_JOINT * Math.max(1, farthest / eye)) / step(farthest);
+    expect(clearance).toBeGreaterThan(0);
+    expect(parted, `the eye ${eye.toFixed(3)} m, the farthest ${farthest.toFixed(1)} m, one step ${(step(farthest) * 1000).toFixed(2)} mm`).toBeGreaterThanOrEqual(8);
+    // And no more than 5 mm: the cut's top, under a snap, stays within that of the cut.
+    expect(BEYOND_JOINT).toBeLessThanOrEqual(0.005);
+  });
 });
 
 type Vec = readonly [number, number, number];
@@ -902,6 +997,32 @@ function nextFloat32(value: number): number {
   const bits = new Int32Array(floats.buffer);
   bits[0] = (bits[0] ?? 0) + 1;
   return floats[0] ?? value;
+}
+
+/** The 32-bit float under `value` (a float32 over zero): the least step down. */
+function prevFloat32(value: number): number {
+  const floats = new Float32Array([value]);
+  const bits = new Int32Array(floats.buffer);
+  bits[0] = (bits[0] ?? 0) - 1;
+  return floats[0] ?? value;
+}
+
+/** How many pairs of flat triangles overlap with area (overlapInPlan): only pairs whose boxes in plan overlap are tested. */
+function overlapPairs(flat: readonly FlatTriangle[]): number {
+  const boxes = flat.map((t) => ({
+    t, x0: Math.min(t[0][0], t[1][0], t[2][0]), x1: Math.max(t[0][0], t[1][0], t[2][0]),
+    z0: Math.min(t[0][1], t[1][1], t[2][1]), z1: Math.max(t[0][1], t[1][1], t[2][1]),
+  })).sort((p, q) => p.x0 - q.x0);
+  let pairs = 0;
+  boxes.forEach((p, i) => {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const q = boxes[j];
+      // Sorted by their left edges: once one starts at or past this one's right edge, the rest do too.
+      if (q === undefined || q.x0 >= p.x1 - 1e-6) break;
+      if (q.z0 < p.z1 - 1e-6 && p.z0 < q.z1 - 1e-6 && overlapInPlan(p.t, q.t)) pairs += 1;
+    }
+  });
+  return pairs;
 }
 
 /** Twice a flat triangle's signed area. */
@@ -974,10 +1095,14 @@ function sameValue(a: NodeValue, b: NodeValue): boolean {
  * node `worldId` (positionWorld, a function of the model's matrix) reads the
  * inputs' world point. Any other kind of node, or operation, throws: the case
  * cannot pass over a part of the graph it does not run. Uniforms are read as
- * the graph runs, so a case can set them between runs.
+ * the graph runs, so a case can set them between runs. It runs in 32-bit floats,
+ * as the GPU does: every input, constant and uniform rounded as it is read, and
+ * every sum and product as it is made (a minimum or a comparison of 32-bit
+ * floats is exact), so a case can compare it with the CPU's rule at a boundary.
  */
 function compileNode(root: unknown, worldId: number): (inputs: NodeInputs) => NodeValue {
   const made = new Map<object, (inputs: NodeInputs) => NodeValue>();
+  const f32 = (value: NodeValue): NodeValue => (typeof value === "number" ? Math.fround(value) : typeof value === "boolean" ? value : value.map((v) => Math.fround(v)));
   const vector = (value: unknown): NodeValue => {
     if (typeof value === "number" || typeof value === "boolean") return value;
     if (typeof value === "object" && value !== null && "isVector3" in value) return [Reflect.get(value, "x"), Reflect.get(value, "y"), Reflect.get(value, "z")].map(Number);
@@ -1004,7 +1129,7 @@ function compileNode(root: unknown, worldId: number): (inputs: NodeInputs) => No
     if (field("id") === worldId) {
       return (inputs) => {
         if (inputs.world === null) throw new Error("positionWorld read without a world point");
-        return inputs.world;
+        return f32(inputs.world);
       };
     }
     const type = field("type");
@@ -1015,22 +1140,25 @@ function compileNode(root: unknown, worldId: number): (inputs: NodeInputs) => No
       case "VaryingNode": {
         const name = field("name");
         const inner = compile(field("node"));
-        return (inputs) => (typeof name === "string" ? inputs.varyings[name] : undefined) ?? inner(inputs);
+        return (inputs) => {
+          const supplied = typeof name === "string" ? inputs.varyings[name] : undefined;
+          return supplied === undefined ? inner(inputs) : f32(supplied);
+        };
       }
       case "AttributeNode": {
         const name = field("_attributeName");
         return (inputs) => {
           const value = typeof name === "string" ? inputs.attributes[name] : undefined;
           if (value === undefined) throw new Error(`attribute ${String(name)} not handed in`);
-          return value;
+          return f32(value);
         };
       }
       case "ConstNode": {
-        const value = vector(field("value"));
+        const value = f32(vector(field("value")));
         return () => value;
       }
       case "UniformNode":
-        return () => vector(field("value"));
+        return () => f32(vector(field("value")));
       case "SplitNode": {
         const inner = compile(field("node"));
         const components = field("components");
@@ -1063,12 +1191,12 @@ function compileNode(root: unknown, worldId: number): (inputs: NodeInputs) => No
             return (inputs) => {
               const x = a(inputs);
               const y = b(inputs);
-              if (typeof x === "number" && typeof y === "number") return x * y;
-              if (typeof x === "object" && typeof y === "number") return x.map((v) => v * y);
-              if (typeof x === "number" && typeof y === "object") return y.map((v) => v * x);
+              if (typeof x === "number" && typeof y === "number") return Math.fround(x * y);
+              if (typeof x === "object" && typeof y === "number") return x.map((v) => Math.fround(v * y));
+              if (typeof x === "number" && typeof y === "object") return y.map((v) => Math.fround(v * x));
               throw new Error("a product the evaluator does not know");
             };
-          case "+": return (inputs) => number(a(inputs)) + number(b(inputs));
+          case "+": return (inputs) => Math.fround(number(a(inputs)) + number(b(inputs)));
           case "<": return (inputs) => number(a(inputs)) < number(b(inputs));
           case ">": return (inputs) => number(a(inputs)) > number(b(inputs));
           case "<=": return (inputs) => number(a(inputs)) <= number(b(inputs));
