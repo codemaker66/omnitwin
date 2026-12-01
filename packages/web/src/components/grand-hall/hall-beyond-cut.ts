@@ -10,8 +10,9 @@
 //
 // The beyond's volumes, the first floor's card and the joinery, are cut by
 // clamping, not by discarding: each vertex comes no higher than its piece's
-// cut, so a cut wall keeps a closed lid, and a piece whose foot stands above
-// the cut is not drawn (hall-section.ts clamps the walls' bodies the same way).
+// cut, so a cut wall keeps a closed lid, and a piece whose foot stands at or
+// above the cut, or under it by less than BEYOND_JOINT, is not drawn
+// (hall-section.ts clamps the walls' bodies the same way).
 // A piece takes its cut at one anchor all its vertices share, so the volumes
 // are split at the four walls' planes as they are built (the plan's nine
 // cells): a piece across a plane would slope from one cut down to the other.
@@ -51,6 +52,16 @@ export const BEYOND_WALL_SIDES: readonly BeyondWallSide[] = [
 /** The cut of what lies past no wall: above anything drawn, and above a walk's 100 m. */
 export const BEYOND_UNCUT = 1000;
 
+/**
+ * How far over a piece's foot a cut must pass for the piece to be drawn. Cut
+ * closer to its foot, a piece would be a sliver lying on the piece under it:
+ * its lid within the depth buffer's reach of that piece's top, the two
+ * flickering (a turning's bands, a cap on its post, the rail on its balusters'
+ * heads: #512's fourth review). So such a cut takes the piece, and the piece
+ * under it shows whole, its top at most 2 mm under the cut.
+ */
+export const BEYOND_JOINT = 0.002;
+
 /** The four walls' cuts, in HALL_WALLS order. */
 export type WallCuts<F> = readonly [F, F, F, F];
 
@@ -59,8 +70,10 @@ export interface CutArithmetic<F, B> {
   readonly constant: (value: number) => F;
   readonly min: (a: F, b: F) => F;
   readonly scale: (a: F, by: number) => F;
+  readonly shift: (a: F, by: number) => F;
   readonly greaterThan: (a: F, b: F) => B;
   readonly lessThan: (a: F, b: F) => B;
+  readonly atMost: (a: F, b: F) => B;
   readonly select: (condition: B, whenTrue: F, whenFalse: F) => F;
 }
 
@@ -69,8 +82,10 @@ export const NUMBER_CUTS: CutArithmetic<number, boolean> = {
   constant: (value) => value,
   min: (a, b) => Math.min(a, b),
   scale: (a, by) => a * by,
+  shift: (a, by) => a + by,
   greaterThan: (a, b) => a > b,
   lessThan: (a, b) => a < b,
+  atMost: (a, b) => a <= b,
   select: (condition, whenTrue, whenFalse) => (condition ? whenTrue : whenFalse),
 };
 
@@ -79,8 +94,10 @@ export const NODE_CUTS: CutArithmetic<Node<"float">, Node<"bool">> = {
   constant: (value) => float(value),
   min: (a, b) => min(a, b),
   scale: (a, by) => a.mul(by),
+  shift: (a, by) => a.add(by),
   greaterThan: (a, b) => a.greaterThan(b),
   lessThan: (a, b) => a.lessThan(b),
+  atMost: (a, b) => a.lessThanEqual(b),
   select: (condition, whenTrue, whenFalse) => condition.select(whenTrue, whenFalse),
 };
 
@@ -99,30 +116,60 @@ export function beyondUnder<F, B>(ops: CutArithmetic<F, B>, y: F, cut: F): B {
   return ops.lessThan(y, cut);
 }
 
-/** A vertex of a piece of the beyond's volumes: its height no higher than the cut, and the piece gone when the cut lies under its foot. */
+/**
+ * A vertex of a piece of the beyond's volumes: its height no higher than the
+ * cut, and the piece gone when the cut passes less than BEYOND_JOINT over its
+ * foot (so where a cut meets the joint between two bands of a turned piece,
+ * only the lower band's lid lies in the cut's plane, and no sliver lies on it).
+ */
 export function beyondPieceY<F, B>(ops: CutArithmetic<F, B>, y: F, foot: F, cut: F): { readonly y: F; readonly gone: B } {
-  return { y: ops.min(y, cut), gone: ops.lessThan(cut, foot) };
+  return { y: ops.min(y, cut), gone: ops.atMost(cut, ops.shift(foot, BEYOND_JOINT)) };
 }
 
-/** Four walls' cuts from a list in HALL_WALLS order; a wall the list leaves out stands whole. */
-export function wallCuts(cuts: readonly number[]): WallCuts<number> {
-  const at = (index: number): number => cuts[index] ?? BEYOND_UNCUT;
-  return [at(0), at(1), at(2), at(3)];
+/** aPiece's components: the piece's anchor x, its foot, its anchor z (beyondPiece writes them so, beyondPlace reads them so). */
+export const PIECE_COMPONENTS = { anchorX: 0, foot: 1, anchorZ: 2 } as const;
+
+/** One of aPiece's components, by its index there. */
+export type PieceComponent = 0 | 1 | 2;
+
+/** The walls' cuts in HALL_WALLS order, asked for wall by wall: the one order both copies take them in. */
+function cutsInOrder<F>(cutOf: (wall: WallIndex) => F): WallCuts<F> {
+  return [cutOf(0), cutOf(1), cutOf(2), cutOf(3)];
+}
+
+/**
+ * Where a vertex of a piece of the beyond's volumes is drawn: the one
+ * placement both copies run (hall-beyond.ts beyondPiecePosition on the GPU,
+ * beyondPieceAt on the CPU). `component(k)` reads aPiece's k-th component and
+ * `cutOf(wall)` a wall's cut, each in its own copy's terms.
+ */
+export function beyondPlace<F, B>(ops: CutArithmetic<F, B>, y: F, component: (k: PieceComponent) => F, cutOf: (wall: WallIndex) => F): { readonly y: F; readonly gone: B } {
+  const cut = beyondCut(ops, component(PIECE_COMPONENTS.anchorX), component(PIECE_COMPONENTS.anchorZ), cutsInOrder(cutOf));
+  return beyondPieceY(ops, y, component(PIECE_COMPONENTS.foot), cut);
+}
+
+/** Whether a point of a flat floor is drawn: the one rule both copies run (hall-beyond.ts beyondKept on the GPU, beyondKeptAt on the CPU). */
+export function beyondKeptBy<F, B>(ops: CutArithmetic<F, B>, x: F, y: F, z: F, cutOf: (wall: WallIndex) => F): B {
+  return beyondUnder(ops, y, beyondCut(ops, x, z, cutsInOrder(cutOf)));
+}
+
+/** A wall's cut from a list in HALL_WALLS order; a wall the list leaves out stands whole. */
+function cutFrom(cuts: readonly number[]): (wall: WallIndex) => number {
+  return (wall) => cuts[wall] ?? BEYOND_UNCUT;
 }
 
 /** hall-beyond.ts beyondKept on the CPU: whether a point of a flat floor is drawn under the walls' cuts. */
 export function beyondKeptAt(point: readonly [number, number, number], cuts: readonly number[]): boolean {
-  return beyondUnder(NUMBER_CUTS, point[1], beyondCut(NUMBER_CUTS, point[0], point[2], wallCuts(cuts)));
+  return beyondKeptBy(NUMBER_CUTS, point[0], point[1], point[2], cutFrom(cuts));
 }
 
 /**
  * hall-beyond.ts beyondPiecePosition on the CPU: where a vertex of a piece is
- * drawn under the walls' cuts, or null when its piece is gone. `piece` is the
- * piece's anchor and foot as aPiece carries them: (anchor x, foot y, anchor z).
+ * drawn under the walls' cuts, or null when its piece is gone. `piece` is
+ * aPiece as the geometry carries it (PIECE_COMPONENTS).
  */
 export function beyondPieceAt(position: readonly [number, number, number], piece: readonly [number, number, number], cuts: readonly number[]): [number, number, number] | null {
-  const cut = beyondCut(NUMBER_CUTS, piece[0], piece[2], wallCuts(cuts));
-  const placed = beyondPieceY(NUMBER_CUTS, position[1], piece[1], cut);
+  const placed = beyondPlace(NUMBER_CUTS, position[1], (k) => piece[k], cutFrom(cuts));
   return placed.gone ? null : [position[0], placed.y, position[2]];
 }
 
@@ -153,10 +200,14 @@ export function beyondCellAnchor(cell: BeyondCell): PlanXZ {
   return [x, z];
 }
 
-/** The aPiece of a piece in `cell` standing on `foot`: (anchor x, foot, anchor z). */
+/** The aPiece of a piece in `cell` standing on `foot`, its components where PIECE_COMPONENTS puts them. */
 export function beyondPiece(cell: BeyondCell, foot: number): readonly [number, number, number] {
   const [x, z] = beyondCellAnchor(cell);
-  return [x, foot, z];
+  const piece: [number, number, number] = [0, 0, 0];
+  piece[PIECE_COMPONENTS.anchorX] = x;
+  piece[PIECE_COMPONENTS.foot] = foot;
+  piece[PIECE_COMPONENTS.anchorZ] = z;
+  return piece;
 }
 
 /** The planes' coordinates across one axis: x = -L and +L, or z = -W and +W. */
