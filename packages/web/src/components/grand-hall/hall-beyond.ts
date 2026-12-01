@@ -719,12 +719,16 @@ const TURNED_SEGMENTS = 6;
  * is never doubled: the dado has no back).
  *
  * Each part is a piece (hall-beyond-cut.ts): a cut through it brings its top
- * down to the cut, and a cut at or under its foot takes it whole. Clamping a
- * part's corners is a true cut only of upright sides, so the turned work is
- * built in bands, a piece each with a lid at its top: a cut squashes only the
- * band it passes through, closed by that band's lid, and takes the bands above
- * (#512's fourth review, OS1). The parts are kept in the geometry's
- * userData.parts (BeyondPart), so a case can hold every foot to its faces.
+ * down to the cut, and a cut passing less than BEYOND_JOINT (2 mm) over its
+ * foot takes it whole. Clamping a part's corners is a true cut only of upright
+ * sides, so the turned work is built in bands, a piece each with a lid at its
+ * top (#512's fourth review, OS1): a cut takes the bands above it, and squashes
+ * the band it passes through under that band's lid, the review's option (b).
+ * The squashed band keeps its top's radius, so where its sides lean the cut
+ * shows up to a centimetre off the true section (a vase's band cut at 0.2 m
+ * shows 3.35 cm across its lid where the turning measures 2.39). The parts are
+ * kept in the geometry's userData.parts (BeyondPart), so a case can hold every
+ * foot to its faces.
  */
 export function buildBeyondSolids(): BufferGeometry {
   const tag: BeyondTag = { door: HALL_DOORS.findIndex((door) => door.opening === "door-main"), code: 0 };
@@ -757,13 +761,22 @@ export function buildBeyondSolids(): BufferGeometry {
     tag.piece = piece;
     building = { part: index, from: builder.vertices };
   };
-  // Turned work on (x, y, z), its profile climbing: a part per band between two of its points, each with a lid at its top.
+  // Turned work on (x, y, z): a part per band between two of its profile's points, each with a lid at its top. The
+  // profile is taken climbing, as the lathe turns it, and every band must rise: one of no height would lay its lid in
+  // the plane of the lid under it.
   const turned = (x: number, y: number, z: number, profile: readonly V2[]): void => {
-    const bands: number[] = [];
-    builder.lathe([x, y, z], profile, TURNED_SEGMENTS, 1, 1, 0, Math.PI, (band) => {
-      bands[band] = standing(x, z, y + (profile[band]?.[1] ?? 0));
+    const first = profile[0];
+    const last = profile[profile.length - 1];
+    const climbing = first !== undefined && last !== undefined && last[1] < first[1] ? [...profile].reverse() : profile;
+    climbing.forEach(([, height], index) => {
+      const under = climbing[index - 1];
+      if (under !== undefined && height <= under[1]) throw new Error(`turned work with a band of no height at ${String(y + height)} m`);
     });
-    profile.forEach(([radius, height], index) => {
+    const bands: number[] = [];
+    builder.lathe([x, y, z], climbing, TURNED_SEGMENTS, 1, 1, 0, Math.PI, (band) => {
+      bands[band] = standing(x, z, y + (climbing[band]?.[1] ?? 0));
+    });
+    climbing.forEach(([radius, height], index) => {
       const band = bands[index - 1];
       if (radius <= 0 || band === undefined) return;
       rejoin(band);
@@ -820,11 +833,11 @@ export function buildBeyondSolids(): BufferGeometry {
     for (let i = 1; i + 1 < section.length; i++) {
       const p = section[i];
       const q = section[i + 1];
-      const [a, b, c] = [ends[0], ends[i], ends[i + 1]];
-      if (hub === undefined || p === undefined || q === undefined || a === undefined || b === undefined || c === undefined) continue;
+      const [v0, v1, v2] = [ends[0], ends[i], ends[i + 1]];
+      if (hub === undefined || p === undefined || q === undefined || v0 === undefined || v1 === undefined || v2 === undefined) continue;
       const turn = (p[0] - hub[0]) * (q[1] - hub[1]) - (q[0] - hub[0]) * (p[1] - hub[1]);
-      if ((turn < 0) === (out > 0)) builder.triangle(a, b, c);
-      else builder.triangle(a, c, b);
+      if ((turn < 0) === (out > 0)) builder.triangle(v0, v1, v2);
+      else builder.triangle(v0, v2, v1);
     }
   }
   // The curb the balusters stand on, along the landing's edge between the newels' plinths. (Run on to the posts'
