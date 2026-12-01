@@ -65,8 +65,8 @@ import type { HallTextures } from "./hall-textures.js";
 import { HALL_DOORS, HALL_HALF_LENGTH } from "./hall-spec.js";
 import { hallSurveyUrl } from "./hall-photos.js";
 import {
-  BEYOND_CELLS, BEYOND_WALL_SIDES, NODE_CUTS, beyondCellOf, beyondCut, beyondPiece, beyondPieceY, beyondUnder, clipToCell, solidAlong, splitAtPlanes,
-  type PlanXZ, type WallCuts,
+  BEYOND_CELLS, BEYOND_WALL_SIDES, NODE_CUTS, beyondCellOf, beyondKeptBy, beyondPiece, beyondPlace, clipToCell, solidAlong, splitAtPlanes,
+  type PlanXZ, type WallIndex,
 } from "./hall-beyond-cut.js";
 
 export { beyondKeptAt, beyondPieceAt } from "./hall-beyond-cut.js";
@@ -692,12 +692,19 @@ function boxFaces(builder: MeshBuilder, min: V3, max: V3, skip: readonly ("+x" |
 /**
  * A turned baluster's profile (radius, height), from the scan's 6.7 cm at its
  * widest: a plain foot, a vase swelling low, a slender neck and a block under
- * the rail. The rail's underside meets its top, which is closed: a cut that
- * takes the rail leaves the block's head to be seen.
+ * the rail, whose underside meets its top. It is turned in bands
+ * (buildBeyondSolids), each closed by a lid: the block's is its head, which a
+ * cut that takes the rail leaves to be seen.
  */
 function balusterProfile(top: number, width: number): V2[] {
   const r = width / 2;
-  return [[r * 0.82, 0], [r * 0.82, 0.07], [r * 0.6, 0.1], [r, 0.24], [r * 0.5, 0.48], [r * 0.42, 0.58], [r * 0.7, top - 0.05], [r * 0.7, top], [0, top]];
+  return [[r * 0.82, 0], [r * 0.82, 0.07], [r * 0.6, 0.1], [r, 0.24], [r * 0.5, 0.48], [r * 0.42, 0.58], [r * 0.7, top - 0.05], [r * 0.7, top]];
+}
+
+/** One part of the beyond's joinery: the height it stands on, and its runs of vertices [first, count] (its faces use only these). */
+export interface BeyondPart {
+  readonly foot: number;
+  readonly runs: [number, number][];
 }
 
 /** Segments round a turned baluster or finial. */
@@ -707,16 +714,61 @@ const TURNED_SEGMENTS = 6;
  * The beyond's solid joinery (Ashlar): the landing's balustrade over the
  * stairwell (its two newels with their caps and finials, the moulded rail,
  * the curb along the landing's edge and the turned balusters, at the scan's
- * positions, under 1.5k triangles) and the start of the Saloon's mahogany
- * dado beside the end door, standing its measured 3.9 cm proud of the wall's
- * outer face (whose own face is never doubled: the dado has no back).
+ * positions) and the start of the Saloon's mahogany dado beside the end door,
+ * standing its measured 3.9 cm proud of the wall's outer face (whose own face
+ * is never doubled: the dado has no back).
+ *
+ * Each part is a piece (hall-beyond-cut.ts): a cut through it brings its top
+ * down to the cut, and a cut at or under its foot takes it whole. Clamping a
+ * part's corners is a true cut only of upright sides, so the turned work is
+ * built in bands, a piece each with a lid at its top: a cut squashes only the
+ * band it passes through, closed by that band's lid, and takes the bands above
+ * (#512's fourth review, OS1). The parts are kept in the geometry's
+ * userData.parts (BeyondPart), so a case can hold every foot to its faces.
  */
 export function buildBeyondSolids(): BufferGeometry {
   const tag: BeyondTag = { door: HALL_DOORS.findIndex((door) => door.opening === "door-main"), code: 0 };
   const builder = taggedBuilder(tag, true);
-  // Each part is a piece (hall-beyond-cut.ts): its cell, and the height it stands on; a cut below that takes it whole.
-  const standing = (x: number, z: number, foot: number): void => {
-    tag.piece = beyondPiece(beyondCellOf(x, z), foot);
+  const parts: BeyondPart[] = [];
+  const pieces: (readonly [number, number, number])[] = [];
+  let building: { readonly part: number; readonly from: number } | undefined;
+  // The part being built ends: the vertices since it began, or was taken up again, are one of its runs.
+  const close = (): void => {
+    if (building === undefined) return;
+    const count = builder.vertices - building.from;
+    if (count > 0) parts[building.part]?.runs.push([building.from, count]);
+    building = undefined;
+  };
+  // A part standing at (x, z) on `foot`: its cell, and the height it stands on. Returns its index.
+  const standing = (x: number, z: number, foot: number): number => {
+    close();
+    const piece = beyondPiece(beyondCellOf(x, z), foot);
+    tag.piece = piece;
+    pieces.push(piece);
+    parts.push({ foot, runs: [] });
+    building = { part: parts.length - 1, from: builder.vertices };
+    return parts.length - 1;
+  };
+  // Takes part `index` up again (a band's lid, built after the whole turning).
+  const rejoin = (index: number): void => {
+    close();
+    const piece = pieces[index];
+    if (piece === undefined) return;
+    tag.piece = piece;
+    building = { part: index, from: builder.vertices };
+  };
+  // Turned work on (x, y, z), its profile climbing: a part per band between two of its points, each with a lid at its top.
+  const turned = (x: number, y: number, z: number, profile: readonly V2[]): void => {
+    const bands: number[] = [];
+    builder.lathe([x, y, z], profile, TURNED_SEGMENTS, 1, 1, 0, Math.PI, (band) => {
+      bands[band] = standing(x, z, y + (profile[band]?.[1] ?? 0));
+    });
+    profile.forEach(([radius, height], index) => {
+      const band = bands[index - 1];
+      if (radius <= 0 || band === undefined) return;
+      rejoin(band);
+      builder.lathe([x, y, z], [[radius, height], [0, height]], TURNED_SEGMENTS);
+    });
   };
   const b = LANDING_BALUSTRADE;
   const railBottom = b.railTop - 0.07;
@@ -735,10 +787,9 @@ export function buildBeyondSolids(): BufferGeometry {
     boxFaces(builder, [cx - post, 0.25, cz - post], [cx + post, 0.98, cz + post]);
     standing(cx, cz, 0.98);
     boxFaces(builder, [cx - 0.16, 0.98, cz - 0.16], [cx + 0.16, 1.04, cz + 0.16]);
-    standing(cx, cz, 1.04);
-    builder.lathe([cx, 1.04, cz], [[0.06, 0], [0.075, 0.05], [0.04, 0.09], [0.055, 0.13], [0, newel.top - 1.04]], TURNED_SEGMENTS);
+    turned(cx, 1.04, cz, [[0.06, 0], [0.075, 0.05], [0.04, 0.09], [0.055, 0.13], [0, newel.top - 1.04]]);
   }
-  // The rail and the curb run between the posts' faces.
+  // The rail runs between the posts' faces.
   const left = (b.newels[0].x[0] + b.newels[0].x[1]) / 2 + post;
   const right = (b.newels[1].x[0] + b.newels[1].x[1]) / 2 - post;
   // The rail: a moulded section 10.5 cm deep, its top rounded, swept between the newels.
@@ -754,18 +805,37 @@ export function buildBeyondSolids(): BufferGeometry {
     const dz = q[0] - p[0];
     const dy = q[1] - p[1];
     const l = Math.hypot(dz, dy);
-    // Outward from the section's centre: (dy, -dz) for a clockwise run in (z, y).
-    const normal: V3 = [0, -dz / l, dy / l];
+    // The section runs clockwise in (z, y), so its outside lies to the left of each step, (-dy, dz): the
+    // underside faces down and the top up (it was wound inside out until #512's fourth review, OS2).
+    const normal: V3 = [0, dz / l, -dy / l];
     builder.quadFacing([left, p[1], p[0]], [right, p[1], p[0]], [right, q[1], q[0]], [left, q[1], q[0]], [left, p[1]], [right, p[1]], [right, q[1]], [left, q[1]], normal);
   }
-  // The curb the balusters stand on, along the landing's edge.
+  // Its ends, where it meets the posts, closed facing out of it: it stands 1.5-1.9 cm proud of the posts' fronts,
+  // and once wound outward its open ends showed its inside there (the z-buffer case of #512's fourth review). The
+  // section is convex, so each end is a fan from its first point; a fan triangle faces +x where it turns clockwise
+  // in (z, y).
+  for (const [x, out] of [[left, -1], [right, 1]] as const) {
+    const ends = section.map(([z, y]) => builder.vertex([x, y, z], [out, 0, 0], [z, y]));
+    const hub = section[0];
+    for (let i = 1; i + 1 < section.length; i++) {
+      const p = section[i];
+      const q = section[i + 1];
+      const [a, b, c] = [ends[0], ends[i], ends[i + 1]];
+      if (hub === undefined || p === undefined || q === undefined || a === undefined || b === undefined || c === undefined) continue;
+      const turn = (p[0] - hub[0]) * (q[1] - hub[1]) - (q[0] - hub[0]) * (p[1] - hub[1]);
+      if ((turn < 0) === (out > 0)) builder.triangle(a, b, c);
+      else builder.triangle(a, c, b);
+    }
+  }
+  // The curb the balusters stand on, along the landing's edge between the newels' plinths. (Run on to the posts'
+  // faces, 4 cm inside each plinth, its top and the plinth's lay one over the other in a cut under 6 cm: the cut
+  // sweep of #512's fourth review.)
   standing((left + right) / 2, railMid, 0);
-  boxFaces(builder, [left, 0, railZ0 + 0.005], [right, 0.06, railZ1 - 0.005], ["+x", "-x"]);
+  boxFaces(builder, [b.newels[0].x[1], 0, railZ0 + 0.005], [b.newels[1].x[0], 0.06, railZ1 - 0.005], ["+x", "-x"]);
   const { first, last, count, width, z } = b.balusters;
   for (let i = 0; i < count; i++) {
     const x = first + ((last - first) * i) / (count - 1);
-    standing(x, z, 0.06);
-    builder.lathe([x, 0.06, z], balusterProfile(railBottom - 0.06, width), TURNED_SEGMENTS);
+    turned(x, 0.06, z, balusterProfile(railBottom - 0.06, width));
   }
   // The Saloon's dado beside the end door: panelling 3.9 cm proud of the door wall's outer face,
   // a cap rail 2 cm prouder along its top.
@@ -785,8 +855,10 @@ export function buildBeyondSolids(): BufferGeometry {
     standing((x0 + x1) / 2, wallZ + SALOON_DADO.proud / 2, SALOON_DADO.top - 0.05);
     boxFaces(builder, [x0, SALOON_DADO.top - 0.05, wallZ], [x1, SALOON_DADO.top, wallZ + SALOON_DADO.proud + 0.02], ["-z"]);
   }
+  close();
   const geometry = builder.build();
   geometry.name = "grand-hall-beyond-solids";
+  geometry.userData.parts = parts;
   return geometry;
 }
 
@@ -925,37 +997,38 @@ function onWalk(section: HallSectionUniforms): Node<"bool"> {
   return section.cuts[4].greaterThan(50);
 }
 
-/** The four walls' cuts as the rule reads them (hall-beyond-cut.ts), in HALL_WALLS order. */
-function wallCutNodes(section: HallSectionUniforms): WallCuts<Node<"float">> {
-  return [section.cuts[0], section.cuts[1], section.cuts[2], section.cuts[3]];
+/** A wall's cut as the shared rule asks for it (hall-beyond-cut.ts), by its index in HALL_WALLS. */
+function cutNodeOf(section: HallSectionUniforms): (wall: WallIndex) => Node<"float"> {
+  return (wall) => section.cuts[wall];
 }
 
 /**
  * Whether a fragment of the beyond's flat floors and pools stands under the cut
  * of every wall it lies past, as the walls' own bodies are cut: what lies past
- * a wall goes with that wall's cut (hall-beyond-cut.ts, one rule with the CPU's
- * beyondKeptAt). It bites wherever a wall is cut lower than what lies past it:
- * the stage's fourth wall, under the floor (hall-stage-cuts.ts
- * STAGE_NEAR_CUT_M); a wall a camera stands low behind, under its eye; the new
- * screen's orbit close behind a wall. The volumes come down instead, closed
- * (beyondPiecePosition).
+ * a wall goes with that wall's cut (hall-beyond-cut.ts beyondKeptBy, the rule
+ * the CPU's beyondKeptAt runs too). It bites wherever a wall is cut lower than
+ * what lies past it: the stage's fourth wall, under the floor
+ * (hall-stage-cuts.ts STAGE_NEAR_CUT_M); a wall a camera stands low behind,
+ * under its eye; the new screen's orbit close behind a wall. The volumes come
+ * down instead, closed (beyondPiecePosition).
  */
 export function beyondKept(section: HallSectionUniforms): Node<"bool"> {
   const p = positionWorld;
-  return beyondUnder(NODE_CUTS, p.y, beyondCut(NODE_CUTS, p.x, p.z, wallCutNodes(section)));
+  return beyondKeptBy(NODE_CUTS, p.x, p.y, p.z, cutNodeOf(section));
 }
 
 /**
  * Where a vertex of the beyond's volumes (the first floor's card, the joinery)
  * is drawn: no higher than its piece's cut, so a cut wall keeps its lid and
- * its section stays closed; nowhere when the cut lies under the piece's foot,
- * as everything past the stage's fourth wall; and nowhere on a walk. aPiece
- * carries the piece's anchor and foot (hall-beyond-cut.ts, one rule with the
- * CPU's beyondPieceAt).
+ * its section stays closed; nowhere when the cut lies at or under the piece's
+ * foot, as everything past the stage's fourth wall; and nowhere on a walk.
+ * aPiece carries the piece's anchor and foot (hall-beyond-cut.ts beyondPlace,
+ * the placement the CPU's beyondPieceAt runs too).
  */
 export function beyondPiecePosition(section: HallSectionUniforms): Node<"vec3"> {
   const piece = attribute("aPiece", "vec3");
-  const placed = beyondPieceY(NODE_CUTS, positionLocal.y, piece.y, beyondCut(NODE_CUTS, piece.x, piece.z, wallCutNodes(section)));
+  const components = [piece.x, piece.y, piece.z] as const;
+  const placed = beyondPlace(NODE_CUTS, positionLocal.y, (k) => components[k], cutNodeOf(section));
   return onWalk(section).or(placed.gone).select(COLLAPSED, vec3(positionLocal.x, placed.y, positionLocal.z));
 }
 
