@@ -725,8 +725,8 @@ const TURNED_SEGMENTS = 6;
  * top (#512's fourth review, OS1): a cut takes the bands above it, and squashes
  * the band it passes through under that band's lid, the review's option (b).
  * The squashed band keeps its top's radius, so where its sides lean the cut
- * shows up to a centimetre off the true section (a vase's band cut at 0.2 m
- * shows 3.35 cm across its lid where the turning measures 2.39). The parts are
+ * shows up to a centimetre off the true section (cut at 0.2 m, a vase's band
+ * shows a lid 3.35 cm in radius where its section there is 2.39). The parts are
  * kept in the geometry's userData.parts (BeyondPart), so a case can hold every
  * foot to its faces.
  */
