@@ -357,6 +357,21 @@ export interface OakFloorLight {
   readonly daylightStrength: Node<"float">;
   /** The windows' diffuse light on the floor as the bake has it; FLOOR_POOLS raises it. */
   readonly pool: Node<"vec3">;
+  /** The window wall's live cut, at which the mirrored windows are clipped (hall-floor-light.ts); null, never cut. */
+  readonly windowCut: Node<"float"> | null;
+}
+
+/** What a floor material built with its light adds to the bake: the varnish's images and the windows' raised pools. */
+export interface OakFloorLightNodes {
+  readonly sheen: Node<"vec3">;
+  readonly pools: Node<"vec3">;
+}
+
+const floorLights = new WeakMap<object, OakFloorLightNodes>();
+
+/** The light `material` was built with (createOakFloorMaterial), or null: built without it, or not the floor. */
+export function floorLightOf(material: object): OakFloorLightNodes | null {
+  return floorLights.get(material) ?? null;
 }
 
 /** The windows' diffuse light on the floor against the bake's: 1 is the bake's own (T-776). */
@@ -398,8 +413,11 @@ export function createOakFloorMaterial(
   const sheen = floorSheen({
     roughness: varnish, board: nodes.board, boardB: nodes.boardB, across: nodes.across, detail: nodes.detail,
     daylight: light.daylight, chandelier: light.chandelier, daylightStrength: light.daylightStrength, chandeliersAway,
+    windowCut: light.windowCut,
   });
-  material.emissiveNode = albedo.mul(irradiance.add(light.pool.mul(FLOOR_POOLS - 1))).add(sheen);
+  const pools = light.pool.mul(FLOOR_POOLS - 1);
+  material.emissiveNode = albedo.mul(irradiance.add(pools)).add(sheen);
+  floorLights.set(material, { sheen, pools });
   return material;
 }
 

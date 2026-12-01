@@ -10,11 +10,21 @@ import {
   WEAR_SPAN,
   createOakFloorMaterial,
   floorHash,
+  floorLightOf,
   floorSeedInputs,
   generateFloorWear,
 } from "../hall-floor.js";
 import { HallFloorLights } from "../hall-floor-lights.js";
+import { floorParallel } from "../hall-floor-light.js";
+import { hallFinish } from "../hall-finish.js";
+import { createHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallMaterialOptions } from "../hall-materials.js";
+import { HallMoodUniforms } from "../hall-mood.js";
+import { HallPhotos } from "../hall-photos.js";
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_LENGTH, HALL_WIDTH } from "../hall-spec.js";
+import { hallMaterialOptions } from "../GrandHallModel.js";
+import { reaches } from "../../../test/tsl-eval.js";
+import { Texture } from "three";
+import { MeshStandardNodeMaterial } from "three/webgpu";
 import { float, vec3 } from "three/tsl";
 
 describe("the drawn oak floor's distance fades", () => {
@@ -40,12 +50,52 @@ describe("the drawn oak floor's distance fades", () => {
   });
 
   it("builds its material with its light, and with the chandeliers put away", () => {
-    const light = { daylight: vec3(1.25), chandelier: vec3(0.42), daylightStrength: float(1.25), pool: vec3(0.3) };
+    const light = { daylight: vec3(1.25), chandelier: vec3(0.42), daylightStrength: float(1.25), pool: vec3(0.3), windowCut: float(3.12) };
     for (const away of [null, float(1)]) {
       const material = createOakFloorMaterial(vec3(1, 1, 1), away, light);
       expect(material.emissiveNode).not.toBeNull();
       expect(material.lightsNode).toBeInstanceOf(HallFloorLights);
       material.dispose();
+    }
+  });
+});
+
+// #513's first review, FV4: the floor's light follows the reflection map, off on a software rasteriser.
+describe("the floor's light where the reflection map goes (#513's review, FV4)", () => {
+  const textures = { mahoganyDark: new Texture() };
+
+  function floorOf(options: HallMaterialOptions): { readonly floor: MeshStandardNodeMaterial; readonly dispose: () => void } {
+    const materials = createHallMaterials(textures, new HallPhotos(), new HallMoodUniforms(), new HallSectionUniforms(), null, { glazing: new HallGlazingUniforms(), ...options });
+    const floor = materials.get("floor");
+    if (!(floor instanceof MeshStandardNodeMaterial) || floor.emissiveNode === null) throw new Error("the floor is not the lit material it was");
+    return { floor, dispose: () => { for (const material of materials.values()) material.dispose(); } };
+  }
+
+  it("builds the floor with its images and raised pools when floorLight is true or left out, and with neither when it is false", () => {
+    for (const options of [{}, { floorLight: true }] as const) {
+      const { floor, dispose } = floorOf(options);
+      const light = floorLightOf(floor);
+      if (light === null) throw new Error(`the floor was built without its light under ${JSON.stringify(options)}`);
+      expect(reaches(floor.emissiveNode, light.sheen)).toBe(true);
+      expect(reaches(floor.emissiveNode, light.pools)).toBe(true);
+      expect(reaches(floor.emissiveNode, floorParallel)).toBe(true);
+      dispose();
+    }
+    const { floor, dispose } = floorOf({ floorLight: false });
+    expect(floorLightOf(floor)).toBeNull();
+    // The bake's light on the oak and nothing more: albedo times irradiance, no image of a window, no raised pool.
+    expect(reaches(floor.emissiveNode, floorParallel)).toBe(false);
+    let top: unknown = floor.emissiveNode;
+    while (typeof top === "object" && top !== null && Reflect.get(top, "type") === "VarNode") top = Reflect.get(top, "node");
+    expect(typeof top === "object" && top !== null ? Reflect.get(top, "op") : null).toBe("*");
+    dispose();
+  });
+
+  it("lights the floor as the device's finish says: everywhere but on a software rasteriser", () => {
+    for (const form of ["desktop", "tablet", "phone"] as const) {
+      for (const software of [false, true]) {
+        expect(hallMaterialOptions({}, hallFinish(form, software).liveLight).floorLight, `${form}, software ${String(software)}`).toBe(!software);
+      }
     }
   });
 });

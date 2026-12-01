@@ -3,12 +3,16 @@
 //
 // A soft shadow under each placed piece, the shape of its footprint: darkest
 // where it meets the floor, fading over a hand's width outside it, and a
-// gentle shade beneath it where the floor shows between legs. Real rooms are
-// lit from many directions at once, so this soft occlusion — not a crisp
-// cast shadow — is what grounds furniture; the screen-space occlusion adds
-// the small creases. All pieces draw in one instanced call with the shape
-// computed per pixel (a rounded rectangle's distance field), so it costs the
-// same on a phone for ten chairs or a thousand.
+// gentle shade beneath it where the floor shows between legs. A piece that
+// stands tall also leaves a wider, softer shade round it, out to SHADE_SPREAD
+// (the room's own light, partly kept off the floor by its height): full from
+// AMBIENT_FULL, none under AMBIENT_FROM, so a dance floor's 5 cm panels or a
+// microphone on a table cast only their contact line. Real rooms are lit from
+// many directions at once, so this soft occlusion — not a crisp cast shadow —
+// is what grounds furniture; the screen-space occlusion adds the small
+// creases. All pieces draw in one instanced call with the shape computed per
+// pixel (a rounded rectangle's distance field), so it costs the same on a
+// phone for ten chairs or a thousand.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useMemo, useRef, type ReactElement } from "react";
@@ -24,7 +28,7 @@ import {
   Vector3,
 } from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
-import { exp, float, instancedBufferAttribute, max, smoothstep, uv, vec2, vec3 } from "three/tsl";
+import { exp, float, instancedBufferAttribute, max, mix, smoothstep, uv, vec2, vec3 } from "three/tsl";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { getCatalogueItem, type CatalogueItem } from "../../lib/catalogue.js";
 import { normalizeFurnitureScale } from "../../lib/furniture-scale.js";
@@ -40,15 +44,30 @@ import {
 } from "../../floor/presentation-channel.js";
 
 /**
- * How far a shadow reaches beyond its footprint, metres: far enough for the
- * soft shade the room's own light leaves round a piece (AMBIENT_SHADE), not
- * only the dark line where it meets the floor. The founder chose the wider,
- * softer shade with the floor's light on 29 November 2026 (T-776); it was
- * 0.28 m before.
+ * How far a standing piece's shade reaches beyond its footprint, metres: far
+ * enough for the soft shade the room's own light leaves round it
+ * (AMBIENT_SHADE), not only the dark line where it meets the floor. The
+ * founder chose the wider, softer shade with the floor's light on 29 November
+ * 2026 (T-776).
  */
-const SPREAD = 0.62;
+export const SHADE_SPREAD = 0.62;
+/** How far a low piece's shadow reaches: its contact line alone, as every piece's did before T-776. */
+export const CONTACT_SPREAD = 0.28;
 /** The soft shade round a piece against its contact shadow's darkness (it falls off over a few tenths of a metre). */
 const AMBIENT_SHADE = 0.5;
+/** A piece's height, metres, under which it leaves no soft shade round it, and from which it leaves all of it. */
+export const AMBIENT_FROM = 0.3;
+export const AMBIENT_FULL = 0.7;
+
+const smooth = (edge0: number, edge1: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+
+/** How much of the soft shade a piece `height` metres tall leaves round it: 0 under AMBIENT_FROM, 1 from AMBIENT_FULL. */
+export function ambientShade(height: number): number {
+  return smooth(AMBIENT_FROM, AMBIENT_FULL, height);
+}
 /** Height above the floor the shadows lie at, metres (with a depth bias). */
 const LIFT = 0.002;
 /** At this height and above, a piece in motion casts its lightest, widest shadow, metres. */
@@ -94,6 +113,8 @@ export interface ContactShadowShape {
   readonly strength: number;
   /** Darkness beneath the piece, where the floor shows through. */
   readonly under: number;
+  /** How much of the soft shade round it the piece leaves, by its height (ambientShade). */
+  readonly ambient: number;
 }
 
 /** The shadow a catalogue piece casts, or null for pieces that cast none. */
@@ -104,21 +125,37 @@ export function contactShadowShape(item: CatalogueItem, placed: Pick<PlacedItem,
   if (!(halfWidth > 0.01 && halfDepth > 0.01)) return null;
   const round = item.tableShape === "round";
   const corner = round ? Math.min(halfWidth, halfDepth) : Math.min(0.06, halfWidth, halfDepth);
+  // Heights are metres as they are (render space scales only across the floor: constants/scale.ts).
+  const ambient = ambientShade(item.height * scale);
   switch (item.category) {
     case "chair":
-      return { halfWidth: halfWidth * 0.92, halfDepth: halfDepth * 0.92, corner: Math.min(0.08, halfWidth), strength: 0.5, under: 0.38 };
+      return { halfWidth: halfWidth * 0.92, halfDepth: halfDepth * 0.92, corner: Math.min(0.08, halfWidth), strength: 0.5, under: 0.38, ambient };
     case "table":
       // A cloth to the floor hides the floor beneath; bare tables show it.
-      return { halfWidth, halfDepth, corner, strength: placed.clothed ? 0.7 : 0.55, under: placed.clothed ? 0.7 : 0.32 };
+      return { halfWidth, halfDepth, corner, strength: placed.clothed ? 0.7 : 0.55, under: placed.clothed ? 0.7 : 0.32, ambient };
     case "stage":
-      return { halfWidth, halfDepth, corner: 0.02, strength: 0.75, under: 0.75 };
+      return { halfWidth, halfDepth, corner: 0.02, strength: 0.75, under: 0.75, ambient };
     case "lighting":
     case "av":
     case "lectern":
-      return { halfWidth, halfDepth, corner, strength: 0.45, under: 0.35 };
+      return { halfWidth, halfDepth, corner, strength: 0.45, under: 0.35, ambient };
     default:
-      return { halfWidth, halfDepth, corner, strength: 0.5, under: 0.4 };
+      return { halfWidth, halfDepth, corner, strength: 0.5, under: 0.4, ambient };
   }
+}
+
+/**
+ * The shadow's opacity `distance` metres outside a piece's footprint (negative
+ * inside it), as createContactShadowMesh's shader draws it, at full darkness:
+ * the contact line, the shade beneath, and the soft shade round a standing
+ * piece, all faded out at its reach.
+ */
+export function contactShadowAlpha(shape: Pick<ContactShadowShape, "strength" | "under" | "ambient">, distance: number): number {
+  const contact = Math.exp(Math.max(distance, 0) * -11) * shape.strength;
+  const beneath = (1 - smooth(-0.18, 0, distance)) * shape.under;
+  const ambient = Math.exp(Math.max(distance, 0) * -3.4) * shape.strength * AMBIENT_SHADE * shape.ambient;
+  const reach = CONTACT_SPREAD * (1 - shape.ambient) + SHADE_SPREAD * shape.ambient;
+  return Math.max(contact, beneath, ambient) * (1 - smooth(reach * 0.75, reach, distance));
 }
 
 const PLANE = (() => {
@@ -127,25 +164,29 @@ const PLANE = (() => {
   return geometry;
 })();
 
-interface ShadowBuffers {
+/** The shadows' instanced mesh and the per-piece buffers its shader reads. */
+export interface ShadowBuffers {
   readonly mesh: InstancedMesh;
   readonly shape: InstancedBufferAttribute;
   readonly look: InstancedBufferAttribute;
 }
 
-function createShadowMesh(capacity: number): ShadowBuffers {
+/** The shadows' mesh, its material and the buffers it is drawn from, for `capacity` pieces (one instance each). */
+export function createContactShadowMesh(capacity: number): ShadowBuffers {
   const shape = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
   shape.setUsage(DynamicDrawUsage);
   const look = new InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
   look.setUsage(DynamicDrawUsage);
   const shapeNode = instancedBufferAttribute<"vec4">(shape, "vec4");
   const lookNode = instancedBufferAttribute<"vec2">(look, "vec2");
-  // The plane spans the footprint plus the spread on each side; recover
+  // The plane spans the footprint plus the widest shade on each side; recover
   // metres from its texture coordinates (an instanced mesh's local position
   // already carries the instance's transform).
   const half = shapeNode.xy;
   const corner = shapeNode.z;
-  const extent = half.add(SPREAD);
+  // How much of the soft shade round it the piece leaves (by its height), and so how far its shadow reaches.
+  const share = shapeNode.w;
+  const extent = half.add(SHADE_SPREAD);
   const p = uv().sub(0.5).mul(extent.mul(2));
   // Signed distance to the rounded rectangle.
   const q = p.abs().sub(half).add(corner);
@@ -155,8 +196,9 @@ function createShadowMesh(capacity: number): ShadowBuffers {
   const under = lookNode.y;
   const contact = exp(distance.max(0).mul(-11)).mul(strength);
   const beneath = float(1).sub(smoothstep(-0.18, 0.0, distance)).mul(under);
-  const ambient = exp(distance.max(0).mul(-3.4)).mul(strength).mul(AMBIENT_SHADE);
-  const alpha = contact.max(beneath).max(ambient).mul(float(1).sub(smoothstep(SPREAD * 0.75, SPREAD, distance)));
+  const ambient = exp(distance.max(0).mul(-3.4)).mul(strength).mul(AMBIENT_SHADE).mul(share);
+  const reach = mix(float(CONTACT_SPREAD), float(SHADE_SPREAD), share);
+  const alpha = contact.max(beneath).max(ambient).mul(float(1).sub(smoothstep(reach.mul(0.75), reach, distance)));
   const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: NormalBlending });
   material.colorNode = vec3(0.02, 0.015, 0.01);
   material.opacityNode = alpha;
@@ -190,7 +232,7 @@ const UP = new Vector3(0, 1, 0);
  * Otherwise a piece in motion (lib/furniture-motion.ts) casts its shadow
  * where the motion draws it (shadowUnderMotion).
  */
-function fillShadows(buffers: ShadowBuffers, items: readonly PlacedItem[], frame: PresentationFrame | null): number {
+export function fillContactShadows(buffers: ShadowBuffers, items: readonly PlacedItem[], frame: PresentationFrame | null): number {
   let count = 0;
   for (const placed of items) {
     if (count >= buffers.mesh.instanceMatrix.count) break;
@@ -210,12 +252,12 @@ function fillShadows(buffers: ShadowBuffers, items: readonly PlacedItem[], frame
       const darkness = Math.min(1, presented?.shadow ?? moving?.darkness ?? 1);
       position.set(presented?.shadowX ?? placed.x + (moving?.dx ?? 0), placed.y + LIFT, presented?.shadowZ ?? placed.z + (moving?.dz ?? 0));
       rotation.setFromAxisAngle(UP, presented?.shadowYaw ?? placed.rotationY);
-      size.set((shape.halfWidth * spread + SPREAD) * 2, 1, (shape.halfDepth * spread + SPREAD) * 2);
+      size.set((shape.halfWidth * spread + SHADE_SPREAD) * 2, 1, (shape.halfDepth * spread + SHADE_SPREAD) * 2);
       matrix.compose(position, rotation, size);
       buffers.mesh.setMatrixAt(count, matrix);
       buffers.look.setXY(count, shape.strength * darkness, shape.under * darkness);
     }
-    buffers.shape.setXYZW(count, shape.halfWidth * spread, shape.halfDepth * spread, shape.corner, 0);
+    buffers.shape.setXYZW(count, shape.halfWidth * spread, shape.halfDepth * spread, shape.corner, shape.ambient);
     count += 1;
   }
   buffers.mesh.count = count;
@@ -230,7 +272,7 @@ export function FurnitureContactShadows(): ReactElement | null {
   const items = usePlacementStore((state) => state.placedItems);
   const invalidate = useThree((state) => state.invalidate);
   const capacity = Math.max(64, 2 ** Math.ceil(Math.log2(Math.max(1, items.length))));
-  const buffers = useMemo(() => createShadowMesh(capacity), [capacity]);
+  const buffers = useMemo(() => createContactShadowMesh(capacity), [capacity]);
   const previous = useRef<ShadowBuffers | null>(null);
 
   useEffect(() => {
@@ -253,19 +295,19 @@ export function FurnitureContactShadows(): ReactElement | null {
   const latest = useRef(items);
   latest.current = items;
   useEffect(() => {
-    fillShadows(buffers, items, currentFurniturePresentation());
+    fillContactShadows(buffers, items, currentFurniturePresentation());
     invalidate();
   }, [buffers, invalidate, items]);
 
   // A reveal's frames, published before the frame renders (the publisher invalidates).
   useEffect(() => subscribeFurniturePresentation((frame) => {
-    fillShadows(buffers, latest.current, frame);
+    fillContactShadows(buffers, latest.current, frame);
   }), [buffers]);
 
   // Motion frames, likewise: a shadow follows its piece as it glides, lifts
   // and lands, and the frame after the last motion writes every shadow as placed.
   useEffect(() => subscribeFurnitureSettleFrames(() => {
-    fillShadows(buffers, latest.current, currentFurniturePresentation());
+    fillContactShadows(buffers, latest.current, currentFurniturePresentation());
   }), [buffers]);
 
   return <primitive object={buffers.mesh} />;

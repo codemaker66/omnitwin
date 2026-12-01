@@ -14,20 +14,34 @@
 // much sky it meets; and past each chandelier, by how far it misses. The
 // image spreads with the varnish's roughness and the ray's length, as a rough
 // mirror's does, and takes the varnish's Fresnel reflectance, so it
-// strengthens towards a glancing view. No extra pass and no texture: a few
-// dozen operations a fragment, on either renderer.
+// strengthens towards a glancing view. No extra pass and no texture: about
+// 370 scalar operations a fragment, counted from its graph (five windows and
+// five fittings, unrolled; five exponentials, three square roots and a power
+// among them), on either renderer.
 //
 // Nothing here is a light: the floor's diffuse light stays the hall's bake.
 // The strengths are those the founder chose on 29 November 2026 from frames
-// of the floor before and after, in daylight. As the day goes the windows'
-// image fades as the square of the daylight's strength, so at dusk and by
-// candlelight a dark window barely shows in the floor.
+// of the floor before and after, in daylight, and the look he accepted on
+// 1 December. As the day goes the windows' image fades as the square of the
+// daylight's strength, so at dusk and by candlelight a dark window barely
+// shows in the floor. The windows' image is capped at FLOOR_SKY_CAP; the
+// chandeliers' gleam is bounded by the fittings' glow (LAMP_RADIANCE).
+//
+// Each window is taken at its opening's face outline in the window wall's
+// plane, not at the glass 0.57 to 0.90 m behind it, and nothing stands in its
+// way: no reveal's parallax as the eye moves along the wall, and no furniture
+// hiding the image. That is the look accepted. The outline is clipped at the
+// window wall's live cut, as the wall is: in Plan, glass the section has cut
+// away is not mirrored. An orthographic camera (the plan's thumbnail,
+// lib/ortho-capture.ts) sees every fragment from one direction, a parallel
+// view (floorParallel): looking straight down, it mirrors no window.
 //
 // floorSheenAt is the same rule on the CPU, for the tests, as sideWeight is
 // for the cutaway (hall-materials.ts). A change to one is a change to both.
 // ---------------------------------------------------------------------------
 
-import { cameraPosition, clamp, dot, exp, float, max, min, normalize, positionWorld, pow, reflect, smoothstep, sqrt, vec3 } from "three/tsl";
+import { Vector3 } from "three";
+import { cameraPosition, clamp, dot, exp, float, max, min, normalize, positionWorld, pow, reflect, renderGroup, select, smoothstep, sqrt, uniform, vec3 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { HALL_MOODS } from "./hall-mood.js";
 import { HALL_CHANDELIERS, HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_OPENINGS, isWindow, type HallOpening } from "./hall-spec.js";
@@ -61,6 +75,22 @@ export const FLOOR_SKY_CAP = 0.42;
 /** The windows the floor mirrors: on the window wall, z = -HALL_HALF_WIDTH. */
 const WINDOWS: readonly HallOpening[] = HALL_OPENINGS.filter(isWindow);
 
+/**
+ * 1 while an orthographic camera draws the floor, 0 while a perspective one
+ * does: set for each render from that render's own camera, as three sets
+ * cameraPosition, so one material serves both. (A choice made as the shader
+ * is built would not do: three keeps one program for both kinds of camera.)
+ */
+export const floorParallel = uniform(0).setName("floorParallel").setGroup(renderGroup)
+  .onRenderUpdate(({ camera }) => (camera !== null && "isOrthographicCamera" in camera && camera.isOrthographicCamera === true ? 1 : 0));
+
+/** Toward an orthographic camera's viewer: its +z axis in the world, set with floorParallel. */
+export const floorParallelBack = uniform(new Vector3(0, 1, 0)).setName("floorParallelBack").setGroup(renderGroup)
+  .onRenderUpdate(({ camera }, self) => {
+    if (camera !== null) self.value.setFromMatrixColumn(camera.matrixWorld, 2).normalize();
+    return undefined;
+  });
+
 export interface FloorSheenInputs {
   /** The varnish's roughness at the fragment. */
   readonly roughness: Node<"float">;
@@ -77,6 +107,8 @@ export interface FloorSheenInputs {
   readonly daylightStrength: Node<"float">;
   /** 1 where the chandeliers are put away (Plan, the overview from high up), or null where they never are. */
   readonly chandeliersAway: Node<"float"> | null;
+  /** The window wall's live cut (HallSectionUniforms' first): the windows' outlines are clipped at it; null, never cut. */
+  readonly windowCut: Node<"float"> | null;
 }
 
 /** The share of the span x - blur .. x + blur that lies between `low` and `high`. */
@@ -88,7 +120,8 @@ function overlap(x: Node<"float">, low: Node<"float">, high: Node<"float">, blur
 export function floorSheen(inputs: FloorSheenInputs): Node<"vec3"> {
   const { roughness } = inputs;
   const p = positionWorld;
-  const toEye = normalize(cameraPosition.sub(p));
+  // Toward the eye: from the fragment to a perspective camera, or an orthographic camera's one direction.
+  const toEye = select(floorParallel.greaterThan(0.5), floorParallelBack, normalize(cameraPosition.sub(p)));
 
   // Each board lies a little off level and is a little cupped: where boards are too small to tell apart, flat.
   const lean = inputs.board.sub(0.5).mul(2 * BOARD_LEAN).add(inputs.across.sub(0.5).mul(BOARD_CUP)).mul(inputs.detail);
@@ -111,10 +144,11 @@ export function floorSheen(inputs: FloorSheenInputs): Node<"vec3"> {
   for (const opening of WINDOWS) {
     const half = opening.width / 2;
     const fromCentre = u.sub(opening.centre);
-    // An arched window's head is a semicircle over where it springs.
-    const head = opening.kind === "arched-window"
+    // An arched window's head is a semicircle over where it springs; a cut wall shows its glass up to the cut.
+    const arch = opening.kind === "arched-window"
       ? sqrt(max(float(half * half).sub(fromCentre.mul(fromCentre)), 0)).add(opening.head)
       : float(opening.head);
+    const head = inputs.windowCut === null ? arch : min(arch, inputs.windowCut);
     const across = overlap(u, float(opening.centre - half), float(opening.centre + half), blurAcross);
     const up = overlap(hit.y, float(opening.sill), head, blurUp);
     sky = sky.add(across.mul(up));
@@ -161,6 +195,10 @@ export interface FloorSheenProbe {
   readonly chandelier: V3;
   /** 1 where the chandeliers are put away. */
   readonly chandeliersAway: number;
+  /** For an orthographic camera: toward its viewer, the one direction it sees every fragment from (floorParallelBack). */
+  readonly parallel?: V3;
+  /** The window wall's live cut; by default never cut. */
+  readonly windowCut?: number;
 }
 
 export interface FloorSheenSeen {
@@ -190,7 +228,8 @@ const scaleN = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s];
 /** floorSheen on the CPU: the same rule, for one fragment. */
 export function floorSheenAt(probe: FloorSheenProbe): FloorSheenSeen {
   const p = probe.at;
-  const toEye = normalizeN([probe.eye[0] - p[0], probe.eye[1] - p[1], probe.eye[2] - p[2]]);
+  const toEye = probe.parallel === undefined ? normalizeN([probe.eye[0] - p[0], probe.eye[1] - p[1], probe.eye[2] - p[2]]) : normalizeN(probe.parallel);
+  const windowCut = probe.windowCut ?? Number.POSITIVE_INFINITY;
   const detail = probe.detail ?? 0;
   const lean = ((probe.board ?? 0.5) - 0.5) * 2 * BOARD_LEAN * detail + ((probe.across ?? 0.5) - 0.5) * BOARD_CUP * detail;
   const pitch = ((probe.boardB ?? 0.5) - 0.5) * BOARD_LEAN * 0.6 * detail;
@@ -214,7 +253,8 @@ export function floorSheenAt(probe: FloorSheenProbe): FloorSheenSeen {
   for (const opening of WINDOWS) {
     const half = opening.width / 2;
     const fromCentre = u - opening.centre;
-    const head = opening.kind === "arched-window" ? Math.sqrt(Math.max(half * half - fromCentre * fromCentre, 0)) + opening.head : opening.head;
+    const arch = opening.kind === "arched-window" ? Math.sqrt(Math.max(half * half - fromCentre * fromCentre, 0)) + opening.head : opening.head;
+    const head = Math.min(arch, windowCut);
     sky += overlapN(u, opening.centre - half, opening.centre + half, blurAcross) * overlapN(hit[1], opening.sill, head, blurUp);
   }
   const towards = 1 - smoothstepN(-0.14, -0.02, ray[2]);
