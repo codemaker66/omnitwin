@@ -195,7 +195,7 @@ export function hallDoorCuts(view: Exclude<HallView, "auto">, camera: readonly [
  * turning the real sky or the timeline's preview on or off rebuilds the
  * materials over the same textures, tiles and worker (R9, 22 October).
  */
-interface HallResources {
+export interface HallResources {
   readonly textures: HallTextures;
   readonly photos: HallPhotos;
   readonly mood: HallMoodUniforms;
@@ -315,14 +315,22 @@ export function hallMaterialOptions(base: Omit<HallMaterialOptions, "floorLight"
 }
 
 /** What the resources share with every rebuild: the photographs, the walls' detail and the beyond's photographs. */
-interface HallShared {
+export interface HallShared {
   readonly photos: HallPhotos;
   readonly detail: HallDetailLayer;
   readonly beyondPhotos: HallBeyondPhotos | null;
 }
 
-function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared, liveLight: boolean): HallResources {
-  const textures = paintHallTextures(quality);
+/**
+ * The hall's textures, materials and uniforms for a mood, a sun, a section and the device's finish: what the model
+ * draws with. Exported for the tests, which build it as the model does, `paint` standing in for the canvas the
+ * walls' textures are painted on.
+ */
+export function createHallResources(
+  quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared, liveLight: boolean,
+  paint: (quality: number) => HallTextures = paintHallTextures,
+): HallResources {
+  const textures = paint(quality);
   const { photos, detail } = shared;
   const mood = new HallMoodUniforms();
   mood.apply(initialMood, initialMood, 1);
@@ -387,7 +395,7 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
   return { textures, photos, mood, section, glazing, materials, chandelierMaterials, selfLit, bulbScale, cutaway, casters, doorSwing, doorMaterials, beyond, detail };
 }
 
-/** Disposes what createResources made (the shared photographs and detail are disposed with their owners). */
+/** Disposes what createHallResources made (the shared photographs and detail are disposed with their owners). */
 function disposeResources(resources: HallResources): void {
   disposeHallTextures(resources.textures);
   disposeHallMaterials(resources.materials);
@@ -429,7 +437,7 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
   const beyondPhotos = useMemo(() => (wantsBeyondPhotos(sectionPreset) ? new HallBeyondPhotos() : null), [sectionPreset]);
   useEffect(() => () => { beyondPhotos?.dispose(); }, [beyondPhotos]);
   const resources = useMemo(
-    () => createResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }, liveLight),
+    () => createHallResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }, liveLight),
     [beyondPhotos, detail, liveLight, multisampled, photos, quality, sectionPreset, sun],
   );
   const thresholds = useMemo(() => hallThresholdGeometry(), []);

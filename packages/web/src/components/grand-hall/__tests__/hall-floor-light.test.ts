@@ -258,7 +258,7 @@ describe("each part of the rule, pinned (#513's review, FL2)", () => {
     const level = sky(0.5, 0.5, 0.5, 1);
     expect(level).toBeCloseTo(0.5, 6);
     // Worked apart from the rule: a board whose face rises `lean` along z mirrors the ray up or down the wall.
-    const shifted = (lean: number): number => {
+    const mirror = (lean: number): { readonly height: number; readonly blurUp: number } => {
       const length = Math.hypot(1, lean);
       const n: V3 = [0, 1 / length, lean / length];
       const e = base.eye;
@@ -270,7 +270,10 @@ describe("each part of the rule, pinned (#513's review, FL2)", () => {
       const ray: V3 = [2 * along * n[0] - te[0], 2 * along * n[1] - te[1], 2 * along * n[2] - te[2]];
       const reach = (p[2] + HALL_HALF_WIDTH) / -ray[2];
       const blurUp = Math.max((0.1 * 0.1 * LOBE_SPREAD + LOBE_FLOOR) * reach, 0.03) * ((1 - Math.min(1, Math.max(0.02, along))) * LOBE_STRETCH + 1);
-      const height = p[1] + ray[1] * reach;
+      return { height: p[1] + ray[1] * reach, blurUp };
+    };
+    const shifted = (lean: number): number => {
+      const { height, blurUp } = mirror(lean);
       return Math.min(1, Math.max(0, (Math.min(height + blurUp, window.head) - Math.max(height - blurUp, window.sill)) / (2 * blurUp)));
     };
     expect(shifted(0)).toBeCloseTo(level, 9);
@@ -279,6 +282,35 @@ describe("each part of the rule, pinned (#513's review, FL2)", () => {
     expect(sky(0, 0.5, 0.5, 1)).toBeCloseTo(shifted(-BOARD_LEAN), 9);
     expect(sky(0.5, 0.5, 1, 1)).toBeCloseTo(shifted(BOARD_CUP / 2), 9);
     expect(sky(1, 0.5, 0.5, 1) - level).toBeGreaterThan(0.1);
+    // Bounded absolutely (#513's delta, GT4). On the wall 2 m out, boards of opposite extreme lean move the image's
+    // edge by under 12 cm (about 10). At the satin varnish's roughness that is under 0.15 of the image (0.114 counted),
+    // and with the cup as well under 0.25 (0.187).
+    expect(mirror(BOARD_LEAN).height - mirror(-BOARD_LEAN).height).toBeGreaterThan(0.05);
+    expect(mirror(BOARD_LEAN).height - mirror(-BOARD_LEAN).height).toBeLessThan(0.12);
+    const satin = (board: number, across: number): number => floorSheenAt({ ...base, roughness: SATIN, board, boardB: 0.5, across, detail: 1 }).sky;
+    expect(satin(1, 0.5) - satin(0, 0.5)).toBeGreaterThan(0.05);
+    expect(satin(1, 0.5) - satin(0, 0.5)).toBeLessThan(0.15);
+    expect(satin(1, 1) - satin(0, 0)).toBeLessThan(0.25);
+  });
+
+  it("keeps the chandeliers' gleam under a quarter of their light from any eye, in the brightest mood (#513's delta, GT4)", () => {
+    // The gleam goes as the chandeliers' light, so the brightest mood bounds them all.
+    const lamps = Math.max(...(["daylight", "evening", "candlelight"] as const).map((name) => HALL_MOODS[name].chandelierIntensity));
+    const eyes: V3[] = [STAGE_EYE, HIGH_STAGE_EYE, FLAT_STAGE_EYE, ...LOW_EYES, WALK_EYE, PLAN_EYE];
+    for (const y of [0.15, 0.3, 0.8, 1.6]) for (const x of [-10, -5, 0, 5, 10]) for (const z of [-5, 0, 5]) eyes.push([x, y, z]);
+    let peak = 0;
+    for (const eye of eyes) {
+      for (let x = -10.5; x <= 10.5; x += 0.3) {
+        for (let z = -5.25; z <= 5.25; z += 0.3) {
+          for (const roughness of [0.2, SATIN]) {
+            peak = Math.max(peak, floorSheenAt({ at: [x, 0, z], eye, roughness, daylight: [0, 0, 0], daylightStrength: 0, chandelier: [lamps, lamps, lamps], chandeliersAway: 0 }).gleam[0]);
+          }
+        }
+      }
+    }
+    // About a fifth of it at the brightest place found here (the review's finer models: 0.249); never a quarter.
+    expect(peak).toBeGreaterThan(0.15);
+    expect(peak).toBeLessThan(0.25);
   });
 });
 
@@ -416,9 +448,10 @@ describe("the floor's light as the GPU draws it (#513's review, FL1)", () => {
     });
     const counts = countOperations(graph, new Map([[positionWorld.id, () => probe.at], [cameraPosition.id, () => probe.eye]]), {});
     const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
-    // Five windows and five fittings, unrolled: the record gives the count by kind (counted 1 December 2026).
-    expect(total, JSON.stringify(Object.fromEntries(counts))).toBeGreaterThan(200);
-    expect(total, JSON.stringify(Object.fromEntries(counts))).toBeLessThan(700);
+    // Five windows and five fittings, unrolled: 374 scalar operations counted on 1 December 2026 (the record gives
+    // them by kind), pinned narrowly so a change to the shader's cost is seen (#513's delta, GT7).
+    expect(total, JSON.stringify(Object.fromEntries(counts))).toBeGreaterThan(340);
+    expect(total, JSON.stringify(Object.fromEntries(counts))).toBeLessThan(420);
   });
 });
 
@@ -460,6 +493,38 @@ describe("the floor's light in Plan and in the plan's thumbnail (#513's review, 
     frame.camera = eye;
     floorParallel.update(frame);
     expect(floorParallel.value).toBe(0);
+  });
+
+  it("is set once for each render, so two renders in one frame each take their own camera (#513's delta, GT2)", () => {
+    const top = new OrthographicCamera(-12, 12, 6, -6, 0.1, 100);
+    top.position.set(0, 50, 0);
+    top.up.set(0, 0, -1);
+    top.lookAt(0, 0, 0);
+    top.updateMatrixWorld(true);
+    const eye = new PerspectiveCamera(45, 2, 0.1, 100);
+    eye.position.set(...STAGE_EYE);
+    eye.lookAt(0, 0, 0);
+    eye.updateMatrixWorld(true);
+    // One frame: the plan's thumbnail drawn by its orthographic camera, then the view by its own, as three updates the
+    // nodes of each render (NodeFrame.updateNode: a render's nodes once for each render id).
+    const frame = new NodeFrame();
+    frame.frameId = 41;
+    frame.renderId = 7;
+    frame.camera = top;
+    frame.updateNode(floorParallel);
+    frame.updateNode(floorParallelBack);
+    expect(floorParallel.value).toBe(1);
+    expect(floorParallelBack.value.toArray().map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, 1, 0]);
+    frame.renderId = 8;
+    frame.camera = eye;
+    frame.updateNode(floorParallel);
+    frame.updateNode(floorParallelBack);
+    expect(floorParallel.value).toBe(0);
+    // Within one render it is set once: the same render asked again keeps its camera's values.
+    frame.camera = top;
+    frame.updateNode(floorParallel);
+    expect(floorParallel.value).toBe(0);
+    floorParallel.value = 0;
   });
 
   it("clips each window at the window wall's cut, as the wall is: Plan's cut at 3.12 m mirrors no glass above it", () => {

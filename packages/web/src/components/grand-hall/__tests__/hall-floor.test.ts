@@ -15,17 +15,19 @@ import {
   generateFloorWear,
 } from "../hall-floor.js";
 import { HallFloorLights } from "../hall-floor-lights.js";
-import { floorParallel } from "../hall-floor-light.js";
+import { floorParallel, floorSheenAt } from "../hall-floor-light.js";
 import { hallFinish } from "../hall-finish.js";
+import { HallDetailLayer } from "../hall-detail.js";
 import { createHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallMaterialOptions } from "../hall-materials.js";
-import { HallMoodUniforms } from "../hall-mood.js";
+import { HALL_MOODS, HallMoodUniforms } from "../hall-mood.js";
 import { HallPhotos } from "../hall-photos.js";
+import { SECTION_PRESETS } from "../hall-section.js";
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_LENGTH, HALL_WIDTH } from "../hall-spec.js";
-import { hallMaterialOptions } from "../GrandHallModel.js";
-import { reaches } from "../../../test/tsl-eval.js";
+import { createHallResources, hallMaterialOptions } from "../GrandHallModel.js";
+import { compileTsl, reaches, type TslSubstitute } from "../../../test/tsl-eval.js";
 import { Texture } from "three";
 import { MeshStandardNodeMaterial } from "three/webgpu";
-import { float, vec3 } from "three/tsl";
+import { cameraPosition, float, positionWorld, vec3 } from "three/tsl";
 
 describe("the drawn oak floor's distance fades", () => {
   it("lets the seams go before the boards' own tones, so the floor never changes pattern part way across", () => {
@@ -97,6 +99,112 @@ describe("the floor's light where the reflection map goes (#513's review, FV4)",
         expect(hallMaterialOptions({}, hallFinish(form, software).liveLight).floorLight, `${form}, software ${String(software)}`).toBe(!software);
       }
     }
+  });
+
+  it("builds the model's own resources with the floor's light as the device's finish says (#513's delta, GT3)", () => {
+    // createHallResources is what GrandHallModel draws with; a canvas stands in for the walls' painted texture.
+    for (const [form, software] of [["desktop", false], ["phone", false], ["desktop", true], ["phone", true]] as const) {
+      const finish = hallFinish(form, software);
+      const shared = { photos: new HallPhotos(), detail: new HallDetailLayer({ slots: 0 }), beyondPhotos: null };
+      const resources = createHallResources(finish.photoQuality, HALL_MOODS.evening, null, false, SECTION_PRESETS.ashlar, shared, finish.liveLight, () => ({ mahoganyDark: new Texture() }));
+      const floor = resources.materials.get("floor");
+      expect(floor === undefined ? "none" : floorLightOf(floor) === null ? "unlit" : "lit", `${form}, software ${String(software)}`).toBe(software ? "unlit" : "lit");
+      for (const material of resources.materials.values()) material.dispose();
+    }
+  });
+});
+
+// #513's delta, GT1: the floor's light as the hall's own materials build it, run on the CPU.
+describe("the production floor's sheen (#513's delta, GT1)", () => {
+  type V3 = readonly [number, number, number];
+  const STAGE_EYE: V3 = [0, 10.667, 21.884];
+  /** A board leaning every way at once, so that its four numbers cannot be swapped unseen. */
+  const BOARD = { roughness: 0.3, board: 0.9, boardB: 0.2, across: 0.7, detail: 1 } as const;
+  /** Points on the floor before the window wall, across the hall. */
+  const POINTS: readonly V3[] = Array.from({ length: 25 }, (_, i) => [-9 + i * 0.75, 0, i % 2 === 0 ? -1 : -3] as const);
+  const unwrap = (node: unknown): unknown => {
+    let at = node;
+    while (typeof at === "object" && at !== null && Reflect.get(at, "type") === "VarNode") at = Reflect.get(at, "node");
+    return at;
+  };
+  const idOf = (node: unknown): unknown => {
+    const inner = unwrap(node);
+    return typeof inner === "object" && inner !== null ? Reflect.get(inner, "id") : null;
+  };
+  const field = (node: unknown, key: string): unknown => (typeof node === "object" && node !== null ? Reflect.get(node, key) : undefined);
+
+  function productionFloor(): { readonly mood: HallMoodUniforms; readonly section: HallSectionUniforms; readonly sheenAt: (point: V3) => readonly number[]; readonly emissive: unknown; readonly sheen: unknown; readonly pools: unknown } {
+    const mood = new HallMoodUniforms();
+    const section = new HallSectionUniforms();
+    const materials = createHallMaterials({ mahoganyDark: new Texture() }, new HallPhotos(), mood, section, null, { glazing: new HallGlazingUniforms() });
+    const floor = materials.get("floor");
+    const light = floor === undefined ? null : floorLightOf(floor);
+    if (!(floor instanceof MeshStandardNodeMaterial) || light === null) throw new Error("the hall's floor was built without its light");
+    let at: V3 = [0, 0, 0];
+    const { inputs } = light;
+    const run = compileTsl(light.sheen, new Map<number, TslSubstitute>([
+      [positionWorld.id, () => at], [cameraPosition.id, () => STAGE_EYE],
+      [inputs.roughness.id, () => BOARD.roughness], [inputs.board.id, () => BOARD.board], [inputs.boardB.id, () => BOARD.boardB],
+      [inputs.across.id, () => BOARD.across], [inputs.detail.id, () => BOARD.detail],
+    ]));
+    return {
+      mood, section, emissive: floor.emissiveNode, sheen: light.sheen, pools: light.pools,
+      sheenAt: (point) => {
+        at = point;
+        const value = run({});
+        if (typeof value !== "object") throw new Error("the sheen is not a colour");
+        return value;
+      },
+    };
+  }
+
+  it("adds to the floor exactly the sheen and the pools it names", () => {
+    const { emissive, sheen, pools } = productionFloor();
+    // albedo x (irradiance + pools) + sheen: a factor slipped in front of either would leave the nodes but drop the light.
+    const top = unwrap(emissive);
+    expect(field(top, "op")).toBe("+");
+    expect(idOf(field(top, "bNode"))).toBe(idOf(sheen));
+    const lit = unwrap(field(top, "aNode"));
+    expect(field(lit, "op")).toBe("*");
+    const light = unwrap(field(lit, "bNode"));
+    expect(field(light, "op")).toBe("+");
+    expect(idOf(field(light, "bNode"))).toBe(idOf(pools));
+  });
+
+  it("gives floorSheenAt's light under each mood's own daylight and chandeliers", () => {
+    const { mood, section, sheenAt } = productionFloor();
+    let images = 0;
+    for (const name of ["daylight", "evening", "candlelight"] as const) {
+      mood.apply(HALL_MOODS[name], HALL_MOODS[name], 1);
+      const colour = (value: { readonly r: number; readonly g: number; readonly b: number }, strength: number): V3 => [value.r * strength, value.g * strength, value.b * strength];
+      const daylightStrength = mood.daylightIntensity.value;
+      const daylight = colour(mood.daylight.value, daylightStrength);
+      const chandelier = colour(mood.chandelier.value, mood.chandelierIntensity.value);
+      for (const at of POINTS) {
+        const cpu = floorSheenAt({ at, eye: STAGE_EYE, ...BOARD, daylight, daylightStrength, chandelier, chandeliersAway: section.chandeliersAway.value, windowCut: section.cuts[0].value });
+        const drawn = sheenAt(at);
+        const off = Math.max(...[0, 1, 2].map((k) => Math.abs((cpu.windows[k] ?? 0) + (cpu.gleam[k] ?? 0) - (drawn[k] ?? Number.NaN))));
+        expect(off, `${name} at ${JSON.stringify(at)}`).toBeLessThan(2e-4);
+        if (Math.max(...cpu.windows) > 0.02) images += 1;
+      }
+    }
+    expect(images).toBeGreaterThan(10);
+  });
+
+  it("clips the windows' image at the window wall's cut, and at no other wall's", () => {
+    const { mood, section, sheenAt } = productionFloor();
+    mood.apply(HALL_MOODS.daylight, HALL_MOODS.daylight, 1);
+    // The chandeliers put away: the windows' image alone.
+    section.chandeliersAway.value = 1;
+    const whole = POINTS.map((at) => sheenAt(at)[0] ?? Number.NaN);
+    expect(Math.max(...whole)).toBeGreaterThan(0.05);
+    // The door wall cut under the floor, as on the stage: the windows' image is as it was.
+    section.cuts[2].value = -1;
+    expect(POINTS.map((at) => sheenAt(at)[0] ?? Number.NaN)).toEqual(whole);
+    section.cuts[2].value = 100;
+    // The window wall cut under the floor: none of its windows is mirrored.
+    section.cuts[0].value = -1;
+    expect(Math.max(...POINTS.map((at) => sheenAt(at)[0] ?? Number.NaN))).toBe(0);
   });
 });
 

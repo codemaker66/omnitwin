@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { Matrix4, Quaternion, Vector3 } from "three";
 import {
   AMBIENT_FROM, AMBIENT_FULL, CONTACT_SPREAD, SHADE_SPREAD, ambientShade, contactShadowAlpha, contactShadowShape, createContactShadowMesh,
-  fillContactShadows, type ContactShadowShape,
+  fillContactShadows, shadowReach, type ContactShadowShape,
 } from "../FurnitureContactShadows.js";
 import { getCatalogueItemBySlug, type CatalogueItem } from "../../../lib/catalogue.js";
 import { createPlacedItem } from "../../../lib/placement.js";
@@ -16,8 +17,8 @@ function piece(slug: string): CatalogueItem {
   return item;
 }
 
-function shapeOf(slug: string, clothed = false): ContactShadowShape {
-  const shape = contactShadowShape(piece(slug), { scale: 1, clothed });
+function shapeOf(slug: string, clothed = false, y = 0): ContactShadowShape {
+  const shape = contactShadowShape(piece(slug), { scale: 1, clothed, y });
   if (shape === null) throw new Error(`${slug} casts no shadow`);
   return shape;
 }
@@ -90,8 +91,9 @@ describe("the soft shade round a piece goes with its height (#513's review, FV1)
       buffers.shape.setXYZW(0, shape.halfWidth, shape.halfDepth, shape.corner, shape.ambient);
       buffers.look.setXY(0, shape.strength, shape.under);
       for (const d of [-0.1, ...OUT]) {
-        // Along the footprint's x axis, d out from its edge: where the plane's texture coordinate puts it.
-        const u = 0.5 + (shape.halfWidth + d) / (2 * (shape.halfWidth + SHADE_SPREAD));
+        // Along the footprint's x axis, d out from its edge: where the plane's texture coordinate puts it (the plane
+        // spans the footprint and the shadow's own reach each side).
+        const u = 0.5 + (shape.halfWidth + d) / (2 * (shape.halfWidth + shadowReach(shape)));
         const value = alpha({ attributes: { uv: [u, 0.5] }, instance: 0 });
         if (typeof value !== "number") throw new Error("the shadow's alpha is not a float");
         expect(Math.abs(value - contactShadowAlpha(shape, d)), `${slug} at ${String(d)} m`).toBeLessThan(2e-5);
@@ -102,12 +104,43 @@ describe("the soft shade round a piece goes with its height (#513's review, FV1)
     buffers.mesh.geometry.dispose();
   });
 
-  it("writes each placed piece's share of it into the buffer the shader reads", () => {
+  it("writes each placed piece's share of it into the buffer the shader reads, its plane as wide as its own reach", () => {
     const buffers = createContactShadowMesh(8);
     const slugs = ["dancefloor-panel", "microphone", "chiavari-chair", "round-table-6ft", "platform"] as const;
-    const placed = slugs.map((slug, i) => createPlacedItem(piece(slug).id, i * 3, 0));
-    expect(fillContactShadows(buffers, placed, null)).toBe(slugs.length);
-    expect(slugs.map((_, i) => buffers.shape.getW(i))).toEqual([0, 0, 1, 1, Math.fround(ambientShade(0.4))]);
+    const placed = [...slugs.map((slug, i) => createPlacedItem(piece(slug).id, i * 3, 0)), createPlacedItem(piece("chiavari-chair").id, 15, 0, 0, null, 0.4)];
+    expect(fillContactShadows(buffers, placed, null)).toBe(placed.length);
+    expect(placed.map((_, i) => buffers.shape.getW(i))).toEqual([0, 0, 1, 1, Math.fround(ambientShade(0.4)), 0]);
+    // Each plane spans its footprint and its own reach each side: a panel's 0.28 m, a chair's on the floor 0.62 m.
+    const matrix = new Matrix4();
+    const size = new Vector3();
+    const widths = placed.map((_, i) => {
+      buffers.mesh.getMatrixAt(i, matrix);
+      matrix.decompose(new Vector3(), new Quaternion(), size);
+      return size.x;
+    });
+    const expected = [...slugs.map((slug) => shapeOf(slug)), shapeOf("chiavari-chair", false, 0.4)].map((shape) => (shape.halfWidth + shadowReach(shape)) * 2);
+    widths.forEach((width, i) => {
+      expect(width, String(i)).toBeCloseTo(expected[i] ?? Number.NaN, 5);
+    });
+    expect(widths[0]).toBeCloseTo((piece("dancefloor-panel").width / 2 + CONTACT_SPREAD) * 2, 5);
     buffers.mesh.geometry.dispose();
+  });
+
+  it("gives a piece standing on a deck or a platform its contact line alone, its soft shade not hung in the air past the edge (#513's delta, GD3)", () => {
+    // A chair along the back of a top table's staging, on a 0.4 m deck, against the same chair on the floor.
+    const onDeck = shapeOf("chiavari-chair", false, 0.4);
+    const onFloor = shapeOf("chiavari-chair");
+    expect(onFloor.ambient).toBe(1);
+    expect(onDeck.ambient).toBe(0);
+    expect(shadowReach(onDeck)).toBe(CONTACT_SPREAD);
+    for (const d of OUT) expect(contactShadowAlpha(onDeck, d), `${String(d)} m`).toBeCloseTo(contactOnly(onDeck, d), 12);
+    // Its contact line on the deck stays: as dark at the chair's foot as on the floor.
+    expect(contactShadowAlpha(onDeck, 0)).toBeCloseTo(contactShadowAlpha(onFloor, 0), 12);
+    // Half a metre out, past a deck's edge, nothing; on the floor the soft shade reaches there.
+    expect(contactShadowAlpha(onDeck, 0.5)).toBe(0);
+    expect(contactShadowAlpha(onFloor, 0.5)).toBeGreaterThan(0.02);
+    // A table on the floor keeps its shade; the same table on a deck, its contact line.
+    expect(shapeOf("round-table-6ft-white", true).ambient).toBe(1);
+    expect(shapeOf("round-table-6ft-white", true, 0.4).ambient).toBe(0);
   });
 });

@@ -117,8 +117,14 @@ export interface ContactShadowShape {
   readonly ambient: number;
 }
 
-/** The shadow a catalogue piece casts, or null for pieces that cast none. */
-export function contactShadowShape(item: CatalogueItem, placed: Pick<PlacedItem, "scale" | "clothed">): ContactShadowShape | null {
+/**
+ * The shadow a catalogue piece casts, or null for pieces that cast none. A
+ * piece standing on another (a deck, a platform, a table: its y over the
+ * floor) leaves no soft shade round it, only its contact line: its shadow
+ * lies at the support's height, and its soft shade would hang in the air past
+ * the support's edge (a top table's chairs along the back of its staging).
+ */
+export function contactShadowShape(item: CatalogueItem, placed: Pick<PlacedItem, "scale" | "clothed" | "y">): ContactShadowShape | null {
   const scale = normalizeFurnitureScale(placed.scale);
   const halfWidth = (toRenderSpace(item.width) * scale) / 2;
   const halfDepth = (toRenderSpace(item.depth) * scale) / 2;
@@ -126,7 +132,7 @@ export function contactShadowShape(item: CatalogueItem, placed: Pick<PlacedItem,
   const round = item.tableShape === "round";
   const corner = round ? Math.min(halfWidth, halfDepth) : Math.min(0.06, halfWidth, halfDepth);
   // Heights are metres as they are (render space scales only across the floor: constants/scale.ts).
-  const ambient = ambientShade(item.height * scale);
+  const ambient = placed.y > LIFT ? 0 : ambientShade(item.height * scale);
   switch (item.category) {
     case "chair":
       return { halfWidth: halfWidth * 0.92, halfDepth: halfDepth * 0.92, corner: Math.min(0.08, halfWidth), strength: 0.5, under: 0.38, ambient };
@@ -154,8 +160,13 @@ export function contactShadowAlpha(shape: Pick<ContactShadowShape, "strength" | 
   const contact = Math.exp(Math.max(distance, 0) * -11) * shape.strength;
   const beneath = (1 - smooth(-0.18, 0, distance)) * shape.under;
   const ambient = Math.exp(Math.max(distance, 0) * -3.4) * shape.strength * AMBIENT_SHADE * shape.ambient;
-  const reach = CONTACT_SPREAD * (1 - shape.ambient) + SHADE_SPREAD * shape.ambient;
+  const reach = shadowReach(shape);
   return Math.max(contact, beneath, ambient) * (1 - smooth(reach * 0.75, reach, distance));
+}
+
+/** How far a piece's shadow reaches past its footprint: the contact line's 0.28 m, out to 0.62 m with all of the soft shade. */
+export function shadowReach(shape: Pick<ContactShadowShape, "ambient">): number {
+  return CONTACT_SPREAD * (1 - shape.ambient) + SHADE_SPREAD * shape.ambient;
 }
 
 const PLANE = (() => {
@@ -179,14 +190,14 @@ export function createContactShadowMesh(capacity: number): ShadowBuffers {
   look.setUsage(DynamicDrawUsage);
   const shapeNode = instancedBufferAttribute<"vec4">(shape, "vec4");
   const lookNode = instancedBufferAttribute<"vec2">(look, "vec2");
-  // The plane spans the footprint plus the widest shade on each side; recover
-  // metres from its texture coordinates (an instanced mesh's local position
-  // already carries the instance's transform).
   const half = shapeNode.xy;
   const corner = shapeNode.z;
-  // How much of the soft shade round it the piece leaves (by its height), and so how far its shadow reaches.
+  // How much of the soft shade round it the piece leaves (by its height), and so how far its shadow reaches. The plane
+  // spans the footprint plus that reach on each side (fillContactShadows sizes it so); recover metres from its texture
+  // coordinates (an instanced mesh's local position already carries the instance's transform).
   const share = shapeNode.w;
-  const extent = half.add(SHADE_SPREAD);
+  const reach = mix(float(CONTACT_SPREAD), float(SHADE_SPREAD), share);
+  const extent = half.add(reach);
   const p = uv().sub(0.5).mul(extent.mul(2));
   // Signed distance to the rounded rectangle.
   const q = p.abs().sub(half).add(corner);
@@ -197,7 +208,6 @@ export function createContactShadowMesh(capacity: number): ShadowBuffers {
   const contact = exp(distance.max(0).mul(-11)).mul(strength);
   const beneath = float(1).sub(smoothstep(-0.18, 0.0, distance)).mul(under);
   const ambient = exp(distance.max(0).mul(-3.4)).mul(strength).mul(AMBIENT_SHADE).mul(share);
-  const reach = mix(float(CONTACT_SPREAD), float(SHADE_SPREAD), share);
   const alpha = contact.max(beneath).max(ambient).mul(float(1).sub(smoothstep(reach.mul(0.75), reach, distance)));
   const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: NormalBlending });
   material.colorNode = vec3(0.02, 0.015, 0.01);
@@ -252,7 +262,9 @@ export function fillContactShadows(buffers: ShadowBuffers, items: readonly Place
       const darkness = Math.min(1, presented?.shadow ?? moving?.darkness ?? 1);
       position.set(presented?.shadowX ?? placed.x + (moving?.dx ?? 0), placed.y + LIFT, presented?.shadowZ ?? placed.z + (moving?.dz ?? 0));
       rotation.setFromAxisAngle(UP, presented?.shadowYaw ?? placed.rotationY);
-      size.set((shape.halfWidth * spread + SHADE_SPREAD) * 2, 1, (shape.halfDepth * spread + SHADE_SPREAD) * 2);
+      // The plane spans the footprint and the shadow's own reach on each side (the shader reads the same reach).
+      const reach = shadowReach(shape);
+      size.set((shape.halfWidth * spread + reach) * 2, 1, (shape.halfDepth * spread + reach) * 2);
       matrix.compose(position, rotation, size);
       buffers.mesh.setMatrixAt(count, matrix);
       buffers.look.setXY(count, shape.strength * darkness, shape.under * darkness);
