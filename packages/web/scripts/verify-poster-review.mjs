@@ -28,10 +28,13 @@ for (const [deck, ids] of Object.entries(DECKS)) {
   for (const id of ids) if (!designs.some(d => d.id === id)) fail(`${deck}: missing poster ${id}`);
   for (const d of designs) {
     for (const key of ['title', 'label', 'room']) if (typeof d[key] !== 'string' || !d[key].trim()) fail(`${d.id} needs ${key}`);
-    const extra = Object.keys(d).filter(key => !['id', 'label', 'title', 'room', 'image', 'sign'].includes(key));
+    const extra = Object.keys(d).filter(key => !['id', 'label', 'title', 'room', 'image'].includes(key));
     if (extra.length) fail(`${d.id} exposes unexpected fields: ${extra.join(', ')}`);
-    file(root, d.image); file(root, d.sign);
+    file(root, d.image);
   }
+  // The in-the-sign views stand on a street scene drawn from a licensed photograph of the Hall's front, which is
+  // private: Blake chose "Take them off (Recommended)" on 2 Dec 2026. They are never published.
+  if (existsSync(resolve(root, 'signs'))) fail(`${deck}: in-the-sign views are not published`);
   for (const path of ['./index.html', './results.html']) {
     const html = readFileSync(file(root, path), 'utf8');
     if (!html.includes(`data-deck="${deck}"`)) fail(`${deck}: ${path} must name its collection`);
