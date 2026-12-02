@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Trades Hall of Glasgow — A1 Poster Collections</title>
+<link rel="stylesheet" href="./posters.css">
+</head>
+<body>
+<a class="skip" href="#gallery">Skip to the posters</a>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <a class="wordmark" href="./" aria-label="Trades Hall of Glasgow, A1 Poster Collections">
+      TRADES HALL<span>OF GLASGOW</span>
+    </a>
+    <div class="masthead-meta">
+      <p class="eyebrow">85 Glassford Street · Sightmaster 2 A1 Pavement Sign</p>
+      <p class="review-title">Poster Collections — Private Review</p>
+    </div>
+    <div class="masthead-actions">
+      <button type="button" id="open-shortlist" class="shortlist-trigger" aria-haspopup="dialog">
+        <span class="star-glyph" aria-hidden="true">★</span>
+        <span>Shortlist</span>
+        <span id="shortlist-count" class="count-pill">0</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="tab-bar" aria-label="Poster collections">
+  <div class="tab-bar-inner">
+    <div class="tabs" role="tablist" aria-label="Choose a collection">
+      <button type="button" role="tab" class="tab" data-view="compare" aria-selected="true">
+        Three-Bride Compare <span class="tab-count">20 × 3</span>
+      </button>
+      <button type="button" role="tab" class="tab" data-view="brono" aria-selected="false">
+        Girl 1 · Brono <span class="tab-count">20</span>
+      </button>
+      <button type="button" role="tab" class="tab" data-view="masha" aria-selected="false">
+        Girl 2 · Masha <span class="tab-count">20</span>
+      </button>
+      <button type="button" role="tab" class="tab" data-view="stella" aria-selected="false">
+        Girl 3 · Stella <span class="tab-count">20</span>
+      </button>
+      <button type="button" role="tab" class="tab" data-view="corporate" aria-selected="false">
+        Corporate &amp; Free Tours <span class="tab-count">20</span>
+      </button>
+    </div>
+  </div>
+</nav>
+
+<main id="gallery" tabindex="-1">
+  <section class="intro-band">
+    <div class="intro-copy">
+      <h1 id="view-heading">Three-Bride Casting Comparison</h1>
+      <p id="view-subtitle">Identical rooms, lighting plots, headlines and Groom 3 across all twenty wedding scenes. Click any poster to enlarge and flip between brides.</p>
+    </div>
+    <div class="controls-row">
+      <div id="subfilter-bar" class="filter-pills" role="group" aria-label="Filter posters"></div>
+      <div class="room-select-wrap">
+        <label for="room-filter" class="filter-label">Room</label>
+        <select id="room-filter" class="room-select">
+          <option value="all">All spaces</option>
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <section id="content-root" class="content-root" aria-live="polite">
+    <p class="loading-note">Loading poster collections…</p>
+  </section>
+</main>
+
+<footer class="page-footer">
+  <div class="footer-inner">
+    <p>Private review gallery — flat A1 poster artwork only (594 × 841 mm, Trades Hall of Glasgow). Unlisted page; please keep this link private.</p>
+    <p class="footer-note">Tip: Click any poster for full detail. Inside the viewer use <kbd>←</kbd> <kbd>→</kbd> to step, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> to switch brides on wedding scenes, <kbd>S</kbd> to star, and <kbd>Esc</kbd> to close.</p>
+  </div>
+</footer>
+
+<dialog id="lightbox" class="lightbox" aria-labelledby="lb-title">
+  <div class="lb-shell">
+    <header class="lb-bar">
+      <div class="lb-ident">
+        <span id="lb-code" class="lb-code"></span>
+        <div class="lb-titles">
+          <h2 id="lb-title"></h2>
+          <p id="lb-meta"></p>
+        </div>
+      </div>
+      <div id="lb-bride-switch" class="lb-bride-switch" hidden role="group" aria-label="Switch bride on this scene">
+        <button type="button" class="bride-pill" data-bride="brono">1 · Brono</button>
+        <button type="button" class="bride-pill" data-bride="masha">2 · Masha</button>
+        <button type="button" class="bride-pill" data-bride="stella">3 · Stella</button>
+      </div>
+      <div class="lb-actions">
+        <button type="button" id="lb-star" class="lb-btn lb-star-btn" aria-pressed="false">★ Star</button>
+        <button type="button" id="lb-zoom" class="lb-btn" aria-pressed="false">Zoom 100%</button>
+        <button type="button" id="lb-close" class="lb-btn lb-close-btn" aria-label="Close viewer">Close</button>
+      </div>
+    </header>
+
+    <div class="lb-stage" id="lb-stage">
+      <button type="button" id="lb-prev" class="lb-nav lb-prev" aria-label="Previous poster">‹</button>
+      <figure class="lb-figure" id="lb-figure">
+        <img id="lb-image" alt="">
+      </figure>
+      <button type="button" id="lb-next" class="lb-nav lb-next" aria-label="Next poster">›</button>
+    </div>
+
+    <footer class="lb-foot">
+      <span id="lb-position"></span>
+      <a id="lb-download" class="lb-link" target="_blank" rel="noopener">Open full image in new tab</a>
+    </footer>
+  </div>
+</dialog>
+
+<dialog id="shortlist-dialog" class="shortlist-dialog" aria-labelledby="sl-heading">
+  <div class="sl-shell">
+    <header class="sl-head">
+      <div>
+        <h2 id="sl-heading">Your Shortlist</h2>
+        <p class="sl-sub">Saved in this browser. Copy the summary below to share your favourite posters back with Blake.</p>
+      </div>
+      <button type="button" id="sl-close" class="lb-btn">Close</button>
+    </header>
+    <div id="sl-body" class="sl-body"></div>
+    <footer class="sl-foot">
+      <div class="sl-foot-left">
+        <button type="button" id="sl-copy" class="primary-btn">Copy shortlist summary</button>
+        <span id="sl-status" class="sl-status" role="status" aria-live="polite"></span>
+      </div>
+      <button type="button" id="sl-clear" class="text-btn">Clear shortlist</button>
+    </footer>
+  </div>
+</dialog>
+
+<script src="./posters.js" defer></script>
+</body>
+</html>
