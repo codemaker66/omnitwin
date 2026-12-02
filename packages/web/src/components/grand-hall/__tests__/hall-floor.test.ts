@@ -141,11 +141,15 @@ describe("the production floor's sheen (#513's delta, GT1)", () => {
     const light = floor === undefined ? null : floorLightOf(floor);
     if (!(floor instanceof MeshStandardNodeMaterial) || light === null) throw new Error("the hall's floor was built without its light");
     let at: V3 = [0, 0, 0];
-    const { inputs } = light;
+    // The board's numbers go in by the floor's own nodes and the material's own roughness, not by what the sheen was
+    // handed: a slip in that wiring (board and boardB swapped) would otherwise be handed in swapped as well.
+    const own = light.floor;
+    const varnish = floor.roughnessNode;
+    if (varnish === null) throw new Error("the hall's floor has no roughness");
     const run = compileTsl(light.sheen, new Map<number, TslSubstitute>([
       [positionWorld.id, () => at], [cameraPosition.id, () => STAGE_EYE],
-      [inputs.roughness.id, () => BOARD.roughness], [inputs.board.id, () => BOARD.board], [inputs.boardB.id, () => BOARD.boardB],
-      [inputs.across.id, () => BOARD.across], [inputs.detail.id, () => BOARD.detail],
+      [varnish.id, () => BOARD.roughness], [own.board.id, () => BOARD.board], [own.boardB.id, () => BOARD.boardB],
+      [own.across.id, () => BOARD.across], [own.detail.id, () => BOARD.detail],
     ]));
     return {
       mood, section, emissive: floor.emissiveNode, sheen: light.sheen, pools: light.pools,

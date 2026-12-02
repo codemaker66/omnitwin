@@ -25,7 +25,7 @@ import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, 
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { dFdx, dFdy, dot, float, floor, fract, fwidth, hash, mix, positionWorld, smoothstep, texture, vec2, vec3 } from "three/tsl";
 import type { Node } from "three/webgpu";
-import { floorSheen, type FloorSheenInputs } from "./hall-floor-light.js";
+import { floorSheen } from "./hall-floor-light.js";
 import { HallFloorLights } from "./hall-floor-lights.js";
 
 /** Width of one oak strip, metres (seam spacing measured on the survey's floor image). */
@@ -363,12 +363,14 @@ export interface OakFloorLight {
 
 /**
  * What a floor material built with its light adds to the bake: the varnish's images and the windows' raised pools,
- * and the inputs the images were built from (the tests run the material's own graph with them handed in).
+ * and the floor's own nodes as oakFloorNodes made them for this material. The tests run the material's own graph
+ * with the board's numbers handed in by these nodes, not by what the sheen was given, so that a slip in wiring the
+ * one to the other (two of them swapped) shows.
  */
 export interface OakFloorLightNodes {
   readonly sheen: Node<"vec3">;
   readonly pools: Node<"vec3">;
-  readonly inputs: FloorSheenInputs;
+  readonly floor: OakFloorNodes;
 }
 
 const floorLights = new WeakMap<object, OakFloorLightNodes>();
@@ -414,15 +416,14 @@ export function createOakFloorMaterial(
   }
   // With its light: the windows' diffuse light pools more strongly than the bake alone gives it, and the varnish
   // carries the windows' and the chandeliers' images (hall-floor-light.ts).
-  const inputs: FloorSheenInputs = {
+  const sheen = floorSheen({
     roughness: varnish, board: nodes.board, boardB: nodes.boardB, across: nodes.across, detail: nodes.detail,
     daylight: light.daylight, chandelier: light.chandelier, daylightStrength: light.daylightStrength, chandeliersAway,
     windowCut: light.windowCut,
-  };
-  const sheen = floorSheen(inputs);
+  });
   const pools = light.pool.mul(FLOOR_POOLS - 1);
   material.emissiveNode = albedo.mul(irradiance.add(pools)).add(sheen);
-  floorLights.set(material, { sheen, pools, inputs });
+  floorLights.set(material, { sheen, pools, floor: nodes });
   return material;
 }
 
