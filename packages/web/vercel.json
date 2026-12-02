@@ -21,6 +21,16 @@
       "permanent": false
     },
     {
+      "source": "/poster-selections-wedding-2",
+      "destination": "/poster-selections-wedding-2/",
+      "permanent": false
+    },
+    {
+      "source": "/poster-selections-corporate-2",
+      "destination": "/poster-selections-corporate-2/",
+      "permanent": false
+    },
+    {
       "source": "/quiz",
       "destination": "/amissing-book/",
       "permanent": false
@@ -138,6 +148,14 @@
     {
       "source": "/poster-selections-corporate/",
       "destination": "/poster-selections-corporate/index.html"
+    },
+    {
+      "source": "/poster-selections-wedding-2/",
+      "destination": "/poster-selections-wedding-2/index.html"
+    },
+    {
+      "source": "/poster-selections-corporate-2/",
+      "destination": "/poster-selections-corporate-2/index.html"
     },
     {
       "source": "/privacy",
@@ -802,7 +820,7 @@
       ]
     },
     {
-      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate)",
+      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -810,7 +828,7 @@
       ]
     },
     {
-      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate)/",
+      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -818,7 +836,7 @@
       ]
     },
     {
-      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate)/:path*",
+      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/:path*",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -826,7 +844,7 @@
       ]
     },
     {
-      "source": "/:collection(poster-selections-wedding|poster-selections-corporate)/results.html",
+      "source": "/:collection(poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/results.html",
       "headers": [
         { "key": "Cache-Control", "value": "private, no-store" }
       ]

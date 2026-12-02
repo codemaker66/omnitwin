@@ -1,6 +1,7 @@
 # Trades Hall poster selection review
 
-`/poster-selections-wedding/` (and `/poster-selections-corporate/` once its twenty posters are published) lets
+Four collections, `/poster-selections-wedding/`, `/poster-selections-corporate/` and, since 2 December 2026, the
+second collections `/poster-selections-wedding-2/` and `/poster-selections-corporate-2/`, each let
 people Blake sends the link to look through twenty A1 pavement-sign posters, like any number of them, star one
 top favourite, comment on each and add an overall comment. Blake reads every response on the collection's private
 `results.html`. It follows the [card review](./README-card-review.md) in every safeguard and shares its dedicated
@@ -12,11 +13,13 @@ dedicated review database (`trades_hall_card_review`; preview and tests use `tra
 The schema is `poster-review-schema.sql`; `migrations/20261201-add-poster-review.sql` adds it and grants the runtime
 role `card_review_runtime` exactly the card review's privileges on it: response SELECT/INSERT/UPDATE (no deletion)
 and rate-limit SELECT/INSERT/UPDATE/DELETE. It was applied as the database owner to the test database and then to
-production before the first deployment; `card_review` is untouched.
+production before the first deployment; `card_review` is untouched. `migrations/20261202-add-second-collections.sql`
+widens the two collection constraints (`responses_deck_check`, `responses_check`) to the second collections, IDs
+`m01`-`m20` and `h01`-`h20`; additive, applied the same way, test first.
 
 ## HTTP contract
 
-Every request names its collection, `?deck=wedding` or `?deck=corporate`, and carries `Authorization: Bearer
+Every request names its collection, `?deck=wedding`, `corporate`, `wedding-2` or `corporate-2`, and carries `Authorization: Bearer
 <token>`: 32 random bytes as 43 base64url characters, made in the browser and kept only there (one token per
 browser serves both collections). The server stores only its SHA-256 digest.
 

@@ -34,9 +34,20 @@ async function request({method='GET', token=sessionToken, body, origin='https://
     ...(body!==undefined?{'Content-Type':'application/json'}:{}), ...headers}, body:body===undefined?undefined:JSON.stringify(body)});
 }
 
-test('the two collections hold twenty fixed posters each',()=>{
-  assert.equal(DECKS.wedding.length, 20); assert.equal(DECKS.corporate.length, 20);
+test('the four collections hold twenty fixed posters each',()=>{
+  assert.deepEqual(Object.keys(DECKS), ['wedding', 'corporate', 'wedding-2', 'corporate-2']);
+  for (const ids of Object.values(DECKS)) assert.equal(ids.length, 20);
   assert.equal(DECKS.wedding[0], 'w01'); assert.equal(DECKS.corporate[19], 'c20');
+  assert.equal(DECKS['wedding-2'][0], 'm01'); assert.equal(DECKS['corporate-2'][19], 'h20');
+});
+test('the second collections take only their own posters',async()=>{
+  const wedding2=await request({method:'POST', path:'/api/poster-review?deck=wedding-2', body:valid({favourites:['m03'], top:'m03', comments:{'m03':'Lovely.'}})});
+  assert.equal(wedding2.status, 200);
+  assert.equal((await request({method:'POST', path:'/api/poster-review?deck=wedding-2', body:valid({favourites:['w03'], top:null, comments:{}})})).status, 400);
+  assert.equal((await request({method:'POST', path:'/api/poster-review?deck=corporate-2', body:valid({favourites:['c20'], top:null, comments:{}})})).status, 400);
+  const corporate2=await request({method:'POST', path:'/api/poster-review?deck=corporate-2', body:valid({favourites:['h20'], top:null, comments:{}})});
+  assert.equal(corporate2.status, 200);
+  assert.deepEqual((await (await request({path:'/api/poster-review?deck=wedding-2'})).json()).response.favourites, ['m03']);
 });
 test('save, reopen and edit preserve one response, in collection order',async()=>{
   let response=await request({method:'POST', body:valid()}); assert.equal(response.status, 200);

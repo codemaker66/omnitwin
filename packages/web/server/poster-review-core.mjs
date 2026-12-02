@@ -1,9 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
-// Two poster collections for the Trades Hall pavement sign. Each person may like any number of posters, star one
-// as their top favourite, comment on each and add an overall comment. IDs are fixed: the collection's twenty.
+// Poster collections for the Trades Hall pavement sign. Each person may like any number of posters, star one as
+// their top favourite, comment on each and add an overall comment. IDs are fixed: the collection's twenty. The second
+// collections (2 Dec 2026): wedding-2, the wedding posters again with another bride and a gentler voice (m01-m20), and
+// corporate-2, the corporate posters led by one woman (h01-h20).
 const twenty = prefix => Object.freeze(Array.from({ length: 20 }, (_, i) => `${prefix}${String(i + 1).padStart(2, '0')}`));
-export const DECKS = Object.freeze({ wedding: twenty('w'), corporate: twenty('c') });
+export const DECKS = Object.freeze({ wedding: twenty('w'), corporate: twenty('c'), 'wedding-2': twenty('m'), 'corporate-2': twenty('h') });
 export const BODY_LIMIT = 65_536;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);

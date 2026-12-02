@@ -48,6 +48,18 @@ test('concurrent durable rate counting admits exactly the configured limit',asyn
   assert.equal(results.filter(Boolean).length,5);
   const rows=await query('SELECT count FROM poster_review.rate_limits WHERE key=$1',[rateKey]);assert.equal(rows[0].count,12);
 });
+test('the second collections keep their own posters, apart from the first',async()=>{
+  const session=key();
+  const wedding2=await store.saveResponse('wedding-2',session,data({favourites:['m03','m11'],top:'m11',comments:{'m03':'Poster comment'}}));
+  assert.deepEqual(wedding2.favourites,['m03','m11']);
+  const corporate2=await store.saveResponse('corporate-2',session,data({favourites:['h20'],top:'h20',comments:{}}));
+  assert.deepEqual(corporate2.favourites,['h20']);
+  assert.equal((await store.listResponses('wedding')).some(r=>r.id===wedding2.id),false);
+  assert.equal((await store.listResponses('corporate')).some(r=>r.id===corporate2.id),false);
+  await assert.rejects(store.saveResponse('wedding-2',key(),data({favourites:['w01'],top:null,comments:{}})));
+  await assert.rejects(store.saveResponse('corporate-2',key(),data({favourites:['c01'],top:null,comments:{}})));
+  await assert.rejects(store.saveResponse('wedding',key(),data({favourites:['m01'],top:null,comments:{}})));
+});
 test('database rejects posters of the other collection, a stray top pick and malformed hashes',async()=>{
   await assert.rejects(store.saveResponse('wedding',key(),data({favourites:['c01'],top:null})));
   await assert.rejects(store.saveResponse('wedding',key(),data({favourites:['w21'],top:null})));
