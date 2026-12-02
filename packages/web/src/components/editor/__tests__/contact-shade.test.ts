@@ -7,6 +7,7 @@ import {
 import { getCatalogueItemBySlug, type CatalogueItem } from "../../../lib/catalogue.js";
 import { createPlacedItem } from "../../../lib/placement.js";
 import { compileTsl } from "../../../test/tsl-eval.js";
+import { TargetSafeMRTNode } from "../../../lib/target-safe-mrt.js";
 
 /** Distances from a piece's footprint, metres: on it, across the contact line, through the soft shade, past its reach. */
 const OUT = [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65] as const;
@@ -142,5 +143,19 @@ describe("the soft shade round a piece goes with its height (#513's review, FV1)
     // A table on the floor keeps its shade; the same table on a deck, its contact line.
     expect(shapeOf("round-table-6ft-white", true).ambient).toBe(1);
     expect(shapeOf("round-table-6ft-white", true, 0.4).ambient).toBe(0);
+  });
+
+  it("is a shade, not a surface: what lies behind keeps its own normal and motion for the occlusion (#513's delta, GD3)", () => {
+    // Written into the pipeline's normal target at full weight, a plane reaching past a table's edge was read by the
+    // occlusion as a shelf in the air, and the cloth behind it darkened evenly to the plane's edge, alpha or none.
+    const buffers = createContactShadowMesh(1);
+    const material = buffers.mesh.material;
+    const outputs: unknown = Array.isArray(material) ? null : Reflect.get(material, "mrtNode");
+    expect(outputs).toBeInstanceOf(TargetSafeMRTNode);
+    if (!(outputs instanceof TargetSafeMRTNode)) return;
+    expect(Object.keys(outputs.outputNodes).sort()).toEqual(["normal", "output", "velocity"]);
+    // The normal and velocity targets blend by alpha: written at 0, they keep what lies behind.
+    for (const name of ["normal", "velocity"]) expect(compileTsl(outputs.outputNodes[name])({}), name).toEqual([0, 0, 0, 0]);
+    buffers.mesh.geometry.dispose();
   });
 });

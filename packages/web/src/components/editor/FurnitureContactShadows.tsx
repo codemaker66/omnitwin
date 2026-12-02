@@ -32,6 +32,7 @@ import { exp, float, instancedBufferAttribute, max, mix, smoothstep, uv, vec2, v
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { getCatalogueItem, type CatalogueItem } from "../../lib/catalogue.js";
 import { normalizeFurnitureScale } from "../../lib/furniture-scale.js";
+import { floorLightOutput } from "./floor-light-output.js";
 import { toRenderSpace } from "../../constants/scale.js";
 import type { PlacedItem } from "../../lib/placement.js";
 import { furnitureMotionPose, subscribeFurnitureSettleFrames, type FurnitureMotionPose } from "../../lib/furniture-motion.js";
@@ -216,6 +217,11 @@ export function createContactShadowMesh(capacity: number): ShadowBuffers {
   material.polygonOffsetFactor = -2;
   material.polygonOffsetUnits = -4;
   material.fog = false;
+  // A shade, not a surface: what lies behind keeps its own normal and motion in the pipeline's targets
+  // (floor-light-output.ts). Written there at full weight, a plane reaching past a table's or a deck's edge was read
+  // by the occlusion as a shelf in the air, and the cloth or the floor behind it darkened evenly to the plane's edge,
+  // wherever its alpha was nothing.
+  material.mrtNode = floorLightOutput();
   material.name = "furniture-contact-shadows";
   const geometry = PLANE.clone();
   geometry.setAttribute("shape", shape);
