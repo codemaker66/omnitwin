@@ -16,6 +16,11 @@
       "permanent": false
     },
     {
+      "source": "/poster-selections-corporate",
+      "destination": "/poster-selections-corporate/",
+      "permanent": false
+    },
+    {
       "source": "/quiz",
       "destination": "/amissing-book/",
       "permanent": false
@@ -129,6 +134,10 @@
     {
       "source": "/poster-selections-wedding/",
       "destination": "/poster-selections-wedding/index.html"
+    },
+    {
+      "source": "/poster-selections-corporate/",
+      "destination": "/poster-selections-corporate/index.html"
     },
     {
       "source": "/privacy",

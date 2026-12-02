@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Trades Hall — Corporate poster selection</title>
+<link rel="stylesheet" href="../poster-selections/review.css"><link rel="stylesheet" href="../poster-selections/activity.css"><link rel="stylesheet" href="../poster-selections/poster.css">
+</head>
+<body data-deck="corporate">
+<a class="skip" href="#selection">Skip to the posters</a>
+<header class="masthead"><a class="wordmark" href="./" aria-label="Trades Hall of Glasgow, corporate poster selection">TRADES HALL<span>OF GLASGOW</span></a><span class="review-label">Corporate posters</span></header>
+<form id="review-form">
+<div class="workspace">
+<aside class="selection-rail"><h2>The twenty</h2><p class="rail-note">Shown in your own order.</p><nav id="poster-navigation" aria-label="Choose a poster to view"></nav></aside>
+<main id="selection" tabindex="-1">
+<div class="stage">
+<div class="head"><p class="eyebrow">The pavement sign · Corporate events</p>
+<h1 id="poster-title">Corporate posters</h1>
+<p class="intro">Tick every poster you like, star your one favourite, and tell us why.</p></div>
+<div class="poster-column">
+<div id="poster-media" class="poster-media" data-view="poster"><button type="button" id="open-image" class="image-button" aria-label="Enlarge this poster"><img id="poster-image" alt="" fetchpriority="high"></button></div>
+<div class="poster-tools"><div class="view-switch" role="group" aria-label="How to view the poster"><button type="button" id="show-poster" aria-pressed="true">Poster</button><button type="button" id="show-sign" aria-pressed="false">In the sign</button></div><button class="text-button" type="button" id="enlarge">Enlarge</button></div>
+</div>
+<div class="choice-column">
+<p id="poster-room" class="poster-room"></p>
+<div class="choices">
+<label class="choice"><input type="checkbox" id="like"><span>I like this poster</span></label>
+<label class="choice choice-top"><input type="checkbox" id="top"><span>My top favourite <em>one only</em></span></label>
+</div>
+<section class="review-notes comments"><label class="section-label" for="poster-comment">Comments on this poster</label><textarea id="poster-comment" maxlength="2000" rows="4" placeholder="What works? What would you change?"></textarea>
+<details class="overall"><summary>Overall comments</summary><label class="visually-hidden" for="general-comment">Overall comments on the posters</label><textarea id="general-comment" maxlength="2000" rows="3" placeholder="Anything else you would like us to consider?"></textarea></details></section>
+<div class="stepper"><button type="button" class="secondary" id="previous">← Previous</button><span id="position" aria-live="polite"></span><button type="button" class="secondary" id="next">Next →</button></div>
+</div>
+</div>
+</main>
+</div>
+<footer class="submission"><div class="reviewer"><label for="reviewer-name">Your name</label><input id="reviewer-name" name="reviewerName" maxlength="100" autocomplete="name" required placeholder="Your name"></div><div class="save-state"><p id="selection-summary">No posters liked yet</p><p id="form-status" role="status" aria-live="polite"></p><button id="reload-saved" class="text-button" type="button" hidden>Load the saved response</button></div><div class="submit-area"><button type="submit" class="primary" id="send-feedback">Send my choices</button><p>Your choices and comments are shared with Blake.</p></div></footer>
+</form>
+<dialog id="image-dialog"><div class="dialog-bar"><span id="dialog-title"></span><button type="button" id="close-dialog" class="text-button">Close</button></div><img id="enlarged-image" alt=""></dialog>
+<noscript><p class="fatal">Please enable JavaScript to view the posters and send your choices.</p></noscript>
+<script type="module" src="../poster-selections/review.js"></script>
+</body></html>
