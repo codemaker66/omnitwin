@@ -37,7 +37,9 @@ saved revision, and a stale save receives 409 `STALE_RESPONSE`. Origin checks, t
 limits (60 POSTs, 240 GETs per source address, kept only as a keyed digest) and no-store caching are as for cards.
 
 Each person sees the twenty in their own order, shuffled from their browser token, so position on the list does not
-decide the choice. The page shows each poster on its own and in the Sightmaster sign beside the Hall's main door.
+decide the choice. The page shows each poster on its own. It shows no view of the poster in the sign: those views
+stand on a street scene drawn from a licensed photograph of the Hall's front and stay private (Blake, 2 Dec 2026:
+"Take them off (Recommended)"); the release guard refuses them.
 
 ## Owner access
 
@@ -49,8 +51,8 @@ Share only the ordinary selection URL.
 ## Verification
 
 `node scripts/verify-poster-review.mjs` (part of the web test command) checks every published collection's twenty
-IDs, images and in-the-sign views, that `designs.json` holds only client-facing fields, and that no configured
-server secret appears in public text. `node --test server/poster-review.test.mjs` covers the HTTP handler.
+IDs and images, that `designs.json` holds only client-facing fields, that no in-the-sign view is published, and that
+no configured server secret appears in public text. `node --test server/poster-review.test.mjs` covers the HTTP handler.
 `CARD_REVIEW_TEST_DATABASE_URL=… node --test server/poster-review-postgres.test.mjs` covers real Neon persistence,
 the collections' separation, concurrent first saves and edits, rate counting and the database's own ID checks; it
 refuses every database but the review test database and removes its own fixtures.

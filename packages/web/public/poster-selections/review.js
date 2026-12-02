@@ -4,7 +4,7 @@ import { activity } from './activity.js';
 const $ = id => document.getElementById(id);
 const DECK = document.body.dataset.deck;
 const DRAFT = 'trades-hall-posters-draft-' + DECK + '-v1';
-let posters = [], order = [], activeId = null, view = 'poster';
+let posters = [], order = [], activeId = null;
 let state = { reviewerName: '', favourites: [], top: null, comments: {}, generalComment: '', revision: 0 };
 let dirty = false, busy = false, ready = false, hasSaved = false, editVersion = 0;
 
@@ -71,16 +71,11 @@ function setFields() {
   $('poster-comment').value = state.comments[activeId] || '';
   updateSummary();
 }
-function showView() {
+function showPoster() {
   const p = poster(activeId);
   if (!p) return;
-  $('poster-image').src = view === 'sign' ? p.sign : p.image;
-  $('poster-image').alt = view === 'sign'
-    ? 'Poster ' + p.label + ', "' + p.title + '", in the pavement sign beside the Trades Hall\'s main door'
-    : 'Poster ' + p.label + ', "' + p.title + '"';
-  $('poster-media').dataset.view = view;
-  $('show-poster').setAttribute('aria-pressed', String(view === 'poster'));
-  $('show-sign').setAttribute('aria-pressed', String(view === 'sign'));
+  $('poster-image').src = p.image;
+  $('poster-image').alt = 'Poster ' + p.label + ', "' + p.title + '"';
 }
 function selectPoster(id, updateUrl = true) {
   const p = poster(id);
@@ -88,7 +83,7 @@ function selectPoster(id, updateUrl = true) {
   activeId = id;
   $('poster-title').textContent = p.label + ' · ' + p.title;
   $('poster-room').textContent = p.room;
-  showView();
+  showPoster();
   $('poster-comment').value = state.comments[id] || '';
   $('poster-comment').setAttribute('aria-label', 'Comments on poster ' + p.label);
   $('like').setAttribute('aria-label', 'I like poster ' + p.label);
@@ -122,7 +117,7 @@ function navigation() {
 function showImage() {
   const p = poster(activeId);
   $('dialog-title').textContent = p.label + ' · ' + p.title;
-  $('enlarged-image').src = view === 'sign' ? p.sign : p.image;
+  $('enlarged-image').src = p.image;
   $('enlarged-image').alt = $('poster-image').alt;
   $('image-dialog').showModal(); document.body.classList.add('dialog-open');
 }
@@ -137,8 +132,6 @@ $('image-dialog').addEventListener('click', e => {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close();
   }
 });
-$('show-poster').addEventListener('click', () => { view = 'poster'; showView(); });
-$('show-sign').addEventListener('click', () => { view = 'sign'; showView(); });
 $('previous').addEventListener('click', () => step(-1));
 $('next').addEventListener('click', () => step(1));
 document.addEventListener('keydown', e => {
