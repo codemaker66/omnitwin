@@ -519,12 +519,19 @@ describe("the floor's light in Plan and in the plan's thumbnail (#513's review, 
     frame.camera = eye;
     frame.updateNode(floorParallel);
     frame.updateNode(floorParallelBack);
+    // The second render takes its own camera's kind and its own +z axis (toward the stage's eye), not the first's.
+    const eyeBack = new Vector3().setFromMatrixColumn(eye.matrixWorld, 2).normalize();
+    expect(eyeBack.distanceTo(new Vector3(0, 1, 0))).toBeGreaterThan(0.5);
     expect(floorParallel.value).toBe(0);
+    expect(floorParallelBack.value.distanceTo(eyeBack)).toBeLessThan(1e-9);
     // Within one render it is set once: the same render asked again keeps its camera's values.
     frame.camera = top;
     frame.updateNode(floorParallel);
+    frame.updateNode(floorParallelBack);
     expect(floorParallel.value).toBe(0);
+    expect(floorParallelBack.value.distanceTo(eyeBack)).toBeLessThan(1e-9);
     floorParallel.value = 0;
+    floorParallelBack.value.set(0, 1, 0);
   });
 
   it("clips each window at the window wall's cut, as the wall is: Plan's cut at 3.12 m mirrors no glass above it", () => {
