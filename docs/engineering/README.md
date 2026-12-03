@@ -66,7 +66,13 @@ dependency. Keep version-specific patches reproducible and covered by behavior
 tests; prefer a compatible upstream release when it actually contains the fix.
 An API integration test must explicitly point to an isolated local database;
 inspect its configuration before running it. An environment file is not evidence
-that the target is safe for destructive fixtures.
+that the target is safe for destructive fixtures. The end-to-end suite
+(`packages/api/src/__tests__/integration.test.ts`) never reads `DATABASE_URL`:
+`pnpm --filter @omnitwin/api test:integration` runs it through
+`vitest.integration.config.ts` (the ordinary config excludes it), with
+`VENVIEWER_INTEGRATION_TEST_DATABASE_URL` naming a migrated and seeded
+`venviewer_integration_test` database on 127.0.0.1:55477, the only target its
+guard accepts. Unset, it skips; any other value fails the run.
 
 ### Database concurrency regressions
 

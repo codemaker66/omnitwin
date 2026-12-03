@@ -31,6 +31,11 @@
       "permanent": false
     },
     {
+      "source": "/posters",
+      "destination": "/posters/",
+      "permanent": false
+    },
+    {
       "source": "/quiz",
       "destination": "/amissing-book/",
       "permanent": false
@@ -156,6 +161,10 @@
     {
       "source": "/poster-selections-corporate-2/",
       "destination": "/poster-selections-corporate-2/index.html"
+    },
+    {
+      "source": "/posters/",
+      "destination": "/posters/index.html"
     },
     {
       "source": "/privacy",
@@ -820,7 +829,7 @@
       ]
     },
     {
-      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)",
+      "source": "/:collection(posters|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -828,7 +837,7 @@
       ]
     },
     {
-      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/",
+      "source": "/:collection(posters|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -836,11 +845,20 @@
       ]
     },
     {
-      "source": "/:collection(poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/:path*",
+      "source": "/:collection(posters|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/:path*",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
         { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" }
+      ]
+    },
+    {
+      "source": "/posters/images/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=604800"
+        }
       ]
     },
     {

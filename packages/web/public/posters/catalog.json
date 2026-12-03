@@ -1,0 +1,1144 @@
+{
+  "venue": "Trades Hall of Glasgow",
+  "subtitle": "A1 Pavement-Sign Poster Collections · 85 Glassford Street",
+  "collections": {
+    "masha": {
+      "key": "masha",
+      "label": "Weddings · Masha",
+      "kind": "Weddings",
+      "description": "Twenty fairytale wedding posters featuring Masha across all five 1794 rooms.",
+      "count": 20,
+      "items": [
+        {
+          "id": "masha-w01",
+          "num": "01",
+          "code": "W01",
+          "group": "masha",
+          "title": "Step up into the candlelight.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W01.jpg",
+          "full": "./images/full/masha/W01.jpg"
+        },
+        {
+          "id": "masha-w02",
+          "num": "02",
+          "code": "W02",
+          "group": "masha",
+          "title": "Pause on the landing. Take it in.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W02.jpg",
+          "full": "./images/full/masha/W02.jpg"
+        },
+        {
+          "id": "masha-w03",
+          "num": "03",
+          "code": "W03",
+          "group": "masha",
+          "title": "The whole house, dressed for your day.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W03.jpg",
+          "full": "./images/full/masha/W03.jpg"
+        },
+        {
+          "id": "masha-w04",
+          "num": "04",
+          "code": "W04",
+          "group": "masha",
+          "title": "Walk hand in hand up the stairs.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W04.jpg",
+          "full": "./images/full/masha/W04.jpg"
+        },
+        {
+          "id": "masha-w05",
+          "num": "05",
+          "code": "W05",
+          "group": "masha",
+          "title": "Kind hosts. Grand rooms. Happy tears.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W05.jpg",
+          "full": "./images/full/masha/W05.jpg"
+        },
+        {
+          "id": "masha-w06",
+          "num": "06",
+          "code": "W06",
+          "group": "masha",
+          "title": "From the first step to the waltz.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W06.jpg",
+          "full": "./images/full/masha/W06.jpg"
+        },
+        {
+          "id": "masha-w07",
+          "num": "07",
+          "code": "W07",
+          "group": "masha",
+          "title": "A house of stone, light and affection.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W07.jpg",
+          "full": "./images/full/masha/W07.jpg"
+        },
+        {
+          "id": "masha-w08",
+          "num": "08",
+          "code": "W08",
+          "group": "masha",
+          "title": "A house that remembers happy days.",
+          "room": "The Entrance Corridor",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W08.jpg",
+          "full": "./images/full/masha/W08.jpg"
+        },
+        {
+          "id": "masha-w09",
+          "num": "09",
+          "code": "W09",
+          "group": "masha",
+          "title": "Our house is open for your vows.",
+          "room": "The Grand Hall Doorway",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W09.jpg",
+          "full": "./images/full/masha/W09.jpg"
+        },
+        {
+          "id": "masha-w10",
+          "num": "10",
+          "code": "W10",
+          "group": "masha",
+          "title": "Be our guests on your wedding day.",
+          "room": "The Grand Hall Threshold",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W10.jpg",
+          "full": "./images/full/masha/W10.jpg"
+        },
+        {
+          "id": "masha-w11",
+          "num": "11",
+          "code": "W11",
+          "group": "masha",
+          "title": "Beneath Robert Adam's roof, together.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W11.jpg",
+          "full": "./images/full/masha/W11.jpg"
+        },
+        {
+          "id": "masha-w12",
+          "num": "12",
+          "code": "W12",
+          "group": "masha",
+          "title": "Every chair filled with people you love.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W12.jpg",
+          "full": "./images/full/masha/W12.jpg"
+        },
+        {
+          "id": "masha-w13",
+          "num": "13",
+          "code": "W13",
+          "group": "masha",
+          "title": "Beside the tall windows, just you two.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W13.jpg",
+          "full": "./images/full/masha/W13.jpg"
+        },
+        {
+          "id": "masha-w14",
+          "num": "14",
+          "code": "W14",
+          "group": "masha",
+          "title": "A table set for all you cherish.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W14.jpg",
+          "full": "./images/full/masha/W14.jpg"
+        },
+        {
+          "id": "masha-w15",
+          "num": "15",
+          "code": "W15",
+          "group": "masha",
+          "title": "May every room ring with laughter.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W15.jpg",
+          "full": "./images/full/masha/W15.jpg"
+        },
+        {
+          "id": "masha-w16",
+          "num": "16",
+          "code": "W16",
+          "group": "masha",
+          "title": "May your first dance never hurry.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W16.jpg",
+          "full": "./images/full/masha/W16.jpg"
+        },
+        {
+          "id": "masha-w17",
+          "num": "17",
+          "code": "W17",
+          "group": "masha",
+          "title": "Since 1794, a house for celebration.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W17.jpg",
+          "full": "./images/full/masha/W17.jpg"
+        },
+        {
+          "id": "masha-w18",
+          "num": "18",
+          "code": "W18",
+          "group": "masha",
+          "title": "Your wedding, hosted with quiet pride.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W18.jpg",
+          "full": "./images/full/masha/W18.jpg"
+        },
+        {
+          "id": "masha-w19",
+          "num": "19",
+          "code": "W19",
+          "group": "masha",
+          "title": "All the warmth of a private house.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W19.jpg",
+          "full": "./images/full/masha/W19.jpg"
+        },
+        {
+          "id": "masha-w20",
+          "num": "20",
+          "code": "W20",
+          "group": "masha",
+          "title": "A calm, luminous place to marry.",
+          "room": "The Robert Adam Room",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/masha/W20.jpg",
+          "full": "./images/full/masha/W20.jpg"
+        }
+      ]
+    },
+    "brono": {
+      "key": "brono",
+      "label": "Weddings · Brono",
+      "kind": "Weddings",
+      "description": "Twenty fairytale wedding posters featuring Brono across the same twenty scenes and headlines.",
+      "count": 20,
+      "items": [
+        {
+          "id": "brono-w01",
+          "num": "01",
+          "code": "W01",
+          "group": "brono",
+          "title": "Step up into the candlelight.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W01.jpg",
+          "full": "./images/full/brono/W01.jpg"
+        },
+        {
+          "id": "brono-w02",
+          "num": "02",
+          "code": "W02",
+          "group": "brono",
+          "title": "Pause on the landing. Take it in.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W02.jpg",
+          "full": "./images/full/brono/W02.jpg"
+        },
+        {
+          "id": "brono-w03",
+          "num": "03",
+          "code": "W03",
+          "group": "brono",
+          "title": "The whole house, dressed for your day.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W03.jpg",
+          "full": "./images/full/brono/W03.jpg"
+        },
+        {
+          "id": "brono-w04",
+          "num": "04",
+          "code": "W04",
+          "group": "brono",
+          "title": "Walk hand in hand up the stairs.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W04.jpg",
+          "full": "./images/full/brono/W04.jpg"
+        },
+        {
+          "id": "brono-w05",
+          "num": "05",
+          "code": "W05",
+          "group": "brono",
+          "title": "Kind hosts. Grand rooms. Happy tears.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W05.jpg",
+          "full": "./images/full/brono/W05.jpg"
+        },
+        {
+          "id": "brono-w06",
+          "num": "06",
+          "code": "W06",
+          "group": "brono",
+          "title": "From the first step to the waltz.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W06.jpg",
+          "full": "./images/full/brono/W06.jpg"
+        },
+        {
+          "id": "brono-w07",
+          "num": "07",
+          "code": "W07",
+          "group": "brono",
+          "title": "A house of stone, light and affection.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W07.jpg",
+          "full": "./images/full/brono/W07.jpg"
+        },
+        {
+          "id": "brono-w08",
+          "num": "08",
+          "code": "W08",
+          "group": "brono",
+          "title": "A house that remembers happy days.",
+          "room": "The Entrance Corridor",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W08.jpg",
+          "full": "./images/full/brono/W08.jpg"
+        },
+        {
+          "id": "brono-w09",
+          "num": "09",
+          "code": "W09",
+          "group": "brono",
+          "title": "Our house is open for your vows.",
+          "room": "The Grand Hall Doorway",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W09.jpg",
+          "full": "./images/full/brono/W09.jpg"
+        },
+        {
+          "id": "brono-w10",
+          "num": "10",
+          "code": "W10",
+          "group": "brono",
+          "title": "Be our guests on your wedding day.",
+          "room": "The Grand Hall Threshold",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W10.jpg",
+          "full": "./images/full/brono/W10.jpg"
+        },
+        {
+          "id": "brono-w11",
+          "num": "11",
+          "code": "W11",
+          "group": "brono",
+          "title": "Beneath Robert Adam's roof, together.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W11.jpg",
+          "full": "./images/full/brono/W11.jpg"
+        },
+        {
+          "id": "brono-w12",
+          "num": "12",
+          "code": "W12",
+          "group": "brono",
+          "title": "Every chair filled with people you love.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W12.jpg",
+          "full": "./images/full/brono/W12.jpg"
+        },
+        {
+          "id": "brono-w13",
+          "num": "13",
+          "code": "W13",
+          "group": "brono",
+          "title": "Beside the tall windows, just you two.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W13.jpg",
+          "full": "./images/full/brono/W13.jpg"
+        },
+        {
+          "id": "brono-w14",
+          "num": "14",
+          "code": "W14",
+          "group": "brono",
+          "title": "A table set for all you cherish.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W14.jpg",
+          "full": "./images/full/brono/W14.jpg"
+        },
+        {
+          "id": "brono-w15",
+          "num": "15",
+          "code": "W15",
+          "group": "brono",
+          "title": "May every room ring with laughter.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W15.jpg",
+          "full": "./images/full/brono/W15.jpg"
+        },
+        {
+          "id": "brono-w16",
+          "num": "16",
+          "code": "W16",
+          "group": "brono",
+          "title": "May your first dance never hurry.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W16.jpg",
+          "full": "./images/full/brono/W16.jpg"
+        },
+        {
+          "id": "brono-w17",
+          "num": "17",
+          "code": "W17",
+          "group": "brono",
+          "title": "Since 1794, a house for celebration.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W17.jpg",
+          "full": "./images/full/brono/W17.jpg"
+        },
+        {
+          "id": "brono-w18",
+          "num": "18",
+          "code": "W18",
+          "group": "brono",
+          "title": "Your wedding, hosted with quiet pride.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W18.jpg",
+          "full": "./images/full/brono/W18.jpg"
+        },
+        {
+          "id": "brono-w19",
+          "num": "19",
+          "code": "W19",
+          "group": "brono",
+          "title": "All the warmth of a private house.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W19.jpg",
+          "full": "./images/full/brono/W19.jpg"
+        },
+        {
+          "id": "brono-w20",
+          "num": "20",
+          "code": "W20",
+          "group": "brono",
+          "title": "A calm, luminous place to marry.",
+          "room": "The Robert Adam Room",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/brono/W20.jpg",
+          "full": "./images/full/brono/W20.jpg"
+        }
+      ]
+    },
+    "stella": {
+      "key": "stella",
+      "label": "Weddings · Stella",
+      "kind": "Weddings",
+      "description": "Twenty fairytale wedding posters featuring Stella across the same twenty scenes and headlines.",
+      "count": 20,
+      "items": [
+        {
+          "id": "stella-w01",
+          "num": "01",
+          "code": "W01",
+          "group": "stella",
+          "title": "Step up into the candlelight.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W01.jpg",
+          "full": "./images/full/stella/W01.jpg"
+        },
+        {
+          "id": "stella-w02",
+          "num": "02",
+          "code": "W02",
+          "group": "stella",
+          "title": "Pause on the landing. Take it in.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W02.jpg",
+          "full": "./images/full/stella/W02.jpg"
+        },
+        {
+          "id": "stella-w03",
+          "num": "03",
+          "code": "W03",
+          "group": "stella",
+          "title": "The whole house, dressed for your day.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W03.jpg",
+          "full": "./images/full/stella/W03.jpg"
+        },
+        {
+          "id": "stella-w04",
+          "num": "04",
+          "code": "W04",
+          "group": "stella",
+          "title": "Walk hand in hand up the stairs.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W04.jpg",
+          "full": "./images/full/stella/W04.jpg"
+        },
+        {
+          "id": "stella-w05",
+          "num": "05",
+          "code": "W05",
+          "group": "stella",
+          "title": "Kind hosts. Grand rooms. Happy tears.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W05.jpg",
+          "full": "./images/full/stella/W05.jpg"
+        },
+        {
+          "id": "stella-w06",
+          "num": "06",
+          "code": "W06",
+          "group": "stella",
+          "title": "From the first step to the waltz.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W06.jpg",
+          "full": "./images/full/stella/W06.jpg"
+        },
+        {
+          "id": "stella-w07",
+          "num": "07",
+          "code": "W07",
+          "group": "stella",
+          "title": "A house of stone, light and affection.",
+          "room": "The Grand Staircase",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W07.jpg",
+          "full": "./images/full/stella/W07.jpg"
+        },
+        {
+          "id": "stella-w08",
+          "num": "08",
+          "code": "W08",
+          "group": "stella",
+          "title": "A house that remembers happy days.",
+          "room": "The Entrance Corridor",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W08.jpg",
+          "full": "./images/full/stella/W08.jpg"
+        },
+        {
+          "id": "stella-w09",
+          "num": "09",
+          "code": "W09",
+          "group": "stella",
+          "title": "Our house is open for your vows.",
+          "room": "The Grand Hall Doorway",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W09.jpg",
+          "full": "./images/full/stella/W09.jpg"
+        },
+        {
+          "id": "stella-w10",
+          "num": "10",
+          "code": "W10",
+          "group": "stella",
+          "title": "Be our guests on your wedding day.",
+          "room": "The Grand Hall Threshold",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W10.jpg",
+          "full": "./images/full/stella/W10.jpg"
+        },
+        {
+          "id": "stella-w11",
+          "num": "11",
+          "code": "W11",
+          "group": "stella",
+          "title": "Beneath Robert Adam's roof, together.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W11.jpg",
+          "full": "./images/full/stella/W11.jpg"
+        },
+        {
+          "id": "stella-w12",
+          "num": "12",
+          "code": "W12",
+          "group": "stella",
+          "title": "Every chair filled with people you love.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W12.jpg",
+          "full": "./images/full/stella/W12.jpg"
+        },
+        {
+          "id": "stella-w13",
+          "num": "13",
+          "code": "W13",
+          "group": "stella",
+          "title": "Beside the tall windows, just you two.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W13.jpg",
+          "full": "./images/full/stella/W13.jpg"
+        },
+        {
+          "id": "stella-w14",
+          "num": "14",
+          "code": "W14",
+          "group": "stella",
+          "title": "A table set for all you cherish.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W14.jpg",
+          "full": "./images/full/stella/W14.jpg"
+        },
+        {
+          "id": "stella-w15",
+          "num": "15",
+          "code": "W15",
+          "group": "stella",
+          "title": "May every room ring with laughter.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W15.jpg",
+          "full": "./images/full/stella/W15.jpg"
+        },
+        {
+          "id": "stella-w16",
+          "num": "16",
+          "code": "W16",
+          "group": "stella",
+          "title": "May your first dance never hurry.",
+          "room": "The Grand Hall",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W16.jpg",
+          "full": "./images/full/stella/W16.jpg"
+        },
+        {
+          "id": "stella-w17",
+          "num": "17",
+          "code": "W17",
+          "group": "stella",
+          "title": "Since 1794, a house for celebration.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W17.jpg",
+          "full": "./images/full/stella/W17.jpg"
+        },
+        {
+          "id": "stella-w18",
+          "num": "18",
+          "code": "W18",
+          "group": "stella",
+          "title": "Your wedding, hosted with quiet pride.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W18.jpg",
+          "full": "./images/full/stella/W18.jpg"
+        },
+        {
+          "id": "stella-w19",
+          "num": "19",
+          "code": "W19",
+          "group": "stella",
+          "title": "All the warmth of a private house.",
+          "room": "The Saloon",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W19.jpg",
+          "full": "./images/full/stella/W19.jpg"
+        },
+        {
+          "id": "stella-w20",
+          "num": "20",
+          "code": "W20",
+          "group": "stella",
+          "title": "A calm, luminous place to marry.",
+          "room": "The Robert Adam Room",
+          "tag": "Wedding",
+          "thumb": "./images/thumb/stella/W20.jpg",
+          "full": "./images/full/stella/W20.jpg"
+        }
+      ]
+    },
+    "corporate": {
+      "key": "corporate",
+      "label": "Corporate & Free Tours",
+      "kind": "Corporate",
+      "description": "Seventeen corporate event formats plus three crafts-led Tuesday 2pm free guided tour posters.",
+      "count": 20,
+      "items": [
+        {
+          "id": "corporate-c01",
+          "num": "01",
+          "code": "C01",
+          "group": "corporate",
+          "title": "Welcome your clients up the grand stair.",
+          "room": "The Grand Staircase",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C01.jpg",
+          "full": "./images/full/corporate/C01.jpg"
+        },
+        {
+          "id": "corporate-c02",
+          "num": "02",
+          "code": "C02",
+          "group": "corporate",
+          "title": "Your partners will notice the ceiling.",
+          "room": "The Grand Staircase",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C02.jpg",
+          "full": "./images/full/corporate/C02.jpg"
+        },
+        {
+          "id": "corporate-c03",
+          "num": "03",
+          "code": "C03",
+          "group": "corporate",
+          "title": "See the rooms. Meet the crafts.",
+          "room": "The Grand Staircase",
+          "tag": "Free Guided Tour",
+          "thumb": "./images/thumb/corporate/C03.jpg",
+          "full": "./images/full/corporate/C03.jpg"
+        },
+        {
+          "id": "corporate-c04",
+          "num": "04",
+          "code": "C04",
+          "group": "corporate",
+          "title": "Step upstairs for Tuesday's free tour.",
+          "room": "The Grand Staircase",
+          "tag": "Free Guided Tour",
+          "thumb": "./images/thumb/corporate/C04.jpg",
+          "full": "./images/full/corporate/C04.jpg"
+        },
+        {
+          "id": "corporate-c05",
+          "num": "05",
+          "code": "C05",
+          "group": "corporate",
+          "title": "From morning briefing to evening toast.",
+          "room": "The Grand Staircase",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C05.jpg",
+          "full": "./images/full/corporate/C05.jpg"
+        },
+        {
+          "id": "corporate-c06",
+          "num": "06",
+          "code": "C06",
+          "group": "corporate",
+          "title": "Opened in 1794. Hosting Glasgow today.",
+          "room": "The Grand Staircase",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C06.jpg",
+          "full": "./images/full/corporate/C06.jpg"
+        },
+        {
+          "id": "corporate-c07",
+          "num": "07",
+          "code": "C07",
+          "group": "corporate",
+          "title": "Gather 250 without losing the warmth.",
+          "room": "The Grand Staircase",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C07.jpg",
+          "full": "./images/full/corporate/C07.jpg"
+        },
+        {
+          "id": "corporate-c08",
+          "num": "08",
+          "code": "C08",
+          "group": "corporate",
+          "title": "Curious inside? Join us Tuesday at 2pm.",
+          "room": "The Entrance Corridor",
+          "tag": "Free Guided Tour",
+          "thumb": "./images/thumb/corporate/C08.jpg",
+          "full": "./images/full/corporate/C08.jpg"
+        },
+        {
+          "id": "corporate-c09",
+          "num": "09",
+          "code": "C09",
+          "group": "corporate",
+          "title": "Good company deserves good architecture.",
+          "room": "The Grand Hall Doorway",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C09.jpg",
+          "full": "./images/full/corporate/C09.jpg"
+        },
+        {
+          "id": "corporate-c10",
+          "num": "10",
+          "code": "C10",
+          "group": "corporate",
+          "title": "Give your guests a real room.",
+          "room": "The Grand Hall Threshold",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C10.jpg",
+          "full": "./images/full/corporate/C10.jpg"
+        },
+        {
+          "id": "corporate-c11",
+          "num": "11",
+          "code": "C11",
+          "group": "corporate",
+          "title": "Host them under Robert Adam's roof.",
+          "room": "The Grand Hall",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C11.jpg",
+          "full": "./images/full/corporate/C11.jpg"
+        },
+        {
+          "id": "corporate-c12",
+          "num": "12",
+          "code": "C12",
+          "group": "corporate",
+          "title": "A fine room sharpens every speech.",
+          "room": "The Grand Hall",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C12.jpg",
+          "full": "./images/full/corporate/C12.jpg"
+        },
+        {
+          "id": "corporate-c13",
+          "num": "13",
+          "code": "C13",
+          "group": "corporate",
+          "title": "Evening receptions with room to talk.",
+          "room": "The Grand Hall",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C13.jpg",
+          "full": "./images/full/corporate/C13.jpg"
+        },
+        {
+          "id": "corporate-c14",
+          "num": "14",
+          "code": "C14",
+          "group": "corporate",
+          "title": "One hundred and eighty at table.",
+          "room": "The Grand Hall",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C14.jpg",
+          "full": "./images/full/corporate/C14.jpg"
+        },
+        {
+          "id": "corporate-c15",
+          "num": "15",
+          "code": "C15",
+          "group": "corporate",
+          "title": "A proper hall for a proper gala.",
+          "room": "The Grand Hall",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C15.jpg",
+          "full": "./images/full/corporate/C15.jpg"
+        },
+        {
+          "id": "corporate-c16",
+          "num": "16",
+          "code": "C16",
+          "group": "corporate",
+          "title": "Where Glasgow meets to decide.",
+          "room": "The Grand Hall",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C16.jpg",
+          "full": "./images/full/corporate/C16.jpg"
+        },
+        {
+          "id": "corporate-c17",
+          "num": "17",
+          "code": "C17",
+          "group": "corporate",
+          "title": "Bring your board to the Saloon.",
+          "room": "The Saloon",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C17.jpg",
+          "full": "./images/full/corporate/C17.jpg"
+        },
+        {
+          "id": "corporate-c18",
+          "num": "18",
+          "code": "C18",
+          "group": "corporate",
+          "title": "Calm rooms for serious decisions.",
+          "room": "The Saloon",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C18.jpg",
+          "full": "./images/full/corporate/C18.jpg"
+        },
+        {
+          "id": "corporate-c19",
+          "num": "19",
+          "code": "C19",
+          "group": "corporate",
+          "title": "Meet beneath stained glass and oak.",
+          "room": "The Saloon",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C19.jpg",
+          "full": "./images/full/corporate/C19.jpg"
+        },
+        {
+          "id": "corporate-c20",
+          "num": "20",
+          "code": "C20",
+          "group": "corporate",
+          "title": "Daylight, crystal and clear thinking.",
+          "room": "The Robert Adam Room",
+          "tag": "Corporate",
+          "thumb": "./images/thumb/corporate/C20.jpg",
+          "full": "./images/full/corporate/C20.jpg"
+        }
+      ]
+    }
+  },
+  "compareScenes": [
+    {
+      "num": "01",
+      "code": "W01",
+      "title": "Step up into the candlelight.",
+      "room": "The Grand Staircase",
+      "brides": {
+        "masha": "masha-w01",
+        "brono": "brono-w01",
+        "stella": "stella-w01"
+      }
+    },
+    {
+      "num": "02",
+      "code": "W02",
+      "title": "Pause on the landing. Take it in.",
+      "room": "The Grand Staircase",
+      "brides": {
+        "masha": "masha-w02",
+        "brono": "brono-w02",
+        "stella": "stella-w02"
+      }
+    },
+    {
+      "num": "03",
+      "code": "W03",
+      "title": "The whole house, dressed for your day.",
+      "room": "The Grand Staircase",
+      "brides": {
+        "masha": "masha-w03",
+        "brono": "brono-w03",
+        "stella": "stella-w03"
+      }
+    },
+    {
+      "num": "04",
+      "code": "W04",
+      "title": "Walk hand in hand up the stairs.",
+      "room": "The Grand Staircase",
+      "brides": {
+        "masha": "masha-w04",
+        "brono": "brono-w04",
+        "stella": "stella-w04"
+      }
+    },
+    {
+      "num": "05",
+      "code": "W05",
+      "title": "Kind hosts. Grand rooms. Happy tears.",
+      "room": "The Grand Staircase",
+      "brides": {
+        "masha": "masha-w05",
+        "brono": "brono-w05",
+        "stella": "stella-w05"
+      }
+    },
+    {
+      "num": "06",
+      "code": "W06",
+      "title": "From the first step to the waltz.",
+      "room": "The Grand Staircase",
+      "brides": {
+        "masha": "masha-w06",
+        "brono": "brono-w06",
+        "stella": "stella-w06"
+      }
+    },
+    {
+      "num": "07",
+      "code": "W07",
+      "title": "A house of stone, light and affection.",
+      "room": "The Grand Staircase",
+      "brides": {
+        "masha": "masha-w07",
+        "brono": "brono-w07",
+        "stella": "stella-w07"
+      }
+    },
+    {
+      "num": "08",
+      "code": "W08",
+      "title": "A house that remembers happy days.",
+      "room": "The Entrance Corridor",
+      "brides": {
+        "masha": "masha-w08",
+        "brono": "brono-w08",
+        "stella": "stella-w08"
+      }
+    },
+    {
+      "num": "09",
+      "code": "W09",
+      "title": "Our house is open for your vows.",
+      "room": "The Grand Hall Doorway",
+      "brides": {
+        "masha": "masha-w09",
+        "brono": "brono-w09",
+        "stella": "stella-w09"
+      }
+    },
+    {
+      "num": "10",
+      "code": "W10",
+      "title": "Be our guests on your wedding day.",
+      "room": "The Grand Hall Threshold",
+      "brides": {
+        "masha": "masha-w10",
+        "brono": "brono-w10",
+        "stella": "stella-w10"
+      }
+    },
+    {
+      "num": "11",
+      "code": "W11",
+      "title": "Beneath Robert Adam's roof, together.",
+      "room": "The Grand Hall",
+      "brides": {
+        "masha": "masha-w11",
+        "brono": "brono-w11",
+        "stella": "stella-w11"
+      }
+    },
+    {
+      "num": "12",
+      "code": "W12",
+      "title": "Every chair filled with people you love.",
+      "room": "The Grand Hall",
+      "brides": {
+        "masha": "masha-w12",
+        "brono": "brono-w12",
+        "stella": "stella-w12"
+      }
+    },
+    {
+      "num": "13",
+      "code": "W13",
+      "title": "Beside the tall windows, just you two.",
+      "room": "The Grand Hall",
+      "brides": {
+        "masha": "masha-w13",
+        "brono": "brono-w13",
+        "stella": "stella-w13"
+      }
+    },
+    {
+      "num": "14",
+      "code": "W14",
+      "title": "A table set for all you cherish.",
+      "room": "The Grand Hall",
+      "brides": {
+        "masha": "masha-w14",
+        "brono": "brono-w14",
+        "stella": "stella-w14"
+      }
+    },
+    {
+      "num": "15",
+      "code": "W15",
+      "title": "May every room ring with laughter.",
+      "room": "The Grand Hall",
+      "brides": {
+        "masha": "masha-w15",
+        "brono": "brono-w15",
+        "stella": "stella-w15"
+      }
+    },
+    {
+      "num": "16",
+      "code": "W16",
+      "title": "May your first dance never hurry.",
+      "room": "The Grand Hall",
+      "brides": {
+        "masha": "masha-w16",
+        "brono": "brono-w16",
+        "stella": "stella-w16"
+      }
+    },
+    {
+      "num": "17",
+      "code": "W17",
+      "title": "Since 1794, a house for celebration.",
+      "room": "The Saloon",
+      "brides": {
+        "masha": "masha-w17",
+        "brono": "brono-w17",
+        "stella": "stella-w17"
+      }
+    },
+    {
+      "num": "18",
+      "code": "W18",
+      "title": "Your wedding, hosted with quiet pride.",
+      "room": "The Saloon",
+      "brides": {
+        "masha": "masha-w18",
+        "brono": "brono-w18",
+        "stella": "stella-w18"
+      }
+    },
+    {
+      "num": "19",
+      "code": "W19",
+      "title": "All the warmth of a private house.",
+      "room": "The Saloon",
+      "brides": {
+        "masha": "masha-w19",
+        "brono": "brono-w19",
+        "stella": "stella-w19"
+      }
+    },
+    {
+      "num": "20",
+      "code": "W20",
+      "title": "A calm, luminous place to marry.",
+      "room": "The Robert Adam Room",
+      "brides": {
+        "masha": "masha-w20",
+        "brono": "brono-w20",
+        "stella": "stella-w20"
+      }
+    }
+  ]
+}
