@@ -3,10 +3,10 @@
  "slug": "saloon",
  "revision": 1,
  "captured": "2026-07-11",
- "configSha256": "6b0441e1e85bbcecd12bdd5eaf8745eb7b4502714f1299ef8d48015f778ce216",
+ "configSha256": "5e098585f1e0ab0796c9ce79904e660d9c8a80368758799b53ae747ff12ac740",
  "methodRevision": 2,
  "tools": {
-  "commit": "7e4f64174bfb259dda39239b1d4b4f2e349d8f51",
+  "commit": "e540afe9bc7bd06a6dcde94db0baf28e42027224",
   "dirty": false,
   "relief": {
    "walls": {
@@ -1245,8 +1245,8 @@
    "name": "Grand piano",
    "mesh": "thing-piano.bin",
    "picture": "thing-piano.webp",
-   "vertices": 2561,
-   "triangles": 2154,
+   "vertices": 2531,
+   "triangles": 2129,
    "bounds": {
     "min": [
      -6.013607501983643,
@@ -1264,13 +1264,13 @@
     "mirror": null,
     "holes": {
      "longest": 0.9,
-     "closed": 38,
-     "trianglesAdded": 141,
-     "longestClosed": 0.713,
+     "closed": 36,
+     "trianglesAdded": 126,
+     "longestClosed": 0.705,
      "leftOpen": 1,
      "shortestLeftOpen": 1.249,
      "outlinesLeft": 0,
-     "looseEdges": 597
+     "looseEdges": 617
     }
    }
   },
@@ -1314,6 +1314,31 @@
      "looseEdges": 178
     }
    }
+  },
+  {
+   "id": "loudspeaker",
+   "name": "Loudspeaker",
+   "mesh": "thing-loudspeaker.bin",
+   "picture": "thing-loudspeaker.webp",
+   "vertices": 291,
+   "triangles": 222,
+   "bounds": {
+    "min": [
+     5.445706367492676,
+     0.0,
+     -0.09546977281570435
+    ],
+    "max": [
+     6.019827365875244,
+     0.6508051156997681,
+     0.2284451127052307
+    ]
+   },
+   "source": "scan-mesh",
+   "repair": {
+    "mirror": null,
+    "holes": null
+   }
   }
  ],
  "files": {
@@ -1338,24 +1363,24 @@
    "sha256": "7543211cc40dc8a1732afbf31e47e6ffd0a4bf8b25892ab8a310875c53f7c79b"
   },
   "floor-1463.webp": {
-   "bytes": 337436,
-   "sha256": "9b000b9c1240933449731a0c085d78ed5765bdd43c03ddb59504d1daf73cd1a1"
+   "bytes": 337428,
+   "sha256": "da6336db166f351a67f6e05e1299bad3d95dfbe4cc452279f5f956fc36a07235"
   },
   "floor-732.webp": {
-   "bytes": 57510,
-   "sha256": "09c59c1eadf15359793b0007685c4eb806d655e79abb7582447b9450a974c509"
+   "bytes": 57580,
+   "sha256": "a44c3e5cef40047b28724462119301a82d5c4284811cb4759f1889612b7c5ecc"
   },
   "ceiling-relief.bin": {
    "bytes": 35724,
    "sha256": "86e6ebf3a27891e269482673770919a44e965e0e2148a4ba4db80f9a65af29b9"
   },
   "thing-piano.bin": {
-   "bytes": 64160,
-   "sha256": "8c74d8e7b8d5bdd119822bbef690698d3f030512e3e9b889e7dcf93bfcfa6f85"
+   "bytes": 63412,
+   "sha256": "900f8b522300fe52e9fcd038d34a68b5ccff8be1042f56908684b26e36bd4997"
   },
   "thing-piano.webp": {
-   "bytes": 91002,
-   "sha256": "e698431d605fc089a0d98ec771a2808f570d5db4054b1ff055a81edb114647fa"
+   "bytes": 90900,
+   "sha256": "075eba52d30ee5e29e2345ce38d94d5145c85a0eab9313fb1a79c0e0058aab78"
   },
   "thing-counter.bin": {
    "bytes": 28088,
@@ -1364,6 +1389,14 @@
   "thing-counter.webp": {
    "bytes": 47244,
    "sha256": "95d1a79e7220cd9746414fa532d4168b1d1b7f99d14f492361b97d27ff976612"
+  },
+  "thing-loudspeaker.bin": {
+   "bytes": 7168,
+   "sha256": "c6807ceaebe96cc45e4f7545bbbe182d3d34f446f98c88dcb0dc0eee965d68b0"
+  },
+  "thing-loudspeaker.webp": {
+   "bytes": 22302,
+   "sha256": "476fa21128ba310649ded3f665dd10892cf37d5dea1a30e72160430ce90e501b"
   }
  }
 }

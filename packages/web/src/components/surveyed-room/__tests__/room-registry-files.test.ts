@@ -68,17 +68,6 @@ function filesUnder(folder: string): Map<string, Uint8Array> {
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const text = (bytes: Uint8Array): string => Buffer.from(bytes).toString("utf-8");
 
-/**
- * A file as it was published. A published set is byte-exact in git
- * (.gitattributes), so a checkout holds each file as published. A JSON file
- * that a tool or an older checkout has given CRLF line ends is read as the
- * published file all the same: the record's count and hash are of the
- * published bytes, which are what a Linux build serves.
- */
-function asPublished(name: string, bytes: Uint8Array): Uint8Array {
-  return name.endsWith(".json") ? Buffer.from(Buffer.from(bytes).toString("latin1").replace(/\r\n/g, "\n"), "latin1") : bytes;
-}
-
 /** The record in `files`, read by the web's own reader, and its detail block; or why it cannot be read. */
 function readRecord(files: ReadonlyMap<string, Uint8Array>): { readonly record: SurveyRecord; readonly raw: unknown } | string {
   const bytes = files.get("survey.json");
@@ -125,9 +114,10 @@ function setFaults(entry: SurveyedRoomEntry, files: ReadonlyMap<string, Uint8Arr
       faults.push(`${name}: missing`);
       continue;
     }
-    const published = asPublished(name, bytes);
-    if (published.byteLength !== want.bytes) faults.push(`${name}: ${String(published.byteLength)} bytes, the record's ${String(want.bytes)}`);
-    else if (sha256(published) !== want.sha256) faults.push(`${name}: not the file the record lists (its SHA-256 differs)`);
+    // The bytes on disk, as they are: a published set is byte-exact in git (.gitattributes), so a file whose
+    // line ends a tool or a checkout has changed is another file, and is refused like any other change.
+    if (bytes.byteLength !== want.bytes) faults.push(`${name}: ${String(bytes.byteLength)} bytes, the record's ${String(want.bytes)}`);
+    else if (sha256(bytes) !== want.sha256) faults.push(`${name}: not the file the record lists (its SHA-256 differs)`);
   }
   for (const name of files.keys()) if (name !== "survey.json" && !listed.has(name)) faults.push(`${name}: not listed by the record`);
   return faults;
@@ -169,8 +159,8 @@ describe("what holds an entry to its files", () => {
     return bytes;
   }
 
-  it("counts the Saloon's whole set: its record, its eight files, its two things' four, the tiles' index and 288 tiles", () => {
-    expect(files.size).toBe(302);
+  it("counts the Saloon's whole set: its record, its eight files, its three things' six, the tiles' index and 288 tiles", () => {
+    expect(files.size).toBe(304);
   });
 
   it("refuses a folder without its record, a file missing, and a file the record does not list", () => {
@@ -200,11 +190,16 @@ describe("what holds an entry to its files", () => {
     expect(setFaults({ ...saloon, slug: "reception-room" }, files)).toEqual(["survey.json: the record is of saloon, the entry of reception-room"]);
   });
 
-  it("reads a checkout's CRLF index as the file published", () => {
+  it("refuses a listed JSON file whose line ends have been changed", () => {
     // The folder is byte-exact in git, so the index on disk is as published on every checkout, Windows' too.
-    const index = text(bytesOf("detail/index.json"));
+    // Given CRLF line ends it still reads as JSON, and it is no longer the file the record lists.
+    const published = bytesOf("detail/index.json");
+    const index = text(published);
     expect(index).not.toContain("\r\n");
-    expect(setFaults(saloon, altered((set) => set.set("detail/index.json", Buffer.from(index.replace(/\n/g, "\r\n"), "utf-8"))))).toEqual([]);
+    const changed = Buffer.from(index.replace(/\n/g, "\r\n"), "utf-8");
+    expect(changed.byteLength).toBeGreaterThan(published.byteLength);
+    expect(setFaults(saloon, altered((set) => set.set("detail/index.json", changed))))
+      .toEqual([`detail/index.json: ${String(changed.byteLength)} bytes, the record's ${String(published.byteLength)}`]);
   });
 });
 
@@ -251,7 +246,7 @@ describe("the Saloon as listed, through the planner's own load", () => {
     // the planner's own reader and held by the load to the counts and the bounds its record gives; here it is
     // held to the room as well: nothing of it under the floor, and its lowest corner within 2 cm of the floor.
     const listed = room.record.things ?? [];
-    expect(listed.map((thing) => thing.id)).toEqual(["piano", "counter"]);
+    expect(listed.map((thing) => thing.id)).toEqual(["piano", "counter", "loudspeaker"]);
     expect(room.things.map((thing) => [thing.id, thing.positions.length / 3, thing.indices.length / 3, thing.picture]))
       .toEqual(listed.map((thing) => [thing.id, thing.vertices, thing.triangles, thing.picture]));
     for (const thing of room.things) {
