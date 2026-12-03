@@ -47,6 +47,15 @@ approval gate.
 
 The pre-deploy command and its timeout live in `.railway/railway.ts`, Railway's new format, and reach Railway's stored settings through a reviewed apply. Until T-722 they were in `railway.json`, which was deleted because Railway stops reading such files on 1 December 2026: [the Railway config move](../operations/railway-config-move.md).
 
+## Reversing a data migration
+
+The migrator only goes forward. A migration that rewrites rows can carry a
+guarded reverse at `packages/api/drizzle/reverse/<tag>.sql`, which an operator
+runs in one transaction, a dry run first, with
+`dist/scripts/reverse-data-migration.js` (`--host` names the database, `--apply`
+commits). It leaves the forward migration's ledger row in place. The convention,
+and T-773's rollback order, are in [Room floors](room-floors.md).
+
 ## Evidence
 
 `packages/api/src/__tests__/migrate-before-deploy-postgres.test.ts` on the

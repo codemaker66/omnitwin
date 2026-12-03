@@ -96,7 +96,11 @@ to the same cases). `venue` is optional and only ever `trades-hall-glasgow`.
 
 - **`get_venue`** — name, address, time zone (from `venues.timezone`), the
   official website, and every live room from `spaces`: width/length/height and
-  floor area computed from `floor_plan_outline`, plus the four layouts
+  floor area computed from `floor_plan_outline`, except where
+  `PUBLISHED_ROOM_SIZES` records a room's width, length and area (Trades Hall's
+  three shaped rooms keep the figures they had before their stored outlines
+  became their drawn floors, until Blake decides what to publish: T-793; see
+  [Room floors](room-floors.md)), plus the four layouts
   (theatre, classroom, dinner, reception). A layout figure is the venue's
   published number with its citation (`capacitySource`), or `null` with a
   "Not published" note. Nothing is estimated from dimensions.
