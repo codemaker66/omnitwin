@@ -22,8 +22,9 @@ import { z } from "zod";
 // accepts only the disposable 127.0.0.1:55477/venviewer_integration_test
 // target, never DATABASE_URL or an env file, and then:
 //   1. migrates it to this checkout's journal, refusing a drifted one;
-//   2. seeds it (src/db/seed.ts) only while it has no Trades Hall venue: the
-//      suite deletes what it writes, so a seeded database is reused as it is;
+//   2. seeds it (src/db/seed.ts) only while it is empty of the seed: the
+//      suite deletes what it writes, so a fully seeded database is reused as
+//      it is, and a partly seeded one is refused, never run or seeded over;
 //   3. runs the suite through vitest.integration.config.ts and fails unless
 //      its JSON report shows every one of the suite's tests ran and passed.
 //      The suite skips itself without its variable, and a skip is never green.
@@ -42,8 +43,32 @@ export const INTEGRATION_TEST_DATABASE_VARIABLE = "VENVIEWER_INTEGRATION_TEST_DA
 /** The database the suite accepts, on the disposable cluster's loopback port. */
 export const INTEGRATION_TEST_DATABASE = "venviewer_integration_test";
 
-/** The venue the seed writes and the suite plans in. */
+/** The venue the seed writes first, and the suite plans in. */
 const SEEDED_VENUE_SLUG = "trades-hall-glasgow";
+
+/**
+ * The fixture mark seed.ts puts on every row it writes (bookings.fixture_source,
+ * migration 0073; nothing else sets it). Its last write is the venue's diary
+ * week, every booking with its event in one transaction (insertBoundBookings),
+ * so those bookings are there only when the whole seed ran.
+ */
+const SEED_FIXTURE_SOURCE = "seed:trades-hall-demo";
+
+/** How far the seed got: its first write (the venue) and its last (the diary week). */
+export interface SeedProgress { readonly venue: boolean; readonly diary: boolean }
+
+/**
+ * Whether to seed: an empty database is seeded, a complete seed is reused,
+ * and anything between is refused. A seed stopped after its first write (a
+ * kill at the time limit, a constraint error) would otherwise be taken for a
+ * seeded database on every later run, which then fails on a partial fixture.
+ */
+export function seedPlan(progress: SeedProgress): "seed" | "reuse" {
+  if (!progress.venue && !progress.diary) return "seed";
+  if (progress.venue && progress.diary) return "reuse";
+  throw new Error(`partial seed: drop and recreate ${INTEGRATION_TEST_DATABASE} (the ${SEEDED_VENUE_SLUG} venue is `
+    + `${progress.venue ? "present" : "missing"} and the seed's diary week is ${progress.diary ? "present" : "missing"})`);
+}
 
 const REFUSAL = `The integration suite requires its disposable 127.0.0.1:55477/${INTEGRATION_TEST_DATABASE} target without URL parameters`;
 
@@ -145,19 +170,22 @@ async function qualifyMigrations(target: string) {
   }
 }
 
-async function seededVenuePresent(target: string): Promise<boolean> {
+async function seedProgress(target: string): Promise<SeedProgress> {
   const pool = gatePool(target, "integration-db-seed-check");
   try {
-    const row = (await pool.query<{ present: boolean }>(
-      "SELECT EXISTS (SELECT 1 FROM venues WHERE slug = $1) AS present", [SEEDED_VENUE_SLUG],
+    const row = (await pool.query<{ venue: boolean; diary: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM venues WHERE slug = $1) AS venue,
+        EXISTS (SELECT 1 FROM bookings JOIN venues ON venues.id = bookings.venue_id
+          WHERE venues.slug = $1 AND bookings.fixture_source = $2) AS diary`,
+      [SEEDED_VENUE_SLUG, SEED_FIXTURE_SOURCE],
     )).rows[0];
-    return row?.present === true;
+    return { venue: row?.venue === true, diary: row?.diary === true };
   } finally {
     await pool.end();
   }
 }
 
-interface Execution { code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }
+export interface Execution { code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }
 
 /** No shell, and no inherited generic database target: each child gets only what is named here. */
 function childEnv(): NodeJS.ProcessEnv {
@@ -185,7 +213,7 @@ function runChild(args: readonly string[], env: NodeJS.ProcessEnv, timeoutMs: nu
   });
 }
 
-function failed(execution: Execution): boolean {
+export function failed(execution: Execution): boolean {
   return execution.code !== 0 || execution.signal !== null || execution.timedOut;
 }
 
@@ -246,6 +274,17 @@ export function requireCompleteIntegrationReport(input: unknown, root: string = 
   return { file: file.name, passed: report.numPassedTests, skipped: 0 };
 }
 
+/**
+ * The suite's verdict: its exit first, then its report, which is read only
+ * after a clean exit. A run can exit 1 with a report that says every test
+ * passed (an unhandled error after the last test), so the report alone never
+ * passes a run.
+ */
+export async function requireSuitePassed(execution: Execution, readReport: () => Promise<unknown>, root: string = apiRoot) {
+  if (failed(execution)) throw new Error(`Integration suite failed (${describeExecution(execution)})`);
+  return requireCompleteIntegrationReport(await readReport(), root);
+}
+
 export async function runIntegrationPostgresTests(): Promise<void> {
   // A missing or unsafe target fails before any pool, DDL or output.
   const target = requireIntegrationTestDatabaseUrl(process.env[INTEGRATION_TEST_DATABASE_VARIABLE]);
@@ -257,20 +296,20 @@ export async function runIntegrationPostgresTests(): Promise<void> {
     await access(join(apiRoot, INTEGRATION_TEST_FILE));
     receipt["migration"] = await qualifyMigrations(target);
     receipt["stage"] = "seed";
-    if (await seededVenuePresent(target)) {
-      receipt["seed"] = { ran: false, reason: `the ${SEEDED_VENUE_SLUG} venue is already present` };
+    const before = await seedProgress(target);
+    if (seedPlan(before) === "reuse") {
+      receipt["seed"] = { ran: false, reason: "the seed is complete: its venue and its diary week are present" };
     } else {
       const seed = await runSeed(target);
       receipt["seed"] = { ran: true, execution: seed };
       if (failed(seed)) throw new Error(`Seeding the integration database failed (${describeExecution(seed)})`);
-      if (!await seededVenuePresent(target)) throw new Error(`The seed left no ${SEEDED_VENUE_SLUG} venue`);
+      if (seedPlan(await seedProgress(target)) !== "reuse") throw new Error("The seed exited 0 but left its diary week unwritten");
     }
     receipt["stage"] = "tests";
     const reportPath = join(outputDirectory, "vitest.json");
     const execution = await runSuite(target, reportPath);
     receipt["execution"] = execution;
-    if (failed(execution)) throw new Error(`Integration suite failed (${describeExecution(execution)})`);
-    receipt["tests"] = requireCompleteIntegrationReport(JSON.parse(await readFile(reportPath, "utf8")));
+    receipt["tests"] = await requireSuitePassed(execution, async () => JSON.parse(await readFile(reportPath, "utf8")) as unknown);
     receipt["status"] = "passed";
   } catch (error) {
     receipt["status"] = "failed";

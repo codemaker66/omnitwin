@@ -3,18 +3,31 @@ import { describe, expect, it } from "vitest";
 import {
   INTEGRATION_TEST_FILE,
   assertIntegrationMigrationJournal,
+  failed,
   requireCompleteIntegrationReport,
   requireIntegrationTestDatabaseUrl,
+  requireSuitePassed,
+  seedPlan,
 } from "../scripts/run-integration-postgres-tests.js";
 
 // ---------------------------------------------------------------------------
 // The integration suite's CI gate (T-794), its pure checks: no database.
 // The target guard's refusals are integration-database-target.test.ts's;
-// here, only that the gate never skips. Every URL here is synthetic.
+// here, only that the gate never skips. Every URL here is synthetic. The
+// seed decision's queries run on a real database in the gate itself.
 // ---------------------------------------------------------------------------
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const ci = "postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test";
+
+/** A clean report of a three-test run of the suite, in Vitest's JSON shape. */
+const passed = { status: "passed" };
+const file = { name: join(apiRoot, INTEGRATION_TEST_FILE), status: "passed", assertionResults: [passed, passed, passed] };
+const report = {
+  success: true, numFailedTests: 0, numFailedTestSuites: 0,
+  numPendingTests: 0, numPendingTestSuites: 0, numTodoTests: 0,
+  numPassedTests: 3, numTotalTests: 3, testResults: [file],
+};
 
 describe("the integration suite's required PostgreSQL gate", () => {
   it("takes the disposable target and refuses to run without one, where the suite alone would skip", () => {
@@ -41,14 +54,7 @@ describe("the integration suite's required PostgreSQL gate", () => {
   });
 
   it("passes only a report in which the suite's one file ran every test and passed", () => {
-    const passed = { status: "passed" };
     const skipped = { status: "skipped" };
-    const file = { name: join(apiRoot, INTEGRATION_TEST_FILE), status: "passed", assertionResults: [passed, passed, passed] };
-    const report = {
-      success: true, numFailedTests: 0, numFailedTestSuites: 0,
-      numPendingTests: 0, numPendingTestSuites: 0, numTodoTests: 0,
-      numPassedTests: 3, numTotalTests: 3, testResults: [file],
-    };
     expect(requireCompleteIntegrationReport(report, apiRoot)).toMatchObject({ passed: 3, skipped: 0 });
     // Vitest writes forward slashes on Windows too.
     expect(requireCompleteIntegrationReport({ ...report, testResults: [{ ...file, name: file.name.replaceAll("\\", "/") }] },
@@ -65,5 +71,29 @@ describe("the integration suite's required PostgreSQL gate", () => {
       { ...report, testResults: [{ ...file, assertionResults: [] }] },
       { ...report, testResults: [{ ...file, name: join(apiRoot, "src/__tests__/auth.test.ts") }] },
     ]) expect(() => requireCompleteIntegrationReport(invalid, apiRoot)).toThrow();
+  });
+
+  it("refuses a run that did not exit cleanly before it reads the report, however clean the report", async () => {
+    const clean = { code: 0, signal: null, timedOut: false };
+    expect(failed(clean)).toBe(false);
+    await expect(requireSuitePassed(clean, () => Promise.resolve(report), apiRoot)).resolves.toMatchObject({ passed: 3 });
+
+    // An unhandled error after the last test: Vitest exits 1 and its report still says every test passed.
+    for (const execution of [{ ...clean, code: 1 }, { ...clean, code: null, signal: "SIGTERM" as const }, { ...clean, timedOut: true }]) {
+      expect(failed(execution)).toBe(true);
+      let read = false;
+      await expect(requireSuitePassed(execution, () => { read = true; return Promise.resolve(report); }, apiRoot))
+        .rejects.toThrow("Integration suite failed");
+      expect(read).toBe(false);
+    }
+  });
+
+  it("seeds an empty database, reuses a complete seed and refuses a partial one", () => {
+    expect(seedPlan({ venue: false, diary: false })).toBe("seed");
+    expect(seedPlan({ venue: true, diary: true })).toBe("reuse");
+    // A seed stopped after its first write (the venue) and before its last (the diary week).
+    expect(() => seedPlan({ venue: true, diary: false }))
+      .toThrow("partial seed: drop and recreate venviewer_integration_test");
+    expect(() => seedPlan({ venue: false, diary: true })).toThrow("partial seed");
   });
 });
