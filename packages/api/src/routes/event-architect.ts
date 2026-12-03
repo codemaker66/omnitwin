@@ -27,6 +27,7 @@ import {
 import { AIBudgetReachedError, venueAllowanceMeter, type AIUsageMeter } from "../services/ai-usage.js";
 import { loadEventBriefRoom, readEventBrief } from "../services/event-brief-draft.js";
 import { canAccessInternalEvent } from "../utils/query.js";
+import { PLACEMENT_OUT_OF_BOUNDS_CODE } from "../lib/placement-validation.js";
 import {
   EventArchitectCandidateNotFoundError,
   EventArchitectCatalogueNotReadyError,
@@ -36,6 +37,7 @@ import {
   EventArchitectOpsReviewEvidenceIntegrityError,
   EventArchitectOpsReviewIdempotencyConflictError,
   EventArchitectOpsReviewValidityError,
+  EventArchitectPlacementOutOfBoundsError,
   EventArchitectRequestDigestConflictError,
   EventArchitectSelectionConflictError,
   EventArchitectSourceNotFoundError,
@@ -115,6 +117,16 @@ function architectError(reply: FastifyReply, error: unknown): FastifyReply | nul
       error: "The canonical furniture catalogue is not ready for this generated plan",
       code: "ASSET_CATALOGUE_NOT_READY",
       details: { missingAssetIds: error.missingAssetIds },
+    });
+  }
+  if (error instanceof EventArchitectPlacementOutOfBoundsError) {
+    // A planner bug, not the requester's: logged, and answered with the
+    // layout routes' code so a client reads it as it reads theirs.
+    reply.log.error({ candidateId: error.candidateId, invalid: error.invalid }, "Event Architect planned a piece off its room's floor");
+    return reply.status(422).send({
+      error: "Event Architect planned a piece outside the room's floor plan, so nothing was saved.",
+      code: PLACEMENT_OUT_OF_BOUNDS_CODE,
+      details: { candidateId: error.candidateId, invalid: error.invalid },
     });
   }
   if (error instanceof EventArchitectSelectionConflictError) {

@@ -19,6 +19,7 @@ import {
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { HELD_PIECE_OMITTED_REFUSAL, noteOf } from "../lib/guest-plan-notes.js";
+import { placementOutOfBoundsBody, refusedPlacements, type InvalidPlacement } from "../lib/placement-validation.js";
 import { writeOrRefuse } from "../services/people-records.js";
 import { clerkTokenVerificationOptions, getUserByClerkId } from "../middleware/auth.js";
 import { resolveVerifiedClerkEmailWithFallback } from "../middleware/clerk-email.js";
@@ -114,7 +115,9 @@ export type AutoSavePersistResult =
   | { readonly status: "forbidden" }
   | { readonly status: "locked"; readonly reviewStatus: string }
   | { readonly status: "conflict"; readonly expectedRevision: number; readonly currentRevision: number }
-  | { readonly status: "held-piece-omitted" };
+  | { readonly status: "held-piece-omitted" }
+  /** Pieces new or moved off the room's floor; `index` is the position in the snapshot's updates. */
+  | { readonly status: "placement-out-of-bounds"; readonly invalid: readonly InvalidPlacement[] };
 
 export interface AutoSaveSnapshot {
   readonly expectedRevision: number;
@@ -363,7 +366,11 @@ export async function persistAutoSaveSnapshot(
     const [advanced] = await tx.update(configurations).set({
       revision: sql`${configurations.revision} + 1`,
       updatedAt: new Date(),
-    }).where(and(...conditions)).returning({ revision: configurations.revision, isPublicPreview: configurations.isPublicPreview });
+    }).where(and(...conditions)).returning({
+      revision: configurations.revision,
+      isPublicPreview: configurations.isPublicPreview,
+      spaceId: configurations.spaceId,
+    });
 
     if (advanced === undefined) {
       const current = await loadAutoSaveConfiguration(tx, configId);
@@ -373,6 +380,19 @@ export async function persistAutoSaveSnapshot(
         ? { status: "conflict", expectedRevision: snapshot.expectedRevision, currentRevision: current.revision }
         : currentAssessment;
     }
+
+    // Containment, as on the layout batches: every new or moved piece's
+    // centre must be on the room's floor, and a piece re-sent where it stands
+    // is not judged again (lib/placement-validation.ts). Judged after the
+    // revision advance, so a stale snapshot answers REVISION_CONFLICT first,
+    // and before any write; a refusal rolls the advance back.
+    const invalid = await refusedPlacements(tx, advanced.spaceId, configId, snapshot.updates.map((object) => ({
+      id: object.id,
+      positionX: object.position.x,
+      positionZ: object.position.z,
+    })));
+    if (invalid === null) throw new Error("Space outline missing for configuration");
+    if (invalid.length > 0) return refuse({ status: "placement-out-of-bounds", invalid });
 
     if (snapshot.deletes.length > 0) {
       // A guest plan's piece that holds a note goes only with a removal that
@@ -451,7 +471,7 @@ export async function persistAutoSaveSnapshot(
   });
 }
 
-function autoSaveErrorPayload(result: Exclude<AutoSavePersistResult, { status: "saved" }>): Record<string, unknown> {
+export function autoSaveErrorPayload(result: Exclude<AutoSavePersistResult, { status: "saved" }>): Record<string, unknown> {
   switch (result.status) {
     case "not_found":
       return { type: "error", code: "CONFIGURATION_NOT_FOUND", message: "Configuration not found" };
@@ -469,6 +489,11 @@ function autoSaveErrorPayload(result: Exclude<AutoSavePersistResult, { status: "
       };
     case "held-piece-omitted":
       return { type: "error", code: HELD_PIECE_OMITTED_REFUSAL.code, message: HELD_PIECE_OMITTED_REFUSAL.error };
+    case "placement-out-of-bounds": {
+      // The REST routes' 422 body as a frame: the same code, words and list.
+      const body = placementOutOfBoundsBody(result.invalid);
+      return { type: "error", code: body.code, message: body.error, details: body.details };
+    }
   }
 }
 

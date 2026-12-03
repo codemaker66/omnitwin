@@ -341,6 +341,39 @@ describe("auto-save retry scheduling", () => {
     }, 1)).toBe(false);
     expect(shouldScheduleBufferedFlush({ status: "locked", reviewStatus: "submitted" }, 1)).toBe(false);
     expect(shouldScheduleBufferedFlush(null, 1)).toBe(false);
+    // A snapshot refused for a piece off the floor waits for the client too.
+    expect(shouldScheduleBufferedFlush({
+      status: "placement-out-of-bounds",
+      invalid: [{ index: 0, positionX: 9, positionZ: 0 }],
+    }, 1)).toBe(false);
+  });
+});
+
+describe("auto-save placement refusal (T-773)", () => {
+  it("names the refused pieces in the error frame, in the REST routes' 422 shape", async () => {
+    const { autoSaveErrorPayload } = await import("../ws/auto-save.js");
+    const { placementOutOfBoundsBody } = await import("../lib/placement-validation.js");
+    const invalid = [{ index: 1, positionX: -5.5, positionZ: 3 }];
+    const body = placementOutOfBoundsBody(invalid);
+    expect(autoSaveErrorPayload({ status: "placement-out-of-bounds", invalid })).toEqual({
+      type: "error",
+      code: "PLACEMENT_OUT_OF_BOUNDS",
+      message: body.error,
+      details: { invalid },
+    });
+  });
+
+  it("judges a snapshot's pieces inside its transaction, after the revision advance and before any write", async () => {
+    const source = await readFile(new URL("../ws/auto-save.ts", import.meta.url), "utf8");
+    const persist = source.slice(source.indexOf("export async function persistAutoSaveSnapshot"));
+    const advance = persist.indexOf("const [advanced] = await tx.update(configurations)");
+    const judged = persist.indexOf("await refusedPlacements(tx, advanced.spaceId, configId,");
+    const refused = persist.indexOf('refuse({ status: "placement-out-of-bounds", invalid })');
+    const firstWrite = persist.indexOf("await tx.delete(placedObjects)");
+    expect(advance).toBeGreaterThan(0);
+    expect(judged).toBeGreaterThan(advance);
+    expect(refused).toBeGreaterThan(judged);
+    expect(firstWrite).toBeGreaterThan(refused);
   });
 });
 

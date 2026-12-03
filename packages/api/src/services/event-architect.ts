@@ -12,6 +12,7 @@ import {
   SelectEventArchitectCandidateInputSchema,
   FloorPlanOutlineSchema,
   deterministicEventArchitectUuid,
+  placementsOutsideFloor,
   runEventArchitect,
   sha256Hex,
   stableCanonicalJson,
@@ -25,7 +26,9 @@ import {
   type EventArchitectOpsReviewGate,
   type EventArchitectOpsReviewerAuthority,
   type EventArchitectRequest,
+  type FloorPlanPoint,
   type PersistedEventArchitectRun,
+  type PlacementOutsideFloor,
   type SelectEventArchitectCandidateInput,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
@@ -65,6 +68,18 @@ export class EventArchitectCatalogueNotReadyError extends Error {
     super("The canonical asset catalogue is not ready for this generated layout.");
     this.name = "EventArchitectCatalogueNotReadyError";
     this.missingAssetIds = missingAssetIds;
+  }
+}
+/** A generated candidate puts a piece's centre off its room's floor: a planner bug, refused before anything is written. */
+export class EventArchitectPlacementOutOfBoundsError extends Error {
+  readonly candidateId: string;
+  readonly invalid: readonly PlacementOutsideFloor[];
+
+  constructor(candidateId: string, invalid: readonly PlacementOutsideFloor[]) {
+    super("An Event Architect candidate places a piece off its room's floor.");
+    this.name = "EventArchitectPlacementOutOfBoundsError";
+    this.candidateId = candidateId;
+    this.invalid = invalid;
   }
 }
 export class EventArchitectSelectionConflictError extends Error {}
@@ -212,6 +227,33 @@ async function assertCatalogueReady(
   if (missing.length > 0) throw new EventArchitectCatalogueNotReadyError(missing);
 }
 
+/** What the floor guard reads of a candidate: its id and its pieces' floor positions. */
+export interface CandidatePlacements {
+  readonly candidateId: string;
+  readonly snapshot: { readonly objects: readonly { readonly position: { readonly x: number; readonly z: number } }[] };
+}
+
+/**
+ * The layout routes' containment rule, applied to every candidate a run would
+ * write: each piece is new, so each is judged against the frozen floor the
+ * engine planned in. The engine's own validator reports footprints outside
+ * the room as evidence and does not stop the write; this stops a centre off
+ * the floor, a planner bug, before anything is written. A run's stored
+ * payload lists all its candidates, so one bad candidate refuses the run.
+ */
+export function assertCandidatesOnFloor(
+  outline: readonly FloorPlanPoint[],
+  candidates: readonly CandidatePlacements[],
+): void {
+  for (const candidate of candidates) {
+    const invalid = placementsOutsideFloor(
+      candidate.snapshot.objects.map((object) => ({ positionX: object.position.x, positionZ: object.position.z })),
+      outline,
+    );
+    if (invalid.length > 0) throw new EventArchitectPlacementOutOfBoundsError(candidate.candidateId, invalid);
+  }
+}
+
 function snapshotIdFor(candidate: EventArchitectCandidate): string {
   return deterministicEventArchitectUuid(`canonical-snapshot:${candidate.snapshotDigest}`);
 }
@@ -234,6 +276,7 @@ export async function createEventArchitectRun(
 
   const request = await buildFrozenRequest(db, parsed, actor);
   const run = runEventArchitect(request);
+  assertCandidatesOnFloor(request.room.floorPlanOutline, run.candidates);
   await assertCatalogueReady(db, run.candidates);
 
   return db.transaction(async (tx) => {

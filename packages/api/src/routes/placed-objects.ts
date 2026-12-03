@@ -29,6 +29,8 @@ import {
   validatePlacementsInPolygon,
   loadSpacePolygon,
   placementOutOfBoundsBody,
+  placementsToRefuse,
+  refusedPlacements,
 } from "../lib/placement-validation.js";
 import {
   configurationRevisionEtag,
@@ -232,7 +234,8 @@ export async function placedObjectRoutes(
       return reply.status(result.status).send({ error: result.error, code: result.code });
     }
 
-    // Polygon containment check — reject placements outside the room.
+    // Containment: a new piece's centre must be on the room's floor
+    // (lib/placement-validation.ts).
     const outline = await loadSpacePolygon(db, result.config.spaceId);
     if (outline === null) {
       return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
@@ -296,18 +299,22 @@ export async function placedObjectRoutes(
       return reply.status(404).send({ error: "Placed object not found", code: "NOT_FOUND" });
     }
 
-    // Validate only when the edit touches positionX or positionZ. Height
-    // (positionY), rotation, scale and metadata edits bypass the polygon
-    // check — they can't move the object's floor-plan footprint, and
-    // re-validating pre-invariant objects would fail rotation-only edits.
+    // Containment is judged only when the edit moves the piece on the floor.
+    // Height (positionY), rotation, scale and metadata edits cannot, and an
+    // x or z re-sent where the piece already stands does not: a piece saved
+    // inside an earlier outline keeps every other edit
+    // (lib/placement-validation.ts).
     if (parsed.data.positionX !== undefined || parsed.data.positionZ !== undefined) {
       const outline = await loadSpacePolygon(db, result.config.spaceId);
       if (outline === null) {
         return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
       }
-      const finalX = parsed.data.positionX ?? Number(existing.positionX);
-      const finalZ = parsed.data.positionZ ?? Number(existing.positionZ);
-      const invalid = validatePlacementsInPolygon([{ positionX: finalX, positionZ: finalZ }], outline);
+      const standing = { positionX: Number(existing.positionX), positionZ: Number(existing.positionZ) };
+      const invalid = placementsToRefuse([{
+        id: existing.id,
+        positionX: parsed.data.positionX ?? standing.positionX,
+        positionZ: parsed.data.positionZ ?? standing.positionZ,
+      }], outline, new Map([[existing.id, standing]]));
       if (invalid.length > 0) {
         return reply.status(422).send(placementOutOfBoundsBody(invalid));
       }
@@ -425,19 +432,18 @@ export async function placedObjectRoutes(
       );
     }
 
-    // Polygon containment check. Batches are atomic — we validate every
-    // placement before opening the transaction; any failure fails the whole
-    // batch with a 422 that lists every offending row so the client can
-    // highlight them all at once.
-    if (parsed.data.objects.length > 0) {
-      const outline = await loadSpacePolygon(db, result.config.spaceId);
-      if (outline === null) {
-        return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
-      }
-      const invalid = validatePlacementsInPolygon(parsed.data.objects, outline);
-      if (invalid.length > 0) {
-        return reply.status(422).send(placementOutOfBoundsBody(invalid));
-      }
+    // Containment. Batches are atomic: every new or moved piece is judged
+    // before the transaction opens, after the revision check (so a stale save
+    // answers 409 first), and any failure fails the whole batch with a 422
+    // that lists every offending row so the client can highlight them all at
+    // once. A piece of this layout re-sent where it stands is not judged again
+    // (lib/placement-validation.ts).
+    const invalid = await refusedPlacements(db, result.config.spaceId, params.data.configId, parsed.data.objects);
+    if (invalid === null) {
+      return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
+    }
+    if (invalid.length > 0) {
+      return reply.status(422).send(placementOutOfBoundsBody(invalid));
     }
 
     // Full-sync batch: delete stale + update existing + insert new, all atomic.
