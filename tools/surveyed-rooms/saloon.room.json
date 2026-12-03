@@ -2709,7 +2709,80 @@
         "keep": "right"
       },
       "closeHoles": 0.75,
-      "note": "The carved sideboard against the front wall between its two doors (see that wall's note), which serves as a counter. Its box begins at u 2.66, where the lobby door's open leaf ends in the mesh, and runs past its right end (u 4.70) to 4.95; from 7 cm before the wall's plane (between the skirting and 0.6 m this wall's faces stand 3 to 6 cm before it) out to 1.2 m (its body reaches 0.82 m); and up to 1.3 m (in the mesh its top lies at 0.89 to 0.95 m, the higher towards its front, and its upstand's at 1.12 m). The open leaf stood before its left end, and the scan saw little of that end: what the mesh holds from u 2.3 to 2.65 reaches 1.0 m out and above 1.3 m, the leaf and not the sideboard. So the right half is kept and mirrored about u 3.55. Its inner front legs stand at u 2.80 and 4.29 (the middles of their triangles, by area), midway 3.545; and what the scan holds of the left half from u 2.95, clear of the leaf, lies a median 8 mm from the right half's reflection (9 in 10 points within 3 cm) for any plane from 3.54 to 3.57. Its left end is therefore drawn at u 2.40, 16 cm past the lobby door's case. The scan saw neither its back nor its underside, and they stay open. The scan's floor under it lies 13 mm below the floor's plane, and its legs' faces reach down to it: the step lays the corners that lay under the plane on it, so the legs stand on the floor a reader draws (the file has 4 corners at the floor). Round three legs of the kept half the mesh draws that floor up as a tent, steeper than the 45.6 degrees that part floor from leg and in the floor's own picture; the last three drop boxes take those seven triangles (their notes). The outer front leg and the back leg then end at the floor with their own faces. The inner front leg ends in a point: of its foot the scan has only the front, which narrows from 3 cm wide at 6 cm up to one corner on the floor, and the inner side, which stops 4 to 10 cm above the floor. Of the 1,221 triangles in its box the step leaves out 55 as the floor's own (43 flat on it, 12 drawn up within 45.6 degrees of level, at a leg, round the loudspeaker and along the wall) and 110 the scan has no picture of (0.22 m2, strips down its legs among them, which would draw as shards of one colour); four scraps (0.009 m2 together), three of which hang on it by corners alone, are then left out by the least area. Fifteen loops of open edges, 0.14 to 0.74 m round, are closed: cracks and small holes in its top, its apron and its ends, each with its twin about the plane, and one under its body on the plane. Seven longer ones are left, its legs' unseen sides and its underside among them."
+      "legs": {
+        "wall": "front",
+        "top": 0.52,
+        "clearBelow": 0.5,
+        "width": [
+          0.024,
+          0.058
+        ],
+        "template": {
+          "leg": 0,
+          "y": [
+            0.1,
+            0.47
+          ]
+        },
+        "at": [
+          {
+            "u": [
+              4.288,
+              4.298
+            ],
+            "d": 0.807,
+            "clear": {
+              "u": [
+                4.23,
+                4.36
+              ],
+              "d": [
+                0.695,
+                0.825
+              ]
+            },
+            "note": "The inner front leg, whose front is the template: the one face of the legs that the scan holds whole. Six of the mesh's triangles on one texture page look into the room there, their corners 0.807 to 0.811 m before the wall's plane; d is the median of that front's corners, counted up into the apron's first triangles (0.8069). Where the front's triangles cross each height from 0.10 to 0.48 m its edges lie on two straight lines, to 0.7 mm: u 4.2756 and 4.3001 at the floor, 4.2688 and 4.3272 at 0.52 m. So its middle runs from u 4.288 to 4.298, and it is 2.45 cm wide at the floor and 5.84 at 0.52 m (legs.width). Drawn so, its edges lie within 0.6 mm of the face's own at the heights the picture is read at, 0.10 to 0.47 m, and the points it is read at lie 4 to 7 mm inside them, all on that page. The clear box takes 13 triangles (625 cm2): the front's six; four of the inner side, which the mesh smears from the front back to 0.72 m before the wall; one more of that side above them; and two slivers along the front's left edge. Ten of them reach above 0.50 m and are cut there. The 18 others with their centres in the box lie wholly above 0.50 m (the apron, and the underside behind it) and stay, and no other triangle within 15 cm of the leg has a corner below 0.50 m."
+          },
+          {
+            "u": [
+              4.641,
+              4.648
+            ],
+            "d": 0.693,
+            "clear": {
+              "u": [
+                4.57,
+                4.72
+              ],
+              "d": [
+                0.565,
+                0.715
+              ]
+            },
+            "note": "The outer front leg. Its front is in pieces (a strip 1.5 to 3.8 cm wide from 0.26 to 0.50 m, and slanted faces below it), so the leg is placed by its outer side: 15 triangles that look along the wall, away from the sideboard's middle, with their centres below 0.50 m. Where they cross each height from 0.10 to 0.48 m their outer edge lies on a straight line, to 1.2 mm: u 4.6529 at the floor and 4.6766 at 0.52 m. The leg is set against that line, its middle half its width inside it: u 4.641 at the floor and 4.648 at 0.52 m. Its front is at d 0.693, the front edge of that side (the 95th percentile of its corners; the edge leans from 0.696 at the floor to 0.678 at 0.48 m). The clear box takes 30 triangles (1,022 cm2). Thirteen reach above 0.50 m and are cut there; eight of those are the body's own, whose lowest corners dip 5 to 6 mm under 0.50 m. The 18 others in the box lie wholly above 0.50 m and stay. So do four triangles of the underside behind the leg, which dip to 0.485 m: their centres lie 1 to 3 cm behind the box."
+          },
+          {
+            "u": [
+              4.636,
+              4.636
+            ],
+            "d": 0.18,
+            "clear": {
+              "u": [
+                4.598,
+                4.71
+              ],
+              "d": [
+                0.07,
+                0.21
+              ]
+            },
+            "note": "The back leg. Its front is three triangles that look into the room, their corners 0.174 to 0.185 m before the wall's plane (median 0.180). Where they cross each height from 0.10 to 0.46 m their middle lies between u 4.634 and 4.636 (median 4.636), so the leg is drawn upright there. The clear box takes 24 triangles (1,041 cm2): the front's three, the two sides, which the mesh smears back to 0.08 m before the wall, and what joins them at the top; six reach above 0.50 m and are cut there. The box begins at u 4.598. The triangles of the leg's inner side have their centres from u 4.602; three level triangles of the underside, which the mesh draws down to the leg's top at 0.44 to 0.47 m, have theirs up to u 4.595, and stay (43 cm2; a box from u 4.56 would take them with the leg). The five others in the box lie wholly above 0.50 m and stay, as do eight more triangles of the underside round the leg that have a corner below 0.50 m and their centres outside the box."
+          }
+        ],
+        "note": "The scan's mesh of the sideboard's legs is poor. Each of the kept half's three is a few large triangles: sheets whose sides are smeared 7 to 10 cm deep, in pieces, ending in points at the floor (the thing's note). One face of them is whole, the front of the inner front leg (legs.at[0]). So all six legs are rebuilt below the body, each a square leg that tapers to the floor: that face gives every leg its width at each height, and all four faces of every leg their picture. Where each stands is measured on the scan's own faces of that leg (the legs' notes), in the front wall's frame; the other half's three are their reflections about u 3.55. Width: by the template's edges 2.45 cm at the floor and 5.84 at 0.52 m, taken as 2.4 and 5.8, so that a rebuilt face is no wider than the scan's. Top 0.52 m: the template's face ends there, where the apron begins on another texture page (from 0.517 m at its right edge). The scan's own triangles of each leg are cut away below 0.50 m, so a rebuilt leg stands 2 cm up inside what is left of them and no gap opens. The picture is read between 0.10 and 0.47 m: the face covers the points read from 0.045 to 0.52 m, and below 6 cm it narrows to its point. A rebuilt leg has its corners at seven heights 8.7 cm apart; the lowest two read the picture at 0.10 m and the highest at 0.47 m, so a leg's lowest 9 cm wear one row of the picture, drawn out, and its top 9 cm the 4 cm of it below 0.47 m. With these numbers the step takes 134 of the scan's triangles (13, 30 and 24 a side), 58 of them cut at 0.50 m and kept above it, and adds six legs, each 48 triangles on 56 corners. Their feet are 2.4 cm square, their middles at planner (x, z) 5.300, 0.794; 5.414, 1.147; and 5.927, 1.142, and at z -0.682, -1.035 and -1.030 for the reflections. The cost: below 0.50 m the legs are no longer the scan's own triangles, and all six wear, on four faces each, a picture the scan took of one face of one of them. The record says what was done under repair.legs."
+      },
+      "note": "The carved sideboard against the front wall between its two doors (see that wall's note), which serves as a counter. Its box begins at u 2.66, where the lobby door's open leaf ends in the mesh, and runs past its right end (u 4.70) to 4.95; from 7 cm before the wall's plane (between the skirting and 0.6 m this wall's faces stand 3 to 6 cm before it) out to 1.2 m (its body reaches 0.82 m); and up to 1.3 m (in the mesh its top lies at 0.89 to 0.95 m, the higher towards its front, and its upstand's at 1.12 m). The open leaf stood before its left end, and the scan saw little of that end: what the mesh holds from u 2.3 to 2.65 reaches 1.0 m out and above 1.3 m, the leaf and not the sideboard. So the right half is kept and mirrored about u 3.55. Its inner front legs stand at u 2.80 and 4.29 (the middles of their triangles, by area), midway 3.545; and what the scan holds of the left half from u 2.95, clear of the leaf, lies a median 8 mm from the right half's reflection (9 in 10 points within 3 cm) for any plane from 3.54 to 3.57. Its left end is therefore drawn at u 2.40, 16 cm past the lobby door's case. The scan saw neither its back nor its underside, and they stay open. The scan's floor under it lies 13 mm below the floor's plane, and its legs' faces reach down to it: the step lays the corners that lay under the plane on it, so the legs stand on the floor a reader draws (4 corners at the floor before the legs are rebuilt; the file's 48 are the rebuilt legs'). Round three legs of the kept half the mesh draws that floor up as a tent, steeper than the 45.6 degrees that part floor from leg and in the floor's own picture; the last three drop boxes take those seven triangles (their notes). The outer front leg and the back leg then end at the floor with their own faces. The inner front leg ends in a point: of its foot the scan has only the front, which narrows from 3 cm wide at 6 cm up to one corner on the floor, and the inner side, which stops 4 to 10 cm above the floor. That is the legs as the scan has them, and as the stages up to the holes leave them; `legs` then rebuilds all six from the floor to 0.52 m (its note). Of the 1,221 triangles in its box the step leaves out 55 as the floor's own (43 flat on it, 12 drawn up within 45.6 degrees of level, at a leg, round the loudspeaker and along the wall) and 110 the scan has no picture of (0.22 m2, strips down its legs among them, which would draw as shards of one colour); four scraps (0.009 m2 together), three of which hang on it by corners alone, are then left out by the least area. Fifteen loops of open edges, 0.14 to 0.74 m round, are closed: cracks and small holes in its top, its apron and its ends, each with its twin about the plane, and one under its body on the plane. Seven longer ones are left, its legs' unseen sides and its underside among them."
     },
     {
       "id": "loudspeaker",

@@ -25,7 +25,9 @@ synthetic room built for it (seconds each).
   of the floor and the wall's own face, mirrored about a plane that passes between its grid lines,
   a hole and its twin closed, written as a mesh a reader takes with its pages in one picture; the
   same bytes on a second run; a thing whose box holds none of the mesh refused by name; and the
-  report that ties the files to the config, with each way a publish finds them apart.
+  report that ties the files to the config, with each way a publish finds them apart. And on a
+  table whose config has `legs`: four legs rebuilt where it puts them, the report of it that a
+  publish carries, and a template the scan has no face for refused.
 - The ceiling relief (B16): a hole beyond the fill's reach takes the reference height, an odd
   size is padded, and the exact spacing is recorded.
 Scratch: SURVEYED_ROOMS_TEST_SCRATCH (default: the system temp folder).
@@ -1964,6 +1966,96 @@ class Things(unittest.TestCase):
             in_dir(work, self.things.run, room)
         self.assertFalse(os.path.exists(report))
         self.assertEqual(in_dir(work, publish.things_problems, room), ["things: proj/things.json is missing (the things step has not run)"])
+
+    def test_8_legs_are_rebuilt_as_the_build_runs_the_step(self):
+        """A table whose legs the scan drew badly, through the step: a top, an apron under its front edge down to
+        0.6 m, and of its legs only the front left one's front, a strip 5 cm wide from the floor to the apron. The
+        config rebuilds that leg and the one behind it (of which the scan has nothing) and mirrors the table about
+        u 2.0, so four legs stand in the file; the report says what was done, and a publish carries it."""
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+        import check_room  # noqa: PLC0415
+        from roombuild import publish  # noqa: PLC0415
+        things = self.things
+        legs = dict(wall="window", top=0.6, clearBelow=0.55, width=[0.03, 0.05], template=dict(leg=0, y=[0.1, 0.5]),
+                    at=[dict(u=[1.495, 1.495], d=0.9, clear=dict(u=[1.45, 1.55], d=[0.8, 0.92])),
+                        dict(u=[1.495, 1.495], d=0.36, clear=dict(u=[1.45, 1.55], d=[0.28, 0.4]))])
+        legged = dict(TABLE, id="legged", name="Table on legs", legs=legs)
+        work = os.path.join(T4, "things-legs")
+        cfg = dict(self.cfg, things=[legged])
+        room = write_room(work, cfg)
+        wall = room.wmap["window"]
+        write_scan(work, [scan_sheet(wall, (1.42, 0.3, 0.8), (1.0, 0, 0), (0, 0.6, 0), 20, 12, 0),      # the top
+                          scan_sheet(wall, (1.42, 0.9, 0.6), (1.0, 0, 0), (0, 0, 0.2), 20, 2, 1),       # the apron
+                          scan_sheet(wall, (1.47, 0.9, 0.0), (0.05, 0, 0), (0, 0, 0.6), 1, 6, 5),       # the front left leg's front, under the apron's second square
+                          scan_sheet(wall, (0.5, 0.0, 0.004), (3.0, 0, 0), (0, 2.0, 0), 6, 4, 3),       # the floor
+                          scan_sheet(wall, (0.5, 0.02, 0.0), (3.0, 0, 0), (0, 0, 1.2), 6, 3, 4)])       # the wall's own
+        self.assertEqual(check_room.check(cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
+        self.assertEqual([(r["where"], r["note"]) for r in room.ledger() if r["gate"] == "B28"],
+                         [("thing legged", "before window; mirrored about u 2 on window; holes to 0.3 m round closed; 4 legs rebuilt below 0.6 m")])
+        # ... and without the mirror the plan counts the two the config lists
+        lone = write_room(os.path.join(T4, "things-legs-lone"), dict(self.cfg, things=[{key: value for key, value in legged.items() if key != "mirror"}]))
+        self.assertEqual([r["note"] for r in lone.ledger() if r["gate"] == "B28"], ["before window; holes to 0.3 m round closed; 2 legs rebuilt below 0.6 m"])
+        log = step(work, "things").stdout
+        self.assertRegex(log, r"thing legged: \d+ corners, \d+ triangles")
+
+        def outputs():
+            out = {}
+            for name in ("thing-legged.bin", "thing-legged.webp", "things.json"):
+                with open(os.path.join(work, "proj", name), "rb") as f:
+                    out[name] = f.read()
+            return out
+
+        first = outputs()
+        (entry,) = json.loads(first["things.json"])["things"]
+        # Of the scan's leg, on each side of the mirror: its twelve triangles, the top two of which reach above 0.55 m
+        # and are cut there. Four legs are built: the config's two and their reflections.
+        self.assertEqual(entry["repair"]["legs"], dict(wall="window", top=0.6, clearBelow=0.55, built=4, trianglesCleared=24, trianglesCut=4,
+                                                       trianglesAdded=4 * 48, cornersAdded=4 * 56))
+        self.assertEqual((entry["config"], sorted(entry["repair"])), (legged, ["holes", "legs", "mirror"]))
+        positions, uv, tris = things.read_mesh(first["thing-legged.bin"])
+        self.assertEqual((entry["vertices"], entry["triangles"]), (len(positions), len(tris)))
+        self.assertTrue((uv >= 0).all() and (uv <= 1).all())
+        # Planner frame: the window wall's u = 0 is at x -3, its plane at z -2. The legs are the file's last corners: each
+        # stands on the floor (y 0) on a foot 3 cm square and is 5 cm square at 0.6 m; the front ones' fronts are 0.9 m
+        # before the wall, the back ones' 0.36 m, and the second pair is the first reflected about u 2.0 (x -1).
+        feet = positions[-4 * 56:].reshape(4, 7, 8, 3).astype(np.float64)
+        self.assertTrue(np.array_equal(feet[:, 0, :, 1], np.zeros((4, 8))) and np.allclose(feet[:, 6, :, 1], 0.6, atol=1e-6))
+        for leg, (x, z) in zip(feet, ((-1.505, -1.1), (-1.505, -1.64), (-0.495, -1.1), (-0.495, -1.64))):
+            for ring, width in ((0, 0.03), (6, 0.05)):
+                self.assertTrue(np.allclose([leg[ring, :, 0].min(), leg[ring, :, 0].max(), leg[ring, :, 2].min(), leg[ring, :, 2].max()],
+                                            [x - width / 2, x + width / 2, z - width, z], atol=1e-6), (x, z, ring))
+        self.assertEqual((entry["bounds"]["min"][1], int((positions[:, 1] == 0).sum())), (0.0, 4 * 8))       # nothing of the scan's leg is left at the floor
+        # the legs wear the leg's own page; the picture holds it beside the top's and the apron's
+        self.assertEqual(entry["pages"], [0, 1, 5])
+        # a publish takes the block as the report has it, the legs' part of `repair` with the rest
+        self.assertEqual(in_dir(work, publish.things_problems, room), [])
+        (block,) = in_dir(work, publish.things_block, room)
+        self.assertEqual((block["repair"], list(block)), (entry["repair"], list(publish.THING_KEYS)))
+        self.assertEqual(publish.thing_shape_faults([block]), [])
+        # ... and holds it to the config: a leg moved since the step ran stops it
+        other = os.path.join(T4, "things-legs-moved.room.json")
+        moved = json.loads(json.dumps(legged))
+        moved["legs"]["at"][1]["d"] = 0.37
+        with open(other, "w", encoding="utf-8") as f:
+            json.dump(dict(cfg, things=[moved]), f)
+        self.assertEqual(in_dir(work, publish.things_problems, Room(other, work)),
+                         ["thing legged: proj/things.json holds it as cut for another version of its config entry (a box, a repair or a note changed since the things step ran): run the things step again"])
+        # the step writes the same bytes again, in this process as in its own
+        with contextlib.redirect_stdout(io.StringIO()):
+            in_dir(work, things.run, room)
+        self.assertEqual(outputs(), first)
+        # a template the scan has no face for stops the step, by the thing's id and the place in its entry, and leaves no report
+        nowhere = json.loads(json.dumps(legged))
+        nowhere["legs"]["template"]["leg"] = 1                                     # the back leg, of which the scan has nothing
+        with open(os.path.join(work, "room.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(dict(cfg, things=[nowhere]), f, indent=1)
+        r = subprocess.run([sys.executable, "-X", "utf8", STEP_PY, "things", "room.json"], cwd=work, env=ENV, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("thing legged: legs.template: the scan's mesh has no face on the front of leg 1 to take the legs' picture from", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(work, "proj", "things.json")))
 
 
 # --- B16: the ceiling relief's fill, padding and spacing -------------------------------------------------------
