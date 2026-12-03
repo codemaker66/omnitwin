@@ -19,6 +19,7 @@ import {
   spaces,
 } from "../db/schema.js";
 import { extractEventSheet, type ExtractionInput } from "./event-sheet-extractor.js";
+import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { assembleSheetDataV2 } from "./hallkeeper-sheet-v2-data.js";
 import type {
   AccessoryRule,
@@ -240,10 +241,8 @@ async function loadExtractionInputs(
     placements,
     accessoryMap,
     metadata,
-    room: {
-      widthM: Number(space.widthM),
-      lengthM: Number(space.lengthM),
-    },
+    // The room's frame, the middle of its floor included; the source hash keeps only its width and length.
+    room: roomFrameOf(space),
   };
 }
 
