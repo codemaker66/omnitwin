@@ -133,8 +133,9 @@ revision, every file the record lists (its own eight, its two things' four, the 
 and the 288 tiles that index lists) is there with the bytes and SHA-256 recorded, and nothing else
 is. An entry cannot point at a missing, partial or mismatched set. The same test loads the Saloon
 whole through the planner's own load (`loadSurveyedRoom`), its reliefs and its two things' meshes
-included. A published set is byte-exact in git (`.gitattributes`: `packages/web/public/rooms/**`),
-so every checkout holds each file as the record lists it.
+included. A published set is byte-exact in git (`.gitattributes`: `packages/web/public/rooms/**`,
+all but the Grand Hall's folder, which came before the rule and is left as it was), so every
+checkout holds each of its files as the record lists it.
 
 **What the listed Saloon still shows that it should not** (known, not fixed here):
 
