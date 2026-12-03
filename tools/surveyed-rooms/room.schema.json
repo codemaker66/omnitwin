@@ -523,7 +523,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "walls", "y", "leastArea"],
-      "description": "Something that stands in the room, cut from the scan's mesh: the triangles whose corners all lie in every listed wall's box and in the height range y, less the floor's, less those the scan has no picture of, less the triangles whose centre lies in a drop box, less every connected piece that is then smaller than leastArea; then mirrored and its small holes closed, where asked. Published as thing-<id>.bin and thing-<id>.webp. check_room holds the boxes to the room.",
+      "description": "Something that stands in the room, cut from the scan's mesh: the triangles whose corners all lie in every listed wall's box and in the height range y, less the floor's, less those the scan has no picture of, less the triangles whose centre lies in a drop box, less the second of two triangles on the same three corners that run opposite ways round, less every connected piece that is then smaller than leastArea; then mirrored and its small holes closed, where asked. Published as thing-<id>.bin and thing-<id>.webp. check_room holds the boxes to the room.",
       "properties": {
         "id": { "$ref": "#/$defs/id", "description": "Names its two files, thing-<id>.bin and thing-<id>.webp." },
         "name": { "type": "string", "minLength": 1 },

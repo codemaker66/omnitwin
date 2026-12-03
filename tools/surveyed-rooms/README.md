@@ -105,12 +105,17 @@ steps.
   the floor wherever the scan has it, and no thing reaches under the floor a reader draws. In
   order: the triangles whose three corners all
   lie in the boxes; less the floor's own (those wholly within 2 cm of it, and those that touch it
-  and lie within 45 degrees of level: the floor as the mesh draws it up to a foot); less those the
+  and lie within 45.6 degrees of level, which is `things.LEVEL`: the upright part of the unit
+  normal 0.7 or more; the floor as the mesh draws it up to a foot); less those the
   scan has no picture of (under 0.3 of the scan's usual texels a metre, the median of its whole
   mesh by area: a face the scan never saw has one texel or a sliver, and would draw as a shard of
   one colour);
   less those whose centre lies in a
-  `drop` box (something else that stood in the box, in the first wall's frame); less every
+  `drop` box (something else that stood in the box, in the first wall's frame); less the second
+  of two triangles on the same three corners that run opposite ways round (a scan gives some faces
+  twice, once for each side: the Saloon's has 23 such pairs, one of them in its piano; the first
+  stays, since a reader draws both sides of it, and the two together would cancel in the normal
+  of a corner only they use; the report counts them under `twice`); less every
   connected piece then smaller than `leastArea` (corners within 2 mm of each other are one: a
   distance, joined through the corners between, since a texture seam's copies of a corner stand up
   to 1.4 mm apart in the Saloon's mesh; and a piece is triangles joined side to side, so what
@@ -130,12 +135,15 @@ steps.
   already carries those, and how far they stand differs from wall to wall. Where a thing touches
   such a wall in the mesh no box parts them, and a `drop` box may take the wall's slivers.
   A `drop` box is also how the floor is taken from a thin leg's foot: round such a leg the mesh
-  draws the floor up as a tent, in the floor's own picture, with sides steeper than the 45
+  draws the floor up as a tent, in the floor's own picture, with sides steeper than the 45.6
   degrees above (52 to 86 degrees round the legs of the Saloon's sideboard). Steepness alone
   does not tell a tent's side from a low frame's own faces or a leaning leg's, so the step
   keeps it, and it shows as a flare at the foot in the floor's colours. Look at a thing's
   feet in its drawing, and name what is the floor's there in small `drop` boxes (the Saloon's
-  counter has three).
+  counter has three, its piano three at its stool's legs, its loudspeaker one). Where a thing
+  stands on something of its own that is not the floor (the piano's steel trolley), hold each
+  triangle to its own picture and to the survey's photographs before naming it, and leave what
+  neither settles: the piano's note says what was named and what was left.
   `check_room.py` holds the boxes to their walls and, together, to the outline (with the
   reflection of a mirror's kept side), the mirror's plane to its wall's box and each drop box to
   the thing. `roombuild/things.py` says what the step does and how its mesh file is laid out.
@@ -147,9 +155,10 @@ steps.
   (x, z) takes the one at (x + dx, z + dz). The floor step lays it in whole texels: each edge of
   the rectangle and each part of the offset is rounded to a texel on its own
   (`roomlib.floor_patch_texels`), so the texels laid can be one wider or narrower than the metres
-  say, and their source one nearer or further. It is for what
-  stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open
-  door's leaf). A `floor-refill` is a disc, rolls along the boards only and needs a
+  say, and their source one nearer or further. It is for the mark of what
+  stood on the floor when it was scanned and is not in the room's picture (an open door's leaf).
+  What stood there and stays in the room is cut as a thing, and the floor is left as scanned
+  round it (the Saloon's loudspeaker). A `floor-refill` is a disc, rolls along the boards only and needs a
   `refill.shift`; a floor patch is a rectangle, takes from any direction and needs none (gate
   B29). It is feathered inward over 5 cm (`roomlib.FLOOR_PATCH_FEATHER`) as a wall's patch is:
   nothing in the texels along the rectangle's edge, full strength from 5 cm inside it. So end the
@@ -391,6 +400,16 @@ everything a reader needs to place the published files, and more that it drops.
   reads). `record_faults()` refuses any string key or value anywhere in the record that is an
   absolute path (a drive letter and `/` or `\`, a UNC `\\`, or a leading `/` and a name; URLs,
   relative names and a lone `/` are not), and `--publish` then copies nothing.
+- **`tools.commit` is the commit the publish ran from**: the checkout's HEAD when `publish:1`
+  wrote the record, with `dirty` true where `tools/` held uncommitted changes then. It says
+  nothing of the commits the earlier steps ran from: a set is built over days, and a step that a
+  later commit did not touch is not run again. `build/steps.json` holds each sub-command's own
+  record (the hash of the config it ran for, when it ran, its exit status, and the size and
+  SHA-256 of every file it wrote), and no commit either: which run wrote a published file is read
+  there and from the files' hashes.
+- **The detail tiles are read by nothing yet.** The web's reader takes no `detail` key and fetches
+  no tile: it draws the walls from the atlas. The tiles and their index are published as part of
+  the set's format, for a reader that will draw the walls at their 2 mm.
 - **An open segment** has no elevation: its wall is recorded in its place with `atlas` and
   `reliefId` null, which no reader can draw yet (the reader wants a strip and a relief for every
   segment).
@@ -494,36 +513,42 @@ gates a config opens, computed before any work; `--plan` prints them and writes 
 | B22 | `SURVEYED_ROOMS_NODE_ROOT` is set | another checkout's meshoptimizer meshes the relief (never published) |
 
 The Grand Hall opens none. The Saloon opens B5 (4 returns), B8 (4 returns), B6 and B9 (8 reflex
-ends), B7, B10 (3 bays), B14 (a 4096 × 2304 atlas), B16, B17, B18, B29 (six rectangles of its
+ends), B7, B10 (3 bays), B14 (a 4096 × 2304 atlas), B16, B17, B18, B29 (three rectangles of its
 floor's photograph, described below), B20 (three patches from
 other walls: the dado behind the sideboard, the door and panelling behind the piano, and the
 passage door, which stood open), B23 (the fireplace wall), B24 (up to 8 texels a tile; its renders
-hold two, both in `wall-fireplace-0`), B25 (a margin of 50 mm) and B26 twice (the lobby door's
+hold two, both in `wall-fireplace-0`), B25 (a margin of 50 mm), B26 twice (the lobby door's
 open leaf moved back whole, to the door case's depth, and then the first lettered board behind it,
-each row to the board's own).
+each row to the board's own) and B28 three times (the piano, the counter and the loudspeaker, cut
+from the scan's mesh).
 
-The Saloon's six floor patches (B29, 29 November 2026) take two marks off its floor's photograph:
-a loudspeaker that lay under the sideboard, with its cable, and the band under the lobby door's
-open leaf with the unseen floor behind it. The floor is a herringbone field with a border of
-straight planks and an inlay line along the wall, both marks lie on both, and no one offset has a
-clean source that carries both: the field repeats every 0.70 m across its courses, and a repeat
-either way from the loudspeaker lie the marks of the sideboard's legs. So each mark takes three
-rectangles. The field's comes from the same field towards the room, three and seven repeats of the
-herringbone along its courses (0.3417 and 0.8167 m; the repeat is 13.7 to 14 texels of the
-photograph's 120 a metre, read off the correlation of the clean field round each rectangle with
-itself moved). The border's comes from along the wall: from under the same sideboard, where the
-border is in its shade, and for the stretch in the open from beside the store door. Under the
-sideboard's end one rectangle carries field and border together, two repeats of the field across
-its courses (1.3833 m). The config's notes give each measurement and what it does not settle (the
-open border's source is greyer than the strip it replaces, and no offset there was a measured
-best). Their order in `edits` is part of the result: each mark's border rectangles are listed
-after its field's and lie over it where they meet, and the last lies over the two before it (the
-plan's test holds the six rows in that order). On a scratch copy of the room's seventh build the
-floor step with these edits changed 17,569
-of the floor's 1.3 million texels, all between x 5.03 and 6.09 and z -1.55 and 0.29, and without
-them gave that build's own flattened floor bit for bit. The marks of three of the sideboard's legs
-and the fixture in the floor beside them are as they were; the fourth leg's mark lay inside the
-leaf's band and went with it.
+The Saloon's three floor patches (B29) take one mark off its floor's photograph: the band under
+the lobby door's open leaf, with the unseen floor behind it. The floor is a herringbone field with
+a border of straight planks and an inlay line along the wall, the mark lies on both, and no one
+offset has a clean source that carries both. So it takes three rectangles. The field's comes from
+the same field towards the room, seven repeats of the herringbone along its courses (0.8167 m; the
+repeat is 14 texels of the photograph's 120 a metre, read off the correlation of the clean field
+round the rectangle with itself moved). The border's comes from along the wall: for the stretch in
+the open from beside the store door, and under the sideboard's end one rectangle carries field and
+border together, two repeats of the field across its courses (1.3833 m), from under the same
+sideboard. The config's notes give each measurement and what it does not settle (the open
+border's source is greyer than the strip it replaces, and no offset there was a measured best).
+Their order in `edits` is part of the result: the border's rectangle is listed after the field's
+and lies over it where they meet, and the last lies over the two before it (the plan's test holds
+the three rows in that order).
+
+From 29 November to 3 December 2026 three more rectangles took a second mark off: that of a
+loudspeaker that stood under the sideboard, with its cable. They are gone. The loudspeaker had
+been left out of the room on this work's own reading; the founder was asked on 3 December and
+answered that it is kept, so it is a thing (its note in the config) and the floor is as scanned
+round it. Measured with the floor step's own function on the flattened floor of the room's
+seventh build, which was made before any floor patch, in memory: the three edits that stay change
+11,850 of the floor's 1.3 million texels, all between x 5.03 and 6.08 and z -1.55 and -0.62; the
+six changed 17,569; and the 5,719 between the two all lie in the three rectangles taken out (x 5.40
+to 6.08, z -0.30 to 0.28), where the floor is that build's again, texel for texel. So of the
+published files only the floor's two pictures change with them. The marks of three of the
+sideboard's legs and the fixture in the floor beside them are as they were; the fourth leg's mark
+lay inside the leaf's band and went with it.
 
 ## Proofs
 
@@ -1012,15 +1037,21 @@ step's own files, made by running it on a made-up scan that holds a box where ea
 the record's `things` block is then read against those files (counts, bounds, the reader's own
 refusals of the mesh), a room without things has no such key, twenty-three spoiled blocks are each
 refused, and a publish is refused, with nothing copied, when a thing's file, the config's entry or
-the report is not what the step left. T0 also holds the config's `things` to the room
+the report is not what the step left. The Saloon's loudspeaker stands under its counter, so its
+stand-in box lies in the counter's own box: the counter's first drop box leaves it to the thing it
+is. T0 also holds the config's `things` to the room
 (`CheckRoom`: each refusal of the schema and of the checker by its own words, a box that a wall of
 the outline runs through though all its corners are inside, the reflection of a mirror's kept
-side), the Saloon's plan (two B28 rows, `things:1` last before the record, the four files among
-its outputs) and every other room's list of sub-commands unchanged.
+side), the Saloon's loudspeaker to its place (its box inside the counter's first drop box, so that
+no triangle is in both things; across the counter's mirror plane, with no mirror and no hole
+closed of its own; no floor patch over its plan), the Saloon's plan (three B28 rows, `things:1`
+last before the record, the six files among its outputs) and every other room's list of
+sub-commands unchanged.
 
 T1 covers the things step's functions on small made-up meshes (`test_units.Things`): the cut by
 the walls' boxes, the floor's triangles (the floor drawn up to a foot among them, and a leg's side
-that stays), the faces the scan has no picture of, the drop boxes and the pieces by area, joined
+that stays), the faces the scan has no picture of, the drop boxes, a face given twice the other
+way round kept once (the first, and before the pieces are measured), and the pieces by area, joined
 across a texture seam; corners joined by distance wherever the mesh stands (a seam's two copies
 0.2 mm apart are one, corners 3 mm apart never); a thing before two walls (what lies in both
 boxes, its drop boxes read in the first wall's frame, its mirror on the wall the mirror names); a
@@ -1030,7 +1061,8 @@ triangles; a closed box cut and mirrored that is closed again, with its volume, 
 outwards and no doubled corner on the plane; a small hole closed with a fan coloured from its
 rim, a long loop and forking edges left; the pages packed side by side with v up, each in a gutter
 of its own edge and holding only the thing's own texels; the mesh file
-written and read back, with each of the reader's refusals; and the same bytes from the same scan.
+written and read back, with each of the reader's refusals and a mesh of no corners or no
+triangles refused too; and the same bytes from the same scan.
 
 T1 also covers the floor patch's function on made-up floors (`test_units.Floor`): inside the
 rectangle less its feather the result is the source's texels exactly, at 100, 120 and 20 texels a
@@ -1051,7 +1083,7 @@ words; a rectangle that a wall of the outline runs through, one that ends on a w
 exactly a pier; a source a texel past the photograph, a rectangle a texel too narrow, a room with
 no floor photograph) and refuses a config whose patch has no offset before the ledger reads it,
 and the Saloon's patches without a floor photograph (`MalformedConfigs`). The Saloon's
-plan lists its six rectangles in the config's order, each with its offset and its source (`Plans`).
+plan lists its three rectangles in the config's order, each with its offset and its source (`Plans`).
 
 CI runs T0, T1 and T4 in a job of their own ("Survey tools") whenever a change touches
 `tools/surveyed-rooms` or `tools/grand-hall-survey`, because the room build runs the hall's own

@@ -125,25 +125,27 @@ class Plans(unittest.TestCase):
         r = py("build-room.py", SALOON, os.path.join(T0, "plan-saloon"), "--plan")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         gates = Counter(re.findall(r"^    (B\d+) ", r.stdout, re.M))
-        # Off the floor's photograph: the loudspeaker that lay under the sideboard and the band under the lobby door's open
-        # leaf, three rectangles each (the field's from the field towards the room, the border's from along the wall).
-        # The rows come in the order of the config's edits, which is the order the rectangles are laid in, and where two
-        # overlap the later lies over the earlier: each mark's border rectangles over its field's, and the last over the
-        # two before it. So the order is part of the Saloon's floor, and it is held here with the rows.
-        self.assertEqual(gates.pop("B29"), 6)
+        # Off the floor's photograph: the band under the lobby door's open leaf, in three rectangles (the field's from the
+        # field towards the room, the border's from along the wall, and one of both under the sideboard's end). The rows
+        # come in the order of the config's edits, which is the order the rectangles are laid in, and where two overlap
+        # the later lies over the earlier: the border's over the field's, and the last over the two before it. So the
+        # order is part of the Saloon's floor, and it is held here with the rows. No rectangle lies where the loudspeaker
+        # stands under the sideboard (three did until 3 December 2026): it is kept, and the floor there is as scanned.
+        self.assertEqual(gates.pop("B29"), 3)
         self.assertEqual(re.findall(r"^    B29 +floor (x \S+, z \S+) .*\((from [^()]+)\)$", r.stdout, re.M),
-                         [("x 5.39..5.73, z -0.26..0.3", "from -0.3417 m along x and +0 m along z: x 5.0483..5.3883, z -0.26..0.3"),
-                          ("x 5.63..6.095, z -0.16..0.3", "from +0 m along x and +0.4667 m along z: x 5.63..6.095, z 0.3067..0.7667"),
-                          ("x 5.63..6.095, z -0.31..-0.06", "from +0 m along x and -0.2833 m along z: x 5.63..6.095, z -0.5933..-0.3433"),
-                          ("x 5.02..5.73, z -1.35..-0.71", "from -0.8167 m along x and +0 m along z: x 4.2033..4.9133, z -1.35..-0.71"),
+                         [("x 5.02..5.73, z -1.35..-0.71", "from -0.8167 m along x and +0 m along z: x 4.2033..4.9133, z -1.35..-0.71"),
                           ("x 5.63..6.095, z -1.56..-0.98", "from +0 m along x and +3.5 m along z: x 5.63..6.095, z 1.94..2.52"),
                           ("x 5.45..6.095, z -1.08..-0.6", "from +0 m along x and +1.3833 m along z: x 5.45..6.095, z 0.3033..0.7833")])
         self.assertEqual(gates, Counter({"B5": 4, "B8": 4, "B6": 8, "B9": 8, "B7": 1, "B10": 3, "B14": 1, "B16": 1, "B17": 1, "B18": 1, "B20": 3,
-                                         "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 2}))
-        # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the counter mirrored too.
+                                         "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 3}))
+        # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the
+        # counter mirrored too, and the loudspeaker under the counter as the scan has it (no mirror, no hole closed).
         self.assertRegex(r.stdout, r"B28 +thing piano .*\(before rear, fireplace-rear-end; holes to 0\.9 m round closed\)")
         self.assertRegex(r.stdout, r"B28 +thing counter .*\(before front; mirrored about u 3\.55 on front; holes to 0\.75 m round closed\)")
-        self.assertRegex(r.stdout, r"outputs: .*ceiling-relief\.bin, thing-piano\.bin, thing-piano\.webp, thing-counter\.bin, thing-counter\.webp, detail/")
+        self.assertRegex(r.stdout, r"B28 +thing loudspeaker .*\(before front\)")
+        self.assertEqual(re.findall(r"^    B28 +thing (\S+) ", r.stdout, re.M), ["piano", "counter", "loudspeaker"])
+        self.assertRegex(r.stdout, r"outputs: .*ceiling-relief\.bin, thing-piano\.bin, thing-piano\.webp, thing-counter\.bin, thing-counter\.webp, "
+                                   r"thing-loudspeaker\.bin, thing-loudspeaker\.webp, detail/")
         self.assertRegex(r.stdout, r"\n  detail:13 .*pack-detail\n  things:1 +roombuild.step\.py things\n  publish:1 ")
         # The room's movable things and open doors, patched from their twins on other walls.
         for target, source in (("front", "rear"), ("fireplace-rear-end", "fireplace-front-end"), ("window-front-end", "window-rear-end")):
@@ -228,7 +230,7 @@ class MalformedConfigs(unittest.TestCase):
         # The ledger reads a floor patch's offset for its row (B29).
         ("a floor patch with no offset", lambda room: room["edits"].insert(0, {"type": "floor-patch", "x": [0.0, 0.5], "z": [0.0, 0.5]}),
          "schema $.edits[0]: must match exactly one of oneOf"),
-        # The floor step lays a floor patch, and reads floorPhoto.ppm to do it: the Saloon's six with no floor photograph.
+        # The floor step lays a floor patch, and reads floorPhoto.ppm to do it: the Saloon's three with no floor photograph.
         ("floor patches and no floor photograph", lambda room: room["survey"].pop("floorPhoto"),
          "(floor-patch): the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on"),
     )
@@ -638,11 +640,11 @@ class CheckRoom(unittest.TestCase):
                       self.said(box, 20, patch(x=[0, 0.5], z=[0, 0.1]))[0])
         self.assertEqual(self.said(box, 20, patch(x=[0, 0.5], z=[0, 0.15])), [])
         # No floor photograph (or one with no ppm, which the schema allows): each floor patch is refused by name, the
-        # Saloon's own six among them. The same room without floor patches passes: the checker asks for a floor
+        # Saloon's own three among them. The same room without floor patches passes: the checker asks for a floor
         # photograph only to hold a floor patch to (the build's own check names the missing block, Plans).
         for strip in (lambda r: r["survey"].pop("floorPhoto"), lambda r: r["survey"]["floorPhoto"].pop("ppm")):
             said = self.errors(lambda r: (strip(r), add(patch())(r)))
-            self.assertEqual(said.count("(floor-patch): the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on"), 7, said)
+            self.assertEqual(said.count("(floor-patch): the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on"), 4, said)
             self.assertIn(f"{label}: the room has no survey.floorPhoto.ppm", said)
 
         def bare(room):
@@ -711,11 +713,46 @@ class CheckRoom(unittest.TestCase):
         # a room without the key, and one with an empty list, are as before
         self.assertEqual(self.errors(lambda r: r.pop("things")), "")
         self.assertEqual(self.errors(lambda r: r.__setitem__("things", [])), "")
-        # what the Saloon's own two are held to be, in plan
+        # what the Saloon's own three are held to be, in plan
         facts = "\n".join(check(roomlib.load(SALOON), manifest=False).facts)
         self.assertIn("thing piano: its walls' boxes: x -6.026..-3.897  z 0.961..3.491  y 0.0..1.3", facts)
         self.assertIn("thing counter: its walls' boxes: x 4.895..6.025  z -0.834..1.456  y 0.0..1.3", facts)
         self.assertIn("thing counter: the reflection of its right side: x 4.895..6.025  z -1.344..0.056  y 0.0..1.3", facts)
+        self.assertIn("thing loudspeaker: its walls' boxes: x 5.375..6.025  z -0.144..0.286  y 0.0..0.67", facts)
+        # and what each leaves to the walls, the floor and one another, in drop boxes that each say what they take: the piano's
+        # two walls' slivers and the floor at two of its stool's legs (three boxes); the counter's loudspeaker, its wall's
+        # skirting and the floor at three of its legs; the floor at the loudspeaker's front corner
+        saloon = roomlib.load(SALOON)["things"]
+        self.assertEqual([len(t.get("drop", [])) for t in saloon], [5, 5, 1])
+        self.assertTrue(all(len(box.get("note", "")) > 80 for t in saloon for box in t["drop"]))
+
+    def test_the_saloons_loudspeaker_is_a_thing_of_its_own_under_its_counter(self):
+        """A loudspeaker stood under the Saloon's sideboard when it was scanned, and it is kept in the room (the founder's
+        answer of 3 December 2026). The counter is mirrored and the loudspeaker stands across its mirror's plane, so the
+        loudspeaker is a third thing with a box of its own, as scanned: no mirror, and no hole closed. The counter's first
+        drop box leaves the loudspeaker's triangles out of the counter by their centres, and the loudspeaker's box lies
+        inside that drop box: a cut takes a triangle whose three corners lie in its box, so the triangle's centre lies
+        there too, and no triangle of any scan can be in both things. And the floor's photograph is as scanned where it
+        stands: no floor patch lies over its plan."""
+        room = roomlib.load(SALOON)
+        things = {t["id"]: t for t in room["things"]}
+        self.assertEqual(list(things), ["piano", "counter", "loudspeaker"])
+        counter, speaker = things["counter"], things["loudspeaker"]
+        (own,), away = speaker["walls"], counter["drop"][0]
+        self.assertEqual((own["wall"], counter["walls"][0]["wall"], len(counter["walls"])), ("front", "front", 1))       # one frame for the two boxes
+        for axis, inner in (("u", own["u"]), ("d", own["d"]), ("y", speaker["y"])):
+            self.assertTrue(away[axis][0] <= inner[0] < inner[1] <= away[axis][1], f"{axis}: {inner} is not inside the counter's first drop box {away[axis]}")
+        self.assertTrue(own["u"][0] < counter["mirror"]["about"] < own["u"][1])
+        self.assertTrue("mirror" not in speaker and "closeHoles" not in speaker)
+        wmap = roomlib.wall_map(room)
+        plan = roomlib.planes_polygon(roomlib.thing_regions(room, speaker, wmap)[0][1])
+        x0, x1, z0, z1 = (f(p[k] for p in plan) for k in (0, 1) for f in (min, max))
+        patches = [e for e in room["edits"] if e["type"] == "floor-patch"]
+        self.assertEqual(len(patches), 3)
+        for e in patches:
+            (a0, a1), (b0, b1) = sorted(e["x"]), sorted(e["z"])
+            self.assertFalse(max(x0, a0) < min(x1, a1) and max(z0, b0) < min(z1, b1), f"a floor patch (x {e['x']}, z {e['z']}) lies over the loudspeaker's plan")
+        self.assertEqual(room["survey"]["publish"]["revision"], 1)                   # no Saloon set has been served: the set keeps its revision
 
     def test_a_region_of_the_plan_is_tried_against_every_wall_of_the_outline(self):
         """roomlib's plan regions (half-planes): a thing's boxes together are a convex region, and a region lies in
@@ -919,7 +956,9 @@ class SurveyRecord(unittest.TestCase):
     def stand_in_things(room, work):
         """For a room with things, the things step's own files and report in place of the stand-ins: the step is
         run on a made-up scan (data/mesh, one small texture page) that holds a box open underneath, 0.6 m square
-        and 0.3 m high, in the middle of each thing's plan and 0.2 m under the top of its height range."""
+        and 0.3 m high, in the middle of each thing's plan and 0.2 m under the top of its height range. A thing
+        whose plan is narrower than 0.75 m either way (the Saloon's loudspeaker: 0.43 m along its wall) gets a box
+        0.8 of that across, so that the box lies in the thing's own."""
         import numpy as np
         from PIL import Image
         from roombuild import things
@@ -931,7 +970,9 @@ class SurveyRecord(unittest.TestCase):
             u = (x - wall["origin"][0]) * wall["u"][0] + (z - wall["origin"][1]) * wall["u"][1]
             d = (x - wall["origin"][0]) * wall["normal"][0] + (z - wall["origin"][1]) * wall["normal"][1]
             top = thing["y"][1] - 0.2
-            corners = [(u + a, d + b, y) for y in (top - 0.3, top) for a, b in ((-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3))]
+            spans = [[(p[0] - wall["origin"][0]) * wall[axis][0] + (p[1] - wall["origin"][1]) * wall[axis][1] for p in polygon] for axis in ("u", "normal")]
+            h = min(0.3, 0.4 * min(max(span) - min(span) for span in spans))
+            corners = [(u + a, d + b, y) for y in (top - 0.3, top) for a, b in ((-h, -h), (h, -h), (h, h), (-h, h))]
             (cX, cY), (uX, uY), (nX, nY) = wall["cornerE57"], wall["uE57"], wall["normalE57"]
             tris += [[len(P) + k for k in t] for t in ((4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5))]
             P += [(cX + a * uX + b * nX, cY + a * uY + b * nY, room.cfg["transform"]["floorZ"] + y) for a, b, y in corners]
@@ -1007,8 +1048,9 @@ class SurveyRecord(unittest.TestCase):
         room, work, record = self.record(SALOON, "record-things")
         self.assertEqual(record["schemaVersion"], 2)
         self.assertEqual(list(record)[-2:], ["things", "files"])
-        self.assertEqual([t["id"] for t in record["things"]], ["piano", "counter"])
-        self.assertEqual(publish.output_files(room)[-4:], ["thing-piano.bin", "thing-piano.webp", "thing-counter.bin", "thing-counter.webp"])
+        self.assertEqual([t["id"] for t in record["things"]], ["piano", "counter", "loudspeaker"])
+        self.assertEqual(publish.output_files(room)[-6:], ["thing-piano.bin", "thing-piano.webp", "thing-counter.bin", "thing-counter.webp",
+                                                           "thing-loudspeaker.bin", "thing-loudspeaker.webp"])
         for t in record["things"]:
             self.assertEqual(list(t), ["id", "name", "mesh", "picture", "vertices", "triangles", "bounds", "source", "repair"])
             self.assertEqual((t["mesh"], t["picture"], t["source"]), (f"thing-{t['id']}.bin", f"thing-{t['id']}.webp", "scan-mesh"))
@@ -1019,12 +1061,20 @@ class SurveyRecord(unittest.TestCase):
             self.assertEqual(record["files"][t["mesh"]], dict(bytes=things.mesh_length(len(positions), len(tris)), sha256=things.sha256(data)))
             self.assertIn(t["picture"], record["files"])
             self.assertEqual(t["bounds"], dict(min=[float(v) for v in positions.min(axis=0)], max=[float(v) for v in positions.max(axis=0)]))
-        piano, counter = record["things"]
+        piano, counter, speaker = record["things"]
         self.assertEqual((piano["name"], piano["repair"]["mirror"], piano["repair"]["holes"]["longest"]), ("Grand piano", None, 0.9))
         self.assertEqual([counter["repair"]["mirror"][k] for k in ("wall", "about", "keep")], ["front", 3.55, "right"])
         self.assertEqual(counter["repair"]["holes"]["longest"], 0.75)
         # the stand-in box (0.6 m along the wall) straddles the counter's plane at u 3.55: what is right of it, and its reflection
         self.assertAlmostEqual(counter["bounds"]["max"][2] - counter["bounds"]["min"][2], 2 * (3.805 + 0.3 - 3.55), places=5)
+        # The loudspeaker stands under the counter, across the plane the counter is mirrored about: its stand-in box (0.344 m
+        # square, from 0.17 to 0.47 m up) lies in the counter's own box, and the counter's first drop box leaves it to the
+        # thing it is. So the counter's lowest corner is its own stand-in's (0.8 m up), not the loudspeaker's; and the
+        # loudspeaker is its whole box, as the scan has it: ten triangles on eight corners, not mirrored, no hole closed.
+        self.assertAlmostEqual(counter["bounds"]["min"][1], 1.3 - 0.2 - 0.3, places=5)
+        self.assertEqual((speaker["name"], speaker["vertices"], speaker["triangles"], speaker["repair"]), ("Loudspeaker", 8, 10, dict(mirror=None, holes=None)))
+        self.assertTrue(all(abs(a - b) < 1e-5 for a, b in zip([speaker["bounds"]["min"][1], speaker["bounds"]["max"][1]], [0.67 - 0.2 - 0.3, 0.67 - 0.2])))
+        self.assertAlmostEqual(speaker["bounds"]["max"][2] - speaker["bounds"]["min"][2], 0.8 * (3.78 - 3.35), places=5)
         self.assertEqual(publish.record_faults(json.loads(json.dumps(record))), [])
         self.assertEqual(self.inside(work, lambda: publish.things_problems(room)), [])
         # a room without things: no key, no files of theirs, and nothing for a publish to ask
@@ -1034,7 +1084,7 @@ class SurveyRecord(unittest.TestCase):
         path, _ = variant(SALOON, "saloon-no-things.room.json", lambda r: r.pop("things"))
         plain_room, _, plain = self.record(path, "record-no-things")
         self.assertNotIn("things", plain)
-        self.assertEqual(publish.output_files(plain_room), publish.output_files(room)[:-4])
+        self.assertEqual(publish.output_files(plain_room), publish.output_files(room)[:-6])
         self.assertEqual({k: v for k, v in record.items() if k not in ("things", "files", "configSha256")},
                          {k: v for k, v in plain.items() if k not in ("files", "configSha256")})
         self.assertEqual(publish.record_faults(plain), [])
@@ -1128,15 +1178,15 @@ class SurveyRecord(unittest.TestCase):
         path, _ = variant(SALOON, "saloon-things-frame-note.room.json", lambda r: r["transform"].__setitem__("note", "said another way"))
         self.assertEqual(self.inside(work, lambda: publish.things_problems(Room(path, work))), [])
         # A wall moved under a thing with the transform as it was: the front wall's own corner (where its u is 0) 5 cm
-        # off. The counter was cut before that wall and is refused; the piano's two walls are where they were.
+        # off. The counter and the loudspeaker were cut before that wall and are refused; the piano's two walls are where they were.
         def front_moved(r):
             segments, vertices = r["walls"]["segments"], r["walls"]["vertices"]
             corner = vertices[([s["id"] for s in segments].index("front") + 1) % len(vertices)]
             corner[0], corner[1] = corner[0] + 0.05, corner[1] + 0.05
         path, _ = variant(SALOON, "saloon-things-frame-wall.room.json", front_moved)
         self.assertEqual(self.inside(work, lambda: publish.things_problems(Room(path, work))),
-                         ["thing counter: proj/things.json holds it as cut in another frame (the room's transform or one of its walls "
-                          "changed since the things step ran): run the things step again"])
+                         [f"thing {name}: proj/things.json holds it as cut in another frame (the room's transform or one of its walls "
+                          "changed since the things step ran): run the things step again" for name in ("counter", "loudspeaker")])
 
         # a report an older step wrote, or one with a file's facts missing, is refused in words and not by a traceback
         room, work = self.staged(SALOON, "publish-things-cut-short")
