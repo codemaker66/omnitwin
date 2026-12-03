@@ -64,13 +64,21 @@ let enquiryId = "";
 
 // Prompt 6.5 additions
 let publicConfigId = "";
+// The one-time secret POST /public/configurations gives the browser that
+// made the plan; only it can claim the plan (T-672, public-surface-1).
+let publicConfigClaimSecret = "";
 let guestEnquiryId = "";
 const GUEST_EMAIL = `guest-${Date.now().toString(36)}@integration.test`;
 const CLAIMER_EMAIL = `claimer-${Date.now().toString(36)}@integration.test`;
 let claimerToken = "";
 let claimerUserId = "";
 
-// Prompt 6: L-shape space for polygon-containment regression tests
+// Prompt 6: L-shape space for polygon-containment regression tests. The
+// venue's manager adds the room: a venue's rooms are its administration's
+// (admin, manager, staff), not its hallkeepers' (goal 18 decision 6b).
+const MANAGER_EMAIL = `manager-${RUN_ID}@integration.test`;
+let managerUserId = "";
+let managerToken = "";
 let lShapeSpaceId = "";
 let lShapeConfigId = "";
 
@@ -175,7 +183,7 @@ afterAll(async () => {
     if (guestEnquiryId !== "") {
       await db.delete(emailSends).where(like(emailSends.idempotencyKey, `%${guestEnquiryId}%`));
     }
-    const testUserIds = [plannerUserId, hallkeeperUserId, claimerUserId].filter((id) => id !== "");
+    const testUserIds = [plannerUserId, hallkeeperUserId, claimerUserId, managerUserId].filter((id) => id !== "");
     if (testUserIds.length > 0) {
       await db.delete(users).where(inArray(users.id, testUserIds));
     }
@@ -596,10 +604,14 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
       payload: { spaceId },
     });
     expect(createRes.statusCode).toBe(201);
-    const createBody = JSON.parse(createRes.body) as { data: { id: string; isPublicPreview: boolean; userId: string | null } };
+    const createBody = JSON.parse(createRes.body) as {
+      data: { id: string; isPublicPreview: boolean; userId: string | null; claimSecret: string };
+    };
     publicConfigId = createBody.data.id;
+    publicConfigClaimSecret = createBody.data.claimSecret;
     expect(createBody.data.isPublicPreview).toBe(true);
     expect(createBody.data.userId).toBeNull();
+    expect(publicConfigClaimSecret.length).toBeGreaterThanOrEqual(16);
 
     const batchRes = await server.inject({
       method: "POST",
@@ -659,7 +671,12 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
   }, 30000);
 
   // --- 28. Create claimer user + claim the preview config ---
-  it("28. create claimer user then claim preview config", async () => {
+  // A plan's id travels (its link, a sheet's QR), so the id alone never lets
+  // an account take a plan: the claim needs the one-time secret test 26's
+  // create gave the browser that made it, and consumes it (77bc14ec0, T-672,
+  // release audit public-surface-1). A wrong secret is refused before any
+  // write, so the right one still claims afterwards.
+  it("28. create claimer user then claim preview config with its claim secret", async () => {
     const [claimer] = await db.insert(users).values({
       clerkId: `clerk_test_claimer_${RUN_ID}`,
       email: CLAIMER_EMAIL,
@@ -676,21 +693,24 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
       venueId: null,
     });
 
-    const claimRes = await server.inject({
+    const claim = (claimSecret: string) => server.inject({
       method: "POST",
       url: `/configurations/${publicConfigId}/claim`,
       headers: auth(claimerToken),
+      payload: { claimSecret },
     });
+
+    const wrongSecretRes = await claim("not-the-secret-this-plan-was-made-with");
+    expect(wrongSecretRes.statusCode).toBe(403);
+    expect((JSON.parse(wrongSecretRes.body) as { code: string }).code).toBe("NOT_PLAN_CREATOR");
+
+    const claimRes = await claim(publicConfigClaimSecret);
     expect(claimRes.statusCode).toBe(200);
     const claimBody = JSON.parse(claimRes.body) as { data: { userId: string; isPublicPreview: boolean } };
     expect(claimBody.data.userId).toBe(claimerUserId);
     expect(claimBody.data.isPublicPreview).toBe(false);
 
-    const reClaimRes = await server.inject({
-      method: "POST",
-      url: `/configurations/${publicConfigId}/claim`,
-      headers: auth(claimerToken),
-    });
+    const reClaimRes = await claim(publicConfigClaimSecret);
     expect(reClaimRes.statusCode).toBe(409);
   }, 30000);
 
@@ -735,11 +755,28 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
   // =========================================================================
 
   // --- 31. Create an L-shaped space via POST /venues/:venueId/spaces ---
-  it("31. hallkeeper creates an L-shaped space at Trades Hall", async () => {
-    const res = await server.inject({
+  // A venue's rooms are its administration's to add (canAdministerVenue:
+  // admin, manager or staff of that venue). Hallkeepers run the room and do
+  // not edit the venue's record or its rooms: goal 18 plan section 6,
+  // decision 6b, made in 0f9aad05d, which moved this write off
+  // canManageVenue. The hallkeeper's refusal writes nothing, so the venue's
+  // manager then adds the room under the same address.
+  it("31. a venue manager creates an L-shaped space at Trades Hall; its hallkeeper may not", async () => {
+    const [manager] = await db.insert(users).values({
+      clerkId: `clerk_test_manager_${RUN_ID}`,
+      email: MANAGER_EMAIL,
+      name: "Integration Venue Manager",
+      role: "manager",
+      venueId,
+    }).returning();
+    expect(manager).toBeDefined();
+    managerUserId = manager!.id;
+    managerToken = mockToken({ id: managerUserId, email: MANAGER_EMAIL, role: "manager", venueId });
+
+    const createSpace = (token: string) => server.inject({
       method: "POST",
       url: `/venues/${venueId}/spaces`,
-      headers: auth(hallkeeperToken),
+      headers: auth(token),
       payload: {
         name: `L-Shape Test ${RUN_ID}`,
         slug: `l-shape-test-${RUN_ID.toLowerCase()}`,
@@ -756,6 +793,12 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
         ],
       },
     });
+
+    const refused = await createSpace(hallkeeperToken);
+    expect(refused.statusCode).toBe(403);
+    expect((JSON.parse(refused.body) as { code: string }).code).toBe("FORBIDDEN");
+
+    const res = await createSpace(managerToken);
     expect(res.statusCode).toBe(201);
     const body = JSON.parse(res.body) as { data: { id: string; widthM: string; lengthM: string } };
     lShapeSpaceId = body.data.id;
@@ -1194,34 +1237,53 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     expect(res.rawPayload.slice(0, 4).toString("ascii")).toBe("%PDF");
   }, 15000);
 
-  it("46. PATCH /progress checks a row, GET /progress returns it", async () => {
-    // Check a row
-    const patchRes = await server.inject({
+  // The setup checklist is the venue crew's record of its own work: only the
+  // venue's floor (its admin, manager, staff or hallkeeper) or a platform
+  // admin ticks it, and the layout's owner reads it (3179da97b, release audit
+  // tenancy-f-2). Test 42 made the planner the owner; the hallkeeper ticks.
+  it("46. the venue's hallkeeper ticks a row and the planner who owns the layout reads it, but may not tick", async () => {
+    const rowKey = "dress|Centre|Ivory Tablecloth|0";
+    const readChecked = async (): Promise<Record<string, string>> => {
+      const getRes = await server.inject({
+        method: "GET",
+        url: `/hallkeeper/${hkConfigId}/progress`,
+        headers: auth(plannerToken),
+      });
+      expect(getRes.statusCode).toBe(200);
+      return (JSON.parse(getRes.body) as { data: { checked: Record<string, string> } }).data.checked;
+    };
+
+    // The owner's tick is refused before any write
+    const refused = await server.inject({
       method: "PATCH",
       url: `/hallkeeper/${hkConfigId}/progress`,
       headers: auth(plannerToken),
-      payload: { rowKey: "dress|Centre|Ivory Tablecloth|0" },
+      payload: { rowKey },
+    });
+    expect(refused.statusCode).toBe(403);
+    expect((JSON.parse(refused.body) as { code: string }).code).toBe("FORBIDDEN");
+    expect((await readChecked())[rowKey]).toBeUndefined();
+
+    // The venue's hallkeeper checks the row
+    const patchRes = await server.inject({
+      method: "PATCH",
+      url: `/hallkeeper/${hkConfigId}/progress`,
+      headers: auth(hallkeeperToken),
+      payload: { rowKey },
     });
     expect(patchRes.statusCode).toBe(200);
     const patchBody = JSON.parse(patchRes.body) as { data: { checked: boolean } };
     expect(patchBody.data.checked).toBe(true);
 
-    // GET progress — the key should be present
-    const getRes = await server.inject({
-      method: "GET",
-      url: `/hallkeeper/${hkConfigId}/progress`,
-      headers: auth(plannerToken),
-    });
-    expect(getRes.statusCode).toBe(200);
-    const getBody = JSON.parse(getRes.body) as { data: { checked: Record<string, string> } };
-    expect(getBody.data.checked["dress|Centre|Ivory Tablecloth|0"]).toBeDefined();
+    // GET progress, as the layout's owner — the key should be present
+    expect((await readChecked())[rowKey]).toBeDefined();
   }, 15000);
 
   it("47. PATCH same rowKey again unchecks it (toggle)", async () => {
     const patchRes = await server.inject({
       method: "PATCH",
       url: `/hallkeeper/${hkConfigId}/progress`,
-      headers: auth(plannerToken),
+      headers: auth(hallkeeperToken),
       payload: { rowKey: "dress|Centre|Ivory Tablecloth|0" },
     });
     expect(patchRes.statusCode).toBe(200);
