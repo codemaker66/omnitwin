@@ -70,14 +70,31 @@ export class EventArchitectCatalogueNotReadyError extends Error {
     this.missingAssetIds = missingAssetIds;
   }
 }
-/** A generated candidate puts a piece's centre off its room's floor: a planner bug, refused before anything is written. */
-export class EventArchitectPlacementOutOfBoundsError extends Error {
+/** The run and the room a floor guard judges: ids and a slug, never a person. */
+export interface FloorGuardRun {
+  readonly runId: string;
+  readonly spaceId: string;
+  readonly spaceSlug: string;
+}
+
+/**
+ * A generated candidate puts a piece's centre off its room's floor: a planner
+ * bug, refused before anything is written. It names the run, the room and the
+ * candidate, so the route can log it and report it to Sentry.
+ */
+export class EventArchitectPlacementOutOfBoundsError extends Error implements FloorGuardRun {
+  readonly runId: string;
+  readonly spaceId: string;
+  readonly spaceSlug: string;
   readonly candidateId: string;
   readonly invalid: readonly PlacementOutsideFloor[];
 
-  constructor(candidateId: string, invalid: readonly PlacementOutsideFloor[]) {
+  constructor(run: FloorGuardRun, candidateId: string, invalid: readonly PlacementOutsideFloor[]) {
     super("An Event Architect candidate places a piece off its room's floor.");
     this.name = "EventArchitectPlacementOutOfBoundsError";
+    this.runId = run.runId;
+    this.spaceId = run.spaceId;
+    this.spaceSlug = run.spaceSlug;
     this.candidateId = candidateId;
     this.invalid = invalid;
   }
@@ -240,17 +257,19 @@ export interface CandidatePlacements {
  * the room as evidence and does not stop the write; this stops a centre off
  * the floor, a planner bug, before anything is written. A run's stored
  * payload lists all its candidates, so one bad candidate refuses the run.
+ * The refusal names `run` (its id and room) for the log and Sentry.
  */
 export function assertCandidatesOnFloor(
   outline: readonly FloorPlanPoint[],
   candidates: readonly CandidatePlacements[],
+  run: FloorGuardRun,
 ): void {
   for (const candidate of candidates) {
     const invalid = placementsOutsideFloor(
       candidate.snapshot.objects.map((object) => ({ positionX: object.position.x, positionZ: object.position.z })),
       outline,
     );
-    if (invalid.length > 0) throw new EventArchitectPlacementOutOfBoundsError(candidate.candidateId, invalid);
+    if (invalid.length > 0) throw new EventArchitectPlacementOutOfBoundsError(run, candidate.candidateId, invalid);
   }
 }
 
@@ -276,7 +295,11 @@ export async function createEventArchitectRun(
 
   const request = await buildFrozenRequest(db, parsed, actor);
   const run = runEventArchitect(request);
-  assertCandidatesOnFloor(request.room.floorPlanOutline, run.candidates);
+  assertCandidatesOnFloor(request.room.floorPlanOutline, run.candidates, {
+    runId: run.runId,
+    spaceId: request.room.spaceId,
+    spaceSlug: request.room.spaceSlug,
+  });
   await assertCatalogueReady(db, run.candidates);
 
   return db.transaction(async (tx) => {

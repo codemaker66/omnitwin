@@ -64,24 +64,28 @@ describe("Event Architect's floor guard (T-773)", () => {
     candidateId,
     snapshot: { objects: positions.map(([x, z]) => ({ position: { x, z } })) },
   });
+  const where = { runId: "run-1", spaceId: "space-1", spaceSlug: "synthetic-hall" };
 
   it("passes candidates whose every centre is on the floor, a millimetre beyond the wall included", async () => {
     const { assertCandidatesOnFloor } = await import("../services/event-architect.js");
     expect(() => {
-      assertCandidatesOnFloor(room, [candidate("a", [1, 1], [20.5, 10]), candidate("b", [21.001, 5], [0, 0])]);
+      assertCandidatesOnFloor(room, [candidate("a", [1, 1], [20.5, 10]), candidate("b", [21.001, 5], [0, 0])], where);
     }).not.toThrow();
   });
 
-  it("refuses the run at the first candidate with a centre off the floor, naming it and its pieces", async () => {
+  it("refuses the run at the first candidate with a centre off the floor, naming the run, the room, the candidate and its pieces", async () => {
     const { assertCandidatesOnFloor, EventArchitectPlacementOutOfBoundsError } = await import("../services/event-architect.js");
     let refused: unknown = null;
     try {
-      assertCandidatesOnFloor(room, [candidate("a", [1, 1]), candidate("b", [2, 2], [30, 5], [10, -1]), candidate("c", [40, 40])]);
+      assertCandidatesOnFloor(room, [candidate("a", [1, 1]), candidate("b", [2, 2], [30, 5], [10, -1]), candidate("c", [40, 40])], where);
     } catch (error) {
       refused = error;
     }
     expect(refused).toBeInstanceOf(EventArchitectPlacementOutOfBoundsError);
     expect(refused).toMatchObject({
+      runId: "run-1",
+      spaceId: "space-1",
+      spaceSlug: "synthetic-hall",
       candidateId: "b",
       invalid: [{ index: 1, positionX: 30, positionZ: 5 }, { index: 2, positionX: 10, positionZ: -1 }],
     });
@@ -91,7 +95,7 @@ describe("Event Architect's floor guard (T-773)", () => {
     const source = await readFile(resolve("src/services/event-architect.ts"), "utf8");
     const create = source.slice(source.indexOf("export async function createEventArchitectRun"));
     const engine = create.indexOf("const run = runEventArchitect(request);");
-    const guard = create.indexOf("assertCandidatesOnFloor(request.room.floorPlanOutline, run.candidates);");
+    const guard = create.indexOf("assertCandidatesOnFloor(request.room.floorPlanOutline, run.candidates, {");
     const transaction = create.indexOf("return db.transaction(async (tx) =>");
     expect(engine).toBeGreaterThan(0);
     expect(guard).toBeGreaterThan(engine);

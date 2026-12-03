@@ -17,6 +17,7 @@ import type { JwtUser } from "../middleware/auth.js";
 import { eventArchitectRoutes } from "../routes/event-architect.js";
 import { placedObjectRoutes } from "../routes/placed-objects.js";
 import { publicConfigRoutes } from "../routes/public-configs.js";
+import { EventArchitectPlacementOutOfBoundsError } from "../services/event-architect.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
 import { persistAutoSaveSnapshot, registerAutoSave, type ObjectData, type WsUser } from "../ws/auto-save.js";
 
@@ -53,6 +54,13 @@ if (target !== undefined) {
 // The real engine, with a hook that can bend one run's output: the guard is
 // for a bug in the planner, which the real engine does not have.
 const architect = vi.hoisted(() => ({ bend: null as ((run: EventArchitectRun) => EventArchitectRun) | null }));
+// A planner bug refused below 500 never reaches the error normaliser's 5xx
+// capture, so it is reported to Sentry on its own; this records the report.
+const sentry = vi.hoisted(() => ({ report: vi.fn() }));
+vi.mock("../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../observability/sentry.js")>(),
+  captureBackgroundError: sentry.report,
+}));
 vi.mock("@omnitwin/types", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@omnitwin/types")>();
   return {
@@ -123,6 +131,8 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
   let server: FastifyInstance;
   const saveBudget = new GuestSaveBudget();
   const charge = vi.spyOn(saveBudget, "charge");
+  /** The server's error-level log lines, as pino writes them (one JSON object each). */
+  const errorLog: string[] = [];
   const ownerId = randomUUID();
   const chairId = randomUUID();
   const owner: WsUser = { userId: ownerId, userRole: "planner", platformRole: "none", userVenueId: null, clerkId: null };
@@ -142,7 +152,7 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
     await db.insert(schema.users).values({ id: ownerId, name: "Floor owner", email: `${ownerId}@floor.invalid`, role: "planner" });
     await db.insert(schema.assetDefinitions).values({ id: chairId, name: "TEST ONLY chair", category: "chair",
       widthM: "0.5", depthM: "0.5", heightM: "0.9" });
-    server = Fastify();
+    server = Fastify({ logger: { level: "error", stream: { write: (line: string) => { errorLog.push(line); } } } });
     await server.register(websocket);
     await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
     await server.register(publicConfigRoutes, { db, prefix: "/public", saveBudget });
@@ -154,6 +164,8 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
   afterEach(() => {
     architect.bend = null;
     charge.mockClear();
+    sentry.report.mockClear();
+    errorLog.length = 0;
   });
 
   afterAll(async () => {
@@ -498,10 +510,13 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
       expect(pieces.length).toBeGreaterThan(0);
       expect(placementsOutsideFloor(pieces, outline)).toEqual([]);
     }
+    expect(sentry.report).not.toHaveBeenCalled();
+    expect(errorLog).toEqual([]);
   });
 
-  it("refuses an Event Architect run whose candidate puts a piece off the floor, and writes none of it", async () => {
+  it("refuses an Event Architect run whose candidate puts a piece off the floor, loudly, and writes none of it", async () => {
     const { venueId, spaceId, staff } = await architectRoom();
+    let bentRun = "";
     let bentCandidate = "";
     let bentConfiguration = "";
     architect.bend = (run) => {
@@ -510,6 +525,7 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
       const object = candidate?.snapshot.objects[2];
       if (candidate === undefined || object === undefined) throw new Error("The engine returned too little to bend");
       object.position.x = 30;
+      bentRun = bent.runId;
       bentCandidate = candidate.candidateId;
       bentConfiguration = candidate.snapshot.configurationId;
       return bent;
@@ -519,6 +535,28 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
     const body = refusalOfArchitect(response);
     expect(body.details.candidateId).toBe(bentCandidate);
     expect(body.details.invalid.map((row) => [row.index, row.positionX])).toEqual([[2, 30]]);
+
+    // Loud: one error-level log line and one Sentry report, each naming the
+    // run, the candidate and the room, and nothing about a person.
+    const logged = errorLog.map((line) => JSON.parse(line) as { level: number; msg: string; [key: string]: unknown })
+      .filter((line) => line.msg === "Event Architect planned a piece off its room's floor");
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({ level: 50, runId: bentRun, candidateId: bentCandidate, spaceId, spaceSlug: "synthetic-hall" });
+    expect(sentry.report).toHaveBeenCalledTimes(1);
+    const [reported, tags] = sentry.report.mock.calls[0] ?? [];
+    expect(reported).toBeInstanceOf(EventArchitectPlacementOutOfBoundsError);
+    expect(tags).toEqual({
+      "route.method": "POST",
+      "route.url": "/event-architect/runs",
+      "event_architect.run": bentRun,
+      "event_architect.candidate": bentCandidate,
+      "event_architect.space": spaceId,
+      "event_architect.room": "synthetic-hall",
+    });
+    for (const personal of [staff.id, staff.email, staff.name]) {
+      expect(JSON.stringify(tags)).not.toContain(personal);
+      expect(JSON.stringify(logged[0])).not.toContain(personal);
+    }
     expect(await db.select({ id: schema.eventArchitectRuns.id }).from(schema.eventArchitectRuns)
       .where(and(eq(schema.eventArchitectRuns.createdBy, staff.id), eq(schema.eventArchitectRuns.idempotencyKey, idempotencyKey)))).toEqual([]);
     expect(await db.select({ id: schema.configurations.id }).from(schema.configurations)
