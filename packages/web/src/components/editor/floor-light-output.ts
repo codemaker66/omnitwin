@@ -8,9 +8,10 @@ import { targetSafeMrt } from "../../lib/target-safe-mrt.js";
  * not a surface. It leaves the normal and motion of what lies behind in the
  * pipeline's targets (alpha 0, as the hall's panes do, hall-glazing.ts).
  * Written there at full weight, the door edge's clear gaps were read as a
- * strip above the floor and darkened by the occlusion, and so was a shade's
- * plane reaching past a table's edge. In a snapshot's target the mark writes
- * its colour alone (lib/target-safe-mrt.ts).
+ * strip above the floor and darkened by the occlusion; and a shade's plane
+ * reaching past a table's edge, which writes no depth, handed the occlusion
+ * its upward normal at the depth of the cloth behind it. In a snapshot's
+ * target the mark writes its colour alone (lib/target-safe-mrt.ts).
  */
 export function floorLightOutput(): MRTNode {
   return targetSafeMrt({ output, normal: vec4(0, 0, 0, 0), velocity: vec4(0, 0, 0, 0) });

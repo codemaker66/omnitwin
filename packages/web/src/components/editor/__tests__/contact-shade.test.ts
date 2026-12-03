@@ -146,8 +146,9 @@ describe("the soft shade round a piece goes with its height (#513's review, FV1)
   });
 
   it("is a shade, not a surface: what lies behind keeps its own normal and motion for the occlusion (#513's delta, GD3)", () => {
-    // Written into the pipeline's normal target at full weight, a plane reaching past a table's edge was read by the
-    // occlusion as a shelf in the air, and the cloth behind it darkened evenly to the plane's edge, alpha or none.
+    // The shade writes no depth. Written into the pipeline's normal target at full weight, a plane reaching past a
+    // table's edge handed the occlusion its upward normal at the depth of the cloth behind it, and the cloth darkened
+    // evenly to the plane's edge, alpha or none.
     const buffers = createContactShadowMesh(1);
     const material = buffers.mesh.material;
     const outputs: unknown = Array.isArray(material) ? null : Reflect.get(material, "mrtNode");

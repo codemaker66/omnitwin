@@ -218,9 +218,10 @@ export function createContactShadowMesh(capacity: number): ShadowBuffers {
   material.polygonOffsetUnits = -4;
   material.fog = false;
   // A shade, not a surface: what lies behind keeps its own normal and motion in the pipeline's targets
-  // (floor-light-output.ts). Written there at full weight, a plane reaching past a table's or a deck's edge was read
-  // by the occlusion as a shelf in the air, and the cloth or the floor behind it darkened evenly to the plane's edge,
-  // wherever its alpha was nothing.
+  // (floor-light-output.ts). The shade writes no depth. Written into the normal target at full weight, a plane reaching
+  // past a table's or a deck's edge handed the occlusion its own upward normal at the depth of what lay behind it (the
+  // cloth), a mismatch the occlusion read as cover: the cloth darkened evenly to the plane's edge, wherever the shade's
+  // alpha was nothing.
   material.mrtNode = floorLightOutput();
   material.name = "furniture-contact-shadows";
   const geometry = PLANE.clone();
