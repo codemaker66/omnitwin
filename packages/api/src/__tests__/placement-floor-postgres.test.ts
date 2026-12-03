@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, eq } from "drizzle-orm";
 import {
+  TRADES_HALL_ROOM_FLOORS,
   placementsOutsideFloor,
   storedMillimetres,
   type EventArchitectRun,
@@ -79,20 +80,15 @@ function rectangle(halfWidth: number, halfLength: number): FloorPlanPoint[] {
   ];
 }
 
-/** The Reception Room's seed rectangle, +/-6.7 x +/-5.6: what production stores today. */
+/** The Reception Room's seed rectangle, +/-6.7 x +/-5.6: what production stored before T-773's data release. */
 const STORED_RECTANGLE = rectangle(6.7, 5.6);
-/** The planner's drawn Reception Room: |x| <= 4.8 for z in [-6, 1], |x| <= 3.65 for z in [1, 6]. */
-const DRAWN_FLOOR: FloorPlanPoint[] = [
-  { x: -4.8, y: -6.0 }, { x: 4.8, y: -6.0 }, { x: 4.8, y: 1.0 }, { x: 3.65, y: 1.0 },
-  { x: 3.65, y: 6.0 }, { x: -3.65, y: 6.0 }, { x: -3.65, y: 1.0 }, { x: -4.8, y: 1.0 },
-];
+/** The drawn Reception Room, as T-773's migration writes it: |x| <= 4.8 for z in [-6, 1], |x| <= 3.65 for z in [1, 6]. */
+const DRAWN_FLOOR: readonly FloorPlanPoint[] = TRADES_HALL_ROOM_FLOORS["reception-room"].outline;
 /** The drawn Saloon, +/-5.95 x +/-3.45 with four 0.6 m alcoves. */
-const DRAWN_SALOON: FloorPlanPoint[] = [
-  [-5.95, -3.45], [5.95, -3.45], [5.95, -1.95], [6.55, -1.95], [6.55, -0.15], [5.95, -0.15],
-  [5.95, 0.15], [6.55, 0.15], [6.55, 1.95], [5.95, 1.95], [5.95, 3.45], [-5.95, 3.45],
-  [-5.95, 1.95], [-6.55, 1.95], [-6.55, 0.15], [-5.95, 0.15], [-5.95, -0.15], [-6.55, -0.15],
-  [-6.55, -1.95], [-5.95, -1.95],
-].map(([x, y]) => ({ x: x ?? 0, y: y ?? 0 }));
+const DRAWN_SALOON: readonly FloorPlanPoint[] = TRADES_HALL_ROOM_FLOORS.saloon.outline;
+/** The Robert Adam Room: its seed rectangle, +/-4.85 x +/-2.8, and its drawn floor, y from -3.7 to +9.0. */
+const ADAM_RECTANGLE: readonly FloorPlanPoint[] = TRADES_HALL_ROOM_FLOORS["robert-adam-room"].supersedes[0].outline;
+const ADAM_FLOOR: readonly FloorPlanPoint[] = TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline;
 
 interface Refusal {
   readonly error: string;
@@ -389,6 +385,57 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
     const saloonLayout = await layout(saloon, false);
     refusal(await batch(saloonLayout, 1, [piece(6.2, 0.0)], false));
     await saved(saloonLayout, 1, [piece(6.3, -1.0), piece(-6.3, 1.0)], false);
+  });
+
+  // --- the floors T-773's data release writes ----------------------------------
+
+  describe.each([["signed-in", false], ["guest", true]] as const)("the %s batch, in the Robert Adam Room", (_name, guest) => {
+    it("refuses a new lower-section piece against the seed rectangle, and saves it once the row holds the drawn floor", async () => {
+      const where = await room(ADAM_RECTANGLE, "robert-adam-room");
+      const configId = await layout(where, guest);
+      // The lower section, a door recess, and the upper section's far corners: all on the drawn floor, none in the rectangle.
+      const pieces = [piece(-2.9, 6.0), piece(-2.0, 8.85), piece(5.5, -3.5), piece(-5.5, 3.5)];
+      const before = refusal(await batch(configId, 1, pieces, guest));
+      expect(before.details.invalid.map((row) => row.index)).toEqual([0, 1, 2, 3]);
+      await reshape(where.spaceId, ADAM_FLOOR);
+      const after = await saved(configId, 1, pieces, guest);
+      expect(after.objects.map((row) => [row.positionX, row.positionZ])).toEqual([["-2.900", "6.000"], ["-2.000", "8.850"], ["5.500", "-3.500"], ["-5.500", "3.500"]]);
+      // Beyond the lower section's east wall, and inside the curved wall's bow: off the drawn floor.
+      const beyond = refusal(await batch(configId, after.revision, [piece(1.0, 6.0), piece(-4.7, 6.2)], guest));
+      expect(beyond.details.invalid.map((row) => row.index)).toEqual([0, 1]);
+    });
+
+    it("keeps saving, unmoved, a piece the seed rectangle admitted, through the change to the drawn floor", async () => {
+      const where = await room(ADAM_RECTANGLE, "robert-adam-room");
+      const configId = await layout(where, guest);
+      // Every piece the rectangle admits stands on the drawn floor too: the drawn floor contains it.
+      const first = await saved(configId, 1, [piece(4.8, 2.75), piece(-4.8, -2.75), piece(0, 0)], guest);
+      await reshape(where.spaceId, ADAM_FLOOR);
+      const ids = first.objects.map((row) => row.id);
+      const again = await saved(configId, first.revision, ids.map((id, index) => piece([4.8, -4.8, 0][index] ?? 0, [2.75, -2.75, 0][index] ?? 0, { id })), guest);
+      expect(again.objects).toHaveLength(3);
+    });
+  });
+
+  it("creates and moves a single piece into the Robert Adam Room's lower section once the row holds the drawn floor", async () => {
+    const where = await room(ADAM_RECTANGLE, "robert-adam-room");
+    const configId = await layout(where, false);
+    const create = (positionX: number, positionZ: number) => server.inject({ method: "POST", url: `/configurations/${configId}/objects`,
+      headers: authHeaders(), payload: { assetDefinitionId: chairId, positionX, positionY: 0, positionZ } });
+    refusal(await create(-2.9, 6.0));
+    const upper = await create(0, 0);
+    expect(upper.statusCode, upper.body).toBe(201);
+    const id = upper.json<{ data: { id: string } }>().data.id;
+    const edit = (payload: Record<string, unknown>) => server.inject({ method: "PATCH",
+      url: `/configurations/${configId}/objects/${id}`, headers: authHeaders(), payload });
+    refusal(await edit({ positionX: -2.9, positionZ: 6.0 }));
+    await reshape(where.spaceId, ADAM_FLOOR);
+    const created = await create(-2.9, 6.0);
+    expect(created.statusCode, created.body).toBe(201);
+    const moved = await edit({ positionX: -2.0, positionZ: 8.85 });
+    expect(moved.statusCode, moved.body).toBe(200);
+    refusal(await edit({ positionX: 1.0, positionZ: 6.0 }));
+    expect((await stored(configId)).map((row) => [row.positionX, row.positionZ]).sort()).toEqual([["-2.000", "8.850"], ["-2.900", "6.000"]]);
   });
 
   // --- single-piece create and edit ------------------------------------------
