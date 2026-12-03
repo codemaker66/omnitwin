@@ -497,6 +497,10 @@ float. A file that holds a whole number of more than 4,300 digits is refused unr
 Python reads none so long. That is all it holds of a number's size: the schema bounds few of
 them, and a finite number of no use to the geometry (a corner at 1e16) is not looked for. For a
 room that publishes its record, the build's own check also refuses a config with no revision.
+Raise it by one whenever a room's published files are built again in place after its set has
+been listed on the web: the reader asks for every file at the revision its registry gives, so a
+browser never pairs a new record with a file it kept from the old one, and the registry's entry
+is raised with the set (the Saloon's is 2 since its counter's legs were rebuilt).
 The proof that the reader takes a real record is its own parser run over it: see Proofs.
 
 `SURVEYED_ROOMS_TEST_DEPTH_SIZE` (tests only) shrinks the depth maps (gate B21);

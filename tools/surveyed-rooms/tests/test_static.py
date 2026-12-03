@@ -756,7 +756,7 @@ class CheckRoom(unittest.TestCase):
         for e in patches:
             (a0, a1), (b0, b1) = sorted(e["x"]), sorted(e["z"])
             self.assertFalse(max(x0, a0) < min(x1, a1) and max(z0, b0) < min(z1, b1), f"a floor patch (x {e['x']}, z {e['z']}) lies over the loudspeaker's plan")
-        self.assertEqual(room["survey"]["publish"]["revision"], 1)                   # no Saloon set has been served: the set keeps its revision
+        self.assertEqual(room["survey"]["publish"]["revision"], 2)                   # raised by one with the counter's legs, whose files change in place (README)
 
     def test_a_things_legs_are_held_to_the_thing(self):
         """A thing's `legs` (thin legs the things step rebuilds below the thing's body): the schema closes the entry
