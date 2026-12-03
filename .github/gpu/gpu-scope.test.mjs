@@ -25,14 +25,33 @@ test('desk, Diary, API and document changes do not need the GPU run', () => {
   assert.deepEqual(result, { required: false, reasons: [], changedFiles: 7 });
 });
 
-test('a change to the GPU gate\'s own tooling needs the GPU run, so it proves itself on its own gate', () => {
+// The GPU gate's own tooling proves itself on its own run. The rule works by exclusion: only files at
+// .github/gpu/'s top level that never run in the GPU gate are left out, and anything new is in.
+const inScope = (path) => {
   for (const status of ['A', 'M', 'D']) {
-    for (const path of ['.github/gpu/publish-result.mjs', '.github/gpu/source_manifest.py', '.github/gpu/PUBLISHING.md',
-      '.github/gpu/browser-baseline.json', '.github/gpu/fixtures/retained-rtx4090-results.json']) {
-      assert.deepEqual(decide([{ status, path }]), { required: true, reasons: [{ path, rule: 'GPU gate tooling' }], changedFiles: 1 }, `${status} ${path}`);
-    }
+    assert.deepEqual(decide([{ status, path }]), { required: true, reasons: [{ path, rule: 'GPU gate tooling' }], changedFiles: 1 }, `${status} ${path}`);
   }
+};
+const outOfScope = (path) => {
+  for (const status of ['A', 'M', 'D']) assert.deepEqual(decide([{ status, path }]), { required: false, reasons: [], changedFiles: 1 }, `${status} ${path}`);
+};
+test('the publisher and the pinned benchmark fixture are in GPU scope', () => {
+  for (const path of ['.github/gpu/publish-result.mjs', '.github/gpu/fixtures/pinned-twin-performance.spec.ts']) inScope(path);
 });
+test('every file the GPU gate runs or reads is in GPU scope, the scope rules included', () => {
+  for (const name of ['hosted-gate.mjs', 'verify-receipt.mjs', 'gpu-scope.mjs', 'run-worker.py', 'source_manifest.py', 'read-request-zip.py',
+    'worker-inner.sh', 'probe-runtime.cjs', 'gpu-tests.txt', 'worker-profile.json', 'fixtures/retained-rtx4090-results.json']) inScope(`.github/gpu/${name}`);
+});
+test('an unknown new file under .github/gpu/ is in GPU scope by default', () => {
+  for (const name of ['new-helper.mjs', 'launch-worker.ps1', 'policy.yaml', 'tools/new-probe.cjs', 'fixtures/notes.md', 'fixtures/case.test.mjs']) inScope(`.github/gpu/${name}`);
+});
+for (const [kind, names] of [
+  ['the gate\'s prose (*.md)', ['HOSTED_GATE.md', 'PUBLISHING.md', 'README.md', 'NEW-NOTE.md']],
+  ['the CPU browser gate\'s inventory (browser-baseline.json)', ['browser-baseline.json']],
+  ['the CPU browser gate\'s reconciler (reconcile-browser*.mjs)', ['reconcile-browser.mjs', 'reconcile-browser-report.mjs']],
+  ['the gate\'s node unit tests (*.test.mjs)', ['publish-result.test.mjs', 'gpu-scope.test.mjs', 'new-helper.test.mjs']],
+  ['the gate\'s Python unit tests (test_*.py)', ['test_run_worker.py', 'test_source_manifest.py', 'test_new_helper.py']],
+]) test(`${kind} under .github/gpu/ stays out of GPU scope`, () => { for (const name of names) outOfScope(`.github/gpu/${name}`); });
 
 for (const [path, rule] of [
   ['packages/web/e2e/twin-performance.spec.ts', 'benchmark'],

@@ -773,9 +773,10 @@ jobs:
     name: GPU scope
     # The operator-run GPU benchmark is required only when a change can reach
     # what it measures: the renderer, the tour, the benchmark and the toolchain
-    # that serves them, or the gate's own tooling under .github/gpu/, which then
-    # proves itself on its own run. .github/gpu/gpu-scope.mjs holds the rules; a
-    # change it cannot compare with a base commit is always in scope.
+    # that serves them, or the gate's own tooling under .github/gpu/ (all but its
+    # docs, the CPU browser gate's files and unit tests), which then proves itself
+    # on its own run. .github/gpu/gpu-scope.mjs holds the rules; a change it cannot
+    # compare with a base commit is always in scope.
     # The comparison reads two snapshots, never history (cat-file, diff and show
     # between base and head), so the job fetches the head and the base commit
     # alone. A full-history checkout ran past five and then ten minutes on busy

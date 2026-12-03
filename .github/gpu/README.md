@@ -9,7 +9,10 @@ reviewed inventory, including the original skips and expected failures.
 change can reach what it measures: the renderer, the tour, the benchmark and
 the toolchain that serves them. A change to the gate's own tooling under
 `.github/gpu/` is in scope too, so it proves itself on its own GPU run (release
-lead, 3 Dec 2026). `gpu-scope.mjs` holds the rules; its tests list
+lead, 3 Dec 2026). That rule works by exclusion, so anything new there is in.
+Only top-level files that never run in the GPU gate stay out: its `*.md`, the
+CPU browser gate's `browser-baseline.json` and `reconcile-browser*.mjs`, and
+unit tests (`*.test.mjs`, `test_*.py`). `gpu-scope.mjs` holds the rules; its tests list
 examples on both sides. A change it cannot compare with a base commit is always
 in scope. Inside the scope, the final job requires both paths, and a missing GPU
 result is a failed gate, never an exemption. Outside it, the GPU job is skipped
