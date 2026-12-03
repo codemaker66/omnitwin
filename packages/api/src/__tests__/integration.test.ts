@@ -1,25 +1,39 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import "dotenv/config";
 import { eq, inArray, like } from "drizzle-orm";
 import { createDb, type Database } from "../db/client.js";
+import { validateEnv } from "../env.js";
 import {
   users, configurations, placedObjects, enquiries,
   enquiryStatusHistory, guestLeads, spaces, emailSends,
   assetDefinitions, assetAccessories, hallkeeperProgress,
 } from "../db/schema.js";
+import {
+  INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl, isolateFromOutsideServices, outboundKeysSet,
+} from "./support/integration-database-target.js";
 
 // ---------------------------------------------------------------------------
-// Integration test suite — runs against the real Neon database
+// Integration test suite — the whole app on an explicit disposable database
 // ---------------------------------------------------------------------------
-// Skip if DATABASE_URL is not set or is a mock URL.
+// The suite creates and deletes users, layouts, placed pieces and enquiries.
+// It takes its database only from VENVIEWER_INTEGRATION_TEST_DATABASE_URL,
+// which must name the disposable loopback venviewer_integration_test database
+// (support/integration-database-target.ts): migrated, and seeded with the
+// Trades Hall venue. It never reads DATABASE_URL or an env file for its
+// target. Unset, the suite skips; set to any other target, it fails before
+// it connects. Before it imports the app it stops the app's env-file load and
+// empties every key that reaches an outside service (email, Clerk, push, AI,
+// error reporting), and fails if any is set after the import.
 // Run with: pnpm --filter @omnitwin/api test:integration
+// (vitest.integration.config.ts; the ordinary config excludes this file.)
 //
 // Authentication: uses mock tokens (JSON-encoded user objects) which the
 // auth middleware accepts when NODE_ENV=test. No Clerk dependency.
 
-const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
-const IS_REAL_DB = DATABASE_URL.length > 0 && !DATABASE_URL.includes("mock");
+const TARGET = integrationTestDatabaseUrl(process.env[INTEGRATION_TEST_DATABASE_VARIABLE]);
+const IS_REAL_DB = TARGET !== undefined;
 
 // ---------------------------------------------------------------------------
 // Test-run unique prefix to avoid collisions
@@ -83,14 +97,26 @@ function auth(token: string): { authorization: string } {
 // ---------------------------------------------------------------------------
 
 beforeAll(async () => {
-  if (!IS_REAL_DB) return;
+  if (TARGET === undefined) return;
 
   // Set NODE_ENV so the auth middleware accepts mock tokens
   process.env["NODE_ENV"] = "test";
 
+  // index.ts imports "dotenv/config", and dotenv never replaces a variable
+  // already set. Before the import: no env file is read (its path lies under
+  // this test file, so it can never be a file), every key that reaches a
+  // service or person outside this machine is "", and DATABASE_URL is the
+  // guarded target. The server's own environment names only that target.
+  isolateFromOutsideServices(process.env, join(fileURLToPath(import.meta.url), "no-env-file"));
+  process.env["DATABASE_URL"] = TARGET;
   const { buildServer } = await import("../index.js");
-  server = await buildServer();
-  db = createDb(DATABASE_URL);
+  const reachable = outboundKeysSet(process.env);
+  if (reachable.length > 0 || process.env["DATABASE_URL"] !== TARGET) {
+    throw new Error(`The integration suite must not reach outside services: set after the app's import: ${
+      [...reachable, ...(process.env["DATABASE_URL"] === TARGET ? [] : ["DATABASE_URL"])].join(", ")}`);
+  }
+  server = await buildServer(validateEnv({ NODE_ENV: "test", DATABASE_URL: TARGET }));
+  db = createDb(TARGET);
 }, 30000);
 
 afterAll(async () => {
@@ -166,7 +192,7 @@ afterAll(async () => {
 // Tests — sequential, each builds on the previous
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
+describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integration database", () => {
   // --- 1. Seed test users directly (Clerk handles real auth; tests use mock tokens) ---
   it("1. create planner user in DB + generate mock token", async () => {
     const [planner] = await db.insert(users).values({
@@ -868,7 +894,7 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
   }, 20000);
 
   // =========================================================================
-  // Prompt 9: email audit + idempotency against real Neon
+  // Prompt 9: email audit + idempotency against the disposable database
   //
   // Tests 13–15 above already drove the approval/rejection transitions,
   // each of which fires an email via the new sendEmailAsync pipeline.
@@ -979,7 +1005,7 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
   }, 15000);
 
   // =========================================================================
-  // HALLKEEPER PIPELINE — full end-to-end against real Neon
+  // HALLKEEPER PIPELINE — full end-to-end against the disposable database
   //
   // These tests prove the pipeline that the hallkeeper sheet depends on:
   //   insert assets → insert accessories → place objects → /v2 → verify
