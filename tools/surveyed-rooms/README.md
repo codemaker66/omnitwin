@@ -134,7 +134,8 @@ steps.
   degrees above (52 to 86 degrees round the legs of the Saloon's sideboard). Steepness alone
   does not tell a tent's side from a low frame's own faces or a leaning leg's, so the step
   keeps it, and it shows as a flare at the foot in the floor's colours. Look at a thing's
-  feet in its drawing, and name what is the floor's there in small `drop` boxes.
+  feet in its drawing, and name what is the floor's there in small `drop` boxes (the Saloon's
+  counter has three).
   `check_room.py` holds the boxes to their walls and, together, to the outline (with the
   reflection of a mirror's kept side), the mirror's plane to its wall's box and each drop box to
   the thing. `roombuild/things.py` says what the step does and how its mesh file is laid out.

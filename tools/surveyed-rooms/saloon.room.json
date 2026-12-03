@@ -2606,7 +2606,7 @@
         }
       ],
       "closeHoles": 0.9,
-      "note": "The grand piano in the rear corner by the fireplace wall, with the stool at its keyboard and the low frame that joins its legs, as the scan's mesh holds them: one connected piece of 9.22 m2, from u 0.07 to 1.57 of the rear wall and out to 1.95 m before it, its lid at 1.01 m. The rear wall's box runs 2.6 m along that wall from the corner and 2.6 m out. The fireplace wall's rear end is 2.2 m long and nothing lies in its box past its far end, so the cut ends 2.2 m before the rear wall, 25 cm clear of the piano; both boxes reach 1.3 m up, clear above it. They begin 7 cm before each wall's plane. In this corner each wall has faces of its own further out than that, joined in the mesh to the piano, and the two drop boxes leave them to the walls (0.35 m2 together). The side the piano turns to the fireplace wall is not dropped: it stands 8 to 13 cm before that wall's plane, before the wall's door, whose leaf is flush with the plane from 0.34 m from the corner, and the mesh has 0.11 m2 of it, turned to the wall, 0.47 to 0.98 m from the corner. Of the 2,975 triangles in the boxes the step leaves out 382 as the floor's own (238 flat on it, 144 drawn up to the feet and the frame) and 387 the scan has no picture of (0.65 m2, which would draw as shards of one colour); 47 scraps are then left out by the least area (0.17 m2 together): 11 that stand apart from the piano, of 0.03 m2 at most, and 36 that hang on it by one corner where their neighbours were the floor's or had no picture, of 0.013 m2 at most (0.07 m2 together). 38 loops of open edges, 0.07 to 0.71 m round, are closed: small gaps in its rim, its legs and its stool; one of 1.25 m round is left. The scan saw little of its underside and of the sides it turns to the walls: they are open or rough, and nothing here mends them. About 0.7 m2 of the piece lies wholly below 0.12 m: its feet and its frame. The scan's floor in this corner lies about 5 mm above the floor's plane (3 mm below it at its lowest), and the two corners of the piece that lay under the plane (by 2 mm) are laid on it."
+      "note": "The grand piano in the rear corner by the fireplace wall, with the stool at its keyboard and the low frame that joins its legs, as the scan's mesh holds them: one connected piece of 9.22 m2, from u 0.07 to 1.57 of the rear wall and out to 1.95 m before it, its lid at 1.01 m. The rear wall's box runs 2.6 m along that wall from the corner and 2.6 m out. The fireplace wall's rear end is 2.2 m long and nothing lies in its box past its far end, so the cut ends 2.2 m before the rear wall, 25 cm clear of the piano; both boxes reach 1.3 m up, clear above it. They begin 7 cm before each wall's plane. In this corner each wall has faces of its own further out than that, joined in the mesh to the piano, and the two drop boxes leave them to the walls (0.35 m2 together). The side the piano turns to the fireplace wall is not dropped: it stands 8 to 13 cm before that wall's plane, before the wall's door, whose leaf is flush with the plane from 0.34 m from the corner, and the mesh has 0.11 m2 of it, turned to the wall, 0.47 to 0.98 m from the corner; the step keeps about 0.10 m2 of that, since five of its triangles hang on the rest by corners alone and go with the scraps. Of the 2,975 triangles in the boxes the step leaves out 382 as the floor's own (238 flat on it, 144 drawn up to the feet and the frame within 45 degrees of level) and 387 the scan has no picture of (0.65 m2, which would draw as shards of one colour); 47 scraps are then left out by the least area (0.17 m2 together): 11 that stand apart from the piano, of 0.03 m2 at most, and 36 that hang on it by corners alone (19 by one, 15 by two, 2 by three), most of them where their neighbours were the floor's or had no picture, of 0.013 m2 at most (0.07 m2 together). 38 loops of open edges, 0.07 to 0.71 m round, are closed: small gaps in its rim, its legs and its stool; one of 1.25 m round is left. The scan saw little of its underside and of the sides it turns to the walls: they are open or rough, and nothing here mends them. About 0.7 m2 of the piece lies wholly below 0.12 m: its feet and its frame. The scan's floor in this corner lies about 5 mm above the floor's plane (5 mm below it at its lowest), and the two corners of the piece that lay under the plane (by 2 mm at most) are laid on it."
     },
     {
       "id": "counter",
@@ -2659,6 +2659,51 @@
             0.3
           ],
           "note": "The skirting, and two faces of the wall above it by the sideboard's right end. Below 0.2 m this wall's faces stand 6 to 9 cm before its plane, so a cut from 7 cm takes slivers of the skirting's face, and at u 4.66 to 4.69 two more of the wall's faces 7 to 10 cm out, to 0.27 m up (44 triangles with their centres in the box, from u 3.63 to 4.75, 0.09 m2, none with a corner more than 0.13 m out). They are the wall's own and its relief carries them. The sideboard's back legs stand further out, but for slivers of the right one's back within the box."
+        },
+        {
+          "u": [
+            4.25,
+            4.279
+          ],
+          "d": [
+            0.75,
+            0.82
+          ],
+          "y": [
+            0.0,
+            0.06
+          ],
+          "note": "The floor at the foot of the inner front leg. The scan's floor here lies 13 mm under the floor's plane, and round this leg the mesh draws it up as a tent, in the floor's own picture: two sloped sides (56 and 72 degrees from level) and two steep faces that run from a point on the floor up the leg's inner side and its front to 10 and 6 cm (84 and 86 degrees). Four triangles have their centres in the box, 72 cm2 in all. The leg's own faces have their centres further along (from u 4.284, 5 mm past the box) or above it. Without the four the leg ends in a point (the thing's note), and so does the file's other inner front leg, which is this one's reflection."
+        },
+        {
+          "u": [
+            4.63,
+            4.7
+          ],
+          "d": [
+            0.59,
+            0.68
+          ],
+          "y": [
+            0.0,
+            0.03
+          ],
+          "note": "The floor at the foot of the outer front leg: two sloped sides of its tent (54 and 56 degrees from level, 22 cm2), their centres about a centimetre above the floor. The leg's own faces there have their centres from 4.6 cm up, 1.6 cm above the box."
+        },
+        {
+          "u": [
+            4.56,
+            4.62
+          ],
+          "d": [
+            0.13,
+            0.19
+          ],
+          "y": [
+            0.0,
+            0.03
+          ],
+          "note": "The floor at the foot of the back leg: one sloped side of its tent (52 degrees from level, 13 cm2), its centre a centimetre above the floor. The leg's own nearest face has its centre 1.3 cm nearer the wall than the box (d 0.117)."
         }
       ],
       "mirror": {
@@ -2667,7 +2712,7 @@
         "keep": "right"
       },
       "closeHoles": 0.75,
-      "note": "The carved sideboard against the front wall between its two doors (see that wall's note), which serves as a counter. Its box begins at u 2.66, where the lobby door's open leaf ends in the mesh, and runs past its right end (u 4.70) to 4.95; from 7 cm before the wall's plane (between the skirting and 0.6 m this wall's faces stand 3 to 6 cm before it) out to 1.2 m (its body reaches 0.82 m); and up to 1.3 m (its top is at 0.90 to 0.93 m, its upstand's at 1.12 m). The open leaf stood before its left end, and the scan saw little of that end: what the mesh holds from u 2.3 to 2.65 reaches 1.0 m out and above 1.3 m, the leaf and not the sideboard. So the right half is kept and mirrored about u 3.55. Its inner front legs stand at u 2.80 and 4.29 (the middles of their triangles, by area), midway 3.545; and what the scan holds of the left half from u 2.95, clear of the leaf, lies a median 8 mm from the right half's reflection (9 in 10 points within 3 cm) for any plane from 3.54 to 3.57. Its left end is therefore drawn at u 2.40, 16 cm past the lobby door's case. The scan saw neither its back nor its underside, and they stay open. The scan's floor under it lies 13 mm below the floor's plane, and its legs' faces reach down to it: the step lays their 16 lowest corners on the plane, so the legs stand whole on the floor a reader draws. Of the 1,221 triangles in its box the step leaves out 55 as the floor's own and 110 the scan has no picture of (0.22 m2, strips down its legs among them, which would draw as shards of one colour); four scraps (0.009 m2 together) are then left out by the least area, three of them hanging on it by one corner. Fifteen loops of open edges, 0.14 to 0.74 m round, are closed: cracks and small holes in its top, its apron and its ends, each with its twin about the plane, and one under its body on the plane. Seven longer ones are left, its legs' unseen sides and its underside among them."
+      "note": "The carved sideboard against the front wall between its two doors (see that wall's note), which serves as a counter. Its box begins at u 2.66, where the lobby door's open leaf ends in the mesh, and runs past its right end (u 4.70) to 4.95; from 7 cm before the wall's plane (between the skirting and 0.6 m this wall's faces stand 3 to 6 cm before it) out to 1.2 m (its body reaches 0.82 m); and up to 1.3 m (in the mesh its top lies at 0.89 to 0.95 m, the higher towards its front, and its upstand's at 1.12 m). The open leaf stood before its left end, and the scan saw little of that end: what the mesh holds from u 2.3 to 2.65 reaches 1.0 m out and above 1.3 m, the leaf and not the sideboard. So the right half is kept and mirrored about u 3.55. Its inner front legs stand at u 2.80 and 4.29 (the middles of their triangles, by area), midway 3.545; and what the scan holds of the left half from u 2.95, clear of the leaf, lies a median 8 mm from the right half's reflection (9 in 10 points within 3 cm) for any plane from 3.54 to 3.57. Its left end is therefore drawn at u 2.40, 16 cm past the lobby door's case. The scan saw neither its back nor its underside, and they stay open. The scan's floor under it lies 13 mm below the floor's plane, and its legs' faces reach down to it: the step lays the corners that lay under the plane on it, so the legs stand on the floor a reader draws (the file has 4 corners at the floor). Round three legs of the kept half the mesh draws that floor up as a tent, steeper than the 45 degrees that part floor from leg and in the floor's own picture; the last three drop boxes take those seven triangles (their notes). The outer front leg and the back leg then end at the floor with their own faces. The inner front leg ends in a point: of its foot the scan has only the front, which narrows from 3 cm wide at 6 cm up to one corner on the floor, and the inner side, which stops 4 to 10 cm above the floor. Of the 1,221 triangles in its box the step leaves out 55 as the floor's own (43 flat on it, 12 drawn up within 45 degrees of level, at a leg, round the loudspeaker and along the wall) and 110 the scan has no picture of (0.22 m2, strips down its legs among them, which would draw as shards of one colour); four scraps (0.009 m2 together), three of which hang on it by corners alone, are then left out by the least area. Fifteen loops of open edges, 0.14 to 0.74 m round, are closed: cracks and small holes in its top, its apron and its ends, each with its twin about the plane, and one under its body on the plane. Seven longer ones are left, its legs' unseen sides and its underside among them."
     }
   ],
   "occluders": [
