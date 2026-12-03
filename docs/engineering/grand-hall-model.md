@@ -186,7 +186,7 @@ development builds only) shows the room alone, posed through a window bridge for
   is closed: the relief's last column stands up to 9.5 cm (the end wall) and 11.5 cm (the fireplace
   wall) proud of its wall at about 2 m, and with the door wall cut the stage's picture still shows a
   few pixels of background past those ends at its edges
-  (a follow-up row is to come, its number from the merges chat).
+  (T-789).
   In front of the wall's plane the section goes on through the scanned
   relief (`hall-relief-section.ts`): the relief is a height field, so its outline at a cut is a
   profile (how far it stands proud, per centimetre of the wall), cut on the CPU from a bucket index of
