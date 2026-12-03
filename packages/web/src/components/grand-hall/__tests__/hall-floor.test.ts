@@ -7,6 +7,7 @@ import {
   FLOOR_SEAM,
   FLOOR_SEED_OFFSET,
   FLOOR_WEAR,
+  PLAN_FLOOR_ROUGHNESS,
   WEAR_SPAN,
   createOakFloorMaterial,
   floorHash,
@@ -176,6 +177,8 @@ describe("the production floor's sheen (#513's delta, GT1)", () => {
     /** The floor's whole emissive light at a point, seen from `eye`: the board's colour and the bake's four channels at
      *  the vertex (aLight) handed in, everything else the material's own graph. */
     readonly emissiveAt: (point: V3, eye: V3, albedo: V3, bake: V4) => readonly number[];
+    /** The material's own roughness (its varnish), the board's handed in. */
+    readonly roughnessAt: () => number;
     readonly emissive: unknown;
     readonly sheen: unknown;
     readonly pools: unknown;
@@ -193,17 +196,19 @@ describe("the production floor's sheen (#513's delta, GT1)", () => {
     let at: V3 = [0, 0, 0];
     let eye: V3 = STAGE_EYE;
     let albedo: V3 = [0, 0, 0];
-    // The board's numbers go in by the floor's own nodes and the material's own roughness, not by what the sheen was
-    // handed: a slip in that wiring (board and boardB swapped) would otherwise be handed in swapped as well.
+    // The board's numbers go in by the floor's own nodes, not by what the sheen was handed: a slip in that wiring (board
+    // and boardB swapped) would otherwise be handed in swapped as well. So does its roughness, under the material's own
+    // varnish, whose mix toward the plan's roughness as the chandeliers are put away is then run too.
     const own = light.floor;
     const varnish = floor.roughnessNode;
     if (varnish === null) throw new Error("the hall's floor has no roughness");
     const handed = (): Map<number, TslSubstitute> => new Map<number, TslSubstitute>([
       [positionWorld.id, () => at], [cameraPosition.id, () => eye],
-      [varnish.id, () => BOARD.roughness], [own.board.id, () => BOARD.board], [own.boardB.id, () => BOARD.boardB],
+      [own.roughness.id, () => BOARD.roughness], [own.board.id, () => BOARD.board], [own.boardB.id, () => BOARD.boardB],
       [own.across.id, () => BOARD.across], [own.detail.id, () => BOARD.detail],
     ]);
     const sheenRun = compileTsl(light.sheen, handed());
+    const roughnessRun = compileTsl(varnish, handed());
     // The board's colour goes in by the floor's own albedo node, the one its emissive is built from.
     const emissiveRun = compileTsl(emissive, new Map<number, TslSubstitute>([...handed(), [own.albedo.id, () => albedo]]));
     const colour = (value: TslValue, what: string): readonly number[] => {
@@ -222,6 +227,11 @@ describe("the production floor's sheen (#513's delta, GT1)", () => {
         eye = from;
         albedo = board;
         return colour(emissiveRun({ attributes: { aLight: bake } }), "the floor's light");
+      },
+      roughnessAt: () => {
+        const value = roughnessRun({});
+        if (typeof value !== "number") throw new Error("the floor's roughness is not a float");
+        return value;
       },
     };
   }
@@ -300,6 +310,45 @@ describe("the production floor's sheen (#513's delta, GT1)", () => {
       expect(Math.max(...[0, 1, 2].map((k) => (1 - (ALBEDO[k] ?? 0)) * ((irradiance[k] ?? 0) + (pools[k] ?? 0)))), `${name}: the board's colour`).toBeGreaterThan(2e-3);
       expect(gleam, `${name}: the chandeliers' images`).toBeGreaterThan(2e-3);
     }
+  });
+
+  it("softens its varnish toward the plan's roughness as the chandeliers are put away, by the material's own roughness (#513's last push, F4)", () => {
+    const { section, roughnessAt } = productionFloor();
+    section.chandeliersAway.value = 0;
+    expect(roughnessAt()).toBeCloseTo(BOARD.roughness, 6);
+    section.chandeliersAway.value = 1;
+    expect(roughnessAt()).toBeCloseTo(PLAN_FLOOR_ROUGHNESS, 6);
+    section.chandeliersAway.value = 0.5;
+    expect(roughnessAt()).toBeCloseTo((BOARD.roughness + PLAN_FLOOR_ROUGHNESS) / 2, 6);
+  });
+
+  it("puts the chandeliers' images away where the chandeliers are not drawn, and leaves them where they hang (#513's last push, X1)", () => {
+    const { mood, section, sheenAt } = productionFloor();
+    // Evening: the brightest chandeliers. From the standing eye, where their images fall on the floor.
+    mood.apply(HALL_MOODS.evening, HALL_MOODS.evening, 1);
+    const { daylight, daylightStrength, chandelier } = moodLight(mood);
+    let gap = Number.POSITIVE_INFINITY;
+    for (const at of gleamPoints()) {
+      const seen: Record<string, readonly number[]> = {};
+      for (const away of [0, 1] as const) {
+        section.chandeliersAway.value = away;
+        // Put away, the varnish also softens to the plan's roughness (the case above).
+        const roughness = away === 1 ? PLAN_FLOOR_ROUGHNESS : BOARD.roughness;
+        const cpu = floorSheenAt({ at, eye: STANDING_EYE, ...BOARD, roughness, daylight, daylightStrength, chandelier, chandeliersAway: away, windowCut: section.cuts[0].value });
+        const drawn = sheenAt(at, STANDING_EYE);
+        const off = Math.max(...[0, 1, 2].map((k) => Math.abs((cpu.windows[k] ?? 0) + (cpu.gleam[k] ?? 0) - (drawn[k] ?? Number.NaN))));
+        expect(off, `${JSON.stringify(at)}, the chandeliers ${away === 1 ? "away" : "hung"}`).toBeLessThan(2e-4);
+        if (away === 1) expect(Math.max(...cpu.gleam)).toBe(0);
+        seen[String(away)] = drawn;
+      }
+      // The gleam left on the floor if the chandeliers were put away from the varnish's roughness alone: their light at
+      // the plan's roughness, which a sheen handed no chandeliersAway would keep.
+      const kept = floorSheenAt({ at, eye: STANDING_EYE, ...BOARD, roughness: PLAN_FLOOR_ROUGHNESS, daylight, daylightStrength, chandelier, chandeliersAway: 0, windowCut: section.cuts[0].value });
+      gap = Math.min(gap, Math.max(...kept.gleam));
+    }
+    // At every place it is ten times the tolerance or more, so a sheen that keeps the chandeliers' images when they are
+    // put away cannot pass.
+    expect(gap).toBeGreaterThan(2e-3);
   });
 
   it("clips the windows' image at the window wall's cut, and at no other wall's", () => {
