@@ -180,6 +180,18 @@ describe("storedMillimetres: what numeric(8,3) keeps of the text the API sends",
     expect(storedMillimetres(2.675)).toBe(2675);
   });
 
+  it("keeps the millimetre PostgreSQL keeps where rounding the binary double would lose one", () => {
+    // 8.1665 * 1000 is 8166.499999... as a double, so Math.round gives 8166;
+    // PostgreSQL rounds the text "8.1665" to 8.167. Binary rounding misses
+    // 370 of the 500,001 values a tenth of a millimetre apart within 25 m.
+    const binary = (value: number): number => Math.sign(value) * Math.round(Math.abs(value) * 1000);
+    for (const [value, kept] of [[8.1665, 8167], [-16.3815, -16382], [0.5005, 501], [-2.0035, -2004],
+      [4.0005, 4001], [-4.0245, -4025], [8.0095, 8010]] as const) {
+      expect(storedMillimetres(value), String(value)).toBe(kept);
+      expect(binary(value), `binary rounding of ${String(value)} must miss, or this value proves nothing`).not.toBe(kept);
+    }
+  });
+
   it("reads whole metres, short fractions, negatives and the small values String() writes with an exponent", () => {
     expect(storedMillimetres(0)).toBe(0);
     expect(storedMillimetres(-0)).toBe(0);

@@ -257,8 +257,11 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
   // --- PostgreSQL's own rounding --------------------------------------------
 
   it("models numeric(8,3) exactly: the millimetre PostgreSQL stores for the text the API sends", async () => {
+    // Rounding the binary double (Math.round(|v| * 1000)) loses a millimetre
+    // on each of these; PostgreSQL rounds the text. Checked below.
+    const binaryRoundingMisses = [8.1665, -16.3815, 0.5005, -2.0035, 4.0005, -4.0245, 8.0095, 16.0005, -16.0175];
     const values = [4.8005, -4.8005, 4.80049999, 1.0005, 10.0015, 2.675, 0.0005, -0.0005, -0.0004, 1e-7, 5e-7,
-      4.8000001, 5.5004, 5.5005, -3.6505, 99999.999, 6.55, 12];
+      4.8000001, 5.5004, 5.5005, -3.6505, 99999.999, 6.55, 12, ...binaryRoundingMisses];
     let state = 773;
     const next = (): number => {
       state = (Math.imul(state, 1103515245) + 12345) >>> 0;
@@ -278,6 +281,11 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
       const value = values[index] ?? Number.NaN;
       expect(row.sent).toBe(String(value));
       expect(storedMillimetres(value), `${row.sent} is stored as ${row.kept}`).toBe(Math.round(Number(row.kept) * 1000));
+    }
+    const keptBy = new Map(rows.map((row) => [row.sent, Math.round(Number(row.kept) * 1000)]));
+    for (const value of binaryRoundingMisses) {
+      expect(Math.sign(value) * Math.round(Math.abs(value) * 1000), `binary rounding of ${String(value)} must miss what PostgreSQL keeps`)
+        .not.toBe(keptBy.get(String(value)));
     }
   });
 
@@ -413,6 +421,54 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
     refusal(await edit({ positionX: 5.5 }));
     expect((await stored(at.configId)).find((row) => row.id === at.beyondId)).toMatchObject({ positionX: "4.000", positionZ: "0.000" });
   });
+
+  it("judges a single-piece edit where the piece stands when it is written, so a move landing first is never mixed into a pair nobody judged", async () => {
+    // P stands at (5.5, -2.0), saved inside the old outline: in the strip the
+    // drawn floor leaves out, so a re-send of its x is not judged.
+    const where = await room(STORED_RECTANGLE);
+    const configId = await layout(where, false);
+    const first = await saved(configId, 1, [piece(5.5, -2.0), piece(0, 0)], false);
+    await reshape(where.spaceId, DRAWN_FLOOR);
+    const pieceId = first.objects[0]?.id;
+    if (pieceId === undefined) throw new Error("No piece saved");
+
+    // A layout save on a second connection, its transaction open: the
+    // revision advance holds the layout's row, as the batch's does, and P
+    // moves to (3.0, 3.0), inside the drawn floor's lower section.
+    const holder = await pool.connect();
+    let open = false;
+    try {
+      await holder.query("BEGIN");
+      open = true;
+      await holder.query("UPDATE configurations SET revision = revision + 1, updated_at = now() WHERE id = $1", [configId]);
+      await holder.query(
+        "UPDATE placed_objects SET position_x = 3.0, position_z = 3.0, coordinate_write_token = gen_random_uuid() WHERE id = $1", [pieceId]);
+      const holderPid = (await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+
+      // The edit re-sends P's x as it last read it. It must wait for the save.
+      const pending = server.inject({ method: "PATCH", url: `/configurations/${configId}/objects/${pieceId}`,
+        headers: authHeaders(), payload: { positionX: 5.5 } });
+      let waiting = false;
+      for (let attempt = 0; attempt < 500 && !waiting; attempt += 1) {
+        const blocked = await pool.query<{ n: string }>(
+          "SELECT count(*)::text AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", [holderPid]);
+        waiting = Number(blocked.rows[0]?.n) > 0;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(waiting, "the edit never waited behind the save").toBe(true);
+      await holder.query("COMMIT");
+      open = false;
+
+      // Judged where P stands once the save has landed: x = 5.5 with z = 3.0
+      // is a move, and off the floor. Neither pair is mixed into the other.
+      const body = refusal(await pending);
+      expect(body.details.invalid).toEqual([{ index: 0, positionX: 5.5, positionZ: 3 }]);
+      expect((await stored(configId)).find((row) => row.id === pieceId)).toMatchObject({ positionX: "3.000", positionZ: "3.000" });
+    } finally {
+      if (open) await holder.query("ROLLBACK");
+      holder.release();
+    }
+  }, 60_000);
 
   // --- the socket -------------------------------------------------------------
 

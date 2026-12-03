@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+// Imported once with the file, not inside a test: a cold transform of the
+// service under load takes longer than one test's timeout.
+import { assertCandidatesOnFloor, EventArchitectPlacementOutOfBoundsError } from "../services/event-architect.js";
 
 describe("proof-carrying Event Architect integration", () => {
   it("keeps frozen facts server-owned and every route authenticated", async () => {
@@ -66,15 +69,13 @@ describe("Event Architect's floor guard (T-773)", () => {
   });
   const where = { runId: "run-1", spaceId: "space-1", spaceSlug: "synthetic-hall" };
 
-  it("passes candidates whose every centre is on the floor, a millimetre beyond the wall included", async () => {
-    const { assertCandidatesOnFloor } = await import("../services/event-architect.js");
+  it("passes candidates whose every centre is on the floor, a millimetre beyond the wall included", () => {
     expect(() => {
       assertCandidatesOnFloor(room, [candidate("a", [1, 1], [20.5, 10]), candidate("b", [21.001, 5], [0, 0])], where);
     }).not.toThrow();
   });
 
-  it("refuses the run at the first candidate with a centre off the floor, naming the run, the room, the candidate and its pieces", async () => {
-    const { assertCandidatesOnFloor, EventArchitectPlacementOutOfBoundsError } = await import("../services/event-architect.js");
+  it("refuses the run at the first candidate with a centre off the floor, naming the run, the room, the candidate and its pieces", () => {
     let refused: unknown = null;
     try {
       assertCandidatesOnFloor(room, [candidate("a", [1, 1]), candidate("b", [2, 2], [30, 5], [10, -1]), candidate("c", [40, 40])], where);
