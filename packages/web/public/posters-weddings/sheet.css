@@ -319,3 +319,67 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* grandeur:start (written by the posters project, build/venviewer_deck.py sheets: change it there) */
+.section-added .section-head {
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  border-bottom: 2px solid var(--rule-sec);
+}
+
+.section-added .section-head h2 {
+  margin: 0 0 6px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(17px, 1.65vw, 24px);
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 0.015em;
+}
+
+.section-added .section-head p {
+  margin: 0;
+  font-size: clamp(12.5px, 0.95vw, 14px);
+  color: var(--muted);
+}
+
+.section-added {
+  margin-top: 56px;
+}
+
+.section-added .grid + .grid {
+  margin-top: 34px;
+}
+
+/* A short last row keeps the four-column card width and is centred, as the page's own three-poster row is */
+.grid-2-centred {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: calc((100% - 26px * 3) * 0.5 + 26px);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.grid-1-centred {
+  grid-template-columns: minmax(0, 1fr);
+  width: calc((100% - 26px * 3) * 0.25);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (max-width: 1120px) {
+  .grid-2-centred {
+    width: 100%;
+  }
+  .grid-1-centred {
+    width: calc((100% - 26px) * 0.5);
+  }
+}
+
+@media (max-width: 620px) {
+  .grid-2-centred {
+    grid-template-columns: 1fr;
+  }
+  .grid-1-centred {
+    width: 100%;
+  }
+}
+/* grandeur:end */
