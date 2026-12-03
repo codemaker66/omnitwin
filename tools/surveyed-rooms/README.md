@@ -114,20 +114,27 @@ steps.
   connected piece then smaller than `leastArea` (corners within 2 mm of each other are one: a
   distance, joined through the corners between, since a texture seam's copies of a corner stand up
   to 1.4 mm apart in the Saloon's mesh; and a piece is triangles joined side to side, so what
-  hangs on a thing by one corner is a piece of its own). `mirror` is for a
+  hangs on a thing by corners alone is a piece of its own). `mirror` is for a
   symmetrical thing the scan saw one side of: it is cut on the plane `u = about` of one of its
   walls, every triangle that crosses the plane being cut on it, the `keep` side stays and its
   reflection stands in for the other, the two sharing the corners on the plane. `closeHoles`
   closes each plain open loop of edges (one that neither forks nor stops) no longer round than
   that many metres with a fan coloured from its rim; the back and the underside, which no scan
-  saw, stay open. So does a loop that may be its own piece's outline: one whose piece has no more
+  saw, stay open. So does a loop that may be a sheet's own outline: one whose sheets (a sheet is
+  the triangles joined through sides that two triangles have and no more) have together no more
   area than a circle that long round. No flat shape has an outline shorter than the circle's of
-  its own area, so a flat piece is never given a second skin, whatever `leastArea` and
+  its own area, so a flat sheet is not given a second skin, whatever `leastArea` and
   `closeHoles` are; the cost is that a frame too thin to tell from an outline keeps its hole.
   Start each box clear of what
   is the wall's own and stands before its plane (a dado, its rail, a skirting): the wall's relief
   already carries those, and how far they stand differs from wall to wall. Where a thing touches
   such a wall in the mesh no box parts them, and a `drop` box may take the wall's slivers.
+  A `drop` box is also how the floor is taken from a thin leg's foot: round such a leg the mesh
+  draws the floor up as a tent, in the floor's own picture, with sides steeper than the 45
+  degrees above (52 to 86 degrees round the legs of the Saloon's sideboard). Steepness alone
+  does not tell a tent's side from a low frame's own faces or a leaning leg's, so the step
+  keeps it, and it shows as a flare at the foot in the floor's colours. Look at a thing's
+  feet in its drawing, and name what is the floor's there in small `drop` boxes.
   `check_room.py` holds the boxes to their walls and, together, to the outline (with the
   reflection of a mirror's kept side), the mirror's plane to its wall's box and each drop box to
   the thing. `roombuild/things.py` says what the step does and how its mesh file is laid out.

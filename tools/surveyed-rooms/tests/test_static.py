@@ -546,6 +546,26 @@ class CheckRoom(unittest.TestCase):
         # One fault, one line: a source past the wall in metres is refused as that, and not again for its texels.
         self.assertEqual(self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=1.1, dz=0.0)})),
                          ["edit 0 (floor-patch): its source, x 1.106..1.606, z -0.200..0.200, is not inside the room's outline"])
+        # Numbers no photograph holds as texels (JSON holds 1e308, and Python reads Infinity): the metres refuse them in
+        # words, and the texels are not worked out at all (there is no whole number to round an infinity to).
+        for change in (dict(**{"from": dict(dx=1e308, dz=0.0)}), dict(**{"from": dict(dx=0.5, dz=-1e308)}), dict(x=[0.006, 1e308]),
+                       dict(**{"from": dict(dx=float("inf"), dz=0.0)}), dict(z=[-0.2, float("inf")])):
+            said = self.said(box, 100, patch(**dict(dict(x=[0.006, 0.506], z=[-0.2, 0.2]), **change)))
+            self.assertTrue(any(line.endswith("is not inside the room's outline") for line in said), (change, [line[:80] for line in said]))
+            self.assertFalse(any("texels" in line for line in said), change)
+        # a NaN is no number at all: an offset of one is refused in words too (it is in no room)
+        said = self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=float("nan"), dz=0.0)}))
+        self.assertTrue(said and not any("texels" in line for line in said), said)
+        # And the photograph itself may have no count of texels: a ppm of 1e308, an infinity or a NaN, or an outline
+        # with a corner at 1e308. Each is one line about the photograph, not a traceback from counting it.
+        cannot = "edit 0 (floor-patch): the floor photograph cannot be counted in texels"
+        sound = patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=0.5, dz=0.0)})         # in the room, and its source too
+        self.assertEqual(self.said(box, 100, sound), [])
+        for ppm in (1e308, float("inf"), float("nan")):
+            said = self.said(box, ppm, sound)
+            self.assertEqual([line[:len(cannot)] for line in said], [cannot], ppm)
+        huge = [[1e308, 1.0], [1e308, -1.0], [-1.5, -1.0], [-1.5, 1.0]]
+        self.assertIn(cannot, [line[:len(cannot)] for line in self.said(huge, 100, sound)])
         # The narrowest rectangle. At the Saloon's 120 texels a metre the feather is 6 texels, counted from the edge's own
         # texel, which takes nothing: 13 texels have one at full strength, and 0.10 m (twice the feather) is 12, whose
         # strongest texel would take five sixths of its source.
@@ -1049,6 +1069,16 @@ class SurveyRecord(unittest.TestCase):
         # ... and a note on the transform is not a move
         path, _ = variant(SALOON, "saloon-things-frame-note.room.json", lambda r: r["transform"].__setitem__("note", "said another way"))
         self.assertEqual(self.inside(work, lambda: publish.things_problems(Room(path, work))), [])
+        # A wall moved under a thing with the transform as it was: the front wall's own corner (where its u is 0) 5 cm
+        # off. The counter was cut before that wall and is refused; the piano's two walls are where they were.
+        def front_moved(r):
+            segments, vertices = r["walls"]["segments"], r["walls"]["vertices"]
+            corner = vertices[([s["id"] for s in segments].index("front") + 1) % len(vertices)]
+            corner[0], corner[1] = corner[0] + 0.05, corner[1] + 0.05
+        path, _ = variant(SALOON, "saloon-things-frame-wall.room.json", front_moved)
+        self.assertEqual(self.inside(work, lambda: publish.things_problems(Room(path, work))),
+                         ["thing counter: proj/things.json holds it as cut in another frame (the room's transform or one of its walls "
+                          "changed since the things step ran): run the things step again"])
 
         # a report an older step wrote, or one with a file's facts missing, is refused in words and not by a traceback
         room, work = self.staged(SALOON, "publish-things-cut-short")
@@ -1058,7 +1088,10 @@ class SurveyRecord(unittest.TestCase):
         without_frame = dict(things=[{key: value for key, value in entry.items() if key != "frame"} for entry in good["things"]])
         no_files = dict(things=[dict(entry, files={}) for entry in good["things"]])
         one_file = dict(things=[dict(entry, files={entry["mesh"]: entry["files"][entry["mesh"]]}) for entry in good["things"]])
-        for spoiled in (dict(things=[dict(id="piano", name="Grand piano")]), dict(things="none"), ["piano"], without_frame, no_files, one_file):
+        no_name = dict(things=[dict(entry, mesh=None) for entry in good["things"]])
+        other_name = dict(things=[dict(entry, picture="walls-4096.webp") for entry in good["things"]])
+        for spoiled in (dict(things=[dict(id="piano", name="Grand piano")]), dict(things="none"), ["piano"], without_frame, no_files, one_file,
+                        no_name, other_name):
             with open(os.path.join(work, "proj", "things.json"), "w", encoding="utf-8") as f:
                 json.dump(spoiled, f)
             self.assertIn("things: proj/things.json is not a report of the things step as it now is: run that step again", refused(room, work))

@@ -21,7 +21,9 @@ For each thing, in this order:
   floor    a triangle wholly within FLOOR of the floor is the floor's; so is one that touches the
            floor (a corner within FLOOR) and lies within 45 degrees of level: the floor as the
            mesh draws it up to a foot or a frame that stands on it. A leg's own faces stand
-           steeper than that and stay, down to the floor.
+           steeper than that and stay, down to the floor. So does the floor where the mesh draws
+           it up round a thin leg as a tent steeper than 45 degrees: a low frame's own faces and
+           a leaning leg's stand no steeper, so a config names such a tent in a `drop` box.
   seen     a triangle the scan has no picture of is left out. The mesh gives a face it
            photographed a steady number of texels a metre (the Saloon's, about 83) and a face it
            never saw one texel or a sliver, which draws as a shard of one colour. A triangle with
@@ -43,8 +45,8 @@ For each thing, in this order:
   holes    an open loop of edges no longer round than `closeHoles` is closed with a fan to its
            middle, each triangle coloured along the edge it stands on. A longer loop is left open:
            the back a thing turns to its wall and its underside were never scanned. So is a loop
-           that may be its own piece's outline (the piece no larger than a circle that long
-           round): closed, it would lie on the piece as a second skin.
+           that may be its own sheet's outline (the sheet no larger than a circle that long
+           round): closed, it would lie on the sheet as a second skin.
   picture  the texture pages the thing uses, side by side in one picture. Of each page only the
            texels the thing's triangles read are kept as the scan has them (those within
            OWN_REACH of a triangle's place in the page: a page of the scan holds many parts of
@@ -92,7 +94,7 @@ ON_PAGE = 1e-6              # how far past its page's edge (0 and 1) a texture p
 UNDER_FLOOR = 0.05          # metres: a corner of the scan no further than this below the floor's plane is laid on the plane
 FLOOR = 0.02                # metres: a triangle wholly below this is the floor's own
 LEVEL = 0.7                 # the upright part of a unit normal from which a face lies within 45 degrees of level (cos 45 is 0.707)
-NO_PICTURE = 0.3            # a triangle with less than this share of the cut's own texels a metre has no picture of its own
+NO_PICTURE = 0.3            # a triangle with less than this share of the scan's usual texels a metre has no picture of its own
 ON_PLANE = 1e-9             # metres: a corner this near a mirror's plane lies on it
 GUTTER = 8                  # texels of a page's own edge repeated round it in the packed picture (the atlas's and the detail tiles' gutter)
 OWN_REACH = 1.0             # texels: a texel whose centre lies this near a triangle's place in its page, each way, is one a sample on the triangle reads
@@ -166,7 +168,12 @@ def off_floor(P, tris, floor_z):
     """The triangles that are not the floor's. The floor's are those wholly within FLOOR of it, and
     those that touch it (a corner within FLOOR) and lie within 45 degrees of level (LEVEL): where a
     foot or a frame stands on the floor the mesh draws the floor up to it, in the floor's own
-    picture. A face that stands (a leg's side) stays, down to the floor."""
+    picture. A face that stands (a leg's side) stays, down to the floor.
+
+    What this leaves in: round a thin leg the mesh draws the floor up as a tent whose sides are
+    steeper than 45 degrees (52 to 86 degrees round the legs of the Saloon's sideboard). Steepness
+    alone does not tell such a side from a low frame's own faces or a leaning leg's, so no rule
+    here takes it: a config names it in a `drop` box."""
     low = (P[:, 2] - floor_z)[tris] < FLOOR
     return tris[~(low.all(axis=1) | (low.any(axis=1) & (upright(P, tris) >= LEVEL)))]
 
@@ -218,16 +225,25 @@ def welded(P, tris):
     used, place = np.unique(tris.reshape(-1), return_inverse=True)
     near = cKDTree(P[used]).query_pairs(WELD, output_type="ndarray")
     _, joined = connected_components(coo_matrix((np.ones(len(near), bool), (near[:, 0], near[:, 1])), shape=(len(used), len(used))), directed=False)
-    return joined[place].reshape(-1, 3)
+    # 64 bits: a side is numbered from its two corners' numbers multiplied (pieces, open_loops), and scipy's 32 would wrap past 65,536 corners
+    return joined[place].reshape(-1, 3).astype(np.int64)
 
 
-def pieces(P, tris):
+def pieces(P, tris, plain=False):
     """The connected pieces of some triangles, joined wherever two share a side (the same two
     corners, welded): each triangle's piece, and each piece's area in square metres, the largest
     piece first. Two parts that only touch at a corner are two pieces. A surface does not run on
-    through a point, and what hangs on a thing by one corner is a scrap its neighbours were cut
-    from (the floor's triangles, those without a picture, a drop box's); joined by its corner it
-    would count as part of the thing, and its own outline would be one more open loop."""
+    through a point, and what hangs on a thing by one corner is mostly a scrap its neighbours
+    were cut from (the floor's triangles, those without a picture, a drop box's); joined by its
+    corner it would count as part of the thing, and its own outline would be one more open loop.
+    A side whose two corners are one corner (a triangle the weld has closed up) has no length,
+    is a point, and joins nothing either.
+
+    `plain` joins two triangles only through a side that the two of them alone have: a side that
+    three or more share (a sheet standing on another sheet's inner side) then joins none of
+    them, and each sheet is a piece of its own. close_holes judges a loop by such pieces. A
+    triangle the weld has closed up (two of its corners one corner) is a line: in this mode it is
+    not counted among a side's triangles and is joined to nothing, as open_loops leaves it out."""
     from scipy.sparse import coo_matrix  # noqa: PLC0415 - only this step needs scipy
     from scipy.sparse.csgraph import connected_components  # noqa: PLC0415
     joined = welded(P, tris)
@@ -236,11 +252,19 @@ def pieces(P, tris):
     side = np.minimum(joined, onward) * (int(joined.max()) + 1) + np.maximum(joined, onward)     # one number for each two corners
     _, which = np.unique(side.reshape(-1), return_inverse=True)
     which = which.reshape(-1)
-    # A graph of the triangles and the sides: each triangle is tied to its three sides, so two triangles with a side in common are tied.
+    whose = np.repeat(np.arange(count), 3)
+    ties = (joined != onward).reshape(-1)
+    if plain:
+        whole = (joined[:, 0] != joined[:, 1]) & (joined[:, 1] != joined[:, 2]) & (joined[:, 2] != joined[:, 0])
+        ties &= whole[whose]
+        # a whole triangle has its three sides once each, so the sides counted are the triangles that have them
+        ties &= np.bincount(which[ties], minlength=int(which.max()) + 1)[which] == 2
+    # A graph of the triangles and the sides: each triangle is tied to its sides, so two triangles with a side in common are tied.
     size = count + int(which.max()) + 1
-    _, of_node = connected_components(coo_matrix((np.ones(3 * count, bool), (np.repeat(np.arange(count), 3), count + which)), shape=(size, size)), directed=False)
-    label = of_node[:count]
-    area = np.bincount(label, weights=triangle_areas(P, tris), minlength=int(of_node.max()) + 1)
+    _, of_node = connected_components(coo_matrix((np.ones(int(ties.sum()), bool), (whose[ties], count + which[ties])), shape=(size, size)), directed=False)
+    _, label = np.unique(of_node[:count], return_inverse=True)      # the triangles' own parts of the graph: a side that ties nothing is no piece
+    label = label.reshape(-1)
+    area = np.bincount(label, weights=triangle_areas(P, tris))
     order = np.lexsort((np.arange(len(area)), -area))          # largest first; equal areas in the order scipy found them
     rank = np.empty(len(order), np.int64)
     rank[order] = np.arange(len(order))
@@ -386,16 +410,19 @@ def close_holes(mesh, longest):
     its rim and no triangle reaches across the picture from one page to another.
 
     A loop of open edges is a hole in a surface or the outline of one, and the edges alone do
-    not say which: closed, an outline's fan lies flat on its own part, facing the other way. So
-    a loop is left open where the piece it is on (pieces(): the triangles joined to it side by
-    side) has no more area than a circle that long round, the loop's length squared over 4 pi.
-    No flat shape has an outline shorter than the circle's of its own area, so a flat part's own
-    outline is never closed, however small the part and however large `longest`; and a hole in
-    a part larger than that is closed as before. A part that small with a real hole in it keeps
-    its hole."""
+    not say which: closed, an outline's fan lies flat on its own sheet, facing the other way. So
+    a loop is left open where the sheets its edges are on have, together, no more area than a
+    circle that long round (the loop's length squared over 4 pi). A sheet is the triangles
+    joined through sides two triangles have and no more (pieces(), plain): what stands on a
+    sheet's inner side is another sheet, and its area says nothing of this one's outline. No
+    flat shape has an outline shorter than the circle's of its own area, so the outline of a
+    flat sheet is not closed, however small the sheet and however large `longest`. That is as
+    far as the rule goes: it measures area, and a sheet that is all but flat and all but round
+    can pass it by a hair. And it errs towards leaving open: a sheet that small with a real
+    hole in it keeps its hole, and so does one that sides of three triangles cut up small."""
     loops, loose = open_loops(mesh.P, mesh.tris)
     if loops:
-        piece, area = pieces(mesh.P, mesh.tris)
+        piece, area = pieces(mesh.P, mesh.tris, plain=True)
         # An open edge is one triangle's, so the way that triangle runs it names the triangle.
         whose = {(int(tri[k]), int(tri[(k + 1) % 3])): i for i, tri in enumerate(mesh.tris) for k in range(3)}
     P, UV, page, tris = [], [], [], []
@@ -406,7 +433,8 @@ def close_holes(mesh, longest):
         if round_it > longest:
             left.append(round_it)
             continue
-        if float(area[piece[whose[ring[0]]]]) <= round_it * round_it / (4 * np.pi):
+        sheets = sorted({int(piece[whose[edge]]) for edge in ring})       # every edge's, so the answer does not hang on where the loop is begun
+        if sum(float(area[sheet]) for sheet in sheets) <= round_it * round_it / (4 * np.pi):
             outlines.append(round_it)
             continue
         closed.append(round_it)
@@ -439,7 +467,7 @@ def build(cfg, scan, thing, usual=None):
     floor_z = cfg["transform"]["floorZ"]
     if usual is None:
         usual = usual_density(scan.P, scan.UV, scan.tris)
-    scanned_z = scan.P[:, 2]
+    scanned = scan.P
     on_plane, laid = settled(scan.P, floor_z)
     scan = scan._replace(P=on_plane)
     boxes = [(wmap[b["wall"]], b["u"], b["d"]) for b in thing["walls"]]
@@ -452,7 +480,7 @@ def build(cfg, scan, thing, usual=None):
     floor_count = in_box - len(tris)
     if not len(tris):
         raise SystemExit(f"thing {thing['id']}: its box holds only the floor (every triangle lies within {FLOOR * 100:g} cm of it, or touches it and lies level)")
-    seen = pictured(scan.P, scan.UV, tris, usual)
+    seen = pictured(scanned, scan.UV, tris, usual)        # as the scan has them: laid on the plane a triangle is shorter, and its picture would read finer than it is
     tris = tris[seen]
     drops = thing.get("drop", [])
     keep = outside_boxes(scan.P, tris, floor_z, boxes[0][0], drops)
@@ -470,7 +498,7 @@ def build(cfg, scan, thing, usual=None):
                            keptArea=round(float(area[large].sum()), 4), droppedArea=round(float(area[~large].sum()), 4),
                            largestDropped=round(float(area[~large].max()), 4) if (~large).any() else None)
     used = np.unique(tris)
-    facts["floor"] = dict(cornersLaid=int(laid[used].sum()), lowest=round(float((scanned_z[used] - floor_z).min()), 4))
+    facts["floor"] = dict(cornersLaid=int(laid[used].sum()), lowest=round(float((scanned[used, 2] - floor_z).min()), 4))
     across = scan.page[tris]
     if (across.min(axis=1) != across.max(axis=1)).any():
         raise SystemExit(f"thing {thing['id']}: a triangle's corners lie on two texture pages: the mesh dump is not one this step can colour")

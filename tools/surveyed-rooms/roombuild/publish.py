@@ -651,8 +651,9 @@ def things_block(room):
 def things_report():
     """The things step's report (proj/things.json) as {id: entry}, or None where there is none or it is
     not one this publish can read: a file that is not JSON (one cut short, or empty), or an entry that
-    does not hold the record's keys, the config entry and the frame it was cut for, and the size and
-    hash of each of its two files, by their names (a report an older step wrote does not)."""
+    does not hold the record's keys, the config entry and the frame it was cut for, its two files under
+    the names its id gives them, and the size and hash of each (a report an older step wrote does
+    not)."""
     try:
         report = _json(os.path.join("proj", things_step.REPORT))
     except ValueError:              # not JSON, or not UTF-8: both are ValueErrors
@@ -663,6 +664,7 @@ def things_report():
     for entry in entries:
         if not (isinstance(entry, dict) and all(key in entry for key in (*THING_KEYS, "config", "frame", "files"))
                 and is_text(entry["id"], THING_ID) and isinstance(entry["files"], dict)
+                and (entry["mesh"], entry["picture"]) == roomlib.thing_files(entry["id"])
                 and set(entry["files"]) == set(roomlib.thing_files(entry["id"]))
                 and all(isinstance(f, dict) and "bytes" in f and "sha256" in f for f in entry["files"].values())):
             return None

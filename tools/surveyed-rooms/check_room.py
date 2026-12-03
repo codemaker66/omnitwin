@@ -497,12 +497,26 @@ def check_floor_patch(rep, room, k, e, rectangles):
     else:
         ppm = float(room["survey"]["floorPhoto"]["ppm"])
         left, _, _, top = roomlib.bounding_box(room)
-        columns, rows = roomlib.floor_photo_size(room)
-        c0, c1, r0, r1, sc, sr = roomlib.floor_patch_texels(left, top, ppm, x0, x1, z0, z1, dx, dz)
+        try:
+            columns, rows = roomlib.floor_photo_size(room)
+            least = roomlib.floor_patch_least(ppm)
+        except (OverflowError, ValueError):
+            # The photograph itself has no count of texels: a ppm, or a corner of the outline, that is 1e308, an infinity or a NaN.
+            rep.error(f"{label}: the floor photograph cannot be counted in texels (survey.floorPhoto.ppm {ppm:g} over the outline's "
+                      "box), so there is nothing to lay it on")
+            return
+        try:
+            c0, c1, r0, r1, sc, sr = roomlib.floor_patch_texels(left, top, ppm, x0, x1, z0, z1, dx, dz)
+        except (OverflowError, ValueError):
+            # A number no photograph holds as texels (1e308, an infinity, a NaN). No such rectangle or source lies in a
+            # room, so the metres above have refused it by name; were they ever not to, it is refused here.
+            if in_room and source_in_room:
+                rep.error(f"{label}: its rectangle or its offset cannot be worked out in texels of the floor photograph")
+            return
         photo = (f"the floor photograph (columns 0..{columns - 1}, rows 0..{rows - 1}: {ppm:g} texels a metre from the "
                  "outline's lowest x and highest z)")
         rounded = "each edge and the offset is rounded to a whole texel on its own, and the floor step would refuse it"
-        least, feather = roomlib.floor_patch_least(ppm), roomlib.FLOOR_PATCH_FEATHER
+        feather = roomlib.FLOOR_PATCH_FEATHER
         for axis, a0, a1, n in (("x", x0, x1, c1 - c0), ("z", z0, z1, r1 - r0)):
             if n < least:
                 rep.error(f"{label}: {axis} {a0}..{a1} is {n} texels of the floor photograph ({ppm:g} a metre), and a "

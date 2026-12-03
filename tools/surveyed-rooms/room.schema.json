@@ -570,7 +570,7 @@
             "keep": { "enum": ["left", "right"], "description": "The side kept, seen from inside the room: right is u above `about`." }
           }
         },
-        "closeHoles": { "$ref": "#/$defs/positive", "description": "Metres: an open loop of edges no longer round than this is closed, unless it may be its own piece's outline (the piece no larger than a circle that long round). Keep it well under the open back and underside, which stay open." },
+        "closeHoles": { "$ref": "#/$defs/positive", "description": "Metres: an open loop of edges no longer round than this is closed, unless it may be its own sheet's outline (the sheet no larger than a circle that long round). Keep it well under the open back and underside, which stay open." },
         "note": { "$ref": "#/$defs/note" }
       }
     },

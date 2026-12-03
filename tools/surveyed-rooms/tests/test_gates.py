@@ -1932,6 +1932,39 @@ class Things(unittest.TestCase):
         import check_room  # noqa: PLC0415
         self.assertEqual(check_room.check(self.cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
 
+    def test_7_the_report_is_given_its_name_last_and_whole(self):
+        """The step takes an old report away before it cuts, writes the new one beside its place and gives it its name
+        in one move. So a step that is stopped while it writes leaves no report, and a publish says the step has not
+        run: it never meets half a report, or an old one beside new files."""
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+        from unittest import mock  # noqa: PLC0415
+        from roombuild import publish  # noqa: PLC0415
+        work = os.path.join(T4, "things-report")
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.copytree(self.work, work)
+        room = Room(os.path.join(work, "room.json"), work)
+        report, part = os.path.join(work, "proj", "things.json"), os.path.join(work, "proj", "things.json.part")
+        moves, real_move = [], os.replace
+
+        def move(source, target):
+            moves.append((os.path.basename(source), os.path.basename(target), os.path.exists(target)))
+            real_move(source, target)
+
+        with mock.patch("os.replace", move), contextlib.redirect_stdout(io.StringIO()):
+            in_dir(work, self.things.run, room)
+        self.assertEqual(moves, [("things.json.part", "things.json", False)])        # one move, onto a name the old report no longer had
+        self.assertFalse(os.path.exists(part))
+        with open(report, "rb") as f:
+            self.assertEqual(f.read(), self.outputs["things.json"])
+        # stopped while it writes: the old report is gone, and what is half written does not have the report's name
+        def stopped(*_args, **_kwargs):
+            raise KeyboardInterrupt
+        with mock.patch("json.dump", stopped), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            in_dir(work, self.things.run, room)
+        self.assertFalse(os.path.exists(report))
+        self.assertEqual(in_dir(work, publish.things_problems, room), ["things: proj/things.json is missing (the things step has not run)"])
+
 
 # --- B16: the ceiling relief's fill, padding and spacing -------------------------------------------------------
 
