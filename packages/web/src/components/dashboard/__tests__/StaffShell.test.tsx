@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { lazy, useEffect, useRef } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createMemoryRouter, Link, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
-import { DashboardLayout, PersistentStaffShell, forgetKnownVenueNames } from "../DashboardLayout.js";
+import { DashboardLayout, PersistentStaffShell, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
 
 // ---------------------------------------------------------------------------
@@ -37,6 +38,19 @@ function Desk(): React.ReactElement {
 
 function Diary(): React.ReactElement {
   return <DashboardLayout mainLabel="The Diary"><h1>The board</h1></DashboardLayout>;
+}
+
+/** A desk with a question open over it, outside the workspace (a portal, as modal dialogs often are), from which the
+ *  view behind can change. */
+function DeskWithAQuestion(): React.ReactElement {
+  const [view, setView] = useState<DashboardView>("enquiries");
+  return <DashboardLayout activeView={view} onViewChange={vi.fn()} surface="desk">
+    <h1>The desk</h1>
+    {createPortal(<div role="dialog" aria-modal="true" aria-label="A question">
+      <label>Answer<input /></label>
+      <button type="button" onClick={() => { setView("pipeline"); }}>Show the pipeline behind</button>
+    </div>, document.body)}
+  </DashboardLayout>;
 }
 
 /** A page that puts focus where its work starts, as the Diary's hold drawer does. */
@@ -136,6 +150,40 @@ describe("the persistent staff shell", () => {
     // The page's view reached the header (the workspace is named after it), and Find keeps the keys.
     expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Enquiries");
     expect(document.activeElement).toBe(field);
+  });
+
+  it("gives focus back to the Find button when Find closes after the page arrived under it, and leaves it there (T-748)", async () => {
+    let arrive: (page: { default: () => React.ReactElement }) => void = () => undefined;
+    const LateDesk = lazy(() => new Promise<{ default: () => React.ReactElement }>((resolve) => { arrive = resolve; }));
+    const router = createMemoryRouter([{ element: <PersistentStaffShell />, children: [{ path: "/dashboard", element: <LateDesk /> }] }],
+      { initialEntries: ["/dashboard?view=enquiries"] });
+    routers.push(router);
+    render(<RouterProvider router={router} />);
+    const button = await screen.findByRole("button", { name: "Find" });
+    button.focus();
+    fireEvent.click(button);
+    const field = await screen.findByRole("combobox", { name: "Find" });
+    await waitFor(() => { expect(document.activeElement).toBe(field); });
+    await act(async () => { arrive({ default: Desk }); });
+    expect(await screen.findByRole("heading", { name: "The desk" })).toBeDefined();
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
+    expect(document.activeElement).toBe(button);
+    // Nothing moves it to the workspace later: the page's arrival was its place change, made while Find was open.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("leaves focus in any open modal dialog outside the workspace when the view changes behind it, not only Find (T-748)", async () => {
+    const router = createMemoryRouter([{ element: <PersistentStaffShell />, children: [{ path: "/dashboard", element: <DeskWithAQuestion /> }] }],
+      { initialEntries: ["/dashboard?view=enquiries"] });
+    routers.push(router);
+    render(<RouterProvider router={router} />);
+    const answer = await screen.findByRole("textbox", { name: "Answer" });
+    answer.focus();
+    fireEvent.click(screen.getByRole("button", { name: "Show the pipeline behind" }));
+    await waitFor(() => { expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Pipeline"); });
+    expect(document.activeElement).toBe(answer);
   });
 
   it("leaves focus in Find when the page beneath it changes in place (T-748)", async () => {
