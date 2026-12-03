@@ -219,7 +219,15 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const [findOpen, setFindOpen] = useState(false);
   const [shortcut] = useState(findShortcut);
   const navigationType = useNavigationType();
-  useEffect(() => { if (navigationType !== NavigationType.Replace) setFindOpen(false); }, [location.key, navigationType]);
+  // Put away in the render that moves elsewhere, not by an effect after it (T-748): the place effect, below, must
+  // never find Find still drawn over a page it has left, or Back with Find open would leave focus behind (on the Find
+  // button, or nowhere) where it should reach the new page. State adjusted to a changed address while rendering, as
+  // DealPanel adjusts to a changed deal.
+  const [seenAddress, setSeenAddress] = useState(location.key);
+  if (seenAddress !== location.key) {
+    setSeenAddress(location.key);
+    if (findOpen && navigationType !== NavigationType.Replace) setFindOpen(false);
+  }
   useEffect(() => { setFindOpen(false); }, [user?.id, user?.venueId]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {

@@ -56,6 +56,39 @@ function DeskWithAQuestion(): React.ReactElement {
   </DashboardLayout>;
 }
 
+/** A desk with a confirmation that asks first (an alertdialog, without aria-modal, as the Diary's ink-move one is)
+ *  open outside the workspace, from which the view behind can change. */
+function DeskWithAnAlert(): React.ReactElement {
+  const [view, setView] = useState<DashboardView>("enquiries");
+  return <DashboardLayout activeView={view} onViewChange={vi.fn()} surface="desk">
+    <h1>The desk</h1>
+    {createPortal(<div role="alertdialog" aria-label="Move the booking?">
+      <button type="button" onClick={() => { setView("pipeline"); }}>Show the pipeline behind</button>
+    </div>, document.body)}
+  </DashboardLayout>;
+}
+
+/** A desk with a question outside the workspace that can be put away, giving focus back to nothing, so where focus
+ *  ends afterwards is the shell's doing alone. */
+function DeskWithAQuestionPutAway(): React.ReactElement {
+  const [view, setView] = useState<DashboardView>("enquiries");
+  const [asking, setAsking] = useState(true);
+  return <DashboardLayout activeView={view} onViewChange={vi.fn()} surface="desk">
+    <h1>The desk</h1>
+    {asking ? createPortal(<div role="dialog" aria-modal="true" aria-label="A question">
+      <button type="button" onClick={() => { setView("pipeline"); }}>Show the pipeline behind</button>
+      <button type="button" onClick={() => { setAsking(false); }}>Put the question away</button>
+    </div>, document.body) : null}
+  </DashboardLayout>;
+}
+
+function openDesk(desk: React.ReactElement): void {
+  const router = createMemoryRouter([{ element: <PersistentStaffShell />, children: [{ path: "/dashboard", element: desk }] }],
+    { initialEntries: ["/dashboard?view=enquiries"] });
+  routers.push(router);
+  render(<RouterProvider router={router} />);
+}
+
 /** A page that puts focus where its work starts, as the Diary's hold drawer does. */
 function Hold(): React.ReactElement {
   const titleRef = useRef<HTMLInputElement>(null);
@@ -245,6 +278,62 @@ describe("the persistent staff shell", () => {
     fireEvent.click(link);
     expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("puts focus in the page Back returns to when Find is open, Find opened by Control+K from the page (T-748)", async () => {
+    // Back puts Find away in the same render that shows the page it returns to, so the move to its workspace is made.
+    const router = openShell("/diary");
+    await screen.findByRole("heading", { name: "The board" });
+    await act(async () => { await router.navigate("/dashboard?view=enquiries"); });
+    await screen.findByRole("heading", { name: "The desk" });
+    screen.getByRole("link", { name: "Open the Diary here" }).focus();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await screen.findByRole("combobox", { name: "Find" });
+    await act(async () => { await router.navigate(-1); });
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("puts focus in the page Back returns to when Find is open, Find opened from its button (T-748)", async () => {
+    const router = openShell("/diary");
+    await screen.findByRole("heading", { name: "The board" });
+    await act(async () => { await router.navigate("/dashboard?view=enquiries"); });
+    await screen.findByRole("heading", { name: "The desk" });
+    const button = screen.getByRole("button", { name: "Find" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByRole("combobox", { name: "Find" });
+    await act(async () => { await router.navigate(-1); });
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("leaves focus in a confirmation that asks first (an alertdialog, without aria-modal) outside the workspace when the view changes behind it (T-748)", async () => {
+    openDesk(<DeskWithAnAlert />);
+    const show = await screen.findByRole("button", { name: "Show the pipeline behind" });
+    show.focus();
+    fireEvent.click(show);
+    await waitFor(() => { expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Pipeline"); });
+    expect(document.activeElement).toBe(show);
+  });
+
+  it("never makes later a move it held back under a modal: putting the modal away leaves focus where that left it (T-748)", async () => {
+    // The rule: a change of place under an open modal moves nothing, then or after. Find put away by Escape gives
+    // focus back to its opener (above); this question gives it back to nothing, and the shell does not step in.
+    openDesk(<DeskWithAQuestionPutAway />);
+    const show = await screen.findByRole("button", { name: "Show the pipeline behind" });
+    show.focus();
+    fireEvent.click(show);
+    await waitFor(() => { expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Pipeline"); });
+    expect(document.activeElement).toBe(show);
+    const putAway = screen.getByRole("button", { name: "Put the question away" });
+    putAway.focus();
+    fireEvent.click(putAway);
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "A question" })).toBeNull(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(document.activeElement).not.toBe(screen.getByRole("main"));
   });
 
   it("leaves focus where the new page put it", async () => {
