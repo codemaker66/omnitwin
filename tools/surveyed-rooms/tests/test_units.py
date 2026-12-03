@@ -2215,6 +2215,8 @@ class Things(unittest.TestCase):
         self.assertEqual(things.given_twice(tris).tolist(), [False, True, False, True, True, False, False, False, False, True])
         # the first in the list stays, whichever way round it runs: the same list the other way about keeps the others
         self.assertEqual(things.given_twice(tris[::-1])[::-1].tolist(), [True, False, True, False, False, False, False, False, False, False])
+        # each is held to the FIRST on its corners: the first one's way round a second time stays with it
+        self.assertEqual(things.given_twice(np.array([(0, 1, 2), (0, 2, 1), (1, 2, 0)])).tolist(), [False, True, False])
         self.assertEqual((things.given_twice(tris[:1]).tolist(), things.given_twice(tris[:0]).tolist()), ([False], []))
 
         def fin(width):

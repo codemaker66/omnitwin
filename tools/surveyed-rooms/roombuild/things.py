@@ -292,7 +292,7 @@ def outside_boxes(P, tris, floor_z, wall, drops):
 
 def given_twice(tris):
     """Which triangles are a face the list has already given, the other way round: a triangle on
-    the same three corners as an EARLIER one (the same corner numbers, not corners a weld would
+    the same three corners as the FIRST one on them (the same corner numbers, not corners a weld would
     join) that runs them in the opposite order. A scan's mesh gives some faces so, one triangle
     for each side: the Saloon's has 23 such pairs among its 330,200 triangles, each pair listed
     one after the other, and one of them is in the piano. The first of a pair stays. A reader
@@ -300,6 +300,12 @@ def given_twice(tris):
     scan's own, so the same scan keeps the same one. Left in, the two cancel in the normal a
     reader works out for a corner (the sum of its triangles' normals), and a corner only they use
     gets no direction at all.
+
+    That is all this rule reaches. A face given twice on COPIES of its corners (the scan repeats a
+    corner wherever its texture is cut) is left as it is: the Saloon's mesh has 323 such groups
+    more, every one run both ways round, 93 of them on two texture pages, where keeping one would
+    be a choice between two pictures. One is in the piano: its two triangles share no corner, so
+    no corner there loses its direction.
 
     A face given twice the SAME way round is no such pair, and both stay: their normals add (this
     scan has none). So does a triangle that names a corner twice: it is a line, and no face."""
