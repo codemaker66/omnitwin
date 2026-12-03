@@ -60,6 +60,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-save-pace-postgres.test.ts",
   // Who can find and read a guest's plan: code lookups, and notes kept to the browser that made it.
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
+  // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
+  "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
   // An open socket acts with its person's current role: /ws/configurations saves and /ws/diary commands.
   "src/__tests__/socket-identity-postgres.test.ts",

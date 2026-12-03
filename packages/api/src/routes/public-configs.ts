@@ -13,7 +13,15 @@ import {
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { syncPlacedObjectBatch, type PlacedObjectBatchItem, type PlacedObjectRow } from "../lib/placed-object-batch.js";
+import { syncPlacedObjectBatch, type PlacedObjectRow } from "../lib/placed-object-batch.js";
+import {
+  HELD_PIECE_OMITTED_REFUSAL,
+  NOTE_HELD_REFUSAL,
+  isRecord,
+  noteOf,
+  settledNotes,
+  type SettledNotes,
+} from "../lib/guest-plan-notes.js";
 import { writeOrRefuse } from "../services/people-records.js";
 import { emit } from "../observability/event-bus.js";
 import { generateUniqueShortCode } from "../services/shortcode.js";
@@ -104,20 +112,20 @@ function saveBytes(request: FastifyRequest): number {
 // restores it and saves. So a save's notes are taken as the whole truth only
 // when it presents the secret AND declares (`notesIncluded`) that the document
 // it saves was read with them. Every other save is settled note by note
-// (settledNotes below): it never clears or changes the note of a piece it
-// sends without having read that note, and it is never answered 200 for a
-// note that was not taken.
+// (lib/guest-plan-notes.ts settledNotes): it never clears or changes the note
+// of a piece it sends without having read that note, and it is never answered
+// 200 for a note that was not taken.
 //
 // A piece left out of a save is removed, and its note with it. Anyone holding
 // the plan's id may remove a piece, as before, except a piece that holds a
 // note: a save not taken as the whole truth never read that note, so one that
 // leaves such a piece out is refused whole (HELD_PIECE_OMITTED_REFUSAL). The
 // planner shows which pieces hold a note the person cannot see. The browser
-// that made the plan, saving a document read with its notes, and venue staff
-// signed in (routes/placed-objects.ts) remove any piece, as before.
+// that made the plan, saving a document read with its notes, removes any
+// piece, as before; so do venue staff signed in (routes/placed-objects.ts),
+// saving a document they say was read with its notes. Every route settles a
+// guest plan's notes by one rule (lib/guest-plan-notes.ts).
 // ---------------------------------------------------------------------------
-
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 async function presentsClaimSecret(db: Database, configId: string, request: FastifyRequest): Promise<boolean> {
   const presented = request.headers[PLAN_CLAIM_SECRET_HEADER];
@@ -127,16 +135,6 @@ async function presentsClaimSecret(db: Database, configId: string, request: Fast
     .where(eq(configurationClaimSecrets.configurationId, configId))
     .limit(1);
   return secret !== undefined && claimSecretMatches(secret.secretHash, presented);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The note a piece holds, if it holds one. */
-function noteOf(metadata: unknown): string | null {
-  const note = isRecord(metadata) ? metadata["notes"] : undefined;
-  return typeof note === "string" && note.length > 0 ? note : null;
 }
 
 /** A piece as any holder of the plan's id reads it: where it stands and how it
@@ -181,72 +179,6 @@ const BatchBody = z.object({
   notesIncluded: z.boolean().optional(),
 });
 
-interface SettledNotes {
-  /** The batch to store. */
-  readonly pieces: readonly PlacedObjectBatchItem[];
-  /** The pieces whose note this save would have changed without having read it. */
-  readonly refused: readonly string[];
-  /** The stored pieces holding a note that this save leaves out, and so would remove. */
-  readonly omitted: readonly string[];
-}
-
-/**
- * The notes of a save that has not shown it read the plan's notes, settled
- * against the notes the plan holds. Such a save comes from a browser that
- * sends each piece back without the note it never saw, so:
- *
- *   - a piece sent without a note keeps the note it holds. It cannot mean
- *     "clear": that would erase every note the first time a chair was moved;
- *   - a note lands on a piece that holds none, and a piece sent with the note
- *     it already holds is unchanged;
- *   - a piece that names the note it replaces (`replacesNote`), and names it
- *     rightly, has shown its sender knows that note, so its note is taken as
- *     sent: changed or cleared. This is how a browser goes on writing,
- *     corrects or removes a note it wrote itself, which the planner's
- *     autosave often stores half-typed;
- *   - any other note on a piece that holds a different one refuses the whole
- *     save. Storing the old note and answering 200 threw the sender's words
- *     away unseen;
- *   - a stored piece that holds a note and is not in the save at all refuses
- *     the whole save too: the batch removes every piece it leaves out, and
- *     the note with it.
- *
- * Must run inside the save's transaction, after the revision is advanced, so
- * the notes read are the ones this save replaces: every route that writes a
- * plan's pieces holds the plan's row first, so no note can land between this
- * read and the batch.
- */
-async function settledNotes(
-  tx: Transaction,
-  configId: string,
-  incoming: readonly IncomingPiece[],
-): Promise<SettledNotes> {
-  const stored = await tx.select({ id: placedObjects.id, metadata: placedObjects.metadata })
-    .from(placedObjects)
-    .where(eq(placedObjects.configurationId, configId));
-  const held = new Map<string, string>();
-  for (const row of stored) {
-    const note = noteOf(row.metadata);
-    if (note !== null) held.set(row.id, note);
-  }
-  const refused: string[] = [];
-  const pieces = incoming.map((piece) => {
-    if (piece.id === undefined) return piece;
-    const storedNote = held.get(piece.id);
-    if (storedNote === undefined) return piece;
-    const sent = noteOf(piece.metadata);
-    if (sent === storedNote || piece.replacesNote === storedNote) return piece;
-    if (sent === null && piece.replacesNote === undefined) {
-      return { ...piece, metadata: { ...(piece.metadata ?? {}), notes: storedNote } };
-    }
-    refused.push(piece.id);
-    return piece;
-  });
-  const sent = new Set(incoming.flatMap((piece) => (piece.id === undefined ? [] : [piece.id])));
-  const omitted = [...held.keys()].filter((id) => !sent.has(id));
-  return { pieces, refused, omitted };
-}
-
 /**
  * A save's answer to a browser that is not shown the plan's notes: each piece
  * as stored, with its note only where this save itself sent that very note.
@@ -268,39 +200,6 @@ function withoutUnsentNotes(
     return sent.get(row.id) === noteOf(row.metadata) ? row : withoutNote(row);
   });
 }
-
-/**
- * The refusal of a save that would change a note its sender was not shown.
- * Nothing of the save is stored. The planner shows `error` as it stands, a
- * page loaded before it knew this code included. It does not advise a
- * reload: the planner restores its kept work, and the same refusal, on one.
- *
- * It does not say which piece. A refusal costs its sender nothing and leaves
- * no trace, so naming the pieces would let one save try a guess at every held
- * note at once and read off which were right. As it is, a guess is one save,
- * within the route's limit, and a right one is written to the plan.
- */
-const NOTE_HELD_REFUSAL = {
-  error: "A note on this plan cannot be changed from here, and this save tried to change it. Clear the note you wrote on that piece.",
-  code: "NOTE_HELD",
-} as const;
-
-/**
- * The refusal of a save, not taken as the whole truth, that leaves out a
- * stored piece holding a note: the batch would remove the piece and the note
- * its sender was never shown. Nothing of the save is stored.
- *
- * Its own code, never NOTE_HELD: the planner answers NOTE_HELD by forgetting
- * its own words over held notes and sending again, which cannot put a piece
- * back. Its advice to reload rests on the planner putting back, from the plan
- * as read, any held piece its kept work lacks (the web half; release lead's
- * ruling R-B). It names no piece and discloses nothing new: every read
- * without the notes already marks which pieces hold one (`noteHeld`).
- */
-const HELD_PIECE_OMITTED_REFUSAL = {
-  error: "Nothing was saved: this save would remove a piece with a note that cannot be shown here. Reload the page to put it back.",
-  code: "HELD_PIECE_OMITTED",
-} as const;
 
 /** How a guest save ends. Only "saved" keeps anything it wrote. */
 type GuestSaveOutcome =
