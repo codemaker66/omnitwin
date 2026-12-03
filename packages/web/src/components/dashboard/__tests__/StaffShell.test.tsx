@@ -145,7 +145,7 @@ describe("the persistent staff shell", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const field = await screen.findByRole("combobox", { name: "Find" });
     expect(document.activeElement).toBe(field);
-    await act(async () => { arrive({ default: Desk }); });
+    await act(async () => { arrive({ default: Desk }); await Promise.resolve(); });
     expect(await screen.findByRole("heading", { name: "The desk" })).toBeDefined();
     // The page's view reached the header (the workspace is named after it), and Find keeps the keys.
     expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Enquiries");
@@ -164,7 +164,7 @@ describe("the persistent staff shell", () => {
     fireEvent.click(button);
     const field = await screen.findByRole("combobox", { name: "Find" });
     await waitFor(() => { expect(document.activeElement).toBe(field); });
-    await act(async () => { arrive({ default: Desk }); });
+    await act(async () => { arrive({ default: Desk }); await Promise.resolve(); });
     expect(await screen.findByRole("heading", { name: "The desk" })).toBeDefined();
     fireEvent.keyDown(field, { key: "Escape" });
     await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
