@@ -14,10 +14,12 @@ import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
 // drawing a second header.
 // ---------------------------------------------------------------------------
 
-const mocks = vi.hoisted(() => ({ venue: vi.fn(), unreadCount: vi.fn(), signOut: vi.fn() }));
+const mocks = vi.hoisted(() => ({ venue: vi.fn(), unreadCount: vi.fn(), signOut: vi.fn(), search: vi.fn() }));
 vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: mocks.signOut }) }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
+// What is typed in Find also asks the venue's clients; here none answer.
+vi.mock("../../../api/clients.js", () => ({ searchClients: mocks.search }));
 // The bypass keeps the shell's live inbox channel shut (no socket server
 // here); the second flag is what a harness with a real API would raise.
 vi.mock("../../../lib/e2e-auth-bypass.js", () => ({ isE2EAuthBypassEnabled: () => true, isE2ELiveSocketEnabled: () => false }));
@@ -28,6 +30,7 @@ const staff: AuthUser = {
   role: "staff", platformRole: "none", venueId: "venue-a",
 };
 const routers: ReturnType<typeof createMemoryRouter>[] = [];
+const NO_CLIENTS = { users: [], guestLeads: [], configurations: [], contacts: [], accounts: [], deals: [], proposals: [] };
 
 function Desk(): React.ReactElement {
   return <DashboardLayout activeView="enquiries" onViewChange={vi.fn()} surface="desk">
@@ -75,10 +78,19 @@ function openShell(path: string): ReturnType<typeof createMemoryRouter> {
   return router;
 }
 
+/** Types into Find and opens the option named with Enter, once it is the one Enter would open. */
+async function chooseInFind(field: HTMLElement, text: string, option: RegExp): Promise<void> {
+  fireEvent.change(field, { target: { value: text } });
+  const wanted = await screen.findByRole("option", { name: option });
+  await waitFor(() => { expect(field.getAttribute("aria-activedescendant")).toBe(wanted.id); });
+  fireEvent.keyDown(field, { key: "Enter" });
+}
+
 beforeEach(() => {
   forgetKnownVenueNames();
   mocks.venue.mockResolvedValue({ id: "venue-a", name: "Trade's Hall of Glasgow" });
   mocks.unreadCount.mockResolvedValue(3);
+  mocks.search.mockResolvedValue(NO_CLIENTS);
   useAuthStore.setState({ user: staff, isAuthenticated: true, isLoading: false, error: null, accessStatus: "ready" });
 });
 
@@ -196,6 +208,30 @@ describe("the persistent staff shell", () => {
     expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
     expect(screen.getByRole("dialog", { name: "Find" })).toBeDefined();
     expect(document.activeElement).toBe(field);
+  });
+
+  it("puts focus in the found page's workspace when a Find result opens another page, Find opened from its button (T-748)", async () => {
+    // The guard holds focus only while a modal is open: Find closes as its result opens, so the new place takes it.
+    openShell("/dashboard?view=enquiries");
+    await screen.findByRole("heading", { name: "The desk" });
+    const button = await screen.findByRole("button", { name: "Find" });
+    button.focus();
+    fireEvent.click(button);
+    await chooseInFind(await screen.findByRole("combobox", { name: "Find" }), "diary", /^Diary, page/u);
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("puts focus in the found page's workspace when a Find result opens another page, Find opened by Control+K from the old page (T-748)", async () => {
+    openShell("/dashboard?view=enquiries");
+    await screen.findByRole("heading", { name: "The desk" });
+    screen.getByRole("link", { name: "Open the Diary here" }).focus();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await chooseInFind(await screen.findByRole("combobox", { name: "Find" }), "diary", /^Diary, page/u);
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
   });
 
   it("leaves focus where the new page put it", async () => {
