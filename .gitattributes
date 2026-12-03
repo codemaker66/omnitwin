@@ -22,7 +22,8 @@ packages/web/public/amissing-book/** -text
 # file reaches every checkout byte for byte. Without this a Windows checkout gives a set's JSON
 # files CRLF line ends. The Grand Hall's folder came before the rule and is left as it was: its
 # six JSON files are text to git, and a checkout that already holds them with CRLF line ends
-# would show them as changed if the rule reached them.
+# would show them as changed if the rule reached them. The rule also reaches the four photographs
+# at the rooms folder's root, which git already took as binary: their bytes are unchanged.
 packages/web/public/rooms/** -text
 packages/web/public/rooms/grand-hall/** !text
 # pnpm's lockfile records dependency patch hashes; keep the same patch bytes

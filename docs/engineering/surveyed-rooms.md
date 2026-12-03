@@ -10,9 +10,9 @@ untouched; the two paths share only pieces that were already room-neutral.
 Code: `packages/web/src/components/surveyed-room/`. Version 1 (13 November 2026) draws a room on a
 development page. Since 14 November it is also mounted in the planner's scene, behind a per-device
 switch ([In the planner](#in-the-planner)). The Saloon is the first room listed in the registry
-(22 November 2026), with its files under `packages/web/public/rooms/saloon/survey-2026-07-11`: a
-device that asks for surveyed rooms sees it in the live planner; every other visitor sees the plain
-room as before.
+([#517](https://github.com/codemaker66/omnitwin/pull/517)), with its files under
+`packages/web/public/rooms/saloon/survey-2026-07-11`: a device that asks for surveyed rooms sees it
+in the planner; every other visitor sees the plain room as before.
 
 ## What draws a room
 
@@ -129,10 +129,10 @@ To see it, open the planner on the Saloon with `?rooms=surveyed` added to the ad
 remembers the choice. To go back to the plain room, open it once with `?rooms=plain`.
 `room-registry-files.test.ts` holds every listed entry to its files: the folder is under
 `packages/web/public`, its `survey.json` is read by the web's own reader and is that room's at that
-revision, every file the record lists (its own eight, its two things' four, the detail tiles' index
+revision, every file the record lists (its own eight, its three things' six, the detail tiles' index
 and the 288 tiles that index lists) is there with the bytes and SHA-256 recorded, and nothing else
 is. An entry cannot point at a missing, partial or mismatched set. The same test loads the Saloon
-whole through the planner's own load (`loadSurveyedRoom`), its reliefs and its two things' meshes
+whole through the planner's own load (`loadSurveyedRoom`), its reliefs and its three things' meshes
 included. A published set is byte-exact in git (`.gitattributes`: `packages/web/public/rooms/**`,
 all but the Grand Hall's folder, which came before the rule and is left as it was), so every
 checkout holds each of its files as the record lists it.
@@ -144,14 +144,18 @@ checkout holds each of its files as the record lists it.
   and the walls drawn disagree by a few tenths of a metre, until the measured outline replaces the
   planner's in a change of its own (see "Unchanged" below).
 - **What stood in the room** where an edit has not replaced it: soft tops on two pediments, streaks
-  on the window arches' reveals, and a dark strip down one wall corner. The floor's dark mark under
-  the piano is still in its photograph, with the piano now standing on it; the loudspeaker's mark
-  and its cable under the counter are patched.
-- **Its things from close by.** The scan saw little of the piano's keyboard end and of both
-  things' undersides, and of the counter's thin legs it has two sides of each inner front leg and
-  ragged ends at the front feet. From the front and at planner distances both read as what they
-  are; obliquely from about three metres the counter's legs do not yet, and from below knee height
-  both are open or rough.
+  on the window arches' reveals, and a dark strip down one wall corner. The floor's photograph
+  still has the dark mark under the piano and the loudspeaker's own picture under the counter, each
+  with its thing now standing on it, and the loudspeaker's cable lying on the floor beside it.
+- **The hearth.** The fireplace's hearth draws as a long smear down into the floor. It is a fault of
+  the room's photographs, not of an edit, and nothing here mends it.
+- **Its things from close by.** The scan saw little of the piano's keyboard end and of the piano's
+  and the counter's undersides, and of the counter's thin legs it has two sides of each inner front
+  leg and ragged ends at the front feet. The grey shapes at the piano's feet are the steel trolley
+  it stands on, as the scan has it. Of the loudspeaker under the counter the scan has the front, the
+  room's half of each side and the top; it has no back and no underside, and none is made up. From
+  the front and at planner distances all three read as what they are; obliquely from about three
+  metres the counter's legs do not yet, and from below knee height all three are open or rough.
 
 `components/editor/PlannerScene.tsx` draws a surveyed room in place of the plain shell when all of
 these hold:
@@ -438,16 +442,16 @@ seen from below.
 
 ## Things: what stands in a room
 
-A record may list `things`: what stands in a room and is to stay in it (the Saloon's grand piano
-and its counter). Each is a cut from the scan's mesh, published as two files of the set and
-listed in `files` like the rest: a mesh, `thing-<id>.bin`, and the one picture that mesh wears,
-`thing-<id>.webp`. The reader takes both names from the record, as it does every file's. This is
-the web's side of the contract. The tools' side is the things step
+A record may list `things`: what stands in a room and is to stay in it (the Saloon's grand piano,
+its counter and the loudspeaker under the counter). Each is a cut from the scan's mesh, published
+as two files of the set and listed in `files` like the rest: a mesh, `thing-<id>.bin`, and the one
+picture that mesh wears, `thing-<id>.webp`. The reader takes both names from the record, as it does
+every file's. This is the web's side of the contract. The tools' side is the things step
 (`tools/surveyed-rooms/roombuild/things.py`; the tools' README says how a thing is cut, cleaned
-and packed), and the Saloon's set is the first published with things: its piano and its counter.
-The listing's own test loads that folder through `loadSurveyedRoom`, so the two mesh files the
-tools wrote are read by this reader and held to the record before the set ships. Their two pictures
-are held with the rest of the set, by size and SHA-256; no test decodes one.
+and packed), and the Saloon's set is the first published with things: those three. The listing's
+own test loads that folder through `loadSurveyedRoom`, so the three mesh files the tools wrote are
+read by this reader and held to the record before the set ships. Their three pictures are held
+with the rest of the set, by size and SHA-256; no test decodes one.
 
 **The mesh file** (`thing-mesh.ts`), little-endian throughout:
 
@@ -700,13 +704,13 @@ not of it, and the scripts cannot tell.
   `front_facing` builtin, which a front-faces material never asks for); and the same text for
   every thing of every room.
 
-The Saloon's published set holds two things: `room-registry-files.test.ts` counts its 302 files
+The Saloon's published set holds three things: `room-registry-files.test.ts` counts its 304 files
 and loads it through the planner's own load. What only a render can prove of them: that both
 sides draw under WebGPU and under the WebGL2 fallback, the picture's orientation on its mesh (v
 up), the normal and occlusion on a two-sided mesh in the scene pass, and how a thing reads beside
 the photographed floor it stands on. Under WebGPU they have been seen in the planner's scene (3
 December 2026, below): both sides draw and the pictures sit the right way up. Under the WebGL2
-fallback they have not been seen.
+fallback they have been seen too, the same day, and draw the same.
 
 Seen rendered, 14 November 2026: the Saloon's first build, staged and not yet published, on the
 development page in headless Chrome on an NVIDIA RTX 4090. The room reached ready with 3 of 3
@@ -717,10 +721,16 @@ the machine, not which backend drew the frames, and it kept no console errors or
 script recorded neither until 16 November. A capture taken since says both.
 
 Seen rendered, 3 December 2026: the Saloon as listed, from its published set, in the planner's
-own scene on the development server under the product's host name, in headless Chrome on the same
-machine, drawn by WebGPU: the opening view and fifteen poses. Both things were in the scene (2,154
-and 1,062 triangles), and no load gave a console or page error. What those frames show of the
-things from close by is said in [In the planner](#in-the-planner), above.
+own scene (`/dev/planner-lab`) on the development server under the product's host name, in
+headless Chrome on the same machine, three ways. Drawn by WebGPU at 1536 by 704: the opening view
+and thirteen poses. Drawn by WebGL2, the page given no secure context and so no WebGPU: the
+opening view, the counter straight on with the loudspeaker under it, and the piano from near. On a
+phone's portrait screen (412 by 915 at 2.625, touch, a phone's user agent, the phone render
+profile; WebGPU): the room opened at the planner's interior angle, and the same two poses. Each
+time the three things were in the scene (2,129, 1,062 and 222 triangles) and no load gave a
+console or page error. The WebGL2 frames differ from the WebGPU frames of the same three poses by
+0.2 to 0.3 in 255 on average, and by more than 8 in under half a per cent of their pixels. What
+those frames show of the things from close by is said in [In the planner](#in-the-planner), above.
 
 - `__tests__/room-visibility.test.ts`: the rule as plain logic, on a box, an L, a stepped side and
   the Saloon's outline: each side from outside, a corner, a camera on a plane and a millimetre
@@ -756,10 +766,10 @@ things from close by is said in [In the planner](#in-the-planner), above.
 - `__tests__/room-registry-files.test.ts`: every listed entry against its folder on disk (above,
   [In the planner](#in-the-planner)), and that the check refuses, in memory, a set without its
   record, a missing tile or index, a file the record does not list, a partial file, a changed file
-  of the same size, and an entry of another revision or room, while reading an index given CRLF
-  line ends as the file published (a second guard: the folder is byte-exact in git, so a checkout
-  holds the index as published, and the test says so first). It also loads the listed Saloon
-  whole through `loadSurveyedRoom` from its folder, holds its two things as loaded to the record
+  of the same size, an entry of another revision or room, and a listed JSON file whose line ends
+  were changed to CRLF (the folder is byte-exact in git, so a checkout holds the index as
+  published, and the test says so first). It also loads the listed Saloon
+  whole through `loadSurveyedRoom` from its folder, holds its three things as loaded to the record
   (their order, counts and pictures) and to the room (nothing of one under the floor, its lowest
   corner within 2 cm of it), and holds its chosen view to the room as built: the pose itself at
   1536 by 704, and the room in frame at 6:5.
@@ -801,7 +811,7 @@ the swap from the shell on parchment to the room in its dark surround; the furni
 Neutral curve with the plain rig; and the caption in place.
 
 What only a render can prove, and has not been proven on a device: the placeholder's swap,
-disposal after a device loss, the WebGL2 fallback, the normal and motion targets as the passes
+disposal after a device loss, the WebGL2 fallback beyond that one desktop sitting, the normal and motion targets as the passes
 read them (`?pipeline=ao`), and the edge-on softening's look near a strip's edge. A face softened by 2.5 to 4 mip levels reads
 texels 6 to 16 base texels wide (twice that across a bilinear pair), and a strip's gutter is 8. In
 the Saloon's staged atlas each strip's edge is repeated 4 texels into the gutter with its own

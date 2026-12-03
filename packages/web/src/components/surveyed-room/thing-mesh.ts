@@ -12,7 +12,11 @@
 //   f32[vertices x 3] positions, f32[vertices x 2] texture coordinates,
 //   indices (u16 | u32, three a triangle), padded to 4 bytes
 //
-// Little-endian throughout. Positions are planner (x, y, z) in metres, y up,
+// Little-endian throughout. The header is read so by name; the three arrays
+// are taken as typed arrays over the file's bytes, which read in the
+// platform's own byte order: little-endian on every platform the planner
+// supports. The padding bytes are counted and not looked at.
+// Positions are planner (x, y, z) in metres, y up,
 // the origin at the centre of the room's floor. Texture coordinates are
 // (u, v) into the thing's picture with v up, the origin at the picture's
 // bottom-left, as three samples one.
