@@ -190,9 +190,11 @@ function findShortcut(): string {
 }
 
 /** Whether a modal dialog or a confirmation that asks first (the Diary's
- *  ink-move alert) is open: Find never opens over one. */
+ *  ink-move alert) is open: Find never opens over one. A dialog on its way
+ *  out, hidden from assistive technology while it fades (the planner's chair
+ *  question after a cancel), is not open. */
 function modalDialogOpen(): boolean {
-  return document.querySelector('[aria-modal="true"], [role="alertdialog"]') !== null;
+  return document.querySelector('[aria-modal="true"]:not([aria-hidden="true"]), [role="alertdialog"]:not([aria-hidden="true"])') !== null;
 }
 
 function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, findSource, chrome, children }: DashboardLayoutProps): React.ReactElement {

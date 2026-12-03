@@ -234,6 +234,19 @@ describe("the persistent staff shell", () => {
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
   });
 
+  it("moves focus to the new page's workspace past a dialog on its way out, hidden from assistive technology (T-748)", async () => {
+    // The planner's chair question, drawn for the whole app, stays for its fade after a cancel, marked aria-hidden: it
+    // is no longer open, so it does not hold focus back from a new place.
+    render(<div role="dialog" aria-modal="true" aria-hidden="true" aria-label="A question on its way out" />);
+    openShell("/dashboard?view=enquiries");
+    await screen.findByRole("heading", { name: "The desk" });
+    const link = screen.getByRole("link", { name: "Open the Diary here" });
+    link.focus();
+    fireEvent.click(link);
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
   it("leaves focus where the new page put it", async () => {
     const router = openShell("/dashboard?view=enquiries");
     await screen.findByRole("heading", { name: "The desk" });
