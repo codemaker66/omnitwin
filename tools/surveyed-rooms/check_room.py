@@ -11,7 +11,8 @@ inside the floor photograph, the source clear of every floor-patch;
 openings inside their walls and not overlapping; edits inside their walls, with their sources;
 fittings, occluders, columns, domes and ceiling or floor regions inside the outline; things (what
 is cut from the scan's mesh to stand in the room) with their boxes in order, before their walls
-and inside the outline, their mirror's plane inside its box; survey views covering the walls. With --manifest, every station must exist, lie inside the outline
+and inside the outline, their mirror's plane inside its box, and the legs to rebuild, where a thing
+lists them, inside the thing, on the side its mirror keeps and clear of one another; survey views covering the walls. With --manifest, every station must exist, lie inside the outline
 (role room) or in its opening's doorway (role doorway), and the mesh hash must match.
 Exit status 1 if anything is wrong; warnings do not fail.
 """
@@ -38,6 +39,7 @@ SIGHT_SAMPLES = (0.1, 0.3, 0.5, 0.7, 0.9)   # along a wall: where a line of sigh
 SIGHT_INSET = 0.01       # metres in front of the face, so the wall itself is not in the way
 SIGHT_BLOCKERS = ("solid", "partition")     # the kinds of wall a station does not see past
 FILE_NAME_LIMIT = 128    # characters of a published file's name (the web reader's rule, roombuild/publish.py FILE_NAME)
+LEG_WIDEST = 0.3         # metres: the widest square section a thing's `legs` may give a leg (a wider one is no thin leg to rebuild from one face's picture)
 
 
 # ---------------------------------------------------------------------------
@@ -641,13 +643,93 @@ def check_edits(rep, room, wmap, openings):
             rep.fact(f"{label} {w['id']:<10} u {u0:7.3f}..{u1:7.3f}  v {v0}..{v1}  depth {e['depth']}")
 
 
+def check_legs(rep, t, label, wmap, sound):
+    """A thing's `legs` (the things step's last stage, roombuild/things.py: thin legs rebuilt below
+    the thing's body). The wall they are given on is one of the thing's; clearBelow lies under top
+    (the schema holds both above the floor), and a leg, which stands from the floor to top, lies
+    inside the thing's own heights; no width is wider than LEG_WIDEST; the template is one of the
+    legs listed, its heights in order between the floor and top; each leg's clear box is in order,
+    the leg as it is drawn stands inside its box at the floor and at top (or the scan's triangles
+    where it stands would stay), and the box lies inside the thing's own boxes and, for a mirrored
+    thing, on the side its mirror keeps: the other side's legs are reflections; and no two legs
+    listed stand in one another, at the floor or at top (the same leg listed twice would be
+    built twice). `sound`: whether the thing's boxes and its mirror passed their own checks; a
+    clear box is not held to boxes that did not. Whether the template is one whole picture on a
+    face of the scan is the step's to tell, on the mesh (leg_picture); whether top lies under
+    the thing's body is the config's author's, on the scan."""
+    legs = t["legs"]
+    named = [b["wall"] for b in t["walls"]]
+    framed = legs["wall"] in named
+    if not framed:
+        rep.error(f"{label}: its legs name wall {legs['wall']}, which is not one of its walls ({', '.join(named)})")
+    top, below = legs["top"], legs["clearBelow"]
+    if not below < top:
+        rep.error(f"{label}: legs: clearBelow {below} is not under top {top}: the scan's legs are cut away below it, and a rebuilt leg rises past it to top")
+    if t["y"][0] > TOL or top > t["y"][1] + TOL:
+        rep.error(f"{label}: legs: a rebuilt leg stands from the floor to top {top}, which is not inside the thing's own y {t['y'][0]}..{t['y'][1]}")
+    for where, width in zip(("at the floor", "at top"), legs["width"]):
+        if width > LEG_WIDEST:
+            rep.error(f"{label}: legs: width {width} {where} is more than {LEG_WIDEST} m: `legs` rebuilds thin legs, each from one face's picture")
+    template = legs["template"]
+    if template["leg"] >= len(legs["at"]):
+        rep.error(f"{label}: legs.template: leg {template['leg']} is not one of legs.at ({len(legs['at'])} listed, counted from 0)")
+    y0, y1 = template["y"]
+    if not -TOL <= y0 < y1 <= top + TOL:
+        rep.error(f"{label}: legs.template: y {y0}..{y1} is not in order between the floor and top {top}")
+    mirror = t.get("mirror")
+    held = framed and sound
+    if held:
+        own = [plane for box in t["walls"] for plane in roomlib.box_planes(wmap[box["wall"]], box["u"], box["d"])]
+        kept = roomlib.side_plane(wmap[mirror["wall"]], mirror["about"], mirror["keep"]) if mirror else None
+
+    def outside(corners, planes):
+        return any(a * x + b * z - c < -TOL for x, z in corners for a, b, c in planes)
+
+    for k, leg in enumerate(legs["at"]):
+        clear = leg["clear"]
+        said = f"u {clear['u'][0]}..{clear['u'][1]}, d {clear['d'][0]}..{clear['d'][1]}"
+        ordered = True
+        for axis in ("u", "d"):
+            if not clear[axis][0] < clear[axis][1]:
+                rep.error(f"{label}: leg {k}: its clear box: {axis} {clear[axis][0]}..{clear[axis][1]} is not in order")
+                ordered = False
+        if not ordered:
+            continue
+        for where, middle, width in zip(("at the floor", "at top"), leg["u"], legs["width"]):
+            u0, u1, d0, d1 = middle - width / 2, middle + width / 2, leg["d"] - width, leg["d"]
+            if u0 < clear["u"][0] - TOL or u1 > clear["u"][1] + TOL or d0 < clear["d"][0] - TOL or d1 > clear["d"][1] + TOL:
+                rep.error(f"{label}: leg {k}: {where} it stands at u {u0:.3f}..{u1:.3f}, d {d0:.3f}..{d1:.3f}, not inside its clear box ({said}): "
+                          "the scan's triangles where it stands would stay")
+        if not held:
+            continue
+        corners = roomlib.planes_polygon(roomlib.box_planes(wmap[legs["wall"]], clear["u"], clear["d"]))
+        if outside(corners, own):
+            rep.error(f"{label}: leg {k}: its clear box ({said} on wall {legs['wall']}) reaches outside the thing's own boxes: a leg is a part of the thing")
+        elif kept is not None and outside(corners, [kept]):
+            rep.error(f"{label}: leg {k}: its clear box ({said} on wall {legs['wall']}) reaches past the mirror's plane u = {mirror['about']} on wall "
+                      f"{mirror['wall']}: legs.at lists the legs of the {mirror['keep']} side, which the mirror keeps, and the other side's are their reflections")
+    # Two legs of one entry: at the floor and at top each is a square of that height's width, its front in the plane d.
+    for k, leg in enumerate(legs["at"]):
+        for j in range(k + 1, len(legs["at"])):
+            other = legs["at"][j]
+            for where, a, b, width in zip(("at the floor", "at top"), leg["u"], other["u"], legs["width"]):
+                u0, u1 = max(a, b) - width / 2, min(a, b) + width / 2
+                d0, d1 = max(leg["d"], other["d"]) - width, min(leg["d"], other["d"])
+                if u1 - u0 > TOL and d1 - d0 > TOL:
+                    rep.error(f"{label}: legs {k} and {j}: {where} both stand on u {u0:.3f}..{u1:.3f}, d {d0:.3f}..{d1:.3f}: two legs of one entry may not "
+                              "stand in one another (a leg listed twice would be built twice)")
+    count = len(legs["at"]) * (2 if mirror else 1)
+    rep.fact(f"{label}: legs: {count} to rebuild from the floor to {top} on wall {legs['wall']}, the scan's own cut away below {below}")
+
+
 def check_things(rep, room, wmap):
     """The config's `things` (what the things step cuts from the scan's mesh). Each one's ranges are in
     order; its boxes begin at or before no wall's plane (a box that reaches behind one would take the
     wall itself) and end under its walls' tops; together the boxes hold some of the plan, all of it
     inside the outline; a drop box overlaps the first wall's box, or it could drop nothing; a mirror
     names one of the thing's walls, its plane lies inside that wall's box, and the reflection of the
-    side it keeps is inside the outline too. The file names an id gives are held to the length a
+    side it keeps is inside the outline too; its `legs`, where it has them, are held to each other
+    and to the thing (check_legs). The file names an id gives are held to the length a
     published name may have. `closeHoles` is held to nothing here: which loops are holes is the
     step's to tell, on the mesh (roombuild/things.py, close_holes)."""
     verts = room["walls"]["vertices"]
@@ -705,6 +787,8 @@ def check_things(rep, room, wmap):
                 elif a1 <= b0 or a0 >= b1:
                     rep.error(f"{label}: drop box {k}: {axis} {a0}..{a1} lies outside the thing's own {axis} {b0}..{b1} "
                               f"(wall {first['wall']}'s frame): it would drop nothing")
+        if "legs" in t:
+            check_legs(rep, t, label, wmap, sound)
         if not sound:
             continue
         for what, planes in roomlib.thing_regions(room, t, wmap):
