@@ -41,12 +41,25 @@ function base64url(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
 
-/** A token in a session token's form, signed by no one: only a configured server could judge it. */
-const DECODABLE_TOKEN = [
-  base64url({ alg: "RS256", typ: "JWT", kid: "ins_test" }),
-  base64url({ sub: "user_test", iat: 1_700_000_000, exp: 4_000_000_000 }),
-  "c2lnbmF0dXJl",
-].join(".");
+/** Tokens in a session token's form, signed by no one: each decodes, and
+ *  only a configured server could judge it, so each is refused here. */
+const DECODABLE_TOKENS: Readonly<Record<string, string>> = {
+  "an RS256 session token": [
+    base64url({ alg: "RS256", typ: "JWT", kid: "ins_test" }),
+    base64url({ sub: "user_test", iat: 1_700_000_000, exp: 4_000_000_000 }),
+    "c2lnbmF0dXJl",
+  ].join("."),
+  "an unsigned token (alg none, empty signature)": [
+    base64url({ alg: "none", typ: "JWT" }),
+    base64url({ sub: "user_test", iat: 1_700_000_000, exp: 4_000_000_000 }),
+    "",
+  ].join("."),
+  "an expired token": [
+    base64url({ alg: "RS256", typ: "JWT", kid: "ins_test" }),
+    base64url({ sub: "user_test", iat: 1_000_000_000, exp: 1_000_000_060 }),
+    "c2lnbmF0dXJl",
+  ].join("."),
+};
 
 async function getConfigurations(authorization?: string) {
   const res = await server.inject({
@@ -54,7 +67,7 @@ async function getConfigurations(authorization?: string) {
     url: "/configurations",
     ...(authorization === undefined ? {} : { headers: { authorization } }),
   });
-  return { status: res.statusCode, body: JSON.parse(res.body) as { code?: string } };
+  return { status: res.statusCode, body: JSON.parse(res.body) as { code?: string; error?: string } };
 }
 
 describe("authenticate on a server with no Clerk secret", () => {
@@ -72,9 +85,13 @@ describe("authenticate on a server with no Clerk secret", () => {
     expect(res.body.code).toBe("UNAUTHORIZED");
   });
 
-  it("answers a token it could verify only with Clerk configured with 500, not 401", async () => {
-    const res = await getConfigurations(`Bearer ${DECODABLE_TOKEN}`);
-    expect(res.status).toBe(500);
-    expect(res.body.code).toBe("SERVER_ERROR");
+  it("refuses a token it could verify only with Clerk configured with 500 \"Clerk not configured\", not 401", async () => {
+    // The message, not only the code, shows the refusal came from authenticate
+    // itself: a token let through would reach the route's own failure.
+    for (const [form, token] of Object.entries(DECODABLE_TOKENS)) {
+      const res = await getConfigurations(`Bearer ${token}`);
+      expect(res.status, form).toBe(500);
+      expect(res.body, form).toEqual({ error: "Clerk not configured", code: "SERVER_ERROR" });
+    }
   });
 });

@@ -75,7 +75,8 @@ let claimerUserId = "";
 
 // Prompt 6: L-shape space for polygon-containment regression tests. The
 // venue's manager adds the room: a venue's rooms are its administration's
-// (admin, manager, staff), not its hallkeepers' (goal 18 decision 6b).
+// (admin, manager, staff, or a platform admin), not its hallkeepers' (goal 18
+// decision 6b).
 const MANAGER_EMAIL = `manager-${RUN_ID}@integration.test`;
 let managerUserId = "";
 let managerToken = "";
@@ -520,8 +521,12 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
     }
   }, 15000);
 
-  // --- 21. Invalid token → 401 ---
-  it("21. expired/invalid token returns 401", async () => {
+  // --- 21. Undecodable token → 401 ---
+  // The suite runs with no Clerk secret, so it cannot judge a token that
+  // decodes: an expired one answers 500 "Clerk not configured" here by design
+  // (auth-without-clerk.test.ts). Expiry is judged only by a configured
+  // server's verifier.
+  it("21. a bearer token that does not decode returns 401", async () => {
     const res = await server.inject({
       method: "GET",
       url: "/configurations",
@@ -756,11 +761,11 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integrat
 
   // --- 31. Create an L-shaped space via POST /venues/:venueId/spaces ---
   // A venue's rooms are its administration's to add (canAdministerVenue:
-  // admin, manager or staff of that venue). Hallkeepers run the room and do
-  // not edit the venue's record or its rooms: goal 18 plan section 6,
-  // decision 6b, made in 0f9aad05d, which moved this write off
-  // canManageVenue. The hallkeeper's refusal writes nothing, so the venue's
-  // manager then adds the room under the same address.
+  // admin, manager or staff of that venue, or a platform admin). Hallkeepers
+  // run the room and do not edit the venue's record or its rooms: goal 18
+  // plan section 6, decision 6b, made in 0f9aad05d, which moved this write
+  // off canManageVenue. The hallkeeper's refusal writes nothing, so the
+  // venue's manager then adds the room under the same address.
   it("31. a venue manager creates an L-shaped space at Trades Hall; its hallkeeper may not", async () => {
     const [manager] = await db.insert(users).values({
       clerkId: `clerk_test_manager_${RUN_ID}`,

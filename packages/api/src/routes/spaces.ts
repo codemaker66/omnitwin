@@ -153,7 +153,8 @@ export async function spaceRoutes(
   });
 
   // POST /venues/:venueId/spaces — the venue's administration (canAdministerVenue:
-  // its admin, manager or staff), not its hallkeepers (goal 18 decision 6b)
+  // its admin, manager or staff, or a platform admin), not its hallkeepers
+  // (goal 18 decision 6b)
   server.post("/", { preHandler: [authenticate] }, async (request, reply) => {
     const params = VenueIdParam.safeParse(request.params);
     if (!params.success) {
