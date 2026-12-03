@@ -41,6 +41,11 @@
       "permanent": false
     },
     {
+      "source": "/posters-weddings",
+      "destination": "/posters-weddings/",
+      "permanent": false
+    },
+    {
       "source": "/quiz",
       "destination": "/amissing-book/",
       "permanent": false
@@ -174,6 +179,10 @@
     {
       "source": "/posters-corporate-tours/",
       "destination": "/posters-corporate-tours/index.html"
+    },
+    {
+      "source": "/posters-weddings/",
+      "destination": "/posters-weddings/index.html"
     },
     {
       "source": "/privacy",
@@ -838,7 +847,7 @@
       ]
     },
     {
-      "source": "/:collection(posters|posters-corporate-tours|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)",
+      "source": "/:collection(posters|posters-corporate-tours|posters-weddings|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -846,7 +855,7 @@
       ]
     },
     {
-      "source": "/:collection(posters|posters-corporate-tours|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/",
+      "source": "/:collection(posters|posters-corporate-tours|posters-weddings|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -854,7 +863,7 @@
       ]
     },
     {
-      "source": "/:collection(posters|posters-corporate-tours|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/:path*",
+      "source": "/:collection(posters|posters-corporate-tours|posters-weddings|poster-selections|poster-selections-wedding|poster-selections-corporate|poster-selections-wedding-2|poster-selections-corporate-2)/:path*",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Referrer-Policy", "value": "no-referrer" },
@@ -872,6 +881,15 @@
     },
     {
       "source": "/posters-corporate-tours/images/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/posters-weddings/images/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
