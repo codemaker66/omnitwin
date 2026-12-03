@@ -11,6 +11,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -2497,6 +2498,20 @@ class Things(unittest.TestCase):
         self.assertAlmostEqual(self.area(plain), 0.4 * 0.3, places=12)
         none, _ = things.clip(sheet, s, only=np.zeros(8, bool))
         self.assertTrue(np.array_equal(none.tris, sheet.tris) and np.array_equal(none.P, sheet.P))
+        # `only` is one true or false for each triangle, and a plain list of them is that
+        listed, listed_on = things.clip(sheet, s, only=only.tolist())
+        self.assertTrue(all(np.array_equal(a, b) for a, b in zip(listed, part)) and np.array_equal(listed_on, on_plane))
+        # ... and anything else is refused in words: one value (numpy would hold the plane to every triangle, or to none,
+        # and say nothing), the triangles' numbers, ones and noughts, a list too short or too long, or of another shape
+        for other in (True, np.array([True]), np.array([False]), [0, 4], [1, 0, 0, 0, 1, 0, 0, 0], np.ones(3, bool), np.ones(9, bool), np.zeros(0, bool),
+                      np.ones((8, 1), bool), np.ones(8)):
+            with self.assertRaises(ValueError) as refused:
+                things.clip(sheet, s, only=other)
+            self.assertIn("clip: `only` says which triangles the plane is held to, one true or false for each of the mesh's 8; it was given as ", str(refused.exception))
+        with self.assertRaises(ValueError) as refused:
+            things.clip(sheet, s, only=[0, 4])
+        self.assertIn("int", str(refused.exception))
+        self.assertIn("values of shape (2,)", str(refused.exception))
 
     def test_a_legs_own_triangles_are_cleared_by_their_centre_and_their_lowest_corner(self):
         """clear_legs: a triangle whose CENTRE lies in a leg's clear box and whose LOWEST corner is below clearBelow
@@ -2536,6 +2551,19 @@ class Things(unittest.TestCase):
         self.assertEqual(things.clear_legs(mesh, self.south, 0.5, two)[1:], (4, 1))
         untouched, taken, parted = things.clear_legs(mesh, self.south, 0.5, dict(legs, at=[dict(clear=dict(u=[2.5, 2.6], d=[0.4, 0.6]))]))
         self.assertTrue((taken, parted) == (0, 0) and np.array_equal(untouched.tris, mesh.tris) and np.array_equal(untouched.P, mesh.P))
+        # A centre exactly ON an edge of a box is in the box, at each of its four edges. The edge's number is the
+        # centre's own, as the stage works it out, so this does not hang on how a decimal is rounded.
+        u, d = things.wall_coordinates(self.south, mesh.P)
+        cu, cd = float(u[mesh.tris].mean(axis=1)[0]), float(d[mesh.tris].mean(axis=1)[0])            # triangle 0's, the one wholly below the height
+        for box in (dict(u=[cu, cu + 0.1], d=[cd - 0.1, cd + 0.1]), dict(u=[cu - 0.1, cu], d=[cd - 0.1, cd + 0.1]),
+                    dict(u=[cu - 0.1, cu + 0.1], d=[cd, cd + 0.1]), dict(u=[cu - 0.1, cu + 0.1], d=[cd - 0.1, cd])):
+            self.assertTrue(bool(things.in_plan(np.array([cu]), np.array([cd]), box)[0]), box)
+            on_edge, taken, _ = things.clear_legs(mesh, self.south, 0.5, dict(clearBelow=0.45, at=[dict(clear=box)]))
+            self.assertTrue(taken >= 1 and 20 not in on_edge.page.tolist(), box)                     # triangle 0 (page 20) is gone
+        # ... and a hair outside it, it is not
+        for box in (dict(u=[np.nextafter(cu, 9.0), cu + 0.1], d=[cd - 0.1, cd + 0.1]), dict(u=[cu - 0.1, np.nextafter(cu, 0.0)], d=[cd - 0.1, cd + 0.1]),
+                    dict(u=[cu - 0.1, cu + 0.1], d=[np.nextafter(cd, 9.0), cd + 0.1]), dict(u=[cu - 0.1, cu + 0.1], d=[cd - 0.1, np.nextafter(cd, 0.0)])):
+            self.assertFalse(bool(things.in_plan(np.array([cu]), np.array([cd]), box)[0]), box)
 
     def test_a_rebuilt_leg_is_a_square_tube_that_tapers_to_the_floor_and_looks_outwards(self):
         """leg_mesh: each leg a square prism from the floor's plane to `top`. Its front lies in the plane d = its `d`
@@ -2626,6 +2654,27 @@ class Things(unittest.TestCase):
         face = things.template_face(scan, self.south, leg)
         self.assertTrue(np.array_equal(face, front.tris + len(behind.P) + len(turned.P) + len(board.P)))
         self.assertTrue(np.allclose(things.facing(turned.P, turned.tris, self.south), -1.0, atol=1e-12))
+        # Nor is a triangle the template that only leans on the front's plane: this one looks into the room, has its
+        # centre in the clear box and two of its corners in the plane, and its third stands 3 cm behind it. ALL three
+        # corners of a template triangle stand within ON_FACE of the plane.
+        leaning = things.Mesh(self.in_frame([(1.07, 0.7, 0.1), (1.15, 0.7, 0.1), (1.11, 0.67, 0.4)]), np.full((3, 2), 0.05), np.full(3, 11), np.array([(0, 1, 2)]))
+        self.assertGreater(float(things.facing(leaning.P, leaning.tris, self.south)[0]), 0.99)
+
+        # Nor one that stands on the plane and looks aside: a triangle 2 cm wide, every corner within a centimetre of
+        # the plane, turned so many degrees from it about an upright line. Within 45 degrees it looks into the room.
+        def aside(degrees, page_):
+            along = 0.01 * np.array([np.cos(np.radians(degrees)), np.sin(np.radians(degrees))])
+            corners_ = [(1.11 - along[0], 0.7 - along[1], 0.2), (1.11 + along[0], 0.7 + along[1], 0.2), (1.11 + along[0], 0.7 + along[1], 0.23)]
+            return things.Mesh(self.in_frame(corners_), np.full((3, 2), 0.05), np.full(3, page_), np.array([(0, 1, 2)]))
+
+        forty, fifty, sixty = aside(40, 12), aside(50, 13), aside(60, 14)
+        crowd = self.join(leaning, fifty, sixty, forty, front)
+        self.assertTrue(np.allclose(things.facing(crowd.P, crowd.tris[1:4], self.south), np.cos(np.radians([50, 60, 40])), atol=1e-12))
+        u_, d_ = things.wall_coordinates(self.south, crowd.P)
+        self.assertTrue(bool(things.in_plan(u_[crowd.tris[:4]].mean(axis=1), d_[crowd.tris[:4]].mean(axis=1), leg["clear"]).all()))
+        self.assertLess(float(np.abs(d_[crowd.tris[1:4]] - 0.7).max()), things.ON_FACE)
+        self.assertEqual((things.FACING, things.ON_FACE), (0.7, 0.01))
+        self.assertTrue(np.array_equal(things.template_face(crowd, self.south, leg), np.concatenate([forty.tris + 9, front.tris + 12])))
         uv, page = things.leg_picture(scan, self.south, 0.5, legs, "table")
         self.assertEqual((uv.shape, page), ((things.LEG_RINGS, 2, 2), 7))
         heights = np.clip(np.linspace(0.0, 0.5, things.LEG_RINGS), 0.1, 0.4)                # outside 0.1..0.4 the nearest height inside
@@ -2663,6 +2712,12 @@ class Things(unittest.TestCase):
         self.assertEqual(refused(scan, dict(legs, at=[dict(leg, d=0.74, clear=dict(u=[1.05, 1.2], d=[0.6, 0.76]))] + legs["at"][1:])),
                          "thing table: legs.template: the scan's mesh has no face on the front of leg 0 to take the legs' picture from: none of its "
                          "triangles looks into the room within 1 cm of d = 0.74 on wall south with its centre in that leg's clear box (legs.at[0])")
+        # The template's leg may be written as a whole number with a point (0.0): the schema's integer takes it, and
+        # so does the checker. It is that leg, in what is read and in what is said, and no index a list refuses.
+        floated, _ = things.leg_picture(scan, self.south, 0.5, dict(legs, template=dict(leg=0.0, y=[0.1, 0.4])), "table")
+        self.assertTrue(np.array_equal(floated, uv))
+        self.assertIn("has no face on the front of leg 1 to take the legs' picture from: none of its triangles looks into the room within 1 cm of d = 0.3 on wall "
+                      "south with its centre in that leg's clear box (legs.at[1])", refused(scan, dict(legs, template=dict(leg=1.0, y=[0.1, 0.4]))))
         # ... or the leg's clear box is somewhere else
         self.assertIn("has no face on the front of leg 0", refused(scan, dict(legs, at=[dict(leg, clear=dict(u=[1.3, 1.4], d=[0.6, 0.72]))])))
         # a face that is not whole where the picture is read: this one begins 0.2 m up, and the legs read it from 0.1
@@ -2677,12 +2732,146 @@ class Things(unittest.TestCase):
         # ... or drawn 1 cm along the wall from where it stands: its far edge's points lie past the face's edge
         self.assertIn("does not cover u 1.1246 at 0.1 m above the floor, 0.88 of the way across",
                       refused(scan, dict(legs, at=[dict(leg, u=[1.11, 1.13])] + legs["at"][1:])))
-        # a face on two texture pages (the scan's texture is cut across it at 0.25 m): a leg's triangles are drawn from one
+        # a face read on two texture pages (the scan's texture is cut across it at 0.25 m): a leg's triangles are drawn from one
         low, high = self.leg_front(legs, leg, 2, page=7, high=0.25), self.leg_front(legs, leg, 2, page=8, low=0.25)
         self.assertEqual(refused(self.join(low, high), legs),
-                         "thing table: legs.template: the scan's face on the front of leg 0 lies on texture pages 7, 8: a rebuilt leg takes its "
-                         "picture from one page")
+                         "thing table: legs.template: the scan's face on the front of leg 0 is read on texture pages 7, 8 between 0.1 and 0.4 m above "
+                         "the floor (legs.template.y): a rebuilt leg takes its picture from one page")
         self.assertEqual(things.leg_picture(self.join(low, high), self.south, 0.5, dict(legs, template=dict(leg=0, y=[0.1, 0.2])), "table")[1], 7)
+
+    def test_a_template_that_is_not_one_whole_picture_is_refused(self):
+        """leg_picture reads the template at more places than the legs wear, to refuse one that is not one whole
+        picture between legs.template.y: at heights a centimetre apart, at three shares of the leg's width (the two
+        the legs read and the middle). A place off the face, places read on two texture pages, and texture
+        positions that are not one flat picture of the face, or are none, are each refused in words. What the
+        legs wear is what was read before there was such a refusal."""
+        self.assertEqual((things.LEG_GRID, things.LEG_ASKED, things.ONE_PICTURE, things.ON_PAGE), (0.01, (0.12, 0.5, 0.88), 0.02, 1e-6))
+        legs = self.LEGS
+        leg = legs["at"][0]
+        whole = self.leg_front(legs, leg, 5)
+        worn, page = things.leg_picture(whole, self.south, 0.5, legs, "table")
+        self.assertEqual(page, 7)
+
+        def refused(scan, entry=legs):
+            with self.assertRaises(SystemExit) as caught:
+                things.leg_picture(scan, self.south, 0.5, entry, "table")
+            return str(caught.exception)
+
+        def strip(share0, share1, low, high, page_=7):
+            """The leg's front between two shares of its width and two heights, as the scan would have that part of it."""
+            level, share = np.array([low, low, high, high]), np.array([share0, share1, share1, share0])
+            u = 1.1 + 0.02 * level / 0.5 + (share - 0.5) * (0.02 + 0.04 * level / 0.5)
+            return things.Mesh(self.in_frame(np.stack([u, np.full(4, leg["d"]), level], axis=1)), self.picture(u, level), np.full(4, page_), np.array([(0, 1, 2), (0, 2, 3)]))
+
+        self.assertTrue(np.allclose(things.facing(strip(0, 1, 0.1, 0.2).P, strip(0, 1, 0.1, 0.2).tris, self.south), 1.0, atol=1e-12))
+        # The legs wear the picture at seven heights (0.1, 0.167, 0.25, 0.333 and 0.4 m here), and each of the faces
+        # below is whole at all of them, at both shares read.
+        # A face with nothing from 0.19 to 0.24 m, between two of those heights:
+        gap = self.join(self.leg_front(legs, leg, 2, high=0.19), self.leg_front(legs, leg, 3, low=0.24))
+        self.assertEqual(refused(gap), "thing table: legs.template: the scan's face on the front of leg 0 does not cover u 1.0943 at 0.2 m above the floor, "
+                                       "0.12 of the way across the leg as legs.at[0].u and legs.width draw it there: the face is not whole at that height "
+                                       "(legs.template.y), or the leg is not drawn where it stands")
+        # ... or with nothing for a centimetre and a half: a height is asked every centimetre, so one of them falls in it
+        self.assertIn("does not cover u 1.0944 at 0.21 m above the floor, 0.12 of the way across", refused(self.join(self.leg_front(legs, leg, 2, high=0.203),
+                                                                                                                 self.leg_front(legs, leg, 3, low=0.218))))
+        # a face that narrows to a fifth of its width between two of those heights (its edges frayed to a waist)
+        waist = self.join(self.leg_front(legs, leg, 2, high=0.17), strip(0.4, 0.6, 0.17, 0.25), self.leg_front(legs, leg, 3, low=0.25))
+        self.assertIn("does not cover u 1.0941 at 0.18 m above the floor, 0.12 of the way across", refused(waist))
+        # a face whole along both edges and open up its middle, from 0.2 to 0.3 m: the middle is asked too
+        slit = self.join(self.leg_front(legs, leg, 2, high=0.2), strip(0.0, 0.33, 0.2, 0.3), strip(0.67, 1.0, 0.2, 0.3), self.leg_front(legs, leg, 2, low=0.3))
+        self.assertIn("does not cover u 1.1084 at 0.21 m above the floor, 0.5 of the way across", refused(slit))
+        # a part of the face on another texture page, between two of those heights: all the places asked are read on one page
+        patch = self.join(self.leg_front(legs, leg, 2, high=0.19), self.leg_front(legs, leg, 1, page=8, low=0.19, high=0.24), self.leg_front(legs, leg, 3, low=0.24))
+        self.assertEqual(refused(patch), "thing table: legs.template: the scan's face on the front of leg 0 is read on texture pages 7, 8 between 0.1 and 0.4 m "
+                                         "above the floor (legs.template.y): a rebuilt leg takes its picture from one page")
+        # ONE PICTURE. The scan's texture cut across the face at 0.25 m, both parts on one page, the upper one elsewhere
+        # on it: every place is on the face and on page 7, and between two rings the texture position jumps half a page.
+        low, high = self.leg_front(legs, leg, 2, high=0.25), self.leg_front(legs, leg, 2, low=0.25)
+        high.UV[:] += (0.5, -0.4)
+        said = refused(self.join(low, high))
+        found = re.fullmatch(r"thing table: legs\.template: the scan's face on the front of leg 0 is not one picture between 0\.1 and 0\.4 m above the floor "
+                             r"\(legs\.template\.y\): what is read at u (1\.\d{4}), (0\.\d+) m up, lies (\d+\.\d) cm on the face from where one flat picture of "
+                             r"the face has it \(the limit is 2 cm\)\. The scan's texture is cut across the face, or two skins of the mesh lie on it, and every "
+                             r"rebuilt leg would wear the break", said)
+        self.assertTrue(found, said)
+        self.assertGreater(float(found.group(3)), 20.0)
+        # Two skins of the mesh on the face, on one page, the first listed over its lower half only: the places below
+        # 0.25 m are read on it and those above on the other, which wears another part of the page.
+        first, second = self.leg_front(legs, leg, 2, high=0.25), self.leg_front(legs, leg, 4)
+        second.UV[:] += (0.5, -0.4)
+        self.assertIn("is not one picture between 0.1 and 0.4 m above the floor", refused(self.join(first, second)))
+        # (listed the other way round, every place is read on the whole skin, and that is one picture: the same one, moved)
+        moved, _ = things.leg_picture(self.join(second, first), self.south, 0.5, legs, "table")
+        self.assertTrue(np.allclose(moved, worn + (0.5, -0.4), atol=1e-12))
+        # The places the legs wear are among those held to the one picture: a band 6 mm high that wears another part
+        # of the page, at a ring's height (0.1667 m) and between two of the heights asked every centimetre.
+        band = self.join(self.leg_front(legs, leg, 2, high=0.163), self.leg_front(legs, leg, 1, low=0.163, high=0.169), self.leg_front(legs, leg, 3, low=0.169))
+        band.UV[6:10] += (0.3, -0.2)
+        self.assertRegex(refused(band), r"is not one picture between 0\.1 and 0\.4 m above the floor \(legs\.template\.y\): what is read at u 1\.\d{4}, 0\.166667 m up, ")
+        # A picture that is bent a little is one picture still: the upper half of the face 5 mm of the picture aside
+        # (a quarter of the limit) passes, and the legs wear what is read.
+        low, high = self.leg_front(legs, leg, 2, high=0.25), self.leg_front(legs, leg, 2, low=0.25)
+        high.UV[:, 0] += 0.5 * 0.005
+        bent, _ = things.leg_picture(self.join(low, high), self.south, 0.5, legs, "table")
+        self.assertTrue(np.allclose(bent[:4], worn[:4], atol=1e-12) and np.allclose(bent[4:], worn[4:] + (0.0025, 0.0), atol=1e-12))
+        # NO PICTURE: every corner on one texel, or along one line of the page (a face the scan never saw)
+        for spoil in (lambda uv: 0.5 + 0 * uv, lambda uv: np.stack([0.5 + 0 * uv[:, 1], uv[:, 1]], axis=1), lambda uv: np.stack([1.2 - uv[:, 1], uv[:, 1]], axis=1)):
+            blank = self.leg_front(legs, leg, 5)
+            blank.UV[:] = spoil(blank.UV)
+            self.assertEqual(refused(blank), "thing table: legs.template: the scan's face on the front of leg 0 holds no picture between 0.1 and 0.4 m above the "
+                                             "floor (legs.template.y): the texture positions read on it are one point of their page, or lie along one line of "
+                                             "it, as on a face the scan never saw")
+
+        # The limit is ONE_PICTURE on the face, through the picture's own scale. With a picture of 0.5 texture units a
+        # metre, 2 cm is 0.01 of a page: a position that far from the flat picture passes, and one further is refused,
+        # named by where it was read. What is asked is the 14 places the legs wear and then 31 heights at 3 shares.
+        asked = []
+
+        def flat(scale, furthest):
+            def stand_in(across, up, uv):
+                asked.append(len(uv))
+                apart = np.zeros(len(uv))
+                apart[5] = furthest                                                         # the third ring's right place
+                return scale, apart
+            return stand_in
+
+        with mock.patch.object(things, "flat_picture", flat(0.5, 0.01)):
+            self.assertTrue(np.array_equal(things.leg_picture(whole, self.south, 0.5, legs, "table")[0], worn))
+        self.assertEqual(asked, [14 + 31 * 3])
+        with mock.patch.object(things, "flat_picture", flat(0.5, 0.0125)):
+            self.assertIn("what is read at u 1.1193, 0.166667 m up, lies 2.5 cm on the face from where one flat picture of the face has it (the limit is 2 cm)", refused(whole))
+        with mock.patch.object(things, "flat_picture", flat(0.25, 0.0075)):                 # the same 0.0075 of a page is 3 cm of a coarser picture, and 1.5 cm of this one
+            self.assertIn("lies 3.0 cm on the face", refused(whole))
+        with mock.patch.object(things, "flat_picture", flat(0.5, 0.0075)):
+            things.leg_picture(whole, self.south, 0.5, legs, "table")
+        # A picture so small that the limit would be a texture position's own rounding (ON_PAGE) has no scale to measure by.
+        with mock.patch.object(things, "flat_picture", flat(0.99 * things.ON_PAGE / things.ONE_PICTURE, 0.0)):
+            self.assertIn("holds no picture between 0.1 and 0.4 m above the floor", refused(whole))
+        with mock.patch.object(things, "flat_picture", flat(1.01 * things.ON_PAGE / things.ONE_PICTURE, 0.0)):
+            things.leg_picture(whole, self.south, 0.5, legs, "table")
+
+        # flat_picture: the flat picture nearest some positions, its scale and how far each position lies from it.
+        rng = np.random.default_rng(17)
+        across, up = 1.0 + 0.1 * rng.random(60), 0.5 * rng.random(60)
+        places = np.stack([across, up, np.ones(60)], axis=1)
+        for stretch in ([[0.5, 0.0], [0.0, -0.8]], [[0.3, 0.4], [-0.4, 0.3]], [[0.6, 0.2], [0.1, -0.7]], [[0.02, 0.9], [0.5, 0.01]]):
+            stretch = np.array(stretch)
+            exact = places[:, :2] @ stretch.T + (0.2, 0.7)
+            scale, apart = things.flat_picture(across, up, exact)
+            # its scale is the FEWEST texture units it gives a metre, whichever way the metre lies (0.5 for the first: not 0.8, and not their mean)
+            self.assertAlmostEqual(scale, float(np.linalg.svd(stretch, compute_uv=False).min()), places=12)
+            self.assertLess(float(apart.max()), 1e-12)
+            rough = exact + 0.01 * rng.normal(size=exact.shape)
+            scale, apart = things.flat_picture(across, up, rough)
+            fit, *_ = np.linalg.lstsq(places, rough, rcond=None)                            # numpy's own least squares, for comparison
+            self.assertTrue(np.allclose(apart, np.linalg.norm(rough - places @ fit, axis=1), atol=1e-12))
+            self.assertAlmostEqual(scale, float(np.linalg.svd(fit[:2].T, compute_uv=False).min()), places=10)
+        self.assertAlmostEqual(things.flat_picture(across, up, places[:, :2] @ np.array([[0.5, 0.0], [0.0, -0.8]]))[0], 0.5, places=12)
+        # without scale: one point of the page, a line across it, and places that all lie on one line of the face
+        self.assertEqual(things.flat_picture(across, up, np.full((60, 2), 0.5))[0], 0.0)
+        self.assertLess(things.flat_picture(across, up, np.stack([0.3 + 0.4 * up, 0.9 - 0.8 * up], axis=1))[0], 1e-12)
+        self.assertEqual(things.flat_picture(across, 3.0 * across - 2.0, exact)[0], 0.0)
+        self.assertEqual(things.flat_picture(across, np.full(60, 0.25), exact)[0], 0.0)
 
     def table_with_legs(self):
         """A table before the south wall whose legs the scan drew badly, and the entry that rebuilds them. A top
@@ -2779,6 +2968,9 @@ class Things(unittest.TestCase):
         self.assertTrue(all(np.array_equal(a_, b_) for a_, b_ in zip(scan, self.table_with_legs()[0])))
         again, _ = things.build(self.CFG, scan, thing)
         self.assertTrue(all(np.array_equal(a_, b_) for a_, b_ in zip(again, mesh)))
+        # the template's leg written as a whole number with a point (0.0) is leg 0: the same thing, and no index a list refuses
+        floated, _ = things.build(self.CFG, scan, dict(thing, legs=dict(self.LEGS, template=dict(leg=0.0, y=[0.1, 0.4]))))
+        self.assertTrue(all(np.array_equal(a_, b_) for a_, b_ in zip(floated, mesh)))
         # WITHOUT a mirror the entry's own legs are built and no others, and the scan is cleared in their boxes only
         single = {key: value for key, value in thing.items() if key != "mirror"}
         lone, did = things.build(self.CFG, scan, single)

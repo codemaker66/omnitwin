@@ -60,15 +60,26 @@ For each thing, in this order:
            their reflections in the mirror's plane. The picture all four faces of every leg wear
            is that of the one leg face the scan holds whole (the template: the scan's own
            triangles that look into the room on one leg's front), read off the mesh before
-           anything is cleared. Then the scan's triangles of each leg are cleared: one whose
-           centre lies in a leg's `clear` box and whose lowest corner is below `clearBelow` is cut
-           at that height and only its part above kept, and nothing else is touched. Then each leg
-           is built from the floor's plane to `top`: four faces on LEG_RINGS rings of corners,
-           open at the floor and at the top, the part above `clearBelow` standing inside what is
-           left of the scan's. It is the last stage, after the holes: an open end of a rebuilt leg
-           is a short loop, and closed, the one at the floor would be a cap lying in the floor's
-           own plane. A rebuilt leg is not the scan's own triangles, and the report says what
-           was done (repair.legs).
+           anything is cleared. The step refuses a template that is not one whole picture between
+           the heights the entry gives: the face is read at the places the legs wear and every
+           LEG_GRID of height between, at three shares of its width, and every point must lie on
+           the face, all on one texture page, and no further than ONE_PICTURE from one flat
+           picture of the face (a scan's texture cut across the face, or a second skin of the
+           mesh, would give the legs a smear). Then the thing's triangles of each leg are
+           cleared, as the stages before left them (the scan's own, the mirror's reflections of
+           them, and what the hole closing laid among them): one whose centre lies in a leg's
+           `clear` box and whose lowest corner is below `clearBelow` is cut at that height and
+           only its part above kept, and nothing else is touched. Then each leg is built from the
+           floor's plane to `top`: four faces on LEG_RINGS rings of corners, open at the floor and
+           at the top. Between `clearBelow` and `top` it stands where what is left of the thing's
+           own leg stands, and whether one hides the other there is the entry's to see to: a
+           rebuilt leg is upright in depth (its front in one plane `d`, measured where the leg
+           meets the body), whichever way the scan's own leans, and nothing looks whether `top`
+           lies under the thing's body. It is the last stage, after the holes: an open end of a
+           rebuilt leg is a short loop, and closed, the one at the floor would be a cap lying in
+           the floor's own plane. A rebuilt leg is not the scan's own triangles, and the report
+           says what was done (repair.legs; the triangles it counts as cleared are the thing's,
+           reflections and the hole closing's among them).
   picture  the texture pages the thing uses, side by side in one picture. Of each page only the
            texels the thing's triangles read are kept as the scan has them (those within
            OWN_REACH of a triangle's place in the page: a page of the scan holds many parts of
@@ -124,6 +135,9 @@ LEG_SHARES = (0.12, 0.88)   # how far across the template face a rebuilt face's 
 FACING = 0.7                # the part of a face's unit normal along a wall's own from which the face looks into the room (within 45 degrees of straight out: cos 45 is 0.707)
 ON_FACE = 0.01              # metres: how far from the plane of a leg's front a corner of its template face may stand
 INSIDE = 1e-9               # how far outside a triangle (a share of it) a point may lie and still be read on it
+LEG_GRID = 0.01             # metres: the heights at which a template face is asked to be whole lie no further apart than this
+LEG_ASKED = (LEG_SHARES[0], 0.5, LEG_SHARES[1])   # the shares of its width at which it is asked at each: the two the legs read, and the middle
+ONE_PICTURE = 0.02          # metres on the face: how far a texture position read on a template may lie from one flat picture of the face. A scan lays a face's picture over its triangles to within a texel (a texel of the Saloon's is 12 mm on its legs, and its template's positions lie within 5 mm); where its texture is cut across the face, or a second skin is read, a position lies several texels to a whole page away
 GUTTER = 8                  # texels of a page's own edge repeated round it in the packed picture (the atlas's and the detail tiles' gutter)
 OWN_REACH = 1.0             # texels: a texel whose centre lies this near a triangle's place in its page, each way, is one a sample on the triangle reads
 PICTURE_QUALITY = 90        # WebP, as the page pictures were encoded once already
@@ -364,12 +378,18 @@ def clip(mesh, s, only=None):
 
     With `only` (which triangles, one true or false each) the plane is held to those triangles
     alone, and every other triangle stays whole wherever it lies: a corner they share with a cut
-    one is still one corner."""
+    one is still one corner. An `only` that is anything else (one value for them all, a list of
+    numbers, a list of another length) is refused, a ValueError: numpy would spread one value
+    over every triangle and say nothing."""
     s = np.where(np.abs(s) <= ON_PLANE, 0.0, np.asarray(s, float))
     side = s[mesh.tris]
     whole = (side >= 0).all(axis=1)
     if only is not None:
-        whole |= ~np.asarray(only, bool)
+        only = np.asarray(only)
+        if only.dtype != bool or only.shape != (len(mesh.tris),):
+            raise ValueError(f"clip: `only` says which triangles the plane is held to, one true or false for each of the mesh's {len(mesh.tris)}; "
+                             f"it was given as {only.dtype} values of shape {only.shape}")
+        whole |= ~only
     crossing = ~whole & (side > 0).any(axis=1)
     count = len(mesh.P)
     new_P, new_UV, new_page, cuts = [], [], [], {}
@@ -607,6 +627,37 @@ def read_on(mesh, tris, across, up, points):
     return uv, page, found
 
 
+def flat_picture(across, up, uv):
+    """How far texture positions read on a face lie from one flat picture of it. `across` and
+    `up` say where each was read (metres along the wall, metres above the floor) and `uv` what
+    was read there. The flat picture is the one nearest them all: each of the two texture
+    coordinates a constant, so much a metre across and so much a metre up (least squares).
+    Returns (scale, apart): the picture's scale, which is the fewest texture units it gives a
+    metre of the face whichever way the metre lies on it, and how far each position lies from
+    the picture, in texture units. A picture without scale (0) is one point of its page or a
+    line across it; so is one read at places that all lie on one line of the face, which say
+    nothing of the rest of it.
+
+    The sums are taken one after the other about the middle of the places and of what was
+    read, and the two equations are solved as they stand, by no library's solver: whether a
+    template is refused then hangs on the same arithmetic as the bytes do."""
+    a, y = across - across.mean(), up - up.mean()
+    saa, say, syy = float((a * a).sum()), float((a * y).sum()), float((y * y).sum())
+    spread = saa * syy - say * say
+    if not spread > 1e-12 * saa * syy:       # the places lie on one line, to the sums' own rounding
+        return 0.0, np.zeros(len(uv))
+    rows, off = [], np.zeros((len(uv), 2))
+    for j in range(2):
+        t = uv[:, j] - uv[:, j].mean()
+        sat, syt = float((a * t).sum()), float((y * t).sum())
+        rows.append(((sat * syy - syt * say) / spread, (syt * saa - sat * say) / spread))       # that coordinate's change a metre across, and a metre up
+        off[:, j] = t - (rows[j][0] * a + rows[j][1] * y)
+    (p, q), (r, s) = rows
+    size, area = p * p + q * q + r * r + s * s, abs(p * s - q * r)
+    most = float(np.sqrt((size + np.sqrt(max(size * size - 4.0 * area * area, 0.0))) / 2.0))    # the most it gives a metre; the fewest is the area it gives a square metre, over that
+    return (area / most if most > 0 else 0.0), np.sqrt(off[:, 0] ** 2 + off[:, 1] ** 2)
+
+
 def leg_picture(mesh, wall, floor_z, legs, name):
     """The texture positions a rebuilt leg wears, read off the template: the face the scan holds
     whole on the front of one leg (legs.template.leg; template_face). Every face of every leg
@@ -617,11 +668,22 @@ def leg_picture(mesh, wall, floor_z, legs, name):
     the lower u, as one who looks at the front from the room sees it. A height outside
     legs.template.y, where the scan's face is not whole, takes the nearest height inside it.
 
+    The template has to be one whole picture between those heights, or every face of every leg
+    wears a smear. So, for the refusal alone, the face is read at more places than the legs
+    wear: at heights no further apart than LEG_GRID, evenly from legs.template.y[0] to [1], at
+    the LEG_ASKED shares of the leg's width there. Each of those places, and each the legs wear,
+    must lie on a triangle of the face; all must be read on one texture page (a triangle is
+    drawn from one); and no position read may lie further than ONE_PICTURE, on the face, from
+    the one flat picture nearest them all (flat_picture). Where the scan's texture is cut
+    across the face, though both parts lie on one page, or where two skins of the mesh lie on
+    it and each is read in part, the positions read jump by far more.
+
     Returns (positions, page): positions[ring][0] and [1] for the left and the right corner of
     each of the LEG_RINGS rings, and the one texture page they are on. Refuses, by the thing's
     id and the place in its entry, a template the scan has no face for, a face that does not
-    cover one of those points, and a face on more than one page (a triangle is drawn from one)."""
-    k = legs["template"]["leg"]
+    cover one of the places read, places read on more than one page, and a face whose
+    positions are not one flat picture or are none at all."""
+    k = int(legs["template"]["leg"])         # the schema's integer takes a whole number written as a float (0.0), and a list takes no such index
     leg = legs["at"][k]
     face = template_face(mesh, wall, leg)
     if not len(face):
@@ -635,23 +697,48 @@ def leg_picture(mesh, wall, floor_z, legs, name):
     up = np.repeat(heights, len(shares))
     u, _ = wall_coordinates(wall, mesh.P)
     uv, page, found = read_on(mesh, face, u, mesh.P[:, 2] - floor_z, np.stack([across, up], axis=1))
-    if not found.all():
-        i = int(np.argmin(found))
-        raise SystemExit(f"thing {name}: legs.template: the scan's face on the front of leg {k} does not cover u {across[i]:.4f} at {up[i]:g} m above the "
-                         f"floor, {LEG_SHARES[i % len(shares)]:g} of the way across the leg as legs.at[{k}].u and legs.width draw it there: the face is not "
+    # What the legs wear is read; the rest is asked only to tell a template that is not one whole picture.
+    low, high = legs["template"]["y"]
+    grid = np.linspace(low, high, max(1, int(np.ceil((high - low) / LEG_GRID - 1e-9))) + 1)
+    grid_middle, grid_width = leg_section(legs, leg, grid)
+    asked = np.array(LEG_ASKED)
+    grid_across = (grid_middle[:, None] + (asked[None, :] - 0.5) * grid_width[:, None]).reshape(-1)
+    grid_up = np.repeat(grid, len(asked))
+    grid_uv, grid_page, grid_found = read_on(mesh, face, u, mesh.P[:, 2] - floor_z, np.stack([grid_across, grid_up], axis=1))
+    all_across, all_up = np.concatenate([across, grid_across]), np.concatenate([up, grid_up])
+    all_share = np.concatenate([np.tile(shares, len(heights)), np.tile(asked, len(grid))])
+    all_uv, all_page, all_found = np.concatenate([uv, grid_uv]), np.concatenate([page, grid_page]), np.concatenate([found, grid_found])
+    if not all_found.all():
+        i = int(np.argmin(all_found))
+        raise SystemExit(f"thing {name}: legs.template: the scan's face on the front of leg {k} does not cover u {all_across[i]:.4f} at {all_up[i]:g} m above the "
+                         f"floor, {all_share[i]:g} of the way across the leg as legs.at[{k}].u and legs.width draw it there: the face is not "
                          "whole at that height (legs.template.y), or the leg is not drawn where it stands")
-    pages = sorted({int(p) for p in page})
+    pages = sorted({int(p) for p in all_page})
     if len(pages) > 1:
-        raise SystemExit(f"thing {name}: legs.template: the scan's face on the front of leg {k} lies on texture pages {', '.join(map(str, pages))}: "
-                         "a rebuilt leg takes its picture from one page")
+        raise SystemExit(f"thing {name}: legs.template: the scan's face on the front of leg {k} is read on texture pages {', '.join(map(str, pages))} "
+                         f"between {low:g} and {high:g} m above the floor (legs.template.y): a rebuilt leg takes its picture from one page")
+    scale, apart = flat_picture(all_across, all_up, all_uv)
+    if ONE_PICTURE * scale <= ON_PAGE:       # the limit, in texture units, would lie within a texture position's own rounding: there is no scale to measure by
+        raise SystemExit(f"thing {name}: legs.template: the scan's face on the front of leg {k} holds no picture between {low:g} and {high:g} m above the "
+                         "floor (legs.template.y): the texture positions read on it are one point of their page, or lie along one line of it, as on a "
+                         "face the scan never saw")
+    if (apart > ONE_PICTURE * scale).any():
+        i = int(np.argmax(apart))
+        raise SystemExit(f"thing {name}: legs.template: the scan's face on the front of leg {k} is not one picture between {low:g} and {high:g} m above the "
+                         f"floor (legs.template.y): what is read at u {all_across[i]:.4f}, {all_up[i]:g} m up, lies {apart[i] / scale * 100:.1f} cm on the face "
+                         f"from where one flat picture of the face has it (the limit is {ONE_PICTURE * 100:g} cm). The scan's texture is cut across the "
+                         "face, or two skins of the mesh lie on it, and every rebuilt leg would wear the break")
     return uv.reshape(LEG_RINGS, len(shares), 2), pages[0]
 
 
 def clear_legs(mesh, wall, floor_z, legs, plane=None):
-    """The mesh without the scan's own triangles of the legs: a triangle whose centre lies in a
+    """The mesh without its own triangles of the legs: a triangle whose centre lies in a
     leg's `clear` box (in the wall's frame) and whose lowest corner is below `clearBelow` is cut
     at that height and only its part above kept (clip). Nothing else is touched: not a triangle
     that reaches into a box from outside, not one in a box that lies wholly above the height.
+    The mesh is the thing as the stages before left it, so what is taken is the scan's
+    triangles and, with them, the mirror's reflections and the hole closing's fans that lie
+    there: the count says how many triangles, not how many of the scan's.
     With `plane` (a mirror's: a point of it and its unit normal) each box is also taken as it
     is reflected in that plane, for the legs of the other side. Returns (the mesh, how many
     triangles were taken, how many of those were cut and kept in part)."""
@@ -704,7 +791,7 @@ def leg_mesh(wall, floor_z, legs, uv, page):
 def rebuild_legs(mesh, thing, wmap, floor_z):
     """A thing's mesh with the legs of its `legs` entry rebuilt, and what was done, in numbers.
     In this order: the legs' picture is read off the template face (leg_picture) on the mesh as
-    it stands, since the template's triangles are among those the clear takes; the scan's
+    it stands, since the template's triangles are among those the clear takes; the thing's
     triangles of every leg are cleared (clear_legs); the legs are built (leg_mesh) and added. A
     mirrored thing's entry gives the legs of the side its mirror keeps, and each is cleared and
     built again as it is reflected in the mirror's plane, with its twin's picture and its
@@ -731,7 +818,8 @@ def build(cfg, scan, thing, usual=None):
     own page; `facts` counts what each stage took and left. `usual` is the scan's usual texels
     a metre (usual_density), worked out here when it is not given. Refuses, by the thing's id,
     a box that holds none of the mesh, a thing none of whose pieces is as large as its
-    `leastArea`, and a `legs` entry whose template is no whole face of the scan (leg_picture)."""
+    `leastArea`, and a `legs` entry whose template is not one whole picture on a face of the
+    scan (leg_picture)."""
     wmap = roomlib.wall_map(cfg)
     floor_z = cfg["transform"]["floorZ"]
     if usual is None:

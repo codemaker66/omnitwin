@@ -12,7 +12,7 @@ openings inside their walls and not overlapping; edits inside their walls, with 
 fittings, occluders, columns, domes and ceiling or floor regions inside the outline; things (what
 is cut from the scan's mesh to stand in the room) with their boxes in order, before their walls
 and inside the outline, their mirror's plane inside its box, and the legs to rebuild, where a thing
-lists them, inside the thing and on the side its mirror keeps; survey views covering the walls. With --manifest, every station must exist, lie inside the outline
+lists them, inside the thing, on the side its mirror keeps and clear of one another; survey views covering the walls. With --manifest, every station must exist, lie inside the outline
 (role room) or in its opening's doorway (role doorway), and the mesh hash must match.
 Exit status 1 if anything is wrong; warnings do not fail.
 """
@@ -651,10 +651,12 @@ def check_legs(rep, t, label, wmap, sound):
     legs listed, its heights in order between the floor and top; each leg's clear box is in order,
     the leg as it is drawn stands inside its box at the floor and at top (or the scan's triangles
     where it stands would stay), and the box lies inside the thing's own boxes and, for a mirrored
-    thing, on the side its mirror keeps: the other side's legs are reflections. `sound`: whether
-    the thing's boxes and its mirror passed their own checks; the last two are not asked of boxes
-    that did not. Whether the template is a whole face of the scan is the step's to tell, on the
-    mesh (leg_picture)."""
+    thing, on the side its mirror keeps: the other side's legs are reflections; and no two legs
+    listed stand in one another, at the floor or at top (the same leg listed twice would be
+    built twice). `sound`: whether the thing's boxes and its mirror passed their own checks; a
+    clear box is not held to boxes that did not. Whether the template is one whole picture on a
+    face of the scan is the step's to tell, on the mesh (leg_picture); whether top lies under
+    the thing's body is the config's author's, on the scan."""
     legs = t["legs"]
     named = [b["wall"] for b in t["walls"]]
     framed = legs["wall"] in named
@@ -706,6 +708,16 @@ def check_legs(rep, t, label, wmap, sound):
         elif kept is not None and outside(corners, [kept]):
             rep.error(f"{label}: leg {k}: its clear box ({said} on wall {legs['wall']}) reaches past the mirror's plane u = {mirror['about']} on wall "
                       f"{mirror['wall']}: legs.at lists the legs of the {mirror['keep']} side, which the mirror keeps, and the other side's are their reflections")
+    # Two legs of one entry: at the floor and at top each is a square of that height's width, its front in the plane d.
+    for k, leg in enumerate(legs["at"]):
+        for j in range(k + 1, len(legs["at"])):
+            other = legs["at"][j]
+            for where, a, b, width in zip(("at the floor", "at top"), leg["u"], other["u"], legs["width"]):
+                u0, u1 = max(a, b) - width / 2, min(a, b) + width / 2
+                d0, d1 = max(leg["d"], other["d"]) - width, min(leg["d"], other["d"])
+                if u1 - u0 > TOL and d1 - d0 > TOL:
+                    rep.error(f"{label}: legs {k} and {j}: {where} both stand on u {u0:.3f}..{u1:.3f}, d {d0:.3f}..{d1:.3f}: two legs of one entry may not "
+                              "stand in one another (a leg listed twice would be built twice)")
     count = len(legs["at"]) * (2 if mirror else 1)
     rep.fact(f"{label}: legs: {count} to rebuild from the floor to {top} on wall {legs['wall']}, the scan's own cut away below {below}")
 

@@ -772,6 +772,14 @@ class CheckRoom(unittest.TestCase):
         def left_of_the_mirror(r):                                        # the inner front leg given where its reflection stands
             r["things"][1]["legs"]["at"][0].update(u=[2.812, 2.802], clear=dict(u=[2.74, 2.87], d=[0.695, 0.825]))
 
+        def again(index):                                                 # a leg listed a second time, as the entry's fourth
+            return lambda r: r["things"][1]["legs"]["at"].append(dict(r["things"][1]["legs"]["at"][index]))
+
+        def fourth(middle, clear_to=4.36):                                # an upright leg beside the inner front leg, in its plane and in a clear box like its own
+            return lambda r: r["things"][1]["legs"]["at"].append(dict(u=[middle, middle], d=0.807, clear=dict(u=[4.23, clear_to], d=[0.695, 0.825])))
+
+        beside = fourth(4.33)
+
         for change, want in (
                 (legs("wall", "rear"), "thing counter: its legs name wall rear, which is not one of its walls (front)"),
                 (legs("wall", "nowhere"), "thing counter: its legs name wall nowhere, which is not one of its walls (front)"),
@@ -792,7 +800,7 @@ class CheckRoom(unittest.TestCase):
                 (leg(2, "d", 0.3), "thing counter: leg 2: at the floor it stands at u 4.624..4.648, d 0.276..0.300, not inside its clear box "
                                    "(u 4.598..4.71, d 0.07..0.21): the scan's triangles where it stands would stay"),
                 (leg(2, "d", 0.3), "thing counter: leg 2: at top it stands at u 4.607..4.665, d 0.242..0.300, not inside its clear box"),
-                (leg(1, "u", [4.641, 4.7]), "thing counter: leg 1: at top it stands at u 4.671..4.729, d 0.635..0.693, not inside its clear box (u 4.57..4.72, d 0.565..0.715)"),
+                (leg(1, "u", [4.641, 4.7]), "thing counter: leg 1: at top it stands at u 4.671..4.729, d 0.618..0.676, not inside its clear box (u 4.57..4.72, d 0.565..0.715)"),
                 (leg(0, "u", [4.24, 4.298]), "thing counter: leg 0: at the floor it stands at u 4.228..4.252, d 0.783..0.807, not inside its clear box"),
                 # a clear box that reaches out of the thing's own box (it begins 7 cm before the wall), or past its end along the wall
                 (lambda r: r["things"][1]["legs"]["at"][2]["clear"].__setitem__("d", [0.02, 0.21]),
@@ -802,6 +810,12 @@ class CheckRoom(unittest.TestCase):
                 (left_of_the_mirror, "thing counter: leg 0: its clear box (u 2.74..2.87, d 0.695..0.825 on wall front) reaches past the mirror's plane u = 3.55 on wall "
                                      "front: legs.at lists the legs of the right side, which the mirror keeps, and the other side's are their reflections"),
                 (lambda r: r["things"][1]["legs"]["at"][0]["clear"].__setitem__("u", [3.5, 4.36]), "reaches past the mirror's plane u = 3.55 on wall front"),
+                # two legs that stand in one another: the outer front leg listed a second time, at the floor and at top
+                (again(1), "thing counter: legs 1 and 3: at the floor both stand on u 4.629..4.653, d 0.652..0.676: two legs of one entry may not stand in one another "
+                           "(a leg listed twice would be built twice)"),
+                (again(1), "thing counter: legs 1 and 3: at top both stand on u 4.619..4.677, d 0.618..0.676: two legs of one entry may not stand in one another"),
+                # ... and a leg 4 cm along the wall from the inner front leg's foot: clear of it at the floor, where both are 2.4 cm wide, and in it at top (5.8 cm)
+                (beside, "thing counter: legs 0 and 3: at top both stand on u 4.301..4.327, d 0.749..0.807: two legs of one entry may not stand in one another"),
                 # a number that is none, by its place
                 (lambda r: r["things"][1]["legs"]["at"][0]["u"].__setitem__(1, float("nan")), "$.things[1].legs.at[0].u[1]: nan is not a finite number"),
                 (legs("top", float("inf")), "$.things[1].legs.top: inf is not a finite number"),
@@ -825,12 +839,21 @@ class CheckRoom(unittest.TestCase):
                 (lambda r: r["things"][1]["legs"].pop("clearBelow"), "schema $.things[1].legs: missing clearBelow"),
                 (lambda r: r["things"][1].__setitem__("legs", []), "schema $.things[1].legs: expected object")):
             self.assertIn(want, self.errors(change))
-        # each of these is the one thing wrong: the leg that leans too far, the box that begins behind the thing's, the leg left of the mirror
-        for change in (leg(1, "u", [4.641, 4.7]), lambda r: r["things"][1]["legs"]["at"][2]["clear"].__setitem__("d", [0.02, 0.21]), left_of_the_mirror):
+        # each of these is the one thing wrong: the leg that leans too far, the box that begins behind the thing's, the leg left of the mirror,
+        # the leg that stands in another at top alone
+        for change in (leg(1, "u", [4.641, 4.7]), lambda r: r["things"][1]["legs"]["at"][2]["clear"].__setitem__("d", [0.02, 0.21]), left_of_the_mirror, beside):
             self.assertEqual(self.errors(change).count("\n"), 0, self.errors(change))
+        self.assertEqual(self.errors(again(1)).count("\n"), 1, self.errors(again(1)))           # at the floor and at top, and of no other two legs
         # ... and these are nothing wrong: the picture read from the floor to top itself, and a width of the widest a leg may have
         self.assertEqual(self.errors(legs("template", dict(leg=2, y=[0.0, 0.52]))), "")
         self.assertNotIn("is more than", self.errors(legs("width", [0.024, 0.3])))
+        # nor a fourth leg whose side at top just touches the inner front leg's (one width, 5.8 cm, along the wall from it);
+        # nor the counter's own outer front and back legs, which stand in line, one behind the other, half a metre apart
+        self.assertEqual(self.errors(fourth(4.356, clear_to=4.39)), "")
+        self.assertIn("legs 0 and 3: at top both stand on u 4.326..4.327, ", self.errors(fourth(4.355, clear_to=4.39)))
+        # nor the template's leg written as a whole number with a point: the schema's integer takes 2.0, and the step reads it as leg 2
+        self.assertEqual(self.errors(legs("template", dict(leg=2.0, y=[0.1, 0.47]))), "")
+        self.assertIn("legs.template: leg 3.0 is not one of legs.at (3 listed, counted from 0)", self.errors(legs("template", dict(leg=3.0, y=[0.1, 0.47]))))
         # a thing whose own box is out of order is told so, and its legs are not held to that box (nor does the check fall over)
         said = self.errors(lambda r: r["things"][1]["walls"][0].__setitem__("u", [4.95, 2.66]))
         self.assertIn("thing counter: on wall front, u 4.95..2.66 is not in order", said)
@@ -891,6 +914,33 @@ class CheckRoom(unittest.TestCase):
         self.assertEqual(said(u=[2.98, 3.03]).errors,
                          ["thing stand: leg 0: at top it stands at u 2.970..3.030, d 0.440..0.500, not inside its clear box (u 2.98..3.03, d 0.3..0.6): "
                           "the scan's triangles where it stands would stay"])
+
+        # NO TWO LEGS STAND IN ONE ANOTHER. The stand's leg is upright at u 3.0 with its front 0.5 m before the west wall,
+        # 2 cm square at the floor and 6 cm square at top; a second leg is listed with it, in the same clear box.
+        def two(u, d):
+            stand = json.loads(json.dumps(thing))
+            stand["legs"]["at"].append(dict(u=u, d=d, clear=dict(u=[2.9, 3.1], d=[0.3, 0.6])))
+            rep = check_room.Report()
+            check_room.check_things(rep, dict(room, things=[stand]), roomlib.wall_map(room))
+            return rep.errors
+
+        why = ": two legs of one entry may not stand in one another (a leg listed twice would be built twice)"
+        # the same leg twice: at the floor and at top
+        self.assertEqual(two([3.0, 3.0], 0.5), ["thing stand: legs 0 and 1: at the floor both stand on u 2.990..3.010, d 0.480..0.500" + why,
+                                                "thing stand: legs 0 and 1: at top both stand on u 2.970..3.030, d 0.440..0.500" + why])
+        # 3 cm along the wall from it: clear of it at the floor and in it at top
+        self.assertEqual(two([3.03, 3.03], 0.5), ["thing stand: legs 0 and 1: at top both stand on u 3.000..3.030, d 0.440..0.500" + why])
+        # leaning away from it, from 1 cm off at the floor to 6.5 cm off at top: in it at the floor alone
+        self.assertEqual(two([3.01, 3.065], 0.5), ["thing stand: legs 0 and 1: at the floor both stand on u 3.000..3.010, d 0.480..0.500" + why])
+        # 5 cm behind it (nearer the wall): clear of it at the floor and in it at top, in depth
+        self.assertEqual(two([3.0, 3.0], 0.45), ["thing stand: legs 0 and 1: at top both stand on u 2.970..3.030, d 0.440..0.450" + why])
+        # Legs that only touch are two legs: one width along the wall at top, or one width behind. So are legs in line along
+        # the wall but apart in depth, and in line in depth but apart along the wall: both must overlap.
+        self.assertEqual(two([3.06, 3.06], 0.5), [])
+        self.assertEqual(two([3.0, 3.0], 0.44), [])
+        self.assertEqual(two([3.0, 3.0], 0.4), [])
+        self.assertEqual(two([2.93, 2.93], 0.5), [])
+        self.assertEqual(two([2.94, 2.94], 0.38), [])
 
     def test_a_region_of_the_plan_is_tried_against_every_wall_of_the_outline(self):
         """roomlib's plan regions (half-planes): a thing's boxes together are a convex region, and a region lies in
@@ -1098,11 +1148,13 @@ class SurveyRecord(unittest.TestCase):
         whose plan is narrower than 0.75 m either way (the Saloon's loudspeaker: 0.43 m along its wall) gets a box
         0.8 of that across, so that the box lies in the thing's own. For a thing
         with `legs` it also holds the face they take their picture from: a board that looks into the room in the
-        plane of the template leg's front, as wide as that leg's clear box, from the floor to the box's top."""
+        plane of the template leg's front, as wide as that leg's clear box, from the floor to the box's top. The
+        boxes have every corner on one texel; the board wears the middle of the page laid flat over it, since a
+        template without a picture is refused."""
         import numpy as np
         from PIL import Image
         from roombuild import things
-        P, tris = [], []
+        P, UV, tris = [], [], []
         for thing in room.things():
             wall = room.wmap[thing["walls"][0]["wall"]]
             polygon = roomlib.planes_polygon(roomlib.thing_regions(room.cfg, thing, room.wmap)[0][1])
@@ -1116,6 +1168,7 @@ class SurveyRecord(unittest.TestCase):
             (cX, cY), (uX, uY), (nX, nY) = wall["cornerE57"], wall["uE57"], wall["normalE57"]
             tris += [[len(P) + k for k in t] for t in ((4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5))]
             P += [(cX + a * uX + b * nX, cY + a * uY + b * nY, room.cfg["transform"]["floorZ"] + y) for a, b, y in corners]
+            UV += [(0.5, 0.5)] * len(corners)
             if "legs" in thing:
                 legs = thing["legs"]
                 leg = legs["at"][legs["template"]["leg"]]
@@ -1123,11 +1176,12 @@ class SurveyRecord(unittest.TestCase):
                 (u0, u1), d = leg["clear"]["u"], leg["d"]
                 tris += [[len(P) + k for k in t] for t in ((0, 1, 2), (0, 2, 3))]         # from the lower u round to the upper: it looks into the room
                 P += [(cX + a * uX + d * nX, cY + a * uY + d * nY, room.cfg["transform"]["floorZ"] + y) for a, y in ((u0, 0.0), (u1, 0.0), (u1, top), (u0, top))]
+                UV += [(0.25, 0.75), (0.75, 0.75), (0.75, 0.25), (0.25, 0.25)]            # u from the left, v from the top: the floor's edge lowest in the page
         folder = os.path.join(work, "data", "mesh")
         os.makedirs(os.path.join(folder, "tex"))
         np.array(P, np.float32).tofile(os.path.join(folder, "positions.f32"))
         np.array(tris, np.uint32).tofile(os.path.join(folder, "indices.u32"))
-        np.full((len(P), 2), 0.5, np.float32).tofile(os.path.join(folder, "uvs.f32"))
+        np.array(UV, np.float32).tofile(os.path.join(folder, "uvs.f32"))
         np.zeros(len(P), np.uint16).tofile(os.path.join(folder, "chunks.u16"))
         Image.fromarray(np.full((8, 8, 3), 120, np.uint8)).save(os.path.join(folder, "tex", "000.webp"), "WEBP", lossless=True)
         with contextlib.redirect_stdout(io.StringIO()):

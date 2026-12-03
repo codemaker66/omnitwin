@@ -158,21 +158,43 @@ steps.
   the heights `template.y`. Measure `width`, and that leg's `u` and `d`, on it. Every face of
   every rebuilt leg then wears its picture from edge to edge (read a little inside its edges, at
   0.12 and 0.88 of its width, where a scanned face frays), and a height outside `template.y`
-  takes the picture at the nearest height inside. Before the legs are built the scan's own
-  triangles of each are cleared: one whose centre lies in the leg's `clear` box and whose lowest
-  corner is below `clearBelow` is cut at that height and only its part above kept; nothing else
-  is touched. Set `clearBelow` a little under `top`, so that a rebuilt leg stands up inside what
-  is left of the scan's and no gap opens between them. A mirrored thing lists the legs of the
-  side its mirror keeps, and each is cleared and built again as its reflection. The legs are the
+  takes the picture at the nearest height inside. Before the legs are built the thing's
+  triangles of each are cleared, as the mirror and the hole closing left them (the scan's own,
+  their reflections, and what the hole closing laid among them): one whose centre lies in the
+  leg's `clear` box and whose lowest corner is below `clearBelow` is cut at that height and only
+  its part above kept; nothing else is touched. Set `clearBelow` a little under `top`, so that a
+  rebuilt leg and what is left of the thing's own leg overlap in height and no gap opens between
+  them there. Where the two stand in plan is the entry's to get right, and a rebuilt leg is
+  upright in depth, since `d` is one number. Where the scan's leg leans in depth, measure `d`
+  where the leg meets the body (at the foot of an apron, say), so that between `clearBelow` and
+  `top` the leg's front stands in the scan's own or just behind it, and its open top stands
+  under the body. A `d` taken at the foot of a leg that leans back leaves the top standing
+  before the body with nothing above it (the Saloon's outer front leg, whose note has the
+  numbers). `top` is the author's to hold under the thing's body: neither the checker nor the
+  step looks, and legs given a `top` above it are built up through it. A leg that stands in the
+  mirror's own plane (a middle leg) is not supported: its clear box lies across the plane and is
+  refused, and given as its kept half it is built as two legs side by side. A mirrored thing
+  lists the legs of the side its mirror keeps, and each is cleared and built again as its
+  reflection. The legs are the
   step's last stage, after the mirror and the holes, so that no leg's open end is closed (a cap
-  at the floor would lie in the floor's own plane). The step refuses a template the scan has no
-  whole face for: no triangle on that leg's front within 1 cm of `d`, a face that does not cover
-  a point the picture is read at, or a face on two texture pages (a leg is drawn from one); it
-  says which, by the thing's id and the place in its entry. What `legs` costs: below `clearBelow`
+  at the floor would lie in the floor's own plane). The step refuses a template that is not one
+  whole picture of a face of the scan, and says which of these it found, by the thing's id and
+  the place in its entry: no triangle on that leg's front within 1 cm of `d`; a place the face
+  does not cover, among those the legs wear and those the step reads besides, every centimetre
+  of height between `template.y` at three shares of the leg's width (the two the legs read and
+  the middle); places read on two texture pages (a leg is drawn from one: the face's own
+  triangles may lie on several, as the Saloon's do where the apron begins, so long as what is
+  read lies on one); texture positions that are not one flat picture of the face, one of them
+  more than 2 cm on the face from the flat picture nearest them all (the scan's texture cut
+  across the face, though both parts lie on one page, or two skins of the mesh each read in
+  part; the Saloon's own positions lie within 5 mm); and positions that are no picture at all,
+  one point of the page or a line across it. What `legs` costs: below `clearBelow`
   a rebuilt leg is no longer the scan's own triangles but a shape drawn from a few numbers, all
   its faces wear a picture the scan took of one face of one leg, and it stands where it was
   measured to stand. The record says so: the thing's `repair.legs` gives how many legs were
-  built, how many of the scan's triangles were cleared, how many of those were cut and kept in
+  built, how many triangles were cleared (the thing's, as the stages before left them: a
+  mirror's reflections and the hole closing's fans are counted with the scan's own), how many of
+  those were cut and kept in
   part, and how many triangles and corners were added. So use it where the scan's legs would
   draw worse than that, and nowhere else: a thing without `legs` keeps the legs the scan gave
   it, and its files and its record are what they were before there was such an entry.
@@ -181,9 +203,10 @@ steps.
   the thing; and a thing's `legs` to each other and to the thing: the wall they name one of the
   thing's, `clearBelow` under `top` and `top` inside the thing's heights, no width over 0.3 m,
   the template one of the legs listed with its heights in order between the floor and `top`,
-  each leg inside its own clear box, and each clear box inside the thing's boxes and on the side
-  its mirror keeps. `roombuild/things.py` says what the step does and how its mesh file is laid
-  out.
+  each leg inside its own clear box, each clear box inside the thing's boxes and on the side
+  its mirror keeps, and no two legs standing in one another at the floor or at `top` (a leg
+  listed twice would be built twice). `roombuild/things.py` says what the step does and how its
+  mesh file is laid out.
 - **Stations**: list every one the room uses. `room` stations must lie inside the outline;
   `doorway` stations name the opening they stand in or just beyond (up to 2 m beyond its face);
   `outside` stations need a note.
@@ -1081,14 +1104,17 @@ refused, and a publish is refused, with nothing copied, when a thing's file, the
 the report is not what the step left. The Saloon's loudspeaker stands under its counter, so its
 stand-in box lies in the counter's own box: the counter's first drop box leaves it to the thing it
 is. The counter's stand-in also holds the face its legs take
-their picture from, so the step rebuilds them there, and the record's `repair.legs` is read
+their picture from (a board that wears a made-up picture laid flat, since a template without
+one is refused), so the step rebuilds them there, and the record's `repair.legs` is read
 against what it did (the piano's and the loudspeaker's `repair` have no such key). T0 also holds
 the config's `things`
 to the room (`CheckRoom`: each refusal of the schema and of the checker by its own words, a box
 that a wall of the outline runs through though all its corners are inside, the reflection of a
 mirror's kept side; and a thing's `legs`: each refusal by its own words on the Saloon's counter,
-and on a thing before two walls a leg held in plan to both its boxes and to a mirror on its
-other wall), the Saloon's loudspeaker to its place (its box inside the counter's first drop box,
+on a thing before two walls a leg held in plan to both its boxes and to a mirror on its
+other wall, and on both two legs that stand in one another at the floor, at `top` or at both,
+by their place along the wall and by their depth, where legs that only touch are let be), the
+Saloon's loudspeaker to its place (its box inside the counter's first drop box,
 so that no triangle is in both things; across the counter's mirror plane, with no mirror and no
 hole closed of its own; no floor patch over its plan), the Saloon's plan (three B28 rows, the
 counter's with its six legs, `things:1` last before the record, the six files among its outputs)
@@ -1107,10 +1133,18 @@ whatever the order of the
 triangles; a closed box cut and mirrored that is closed again, with its volume, its faces
 outwards and no doubled corner on the plane; a small hole closed with a fan coloured from its
 rim, a long loop and forking edges left; the legs (a plane held to some triangles cutting those
-and no others, with no doubled corner; the clear by a triangle's centre and its lowest corner,
-with a mirror's reflection of the box; a rebuilt leg's shape, ring by ring, its faces outwards
-and open at both ends; the template found among faces that are not it, its picture read at the
-shares and heights the legs wear, and each of the step's three refusals; and through the build,
+and no others, with no doubled corner, and refusing a list that is not one true or false a
+triangle; the clear by a triangle's centre and its lowest corner, a centre on a box's edge in
+the box, with a mirror's reflection of the box; a rebuilt leg's shape, ring by ring, its faces
+outwards and open at both ends; the template found among faces that are not it (one behind the
+plane, one turned to the wall, one outside the box, one that leans on the plane with a corner
+off it, small ones that look more than 45 degrees aside), its picture read at the
+shares and heights the legs wear, its leg written as `0.0`, and each of the step's refusals: no
+face; a place not covered, of those the legs wear and of those read every centimetre at three
+shares (a gap, a waist and a slit up the middle between two of the legs' heights); two pages,
+at the legs' heights or between them; a picture cut in two on one page, two skins, and a band
+at one of the legs' heights alone, each not one flat picture, with the limit of 2 cm on the
+face held through the picture's scale; and no picture at all; and through the build,
 the legs last, the mirror's and the holes' own counts unchanged, no cap at the floor, the second
 side's legs the first's reflections, and a thing without `legs` built without the stage); the
 pages packed side by side with v up, each in a gutter
@@ -1118,8 +1152,10 @@ of its own edge and holding only the thing's own texels; the mesh file
 written and read back, with each of the reader's refusals and a mesh of no corners or no
 triangles refused too; and the same bytes from the same scan.
 T4 (`test_gates.Things`) runs the step as the build does on a made-up table, and on one with
-legs: four legs in the file where the config puts them, the report's `repair.legs`, a publish
-that carries it and refuses a config whose leg has moved, the same bytes again, and a template
+legs: four legs in the file where the config puts them, the report's `repair.legs`, the plan's
+row for four legs, for two and for one, a publish
+that carries it and refuses a config whose leg has moved, the same bytes again, the same two
+files from a template's leg written as `0.0`, and a template
 the scan has no face for refused with no report left.
 
 T1 also covers the floor patch's function on made-up floors (`test_units.Floor`): inside the

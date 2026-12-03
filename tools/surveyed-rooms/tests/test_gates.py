@@ -1996,6 +1996,10 @@ class Things(unittest.TestCase):
         # ... and without the mirror the plan counts the two the config lists
         lone = write_room(os.path.join(T4, "things-legs-lone"), dict(self.cfg, things=[{key: value for key, value in legged.items() if key != "mirror"}]))
         self.assertEqual([r["note"] for r in lone.ledger() if r["gate"] == "B28"], ["before window; holes to 0.3 m round closed; 2 legs rebuilt below 0.6 m"])
+        # ... and one leg is one leg
+        one = {key: value for key, value in dict(legged, legs=dict(legs, at=legs["at"][:1])).items() if key != "mirror"}
+        self.assertEqual([r["note"] for r in write_room(os.path.join(T4, "things-legs-one"), dict(self.cfg, things=[one])).ledger() if r["gate"] == "B28"],
+                         ["before window; holes to 0.3 m round closed; 1 leg rebuilt below 0.6 m"])
         log = step(work, "things").stdout
         self.assertRegex(log, r"thing legged: \d+ corners, \d+ triangles")
 
@@ -2045,6 +2049,19 @@ class Things(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             in_dir(work, things.run, room)
         self.assertEqual(outputs(), first)
+        # The template's leg written as a whole number with a point (0.0), which the schema's integer and the checker
+        # take: the step takes it as leg 0 and writes the same two files (it used to stop with a traceback).
+        floated = json.loads(json.dumps(legged))
+        floated["legs"]["template"]["leg"] = 0.0
+        with open(os.path.join(work, "room.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(dict(cfg, things=[floated]), f, indent=1)
+        with open(os.path.join(work, "room.json"), encoding="utf-8") as f:
+            self.assertIn('"leg": 0.0', f.read())
+        self.assertEqual(check_room.check(dict(cfg, things=[floated]), roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
+        r = subprocess.run([sys.executable, "-X", "utf8", STEP_PY, "things", "room.json"], cwd=work, env=ENV, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertEqual((r.returncode, "Traceback" in r.stderr), (0, False), r.stderr)
+        self.assertEqual({name: data for name, data in outputs().items() if name != "things.json"}, {name: data for name, data in first.items() if name != "things.json"})
         # a template the scan has no face for stops the step, by the thing's id and the place in its entry, and leaves no report
         nowhere = json.loads(json.dumps(legged))
         nowhere["legs"]["template"]["leg"] = 1                                     # the back leg, of which the scan has nothing
