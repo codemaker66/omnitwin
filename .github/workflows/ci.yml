@@ -218,7 +218,9 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    # Reads the checkout; no step uses the token or a secret.
+    # Only checkout uses the token, read-only, and keeps no copy of it (below),
+    # so the pull request's own code the gates run cannot read it. No step
+    # uses a secret.
     permissions:
       contents: read
     services:
@@ -251,6 +253,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # No later step needs git credentials: install reads the registry,
+          # and the tests' git use is local.
+          persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4.4.0
