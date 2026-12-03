@@ -3,10 +3,10 @@
  "slug": "saloon",
  "revision": 1,
  "captured": "2026-07-11",
- "configSha256": "5e098585f1e0ab0796c9ce79904e660d9c8a80368758799b53ae747ff12ac740",
+ "configSha256": "dc6dc578fe37494a38b6795996fd12de16c6c7d485840b3212c8d5a86fe04610",
  "methodRevision": 2,
  "tools": {
-  "commit": "e540afe9bc7bd06a6dcde94db0baf28e42027224",
+  "commit": "8c95b696f5582ee8221b86fb75edbc1b69d748de",
   "dirty": false,
   "relief": {
    "walls": {
