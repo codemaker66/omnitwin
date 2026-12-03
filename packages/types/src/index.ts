@@ -42,6 +42,18 @@ export {
   TRADES_HALL_ROOMS,
 } from "./space.js";
 
+// The API's rule for a placed piece's centre: on its room's floor, judged when new or moved.
+export {
+  PLACEMENT_EDGE_TOLERANCE_M,
+  UNCHANGED_POSITION_TOLERANCE_M,
+  placementInFloor,
+  placementsOutsideFloor,
+  positionUnchanged,
+  storedMillimetres,
+  type FloorPlacement,
+  type PlacementOutsideFloor,
+} from "./placement-containment.js";
+
 export {
   ConfigurationIdSchema,
   ConfigurationStatusSchema,
