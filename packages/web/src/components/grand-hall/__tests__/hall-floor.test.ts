@@ -24,7 +24,7 @@ import { HallPhotos } from "../hall-photos.js";
 import { SECTION_PRESETS } from "../hall-section.js";
 import { HALL_HALF_LENGTH, HALL_HALF_WIDTH, HALL_LENGTH, HALL_WIDTH } from "../hall-spec.js";
 import { createHallResources, hallMaterialOptions } from "../GrandHallModel.js";
-import { compileTsl, reaches, type TslSubstitute } from "../../../test/tsl-eval.js";
+import { compileTsl, reaches, type TslSubstitute, type TslValue } from "../../../test/tsl-eval.js";
 import { Texture } from "three";
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { cameraPosition, float, positionWorld, vec3 } from "three/tsl";
@@ -206,7 +206,7 @@ describe("the production floor's sheen (#513's delta, GT1)", () => {
     const sheenRun = compileTsl(light.sheen, handed());
     // The board's colour goes in by the floor's own albedo node, the one its emissive is built from.
     const emissiveRun = compileTsl(emissive, new Map<number, TslSubstitute>([...handed(), [own.albedo.id, () => albedo]]));
-    const colour = (value: unknown, what: string): readonly number[] => {
+    const colour = (value: TslValue, what: string): readonly number[] => {
       if (typeof value !== "object") throw new Error(`${what} is not a colour`);
       return value;
     };
