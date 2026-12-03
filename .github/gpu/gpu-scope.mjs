@@ -7,9 +7,17 @@ import { pathToFileURL } from 'node:url';
 // required when a change can reach what that run measures: the renderer, the
 // tour, the benchmark and the toolchain that serves them (Blake's decision,
 // 26 September 2026). Other changes ship on the CPU browser gate alone. When
-// the change cannot be compared with a base commit, the run is required.
+// the change cannot be compared with a base commit, the run is required. A
+// change to the gate's own tooling under .github/gpu/ is in scope too, so that
+// it proves itself on its own GPU run (release lead's review of T-795, 3 Dec 2026).
+// That rule works by exclusion, so any new file there is in by default. Only
+// files at the folder's top level that never run in the GPU gate are left out:
+// its prose (*.md), the CPU browser gate's inventory and reconciler
+// (browser-baseline.json, reconcile-browser*.mjs) and its unit tests
+// (*.test.mjs, test_*.py).
 export const GPU_SCOPE_POLICY = 'venviewer-gpu-scope-v1';
 const PATH_RULES = Object.freeze([
+  ['GPU gate tooling', /^\.github\/gpu\/(?!(?:[^/]+\.md|browser-baseline\.json|reconcile-browser[^/]*\.mjs|[^/]+\.test\.mjs|test_[^/]+\.py)$)/u],
   ['benchmark', /^packages\/web\/e2e\/twin-performance\.spec\.ts$/u],
   ['benchmark configuration', /^packages\/web\/(?:playwright|vite)\.config\.ts$/u],
   ['tour', /^packages\/web\/src\/twin\//u],

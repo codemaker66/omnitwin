@@ -20,10 +20,23 @@
 // wallTexel): 2.5 levels for a face square to the photograph's line of sight,
 // 4 for one turned up or down. One sample either way.
 //
+// A thing that stands in the room (thing-mesh.ts) is unlit and graded the
+// same way: its picture times the room's exposure and tint. Glow is the
+// walls' glass's alone, and nothing of a thing takes it. Its picture is laid
+// on its own faces by its own texture coordinates, not projected along one
+// line of sight, so none of it is averaged for a face seen edge-on.
+//
 // Rules these materials keep for the planner's pipeline:
 //
-//   - Front faces only. A wall is seen from inside the room and not from
-//     outside it, which is what lets an orbiting camera look in.
+//   - Front faces only, for the room's own surfaces. A wall is seen from
+//     inside the room and not from outside it, which is what lets an orbiting
+//     camera look in. The one exception is a thing that stands in the room,
+//     whose material draws both sides. A thing is a cut from the scan's mesh,
+//     not a closed solid: it is open wherever the cut ran or the scan held
+//     nothing, and its file does not promise one winding. With front faces
+//     alone a camera that came round to the back of a face would see through
+//     it to the room. A thing stands inside the room, where nothing needs to
+//     be seen past it.
 //   - No outputs of their own (`mrtNode`). They are opaque surfaces, and the
 //     scene pass's own outputs are right for them as they are for the Grand
 //     Hall's photographed walls, which set none either: the view normal with
@@ -41,7 +54,7 @@
 //     A face's direction comes from its position's screen derivatives.
 // ---------------------------------------------------------------------------
 
-import { Color, FrontSide, type ColorRepresentation } from "three";
+import { Color, DoubleSide, FrontSide, type ColorRepresentation, type Side } from "three";
 import { MeshBasicNodeMaterial, type Node } from "three/webgpu";
 import { attribute, float, mix, positionWorld, smoothstep, uniform, uv } from "three/tsl";
 import type { RoomPhotos } from "./room-photos.js";
@@ -96,21 +109,28 @@ export interface RoomMaterials {
   readonly walls: MeshBasicNodeMaterial;
   readonly ceiling: MeshBasicNodeMaterial;
   readonly floor: MeshBasicNodeMaterial;
+  /** One material a thing that stands in the room, in the order their ids were given. */
+  readonly things: readonly MeshBasicNodeMaterial[];
 }
 
-function unlit(name: string): MeshBasicNodeMaterial {
-  const material = new MeshBasicNodeMaterial({ side: FrontSide, fog: false });
+/** The name every thing's material has: the thing itself is named on its mesh, never in what is compiled. */
+export const THING_MATERIAL_NAME = "surveyed-room-thing";
+
+function unlit(name: string, side: Side = FrontSide): MeshBasicNodeMaterial {
+  const material = new MeshBasicNodeMaterial({ side, fog: false });
   material.name = name;
   return material;
 }
 
 /**
- * The three materials of a surveyed room, sampling `photos` and graded by
- * `grade`. The walls' geometry carries its atlas coordinates as `uv` and each
- * vertex's own wall's normal as `aWallNormal` (x, z); the ceiling's and the
- * floor's carry their photograph's coordinates as `uv`.
+ * The materials of a surveyed room, sampling `photos` and graded by `grade`:
+ * its three surfaces', and one for each thing that stands in it (`things`,
+ * their ids; none where left out). The walls' geometry carries its atlas
+ * coordinates as `uv` and each vertex's own wall's normal as `aWallNormal`
+ * (x, z); the ceiling's and the floor's carry their photograph's coordinates
+ * as `uv`, and a thing's its picture's.
  */
-export function createRoomMaterials(photos: RoomPhotos, grade: RoomGradeUniforms): RoomMaterials {
+export function createRoomMaterials(photos: RoomPhotos, grade: RoomGradeUniforms, things: readonly string[] = []): RoomMaterials {
   const room = (photographed: Node<"vec3">): Node<"vec3"> => photographed.mul(grade.tint).mul(grade.exposure);
 
   const walls = unlit("surveyed-room-walls");
@@ -138,11 +158,20 @@ export function createRoomMaterials(photos: RoomPhotos, grade: RoomGradeUniforms
   const floor = unlit("surveyed-room-floor");
   floor.colorNode = room(photos.sample("floor", uv()).rgb);
 
-  return { walls, ceiling, floor };
+  // Every thing's material is the same graph, with the thing in its picture alone: both sides
+  // drawn (the header's exception), and no direction read, the normal's or the face's.
+  const standing = things.map((id) => {
+    const thing = unlit(THING_MATERIAL_NAME, DoubleSide);
+    thing.colorNode = room(photos.sampleThing(id, uv()).rgb);
+    return thing;
+  });
+
+  return { walls, ceiling, floor, things: standing };
 }
 
 export function disposeRoomMaterials(materials: RoomMaterials): void {
   materials.walls.dispose();
   materials.ceiling.dispose();
   materials.floor.dispose();
+  for (const thing of materials.things) thing.dispose();
 }

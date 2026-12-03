@@ -6,9 +6,12 @@ Schema: a built-in validator for the subset of JSON Schema that room.schema.json
 refuses any other keyword, so the schema stays inside it); when the `jsonschema` package can be
 imported (not under -I), the schema is also checked with its Draft 2020-12 validator.
 Geometry: a closed, simple outline running counter-clockwise with positive area; unique ids;
+a floor-patch's rectangle and its source inside the outline and, in the floor step's whole texels,
+inside the floor photograph, the source clear of every floor-patch;
 openings inside their walls and not overlapping; edits inside their walls, with their sources;
-fittings, occluders, columns, domes and ceiling or floor regions inside the outline; survey
-views covering the walls. With --manifest, every station must exist, lie inside the outline
+fittings, occluders, columns, domes and ceiling or floor regions inside the outline; things (what
+is cut from the scan's mesh to stand in the room) with their boxes in order, before their walls
+and inside the outline, their mirror's plane inside its box; survey views covering the walls. With --manifest, every station must exist, lie inside the outline
 (role room) or in its opening's doorway (role doorway), and the mesh hash must match.
 Exit status 1 if anything is wrong; warnings do not fail.
 """
@@ -34,6 +37,7 @@ GEOMETRIC_GLAZING = ("stained-backlit", "frosted-lower", "sheer")
 SIGHT_SAMPLES = (0.1, 0.3, 0.5, 0.7, 0.9)   # along a wall: where a line of sight from a station is tried
 SIGHT_INSET = 0.01       # metres in front of the face, so the wall itself is not in the way
 SIGHT_BLOCKERS = ("solid", "partition")     # the kinds of wall a station does not see past
+FILE_NAME_LIMIT = 128    # characters of a published file's name (the web reader's rule, roombuild/publish.py FILE_NAME)
 
 
 # ---------------------------------------------------------------------------
@@ -253,9 +257,9 @@ class Unreadable(Exception):
 
 
 def read_config(path):
-    """The config as parsed JSON, or Unreadable: a file that is not there, is not UTF-8 or is not
-    JSON has nothing to check field by field, so it is named as that rather than left to a
-    traceback."""
+    """The config as parsed JSON, or Unreadable: a file that is not there, is not UTF-8, is not JSON
+    or holds a number Python does not read has nothing to check field by field, so it is named as
+    that rather than left to a traceback."""
     try:
         with open(path, "rb") as f:
             text = f.read().decode("utf-8")
@@ -267,6 +271,10 @@ def read_config(path):
         return json.loads(text)
     except json.JSONDecodeError as exc:
         raise Unreadable(f"{path}: not JSON ({exc.msg} at line {exc.lineno}, column {exc.colno})") from exc
+    except ValueError as exc:
+        # Well-formed JSON all the same: Python reads a whole number of 4,300 digits at most (its guard against a
+        # text made to stall the reader) and says so with a plain ValueError, which names the limit and the length.
+        raise Unreadable(f"{path}: holds a number that cannot be read ({str(exc).split(';')[0]})") from exc
 
 
 def check_unique(rep, label, items, key="id"):
@@ -304,7 +312,9 @@ def check_outline(rep, room):
         if abs(cross) < 1e-12 and dot < 0:
             rep.error(f"walls: the outline doubles back at vertex {i}")
     area = roomlib.signed_area(verts)
-    if area <= 0:
+    if not math.isfinite(area):     # corners so far apart that their products are no numbers: no comparison below holds of such an area
+        rep.error(f"walls: the outline's area cannot be worked out ({area}): its corners lie too far apart to measure")
+    elif area <= 0:
         rep.error(f"walls: signed area {area:.3f} m2; the outline must run counter-clockwise seen from above (from +x towards -z)")
     perimeter = sum(math.hypot(verts[(i + 1) % n][0] - verts[i][0], verts[(i + 1) % n][1] - verts[i][1]) for i in range(n))
     rep.fact(f"outline: {n} walls, area {abs(area):.3f} m2, perimeter {perimeter:.3f} m")
@@ -417,12 +427,127 @@ def check_glass(rep, o, c):
     rep.fact(f"{label}: {width} wide, v {sill}..{top:.3f}, planes {[p['depth'] for p in planes]}")
 
 
+def rectangle_in_outline(room, x0, x1, z0, z1):
+    """Whether a rectangle of the plan (planner x and z) lies inside the room's outline: its corners inside it
+    or on it, no wall of the outline running through it, and its middle inside it.
+
+    The last two decide it; the corners are the plain first look. The outline is one closed line that nowhere
+    crosses or touches itself (check_outline refuses any other before this is asked), so it parts the plan into
+    the room and what is not the room, and a point can pass from one to the other only across a wall. A
+    rectangle no wall runs through is therefore all room or all not, and its middle says which. The corners
+    alone do not: a rectangle laid across a pier that stands into the room has all four in the room and the
+    pier's walls through its middle, and a rectangle that is exactly a pier's width has all four ON the outline,
+    no wall through it (the pier's faces lie along its edges), and its middle in the pier.
+
+    That holds for every outline the schema allows and the checker lets this far, with two limits. A wall
+    counts as running through the rectangle when more than TOL of its length lies more than TOL inside every
+    edge (so a rectangle may end on a wall), and what gets past both tests is a sliver under TOL wide along an
+    edge or across a corner. And the walls are read as straight from vertex to vertex, as everywhere in this
+    checker: the schema has a curved wall (`sagitta`), which the build refuses."""
+    verts = room["walls"]["vertices"]
+    count = len(verts)
+    planes = [(1.0, 0.0, x0), (-1.0, 0.0, -x1), (0.0, 1.0, z0), (0.0, -1.0, -z1)]
+    if any(not (inside(room, x, z) or roomlib.distance_to_outline(verts, x, z) < TOL) for x in (x0, x1) for z in (z0, z1)):
+        return False
+    if any(roomlib.length_inside(planes, verts[i], verts[(i + 1) % count], TOL) > TOL for i in range(count)):
+        return False
+    return inside(room, (x0 + x1) / 2, (z0 + z1) / 2)
+
+
+def check_floor_patch(rep, room, k, e, rectangles):
+    """A `floor-patch` edit (gate B29), edit k of the config.
+
+    In metres: its rectangle of the floor's photograph in order, an offset that is not nothing, the rectangle
+    and its source both inside the outline, and the source clear of every floor-patch rectangle, its own among
+    them (`rectangles`: each one's edit number and x0, x1, z0, z1). A source that overlapped one would copy the
+    mark that patch covers: every patch takes from the floor as it was before any of them.
+
+    In whole texels, worked out by the function the floor step lays them with (roomlib.floor_patch_texels: each
+    edge and the offset rounded on its own, so the texels are not the metres): the rectangle and its source
+    inside the floor photograph the config lays, and the rectangle wide enough each way for one texel at full
+    strength. floor.patch_floor refuses nothing that passes here. Rounding can bring a source's outermost row
+    or column onto a rectangle the metres hold it clear of, and no further; a patch takes nothing from its
+    source there (its edge's own texels take nothing), so the metres are enough for that test.
+
+    A room without survey.floorPhoto.ppm has no floor photograph. The floor step is what lays a floor-patch, and
+    the build's own check refuses a room without survey.floorPhoto whole (Room.build_problems), so nothing would
+    lay it: the floor-patch is refused here, as that."""
+    label = f"edit {k} ({e['type']})"
+    (x0, x1), (z0, z1) = e["x"], e["z"]
+    dx, dz = e["from"]["dx"], e["from"]["dz"]
+    sound = True
+    for axis, a0, a1 in (("x", x0, x1), ("z", z0, z1)):
+        if not a0 < a1:
+            rep.error(f"{label}: {axis} {a0}..{a1} is not in order")
+            sound = False
+    if dx == 0 and dz == 0:
+        rep.error(f"{label}: from.dx and from.dz are both 0: the rectangle would take itself")
+        sound = False
+    if not sound:
+        return
+    s0, s1, t0, t1 = x0 + dx, x1 + dx, z0 + dz, z1 + dz
+    in_room = rectangle_in_outline(room, x0, x1, z0, z1)
+    source_in_room = rectangle_in_outline(room, s0, s1, t0, t1)
+    if not in_room:
+        rep.error(f"{label}: x {x0}..{x1}, z {z0}..{z1} is not inside the room's outline")
+    if not source_in_room:
+        rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, is not inside the room's outline")
+    for other, a0, a1, b0, b1 in rectangles:
+        if max(s0, a0) < min(s1, a1) - TOL and max(t0, b0) < min(t1, b1) - TOL:
+            whose = "its own rectangle" if other == k else f"the rectangle of edit {other} (floor-patch)"
+            rep.error(f"{label}: its source, x {s0:.3f}..{s1:.3f}, z {t0:.3f}..{t1:.3f}, overlaps {whose}: "
+                      "it would copy what that rectangle is there to cover")
+    if room["survey"].get("floorPhoto", {}).get("ppm") is None:
+        rep.error(f"{label}: the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on (the floor step is "
+                  "what lays a floor-patch)")
+    else:
+        ppm = float(room["survey"]["floorPhoto"]["ppm"])
+        left, _, _, top = roomlib.bounding_box(room)
+        try:
+            columns, rows = roomlib.floor_photo_size(room)
+            least = roomlib.floor_patch_least(ppm)
+        except (OverflowError, ValueError):
+            # The photograph itself has no count of texels: a ppm, or a corner of the outline, that is 1e308, an infinity or a NaN.
+            rep.error(f"{label}: the floor photograph cannot be counted in texels (survey.floorPhoto.ppm {ppm:g} over the outline's "
+                      "box), so there is nothing to lay it on")
+            return
+        try:
+            c0, c1, r0, r1, sc, sr = roomlib.floor_patch_texels(left, top, ppm, x0, x1, z0, z1, dx, dz)
+        except (OverflowError, ValueError):
+            # A number no photograph holds as texels (1e308, an infinity, a NaN). No such rectangle or source lies in a
+            # room, so the metres above have refused it by name; were they ever not to, it is refused here.
+            if in_room and source_in_room:
+                rep.error(f"{label}: its rectangle or its offset cannot be worked out in texels of the floor photograph")
+            return
+        photo = (f"the floor photograph (columns 0..{columns - 1}, rows 0..{rows - 1}: {ppm:g} texels a metre from the "
+                 "outline's lowest x and highest z)")
+        rounded = "each edge and the offset is rounded to a whole texel on its own, and the floor step would refuse it"
+        feather = roomlib.FLOOR_PATCH_FEATHER
+        for axis, a0, a1, n in (("x", x0, x1, c1 - c0), ("z", z0, z1, r1 - r0)):
+            if n < least:
+                rep.error(f"{label}: {axis} {a0}..{a1} is {n} texels of the floor photograph ({ppm:g} a metre), and a "
+                          f"floor-patch needs {least} or more each way: it is feathered inward over {feather:g} m from each "
+                          f"edge, whose own texels take nothing, so with fewer none of it would be laid at full strength")
+        # One fault, one line: a rectangle the outline refuses in metres is not named again in texels.
+        if in_room and not (0 <= c0 and c1 <= columns and 0 <= r0 and r1 <= rows):
+            rep.error(f"{label}: in whole texels it is columns {c0}..{c1 - 1}, rows {r0}..{r1 - 1}, and reaches outside "
+                      f"{photo}: {rounded}")
+        if source_in_room and not (0 <= c0 + sc and c1 + sc <= columns and 0 <= r0 + sr and r1 + sr <= rows):
+            rep.error(f"{label}: in whole texels its source is columns {c0 + sc}..{c1 + sc - 1}, rows {r0 + sr}..{r1 + sr - 1}, "
+                      f"and reaches outside {photo}: {rounded}. Move the rectangle or the offset by a texel")
+    rep.fact(f"{label} x {x0:7.3f}..{x1:7.3f}  z {z0:7.3f}..{z1:7.3f}  from x {s0:7.3f}..{s1:7.3f}  z {t0:7.3f}..{t1:7.3f}")
+
+
 def check_edits(rep, room, wmap, openings):
+    floor_patches = [(k, *sorted(e["x"]), *sorted(e["z"])) for k, e in enumerate(room["edits"]) if e["type"] == "floor-patch"]
     for k, e in enumerate(room["edits"]):
         label = f"edit {k} ({e['type']})"
         if e["type"] == "floor-refill":
             if not inside(room, *e["centre"]):
                 rep.error(f"{label}: centre {e['centre']} is outside the outline")
+            continue
+        if e["type"] == "floor-patch":
+            check_floor_patch(rep, room, k, e, floor_patches)
             continue
         w = wmap.get(e["wall"])
         if w is None:
@@ -514,6 +639,83 @@ def check_edits(rep, room, wmap, openings):
             if e.get("leafPlane", 0) > e["depth"] + TOL:
                 rep.error(f"{label}: leafPlane {e['leafPlane']} lies behind the recess ({e['depth']})")
             rep.fact(f"{label} {w['id']:<10} u {u0:7.3f}..{u1:7.3f}  v {v0}..{v1}  depth {e['depth']}")
+
+
+def check_things(rep, room, wmap):
+    """The config's `things` (what the things step cuts from the scan's mesh). Each one's ranges are in
+    order; its boxes begin at or before no wall's plane (a box that reaches behind one would take the
+    wall itself) and end under its walls' tops; together the boxes hold some of the plan, all of it
+    inside the outline; a drop box overlaps the first wall's box, or it could drop nothing; a mirror
+    names one of the thing's walls, its plane lies inside that wall's box, and the reflection of the
+    side it keeps is inside the outline too. The file names an id gives are held to the length a
+    published name may have. `closeHoles` is held to nothing here: which loops are holes is the
+    step's to tell, on the mesh (roombuild/things.py, close_holes)."""
+    verts = room["walls"]["vertices"]
+    count = len(verts)
+
+    def leaves_the_room(planes, polygon):
+        """A corner of the region outside the outline, or a wall of the outline running through it."""
+        if any(not (inside(room, *p) or roomlib.distance_to_outline(verts, *p) < TOL) for p in polygon):
+            return True
+        return any(roomlib.length_inside(planes, verts[i], verts[(i + 1) % count], TOL) > TOL for i in range(count))
+
+    for t in room.get("things", []):
+        label = f"thing {t['id']}"
+        for name in roomlib.thing_files(t["id"]):
+            if len(name) > FILE_NAME_LIMIT:
+                rep.error(f"{label}: its file {name[:24]}... would have a name of {len(name)} characters (limit {FILE_NAME_LIMIT}): give a shorter id")
+        named = [b["wall"] for b in t["walls"]]
+        unknown = [w for w in named if w not in wmap]
+        for w in unknown:
+            rep.error(f"{label}: no wall {w}")
+        for w in sorted({w for w in named if named.count(w) > 1}):
+            rep.error(f"{label}: wall {w} is listed twice")
+        if unknown:
+            continue
+        sound = True
+        y0, y1 = t["y"]
+        top = min(wmap[w]["height"] for w in named)
+        if not -TOL <= y0 < y1 <= top + TOL:
+            rep.error(f"{label}: y {y0}..{y1} is not in order inside its walls' height (0..{top})")
+            sound = False
+        for b in t["walls"]:
+            for axis in ("u", "d"):
+                if not b[axis][0] < b[axis][1]:
+                    rep.error(f"{label}: on wall {b['wall']}, {axis} {b[axis][0]}..{b[axis][1]} is not in order")
+                    sound = False
+            if b["d"][0] < -TOL:
+                rep.error(f"{label}: its box on wall {b['wall']} begins at d {b['d'][0]}, behind the wall's plane: "
+                          "a thing stands before its walls (d from 0, and clear of the wall's own mouldings)")
+                sound = False
+        mirror = t.get("mirror")
+        if mirror:
+            box = next((b for b in t["walls"] if b["wall"] == mirror["wall"]), None)
+            if box is None:
+                rep.error(f"{label}: its mirror names wall {mirror['wall']}, which is not one of its walls ({', '.join(named)})")
+                sound = False
+            elif not box["u"][0] < mirror["about"] < box["u"][1]:
+                rep.error(f"{label}: its mirror's plane u = {mirror['about']} is not inside its box on wall {mirror['wall']} "
+                          f"(u {box['u'][0]}..{box['u'][1]})")
+                sound = False
+        first = t["walls"][0]
+        for k, drop in enumerate(t.get("drop", [])):
+            for axis, (a0, a1), (b0, b1) in (("u", drop["u"], first["u"]), ("d", drop["d"], first["d"]), ("y", drop["y"], t["y"])):
+                if not a0 < a1:
+                    rep.error(f"{label}: drop box {k}: {axis} {a0}..{a1} is not in order")
+                elif a1 <= b0 or a0 >= b1:
+                    rep.error(f"{label}: drop box {k}: {axis} {a0}..{a1} lies outside the thing's own {axis} {b0}..{b1} "
+                              f"(wall {first['wall']}'s frame): it would drop nothing")
+        if not sound:
+            continue
+        for what, planes in roomlib.thing_regions(room, t, wmap):
+            polygon = roomlib.planes_polygon(planes)
+            if not polygon:
+                rep.error(f"{label}: {what}: no area in plan (the boxes do not meet)")
+            elif leaves_the_room(planes, polygon):
+                rep.error(f"{label}: {what}: outside the room's outline")
+            else:
+                xs, zs = [p[0] for p in polygon], [p[1] for p in polygon]
+                rep.fact(f"{label}: {what}: x {min(xs):.3f}..{max(xs):.3f}  z {min(zs):.3f}..{max(zs):.3f}  y {y0}..{y1}")
 
 
 def check_stations(rep, room, wmap, openings, manifest):
@@ -744,6 +946,8 @@ def check_survey(rep, room, wmap):
         names = [o["file"] for key in ("walls", "ceiling", "floor") for o in outputs.get(key, [])]
         names += [o["file"] for files in outputs.get("domes", {}).values() for o in files]
         names += [outputs[key] for key in ("relief", "ceilingRelief", "detail", "manifest") if outputs.get(key)]
+        # A thing's two files are published beside these (an id used twice is refused as that, above).
+        names += [name for thing_id in sorted({t["id"] for t in room.get("things", [])}) for name in roomlib.thing_files(thing_id)]
         for name in sorted({n for n in names if names.count(n) > 1}):
             rep.error(f"survey.outputs: {name} is named twice")
         for dome in outputs.get("domes", {}):
@@ -752,6 +956,43 @@ def check_survey(rep, room, wmap):
     if not rep.errors:
         views = roomlib.wall_views(room)
         rep.fact(f"survey: {len(views)} wall tiles, {sum(v['pixels'][0] * v['pixels'][1] for v in views) / 1e6:.1f} Mpx")
+
+
+def unusable_numbers(node, path="$"):
+    """Where a config holds a number that is no finite float, as (path, value): an infinity or a NaN (the
+    schema says only "number", and Python's JSON reader takes both words), or a whole number too large to be a
+    float (the reader takes one of up to 4,300 digits). The geometry below adds, compares and rounds: with such
+    a number it ends in an exception or, worse, in comparisons that are all false. (A true or a false is a
+    whole number to Python, 1 or 0, and is never one of these.)
+
+    That is all this holds. A finite float can still be of no use to the geometry (a corner at 1e16, a tile
+    length of 5e-324): the schema bounds few of a config's numbers, and such a one is not looked for here."""
+    if isinstance(node, (int, float)):
+        try:
+            finite = math.isfinite(float(node))
+        except OverflowError:
+            finite = False
+        if not finite:
+            yield path, node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from unusable_numbers(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from unusable_numbers(value, f"{path}[{i}]")
+
+
+def why_unusable(value):
+    """What is wrong with a number unusable_numbers() names, said of the number itself: an infinity or a NaN
+    is not a finite number; a whole number is finite however long, and is too large to be a float. A long one
+    is shown by its first digits and their count."""
+    if isinstance(value, float):
+        return f"{value!r} is not a finite number"
+    try:
+        shown = repr(value)
+    except ValueError:              # one handed in from Python with more digits than Python writes out (4,300)
+        return "a whole number too long to write out is too large to be a float"
+    return f"{shown if len(shown) <= 24 else shown[:21] + '...'} ({len(shown.lstrip('-'))} digits) is too large to be a float"
 
 
 def check(room, schema, manifest):
@@ -776,10 +1017,14 @@ def check(room, schema, manifest):
         rep.fact(f"schema: built-in validator and jsonschema {version('jsonschema')} (Draft 2020-12)")
     if rep.errors:
         return rep          # the geometry assumes a well-formed config
+    for path, value in unusable_numbers(room):
+        rep.error(f"{path}: {why_unusable(value)}")
+    if rep.errors:
+        return rep          # ... whose numbers are finite floats (the schema's faults are said first, alone)
     for label, items in [("segments", room["walls"]["segments"]), ("openings", room["openings"]),
                          ("stations", room["stations"]), ("fittings", room["fittings"]),
                          ("occluders", room["occluders"]), ("freeStanding", room["freeStanding"]),
-                         ("concealedLights", room.get("concealedLights", [])),
+                         ("concealedLights", room.get("concealedLights", [])), ("things", room.get("things", [])),
                          ("floor levels", room["floor"]["levels"]), ("domes", room["ceiling"].get("domes", [])),
                          ("ceiling regions", room["ceiling"].get("regions", []))]:
         check_unique(rep, label, items)
@@ -790,6 +1035,7 @@ def check(room, schema, manifest):
         rep.fact(f"wall {w['id']:<10} {w['length']:7.3f} m x {w['height']} m  {w['segment']['kind']}")
     openings = check_openings(rep, room, wmap)
     check_edits(rep, room, wmap, openings)
+    check_things(rep, room, wmap)
     check_stations(rep, room, wmap, openings, manifest)
     check_room_contents(rep, room, wmap)
     check_survey(rep, room, wmap)

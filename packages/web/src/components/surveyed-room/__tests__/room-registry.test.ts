@@ -11,14 +11,22 @@ const SALOON: SurveyedRoomEntry = { slug: "saloon", base: "/rooms/saloon/survey-
 const ROOMS: ReadonlyMap<string, SurveyedRoomEntry> = new Map([["saloon", SALOON]]);
 
 describe("surveyed room registry", () => {
-  it("lists no room until one is published", () => {
-    expect(SURVEYED_ROOMS.size).toBe(0);
-    expect(surveyedRoomFor("trades-hall", "saloon")).toBeNull();
+  it("lists the Saloon, its published survey and its own opening view, and no other room", () => {
+    // Held to its files on disk by room-registry-files.test.ts.
+    expect([...SURVEYED_ROOMS.keys()]).toEqual(["saloon"]);
+    expect(surveyedRoomFor("trades-hall", "saloon")).toEqual({
+      slug: "saloon",
+      base: "/rooms/saloon/survey-2026-07-11",
+      revision: 1,
+      opening: { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] },
+    });
+    expect(surveyedRoomFor("trades-hall", "grand-hall")).toBeNull();
+    expect(surveyedRoomFor("another-venue", "saloon")).toBeNull();
   });
 
   it("files every listed room under its own slug", () => {
-    // The table the planner reads is built by this from the list, which is empty until a room is
-    // published: so it is asked here for a list that is not.
+    // The table the planner reads is built by this from the list, which holds one room: so it is asked
+    // here for a list of two.
     const reception: SurveyedRoomEntry = { slug: "reception-room", base: "/rooms/reception-room/survey-2026-07-11", revision: 1 };
     const table = surveyedRoomsBySlug([SALOON, reception]);
     expect([...table.keys()]).toEqual(["saloon", "reception-room"]);
