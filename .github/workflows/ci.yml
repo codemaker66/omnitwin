@@ -8,7 +8,8 @@
 #   typecheck  — `tsc --noEmit` across all packages, zero errors required
 #   build      — production builds across all packages
 #   native-image — actual Linux API image and native decoder boundary checks
-#   test       — required migrated PostgreSQL regressions and workspace Vitest
+#   test       — required migrated PostgreSQL regressions, the API integration
+#                suite on a migrated and seeded database, and workspace Vitest
 #   e2e        — four CPU shards, with the exact GPU file excluded before sharding
 #   gate-tooling — receipt, inventory, source and worker boundary regressions,
 #                  and the Railway watch list's shape (compared with
@@ -217,6 +218,11 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    # Only checkout uses the token, read-only, and keeps no copy of it (below),
+    # so the pull request's own code the gates run cannot read it. No step
+    # uses a secret.
+    permissions:
+      contents: read
     services:
       route-postgres:
         image: postgres:16
@@ -247,6 +253,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # No later step needs git credentials: install reads the registry,
+          # and the tests' git use is local.
+          persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4.4.0
@@ -312,6 +322,33 @@ jobs:
         with:
           name: event-access-postgres-results-${{ github.run_id }}
           path: packages/api/.test-results/event-access-db/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Create dedicated API integration suite test database
+        env:
+          PGPASSWORD: postgres
+        run: >-
+          psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres
+          --no-psqlrc --set=ON_ERROR_STOP=1
+          --command="CREATE DATABASE venviewer_integration_test"
+
+      - name: Required API integration suite (migrated, seeded disposable database)
+        timeout-minutes: 10
+        env:
+          # The suite's own database (T-794); never the platform fixture,
+          # DATABASE_URL or an env file. The gate migrates and seeds it, then
+          # refuses a failed, skipped or partial run. No outside-service key is
+          # set here, and the suite empties each one before the app loads.
+          VENVIEWER_INTEGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test
+        run: pnpm --filter @omnitwin/api test:integration-db
+
+      - name: Upload API integration suite receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-postgres-results-${{ github.run_id }}
+          path: packages/api/.test-results/integration-db/
           if-no-files-found: warn
           retention-days: 7
 

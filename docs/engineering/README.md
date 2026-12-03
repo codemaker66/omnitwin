@@ -73,6 +73,11 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `VENVIEWER_INTEGRATION_TEST_DATABASE_URL` naming a migrated and seeded
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
+`pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
+CI's Test job on a fresh database: it migrates that database to the checkout's
+journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
+it has no Trades Hall venue), runs the suite and fails unless the report shows
+every test ran and passed. Its receipts are in `.test-results/integration-db/`.
 
 ### Database concurrency regressions
 
