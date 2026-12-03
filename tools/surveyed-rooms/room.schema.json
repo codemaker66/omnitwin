@@ -484,7 +484,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["type", "x", "z", "from"],
-          "description": "Fill a rectangle of the floor photograph from the same floor a stated way off: where something stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open door's leaf). Every texel of the rectangle takes the flattened floor's texel from.dx along x and from.dz along z from it, the offset rounded to whole texels, feathered inward over 5 cm. Every patch takes from the floor as it was before any of them. check_room holds the rectangle and its source inside the outline and the source clear of every floor-patch rectangle.",
+          "description": "Fill a rectangle of the floor photograph from the same floor a stated way off: where something stood on the floor when it was scanned and is not in the room's picture (a loudspeaker, an open door's leaf). Every texel of the rectangle takes the flattened floor's texel from.dx along x and from.dz along z from it, the rectangle's edges and the offset each rounded to whole texels, feathered inward over 5 cm. Every patch takes from the floor as it was before any of them, and where two rectangles overlap the later edit lies over the earlier, so there their order matters. check_room holds the rectangle and its source inside the outline and, in whole texels, inside the floor photograph (survey.floorPhoto.ppm, which a floor-patch needs), the rectangle to one texel at full strength each way, and the source clear of every floor-patch rectangle.",
           "properties": {
             "type": { "const": "floor-patch" },
             "x": { "$ref": "#/$defs/pair", "description": "The rectangle along planner x: its low and high edge." },
@@ -523,7 +523,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "walls", "y", "leastArea"],
-      "description": "Something that stands in the room, cut from the scan's mesh: the triangles whose corners all lie in every listed wall's box and in the height range y, less the floor's, less the triangles whose centre lies in a drop box, less every connected piece that is then smaller than leastArea; then mirrored and its small holes closed, where asked. Published as thing-<id>.bin and thing-<id>.webp. check_room holds the boxes to the room.",
+      "description": "Something that stands in the room, cut from the scan's mesh: the triangles whose corners all lie in every listed wall's box and in the height range y, less the floor's, less those the scan has no picture of, less the triangles whose centre lies in a drop box, less every connected piece that is then smaller than leastArea; then mirrored and its small holes closed, where asked. Published as thing-<id>.bin and thing-<id>.webp. check_room holds the boxes to the room.",
       "properties": {
         "id": { "$ref": "#/$defs/id", "description": "Names its two files, thing-<id>.bin and thing-<id>.webp." },
         "name": { "type": "string", "minLength": 1 },
@@ -542,8 +542,8 @@
             }
           }
         },
-        "y": { "$ref": "#/$defs/pair", "description": "Heights above the floor." },
-        "leastArea": { "$ref": "#/$defs/nonNegative", "description": "Square metres: a connected piece smaller than this is left out (pieces as they are once the drop boxes have taken theirs)." },
+        "y": { "$ref": "#/$defs/pair", "description": "Heights above the floor's plane. A corner of the scan up to 5 cm below that plane is taken as lying on it, so 0 is the floor wherever the scan has it." },
+        "leastArea": { "$ref": "#/$defs/nonNegative", "description": "Square metres: a connected piece (triangles joined side to side) smaller than this is left out (pieces as they are once the drop boxes have taken theirs)." },
         "drop": {
           "type": "array",
           "description": "Boxes of what else stood inside the thing's box, in the first wall's frame: a triangle whose centre lies in one is left out.",
@@ -570,7 +570,7 @@
             "keep": { "enum": ["left", "right"], "description": "The side kept, seen from inside the room: right is u above `about`." }
           }
         },
-        "closeHoles": { "$ref": "#/$defs/positive", "description": "Metres: an open loop of edges no longer round than this is closed. Keep it well under the open back and underside, which stay open." },
+        "closeHoles": { "$ref": "#/$defs/positive", "description": "Metres: an open loop of edges no longer round than this is closed, unless it may be its own sheet's outline (the sheet no larger than a circle that long round). Keep it well under the open back and underside, which stay open." },
         "note": { "$ref": "#/$defs/note" }
       }
     },

@@ -127,14 +127,17 @@ class Plans(unittest.TestCase):
         gates = Counter(re.findall(r"^    (B\d+) ", r.stdout, re.M))
         # Off the floor's photograph: the loudspeaker that lay under the sideboard and the band under the lobby door's open
         # leaf, three rectangles each (the field's from the field towards the room, the border's from along the wall).
+        # The rows come in the order of the config's edits, which is the order the rectangles are laid in, and where two
+        # overlap the later lies over the earlier: each mark's border rectangles over its field's, and the last over the
+        # two before it. So the order is part of the Saloon's floor, and it is held here with the rows.
         self.assertEqual(gates.pop("B29"), 6)
-        for where, source in (("x 5.39..5.73, z -0.26..0.3", "from -0.3417 m along x and +0 m along z: x 5.0483..5.3883, z -0.26..0.3"),
-                              ("x 5.63..6.095, z -0.16..0.3", "from +0 m along x and +0.4667 m along z: x 5.63..6.095, z 0.3067..0.7667"),
-                              ("x 5.63..6.095, z -0.31..-0.06", "from +0 m along x and -0.2833 m along z: x 5.63..6.095, z -0.5933..-0.3433"),
-                              ("x 5.02..5.73, z -1.35..-0.71", "from -0.8167 m along x and +0 m along z: x 4.2033..4.9133, z -1.35..-0.71"),
-                              ("x 5.63..6.095, z -1.56..-0.98", "from +0 m along x and +3.5 m along z: x 5.63..6.095, z 1.94..2.52"),
-                              ("x 5.45..6.095, z -1.08..-0.6", "from +0 m along x and +1.3833 m along z: x 5.45..6.095, z 0.3033..0.7833")):
-            self.assertRegex(r.stdout, rf"B29 +floor {re.escape(where)} .*\({re.escape(source)}\)")
+        self.assertEqual(re.findall(r"^    B29 +floor (x \S+, z \S+) .*\((from [^()]+)\)$", r.stdout, re.M),
+                         [("x 5.39..5.73, z -0.26..0.3", "from -0.3417 m along x and +0 m along z: x 5.0483..5.3883, z -0.26..0.3"),
+                          ("x 5.63..6.095, z -0.16..0.3", "from +0 m along x and +0.4667 m along z: x 5.63..6.095, z 0.3067..0.7667"),
+                          ("x 5.63..6.095, z -0.31..-0.06", "from +0 m along x and -0.2833 m along z: x 5.63..6.095, z -0.5933..-0.3433"),
+                          ("x 5.02..5.73, z -1.35..-0.71", "from -0.8167 m along x and +0 m along z: x 4.2033..4.9133, z -1.35..-0.71"),
+                          ("x 5.63..6.095, z -1.56..-0.98", "from +0 m along x and +3.5 m along z: x 5.63..6.095, z 1.94..2.52"),
+                          ("x 5.45..6.095, z -1.08..-0.6", "from +0 m along x and +1.3833 m along z: x 5.45..6.095, z 0.3033..0.7833")])
         self.assertEqual(gates, Counter({"B5": 4, "B8": 4, "B6": 8, "B9": 8, "B7": 1, "B10": 3, "B14": 1, "B16": 1, "B17": 1, "B18": 1, "B20": 3,
                                          "B23": 1, "B24": 1, "B25": 1, "B26": 2, "B28": 2}))
         # What stands in the room and stays in its picture, cut from the scan's mesh: the piano with its small holes closed, the counter mirrored too.
@@ -193,6 +196,9 @@ class Plans(unittest.TestCase):
         def strip(room):
             for key in ("relief", "outputs", "floorPhoto", "ceilingRelief", "detail"):
                 room["survey"].pop(key)
+            # The Saloon's floor patches go with its floor photograph: the checker refuses a floor patch that has none to
+            # be laid on, in its own words and before the build's checks name the blocks (MalformedConfigs, CheckRoom).
+            room["edits"] = [e for e in room["edits"] if e["type"] != "floor-patch"]
         path, _ = variant(SALOON, "saloon-unready.room.json", strip)
         r = py("build-room.py", path, os.path.join(T0, "plan-unready"), "--plan")
         self.assertEqual(r.returncode, 1)
@@ -222,6 +228,9 @@ class MalformedConfigs(unittest.TestCase):
         # The ledger reads a floor patch's offset for its row (B29).
         ("a floor patch with no offset", lambda room: room["edits"].insert(0, {"type": "floor-patch", "x": [0.0, 0.5], "z": [0.0, 0.5]}),
          "schema $.edits[0]: must match exactly one of oneOf"),
+        # The floor step lays a floor patch, and reads floorPhoto.ppm to do it: the Saloon's six with no floor photograph.
+        ("floor patches and no floor photograph", lambda room: room["survey"].pop("floorPhoto"),
+         "(floor-patch): the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on"),
     )
 
     @classmethod
@@ -231,6 +240,10 @@ class MalformedConfigs(unittest.TestCase):
             saloon = f.read()
         cls.truncated = cls.raw("saloon-truncated.room.json", saloon[: len(saloon) // 2])
         cls.missing = os.path.join(T0, "no-such.room.json")
+        # Well-formed JSON whose one number has more digits than Python reads (4,300, where it has that guard:
+        # a Python without it reads the number, and the schema refuses what it finds).
+        cls.digits = cls.raw("saloon-digits.room.json", b'{"schemaVersion": ' + b"1" * 4301 + b"}\n")
+        cls.digits_said = "holds a number that cannot be read (" if hasattr(sys, "get_int_max_str_digits") else "schema $"
 
     @staticmethod
     def raw(name, data):
@@ -253,6 +266,7 @@ class MalformedConfigs(unittest.TestCase):
         self.assertIn("schema $: expected object", self.refusal(self.raw("saloon-array.room.json", b"[1, 2, 3]\n")))
         self.assertIn("not UTF-8 (", self.refusal(self.raw("saloon-latin.room.json", b'{"name": "Caf\xe9"}\n')))
         self.assertIn("cannot be read (", self.refusal(self.missing))
+        self.assertIn(self.digits_said, self.refusal(self.digits))
 
     def test_a_good_config_opens_with_its_report(self):
         for path in (GH, SALOON):
@@ -261,7 +275,7 @@ class MalformedConfigs(unittest.TestCase):
 
     def test_the_driver_refuses_in_every_mode_and_writes_nothing(self):
         no_transform, _ = variant(SALOON, "saloon-no-transform.room.json", lambda room: room.pop("transform"))
-        for path, want in ((no_transform, "schema $: missing transform"), (self.truncated, "not JSON (")):
+        for path, want in ((no_transform, "schema $: missing transform"), (self.truncated, "not JSON ("), (self.digits, self.digits_said)):
             for mode in (("--plan",), ("--list",), ("--only", "check:1"), ()):
                 shutil.rmtree(self.WORK, ignore_errors=True)
                 r = py("build-room.py", path, self.WORK, *mode)
@@ -288,11 +302,13 @@ class MalformedConfigs(unittest.TestCase):
             self.assertFalse(os.path.exists(self.WORK), "the refusal wrote files")
 
     def test_the_checker_names_a_file_it_cannot_read(self):
-        for path, want in ((self.truncated, "not JSON ("), (self.missing, "cannot be read (")):
+        for path, want in ((self.truncated, "not JSON ("), (self.missing, "cannot be read ("), (self.digits, self.digits_said)):
             r = py("check_room.py", path)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn(want, r.stdout)
-            self.assertIn("FAILED (1 errors, 0 warnings)", r.stdout)
+            self.assertIn("FAILED (", r.stdout)
+            if want != "schema $":
+                self.assertIn("FAILED (1 errors, 0 warnings)", r.stdout)
             self.assertNotIn("Traceback", r.stderr)
 
 
@@ -337,6 +353,57 @@ class CheckRoom(unittest.TestCase):
         for name in ("grand-hall", "saloon", "reception-room", "robert-adam-room"):
             rep = check(roomlib.load(os.path.join(ROOMS, f"{name}.room.json")), manifest=False)
             self.assertEqual(rep.errors, [], name)
+
+    def test_a_number_that_is_no_finite_float_is_refused_by_its_place(self):
+        """Python's reader takes Infinity and NaN as numbers, and a whole number of up to 4,300 digits; the
+        schema passes all three. The geometry adds, compares and rounds, so each is refused by where it stands,
+        before any of the geometry is looked at: not by a traceback, and not by an OK because every comparison
+        with a NaN is false. Only that is held here. A finite float can still be of no use to the geometry (a
+        corner at 1e16), and nothing says such a one is refused."""
+        def long(sign=""):                                                    # a whole number of 401 digits, as far as it is shown
+            return f"{(sign + '1' + '0' * 400)[:21]}... (401 digits) is too large to be a float"
+        for change, want in (
+                (lambda r: r["survey"]["floorPhoto"].__setitem__("ppm", 10 ** 400), "$.survey.floorPhoto.ppm: " + long()),
+                (lambda r: r["walls"]["vertices"][0].__setitem__(1, float("nan")), "$.walls.vertices[0][1]: nan is not a finite number"),
+                (lambda r: r["walls"]["vertices"][3].__setitem__(0, -10 ** 400), "$.walls.vertices[3][0]: " + long("-")),
+                (lambda r: r["edits"][-1]["from"].__setitem__("dx", float("inf")), ".from.dx: inf is not a finite number"),
+                (lambda r: r["edits"][-1]["x"].__setitem__(1, 10 ** 400), ".x[1]: " + long()),
+                (lambda r: r["things"][0]["walls"][0]["u"].__setitem__(1, float("-inf")), "$.things[0].walls[0].u[1]: -inf is not a finite number")):
+            said = self.errors(change)
+            self.assertIn(want, said)
+            self.assertEqual(said.count("\n"), 0, said)                       # that line and no other: nothing else was looked at
+
+        def two(r):                                                           # every such number is named, not the first alone
+            r["walls"]["vertices"][0][1] = float("nan")
+            r["things"][0]["y"][1] = float("inf")
+        self.assertEqual(sorted(self.errors(two).split("\n")),
+                         ["$.things[0].y[1]: inf is not a finite number", "$.walls.vertices[0][1]: nan is not a finite number"])
+
+        def both(r):                                                          # the schema's faults are said first, and alone
+            r["transform"]["quarterTurns"] = 7
+            r["walls"]["vertices"][0][1] = float("nan")
+        said = self.errors(both)
+        self.assertIn("$.transform.quarterTurns", said)
+        self.assertNotIn("is not a finite number", said)
+        # A whole number handed in from Python with more digits than Python writes out is named without being
+        # written out (the reader takes none so long: MalformedConfigs).
+        room = roomlib.load(SALOON)
+        room["survey"]["floorPhoto"]["ppm"] = 10 ** 5000
+        self.assertEqual(check(room, manifest=False).errors,
+                         ["$.survey.floorPhoto.ppm: a whole number too long to write out is too large to be a float"])
+        # A float so large that the outline's area overflows (one corner of the Saloon at 1e308 or -1e308): the
+        # area is then no number (the corner's z) or an endless one (its x), and the outline is refused as
+        # that. Before, "area <= 0" was false of a NaN and of an endless area, and the outline passed.
+        for k, value, area in ((1, 1e308, "nan"), (0, 1e308, "inf"), (0, -1e308, "-inf")):
+            said = self.errors(lambda r, k=k, value=value: r["walls"]["vertices"][0].__setitem__(k, value))
+            self.assertIn(f"walls: the outline's area cannot be worked out ({area})", said)
+            self.assertNotIn("counter-clockwise", said)                       # it is not said to run the wrong way round
+        # the configs as they stand hold none; a true or a false is 1 or 0 to Python, and is none either
+        for name in ("grand-hall", "saloon", "reception-room", "robert-adam-room"):
+            self.assertEqual(list(check_room.unusable_numbers(roomlib.load(os.path.join(ROOMS, f"{name}.room.json")))), [], name)
+        self.assertEqual(list(check_room.unusable_numbers(dict(a=True, b=[1, 2.5, "x", None, {"c": False}]))), [])
+        self.assertEqual([path for path, _ in check_room.unusable_numbers(dict(a=[1, {"b": float("nan")}], c=10 ** 400, d=-10 ** 400))],
+                         ["$.a[1].b", "$.c", "$.d"])
 
     def test_a_capture_date_not_on_the_calendar_fails_at_check(self):
         """survey.json's captured is source.captured, and the web's reader refuses a date that is not
@@ -461,7 +528,6 @@ class CheckRoom(unittest.TestCase):
         for change, want in (
                 (add(patch(x=[-0.5, -1.0])), f"{label}: x -0.5..-1.0 is not in order"),
                 (add(patch(z=[0.5, 0.5])), f"{label}: z 0.5..0.5 is not in order"),
-                (add(patch(z=[0.0, 0.08])), f"{label}: z 0.0..0.08 is narrower than twice the feather (0.1 m)"),
                 (add(patch(**{"from": dict(dx=0.0, dz=0)})), f"{label}: from.dx and from.dz are both 0: the rectangle would take itself"),
                 (add(patch(x=[5.9, 6.3])), f"{label}: x 5.9..6.3, z 0.0..0.5 is not inside the room's outline"),
                 # in the window wall's recess and on past its end, where the room is 24 cm shallower
@@ -494,7 +560,95 @@ class CheckRoom(unittest.TestCase):
         self.assertFalse(check_room.rectangle_in_outline(fin, -0.5, 0.5, 0.0, 0.5))
         self.assertTrue(check_room.rectangle_in_outline(fin, -0.5, 0.5, 1.2, 1.8))             # past the fin's tip
         self.assertTrue(check_room.rectangle_in_outline(fin, 0.05, 3.0, -2.0, 2.0))            # the whole room east of the fin, its edges on the walls
+        self.assertTrue(check_room.rectangle_in_outline(fin, -3.0, -0.05, -2.0, 2.0))          # and the whole room west of it
         self.assertFalse(check_room.rectangle_in_outline(fin, 2.5, 3.5, 0.0, 1.0))
+        # A rectangle that is the fin itself, or a stretch of it exactly as wide: every corner ON the outline and no wall
+        # through it (the fin's faces lie along its edges), and none of it in the room. Its middle says so.
+        for z0, z1 in ((-2.0, 1.0), (-2.0, 0.0), (-1.5, 0.5)):
+            self.assertFalse(check_room.rectangle_in_outline(fin, -0.05, 0.05, z0, z1), (z0, z1))
+        self.assertEqual(self.said(fin["walls"]["vertices"], 100, patch(x=[-0.05, 0.05], z=[-1.5, 0.5]))[0],
+                         "edit 0 (floor-patch): x -0.05..0.05, z -1.5..0.5 is not inside the room's outline")
+
+    @staticmethod
+    def said(vertices, ppm, edit):
+        """What check_floor_patch says of one floor patch in a made-up room with that outline and floor photograph."""
+        room = dict(walls=dict(vertices=vertices), edits=[edit], survey=dict(floorPhoto=dict(ppm=ppm)))
+        rep = check_room.Report()
+        check_room.check_floor_patch(rep, room, 0, edit, [(0, *sorted(edit["x"]), *sorted(edit["z"]))])
+        return rep.errors
+
+    def test_a_floor_patch_is_held_to_the_floor_photographs_texels(self):
+        """The floor step lays a floor patch in whole texels, each edge of the rectangle and the offset rounded on its
+        own, so the checker holds those texels, worked out by the same function, to the photograph the config lays:
+        a source that is in the room in metres and a texel off the photograph is refused here, not by the floor step
+        after a build. It holds the rectangle to one texel at full strength each way, counted in texels. And a room
+        with no floor photograph has nothing to lay a floor patch on."""
+        count = len(roomlib.load(SALOON)["edits"])
+        label = f"edit {count} (floor-patch)"
+
+        def patch(**changes):
+            return dict(dict(type="floor-patch", x=[-1.0, -0.5], z=[0.0, 0.5], **{"from": dict(dx=1.0, dz=0.0)}), **changes)
+
+        def add(*edits):
+            return lambda r: r["edits"].extend(edits)
+
+        # The second review's room, x -1.5..1.502 at 100 texels a metre: 300 columns, so the photograph stops 2 mm short
+        # of the wall. The source ends on that wall (0.506 + 0.996 = 1.502 m) and, in texels, on column 300 of 0..299.
+        box = [[1.502, 1.0], [1.502, -1.0], [-1.5, -1.0], [-1.5, 1.0]]
+        self.assertEqual(self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=0.996, dz=0.0)})),
+                         ["edit 0 (floor-patch): in whole texels its source is columns 251..300, rows 80..119, and reaches outside the "
+                          "floor photograph (columns 0..299, rows 0..199: 100 texels a metre from the outline's lowest x and highest z): "
+                          "each edge and the offset is rounded to a whole texel on its own, and the floor step would refuse it. "
+                          "Move the rectangle or the offset by a texel"])
+        self.assertEqual(self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=0.986, dz=0.0)})), [])
+        # One fault, one line: a source past the wall in metres is refused as that, and not again for its texels.
+        self.assertEqual(self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=1.1, dz=0.0)})),
+                         ["edit 0 (floor-patch): its source, x 1.106..1.606, z -0.200..0.200, is not inside the room's outline"])
+        # Numbers no photograph holds as texels (JSON holds 1e308, and Python reads Infinity): the metres refuse them in
+        # words, and the texels are not worked out at all (there is no whole number to round an infinity to).
+        for change in (dict(**{"from": dict(dx=1e308, dz=0.0)}), dict(**{"from": dict(dx=0.5, dz=-1e308)}), dict(x=[0.006, 1e308]),
+                       dict(**{"from": dict(dx=float("inf"), dz=0.0)}), dict(z=[-0.2, float("inf")])):
+            said = self.said(box, 100, patch(**dict(dict(x=[0.006, 0.506], z=[-0.2, 0.2]), **change)))
+            self.assertTrue(any(line.endswith("is not inside the room's outline") for line in said), (change, [line[:80] for line in said]))
+            self.assertFalse(any("texels" in line for line in said), change)
+        # a NaN is no number at all: an offset of one is refused in words too (it is in no room)
+        said = self.said(box, 100, patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=float("nan"), dz=0.0)}))
+        self.assertTrue(said and not any("texels" in line for line in said), said)
+        # And the photograph itself may have no count of texels: a ppm of 1e308, an infinity or a NaN, or an outline
+        # with a corner at 1e308. Each is one line about the photograph, not a traceback from counting it.
+        cannot = "edit 0 (floor-patch): the floor photograph cannot be counted in texels"
+        sound = patch(x=[0.006, 0.506], z=[-0.2, 0.2], **{"from": dict(dx=0.5, dz=0.0)})         # in the room, and its source too
+        self.assertEqual(self.said(box, 100, sound), [])
+        for ppm in (1e308, float("inf"), float("nan")):
+            said = self.said(box, ppm, sound)
+            self.assertEqual([line[:len(cannot)] for line in said], [cannot], ppm)
+        huge = [[1e308, 1.0], [1e308, -1.0], [-1.5, -1.0], [-1.5, 1.0]]
+        self.assertIn(cannot, [line[:len(cannot)] for line in self.said(huge, 100, sound)])
+        # The narrowest rectangle. At the Saloon's 120 texels a metre the feather is 6 texels, counted from the edge's own
+        # texel, which takes nothing: 13 texels have one at full strength, and 0.10 m (twice the feather) is 12, whose
+        # strongest texel would take five sixths of its source.
+        for change, want in ((add(patch(z=[0.0, 0.1])), f"{label}: z 0.0..0.1 is 12 texels of the floor photograph (120 a metre), and a "
+                              "floor-patch needs 13 or more each way: it is feathered inward over 0.05 m from each edge, whose own texels "
+                              "take nothing, so with fewer none of it would be laid at full strength"),
+                             (add(patch(x=[-1.0, -0.9])), f"{label}: x -1.0..-0.9 is 12 texels of the floor photograph (120 a metre)"),
+                             (add(patch(z=[0.0, 0.08])), f"{label}: z 0.0..0.08 is 10 texels of the floor photograph (120 a metre)")):
+            self.assertIn(want, self.errors(change))
+        self.assertEqual(self.errors(add(patch(z=[0.0, 0.105]))), "")                          # 13 texels
+        self.assertIn("z 0..0.1 is 2 texels of the floor photograph (20 a metre), and a floor-patch needs 3 or more each way",
+                      self.said(box, 20, patch(x=[0, 0.5], z=[0, 0.1]))[0])
+        self.assertEqual(self.said(box, 20, patch(x=[0, 0.5], z=[0, 0.15])), [])
+        # No floor photograph (or one with no ppm, which the schema allows): each floor patch is refused by name, the
+        # Saloon's own six among them. The same room without floor patches passes: the checker asks for a floor
+        # photograph only to hold a floor patch to (the build's own check names the missing block, Plans).
+        for strip in (lambda r: r["survey"].pop("floorPhoto"), lambda r: r["survey"]["floorPhoto"].pop("ppm")):
+            said = self.errors(lambda r: (strip(r), add(patch())(r)))
+            self.assertEqual(said.count("(floor-patch): the room has no survey.floorPhoto.ppm, so no floor photograph to lay it on"), 7, said)
+            self.assertIn(f"{label}: the room has no survey.floorPhoto.ppm", said)
+
+        def bare(room):
+            room["survey"].pop("floorPhoto")
+            room["edits"] = [e for e in room["edits"] if e["type"] != "floor-patch"]
+        self.assertEqual(self.errors(bare), "")
 
     def test_copy_patch_source_must_fit(self):
         def copy(room):
@@ -532,10 +686,6 @@ class CheckRoom(unittest.TestCase):
                 (lambda r: r["things"][1]["drop"][0].__setitem__("u", [6.0, 6.5]),
                  "thing counter: drop box 0: u 6.0..6.5 lies outside the thing's own u 2.66..4.95 (wall front's frame): it would drop nothing"),
                 (lambda r: r["things"][1]["drop"][1].__setitem__("y", [0.2, 0.0]), "thing counter: drop box 1: y 0.2..0.0 is not in order"),
-                # a piece of 0.01 m2 may have an outline of 0.35 m, which closeHoles 0.75 would close as a hole
-                (thing(1, "leastArea", 0.01), "thing counter: closeHoles 0.75 with leastArea 0.01: a piece that small may have an outline as short as 0.35 m round"),
-                (thing(1, "leastArea", 0.01), "give leastArea 0.045 or more, or a smaller closeHoles"),
-                (thing(0, "closeHoles", 2.0), "thing piano: closeHoles 2 with leastArea 0.07"),
                 (thing(0, "id", "p" * 130), "characters (limit 128): give a shorter id"),
                 (lambda r: r["survey"]["outputs"].__setitem__("relief", "thing-piano.bin"), "survey.outputs: thing-piano.bin is named twice"),
                 # the schema's own refusals
@@ -554,6 +704,10 @@ class CheckRoom(unittest.TestCase):
         said = self.errors(far_end)
         self.assertIn("thing counter: the reflection of its left side: outside the room's outline", said)
         self.assertNotIn("its walls' boxes", said)
+        # closeHoles and leastArea are held to nothing between them: the step itself leaves open a loop that may
+        # be its own part's outline (roombuild/things.py, close_holes), whatever the two are
+        self.assertEqual(self.errors(thing(1, "leastArea", 0.001)), "")
+        self.assertEqual(self.errors(thing(0, "closeHoles", 2.0)), "")
         # a room without the key, and one with an empty list, are as before
         self.assertEqual(self.errors(lambda r: r.pop("things")), "")
         self.assertEqual(self.errors(lambda r: r.__setitem__("things", [])), "")
@@ -962,12 +1116,53 @@ class SurveyRecord(unittest.TestCase):
         self.assertIn("things: proj/things.json is missing (the things step has not run)", said)
         self.assertIn("survey.json: things is None, not a list (the things step has not run)", said)
 
-        # a report cut short, or one an older step wrote, is refused in words and not by a traceback
-        for spoiled in (dict(things=[dict(id="piano", name="Grand piano")]), dict(things="none"), ["piano"]):
-            room, work = self.staged(SALOON, "publish-things-cut-short")
+        # the room moved under the things: the same boxes would now hold another part of the scan
+        _, work = self.staged(SALOON, "publish-things-frame")
+        for name, change in (("floor", lambda r: r["transform"].__setitem__("floorZ", r["transform"]["floorZ"] + 0.05)),
+                             ("centre", lambda r: r["transform"]["centre"].__setitem__(0, r["transform"]["centre"][0] + 0.1))):
+            path, _ = variant(SALOON, f"saloon-things-frame-{name}.room.json", change)
+            said = refused(Room(path, work), work)
+            self.assertIn("thing piano: proj/things.json holds it as cut in another frame (the room's transform or one of its walls changed since the things step ran): run the things step again", said)
+            self.assertIn("thing counter: proj/things.json holds it as cut in another frame", said)
+        # ... and a note on the transform is not a move
+        path, _ = variant(SALOON, "saloon-things-frame-note.room.json", lambda r: r["transform"].__setitem__("note", "said another way"))
+        self.assertEqual(self.inside(work, lambda: publish.things_problems(Room(path, work))), [])
+        # A wall moved under a thing with the transform as it was: the front wall's own corner (where its u is 0) 5 cm
+        # off. The counter was cut before that wall and is refused; the piano's two walls are where they were.
+        def front_moved(r):
+            segments, vertices = r["walls"]["segments"], r["walls"]["vertices"]
+            corner = vertices[([s["id"] for s in segments].index("front") + 1) % len(vertices)]
+            corner[0], corner[1] = corner[0] + 0.05, corner[1] + 0.05
+        path, _ = variant(SALOON, "saloon-things-frame-wall.room.json", front_moved)
+        self.assertEqual(self.inside(work, lambda: publish.things_problems(Room(path, work))),
+                         ["thing counter: proj/things.json holds it as cut in another frame (the room's transform or one of its walls "
+                          "changed since the things step ran): run the things step again"])
+
+        # a report an older step wrote, or one with a file's facts missing, is refused in words and not by a traceback
+        room, work = self.staged(SALOON, "publish-things-cut-short")
+        with open(os.path.join(work, "proj", "things.json"), encoding="utf-8") as f:
+            whole = f.read()
+        good = json.loads(whole)
+        without_frame = dict(things=[{key: value for key, value in entry.items() if key != "frame"} for entry in good["things"]])
+        no_files = dict(things=[dict(entry, files={}) for entry in good["things"]])
+        one_file = dict(things=[dict(entry, files={entry["mesh"]: entry["files"][entry["mesh"]]}) for entry in good["things"]])
+        no_name = dict(things=[dict(entry, mesh=None) for entry in good["things"]])
+        other_name = dict(things=[dict(entry, picture="walls-4096.webp") for entry in good["things"]])
+        for spoiled in (dict(things=[dict(id="piano", name="Grand piano")]), dict(things="none"), ["piano"], without_frame, no_files, one_file,
+                        no_name, other_name):
             with open(os.path.join(work, "proj", "things.json"), "w", encoding="utf-8") as f:
                 json.dump(spoiled, f)
             self.assertIn("things: proj/things.json is not a report of the things step as it now is: run that step again", refused(room, work))
+        # and so is a file that is no JSON at all: one cut short half way (a write that was stopped), an empty one, one that is not text
+        for spoiled in (whole[:len(whole) // 2].encode(), b"", b"\xff\xfe\x00"):
+            with open(os.path.join(work, "proj", "things.json"), "wb") as f:
+                f.write(spoiled)
+            self.assertIn("things: proj/things.json is not a report of the things step as it now is: run that step again", refused(room, work))
+            self.assertIsNone(self.inside(work, publish.things_report))
+        # the whole report again, and nothing stands in the way
+        with open(os.path.join(work, "proj", "things.json"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(whole)
+        self.assertEqual(self.inside(work, lambda: publish.things_problems(room)), [])
 
     def test_walls_follow_the_outline_and_images_their_sizes(self):
         """A reader pairs walls with outline segments by position, so the record's walls are in

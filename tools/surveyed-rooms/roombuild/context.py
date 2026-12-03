@@ -283,7 +283,8 @@ class Room:
     def floor_patches(self):
         """`floor-patch` edits in config order (gate B29): (x0, x1, z0, z1, dx, dz), planner metres. The
         rectangle x0..x1 by z0..z1 of the floor's photograph takes the same floor dx along x and dz
-        along z from it (floor.patch_floor). None for the Grand Hall."""
+        along z from it (floor.patch_floor), and where two rectangles overlap the later lies over the
+        earlier, so the order is the config's. An empty list for a room with none, as the Grand Hall."""
         return [(e["x"][0], e["x"][1], e["z"][0], e["z"][1], e["from"]["dx"], e["from"]["dz"])
                 for e in self.cfg["edits"] if e["type"] == "floor-patch"]
 

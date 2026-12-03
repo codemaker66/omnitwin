@@ -35,7 +35,7 @@ BEHIND_STRIP = 0.10
 
 # A `floor-patch` edit: how far inside its rectangle's edge (metres) the patch reaches full strength
 # (the floor step, gate B29), as a wall's patch does over survey.atlas.featherTexels. check_room
-# holds the rectangle to twice this each way.
+# holds the rectangle, in whole texels, to one texel at full strength each way (floor_patch_least).
 FLOOR_PATCH_FEATHER = 0.05
 
 
@@ -325,6 +325,41 @@ def bounding_box(room):
     xs = [v[0] for v in verts]
     zs = [v[1] for v in verts]
     return min(xs), max(xs), min(zs), max(zs)
+
+
+def floor_photo_size(room):
+    """(columns, rows) of the floor photograph a config with survey.floorPhoto.ppm lays: whole texels
+    of 1 / ppm metres over the outline's bounding box, the columns along planner +x from the box's
+    lowest x and the rows from its highest z down, so the photograph ends up to half a texel short
+    of or past the box's other two sides (surfaces.floor_grid's count, which the tests hold this to)."""
+    ppm = float(room["survey"]["floorPhoto"]["ppm"])
+    x0, x1, z0, z1 = bounding_box(room)
+    return int(round((x1 - x0) * ppm)), int(round((z1 - z0) * ppm))
+
+
+def floor_patch_texels(x0, z1, ppm, xa, xb, za, zb, dx, dz):
+    """A `floor-patch` in whole texels of a floor photograph whose columns run along planner +x from
+    x0 and whose rows run from planner z1 down, ppm texels a metre: (c0, c1, r0, r1, sc, sr). The
+    rectangle xa..xb by za..zb (planner metres) is columns c0 up to c1 and rows r0 up to r1, the
+    second of each not counted, and its texel at (row, column) takes the one at (row + sr,
+    column + sc): the offset dx along x and dz along z.
+
+    Each of the four edges and each part of the offset is rounded to a whole texel on its own, so
+    the texels can be one wider or narrower than the metres say and their source one nearer or
+    further. floor.patch_floor lays these texels and check_room holds these to the photograph: this
+    is the one working out of them, so the two never differ about which texels a patch is."""
+    c0, c1 = int(round((xa - x0) * ppm)), int(round((xb - x0) * ppm))
+    r0, r1 = int(round((z1 - zb) * ppm)), int(round((z1 - za) * ppm))
+    return c0, c1, r0, r1, int(round(dx * ppm)), -int(round(dz * ppm))    # rows run from +z: + dz is up the image
+
+
+def floor_patch_least(ppm):
+    """The fewest texels across (each way) a `floor-patch` rectangle can have and still lay one of
+    them at full strength. Texel i of n across takes min(i, n - 1 - i) / (FLOOR_PATCH_FEATHER x ppm)
+    of its source, and never more than all of it (floor.patch_floor's ramp): nothing on the edge's
+    own texel. So the middle texel takes all of its source from n = 2 x (the feather in texels,
+    rounded up to a whole one) + 1: 13 texels at 120 a metre, 11 at 100, 3 at 20."""
+    return 2 * math.ceil(FLOOR_PATCH_FEATHER * ppm) + 1
 
 
 def _plain(value):

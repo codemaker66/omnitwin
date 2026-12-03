@@ -17,7 +17,8 @@ synthetic room built for it (seconds each).
   wall is labelled and coloured; more of them than allowed, or a grid in the wrong place, still
   stop the build.
 - B29: a floor-patch edit through the floor step: its rectangle of the flattened floor is the same
-  floor a stated way off, with no refill.shift and, with one, after the refills.
+  floor a stated way off, with no refill.shift and, with one, after the refills; and of two that
+  overlap, listed in either order, the later lies over the earlier.
 - B19: the floor refills roll along the boards towards the middle, for boards along z (rows) and
   along x (columns).
 - B28: the things step as the build runs it, on a made-up scan of a table before a wall: cut clear
@@ -1736,6 +1737,25 @@ class FloorPatches(unittest.TestCase):
         self.assertPatched(both, refilled)
         self.assertEqual([r["gate"] for r in room.ledger() if r["gate"] in ("B17", "B19", "B29")], ["B19", "B29"])
 
+    def test_where_rectangles_overlap_the_later_edit_lies_over_the_earlier(self):
+        """A second patch, x 1.0..2.0 by z -1.0..0.0 (columns 80 to 100) from 1 m towards +z (20 rows up), shares columns 80
+        to 90 with the first. The edits are laid in the config's order: listed after the first it lies over it there,
+        listed before it the first lies over it, so the two orders are two floors. The ledger's rows are in that order
+        too, and the checker takes both."""
+        import check_room  # noqa: PLC0415
+        other = dict(type="floor-patch", x=[1.0, 2.0], z=[-1.0, 0.0], **{"from": dict(dx=0.0, dz=1.0)})
+        rows = {"first": "floor x 0.5..1.5, z -1..0", "other": "floor x 1..2, z -1..0"}
+        shared = (slice(41, 59), slice(81, 89))               # at full strength in both: inside each one's edge texels
+        _, plain = self.flatten("plain", [], False)
+        from_other, from_first = plain[21:39, 81:89], plain[31:49, 41:49]
+        self.assertFalse(np.allclose(from_other, from_first))
+        for name, edits, want, order in (("first-then-other", [self.PATCH, other], from_other, ["first", "other"]),
+                                         ("other-then-first", [other, self.PATCH], from_first, ["other", "first"])):
+            room, laid = self.flatten(name, edits, False)
+            self.assertTrue(np.array_equal(laid[shared], want), f"{name}: the later edit does not lie over the earlier")
+            self.assertEqual([r["where"] for r in room.ledger() if r["gate"] == "B29"], [rows[k] for k in order])
+            self.assertEqual(check_room.check(room.cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
+
 
 # --- B28: a thing cut from the scan's mesh -------------------------------------------------------------------------
 
@@ -1847,6 +1867,14 @@ class Things(unittest.TestCase):
         from roombuild import publish  # noqa: PLC0415
         (entry,) = self.report["things"]
         self.assertEqual(entry["config"], TABLE)
+        # the frame it was cut in: the room's transform and its wall's place in the scan, as JSON keeps them
+        self.assertEqual(entry["frame"], json.loads(json.dumps(self.things.frame(self.cfg, TABLE))))
+        self.assertEqual((sorted(entry["frame"]), sorted(entry["frame"]["walls"]), sorted(entry["frame"]["walls"]["window"])),
+                         (["transform", "walls"], ["window"], ["cornerE57", "normalE57", "uE57"]))
+        # the scan's floor here lies 4 mm ABOVE the plane, and the table's own faces begin on the plane: nothing was laid on it
+        self.assertEqual(entry["floor"], dict(cornersLaid=0, lowest=0.0))
+        self.assertGreater(entry["usualDensity"], 0)
+        self.assertEqual(sorted(entry["files"]), ["thing-table.bin", "thing-table.webp"])
         for name, facts in entry["files"].items():
             self.assertEqual((facts["bytes"], facts["sha256"]), (len(self.outputs[name]), self.things.sha256(self.outputs[name])))
         self.assertEqual(publish.output_files(self.room)[-2:], ["thing-table.bin", "thing-table.webp"])
@@ -1892,6 +1920,8 @@ class Things(unittest.TestCase):
         ghost = dict(TABLE, id="ghost", walls=[dict(wall="window", u=[4.5, 5.5], d=[0.07, 1.5])], mirror=dict(wall="window", about=5.0, keep="left"))
         write_room(work, dict(self.cfg, things=[ghost]))
         shutil.copytree(os.path.join(self.work, "data"), os.path.join(work, "data"))
+        # a report an earlier run left: the step takes it away before it cuts, so a step that stops leaves none to be believed
+        shutil.copyfile(os.path.join(self.work, "proj", "things.json"), os.path.join(work, "proj", "things.json"))
         r = subprocess.run([sys.executable, "-X", "utf8", STEP_PY, "things", "room.json"], cwd=work, env=ENV, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
         self.assertNotEqual(r.returncode, 0)
@@ -1901,6 +1931,39 @@ class Things(unittest.TestCase):
     def test_6_the_config_is_one_the_checker_takes(self):
         import check_room  # noqa: PLC0415
         self.assertEqual(check_room.check(self.cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
+
+    def test_7_the_report_is_given_its_name_last_and_whole(self):
+        """The step takes an old report away before it cuts, writes the new one beside its place and gives it its name
+        in one move. So a step that is stopped while it writes leaves no report, and a publish says the step has not
+        run: it never meets half a report, or an old one beside new files."""
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+        from unittest import mock  # noqa: PLC0415
+        from roombuild import publish  # noqa: PLC0415
+        work = os.path.join(T4, "things-report")
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.copytree(self.work, work)
+        room = Room(os.path.join(work, "room.json"), work)
+        report, part = os.path.join(work, "proj", "things.json"), os.path.join(work, "proj", "things.json.part")
+        moves, real_move = [], os.replace
+
+        def move(source, target):
+            moves.append((os.path.basename(source), os.path.basename(target), os.path.exists(target)))
+            real_move(source, target)
+
+        with mock.patch("os.replace", move), contextlib.redirect_stdout(io.StringIO()):
+            in_dir(work, self.things.run, room)
+        self.assertEqual(moves, [("things.json.part", "things.json", False)])        # one move, onto a name the old report no longer had
+        self.assertFalse(os.path.exists(part))
+        with open(report, "rb") as f:
+            self.assertEqual(f.read(), self.outputs["things.json"])
+        # stopped while it writes: the old report is gone, and what is half written does not have the report's name
+        def stopped(*_args, **_kwargs):
+            raise KeyboardInterrupt
+        with mock.patch("json.dump", stopped), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            in_dir(work, self.things.run, room)
+        self.assertFalse(os.path.exists(report))
+        self.assertEqual(in_dir(work, publish.things_problems, room), ["things: proj/things.json is missing (the things step has not run)"])
 
 
 # --- B16: the ceiling relief's fill, padding and spacing -------------------------------------------------------

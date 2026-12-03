@@ -9,6 +9,11 @@ room's planner frame, with the pages it uses packed into one picture. A reader d
 stood. The config's `things` say where each one stands; nothing here knows a piano from a chair.
 
 For each thing, in this order:
+  settle   a corner of the scan that lies below the floor's plane, by UNDER_FLOOR at most, is laid
+           on the plane. The plane is one height for the whole room, where a reader draws the
+           floor, and the scan's own floor lies a centimetre or two either side of it. A leg's
+           faces reach down to the scan's floor: a cut that began at the plane would leave each
+           of them out whole, and a thing may not reach under the floor a reader draws.
   cut      the triangles whose three corners lie in every named wall's box (u along the wall from
            its left end, d before its plane) and in the height range. The config starts each box
            some centimetres before the wall's plane: what stands nearer is the wall's own (a dado's
@@ -16,16 +21,20 @@ For each thing, in this order:
   floor    a triangle wholly within FLOOR of the floor is the floor's; so is one that touches the
            floor (a corner within FLOOR) and lies within 45 degrees of level: the floor as the
            mesh draws it up to a foot or a frame that stands on it. A leg's own faces stand
-           steeper than that and stay, down to the floor.
+           steeper than that and stay, down to the floor. So does the floor where the mesh draws
+           it up round a thin leg as a tent steeper than 45 degrees: a low frame's own faces and
+           a leaning leg's stand no steeper, so a config names such a tent in a `drop` box.
   seen     a triangle the scan has no picture of is left out. The mesh gives a face it
            photographed a steady number of texels a metre (the Saloon's, about 83) and a face it
            never saw one texel or a sliver, which draws as a shard of one colour. A triangle with
-           less than NO_PICTURE of the cut's own density (its median by area) is such a face.
+           less than NO_PICTURE of the scan's usual density (the median of its whole mesh, by
+           area) is such a face.
   drop     a triangle whose centre lies in one of the `drop` boxes is left out: something else
            that stood inside the thing's box (boxes in the first wall's frame).
-  pieces   corners within WELD of each other are one, and a connected piece of less than
-           `leastArea` is left out: a scrap of something else the box caught, or one the drop
-           boxes cut loose.
+  pieces   corners within WELD of each other are one, triangles with a side in common (two
+           corners) are one piece, and a piece of less than `leastArea` is left out: a scrap of
+           something else the box caught, one the drop boxes cut loose, or one left hanging by a
+           corner where its neighbours were the floor's or had no picture.
   mirror   where the scan saw only one side of a symmetrical thing: the thing is cut on the plane
            u = about of a named wall, the named side is kept, and its reflection stands in for the
            other. A triangle that crosses the plane is cut ON it, its new corners taking a
@@ -35,13 +44,19 @@ For each thing, in this order:
            that both halves face outwards.
   holes    an open loop of edges no longer round than `closeHoles` is closed with a fan to its
            middle, each triangle coloured along the edge it stands on. A longer loop is left open:
-           the back a thing turns to its wall and its underside were never scanned.
+           the back a thing turns to its wall and its underside were never scanned. So is a loop
+           that may be its own sheet's outline (the sheet no larger than a circle that long
+           round): closed, it would lie on the sheet as a second skin.
   picture  the texture pages the thing uses, side by side in one picture. Of each page only the
-           thing's own texels are kept (a page of the scan holds many parts of the room; the
-           rest takes the nearest of the thing's own colours), and each page has GUTTER texels
-           of its own edge repeated round it: the scan's mesh draws each page on its own, and a
-           face that reaches its page's edge would otherwise be coloured from the page beside it
-           wherever the picture is drawn smaller or at a slant.
+           texels the thing's triangles read are kept as the scan has them (those within
+           OWN_REACH of a triangle's place in the page: a page of the scan holds many parts of
+           the room), and every other texel takes the colour of the nearest kept one. Each page
+           has GUTTER texels of its own edge repeated round it: the scan's mesh draws each page
+           on its own, and a face that reaches its page's edge would otherwise be coloured from
+           the page beside it wherever the picture is drawn smaller or at a slant. That holds
+           down to a sixteenth of its size where a page's side is a multiple of 16 texels (its
+           cell is then a whole number of 16-texel blocks, and five mip levels keep to it);
+           smaller than that, a page's edge takes some of its neighbour's colour.
   files    proj/thing-<id>.bin and proj/thing-<id>.webp, and proj/things.json for all of them:
            what was cut, kept, left out and repaired, and each file's size and SHA-256.
 
@@ -54,7 +69,9 @@ an index past the corners, a position or a texture position that is not a finite
 step reads back each file it writes.
 
 Nothing here draws on a clock, a random number or the order of a folder: the same mesh and the
-same config give the same bytes (the picture's, for one build of Pillow).
+same config give the same bytes. The mesh file's are numpy's and scipy's arithmetic alone; the
+picture's also hang on the build of Pillow that encodes it, and on scipy's choice between two
+kept texels equally near a texel it fills.
 """
 import collections
 import hashlib
@@ -63,7 +80,7 @@ import os
 import struct
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 import roomlib
 
@@ -74,12 +91,13 @@ REPORT = "things.json"      # in proj/, beside the files it describes
 SCAN = os.path.join("data", "mesh")
 WELD = 0.002                # metres: corners nearer than this are one corner (the mesh repeats a corner where its texture is cut)
 ON_PAGE = 1e-6              # how far past its page's edge (0 and 1) a texture position may lie and still be on it
+UNDER_FLOOR = 0.05          # metres: a corner of the scan no further than this below the floor's plane is laid on the plane
 FLOOR = 0.02                # metres: a triangle wholly below this is the floor's own
 LEVEL = 0.7                 # the upright part of a unit normal from which a face lies within 45 degrees of level (cos 45 is 0.707)
-NO_PICTURE = 0.3            # a triangle with less than this share of the cut's own texels a metre has no picture of its own
+NO_PICTURE = 0.3            # a triangle with less than this share of the scan's usual texels a metre has no picture of its own
 ON_PLANE = 1e-9             # metres: a corner this near a mirror's plane lies on it
 GUTTER = 8                  # texels of a page's own edge repeated round it in the packed picture (the atlas's and the detail tiles' gutter)
-OWN_MARGIN = 2              # texels round a triangle's place in its page that count as the mesh's own
+OWN_REACH = 1.0             # texels: a texel whose centre lies this near a triangle's place in its page, each way, is one a sample on the triangle reads
 PICTURE_QUALITY = 90        # WebP, as the page pictures were encoded once already
 
 # A mesh: for every corner a position (E57, metres), a texture position in its page (u from the
@@ -91,9 +109,29 @@ Mesh = collections.namedtuple("Mesh", "P UV page tris")
 
 def wall_coordinates(wall, P):
     """(u, d) of E57 positions in a wall's frame (roomlib.walls): u metres along the wall from its
-    left end as seen from inside, d metres before its plane, into the room."""
-    rel = P[:, :2] - np.array(wall["cornerE57"], float)
-    return rel @ np.array(wall["uE57"], float), rel @ np.array(wall["normalE57"], float)
+    left end as seen from inside, d metres before its plane, into the room. Each is a plain sum of
+    two products, in this order, and not a matrix product: a BLAS routine may add them in another
+    order or in one fused step, and on a wall that does not lie along an axis the last bit of a
+    corner's place would then depend on the machine (it decides which side of a box's edge the
+    corner is on)."""
+    x, y = P[:, 0] - float(wall["cornerE57"][0]), P[:, 1] - float(wall["cornerE57"][1])
+    (ux, uy), (nx, ny) = wall["uE57"], wall["normalE57"]
+    return x * float(ux) + y * float(uy), x * float(nx) + y * float(ny)
+
+
+def settled(P, floor_z):
+    """Positions with every corner that lies below the floor's plane, by UNDER_FLOOR at most, laid
+    on the plane; and which corners those were. The plane is one height for the whole room,
+    where a reader draws the floor, and a scan's own floor lies a centimetre or two either side
+    of it (under the Saloon's sideboard, 13 mm below). A leg's faces reach down to the scan's
+    floor: a cut that began at the plane would leave each of them out whole, since a triangle
+    is cut by its three corners; and a thing may not reach under the floor a reader draws. A
+    corner further down than UNDER_FLOOR is not the floor's, and stays where it is, below
+    every height range."""
+    below = (P[:, 2] < floor_z) & (P[:, 2] >= floor_z - UNDER_FLOOR)
+    out = P.copy()
+    out[below, 2] = floor_z
+    return out, below
 
 
 def in_boxes(P, floor_z, boxes, y_range):
@@ -130,29 +168,48 @@ def off_floor(P, tris, floor_z):
     """The triangles that are not the floor's. The floor's are those wholly within FLOOR of it, and
     those that touch it (a corner within FLOOR) and lie within 45 degrees of level (LEVEL): where a
     foot or a frame stands on the floor the mesh draws the floor up to it, in the floor's own
-    picture. A face that stands (a leg's side) stays, down to the floor."""
+    picture. A face that stands (a leg's side) stays, down to the floor.
+
+    What this leaves in: round a thin leg the mesh draws the floor up as a tent whose sides are
+    steeper than 45 degrees (52 to 86 degrees round the legs of the Saloon's sideboard). Steepness
+    alone does not tell such a side from a low frame's own faces or a leaning leg's, so no rule
+    here takes it: a config names it in a `drop` box."""
     low = (P[:, 2] - floor_z)[tris] < FLOOR
     return tris[~(low.all(axis=1) | (low.any(axis=1) & (upright(P, tris) >= LEVEL)))]
 
 
-def pictured(P, UV, tris):
-    """Which triangles the scan has a picture of. A triangle's texels a metre are the square root
-    of its picture's area (in its page, whose side is 1) over its own area; the scan gives every
-    face it photographed about the same, and a face it never saw next to none (its corners share
-    a texel, or lie along a line of them). A triangle with less than NO_PICTURE of the median of
-    them all (by area, so that many small triangles do not outvote a few large ones) has none.
-    Where the median itself is nothing (a mesh with no picture at all, or one whose triangles
-    have no area), every triangle is kept: there is nothing to measure against."""
+def picture_density(P, UV, tris):
+    """Each triangle's texels a metre, as a share of a page's side: the square root of its
+    picture's area (in its page, whose side is 1) over its own area. A triangle without area has
+    none."""
     area = triangle_areas(P, tris)
     a, b, c = UV[tris[:, 0]], UV[tris[:, 1]], UV[tris[:, 2]]
     picture = np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / 2
-    density = np.sqrt(picture / np.where(area > 0, area, np.inf))
-    order = np.lexsort((np.arange(len(tris)), density))             # by density; equal ones in the order given
+    return np.sqrt(picture / np.where(area > 0, area, np.inf))
+
+
+def usual_density(P, UV, tris):
+    """The texels a metre a scan gives a face it photographed (as picture_density has them): the
+    median over ALL its mesh's triangles, by area, so that many small triangles do not outvote a
+    few large ones. A scan gives every face it saw about the same (half the Saloon's scan, by
+    area, lies between 82.3 and 83.4 texels a metre) and a face it never saw next to none.
+    It is the whole mesh's and not a thing's own cut's: half a cut may be faces no station saw,
+    and its own median would then be nothing. 0 for a mesh with no area or no picture."""
+    area = triangle_areas(P, tris)
     total = float(area.sum())
     if total <= 0:
-        return np.ones(len(tris), bool)
-    median = float(density[order][np.searchsorted(np.cumsum(area[order]), total / 2)])
-    return density >= NO_PICTURE * median
+        return 0.0
+    density = picture_density(P, UV, tris)
+    order = np.lexsort((np.arange(len(tris)), density))             # by density; equal ones in the order given
+    return float(density[order][np.searchsorted(np.cumsum(area[order]), total / 2)])
+
+
+def pictured(P, UV, tris, usual):
+    """Which triangles the scan has a picture of: those with NO_PICTURE of the scan's usual texels
+    a metre (usual_density) or more. A face the scan never saw has its corners on one texel, or
+    along a line of them. Where `usual` is nothing (a mesh with no picture at all) every
+    triangle is kept: there is nothing to measure against."""
+    return picture_density(P, UV, tris) >= NO_PICTURE * usual
 
 
 def welded(P, tris):
@@ -168,21 +225,46 @@ def welded(P, tris):
     used, place = np.unique(tris.reshape(-1), return_inverse=True)
     near = cKDTree(P[used]).query_pairs(WELD, output_type="ndarray")
     _, joined = connected_components(coo_matrix((np.ones(len(near), bool), (near[:, 0], near[:, 1])), shape=(len(used), len(used))), directed=False)
-    return joined[place].reshape(-1, 3)
+    # 64 bits: a side is numbered from its two corners' numbers multiplied (pieces, open_loops), and scipy's 32 would wrap past 65,536 corners
+    return joined[place].reshape(-1, 3).astype(np.int64)
 
 
-def pieces(P, tris):
-    """The connected pieces of some triangles, joined wherever two share a corner (welded): each
-    triangle's piece, and each piece's area in square metres, the largest piece first."""
+def pieces(P, tris, plain=False):
+    """The connected pieces of some triangles, joined wherever two share a side (the same two
+    corners, welded): each triangle's piece, and each piece's area in square metres, the largest
+    piece first. Two parts that only touch at a corner are two pieces. A surface does not run on
+    through a point, and what hangs on a thing by one corner is mostly a scrap its neighbours
+    were cut from (the floor's triangles, those without a picture, a drop box's); joined by its
+    corner it would count as part of the thing, and its own outline would be one more open loop.
+    A side whose two corners are one corner (a triangle the weld has closed up) has no length,
+    is a point, and joins nothing either.
+
+    `plain` joins two triangles only through a side that the two of them alone have: a side that
+    three or more share (a sheet standing on another sheet's inner side) then joins none of
+    them, and each sheet is a piece of its own. close_holes judges a loop by such pieces. A
+    triangle the weld has closed up (two of its corners one corner) is a line: in this mode it is
+    not counted among a side's triangles and is joined to nothing, as open_loops leaves it out."""
     from scipy.sparse import coo_matrix  # noqa: PLC0415 - only this step needs scipy
     from scipy.sparse.csgraph import connected_components  # noqa: PLC0415
     joined = welded(P, tris)
-    count = int(joined.max()) + 1
-    rows = np.concatenate([joined[:, 0], joined[:, 0]])
-    cols = np.concatenate([joined[:, 1], joined[:, 2]])
-    _, of_corner = connected_components(coo_matrix((np.ones(len(rows), bool), (rows, cols)), shape=(count, count)), directed=False)
-    label = of_corner[joined[:, 0]]
-    area = np.bincount(label, weights=triangle_areas(P, tris), minlength=int(of_corner.max()) + 1)
+    count = len(tris)
+    onward = joined[:, [1, 2, 0]]
+    side = np.minimum(joined, onward) * (int(joined.max()) + 1) + np.maximum(joined, onward)     # one number for each two corners
+    _, which = np.unique(side.reshape(-1), return_inverse=True)
+    which = which.reshape(-1)
+    whose = np.repeat(np.arange(count), 3)
+    ties = (joined != onward).reshape(-1)
+    if plain:
+        whole = (joined[:, 0] != joined[:, 1]) & (joined[:, 1] != joined[:, 2]) & (joined[:, 2] != joined[:, 0])
+        ties &= whole[whose]
+        # a whole triangle has its three sides once each, so the sides counted are the triangles that have them
+        ties &= np.bincount(which[ties], minlength=int(which.max()) + 1)[which] == 2
+    # A graph of the triangles and the sides: each triangle is tied to its sides, so two triangles with a side in common are tied.
+    size = count + int(which.max()) + 1
+    _, of_node = connected_components(coo_matrix((np.ones(int(ties.sum()), bool), (whose[ties], count + which[ties])), shape=(size, size)), directed=False)
+    _, label = np.unique(of_node[:count], return_inverse=True)      # the triangles' own parts of the graph: a side that ties nothing is no piece
+    label = label.reshape(-1)
+    area = np.bincount(label, weights=triangle_areas(P, tris))
     order = np.lexsort((np.arange(len(area)), -area))          # largest first; equal areas in the order scipy found them
     rank = np.empty(len(order), np.int64)
     rank[order] = np.arange(len(order))
@@ -252,6 +334,13 @@ def clip(mesh, s):
     return clipped, on_plane[used]
 
 
+def before_plane(P, origin, direction):
+    """How far each position stands from a plane, on the side its unit normal `direction` points
+    to (`origin` is a point of the plane). Three products added in this order, for the reason
+    wall_coordinates() gives."""
+    return ((P[:, 0] - origin[0]) * direction[0] + (P[:, 1] - origin[1]) * direction[1]) + (P[:, 2] - origin[2]) * direction[2]
+
+
 def reflect(mesh, on_plane, origin, direction):
     """A mesh that ends on a plane, together with its reflection in it. `origin` is a point of the
     plane and `direction` its unit normal. A corner on the plane is its own reflection, so both
@@ -259,7 +348,7 @@ def reflect(mesh, on_plane, origin, direction):
     triangles run the other way round (a reflection turns a triangle's face inside out). A
     triangle that lies in the plane is its own reflection and is kept once."""
     count = len(mesh.P)
-    off = (mesh.P - origin) @ direction
+    off = before_plane(mesh.P, origin, direction)
     twin = np.where(on_plane, np.arange(count), count + np.cumsum(~on_plane) - 1)
     turned = twin[mesh.tris][:, [0, 2, 1]]
     flat = on_plane[mesh.tris].all(axis=1)
@@ -274,7 +363,7 @@ def mirror(mesh, wall, about, keep):
     in a wall's frame, with its reflection for the other side; and what was done, in numbers."""
     direction = np.array([wall["uE57"][0], wall["uE57"][1], 0.0])
     origin = np.array([wall["cornerE57"][0], wall["cornerE57"][1], 0.0]) + about * direction
-    s = (mesh.P - origin) @ direction
+    s = before_plane(mesh.P, origin, direction)
     half, on_plane = clip(mesh, s if keep == "right" else -s)
     both = reflect(half, on_plane, origin, direction)
     return both, dict(trianglesBefore=int(len(mesh.tris)), trianglesKept=int(len(half.tris)), cornersOnThePlane=int(on_plane.sum()))
@@ -318,15 +407,38 @@ def close_holes(mesh, longest):
     done. A loop is closed with a fan: one triangle on each of its edges, meeting at the middle of
     the loop's corners. Each triangle takes its colour from its own edge (its third corner's
     texture position is the middle of the edge's two), so the hole is filled with the colours of
-    its rim and no triangle reaches across the picture from one page to another."""
+    its rim and no triangle reaches across the picture from one page to another.
+
+    A loop of open edges is a hole in a surface or the outline of one, and the edges alone do
+    not say which: closed, an outline's fan lies flat on its own sheet, facing the other way. So
+    a loop is left open where the sheets its edges are on have, together, no more area than a
+    circle that long round (the loop's length squared over 4 pi). A sheet is the triangles
+    joined through sides two triangles have and no more (pieces(), plain): what stands on a
+    sheet's inner side is another sheet, and its area says nothing of this one's outline. No
+    flat shape has an outline shorter than the circle's of its own area, so the outline of a
+    flat sheet is not closed, however small the sheet and however large `longest`. That is as
+    far as the rule goes: it measures area, and a sheet that is all but flat and all but round
+    can pass it by a hair. And it errs towards leaving open: a sheet that small with a real
+    hole in it keeps its hole, and so does one that sides of three triangles cut up small."""
     loops, loose = open_loops(mesh.P, mesh.tris)
+    if loops:
+        piece, area = pieces(mesh.P, mesh.tris, plain=True)
+        joined = welded(mesh.P, mesh.tris)
+        whole = (joined[:, 0] != joined[:, 1]) & (joined[:, 1] != joined[:, 2]) & (joined[:, 2] != joined[:, 0])
+        # An open edge is one whole triangle's (open_loops counts no other), so the way that triangle runs it names the
+        # triangle. A triangle the weld has closed up may run the same two corners: it is a line, and is not asked.
+        whose = {(int(tri[k]), int(tri[(k + 1) % 3])): i for i, tri in enumerate(mesh.tris) if whole[i] for k in range(3)}
     P, UV, page, tris = [], [], [], []
-    closed, left = [], []
+    closed, left, outlines = [], [], []
     for ring in loops:
         a, b = np.array([e[0] for e in ring]), np.array([e[1] for e in ring])
         round_it = float(np.linalg.norm(mesh.P[b] - mesh.P[a], axis=1).sum())
         if round_it > longest:
             left.append(round_it)
+            continue
+        sheets = sorted({int(piece[whose[edge]]) for edge in ring})       # every edge's, so the answer does not hang on where the loop is begun
+        if sum(float(area[sheet]) for sheet in sheets) <= round_it * round_it / (4 * np.pi):
+            outlines.append(round_it)
             continue
         closed.append(round_it)
         middle = mesh.P[a].mean(axis=0)
@@ -341,18 +453,26 @@ def close_holes(mesh, longest):
                np.concatenate([mesh.tris, np.array(tris, np.int64).reshape(-1, 3)]))
     return out, dict(longest=longest, closed=len(closed), trianglesAdded=len(tris),
                      longestClosed=round(max(closed), 3) if closed else None,
-                     leftOpen=len(left), shortestLeftOpen=round(min(left), 3) if left else None, looseEdges=loose)
+                     leftOpen=len(left), shortestLeftOpen=round(min(left), 3) if left else None,
+                     outlinesLeft=len(outlines), looseEdges=loose)
 
 
 # --- one thing -------------------------------------------------------------------------------------------
 
-def build(cfg, scan, thing):
+def build(cfg, scan, thing, usual=None):
     """One of a config's things out of the scan's mesh: (mesh, facts). The mesh is in the scan's
-    frame with each corner's texture position in its own page; `facts` counts what each stage
-    took and left. Refuses, by the thing's id, a box that holds none of the mesh and a thing none
-    of whose pieces is as large as its `leastArea`."""
+    frame, standing on the floor's plane (settled), with each corner's texture position in its
+    own page; `facts` counts what each stage took and left. `usual` is the scan's usual texels
+    a metre (usual_density), worked out here when it is not given. Refuses, by the thing's id,
+    a box that holds none of the mesh and a thing none of whose pieces is as large as its
+    `leastArea`."""
     wmap = roomlib.wall_map(cfg)
     floor_z = cfg["transform"]["floorZ"]
+    if usual is None:
+        usual = usual_density(scan.P, scan.UV, scan.tris)
+    scanned = scan.P
+    on_plane, laid = settled(scan.P, floor_z)
+    scan = scan._replace(P=on_plane)
     boxes = [(wmap[b["wall"]], b["u"], b["d"]) for b in thing["walls"]]
     tris = cut(scan.P, scan.tris, floor_z, boxes, thing["y"])
     if not len(tris):
@@ -363,7 +483,7 @@ def build(cfg, scan, thing):
     floor_count = in_box - len(tris)
     if not len(tris):
         raise SystemExit(f"thing {thing['id']}: its box holds only the floor (every triangle lies within {FLOOR * 100:g} cm of it, or touches it and lies level)")
-    seen = pictured(scan.P, scan.UV, tris)
+    seen = pictured(scanned, scan.UV, tris, usual)        # as the scan has them: laid on the plane a triangle is shorter, and its picture would read finer than it is
     tris = tris[seen]
     drops = thing.get("drop", [])
     keep = outside_boxes(scan.P, tris, floor_z, boxes[0][0], drops)
@@ -380,6 +500,8 @@ def build(cfg, scan, thing):
     facts["pieces"] = dict(leastArea=thing["leastArea"], kept=int(large.sum()), dropped=int((~large).sum()),
                            keptArea=round(float(area[large].sum()), 4), droppedArea=round(float(area[~large].sum()), 4),
                            largestDropped=round(float(area[~large].max()), 4) if (~large).any() else None)
+    used = np.unique(tris)
+    facts["floor"] = dict(cornersLaid=int(laid[used].sum()), lowest=round(float((scanned[used, 2] - floor_z).min()), 4))
     across = scan.page[tris]
     if (across.min(axis=1) != across.max(axis=1)).any():
         raise SystemExit(f"thing {thing['id']}: a triangle's corners lie on two texture pages: the mesh dump is not one this step can colour")
@@ -411,14 +533,36 @@ def page_grid(count):
 
 def own_texels(mesh, number, side):
     """Which texels of one texture page (a square of `side` texels) the mesh's triangles on that
-    page lie over: each triangle's place in the page with its outline, and OWN_MARGIN texels
-    round it (a sample between texels reads its neighbours too)."""
-    from scipy.ndimage import binary_dilation  # noqa: PLC0415 - only this step needs scipy
-    mask = Image.new("1", (side, side), 0)
-    draw = ImageDraw.Draw(mask)
+    page read: every texel whose centre lies within OWN_REACH texels, each way, of a triangle's
+    place in the page. A sample taken anywhere on a triangle reads the four texels whose centres
+    stand round it, and over the whole triangle those are these texels and no others. It is
+    worked out on the triangle itself and not by filling its outline: a triangle thinner than a
+    texel passes between the texels' centres, and a fill gives it none of them, or a few apart.
+
+    A texel is one of them when the square of OWN_REACH texels each way round its centre meets
+    the triangle. Two such shapes are apart only where a straight line parts them, and where one
+    does, one of five does: a line along the columns, one along the rows (the columns and rows
+    looked at below are those neither of these parts from the triangle), or one along a side of
+    the triangle. A triangle whose corners lie on one line, or on one point, is held to the same
+    test and comes out as that line or point."""
+    own = np.zeros((side, side), bool)
     for tri in mesh.tris[mesh.page[mesh.tris[:, 0]] == number]:
-        draw.polygon([(float(u) * side, float(v) * side) for u, v in np.clip(mesh.UV[tri], 0, 1)], fill=1, outline=1)
-    return binary_dilation(np.asarray(mask, bool), iterations=OWN_MARGIN)
+        at = np.clip(mesh.UV[tri], 0, 1) * side                     # its corners in texels: column (u), row (v from the top)
+        first = np.maximum(np.ceil(at.min(axis=0) - OWN_REACH - 0.5), 0).astype(np.int64)
+        last = np.minimum(np.floor(at.max(axis=0) + OWN_REACH - 0.5), side - 1).astype(np.int64)
+        if (last < first).any():
+            continue
+        column, row = np.meshgrid(np.arange(first[0], last[0] + 1) + 0.5, np.arange(first[1], last[1] + 1) + 0.5)
+        near = np.ones(column.shape, bool)
+        for k in range(3):
+            a, b = at[k], at[(k + 1) % 3]
+            nc, nr = a[1] - b[1], b[0] - a[0]                       # square to the side a-b: its part along the columns, and along the rows
+            corners = at[:, 0] * nc + at[:, 1] * nr                 # how far along that direction the triangle lies,
+            centre = column * nc + row * nr                         # each texel's centre,
+            reach = OWN_REACH * (abs(nc) + abs(nr))                 # and how far its square reaches either side of it
+            near &= (centre + reach >= corners.min()) & (centre - reach <= corners.max())
+        own[first[1]:last[1] + 1, first[0]:last[0] + 1] |= near
+    return own
 
 
 def only_its_own(image, own):
@@ -516,10 +660,21 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def frame(cfg, thing):
+    """What a thing's cut hangs on besides its own config entry: where the floor's plane is and how
+    the planner's frame lies in the scan's (the room's transform, less its note), and each of its
+    walls' frames in the scan (roomlib.walls: they follow from the transform and the outline). The
+    report keeps it, so that a publish can tell a file cut before the room, or a wall, was moved."""
+    wmap = roomlib.wall_map(cfg)
+    return dict(transform={key: value for key, value in cfg["transform"].items() if key != "note"},
+                walls={box["wall"]: {key: list(wmap[box["wall"]][key]) for key in ("cornerE57", "uE57", "normalE57")} for box in thing["walls"]})
+
+
 def entry(thing, positions, tris, facts, files):
     """One thing's entry in proj/things.json. Its first keys are the record's (survey.json's
-    `things` block takes them as they stand); `config` is the thing as the config gave it, so a
-    later publish can tell a file cut for another box; `files` is each file's size and SHA-256."""
+    `things` block takes them as they stand); then what each stage did (`facts`, among them the
+    step's `frame`); `config` is the thing as the config gave it, so a later publish can tell a
+    file cut for another box; `files` is each file's size and SHA-256."""
     mesh_name, picture_name = roomlib.thing_files(thing["id"])
     return dict(id=thing["id"], name=thing["name"], mesh=mesh_name, picture=picture_name,
                 vertices=int(len(positions)), triangles=int(len(tris)),
@@ -552,12 +707,19 @@ def load_page(number, folder=SCAN):
 
 
 def run(room, out="proj"):
-    """The things step: writes each thing's two files and proj/things.json (cwd: the work directory)."""
+    """The things step: writes each thing's two files and proj/things.json (cwd: the work directory).
+    The report is taken away first and written last, whole or not at all (through a file beside
+    it that is then given its name): a step that is stopped half way leaves no report, and a
+    publish says the step has not run."""
     things = room.things()
+    report = os.path.join(out, REPORT)
+    if os.path.exists(report):
+        os.remove(report)
     scan = load_scan() if things else None
+    usual = usual_density(scan.P, scan.UV, scan.tris) if things else None
     entries = []
     for thing in things:
-        mesh, facts = build(room.cfg, scan, thing)
+        mesh, facts = build(room.cfg, scan, thing, usual)
         picture, uv, pages = pack(mesh, load_page)
         positions = planner_positions(room.cfg, mesh.P)
         data = mesh_bytes(positions, uv, mesh.tris)
@@ -571,13 +733,14 @@ def run(room, out="proj"):
         with open(picture_path, "rb") as f:
             encoded = f.read()
         files = {mesh_name: dict(bytes=len(data), sha256=sha256(data)), picture_name: dict(bytes=len(encoded), sha256=sha256(encoded))}
-        facts = dict(facts, pages=pages, pictureSize=[int(picture.shape[1]), int(picture.shape[0])])
+        facts = dict(facts, pages=pages, pictureSize=[int(picture.shape[1]), int(picture.shape[0])], usualDensity=usual, frame=frame(room.cfg, thing))
         entries.append(entry(thing, positions, mesh.tris, facts, files))
         low, high = entries[-1]["bounds"]["min"], entries[-1]["bounds"]["max"]
         print(f"thing {thing['id']}: {len(positions)} corners, {len(mesh.tris)} triangles, {facts['area']} m2, {len(pages)} pages, "
               f"x {low[0]:.3f}..{high[0]:.3f} y {low[1]:.3f}..{high[1]:.3f} z {low[2]:.3f}..{high[2]:.3f}; "
               f"pieces kept {facts['pieces']['kept']}, dropped {facts['pieces']['dropped']}")
-    with open(os.path.join(out, REPORT), "w", encoding="utf-8", newline="\n") as f:
+    with open(report + ".part", "w", encoding="utf-8", newline="\n") as f:
         json.dump(dict(things=entries), f, indent=1)
         f.write("\n")
+    os.replace(report + ".part", report)
     print(f"things: {len(entries)} written")
