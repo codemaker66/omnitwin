@@ -69,9 +69,11 @@ const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes)
 const text = (bytes: Uint8Array): string => Buffer.from(bytes).toString("utf-8");
 
 /**
- * A file as it was published. A JSON file is text to git, and a Windows
- * checkout may have turned its line ends into CRLF; the record's count and
- * hash are of the published bytes, which are what a Linux build serves.
+ * A file as it was published. A published set is byte-exact in git
+ * (.gitattributes), so a checkout holds each file as published. A JSON file
+ * that a tool or an older checkout has given CRLF line ends is read as the
+ * published file all the same: the record's count and hash are of the
+ * published bytes, which are what a Linux build serves.
  */
 function asPublished(name: string, bytes: Uint8Array): Uint8Array {
   return name.endsWith(".json") ? Buffer.from(Buffer.from(bytes).toString("latin1").replace(/\r\n/g, "\n"), "latin1") : bytes;
@@ -199,6 +201,7 @@ describe("what holds an entry to its files", () => {
   });
 
   it("reads a checkout's CRLF index as the file published", () => {
+    // The folder is byte-exact in git, so the index on disk is as published on every checkout, Windows' too.
     const index = text(bytesOf("detail/index.json"));
     expect(index).not.toContain("\r\n");
     expect(setFaults(saloon, altered((set) => set.set("detail/index.json", Buffer.from(index.replace(/\n/g, "\r\n"), "utf-8"))))).toEqual([]);
@@ -246,7 +249,7 @@ describe("the Saloon as listed, through the planner's own load", () => {
 
     // What stands in the room came with it. Each thing's mesh file, as the survey tools wrote it, was read by
     // the planner's own reader and held by the load to the counts and the bounds its record gives; here it is
-    // held to the room as well: nothing of it under the floor, and its lowest corner on the floor.
+    // held to the room as well: nothing of it under the floor, and its lowest corner within 2 cm of the floor.
     const listed = room.record.things ?? [];
     expect(listed.map((thing) => thing.id)).toEqual(["piano", "counter"]);
     expect(room.things.map((thing) => [thing.id, thing.positions.length / 3, thing.indices.length / 3, thing.picture]))

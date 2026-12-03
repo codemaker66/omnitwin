@@ -393,6 +393,16 @@ describe("loading a surveyed room's things", () => {
       /^thing "piano"'s mesh ends at 1\.0000 m along y where the record's bounds end at 1\.0011 m, 1\.10 mm apart: /,
     ],
     [
+      // The low end of an axis is held as the high end is: the piano stands on the floor, and here the record says 5 mm under it.
+      "its own box is 5 mm from the record's bounds at the low end of an axis",
+      () => saloonWithThings((record) => {
+        const piano = record.things?.[0];
+        if (piano !== undefined) piano.bounds.min[1] = -0.005;
+      }),
+      null, { reason: "geometry" },
+      /^thing "piano"'s mesh starts at 0\.0000 m along y where the record's bounds start at -0\.0050 m, 5\.00 mm apart: /,
+    ],
+    [
       // A box of the piano's counts and so of its size, standing somewhere else: every check before the bounds passes it.
       "it is another mesh of the same counts, standing elsewhere", saloonWithThings,
       () => new Response(encodeThingFile(boxThing([0, 0, 0], [1, 1, 1])), { status: 200 }),
