@@ -257,9 +257,9 @@ class Unreadable(Exception):
 
 
 def read_config(path):
-    """The config as parsed JSON, or Unreadable: a file that is not there, is not UTF-8 or is not
-    JSON has nothing to check field by field, so it is named as that rather than left to a
-    traceback."""
+    """The config as parsed JSON, or Unreadable: a file that is not there, is not UTF-8, is not JSON
+    or holds a number Python does not read has nothing to check field by field, so it is named as
+    that rather than left to a traceback."""
     try:
         with open(path, "rb") as f:
             text = f.read().decode("utf-8")
@@ -271,6 +271,10 @@ def read_config(path):
         return json.loads(text)
     except json.JSONDecodeError as exc:
         raise Unreadable(f"{path}: not JSON ({exc.msg} at line {exc.lineno}, column {exc.colno})") from exc
+    except ValueError as exc:
+        # Well-formed JSON all the same: Python reads a whole number of 4,300 digits at most (its guard against a
+        # text made to stall the reader) and says so with a plain ValueError, which names the limit and the length.
+        raise Unreadable(f"{path}: holds a number that cannot be read ({str(exc).split(';')[0]})") from exc
 
 
 def check_unique(rep, label, items, key="id"):
@@ -308,7 +312,9 @@ def check_outline(rep, room):
         if abs(cross) < 1e-12 and dot < 0:
             rep.error(f"walls: the outline doubles back at vertex {i}")
     area = roomlib.signed_area(verts)
-    if area <= 0:
+    if not math.isfinite(area):     # corners so far apart that their products are no numbers: no comparison below holds of such an area
+        rep.error(f"walls: the outline's area cannot be worked out ({area}): its corners lie too far apart to measure")
+    elif area <= 0:
         rep.error(f"walls: signed area {area:.3f} m2; the outline must run counter-clockwise seen from above (from +x towards -z)")
     perimeter = sum(math.hypot(verts[(i + 1) % n][0] - verts[i][0], verts[(i + 1) % n][1] - verts[i][1]) for i in range(n))
     rep.fact(f"outline: {n} walls, area {abs(area):.3f} m2, perimeter {perimeter:.3f} m")
@@ -952,6 +958,43 @@ def check_survey(rep, room, wmap):
         rep.fact(f"survey: {len(views)} wall tiles, {sum(v['pixels'][0] * v['pixels'][1] for v in views) / 1e6:.1f} Mpx")
 
 
+def unusable_numbers(node, path="$"):
+    """Where a config holds a number that is no finite float, as (path, value): an infinity or a NaN (the
+    schema says only "number", and Python's JSON reader takes both words), or a whole number too large to be a
+    float (the reader takes one of up to 4,300 digits). The geometry below adds, compares and rounds: with such
+    a number it ends in an exception or, worse, in comparisons that are all false. (A true or a false is a
+    whole number to Python, 1 or 0, and is never one of these.)
+
+    That is all this holds. A finite float can still be of no use to the geometry (a corner at 1e16, a tile
+    length of 5e-324): the schema bounds few of a config's numbers, and such a one is not looked for here."""
+    if isinstance(node, (int, float)):
+        try:
+            finite = math.isfinite(float(node))
+        except OverflowError:
+            finite = False
+        if not finite:
+            yield path, node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from unusable_numbers(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from unusable_numbers(value, f"{path}[{i}]")
+
+
+def why_unusable(value):
+    """What is wrong with a number unusable_numbers() names, said of the number itself: an infinity or a NaN
+    is not a finite number; a whole number is finite however long, and is too large to be a float. A long one
+    is shown by its first digits and their count."""
+    if isinstance(value, float):
+        return f"{value!r} is not a finite number"
+    try:
+        shown = repr(value)
+    except ValueError:              # one handed in from Python with more digits than Python writes out (4,300)
+        return "a whole number too long to write out is too large to be a float"
+    return f"{shown if len(shown) <= 24 else shown[:21] + '...'} ({len(shown.lstrip('-'))} digits) is too large to be a float"
+
+
 def check(room, schema, manifest):
     rep = Report()
     try:
@@ -974,6 +1017,10 @@ def check(room, schema, manifest):
         rep.fact(f"schema: built-in validator and jsonschema {version('jsonschema')} (Draft 2020-12)")
     if rep.errors:
         return rep          # the geometry assumes a well-formed config
+    for path, value in unusable_numbers(room):
+        rep.error(f"{path}: {why_unusable(value)}")
+    if rep.errors:
+        return rep          # ... whose numbers are finite floats (the schema's faults are said first, alone)
     for label, items in [("segments", room["walls"]["segments"]), ("openings", room["openings"]),
                          ("stations", room["stations"]), ("fittings", room["fittings"]),
                          ("occluders", room["occluders"]), ("freeStanding", room["freeStanding"]),

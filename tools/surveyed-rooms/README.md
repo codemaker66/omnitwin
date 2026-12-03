@@ -434,8 +434,13 @@ room that publishes its record, writing it prints any fault and `--publish` refu
 nothing copied.
 A fault a config can carry is refused before any build: `check_room.py` matches the schema's
 patterns whole in the same way and holds every date (`source.captured` among them) to the
-calendar, and the schema takes `survey.publish.revision` from 1 only; for a room that publishes its
-record, the build's own check also refuses a config with no revision.
+calendar, and the schema takes `survey.publish.revision` from 1 only. Before it looks at any
+geometry it also refuses, by its place in the file, a number that is no finite float: an
+infinity or a NaN (Python's JSON reader takes both words), or a whole number too large to be a
+float. A file that holds a whole number of more than 4,300 digits is refused unread, since
+Python reads none so long. That is all it holds of a number's size: the schema bounds few of
+them, and a finite number of no use to the geometry (a corner at 1e16) is not looked for. For a
+room that publishes its record, the build's own check also refuses a config with no revision.
 The proof that the reader takes a real record is its own parser run over it: see Proofs.
 
 `SURVEYED_ROOMS_TEST_DEPTH_SIZE` (tests only) shrinks the depth maps (gate B21);

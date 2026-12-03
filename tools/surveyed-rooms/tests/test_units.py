@@ -1947,6 +1947,30 @@ class Things(unittest.TestCase):
         self.assertEqual((facts["drop"], len(mesh.tris), facts["floor"]), (dict(boxes=1, triangles=1), 16, dict(cornersLaid=4, lowest=-0.013)))
         # Its centre is taken as it stands on the plane, not as scanned: as scanned it lies 4 mm lower (0.1225), and a box from 0.125 would miss it.
         self.assertEqual(things.build(self.CFG, self.join(scan, tent), dict(thing, drop=[dict(box, y=[0.125, 0.15])]))[1]["drop"]["triangles"], 1)
+        # A shallower side of such a tent, 50 degrees from level (its floor corner 16 cm out), stays as well:
+        # nothing between 45 degrees and upright is taken because a corner of it was laid on the plane.
+        shallow = things.Mesh(self.in_frame([(1.2, 0.5, 0.19025), (1.3, 0.5, 0.19025), (1.25, 0.66, -0.013)]),
+                              np.array([(0.2, 0.6), (0.6, 0.6), (0.4, 0.2)]), np.full(3, 6), np.array([(0, 1, 2)]))
+        on_plane, _ = things.settled(shallow.P, 0.5)
+        self.assertAlmostEqual(float(np.degrees(np.arccos(things.upright(on_plane, shallow.tris)[0]))), 49.9, places=1)
+        mesh, facts = things.build(self.CFG, self.join(scan, shallow), thing)
+        self.assertEqual((facts["cut"]["ofTheFloor"], len(mesh.tris)), (4, 17))
+        # ... and so at every lean between: such a side stays from 46 degrees from level to 89 (the Saloon's
+        # piano keeps three with a laid corner, at 49, 50 and 52 degrees; its legs' own faces stand at 88 and more).
+        for lean in range(46, 90):
+            out = 0.19025 / np.tan(np.radians(lean))                                                   # how far before the face its floor corner lies
+            on_plane, laid = things.settled(self.in_frame([(1.2, 0.5, 0.19025), (1.3, 0.5, 0.19025), (1.25, 0.5 + out, -0.013)]), 0.5)
+            self.assertAlmostEqual(float(np.degrees(np.arccos(things.upright(on_plane, tent.tris)[0]))), lean, places=6)
+            self.assertEqual((laid.tolist(), len(things.off_floor(on_plane, tent.tris, 0.5))), ([False, False, True], 1), lean)
+        # How a face lies is judged as it stands once its corners are laid, which is how it is drawn. This one
+        # runs from two corners 4 cm under the plane, 5 cm before the leg's face, up to 3 cm on the face: as
+        # scanned it rises 7 cm in 5 (54 degrees, a face that stands); laid, 3 cm in 5 (31 degrees): the floor's.
+        skirt = things.Mesh(self.in_frame([(1.2, 0.55, -0.04), (1.3, 0.55, -0.04), (1.25, 0.5, 0.03)]),
+                            np.array([(0.2, 0.2), (0.6, 0.2), (0.4, 0.6)]), np.full(3, 7), np.array([(0, 1, 2)]))
+        self.assertEqual(len(things.off_floor(skirt.P, skirt.tris, 0.5)), 1)                           # as scanned it would stay
+        self.assertEqual(len(things.off_floor(things.settled(skirt.P, 0.5)[0], skirt.tris, 0.5)), 0)
+        mesh, facts = things.build(self.CFG, self.join(scan, skirt), thing)
+        self.assertEqual((facts["cut"], len(mesh.tris)), (dict(triangles=21, ofTheFloor=5, withoutPicture=0), 16))
 
     def test_a_face_the_scan_has_no_picture_of_is_left_out(self):
         """pictured: a triangle whose picture is thinner than NO_PICTURE of the scan's usual (usual_density:
@@ -2135,9 +2159,11 @@ class Things(unittest.TestCase):
         halves = things.Mesh(self.in_frame([(1.0, 0.5, 0.2), (2.0, 0.5, 0.2), (2.0, 0.5, 1.2), (1.0, 0.5, 1.2),      # a square of two triangles on its diagonal
                                             (1.0, 0.5, 0.2), (1.0, 0.5, 0.2005), (2.0, 0.5, 1.2)]),                  # the needle, along that diagonal
                              np.full((7, 2), 0.5), np.full(7, 9), np.array([(0, 1, 2), (0, 2, 3), (4, 5, 6)]))
-        label, area = things.pieces(halves.P, halves.tris, plain=True)
-        self.assertEqual((label[0], label[1], len(area)), (0, 0, 2))
-        self.assertTrue(abs(area[0] - 1.0) < 1e-9 and area[1] < 1e-3, area)
+        for needle in ((4, 5, 6), (6, 4, 5), (5, 6, 4)):                                  # whichever two of its corners the weld makes one
+            turned = halves._replace(tris=np.array([(0, 1, 2), (0, 2, 3), needle]))
+            label, area = things.pieces(turned.P, turned.tris, plain=True)
+            self.assertEqual((label[0], label[1], len(area)), (0, 0, 2), needle)
+            self.assertTrue(abs(area[0] - 1.0) < 1e-9 and area[1] < 1e-3, area)
         self.assertEqual(len(things.pieces(halves.P, halves.tris)[1]), 1)                 # joined side to side, the needle is the sheet's
         # More corners than 16 bits count: a side's number is made of its two corners' numbers multiplied, and
         # in 32 bits the side of corners 61,400 and 69,000 would have the number of the side of 46 and 4,412.
@@ -2346,6 +2372,28 @@ class Things(unittest.TestCase):
         # and where the sheets its edges are on are small together, it is an outline whatever the piece's size
         with mock.patch.object(things, "pieces", lambda P, tris, plain=False: (label, np.array([0.004, 0.005]))):
             self.assertEqual([things.close_holes(holed, 0.5)[1][key] for key in ("closed", "outlinesLeft")], [0, 1])
+        # Their areas are ADDED, every edge's: here each of the hole's four edges is on a sheet of its own of
+        # 0.0035 m2. Any three of them make 0.0105, under the circle's 0.0127; the four make 0.014, and it is closed.
+        label = np.zeros(len(holed.tris), np.int64)
+        for k, edge in enumerate(ring):
+            label[next(i for i, tri in enumerate(holed.tris) for j in range(3) if (int(tri[j]), int(tri[(j + 1) % 3])) == edge)] = k + 1
+        with mock.patch.object(things, "pieces", lambda P, tris, plain=False: (label, np.array([0.966, 0.0035, 0.0035, 0.0035, 0.0035]))):
+            self.assertEqual([things.close_holes(holed, 0.5)[1][key] for key in ("closed", "outlinesLeft")], [1, 0])
+        with mock.patch.object(things, "pieces", lambda P, tris, plain=False: (label, np.array([0.966, 0.0035, 0.0035, 0.0035, 0.002]))):
+            self.assertEqual([things.close_holes(holed, 0.5)[1][key] for key in ("closed", "outlinesLeft")], [0, 1])       # 0.0125 together
+        # An open edge is asked of the whole triangle that has it. A triangle the weld has closed up may run the
+        # same two corners (here one lies along each side of a three-sided hole): it is a line, and whether it is
+        # listed before or after the sheet, and whichever two of its corners the weld makes one, the hole is the
+        # sheet's and is closed.
+        three = self.without(sheet, [45])                                    # one triangle out: a hole 0.341 m round
+        (rim,) = [ring_ for ring_ in things.open_loops(three.P, three.tris)[0] if len(ring_) == 3]
+        extra = np.array([three.P[a] + (0.0, 0.0, 0.0005) for a, _ in rim])  # a second corner half a millimetre from each edge's first
+        for turn in range(3):                                                # (a, b, a'), (a', a, b), (b, a', a): each runs its edge from a to b
+            needles = np.array([np.roll((a, b, len(three.P) + k), turn) for k, (a, b) in enumerate(rim)])
+            for order in (np.concatenate([three.tris, needles]), np.concatenate([needles, three.tris])):
+                needled = things.Mesh(np.concatenate([three.P, extra]), np.concatenate([three.UV, three.UV[[a for a, _ in rim]]]),
+                                      np.concatenate([three.page, three.page[[a for a, _ in rim]]]), order)
+                self.assertEqual([things.close_holes(needled, 0.5)[1][key] for key in ("closed", "trianglesAdded", "outlinesLeft")], [1, 3, 0], turn)
         # A hole in a flat part is closed where the part is larger than the hole's circle: 0.08 m2 round a hole 0.4 m round (0.013 m2).
         ring = self.without(self.sheet((1.0, 0.5, 0.2), (0.3, 0, 0), (0, 0, 0.3), 3, 3), [4, 9 + 4])
         self.assertEqual([things.close_holes(ring, 0.5)[1][key] for key in ("closed", "outlinesLeft", "leftOpen")], [1, 0, 1])

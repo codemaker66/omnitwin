@@ -240,6 +240,10 @@ class MalformedConfigs(unittest.TestCase):
             saloon = f.read()
         cls.truncated = cls.raw("saloon-truncated.room.json", saloon[: len(saloon) // 2])
         cls.missing = os.path.join(T0, "no-such.room.json")
+        # Well-formed JSON whose one number has more digits than Python reads (4,300, where it has that guard:
+        # a Python without it reads the number, and the schema refuses what it finds).
+        cls.digits = cls.raw("saloon-digits.room.json", b'{"schemaVersion": ' + b"1" * 4301 + b"}\n")
+        cls.digits_said = "holds a number that cannot be read (" if hasattr(sys, "get_int_max_str_digits") else "schema $"
 
     @staticmethod
     def raw(name, data):
@@ -262,6 +266,7 @@ class MalformedConfigs(unittest.TestCase):
         self.assertIn("schema $: expected object", self.refusal(self.raw("saloon-array.room.json", b"[1, 2, 3]\n")))
         self.assertIn("not UTF-8 (", self.refusal(self.raw("saloon-latin.room.json", b'{"name": "Caf\xe9"}\n')))
         self.assertIn("cannot be read (", self.refusal(self.missing))
+        self.assertIn(self.digits_said, self.refusal(self.digits))
 
     def test_a_good_config_opens_with_its_report(self):
         for path in (GH, SALOON):
@@ -270,7 +275,7 @@ class MalformedConfigs(unittest.TestCase):
 
     def test_the_driver_refuses_in_every_mode_and_writes_nothing(self):
         no_transform, _ = variant(SALOON, "saloon-no-transform.room.json", lambda room: room.pop("transform"))
-        for path, want in ((no_transform, "schema $: missing transform"), (self.truncated, "not JSON (")):
+        for path, want in ((no_transform, "schema $: missing transform"), (self.truncated, "not JSON ("), (self.digits, self.digits_said)):
             for mode in (("--plan",), ("--list",), ("--only", "check:1"), ()):
                 shutil.rmtree(self.WORK, ignore_errors=True)
                 r = py("build-room.py", path, self.WORK, *mode)
@@ -297,11 +302,13 @@ class MalformedConfigs(unittest.TestCase):
             self.assertFalse(os.path.exists(self.WORK), "the refusal wrote files")
 
     def test_the_checker_names_a_file_it_cannot_read(self):
-        for path, want in ((self.truncated, "not JSON ("), (self.missing, "cannot be read (")):
+        for path, want in ((self.truncated, "not JSON ("), (self.missing, "cannot be read ("), (self.digits, self.digits_said)):
             r = py("check_room.py", path)
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn(want, r.stdout)
-            self.assertIn("FAILED (1 errors, 0 warnings)", r.stdout)
+            self.assertIn("FAILED (", r.stdout)
+            if want != "schema $":
+                self.assertIn("FAILED (1 errors, 0 warnings)", r.stdout)
             self.assertNotIn("Traceback", r.stderr)
 
 
@@ -346,6 +353,57 @@ class CheckRoom(unittest.TestCase):
         for name in ("grand-hall", "saloon", "reception-room", "robert-adam-room"):
             rep = check(roomlib.load(os.path.join(ROOMS, f"{name}.room.json")), manifest=False)
             self.assertEqual(rep.errors, [], name)
+
+    def test_a_number_that_is_no_finite_float_is_refused_by_its_place(self):
+        """Python's reader takes Infinity and NaN as numbers, and a whole number of up to 4,300 digits; the
+        schema passes all three. The geometry adds, compares and rounds, so each is refused by where it stands,
+        before any of the geometry is looked at: not by a traceback, and not by an OK because every comparison
+        with a NaN is false. Only that is held here. A finite float can still be of no use to the geometry (a
+        corner at 1e16), and nothing says such a one is refused."""
+        def long(sign=""):                                                    # a whole number of 401 digits, as far as it is shown
+            return f"{(sign + '1' + '0' * 400)[:21]}... (401 digits) is too large to be a float"
+        for change, want in (
+                (lambda r: r["survey"]["floorPhoto"].__setitem__("ppm", 10 ** 400), "$.survey.floorPhoto.ppm: " + long()),
+                (lambda r: r["walls"]["vertices"][0].__setitem__(1, float("nan")), "$.walls.vertices[0][1]: nan is not a finite number"),
+                (lambda r: r["walls"]["vertices"][3].__setitem__(0, -10 ** 400), "$.walls.vertices[3][0]: " + long("-")),
+                (lambda r: r["edits"][-1]["from"].__setitem__("dx", float("inf")), ".from.dx: inf is not a finite number"),
+                (lambda r: r["edits"][-1]["x"].__setitem__(1, 10 ** 400), ".x[1]: " + long()),
+                (lambda r: r["things"][0]["walls"][0]["u"].__setitem__(1, float("-inf")), "$.things[0].walls[0].u[1]: -inf is not a finite number")):
+            said = self.errors(change)
+            self.assertIn(want, said)
+            self.assertEqual(said.count("\n"), 0, said)                       # that line and no other: nothing else was looked at
+
+        def two(r):                                                           # every such number is named, not the first alone
+            r["walls"]["vertices"][0][1] = float("nan")
+            r["things"][0]["y"][1] = float("inf")
+        self.assertEqual(sorted(self.errors(two).split("\n")),
+                         ["$.things[0].y[1]: inf is not a finite number", "$.walls.vertices[0][1]: nan is not a finite number"])
+
+        def both(r):                                                          # the schema's faults are said first, and alone
+            r["transform"]["quarterTurns"] = 7
+            r["walls"]["vertices"][0][1] = float("nan")
+        said = self.errors(both)
+        self.assertIn("$.transform.quarterTurns", said)
+        self.assertNotIn("is not a finite number", said)
+        # A whole number handed in from Python with more digits than Python writes out is named without being
+        # written out (the reader takes none so long: MalformedConfigs).
+        room = roomlib.load(SALOON)
+        room["survey"]["floorPhoto"]["ppm"] = 10 ** 5000
+        self.assertEqual(check(room, manifest=False).errors,
+                         ["$.survey.floorPhoto.ppm: a whole number too long to write out is too large to be a float"])
+        # A float so large that the outline's area overflows (one corner of the Saloon at 1e308 or -1e308): the
+        # area is then no number (the corner's z) or an endless one (its x), and the outline is refused as
+        # that. Before, "area <= 0" was false of a NaN and of an endless area, and the outline passed.
+        for k, value, area in ((1, 1e308, "nan"), (0, 1e308, "inf"), (0, -1e308, "-inf")):
+            said = self.errors(lambda r, k=k, value=value: r["walls"]["vertices"][0].__setitem__(k, value))
+            self.assertIn(f"walls: the outline's area cannot be worked out ({area})", said)
+            self.assertNotIn("counter-clockwise", said)                       # it is not said to run the wrong way round
+        # the configs as they stand hold none; a true or a false is 1 or 0 to Python, and is none either
+        for name in ("grand-hall", "saloon", "reception-room", "robert-adam-room"):
+            self.assertEqual(list(check_room.unusable_numbers(roomlib.load(os.path.join(ROOMS, f"{name}.room.json")))), [], name)
+        self.assertEqual(list(check_room.unusable_numbers(dict(a=True, b=[1, 2.5, "x", None, {"c": False}]))), [])
+        self.assertEqual([path for path, _ in check_room.unusable_numbers(dict(a=[1, {"b": float("nan")}], c=10 ** 400, d=-10 ** 400))],
+                         ["$.a[1].b", "$.c", "$.d"])
 
     def test_a_capture_date_not_on_the_calendar_fails_at_check(self):
         """survey.json's captured is source.captured, and the web's reader refuses a date that is not

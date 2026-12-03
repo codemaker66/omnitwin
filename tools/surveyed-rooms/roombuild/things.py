@@ -423,8 +423,11 @@ def close_holes(mesh, longest):
     loops, loose = open_loops(mesh.P, mesh.tris)
     if loops:
         piece, area = pieces(mesh.P, mesh.tris, plain=True)
-        # An open edge is one triangle's, so the way that triangle runs it names the triangle.
-        whose = {(int(tri[k]), int(tri[(k + 1) % 3])): i for i, tri in enumerate(mesh.tris) for k in range(3)}
+        joined = welded(mesh.P, mesh.tris)
+        whole = (joined[:, 0] != joined[:, 1]) & (joined[:, 1] != joined[:, 2]) & (joined[:, 2] != joined[:, 0])
+        # An open edge is one whole triangle's (open_loops counts no other), so the way that triangle runs it names the
+        # triangle. A triangle the weld has closed up may run the same two corners: it is a line, and is not asked.
+        whose = {(int(tri[k]), int(tri[(k + 1) % 3])): i for i, tri in enumerate(mesh.tris) if whole[i] for k in range(3)}
     P, UV, page, tris = [], [], [], []
     closed, left, outlines = [], [], []
     for ring in loops:
