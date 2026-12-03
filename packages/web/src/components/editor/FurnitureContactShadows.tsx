@@ -71,6 +71,14 @@ export function ambientShade(height: number): number {
 }
 /** Height above the floor the shadows lie at, metres (with a depth bias). */
 const LIFT = 0.002;
+/**
+ * The highest a piece may stand above the floor, metres, and keep the soft shade round it. A piece on the 5 cm dance
+ * floor keeps it: past the floor's edge the shade lies no more than that over the boards below, too little to show. On a
+ * 0.4 m staging deck or a table top the shade would hang in the air past the edge (a top table's chairs along the back
+ * of its staging), so a piece standing there keeps its contact line alone. The founder chose this on 3 December 2026
+ * (T-790), from the review's stills of both.
+ */
+export const SOFT_SHADE_UP_TO = 0.1;
 /** At this height and above, a piece in motion casts its lightest, widest shadow, metres. */
 const RAISED = 0.05;
 /** That shadow against one on the floor: lighter, and spread wider. */
@@ -120,10 +128,12 @@ export interface ContactShadowShape {
 
 /**
  * The shadow a catalogue piece casts, or null for pieces that cast none. A
- * piece standing on another (a deck, a platform, a table: its y over the
- * floor) leaves no soft shade round it, only its contact line: its shadow
- * lies at the support's height, and its soft shade would hang in the air past
- * the support's edge (a top table's chairs along the back of its staging).
+ * piece standing on a raised piece (a deck, a platform, a table: its y over
+ * the floor past SOFT_SHADE_UP_TO) leaves no soft shade round it, only its
+ * contact line: its shadow lies at the support's height, and its soft shade
+ * would hang in the air past the support's edge (a top table's chairs along
+ * the back of its staging). On the dance floor it keeps the shade it has on
+ * the floor.
  */
 export function contactShadowShape(item: CatalogueItem, placed: Pick<PlacedItem, "scale" | "clothed" | "y">): ContactShadowShape | null {
   const scale = normalizeFurnitureScale(placed.scale);
@@ -133,7 +143,7 @@ export function contactShadowShape(item: CatalogueItem, placed: Pick<PlacedItem,
   const round = item.tableShape === "round";
   const corner = round ? Math.min(halfWidth, halfDepth) : Math.min(0.06, halfWidth, halfDepth);
   // Heights are metres as they are (render space scales only across the floor: constants/scale.ts).
-  const ambient = placed.y > LIFT ? 0 : ambientShade(item.height * scale);
+  const ambient = placed.y > SOFT_SHADE_UP_TO ? 0 : ambientShade(item.height * scale);
   switch (item.category) {
     case "chair":
       return { halfWidth: halfWidth * 0.92, halfDepth: halfDepth * 0.92, corner: Math.min(0.08, halfWidth), strength: 0.5, under: 0.38, ambient };
