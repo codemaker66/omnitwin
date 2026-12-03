@@ -3,10 +3,10 @@
  "slug": "saloon",
  "revision": 1,
  "captured": "2026-07-11",
- "configSha256": "5d15def03c8871c808599aeae918cc8ed7d6533d519cd25a0509370de1b73116",
+ "configSha256": "6b0441e1e85bbcecd12bdd5eaf8745eb7b4502714f1299ef8d48015f778ce216",
  "methodRevision": 2,
  "tools": {
-  "commit": "1d496f3059a648e4cb3171fe79512ceea71d97da",
+  "commit": "7e4f64174bfb259dda39239b1d4b4f2e349d8f51",
   "dirty": false,
   "relief": {
    "walls": {
@@ -1239,6 +1239,83 @@
    "frostedBelow": null
   }
  ],
+ "things": [
+  {
+   "id": "piano",
+   "name": "Grand piano",
+   "mesh": "thing-piano.bin",
+   "picture": "thing-piano.webp",
+   "vertices": 2561,
+   "triangles": 2154,
+   "bounds": {
+    "min": [
+     -6.013607501983643,
+     0.0,
+     1.9916439056396484
+    ],
+    "max": [
+     -4.143551349639893,
+     1.0141887664794922,
+     3.4892735481262207
+    ]
+   },
+   "source": "scan-mesh",
+   "repair": {
+    "mirror": null,
+    "holes": {
+     "longest": 0.9,
+     "closed": 38,
+     "trianglesAdded": 141,
+     "longestClosed": 0.713,
+     "leftOpen": 1,
+     "shortestLeftOpen": 1.249,
+     "outlinesLeft": 0,
+     "looseEdges": 597
+    }
+   }
+  },
+  {
+   "id": "counter",
+   "name": "Counter",
+   "mesh": "thing-counter.bin",
+   "picture": "thing-counter.webp",
+   "vertices": 1085,
+   "triangles": 1062,
+   "bounds": {
+    "min": [
+     5.275667190551758,
+     0.0,
+     -1.095848798751831
+    ],
+    "max": [
+     6.0243120193481445,
+     1.1176848411560059,
+     1.2078487873077393
+    ]
+   },
+   "source": "scan-mesh",
+   "repair": {
+    "mirror": {
+     "wall": "front",
+     "about": 3.55,
+     "keep": "right",
+     "trianglesBefore": 771,
+     "trianglesKept": 502,
+     "cornersOnThePlane": 61
+    },
+    "holes": {
+     "longest": 0.75,
+     "closed": 15,
+     "trianglesAdded": 58,
+     "longestClosed": 0.743,
+     "leftOpen": 7,
+     "shortestLeftOpen": 1.21,
+     "outlinesLeft": 0,
+     "looseEdges": 178
+    }
+   }
+  }
+ ],
  "files": {
   "walls-4096.webp": {
    "bytes": 941344,
@@ -1261,16 +1338,32 @@
    "sha256": "7543211cc40dc8a1732afbf31e47e6ffd0a4bf8b25892ab8a310875c53f7c79b"
   },
   "floor-1463.webp": {
-   "bytes": 336792,
-   "sha256": "7204a85907173be7a0bc6be8fbc20715d8acddfee38e03bc2223d5b424ec15c4"
+   "bytes": 337436,
+   "sha256": "9b000b9c1240933449731a0c085d78ed5765bdd43c03ddb59504d1daf73cd1a1"
   },
   "floor-732.webp": {
-   "bytes": 57456,
-   "sha256": "1b2d1cc937177554880bbd3afcd5f59bf8781e455d15d8a54c8ac38d085be438"
+   "bytes": 57510,
+   "sha256": "09c59c1eadf15359793b0007685c4eb806d655e79abb7582447b9450a974c509"
   },
   "ceiling-relief.bin": {
    "bytes": 35724,
    "sha256": "86e6ebf3a27891e269482673770919a44e965e0e2148a4ba4db80f9a65af29b9"
+  },
+  "thing-piano.bin": {
+   "bytes": 64160,
+   "sha256": "8c74d8e7b8d5bdd119822bbef690698d3f030512e3e9b889e7dcf93bfcfa6f85"
+  },
+  "thing-piano.webp": {
+   "bytes": 91002,
+   "sha256": "e698431d605fc089a0d98ec771a2808f570d5db4054b1ff055a81edb114647fa"
+  },
+  "thing-counter.bin": {
+   "bytes": 28088,
+   "sha256": "34bc8f0bf1d1cb8e38731dd915981095ffdd5f25ccdceae9acda1b1c556a3f99"
+  },
+  "thing-counter.webp": {
+   "bytes": 47244,
+   "sha256": "95d1a79e7220cd9746414fa532d4168b1d1b7f99d14f492361b97d27ff976612"
   }
  }
 }

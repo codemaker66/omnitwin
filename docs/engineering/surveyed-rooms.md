@@ -433,8 +433,11 @@ A record may list `things`: what stands in a room and is to stay in it (the Salo
 and its counter). Each is a cut from the scan's mesh, published as two files of the set and
 listed in `files` like the rest: a mesh, `thing-<id>.bin`, and the one picture that mesh wears,
 `thing-<id>.webp`. The reader takes both names from the record, as it does every file's. This is
-the web's side of the contract; the tools' step that cuts a thing and writes its files is a
-change of its own, and until a set built with it is published no room has things to draw.
+the web's side of the contract. The tools' side is the things step
+(`tools/surveyed-rooms/roombuild/things.py`; the tools' README says how a thing is cut, cleaned
+and packed), and the Saloon's set is the first published with things: its piano and its counter.
+The listing's own test loads that folder through `loadSurveyedRoom`, so the two files the tools
+wrote are read by this reader and held to the record before the set ships.
 
 **The mesh file** (`thing-mesh.ts`), little-endian throughout:
 

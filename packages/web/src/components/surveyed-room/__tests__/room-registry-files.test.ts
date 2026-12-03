@@ -167,8 +167,8 @@ describe("what holds an entry to its files", () => {
     return bytes;
   }
 
-  it("counts the Saloon's whole set: its record, its eight files, the tiles' index and 288 tiles", () => {
-    expect(files.size).toBe(298);
+  it("counts the Saloon's whole set: its record, its eight files, its two things' four, the tiles' index and 288 tiles", () => {
+    expect(files.size).toBe(302);
   });
 
   it("refuses a folder without its record, a file missing, and a file the record does not list", () => {
@@ -243,6 +243,20 @@ describe("the Saloon as listed, through the planner's own load", () => {
     const room = await loadSurveyedRoom(saloon);
     expect(room.record.slug).toBe(saloon.slug);
     expect(room.record.revision).toBe(saloon.revision);
+
+    // What stands in the room came with it. Each thing's mesh file, as the survey tools wrote it, was read by
+    // the planner's own reader and held by the load to the counts and the bounds its record gives; here it is
+    // held to the room as well: nothing of it under the floor, and its lowest corner on the floor.
+    const listed = room.record.things ?? [];
+    expect(listed.map((thing) => thing.id)).toEqual(["piano", "counter"]);
+    expect(room.things.map((thing) => [thing.id, thing.positions.length / 3, thing.indices.length / 3, thing.picture]))
+      .toEqual(listed.map((thing) => [thing.id, thing.vertices, thing.triangles, thing.picture]));
+    for (const thing of room.things) {
+      let lowest = Infinity;
+      for (let i = 1; i < thing.positions.length; i += 3) lowest = Math.min(lowest, thing.positions[i] ?? Infinity);
+      expect(lowest, thing.id).toBeGreaterThanOrEqual(0);
+      expect(lowest, thing.id).toBeLessThan(0.02);
+    }
 
     const chosen = saloon.opening;
     if (chosen === undefined) throw new Error("the Saloon's entry names no opening view");
