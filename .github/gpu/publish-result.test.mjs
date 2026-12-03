@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
 import { makeRequest, REPOSITORY } from './hosted-gate.mjs';
-import { authenticateMetadata, compareRequestFiles, requestArtifact, validateWorkerEvidence, publishResult, githubClient } from './publish-result.mjs';
+import { authenticateMetadata, compareRequestFiles, requestArtifact, validateWorkerEvidence, publishResult, githubClient,
+  READ_TIMEOUT_MS, BLOB_POST_TIMEOUT_MS, STATUS_POST_TIMEOUT_MS } from './publish-result.mjs';
 
 // Every GitHub identity/status/source envelope below is synthetic and all calls
 // are injected. Retained renderer samples are not newly authenticated evidence.
@@ -106,52 +107,194 @@ async function temporary(testBody) {
     await rm(parent, { recursive: true, force: true });
   }
 }
-async function publicationFixture(parent, { uncertain = false } = {}) {
+// A synthetic GitHub: statuses it holds are listed newest first, as the real API lists them, and a
+// fake clock moves only when a scripted call or an injected pause says so. Each POST takes the next
+// scripted outcome for its kind; with none left, GitHub accepts it and answers.
+const timedOut = () => { throw new Error('GitHub command timed out'); };
+const acceptedButTimedOut = (body, github) => { github.accept(body); github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut(); };
+const lostBeforeGitHub = (spentMs) => (_body, github) => { github.clock.ms += spentMs; timedOut(); };
+async function publicationFixture(parent, { blob = [], status = [], readFaults = {} } = {}) {
   const f = fixture(), requestDir = join(parent, 'request'), workerOutput = join(parent, 'worker'), repo = join(parent, 'repo');
   for (const path of [requestDir, workerOutput, repo]) await mkdir(path);
   for (const [name, bytes] of Object.entries(f.local)) await writeFile(join(requestDir, name), bytes);
   for (const [field, name] of Object.entries({ sourceBefore: 'source-before.json', sourceAfter: 'source-after.json',
     runtimeBefore: 'runtime-before.json', runtimeAfter: 'runtime-after.json', execution: 'execution.json' })) await writeFile(join(workerOutput, name), encode(f.worker[field]));
   await writeFile(join(workerOutput, 'results.json'), retained);
-  const archive = Buffer.from('SYNTHETIC ZIP; injected decoder only'); const posts = [];
+  const archive = Buffer.from('SYNTHETIC ZIP; injected decoder only'); const posts = [], sleeps = [], held = [];
+  const clock = { ms: f.nowMs };
+  const github = { clock, held,
+    accept: (body) => { const created = { ...body, id: 900 + held.length, creator: f.user, created_at: new Date(clock.ms).toISOString() };
+      held.push(created); return created; },
+    hold: (statusRecord) => { held.push(statusRecord); } };
+  // Reads made after the first POST (so after the intent) can be scripted to time out, a number of times per kind.
+  const faults = { run: 0, statuses: 0, ...readFaults };
+  const readFault = (kind) => { if (posts.length > 0 && faults[kind] > 0) { faults[kind]--; clock.ms += READ_TIMEOUT_MS; timedOut(); } };
   const api = { get: async (path) => {
     if (path === '/user') return f.user;
     if (path === `/repos/${REPOSITORY}`) return f.repository;
     if (path.endsWith('/artifacts?per_page=100&page=1')) return { artifacts: [{ id: 42, name: 'gpu-request-12345-2', expired: false,
       size_in_bytes: archive.length, digest: `sha256:${sha256(archive)}`, created_at: f.request.issuedAt,
       workflow_run: { id: 12345, repository_id: 123, head_sha: f.run.head_sha } }] };
-    if (path.endsWith('/actions/runs/12345')) return f.run;
+    if (path.endsWith('/actions/runs/12345')) { readFault('run'); return f.run; }
     if (path.includes('/actions/artifacts/')) return archive;
-    if (path.includes('/commits/') && path.includes('/statuses?')) return [];
+    if (path.includes('/commits/') && path.includes('/statuses?')) { readFault('statuses'); return structuredClone([...held].reverse()); }
     if (path.includes('/commits/')) return { sha: f.source.commitSha, commit: { tree: { sha: f.source.treeSha } } };
     throw new Error('Unexpected test GET');
-  }, post: async (path, body) => {
-    posts.push({ path, body });
-    if (uncertain) throw new Error('Synthetic uncertain network result');
-    if (path.endsWith('/git/blobs')) {
+  }, post: async (path, body, options) => {
+    posts.push({ path, body: structuredClone(body), options, at: clock.ms });
+    const isBlob = path.endsWith('/git/blobs'), outcome = (isBlob ? blob : status).shift();
+    if (outcome !== undefined) return outcome(body, github);
+    if (isBlob) {
       const bytes = Buffer.from(body.content, 'base64');
       const sha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
       return { sha, url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${sha}` };
     }
-    return { ...body, id: 900, creator: f.user, created_at: new Date(f.nowMs).toISOString() };
+    return github.accept(body);
   } };
-  return { f, posts, options: { requestDir, workerOutput, repo, runId: '12345', attempt: '2', source: f.source.commitSha },
-    dependencies: { api, now: () => f.nowMs, independentSource: async () => ({ source: f.source, nonceDirectory: join(parent, 'nonces') }),
-      decodeArchive: async () => f.local } };
+  const nonces = join(parent, 'nonces');
+  return { f, posts, sleeps, github, nonces, expiresMs: Date.parse(f.request.expiresAt),
+    statusPosts: () => posts.filter((post) => post.path.includes('/statuses/')),
+    blobPosts: () => posts.filter((post) => post.path.endsWith('/git/blobs')),
+    options: { requestDir, workerOutput, repo, runId: '12345', attempt: '2', source: f.source.commitSha },
+    dependencies: { api, now: () => clock.ms, sleep: async (ms) => { sleeps.push(ms); clock.ms += ms; },
+      independentSource: async () => ({ source: f.source, nonceDirectory: nonces }), decodeArchive: async () => f.local } };
 }
+const evidence = (f, name) => join(f.options.workerOutput, 'publisher-evidence', name);
+// The intent is written once, before the first POST, and nothing after it writes or removes one.
+async function assertSingleUntouchedIntent(f) {
+  const names = await readdir(f.nonces); assert.deepEqual(names, [`12345-2-${'S'.repeat(32)}.json`]);
+  const ledger = await readFile(join(f.nonces, names[0]));
+  assert.deepEqual(ledger, await readFile(evidence(f, 'publication-intent.json')));
+  assert.equal(parseJson(ledger).state, 'publication-started-inspect-before-retry');
+}
+const exists = (path) => stat(path).then(() => true, () => false);
+
 test('mocked publication creates intent before two writes and retains raw authenticated receipts', () => temporary(async (parent) => {
   const f = await publicationFixture(parent); const result = await publishResult(f.options, f.dependencies);
   assert.equal(result.state, 'published'); assert.equal(f.posts.length, 2);
   const marker = parseJson(await readFile(join(parent, 'nonces', `12345-2-${'S'.repeat(32)}.json`)));
   assert.equal(marker.state, 'publication-started-inspect-before-retry');
   assert.equal(parseJson(await readFile(join(result.evidenceDir, 'published.json'))).statusId, 900);
+  assert.deepEqual(f.posts.map((post) => post.options.timeoutMs), [120_000, 60_000]);
+  assert.deepEqual(f.sleeps, []);
 }));
-test('uncertain first POST retains intent and prevents blind retry', () => temporary(async (parent) => {
-  const f = await publicationFixture(parent, { uncertain: true });
-  await assert.rejects(publishResult(f.options, f.dependencies), /uncertain/u);
-  const marker = await readFile(join(parent, 'nonces', `12345-2-${'S'.repeat(32)}.json`)); assert.ok(marker.length > 0);
+test('POSTs carry their own time limits through the gh channel; reads keep 30 seconds', async () => {
+  const limits = [];
+  const api = githubClient(async (_args, options) => { limits.push(options.timeoutMs); return Buffer.from('{"ok":true}'); });
+  await api.get('/user');
+  await api.post(`/repos/${REPOSITORY}/git/blobs`, { content: 'x' }, { timeoutMs: BLOB_POST_TIMEOUT_MS });
+  await api.post(`/repos/${REPOSITORY}/statuses/${'1'.repeat(40)}`, { state: 'success' }, { timeoutMs: STATUS_POST_TIMEOUT_MS });
+  assert.deepEqual(limits, [READ_TIMEOUT_MS, 120_000, 60_000]);
+  assert.ok(BLOB_POST_TIMEOUT_MS > 30_000 && STATUS_POST_TIMEOUT_MS > 30_000);
+});
+test('uncertain blob POSTs re-send identical content-addressed bytes, keep the intent and refuse a second run', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { blob: Array.from({ length: 4 }, () => lostBeforeGitHub(BLOB_POST_TIMEOUT_MS)) });
+  await assert.rejects(publishResult(f.options, f.dependencies), /blob upload stayed uncertain after 4 identical sends/u);
+  assert.equal(f.blobPosts().length, 4); assert.equal(f.statusPosts().length, 0);
+  for (const post of f.blobPosts()) assert.deepEqual(post.body, f.blobPosts()[0].body);
+  assert.equal(parseJson(await readFile(evidence(f, 'blob-post-1-uncertain.json'))).outcome, 'GitHub command timed out');
+  await assertSingleUntouchedIntent(f);
   await assert.rejects(publishResult(f.options, f.dependencies), /Unknown worker output/u);
-  assert.equal(f.posts.length, 1);
+  assert.equal(f.posts.length, 4);
+}));
+test('an uncertain blob POST that GitHub answers on the second identical send goes on to publish', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { blob: [lostBeforeGitHub(BLOB_POST_TIMEOUT_MS)] });
+  assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
+  assert.equal(f.blobPosts().length, 2); assert.deepEqual(f.blobPosts()[1].body, f.blobPosts()[0].body);
+  assert.equal(f.statusPosts().length, 1); await assertSingleUntouchedIntent(f);
+}));
+
+// The 3 Dec 2026 timeout fell after the blob response and before any status existed: either the run
+// re-check read or the status POST stalled. A read changes nothing, so a stalled read is read again.
+test('a run read that times out after the blob is read again, and the status is then sent once', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { readFaults: { run: 1 } });
+  assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
+  assert.equal(f.statusPosts().length, 1); assert.deepEqual(f.sleeps, [15_000]);
+  await assertSingleUntouchedIntent(f);
+}));
+test('an uncertain status POST is not sent again while GitHub\'s statuses cannot be read', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)], readFaults: { statuses: 3 } });
+  await assert.rejects(publishResult(f.options, f.dependencies), /statuses could not be read; inspect GitHub before any retry/u);
+  assert.equal(f.statusPosts().length, 1);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+
+// Case a: GitHub took the status but no response reached the publisher.
+test('a status GitHub accepted before the response timed out is found on re-read, recorded, and never sent twice', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [acceptedButTimedOut] });
+  const result = await publishResult(f.options, f.dependencies);
+  assert.equal(result.state, 'published'); assert.equal(result.statusId, 900);
+  assert.equal(f.statusPosts().length, 1);
+  assert.equal(f.github.held.length, 1);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-post-1-uncertain.json'))).outcome, 'GitHub command timed out');
+  const read = parseJson(await readFile(evidence(f, 'status-read-1.json')));
+  assert.equal(read.verdict, 'this-publication'); assert.equal(read.status.id, 900);
+  assert.equal(parseJson(await readFile(evidence(f, 'published.json'))).statusId, 900);
+  assert.equal(await exists(evidence(f, 'status-response.json')), false);
+  assert.deepEqual(f.sleeps, [15_000]);
+  await assertSingleUntouchedIntent(f);
+}));
+
+// Case b: the status POST never reached GitHub.
+test('a status POST lost before GitHub is absent on re-read and is sent once more, identically, then recorded', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)] });
+  const result = await publishResult(f.options, f.dependencies);
+  assert.equal(result.state, 'published');
+  const [first, second, ...rest] = f.statusPosts();
+  assert.equal(rest.length, 0); assert.ok(second);
+  assert.deepEqual(second.body, first.body);
+  assert.deepEqual([first.options.timeoutMs, second.options.timeoutMs], [60_000, 60_000]);
+  assert.ok(second.at >= first.at + STATUS_POST_TIMEOUT_MS + 15_000);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-read-1.json'))).verdict, 'absent');
+  assert.equal(parseJson(await readFile(evidence(f, 'status-response.json'))).id, 900);
+  assert.equal(parseJson(await readFile(evidence(f, 'published.json'))).statusId, 900);
+  assert.equal(f.github.held.length, 1);
+  await assertSingleUntouchedIntent(f);
+}));
+
+// Case c: the request expires while a POST is uncertain.
+for (const phase of ['status', 'blob']) test(`an uncertain ${phase} POST that outlives the request fails cleanly and nothing is POSTed after expiry`, () => temporary(async (parent) => {
+  let f; const pastExpiry = (_body, github) => { github.clock.ms = f.expiresMs + 1; timedOut(); };
+  f = await publicationFixture(parent, { [phase]: [pastExpiry] });
+  await assert.rejects(publishResult(f.options, f.dependencies), /expired/u);
+  assert.equal((phase === 'status' ? f.statusPosts() : f.blobPosts()).length, 1);
+  assert.equal(f.statusPosts().length, phase === 'status' ? 1 : 0);
+  for (const post of f.posts) assert.ok(post.at < f.expiresMs);
+  assert.equal(f.github.held.length, 0);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  if (phase === 'status') assert.equal(parseJson(await readFile(evidence(f, 'status-read-1.json'))).verdict, 'absent');
+  await assertSingleUntouchedIntent(f);
+}));
+
+// Case d: GitHub holds a status for the same SHA and run attempt under another nonce, or another
+// publication's pointer under this context. It is never counted as this publication's.
+for (const [name, foreign, outcome] of [
+  ['another nonce for the same SHA and run attempt, carrying this pointer', (body) => ({ ...body,
+    context: `venviewer-gpu/12345/2/${'T'.repeat(32)}` }), 'resent'],
+  ['a nonce that differs only in letter case, so the context compares equal without case', (body) => ({ ...body,
+    context: `venviewer-gpu/12345/2/${'s'.repeat(32)}` }), 'refused'],
+  ['this exact context with another publication\'s digest and blob', (body) => ({ ...body, description: `sha256:${'e'.repeat(64)}`,
+    target_url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${'e'.repeat(40)}` }), 'refused'],
+]) test(`a status under ${name} is never counted as this publication's`, () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [(body, github) => {
+    github.hold({ ...foreign(body), id: 800, creator: f.f.user, created_at: new Date(github.clock.ms).toISOString() });
+    github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut();
+  }] });
+  if (outcome === 'resent') {
+    const result = await publishResult(f.options, f.dependencies);
+    assert.notEqual(result.statusId, 800); assert.equal(result.statusId, 901);
+    assert.equal(f.statusPosts().length, 2); assert.deepEqual(f.statusPosts()[1].body, f.statusPosts()[0].body);
+    assert.equal(parseJson(await readFile(evidence(f, 'status-read-1.json'))).verdict, 'absent');
+    assert.equal(parseJson(await readFile(evidence(f, 'published.json'))).statusId, 901);
+  } else {
+    await assert.rejects(publishResult(f.options, f.dependencies), /Another status holds this request's context/u);
+    assert.equal(f.statusPosts().length, 1);
+    const read = parseJson(await readFile(evidence(f, 'status-read-1.json')));
+    assert.equal(read.verdict, 'another-status'); assert.equal(read.status.id, 800);
+    assert.equal(await exists(evidence(f, 'published.json')), false);
+  }
+  await assertSingleUntouchedIntent(f);
 }));
 test('archive reader accepts only exact regular request files and never extracts', () => {
   const helper = fileURLToPath(new URL('./read-request-zip.py', import.meta.url));

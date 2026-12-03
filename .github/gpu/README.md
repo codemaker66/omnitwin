@@ -349,7 +349,9 @@ request belongs to the still-active, unexpired hosted attempt. An expired reques
 requires a new hosted attempt and its fresh request. The normal source, runtime,
 clock, performance and publication checks still determine acceptance.
 
-If publication is interrupted after its durable intent is written, do not delete
+The publisher settles an uncertain blob or status POST itself, by reading GitHub
+and re-sending identical bytes only where that is safe ([publishing](PUBLISHING.md)).
+If publication still stops after its durable intent is written, do not delete
 the intent or blindly rerun the publisher. Inspect the retained intent, bundle
 and any blob/status responses, then query the exact nonce-bound status context
 and Git blob. Verify the source/run/attempt, actor and exact bundle hashes before
@@ -387,7 +389,8 @@ The operator status authenticates an execution assertion, not hardware remote
 attestation. The hosted verifier independently checks the exact report, request,
 source, actor, run/attempt, nonce, expiry and raw performance observations. A
 durable publication intent prevents blind retries after an uncertain GitHub
-write. Inspect retained responses before resolving an interrupted publication.
+write: the publisher re-sends a status only after reading that it is absent.
+Inspect retained responses before resolving an interrupted publication.
 
 These are mandatory CI workflow dependencies and the release procedure. They
 do not claim that GitHub server-side rules prohibit every direct branch push.
