@@ -60,6 +60,7 @@ const { surveyedRoomCaption, surveyedRoomWorking } = await import("../../surveye
 const { resolveRoomGeometry } = await import("../../../data/room-geometries.js");
 const { computeCameraTarget, computeDefaultCameraPosition } = await import("../../../lib/camera-rig.js");
 const { surveyedRoomOpeningPose } = await import("../../surveyed-room/room-opening-view.js");
+const { SURVEYED_ROOMS } = await import("../../surveyed-room/room-registry.js");
 const { HALL_VIEW_POSES } = await import("../../grand-hall/HallViewDirector.js");
 
 function sceneElements(children: ReactNode = canvasChildren.current): ReactElement<Record<string, unknown>>[] {
@@ -81,15 +82,28 @@ const STAGED = `?rooms=surveyed&roomsBase=${FOLDER}&roomsRev=1`;
 const FIXTURE_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
 
 interface RawSaloon {
+  revision: number;
   walls: { reliefId: string; length: number; height: number }[];
   ceiling: { extent: { x: [number, number]; z: [number, number] } };
   files: Record<string, { bytes: number; sha256: string }>;
 }
 type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-/** Serves the Saloon's survey from its folder; `missing` names a file the server does not have. */
-function serveSaloon(missing: string | null = null): Mock<FetchFn> {
+/** The revision the registry lists the Saloon at: a folder served for the LISTED room holds that revision's record. */
+function listedSaloonRevision(): number {
+  const listed = SURVEYED_ROOMS.get("saloon");
+  if (listed === undefined) throw new Error("the registry lists no Saloon");
+  return listed.revision;
+}
+
+/**
+ * Serves the Saloon's survey from its folder; `missing` names a file the server does not have. The record is the
+ * fixture's own revision, 1, as a staged folder is asked for here, unless `revision` gives another: the load refuses
+ * a record of any revision but the one it asked for.
+ */
+function serveSaloon(missing: string | null = null, revision: number | null = null): Mock<FetchFn> {
   const record = JSON.parse(FIXTURE_TEXT) as RawSaloon;
+  if (revision !== null) record.revision = revision;
   const walls = encodeReliefFile(record.walls.map((wall) => flatWallEntry(wall.reliefId, wall.length, wall.height)));
   const ceiling = encodeReliefFile([flatCeilingEntry("ceiling", record.ceiling.extent.x, record.ceiling.extent.z)]);
   const zero = "0".repeat(64);
@@ -366,7 +380,8 @@ describe("PlannerScene with a surveyed room", () => {
   });
 
   it("opens the listed Saloon on its own chosen view, fitted to each window, where the switch is on", async () => {
-    serveSaloon();
+    // The listed room's folder holds the record of the listed revision, as its published set does.
+    serveSaloon(null, listedSaloonRevision());
     openPlanner("?rooms=surveyed");
     chooseRoom("Saloon", "saloon");
     render(<PlannerScene />);

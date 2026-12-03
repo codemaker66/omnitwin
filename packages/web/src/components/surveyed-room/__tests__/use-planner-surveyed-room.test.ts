@@ -39,6 +39,7 @@ const NOTHING: PlannerSurveyedRoomSeam = { model: null, opening: null, loader: n
 const FIXTURE_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
 
 interface RawSaloon {
+  revision: number;
   walls: { reliefId: string; length: number; height: number }[];
   ceiling: { extent: { x: [number, number]; z: [number, number] } };
   files: Record<string, { bytes: number; sha256: string }>;
@@ -46,9 +47,14 @@ interface RawSaloon {
 
 type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-/** Serves the Saloon's survey from its folder; `missing` names a file the server does not have. */
-function serveSaloon(missing: string | null = null): Mock<FetchFn> {
+/**
+ * Serves the Saloon's survey from its folder; `missing` names a file the server does not have. The record is the
+ * fixture's own revision, 1, as a staged folder is asked for here, unless `revision` gives another: the listed
+ * room's is whatever the registry lists, and the load refuses a record of any other.
+ */
+function serveSaloon(missing: string | null = null, revision: number | null = null): Mock<FetchFn> {
   const record = JSON.parse(FIXTURE_TEXT) as RawSaloon;
+  if (revision !== null) record.revision = revision;
   const walls = encodeReliefFile(record.walls.map((wall) => flatWallEntry(wall.reliefId, wall.length, wall.height)));
   const ceiling = encodeReliefFile([flatCeilingEntry("ceiling", record.ceiling.extent.x, record.ceiling.extent.z)]);
   const zero = "0".repeat(64);
@@ -425,17 +431,20 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
   });
 
   it("loads the listed Saloon where the switch is on, and hands over its own chosen view fitted to each window, the one opening for as long as the room stands", async () => {
-    const fake = serveSaloon();
+    const listed = plannerSurveyedRoomEntry({ enabled: true, staged: null }, "saloon");
+    if (listed === null) throw new Error("the registry lists no Saloon");
+    // The folder holds the record of the revision the registry lists, as the published set does
+    // (room-registry-files.test.ts holds the two together): the number goes up whenever a file of the set changes.
+    const fake = serveSaloon(null, listed.revision);
     openPlanner("?rooms=surveyed");
     const view = plan({ space: SALOON_SPACE });
     await waitFor(() => { expect(seam.model).not.toBeNull(); });
-    const listed = plannerSurveyedRoomEntry({ enabled: true, staged: null }, "saloon");
     const room = seam.model?.props.room;
     // The load is asked for the entry's folder and revision; the opening view stays with the entry.
-    expect(room?.entry).toEqual({ slug: "saloon", base: FOLDER, revision: 1 });
-    expect(fake.mock.calls[0]?.[0]).toBe(`${FOLDER}/survey.json?r=1`);
+    expect(room?.entry).toEqual({ slug: "saloon", base: FOLDER, revision: listed.revision });
+    expect(fake.mock.calls[0]?.[0]).toBe(`${FOLDER}/survey.json?r=${String(listed.revision)}`);
     const opening = seam.opening;
-    const chosen = listed?.opening;
+    const chosen = listed.opening;
     if (typeof opening !== "function" || room === undefined || chosen === undefined) throw new Error("the listed Saloon's own view was not handed over");
     expect(opening(1536 / 704)).toEqual(chosen);
     expect(opening(1.2)).toEqual(surveyedRoomChosenOpening(room.geometry, chosen, DIMENSIONS, FOV)(1.2));

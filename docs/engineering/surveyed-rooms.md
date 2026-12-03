@@ -124,7 +124,10 @@ whatever order the frame's subscribers run in.
 space's slug `saloon` (the slug the API's seed gives the space, `packages/api/src/db/seed.ts`, and
 the web's own room data, `TRADES_HALL_RUNTIME_ROOMS` in `@omnitwin/types`; its record's `slug` is the
 same, and the load refuses a record whose slug is not the entry's). Its entry is the folder
-`/rooms/saloon/survey-2026-07-11`, the record's own revision, 1, and its own opening view (below).
+`/rooms/saloon/survey-2026-07-11`, the record's own revision, 2, and its own opening view (below).
+The revision was 1 until the counter's legs were rebuilt: the record and the counter's two files
+changed in place, and the revision goes up with any file that does, so that every file is asked
+for under the new number and no browser pairs the new record with a file it kept.
 To see it, open the planner on the Saloon with `?rooms=surveyed` added to the address: the device
 remembers the choice. To go back to the plain room, open it once with `?rooms=plain`.
 `room-registry-files.test.ts` holds every listed entry to its files: the folder is under
@@ -150,12 +153,16 @@ checkout holds each of its files as the record lists it.
 - **The hearth.** The fireplace's hearth draws as a long smear down into the floor. It is a fault of
   the room's photographs, not of an edit, and nothing here mends it.
 - **Its things from close by.** The scan saw little of the piano's keyboard end and of the piano's
-  and the counter's undersides, and of the counter's thin legs it has two sides of each inner front
-  leg and ragged ends at the front feet. The grey shapes at the piano's feet are the steel trolley
-  it stands on, as the scan has it. Of the loudspeaker under the counter the scan has the front, the
-  room's half of each side and the top; it has no back and no underside, and none is made up. From
-  the front and at planner distances all three read as what they are; obliquely from about three
-  metres the counter's legs do not yet, and from below knee height all three are open or rough.
+  and the counter's undersides. The grey shapes at the piano's feet are the steel trolley it stands
+  on, as the scan has it. Of the loudspeaker under the counter the scan has the front, the room's
+  half of each side and the top; it has no back and no underside, and none is made up. Of the
+  counter's thin legs the scan has two sides of each inner front leg and ragged ends at the front
+  feet, so below half a metre its six legs are not the scan's: each is rebuilt there as a plain
+  square taper to the floor, every face of it wearing the scan's own picture of one leg's front
+  (the record's `repair.legs`; [the things](#things-what-stands-in-a-room), below). The turned cuff
+  and the spade foot of the real legs are not drawn. From the front, obliquely and from across the
+  room all three read as what they are. From below knee height the piano and the loudspeaker are
+  open or rough, and so is the counter's underside.
 
 `components/editor/PlannerScene.tsx` draws a surveyed room in place of the plain shell when all of
 these hold:
@@ -453,6 +460,13 @@ own test loads that folder through `loadSurveyedRoom`, so the three mesh files t
 read by this reader and held to the record before the set ships. Their three pictures are held
 with the rest of the set, by size and SHA-256; no test decodes one.
 
+A thing's entry may carry `repair`: the tools' own account of what the step did to the scan's cut.
+For the Saloon's counter that is a half mirrored, small holes closed and `legs`: how many thin legs
+were rebuilt below its body, how many of the cut's triangles were cleared for them, and how many
+triangles and corners were added. The web reads none of it and drops it with the record's other
+tool keys. A thing is drawn from its mesh and its picture, whatever made them. `repair` is in the
+record so that anyone holding the set can tell what in a thing is the scan's and what is drawn.
+
 **The mesh file** (`thing-mesh.ts`), little-endian throughout:
 
     "VTH1", u32 vertex count, u32 triangle count, u32 index width (2 or 4),
@@ -602,7 +616,7 @@ pass's occlusion weight is 1 on every room surface, as on the hall's photographe
 `/dev/surveyed-room` (development builds only) draws one room from a public folder, through the
 planner's own pipeline for the device:
 
-    /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=1
+    /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=2
 
 - `base` is the survey's folder under `packages/web/public`, `r` its revision (1 when left out).
   The room the folder should hold is `slug`, or where that is left out the room a folder under
@@ -731,6 +745,15 @@ time the three things were in the scene (2,129, 1,062 and 222 triangles) and no 
 console or page error. The WebGL2 frames differ from the WebGPU frames of the same three poses by
 0.2 to 0.3 in 255 on average, and by more than 8 in under half a per cent of their pixels. What
 those frames show of the things from close by is said in [In the planner](#in-the-planner), above.
+
+Seen rendered again that day, from the set with the counter's legs rebuilt (revision 2), the same
+way under WebGPU at 1536 by 704: the opening view and eight poses of the counter. The room reached
+ready with 6 of 6 photographs, the three things were in the scene (2,129, 1,306 and 222
+triangles), and no load gave a console or page error. From the front, obliquely from about three
+metres and from across the room the counter's six legs read as plain tapered legs standing on
+the floor, where the scan's own had read as ragged shells from the oblique view; they are a
+little lighter and flatter than the body above them. From 35 cm above the floor the counter's
+underside is open and rough, as before.
 
 - `__tests__/room-visibility.test.ts`: the rule as plain logic, on a box, an L, a stepped side and
   the Saloon's outline: each side from outside, a corner, a camera on a plane and a millimetre

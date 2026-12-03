@@ -58,7 +58,7 @@ const LISTED: readonly SurveyedRoomEntry[] = [
   {
     slug: "saloon",
     base: "/rooms/saloon/survey-2026-07-11",
-    revision: 1,
+    revision: 2,
     // Straight on from the fireplace side, the three windows centred.
     opening: { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] },
   },
