@@ -32,7 +32,8 @@ After verification and a fresh live-attempt/expiry check, the publisher writes a
 exclusive, synced intent file under the repository's Git common directory at
 `venviewer-gpu-publications/ID-attempt-nonce.json`. This ledger prevents accidental
 replay even if output directories are copied. It then creates one evidence Git
-blob and one source-bound owner commit status. The status authenticates the
+blob and one source-bound owner commit status, or a second identical one after
+an uncertain POST. The status authenticates the
 controller's execution evidence; it is not a claim of GitHub-hosted GPU hardware.
 
 `publisher-evidence/` beneath the worker output retains the original archive,
@@ -55,14 +56,17 @@ writing a new intent or changing the existing one:
   GitHub's processing limit), then reads the commit's statuses and takes the
   newest whose context matches this request's, as the hosted waiter does. If it
   is this publication's status (the exact context with its nonce, this bundle's
-  digest and this blob), success is recorded without another POST. If none holds
+  digest and this blob, in state success), success is recorded without another
+  POST, once validation confirms the operator created it within the request's
+  lifetime; another creator fails publication. If none holds
   the context, the identical status body is sent again, up to four sends in all.
   If another status holds the context, publication stops for inspection. Without
   a successful read nothing is sent again. A re-send that meets a status GitHub
   took but did not yet list adds a second, identical status, which the waiter
   reads as the same evidence.
-- A read after the intent that fails or times out is read again, up to three
-  times.
+- A read after the intent that fails or times out is read again: up to three reads
+  in all, with pauses of 15 s and 30 s. Before each status send the run is read
+  again and must still be the active attempt, so nothing is sent once it stops.
 - No POST starts once the request has expired.
 
 Each uncertain send and each read back is kept beside the responses as

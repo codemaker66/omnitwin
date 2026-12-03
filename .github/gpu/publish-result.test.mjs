@@ -113,6 +113,12 @@ async function temporary(testBody) {
 const timedOut = () => { throw new Error('GitHub command timed out'); };
 const acceptedButTimedOut = (body, github) => { github.accept(body); github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut(); };
 const lostBeforeGitHub = (spentMs) => (_body, github) => { github.clock.ms += spentMs; timedOut(); };
+const blobResponse = (body) => {
+  const bytes = Buffer.from(body.content, 'base64');
+  const sha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+  return { sha, url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${sha}` };
+};
+const blobAnsweredAfter = (move) => (body, github) => { move(github); return blobResponse(body); };
 async function publicationFixture(parent, { blob = [], status = [], readFaults = {} } = {}) {
   const f = fixture(), requestDir = join(parent, 'request'), workerOutput = join(parent, 'worker'), repo = join(parent, 'repo');
   for (const path of [requestDir, workerOutput, repo]) await mkdir(path);
@@ -144,12 +150,7 @@ async function publicationFixture(parent, { blob = [], status = [], readFaults =
     posts.push({ path, body: structuredClone(body), options, at: clock.ms });
     const isBlob = path.endsWith('/git/blobs'), outcome = (isBlob ? blob : status).shift();
     if (outcome !== undefined) return outcome(body, github);
-    if (isBlob) {
-      const bytes = Buffer.from(body.content, 'base64');
-      const sha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-      return { sha, url: `https://api.github.com/repos/${REPOSITORY}/git/blobs/${sha}` };
-    }
-    return github.accept(body);
+    return isBlob ? blobResponse(body) : github.accept(body);
   } };
   const nonces = join(parent, 'nonces');
   return { f, posts, sleeps, github, nonces, expiresMs: Date.parse(f.request.expiresAt),
@@ -204,12 +205,29 @@ test('an uncertain blob POST that GitHub answers on the second identical send go
   assert.equal(f.statusPosts().length, 1); await assertSingleUntouchedIntent(f);
 }));
 
-// The 3 Dec 2026 timeout fell after the blob response and before any status existed: either the run
-// re-check read or the status POST stalled. A read changes nothing, so a stalled read is read again.
-test('a run read that times out after the blob is read again, and the status is then sent once', () => temporary(async (parent) => {
-  const f = await publicationFixture(parent, { readFaults: { run: 1 } });
+// The 3 Dec 2026 failure, replayed (review case X1): the blob was answered with 1,177,350 ms of the
+// request left, then the run re-check read timed out after 30 s and no status POST was sent. A read
+// changes nothing, so it is read again after 15 s, and one status follows with most of the lifetime left.
+const DEC3_LEFT_AFTER_BLOB_MS = 1_177_350;
+test('the 3 Dec 2026 replay: a run re-check read that times out after the blob is read again, and one status is sent', () => temporary(async (parent) => {
+  let f; f = await publicationFixture(parent, { readFaults: { run: 1 },
+    blob: [blobAnsweredAfter((github) => { github.clock.ms = f.expiresMs - DEC3_LEFT_AFTER_BLOB_MS; })] });
   assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
   assert.equal(f.statusPosts().length, 1); assert.deepEqual(f.sleeps, [15_000]);
+  assert.ok(f.expiresMs - f.statusPosts()[0].at > 1_100_000);
+  await assertSingleUntouchedIntent(f);
+}));
+test('a statuses read that times out twice is made a third time and finds the status (review case X10)', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [acceptedButTimedOut], readFaults: { statuses: 2 } });
+  assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
+  assert.equal(f.statusPosts().length, 1); assert.deepEqual(f.sleeps, [15_000, 15_000, 30_000]);
+  await assertSingleUntouchedIntent(f);
+}));
+test('three run re-check reads that all time out end publication with no status sent: three reads in all (review case X11)', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { readFaults: { run: 3 } });
+  await assert.rejects(publishResult(f.options, f.dependencies), /^Error: GitHub command timed out$/u);
+  assert.equal(f.statusPosts().length, 0); assert.deepEqual(f.sleeps, [15_000, 30_000]);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
   await assertSingleUntouchedIntent(f);
 }));
 test('an uncertain status POST is not sent again while GitHub\'s statuses cannot be read', () => temporary(async (parent) => {
@@ -253,6 +271,23 @@ test('a status POST lost before GitHub is absent on re-read and is sent once mor
   await assertSingleUntouchedIntent(f);
 }));
 
+// The re-send is identical on the wire, not only as an object (review case X2): the status POSTs go
+// through the real githubClient encoding, and the two stdin bodies are compared byte for byte.
+test('the re-sent status is byte for byte the first through the real gh channel encoding (review case X2)', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)] });
+  const injected = f.dependencies.api, sent = [];
+  const command = async (args, { input, timeoutMs }) => {
+    const [path, method] = [args[3], args[5]];
+    if (method === 'GET') { const value = await injected.get(path); return Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value)); }
+    sent.push({ path, input, timeoutMs });
+    return Buffer.from(JSON.stringify(await injected.post(path, JSON.parse(input.toString('utf8')), { timeoutMs })));
+  };
+  assert.equal((await publishResult(f.options, { ...f.dependencies, api: githubClient(command) })).state, 'published');
+  const statuses = sent.filter((post) => post.path.includes('/statuses/'));
+  assert.equal(statuses.length, 2); assert.ok(statuses[0].input.equals(statuses[1].input));
+  assert.deepEqual(statuses.map((post) => post.timeoutMs), [60_000, 60_000]);
+}));
+
 // Case c: the request expires while a POST is uncertain.
 for (const phase of ['status', 'blob']) test(`an uncertain ${phase} POST that outlives the request fails cleanly and nothing is POSTed after expiry`, () => temporary(async (parent) => {
   let f; const pastExpiry = (_body, github) => { github.clock.ms = f.expiresMs + 1; timedOut(); };
@@ -264,6 +299,15 @@ for (const phase of ['status', 'blob']) test(`an uncertain ${phase} POST that ou
   assert.equal(f.github.held.length, 0);
   assert.equal(await exists(evidence(f, 'published.json')), false);
   if (phase === 'status') assert.equal(parseJson(await readFile(evidence(f, 'status-read-1.json'))).verdict, 'absent');
+  await assertSingleUntouchedIntent(f);
+}));
+
+test('a blob answered only after expiry is followed by no status POST at all (review case X5)', () => temporary(async (parent) => {
+  let f; f = await publicationFixture(parent, { blob: [blobAnsweredAfter((github) => { github.clock.ms = f.expiresMs + 1; })] });
+  await assert.rejects(publishResult(f.options, f.dependencies), /Request expired after blob upload; success was not published/u);
+  assert.equal(f.blobPosts().length, 1); assert.equal(f.statusPosts().length, 0);
+  assert.equal(await exists(evidence(f, 'blob-response.json')), true);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
   await assertSingleUntouchedIntent(f);
 }));
 
@@ -295,6 +339,68 @@ for (const [name, foreign, outcome] of [
     assert.equal(await exists(evidence(f, 'published.json')), false);
   }
   await assertSingleUntouchedIntent(f);
+}));
+// This publication's exact body is not enough: the creator must be the operator (review case X3), and
+// the state must be success (review case X4). validateStatus guards the first, thisPublication the second.
+test('this publication\'s exact status under another creator is never recorded as published (review case X3)', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [(body, github) => {
+    github.hold({ ...body, id: 700, creator: { id: 999, login: 'synthetic-other-actor', type: 'User' }, created_at: new Date(github.clock.ms).toISOString() });
+    github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut();
+  }] });
+  await assert.rejects(publishResult(f.options, f.dependencies), /Status creator is not the trusted operator/u);
+  assert.equal(f.statusPosts().length, 1);
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+for (const state of ['pending', 'failure', 'error']) test(`a ${state} status with this exact context, digest and blob is never recorded as published (review case X4)`, () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [(body, github) => {
+    github.hold({ ...body, state, id: 701, creator: f.f.user, created_at: new Date(github.clock.ms).toISOString() });
+    github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut();
+  }] });
+  await assert.rejects(publishResult(f.options, f.dependencies), /Another status holds this request's context/u);
+  assert.equal(f.statusPosts().length, 1);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-read-1.json'))).verdict, 'another-status');
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+
+// The stated bounds: four status sends at most (review case X6), pauses between blob sends (X7), no
+// re-send once the run has stopped (X8), and only the publisher's own wording in the evidence (X9).
+test('four uncertain status sends, absent after each, are the cap: four identical sends with pauses of 15, 30, 60 and 60 s (review case X6)', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: Array.from({ length: 6 }, () => lostBeforeGitHub(STATUS_POST_TIMEOUT_MS)) });
+  await assert.rejects(publishResult(f.options, f.dependencies), /Status stayed uncertain after 4 identical sends and is absent on GitHub/u);
+  assert.equal(f.statusPosts().length, 4);
+  for (const post of f.statusPosts()) assert.deepEqual(post.body, f.statusPosts()[0].body);
+  assert.deepEqual(f.sleeps, [15_000, 30_000, 60_000, 60_000]);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-read-4.json'))).verdict, 'absent');
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+test('uncertain blob sends pause 15, 30 and 60 s between them (review case X7)', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { blob: Array.from({ length: 4 }, () => lostBeforeGitHub(BLOB_POST_TIMEOUT_MS)) });
+  await assert.rejects(publishResult(f.options, f.dependencies), /blob upload stayed uncertain/u);
+  assert.equal(f.blobPosts().length, 4); assert.deepEqual(f.sleeps, [15_000, 30_000, 60_000]);
+}));
+test('a run that stops being in progress after an uncertain status POST gets no re-send (review case X8)', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent, { status: [(_body, github) => {
+    f.f.run = { ...f.f.run, status: 'completed' }; github.clock.ms += STATUS_POST_TIMEOUT_MS; timedOut();
+  }] });
+  await assert.rejects(publishResult(f.options, f.dependencies), /Wrong or inactive CI attempt/u);
+  assert.equal(f.statusPosts().length, 1);
+  assert.equal(parseJson(await readFile(evidence(f, 'status-read-1.json'))).verdict, 'absent');
+  assert.equal(await exists(evidence(f, 'published.json')), false);
+  await assertSingleUntouchedIntent(f);
+}));
+test('response text in an error never reaches the evidence, only the publisher\'s own wording (review case X9)', () => temporary(async (parent) => {
+  const leaked = 'synthetic-response-text';
+  const f = await publicationFixture(parent, { status: [(_body, github) => {
+    github.clock.ms += 1_000; throw new Error(`Unexpected token '<', "<html>${leaked}" is not valid JSON`);
+  }] });
+  assert.equal((await publishResult(f.options, f.dependencies)).state, 'published');
+  assert.equal(parseJson(await readFile(evidence(f, 'status-post-1-uncertain.json'))).outcome, 'GitHub response could not be read');
+  for (const name of await readdir(join(f.options.workerOutput, 'publisher-evidence'))) {
+    assert.equal((await readFile(evidence(f, name))).includes(leaked), false, name);
+  }
 }));
 test('archive reader accepts only exact regular request files and never extracts', () => {
   const helper = fileURLToPath(new URL('./read-request-zip.py', import.meta.url));

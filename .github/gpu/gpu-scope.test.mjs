@@ -19,9 +19,19 @@ test('desk, Diary, API and document changes do not need the GPU run', () => {
     { status: 'A', path: 'packages/api/src/routes/requests.ts' },
     { status: 'M', path: 'docs/sessions/2026-09-26.md' },
     { status: 'M', path: 'packages/web/index.html' },
-    { status: 'M', path: '.github/gpu/source_manifest.py' },
+    { status: 'M', path: '.github/workflows/deploy.yml' },
+    { status: 'M', path: 'github/gpu/look-alike.mjs' },
   ], { head: { 'packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx': 'import { useState } from "react";' } });
-  assert.deepEqual(result, { required: false, reasons: [], changedFiles: 6 });
+  assert.deepEqual(result, { required: false, reasons: [], changedFiles: 7 });
+});
+
+test('a change to the GPU gate\'s own tooling needs the GPU run, so it proves itself on its own gate', () => {
+  for (const status of ['A', 'M', 'D']) {
+    for (const path of ['.github/gpu/publish-result.mjs', '.github/gpu/source_manifest.py', '.github/gpu/PUBLISHING.md',
+      '.github/gpu/browser-baseline.json', '.github/gpu/fixtures/retained-rtx4090-results.json']) {
+      assert.deepEqual(decide([{ status, path }]), { required: true, reasons: [{ path, rule: 'GPU gate tooling' }], changedFiles: 1 }, `${status} ${path}`);
+    }
+  }
 });
 
 for (const [path, rule] of [
@@ -107,6 +117,15 @@ test('git comparison: a desk change skips the run and a tour change requires it'
   const loud = decideFromGit(desk, tour, repo.root);
   assert.equal(loud.required, true);
   assert.deepEqual(loud.reasons.map((reason) => reason.rule), ['tour', 'imports three or React Three']);
+});
+
+test('git comparison: a change to the publisher and the task list alone requires the run', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  const first = repo.commit({ '.github/gpu/publish-result.mjs': 'export const sends = 1;\n', 'docs/state/tasks.md': 'row\n' }, 'publisher');
+  const next = repo.commit({ '.github/gpu/publish-result.mjs': 'export const sends = 4;\n', 'docs/state/tasks.md': 'row, edited\n' }, 'publisher again');
+  const result = decideFromGit(first, next, repo.root);
+  assert.equal(result.required, true);
+  assert.deepEqual(result.reasons, [{ path: '.github/gpu/publish-result.mjs', rule: 'GPU gate tooling' }]);
 });
 
 test('git comparison: a missing, zero or unknown base requires the run; an unknown head is refused', (t) => {

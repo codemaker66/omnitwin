@@ -287,7 +287,8 @@ export async function publishResult(options, dependencies = {}) {
   const blobSha = createHash('sha1').update(`blob ${verified.bundleBytes.length}\0`).update(verified.bundleBytes).digest('hex');
   const targetUrl = `https://api.github.com/repos/${REPOSITORY}/git/blobs/${blobSha}`;
   const runPath = `/repos/${REPOSITORY}/actions/runs/${runId}`;
-  async function steadyRead(read) { // A read changes nothing on GitHub, so a failed read is simply read again.
+  // A read changes nothing on GitHub, so a failed read is read again: up to three reads in all.
+  async function steadyRead(read) {
     for (let reads = 1; ; reads++) {
       try { return await read(); } catch (error) { if (reads >= MAX_READS) throw error; await sleep(PAUSES_MS[reads - 1]); }
     }
@@ -348,7 +349,9 @@ export async function publishResult(options, dependencies = {}) {
     assert(now() < expiry, 'Request expired before this publication\'s status was confirmed; it was not sent again');
   }
   assert(thisPublication(status), 'Published status differs from this publication');
-  validateStatus(status, request, now());
+  // validateStatus checks the creator, the request's time window, expiry and state. It returns null for
+  // a pending status instead of throwing, so its pointer must be exactly this publication's evidence.
+  same(validateStatus(status, request, now()), { blobSha, bundleSha256 }, 'Published status does not point at this publication\'s evidence');
   await writeExclusive(resolve(evidenceDir, 'published.json'), encode({ schemaVersion: 1, state: 'published',
     source: admittedSha, runId, attempt, runNonce: request.runNonce, statusId: status.id,
     blobSha, bundleSha256 }));
