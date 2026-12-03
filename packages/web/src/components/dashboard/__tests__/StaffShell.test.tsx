@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect, useRef } from "react";
+import { lazy, useEffect, useRef } from "react";
 import { createMemoryRouter, Link, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
@@ -116,6 +116,38 @@ describe("the persistent staff shell", () => {
     fireEvent.click(await screen.findByRole("link", { name: "Open the Diary here" }));
     expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("leaves focus in Find when the page's code arrives while Find is open (T-748)", async () => {
+    // The header is drawn at once, and a page whose code is still on its way opens under it. A person who presses
+    // Control+K in that time is typing in Find when the page arrives and hands its view up to the header.
+    let arrive: (page: { default: () => React.ReactElement }) => void = () => undefined;
+    const LateDesk = lazy(() => new Promise<{ default: () => React.ReactElement }>((resolve) => { arrive = resolve; }));
+    const router = createMemoryRouter([{ element: <PersistentStaffShell />, children: [{ path: "/dashboard", element: <LateDesk /> }] }],
+      { initialEntries: ["/dashboard?view=enquiries"] });
+    routers.push(router);
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("button", { name: "Find" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const field = await screen.findByRole("combobox", { name: "Find" });
+    expect(document.activeElement).toBe(field);
+    await act(async () => { arrive({ default: Desk }); });
+    expect(await screen.findByRole("heading", { name: "The desk" })).toBeDefined();
+    // The page's view reached the header (the workspace is named after it), and Find keeps the keys.
+    expect(screen.getByRole("main").getAttribute("aria-label")).toBe("Enquiries");
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("leaves focus in Find when the page beneath it changes in place (T-748)", async () => {
+    // Find stays open over a replaced address; the page that moved under it does not take the keys from it.
+    const router = openShell("/dashboard?view=enquiries");
+    await screen.findByRole("heading", { name: "The desk" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const field = await screen.findByRole("combobox", { name: "Find" });
+    await act(async () => { await router.navigate("/diary", { replace: true }); });
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    expect(screen.getByRole("dialog", { name: "Find" })).toBeDefined();
+    expect(document.activeElement).toBe(field);
   });
 
   it("leaves focus where the new page put it", async () => {
