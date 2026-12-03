@@ -45,7 +45,7 @@ import { useHallDetail } from "./use-hall-detail.js";
 import { prepareWallRelief } from "./hall-arrival.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useHallFinish, type HallFinish } from "./hall-finish.js";
-import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterials } from "./hall-materials.js";
+import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterialOptions, type HallMaterials } from "./hall-materials.js";
 import { DoorSwing, DoorSwingUniforms, doorCuts, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { buildGlazingPanes, createGlassMaterial, GLASS_PRESETS, parseGlassPreset, withGlazingClosed } from "./hall-glazing.js";
@@ -195,7 +195,7 @@ export function hallDoorCuts(view: Exclude<HallView, "auto">, camera: readonly [
  * turning the real sky or the timeline's preview on or off rebuilds the
  * materials over the same textures, tiles and worker (R9, 22 October).
  */
-interface HallResources {
+export interface HallResources {
   readonly textures: HallTextures;
   readonly photos: HallPhotos;
   readonly mood: HallMoodUniforms;
@@ -305,15 +305,32 @@ export function reflectionsOutdated(signature: number, captured: number | null):
  */
 const CAPTURE_SUN_MAP_WAITS = 2;
 
+/**
+ * The options the hall's materials are built with, for the device's finish
+ * (hall-finish.ts): the floor carries its light (hall-floor-light.ts) where the
+ * reflection map goes, so not on a software rasteriser (`liveLight` false).
+ */
+export function hallMaterialOptions(base: Omit<HallMaterialOptions, "floorLight">, liveLight: boolean): HallMaterialOptions {
+  return { ...base, floorLight: liveLight };
+}
+
 /** What the resources share with every rebuild: the photographs, the walls' detail and the beyond's photographs. */
-interface HallShared {
+export interface HallShared {
   readonly photos: HallPhotos;
   readonly detail: HallDetailLayer;
   readonly beyondPhotos: HallBeyondPhotos | null;
 }
 
-function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared): HallResources {
-  const textures = paintHallTextures(quality);
+/**
+ * The hall's textures, materials and uniforms for a mood, a sun, a section and the device's finish: what the model
+ * draws with. Exported for the tests, which build it as the model does, `paint` standing in for the canvas the
+ * walls' textures are painted on.
+ */
+export function createHallResources(
+  quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared, liveLight: boolean,
+  paint: (quality: number) => HallTextures = paintHallTextures,
+): HallResources {
+  const textures = paint(quality);
   const { photos, detail } = shared;
   const mood = new HallMoodUniforms();
   mood.apply(initialMood, initialMood, 1);
@@ -325,11 +342,11 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
   // all of it by default, so they are on the screen as scanned, or as much as
   // the view's address asks for (`?toe=0.04` is the hall under Neutral alone).
   setFilmToe(photographToeFor(window.location.search));
-  const materials = createHallMaterials(textures, photos, mood, section, sun, {
+  const materials = createHallMaterials(textures, photos, mood, section, sun, hallMaterialOptions({
     glazing, alphaToCoverage: multisampled, detail: fine,
     // A near wall's slivers of moulding past its cut take the section's room line (hall-materials.ts outsideSliver).
     sliverColour: sectionRoomLine(sectionPreset, mood, sun !== null, sun),
-  });
+  }, liveLight));
   const casters = sun === null ? null : createHallCasterMaterials(photos);
   const doorSwing = new DoorSwingUniforms();
   const doorMaterials = createDoorLeafMaterials(textures, photos, mood, section, doorSwing, sun, { card: sectionPreset.leaves === "card", detail: fine });
@@ -378,7 +395,7 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
   return { textures, photos, mood, section, glazing, materials, chandelierMaterials, selfLit, bulbScale, cutaway, casters, doorSwing, doorMaterials, beyond, detail };
 }
 
-/** Disposes what createResources made (the shared photographs and detail are disposed with their owners). */
+/** Disposes what createHallResources made (the shared photographs and detail are disposed with their owners). */
 function disposeResources(resources: HallResources): void {
   disposeHallTextures(resources.textures);
   disposeHallMaterials(resources.materials);
@@ -420,8 +437,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
   const beyondPhotos = useMemo(() => (wantsBeyondPhotos(sectionPreset) ? new HallBeyondPhotos() : null), [sectionPreset]);
   useEffect(() => () => { beyondPhotos?.dispose(); }, [beyondPhotos]);
   const resources = useMemo(
-    () => createResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }),
-    [beyondPhotos, detail, multisampled, photos, quality, sectionPreset, sun],
+    () => createHallResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }, liveLight),
+    [beyondPhotos, detail, liveLight, multisampled, photos, quality, sectionPreset, sun],
   );
   const thresholds = useMemo(() => hallThresholdGeometry(), []);
   // The doors' leaves (hall-doors.ts): built once, swung in the shader.

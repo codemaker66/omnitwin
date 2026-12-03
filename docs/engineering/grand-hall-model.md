@@ -134,7 +134,20 @@ development builds only) shows the room alone, posed through a window bridge for
   joints lined up with the next row's against 2% on the door side. While the chandeliers are put
   away (in Plan, and in the overview from high up) the floor's reflections of them soften
   (roughness to 0.62, eased): sharp, they read as five spotlights on the floor with nothing to cast
-  them.
+  them. The varnish carries the windows' and the chandeliers' images by measurement (`hall-floor-light.ts`,
+  T-776): each fragment's reflected ray is followed to the window wall's outlines and past each fitting, the
+  image spread by roughness and ray length, with Fresnel. The windows' image is capped at 0.42 (a sheen,
+  never a glare) and fades as the square of the daylight's strength; the chandeliers' gleam is bounded by
+  the fittings' glow (at most about 0.25 of their light, by the first review's models). Each window is taken
+  at its opening's face outline in the wall's plane, not at the glass 0.57 to 0.90 m behind it, with nothing
+  in its way: no reveal's parallax, no furniture hiding the image, the look accepted on 1 December 2026. The
+  outline is clipped at the window wall's live cut, and an orthographic camera (the plan's thumbnail) sees
+  the floor from one direction (`floorParallel`), so that looking straight down it mirrors no window. The
+  shader counts about 370 scalar operations a fragment (`countOperations`, `src/test/tsl-eval.ts`). The
+  varnish is worn in patches at 0.3 of a tiling map, the windows' pools are 1.8 times the bake's, and none of
+  this light is drawn where the finish has no live light (`hall-finish.ts`): a software rasteriser the WebGL2
+  renderer names (SwiftShader, llvmpipe). WARP, and WebGPU's software adapters, are not recognised and
+  draw it all: a follow-up.
 - **Cut walls** (`hall-wall-body.ts`, `hall-section.ts`): every wall has a body as thick as the wall
   (`HALL_WALL_THICKNESS`: the window wall 0.95 m from the 2010 plan, the door wall 1.14 m from the
   scan, the end and fireplace walls 1.21 m from the plan only; `HALL_WALL_STRETCHES`: the door wall's
@@ -173,7 +186,7 @@ development builds only) shows the room alone, posed through a window bridge for
   is closed: the relief's last column stands up to 9.5 cm (the end wall) and 11.5 cm (the fireplace
   wall) proud of its wall at about 2 m, and with the door wall cut the stage's picture still shows a
   few pixels of background past those ends at its edges
-  (a follow-up row is to come, its number from the merges chat).
+  (T-789).
   In front of the wall's plane the section goes on through the scanned
   relief (`hall-relief-section.ts`): the relief is a height field, so its outline at a cut is a
   profile (how far it stands proud, per centimetre of the wall), cut on the CPU from a bucket index of
