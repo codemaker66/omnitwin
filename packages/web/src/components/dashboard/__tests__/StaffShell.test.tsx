@@ -96,6 +96,12 @@ function Hold(): React.ReactElement {
   return <DashboardLayout mainLabel="The Diary"><label>Title<input ref={titleRef} /></label></DashboardLayout>;
 }
 
+/** A page that hands up only its workspace's name and leaves focus where it is, as most staff pages do (the Day Board
+ *  among them): the shell alone decides where focus goes when it arrives. */
+function DayBoard(): React.ReactElement {
+  return <DashboardLayout mainLabel="The Day Board"><h1>The day</h1></DashboardLayout>;
+}
+
 function openShell(path: string): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter([{
     element: <PersistentStaffShell />,
@@ -103,6 +109,7 @@ function openShell(path: string): ReturnType<typeof createMemoryRouter> {
       { path: "/dashboard", element: <Desk /> },
       { path: "/diary", element: <Diary /> },
       { path: "/diary/hold", element: <Hold /> },
+      { path: "/hallkeeper/today", element: <DayBoard /> },
       { path: "/dev/tools", element: <ProtectedRoute allowedRoles={["admin"]}><h1>Admin tools</h1></ProtectedRoute> },
     ],
   }], { initialEntries: [path] });
@@ -307,6 +314,58 @@ describe("the persistent staff shell", () => {
     await act(async () => { await router.navigate(-1); });
     expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
     expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("puts focus in the page Back returns to between two pages that hand up no view, Find opened by Control+K from the page (T-748)", async () => {
+    // Most staff pages hand up only their workspace's name, so Back between two of them changes the shell's place once,
+    // in the render that shows the page Back returns to. Find must be put away in that same render: a close that lands
+    // any later, after the place effect has seen Find, leaves the one move held back for good.
+    const router = openShell("/diary");
+    await screen.findByRole("heading", { name: "The board" });
+    await act(async () => { await router.navigate("/diary/hold"); });
+    const title = await screen.findByLabelText("Title");
+    await waitFor(() => { expect(document.activeElement).toBe(title); });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await screen.findByRole("combobox", { name: "Find" });
+    await act(async () => { await router.navigate(-1); });
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("puts focus in the page Back returns to between two pages that hand up no view, Find opened from its button (T-748)", async () => {
+    const router = openShell("/diary");
+    await screen.findByRole("heading", { name: "The board" });
+    await act(async () => { await router.navigate("/diary/hold"); });
+    const title = await screen.findByLabelText("Title");
+    await waitFor(() => { expect(document.activeElement).toBe(title); });
+    const button = screen.getByRole("button", { name: "Find" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByRole("combobox", { name: "Find" });
+    await act(async () => { await router.navigate(-1); });
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
+  });
+
+  it("counts a change of place under Find as made, so going back afterwards to where Find was opened moves focus (T-748)", async () => {
+    // The order inside the place effect: a new place is taken as reached before the modal guard holds the move back.
+    // Find stays over a replaced address and keeps focus; put away, then a push back to the first page is a change of
+    // place like any other, and that page's workspace takes focus. Both pages leave focus alone, and hand up no view,
+    // so each change of place is a single step.
+    const router = openShell("/diary");
+    await screen.findByRole("heading", { name: "The board" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const field = await screen.findByRole("combobox", { name: "Find" });
+    await act(async () => { await router.navigate("/hallkeeper/today", { replace: true }); });
+    expect(await screen.findByRole("heading", { name: "The day" })).toBeDefined();
+    expect(document.activeElement).toBe(field);
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
+    await act(async () => { await router.navigate("/diary"); });
+    expect(await screen.findByRole("heading", { name: "The board" })).toBeDefined();
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("main")); });
   });
 
