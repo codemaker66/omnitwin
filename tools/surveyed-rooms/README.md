@@ -115,7 +115,9 @@ steps.
   of two triangles on the same three corners that run opposite ways round (a scan gives some faces
   twice, once for each side: the Saloon's has 23 such pairs, one of them in its piano; the first
   stays, since a reader draws both sides of it, and the two together would cancel in the normal
-  of a corner only they use; the report counts them under `twice`); less every
+  of a corner only they use; the report counts them under `twice`. The rule reaches the same
+  corner numbers only: 323 more of the Saloon's faces are given more than once on copies of their corners,
+  93 of them on two texture pages, and are left, one of them in its piano); less every
   connected piece then smaller than `leastArea` (corners within 2 mm of each other are one: a
   distance, joined through the corners between, since a texture seam's copies of a corner stand up
   to 1.4 mm apart in the Saloon's mesh; and a piece is triangles joined side to side, so what
