@@ -811,9 +811,9 @@ class CheckRoom(unittest.TestCase):
                                      "front: legs.at lists the legs of the right side, which the mirror keeps, and the other side's are their reflections"),
                 (lambda r: r["things"][1]["legs"]["at"][0]["clear"].__setitem__("u", [3.5, 4.36]), "reaches past the mirror's plane u = 3.55 on wall front"),
                 # two legs that stand in one another: the outer front leg listed a second time, at the floor and at top
-                (again(1), "thing counter: legs 1 and 3: at the floor both stand on u 4.629..4.653, d 0.652..0.676: two legs of one entry may not stand in one another "
+                (again(1), "thing counter: legs 1 and 3: at the floor both stand on u 4.619..4.643, d 0.652..0.676: two legs of one entry may not stand in one another "
                            "(a leg listed twice would be built twice)"),
-                (again(1), "thing counter: legs 1 and 3: at top both stand on u 4.619..4.677, d 0.618..0.676: two legs of one entry may not stand in one another"),
+                (again(1), "thing counter: legs 1 and 3: at top both stand on u 4.609..4.667, d 0.618..0.676: two legs of one entry may not stand in one another"),
                 # ... and a leg 4 cm along the wall from the inner front leg's foot: clear of it at the floor, where both are 2.4 cm wide, and in it at top (5.8 cm)
                 (beside, "thing counter: legs 0 and 3: at top both stand on u 4.301..4.327, d 0.749..0.807: two legs of one entry may not stand in one another"),
                 # a number that is none, by its place

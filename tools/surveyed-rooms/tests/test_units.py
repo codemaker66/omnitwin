@@ -2661,7 +2661,7 @@ class Things(unittest.TestCase):
         self.assertGreater(float(things.facing(leaning.P, leaning.tris, self.south)[0]), 0.99)
 
         # Nor one that stands on the plane and looks aside: a triangle 2 cm wide, every corner within a centimetre of
-        # the plane, turned so many degrees from it about an upright line. Within 45 degrees it looks into the room.
+        # the plane, turned so many degrees from it about an upright line. Within 45.6 degrees it looks into the room.
         def aside(degrees, page_):
             along = 0.01 * np.array([np.cos(np.radians(degrees)), np.sin(np.radians(degrees))])
             corners_ = [(1.11 - along[0], 0.7 - along[1], 0.2), (1.11 + along[0], 0.7 + along[1], 0.2), (1.11 + along[0], 0.7 + along[1], 0.23)]

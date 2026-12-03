@@ -1138,7 +1138,7 @@ triangle; the clear by a triangle's centre and its lowest corner, a centre on a 
 the box, with a mirror's reflection of the box; a rebuilt leg's shape, ring by ring, its faces
 outwards and open at both ends; the template found among faces that are not it (one behind the
 plane, one turned to the wall, one outside the box, one that leans on the plane with a corner
-off it, small ones that look more than 45 degrees aside), its picture read at the
+off it, small ones that look more than 45.6 degrees aside), its picture read at the
 shares and heights the legs wear, its leg written as `0.0`, and each of the step's refusals: no
 face; a place not covered, of those the legs wear and of those read every centimetre at three
 shares (a gap, a waist and a slit up the middle between two of the legs' heights); two pages,
