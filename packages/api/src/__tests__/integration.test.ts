@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { eq, inArray, like } from "drizzle-orm";
@@ -8,7 +10,9 @@ import {
   enquiryStatusHistory, guestLeads, spaces, emailSends,
   assetDefinitions, assetAccessories, hallkeeperProgress,
 } from "../db/schema.js";
-import { INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl } from "./support/integration-database-target.js";
+import {
+  INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl, isolateFromOutsideServices, outboundKeysSet,
+} from "./support/integration-database-target.js";
 
 // ---------------------------------------------------------------------------
 // Integration test suite — the whole app on an explicit disposable database
@@ -19,7 +23,9 @@ import { INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl } from "
 // (support/integration-database-target.ts): migrated, and seeded with the
 // Trades Hall venue. It never reads DATABASE_URL or an env file for its
 // target. Unset, the suite skips; set to any other target, it fails before
-// it connects.
+// it connects. Before it imports the app it stops the app's env-file load and
+// empties every key that reaches an outside service (email, Clerk, push, AI,
+// error reporting), and fails if any is set after the import.
 // Run with: pnpm --filter @omnitwin/api test:integration
 // (vitest.integration.config.ts; the ordinary config excludes this file.)
 //
@@ -96,11 +102,19 @@ beforeAll(async () => {
   // Set NODE_ENV so the auth middleware accepts mock tokens
   process.env["NODE_ENV"] = "test";
 
-  // index.ts loads .env when it is imported, and dotenv never replaces a
-  // variable already set: DATABASE_URL is the guarded target before the
-  // import, and the server's environment names only that target.
+  // index.ts imports "dotenv/config", and dotenv never replaces a variable
+  // already set. Before the import: no env file is read (its path lies under
+  // this test file, so it can never be a file), every key that reaches a
+  // service or person outside this machine is "", and DATABASE_URL is the
+  // guarded target. The server's own environment names only that target.
+  isolateFromOutsideServices(process.env, join(fileURLToPath(import.meta.url), "no-env-file"));
   process.env["DATABASE_URL"] = TARGET;
   const { buildServer } = await import("../index.js");
+  const reachable = outboundKeysSet(process.env);
+  if (reachable.length > 0 || process.env["DATABASE_URL"] !== TARGET) {
+    throw new Error(`The integration suite must not reach outside services: set after the app's import: ${
+      [...reachable, ...(process.env["DATABASE_URL"] === TARGET ? [] : ["DATABASE_URL"])].join(", ")}`);
+  }
   server = await buildServer(validateEnv({ NODE_ENV: "test", DATABASE_URL: TARGET }));
   db = createDb(TARGET);
 }, 30000);

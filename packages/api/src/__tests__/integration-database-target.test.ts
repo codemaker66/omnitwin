@@ -1,7 +1,16 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   INTEGRATION_TEST_DATABASE_VARIABLE,
+  OUTBOUND_KEYS,
   integrationTestDatabaseUrl,
+  isolateFromOutsideServices,
+  outboundKeysSet,
 } from "./support/integration-database-target.js";
 
 // ---------------------------------------------------------------------------
@@ -66,5 +75,46 @@ describe("the integration suite's database guard", () => {
 
   it("names its own variable, never DATABASE_URL", () => {
     expect(INTEGRATION_TEST_DATABASE_VARIABLE).toBe("VENVIEWER_INTEGRATION_TEST_DATABASE_URL");
+  });
+});
+
+/** A path beneath this regular file: it can never be a file. */
+const UNREADABLE = join(fileURLToPath(import.meta.url), "no-env-file");
+
+describe("the integration suite's cut from outside services", () => {
+  it("empties every outbound key, stops the env file and dotenv's vault, and reports none left", () => {
+    const env: NodeJS.ProcessEnv = Object.fromEntries(OUTBOUND_KEYS.map((key) => [key, "example-live-looking-value"]));
+    env["DOTENV_KEY"] = "example-vault-key-not-real";
+    expect(outboundKeysSet(env)).toEqual([...OUTBOUND_KEYS]);
+    isolateFromOutsideServices(env, UNREADABLE);
+    expect(OUTBOUND_KEYS.map((key) => env[key])).toEqual(OUTBOUND_KEYS.map(() => ""));
+    expect(env["DOTENV_CONFIG_PATH"]).toBe(UNREADABLE);
+    expect(env["DOTENV_KEY"]).toBe("");
+    expect(env["DOTENV_CONFIG_DOTENV_KEY"]).toBe("");
+    expect(outboundKeysSet(env)).toEqual([]);
+  });
+
+  it("counts an unset key as set: only an empty value is safe", () => {
+    expect(outboundKeysSet({})).toEqual([...OUTBOUND_KEYS]);
+  });
+
+  it("holds against the installed dotenv/config, which index.ts imports: a .env beside it is not read, and no key comes back", () => {
+    const dotenvConfig = createRequire(import.meta.url).resolve("dotenv/config");
+    const folder = mkdtempSync(join(tmpdir(), "integration-env-cut-"));
+    try {
+      writeFileSync(join(folder, ".env"), "RESEND_API_KEY=re_example_not_real\nUNLISTED_FROM_ENV_FILE=read\n");
+      const load = (env: NodeJS.ProcessEnv): Record<string, string | null> => JSON.parse(execFileSync(process.execPath, [
+        "-e", `require(${JSON.stringify(dotenvConfig)}); process.stdout.write(JSON.stringify({`
+          + "resend: process.env.RESEND_API_KEY ?? null, unlisted: process.env.UNLISTED_FROM_ENV_FILE ?? null }))",
+      ], { cwd: folder, env, encoding: "utf8" })) as Record<string, string | null>;
+      const base: NodeJS.ProcessEnv = { PATH: process.env["PATH"], SystemRoot: process.env["SystemRoot"] };
+      // The control: as index.ts's import would without the cut, the file is read.
+      expect(load({ ...base })).toEqual({ resend: "re_example_not_real", unlisted: "read" });
+      const cut: NodeJS.ProcessEnv = { ...base, RESEND_API_KEY: "re_example_exported_in_the_shell" };
+      isolateFromOutsideServices(cut, UNREADABLE);
+      expect(load(cut)).toEqual({ resend: "", unlisted: null });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
