@@ -433,7 +433,7 @@ class Floor(unittest.TestCase):
         laid in (the later over the earlier where they overlap); and an empty list for a room with none."""
         self.assertEqual(GH.floor_patches(), [])
         edits = [e for e in SALOON.cfg["edits"] if e["type"] == "floor-patch"]
-        self.assertEqual(len(edits), 6)
+        self.assertEqual(len(edits), 3)                    # the three of the lobby door's leaf (the loudspeaker's three went on 3 December 2026)
         self.assertEqual(SALOON.floor_patches(), [(*e["x"], *e["z"], e["from"]["dx"], e["from"]["dz"]) for e in edits])
 
 
@@ -1861,6 +1861,7 @@ class Things(unittest.TestCase):
         # In the box: the top (16), the front (32), the floor's two squares wholly inside (4), the scrap (2), the other thing (8).
         self.assertEqual(facts["cut"], dict(triangles=62, ofTheFloor=4, withoutPicture=0))
         self.assertEqual(facts["drop"], dict(boxes=1, triangles=8))
+        self.assertEqual(facts["twice"], dict(triangles=0))                    # no face of this scan is given twice
         self.assertEqual(facts["pieces"], dict(leastArea=0.05, kept=1, dropped=1, keptArea=1.3, droppedArea=0.01, largestDropped=0.01))
         self.assertEqual(facts["repair"], dict(mirror=None, holes=None))
         self.assertEqual((len(mesh.tris), len(mesh.P), sorted(set(mesh.page.tolist()))), (48, 15 + 25, [3, 5]))
@@ -1874,8 +1875,8 @@ class Things(unittest.TestCase):
         self.assertEqual(len(again.tris), 48)
 
     def test_the_floor_drawn_up_to_a_foot_is_the_floors_and_a_leg_is_not(self):
-        """off_floor: a triangle wholly within 2 cm of the floor, or one that touches it and lies within 45
-        degrees of level, is the floor's; one that stands on the floor is the thing's, down to the floor."""
+        """off_floor: a triangle wholly within 2 cm of the floor, or one that touches it and lies within 45.6
+        degrees of level (LEVEL), is the floor's; one that stands on the floor is the thing's, down to the floor."""
         P = self.in_frame([
             (1.0, 0.5, 0.005), (1.2, 0.5, 0.005), (1.1, 0.6, 0.015),        # 0: wholly within 2 cm of the floor
             (1.0, 0.7, 0.0), (1.2, 0.7, 0.0), (1.1, 0.8, 0.05),             # 1: touches it and rises 5 cm in 10 (27 degrees)
@@ -1888,7 +1889,7 @@ class Things(unittest.TestCase):
         tris = np.arange(24).reshape(8, 3)
         self.assertTrue(np.allclose(things.upright(P, tris), [0.995, 0.894, 0.894, 0.0, 0.5, 1.0, 0.995, 0.0], atol=1e-3))
         self.assertEqual(things.off_floor(P, tris, 0.5)[:, 0].tolist(), [9, 12, 15, 18, 21])
-        # the limit is 45 degrees: a rise of 9 cm in 10 is the floor's still, one of 11 cm in 10 is not
+        # the limit is 45.6 degrees (LEVEL 0.7): a rise of 9 cm in 10 is the floor's still, one of 11 cm in 10 is not
         for rise, floors in ((0.09, True), (0.11, False)):
             one = self.in_frame([(1.0, 0.7, 0.0), (1.2, 0.7, 0.0), (1.1, 0.8, rise)])
             self.assertEqual(len(things.off_floor(one, np.array([(0, 1, 2)]), 0.5)), 0 if floors else 1)
@@ -1929,7 +1930,7 @@ class Things(unittest.TestCase):
         self.assertAlmostEqual(float((mesh.P[:, 2] - 0.5).min()), 0.006, places=12)
 
         # What the settle lets in with a leg: round a thin leg the mesh draws its floor up as a tent, steeper
-        # than 45 degrees and in the floor's picture. Here one side of such a tent runs from a corner of the
+        # than LEVEL takes and in the floor's picture. Here one side of such a tent runs from a corner of the
         # scan's floor, 10 cm before the leg's face, up to the face's first row of corners at 0.19 m (62 degrees
         # from level). Its floor corner is laid on the plane like the leg's own, and it stays: steepness alone
         # does not tell it from a low frame's faces or a leaning leg's, wherever the floor lies.
@@ -1948,7 +1949,7 @@ class Things(unittest.TestCase):
         # Its centre is taken as it stands on the plane, not as scanned: as scanned it lies 4 mm lower (0.1225), and a box from 0.125 would miss it.
         self.assertEqual(things.build(self.CFG, self.join(scan, tent), dict(thing, drop=[dict(box, y=[0.125, 0.15])]))[1]["drop"]["triangles"], 1)
         # A shallower side of such a tent, 50 degrees from level (its floor corner 16 cm out), stays as well:
-        # nothing between 45 degrees and upright is taken because a corner of it was laid on the plane.
+        # nothing between 45.6 degrees and upright is taken because a corner of it was laid on the plane.
         shallow = things.Mesh(self.in_frame([(1.2, 0.5, 0.19025), (1.3, 0.5, 0.19025), (1.25, 0.66, -0.013)]),
                               np.array([(0.2, 0.6), (0.6, 0.6), (0.4, 0.2)]), np.full(3, 6), np.array([(0, 1, 2)]))
         on_plane, _ = things.settled(shallow.P, 0.5)
@@ -2201,6 +2202,44 @@ class Things(unittest.TestCase):
         other = dict(u=[1.0, 2.0], d=[0.6, 0.8], y=[0.0, 0.5])
         self.assertEqual(things.outside_boxes(P, tris, 0.5, self.south, [box, other]).tolist(), [True, False, False, True, False])
         self.assertTrue(things.outside_boxes(P, tris, 0.5, self.south, []).all())
+
+    def test_a_face_given_twice_the_other_way_round_is_kept_once(self):
+        """given_twice: of two triangles on the same three corners that run opposite ways round, the later in the
+        list is left out. A face repeated the same way round, and a triangle that names a corner twice, are no
+        such pair. build() leaves the second out before it sorts the pieces, and counts it."""
+        tris = np.array([(0, 1, 2), (0, 2, 1),                 # a pair: the second goes
+                         (3, 4, 5), (5, 4, 3), (4, 3, 5),      # a face given twice more the other way round, begun from other corners: both go
+                         (6, 7, 8), (7, 8, 6),                 # the same way round twice: no pair
+                         (9, 9, 10), (9, 10, 9),               # a corner named twice: a line, no face
+                         (2, 1, 0)])                           # the first pair's face a third time, the other way round
+        self.assertEqual(things.given_twice(tris).tolist(), [False, True, False, True, True, False, False, False, False, True])
+        # the first in the list stays, whichever way round it runs: the same list the other way about keeps the others
+        self.assertEqual(things.given_twice(tris[::-1])[::-1].tolist(), [True, False, True, False, False, False, False, False, False, False])
+        self.assertEqual((things.given_twice(tris[:1]).tolist(), things.given_twice(tris[:0]).tolist()), ([False], []))
+
+        def fin(width):
+            """A triangle standing above the table's top on three corners of its own, given once for each of its sides."""
+            return things.Mesh(self.in_frame([(1.2, 0.3, 0.9), (1.2 + width, 0.3, 0.9), (1.2, 0.3, 1.2)]), np.array([(0.2, 0.2), (0.6, 0.2), (0.2, 0.5)]),
+                               np.full(3, 3), np.array([(0, 1, 2), (0, 2, 1)]))
+
+        # 0.06 m2: a piece of its own, kept, and its face counted once (two would be 0.12 m2)
+        mesh, facts = things.build(self.CFG, self.join(self.scan(), fin(0.4)), self.THING)
+        self.assertEqual(facts["twice"], dict(triangles=1))
+        self.assertEqual((len(mesh.tris), facts["pieces"]["kept"], facts["pieces"]["keptArea"], facts["area"]), (48 + 1, 2, 1.36, 1.36))
+        # no corner is left without a direction: a reader's normal for a corner is the sum of its triangles'
+        face = np.cross(mesh.P[mesh.tris[:, 1]] - mesh.P[mesh.tris[:, 0]], mesh.P[mesh.tris[:, 2]] - mesh.P[mesh.tris[:, 0]])
+        normals = np.zeros_like(mesh.P)
+        for k in range(3):
+            np.add.at(normals, mesh.tris[:, k], face)
+        self.assertGreater(float(np.linalg.norm(normals, axis=1).min()), 1e-6)
+        # the one that stays is the first: it runs its three corners in the order the scan first gave them
+        above = mesh.tris[(mesh.P[mesh.tris][:, :, 2] > 0.5 + 0.85).all(axis=1)]
+        self.assertEqual(len(above), 1)
+        self.assertTrue(np.allclose(mesh.P[above[0]], fin(0.4).P, atol=1e-12))
+        # 0.03 m2, under the least area: a scrap. Counted twice it would be 0.06 m2 and stay, so the pieces come after.
+        mesh, facts = things.build(self.CFG, self.join(self.scan(), fin(0.2)), self.THING)
+        self.assertEqual((facts["twice"], len(mesh.tris), facts["pieces"]["kept"], facts["pieces"]["dropped"], facts["pieces"]["droppedArea"]),
+                         (dict(triangles=1), 48, 1, 2, 0.04))
 
     def test_a_thing_that_is_not_there_is_refused_by_name(self):
         for change, want in ((dict(walls=[dict(wall="south", u=[4.0, 5.0], d=[0.07, 1.2])]), "thing table: its box holds no triangle of the scan's mesh"),
@@ -2563,6 +2602,10 @@ class Things(unittest.TestCase):
             ("an index 7 past the last of 7 corners", things.mesh_bytes(positions, uvs, np.array([(0, 1, 7)]))),
             ("a position that is not a finite number", things.mesh_bytes(np.where(np.arange(21).reshape(7, 3) == 4, np.nan, positions), uvs, tris)),
             ("a texture position that is not a finite number", things.mesh_bytes(positions, np.where(np.arange(14).reshape(7, 2) == 9, np.inf, uvs), tris)),
+            # a mesh with no corners or no triangles: a header alone, whole and well padded, and the two halves of one
+            ("0 corners and 0 triangles: a mesh has at least one of each", b"VTH1" + bytes(8) + (2).to_bytes(4, "little")),
+            ("7 corners and 0 triangles: a mesh has at least one of each", things.mesh_bytes(positions, uvs, tris[:0])),
+            ("0 corners and 1 triangles: a mesh has at least one of each", things.mesh_bytes(positions[:0], uvs[:0], np.array([(0, 0, 0)]))),
         ]
         for want, spoiled in refused:
             with self.assertRaises(ValueError) as caught:

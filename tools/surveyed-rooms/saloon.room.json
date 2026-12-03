@@ -2446,54 +2446,6 @@
     {
       "type": "floor-patch",
       "x": [
-        5.39,
-        5.73
-      ],
-      "z": [
-        -0.26,
-        0.3
-      ],
-      "from": {
-        "dx": -0.3417,
-        "dz": 0.0
-      },
-      "note": "A loudspeaker lay on the floor under the sideboard when the room was scanned. In the floor's photograph it is a black rectangle from x 5.44 to the dark by the wall and from z -0.10 to 0.235, with its cable running from under its lower edge (x 5.56, z -0.11) to the dark by the wall (x 6.0, z -0.28) and the floor between the two in its shade. The sideboard now stands there as a thing, with the floor under it in view, so the mark goes, in three rectangles: this one where it lies on the herringbone field, which ends at x 5.70, and the next two where it lies on the border. The field is taken from the same field 0.3417 m towards the room, 41 texels of the photograph's 120 a metre: three repeats of the herringbone along its courses, which run along x. Measured on the photograph: the band of clean field round the rectangle's three field sides, 0.2 m wide (4,153 texels), set against itself moved along x, texel by texel. The correlation of its joints peaks at 28, 41 and 55 texels (0.200, 0.134 and 0.168) and is near nothing midway between them: a repeat of 13.7 texels, 0.114 m. 28 texels is narrower than the rectangle, which would then take from its own mark; 55 reaches a greyer patch of floor beyond about x 5.07. The source, x 5.05 to 5.39, is clean field at the sideboard's front. A patch is feathered inward over 5 cm, so the rectangle begins 5 cm before the mark and ends more than 5 cm above it and below the cable; its last 5 cm towards the wall lie under the border's rectangles, which are listed after it and so lie over it there. One offset along the wall for field and border together would have been simpler, and there is none: the field repeats every 0.70 m across its courses, and 0.70 m either way from here lie the marks of the sideboard's legs, a brown cast over the floor at its far end and the leaf's own mark."
-    },
-    {
-      "type": "floor-patch",
-      "x": [
-        5.63,
-        6.095
-      ],
-      "z": [
-        -0.16,
-        0.3
-      ],
-      "from": {
-        "dx": 0.0,
-        "dz": 0.4667
-      },
-      "note": "The loudspeaker's mark on the border (see the edit before this one). From x 5.70 to the wall the floor is straight planks and an inlay line that run along the wall, so the border can only be taken from along the wall: here from 0.4667 m (56 texels) towards +z, the same border under the same sideboard. By the wall the floor is in the sideboard's shade there as it is round the mark: the border's mean brightness across x in the source's rows correlates 0.91 with the border just below the mark, at 0.153 against 0.159; the lit border beside the store door gives 0.49 at 0.266, and would lay a bright rectangle in the shade. Any offset along z carries the planks. This one is the least that clears the rectangles themselves (the source is z 0.307 to 0.767), and it ends short of a white speck in the border at z 0.80, which would otherwise be seen twice, and of a brown cast over the border from z 0.83. That is 0.46 m of border, so this rectangle covers the loudspeaker's body and the next one its cable. It begins at x 5.63, to be at full strength from x 5.68, just before the border's first line, where the field's rectangle begins to fade."
-    },
-    {
-      "type": "floor-patch",
-      "x": [
-        5.63,
-        6.095
-      ],
-      "z": [
-        -0.31,
-        -0.06
-      ],
-      "from": {
-        "dx": 0.0,
-        "dz": -0.2833
-      },
-      "note": "The loudspeaker's cable where it crosses the border, and the shade under the loudspeaker's lower edge. Taken from the same border 0.2833 m (34 texels) towards -z, the stretch between the cable and the shade of the lobby door's open leaf, which begins at z -0.65: the source is z -0.593 to -0.343, and the border's mean brightness across x there correlates 0.91 with the border above the mark. This rectangle and the one before it overlap by 10 cm, twice the feather, so that each is at full strength where the other fades. The cable's last 5 cm, in the dark by the wall beyond x 5.95, lie in this rectangle's feather: they are faded to a trace, not gone."
-    },
-    {
-      "type": "floor-patch",
-      "x": [
         5.02,
         5.73
       ],
@@ -2505,7 +2457,7 @@
         "dx": -0.8167,
         "dz": 0.0
       },
-      "note": "The lobby door stood open in the scan, its leaf swung a metre into the room before the sideboard's end (the front wall's `behind` edits take it off the wall). On the floor's photograph it left a dark band about 0.2 m wide from x 5.11, z -0.84 to the wall at z -1.49, a thin red line above the band, and behind it, towards the sideboard, floor that no station saw: black from x 5.75 to the wall, from the band up to z -0.66. The door is now drawn shut, so the mark goes, in three rectangles. This one is the herringbone field, to x 5.70: taken from the same field 0.8167 m towards the room (98 texels), seven repeats of the herringbone along its courses. Measured as for the loudspeaker: the band of clean field round the rectangle (4,366 texels) against itself moved along x peaks every 14 texels, most at 70 and 98 (0.291 and 0.213, with 0.086 and 0.062 a texel either side of 98, and below nothing midway). 70 texels is narrower than the rectangle's 85. The source, x 4.20 to 4.91, is open, clean field. One rectangle for field and border together, from beside the store door 3.5 m along the wall, was tried first: the field there is another tone and its boards do not line up with these (the correlation is 0.12 at most anywhere near that offset, and not at dx 0), and the rectangle showed as a grey tile. The top edge is at z -0.71 because a leg of the sideboard stands just above it: the leg's mark, a blob from x 5.33 to 5.42 and z -0.67 to -0.73, stays, and the leaf's thin line, which begins at that blob, fades out under it over the feather's 5 cm. The sideboard's fourth leg should have left its mark at about x 5.47 to 5.57, z -1.00 to -1.08, where the mirror image of the leg at its other end falls and the leaf's band is at its blackest: there it cannot be told from the band, and it goes with it. The rectangle ends at z -1.35, 5 cm below the band where the band leaves the field."
+      "note": "The lobby door stood open in the scan, its leaf swung a metre into the room before the sideboard's end (the front wall's `behind` edits take it off the wall). On the floor's photograph it left a dark band about 0.2 m wide from x 5.11, z -0.84 to the wall at z -1.49, a thin red line above the band, and behind it, towards the sideboard, floor that no station saw: black from x 5.75 to the wall, from the band up to z -0.66. The door is now drawn shut, so the mark goes, in three rectangles. This one is the herringbone field, to x 5.70: taken from the same field 0.8167 m towards the room (98 texels), seven repeats of the herringbone along its courses. Measured on the floor's photograph: the band of clean field round the rectangle (4,366 texels), set against itself moved along x texel by texel, correlates most every 14 texels, most at 70 and 98 (0.291 and 0.213, with 0.086 and 0.062 a texel either side of 98, and below nothing midway). 70 texels is narrower than the rectangle's 85. The source, x 4.20 to 4.91, is open, clean field. One rectangle for field and border together, from beside the store door 3.5 m along the wall, was tried first: the field there is another tone and its boards do not line up with these (the correlation is 0.12 at most anywhere near that offset, and not at dx 0), and the rectangle showed as a grey tile. The top edge is at z -0.71 because a leg of the sideboard stands just above it: the leg's mark, a blob from x 5.33 to 5.42 and z -0.67 to -0.73, stays, and the leaf's thin line, which begins at that blob, fades out under it over the feather's 5 cm. The sideboard's fourth leg should have left its mark at about x 5.47 to 5.57, z -1.00 to -1.08, where the mirror image of the leg at its other end falls and the leaf's band is at its blackest: there it cannot be told from the band, and it goes with it. The rectangle ends at z -1.35, 5 cm below the band where the band leaves the field."
     },
     {
       "type": "floor-patch",
@@ -2537,7 +2489,7 @@
         "dx": 0.0,
         "dz": 1.3833
       },
-      "note": "The leaf's mark under the sideboard's end, field and border together: behind the leaf the floor was not seen at all. Taken from 1.3833 m (166 texels) towards +z, the floor under the same sideboard above the loudspeaker's place, where the border by the wall is in the sideboard's shade, as it should be here (the sideboard ends at about z -1.09). 1.3833 m is two repeats of the herringbone across its courses, so the field's boards run on as well as the border's planks. Measured: the clean field just above the leaf's shade (x 5.45 to 5.69, z -0.62 to -0.45), set against itself moved by every offset within 4 texels along x and from 158 to 178 texels along z, correlates most at dx 0 and 166 texels (0.445; 0.241 with the field beside it, x 5.05 to 5.33, counted in). One repeat is 84 texels, 0.70 m (0.212 at dx 0 on the field beside the leaf), and one repeat from here is the loudspeaker's mark. The source is z 0.303 to 0.783: it begins just above the loudspeaker's rectangles and ends short of the speck in the border at z 0.80, and the border's mean brightness across x there correlates 0.90 with the border just above the leaf's shade. Listed last because it lies over the two before it where they meet it: over the field's rectangle from x 5.45, just past the leg's mark, and over the open border's from z -1.03, where the sideboard ends and its shade with it."
+      "note": "The leaf's mark under the sideboard's end, field and border together: behind the leaf the floor was not seen at all. Taken from 1.3833 m (166 texels) towards +z, the floor under the same sideboard beyond the loudspeaker, where the border by the wall is in the sideboard's shade, as it should be here (the sideboard ends at about z -1.09). 1.3833 m is two repeats of the herringbone across its courses, so the field's boards run on as well as the border's planks. Measured: the clean field just above the leaf's shade (x 5.45 to 5.69, z -0.62 to -0.45), set against itself moved by every offset within 4 texels along x and from 158 to 178 texels along z, correlates most at dx 0 and 166 texels (0.445; 0.241 with the field beside it, x 5.05 to 5.33, counted in). One repeat is 84 texels, 0.70 m (0.212 at dx 0 on the field beside the leaf), and one repeat from here is the loudspeaker's own mark on the photograph (it stood there, and is kept as a thing). The source is z 0.303 to 0.783. It begins 5 cm past that mark's end: on the flattened floor the field (x 5.45 to 5.70) is black where the loudspeaker stood, a brightness of 0.02 from z -0.10 to 0.20, and is back at 0.26 from z 0.25; over the source it lies at 0.23 to 0.31, as it does below the mark (0.25 to 0.29 from z -0.35 to -0.15), and the border by the wall at 0.09 to 0.11, as below the mark. Until 3 December 2026 three more rectangles took the loudspeaker's mark and its cable off the floor; they are gone with the founder's answer that the loudspeaker is kept, and this rectangle's texels are what they were, since every patch takes from the floor as it was before any patch. The source ends short of the speck in the border at z 0.80, and the border's mean brightness across x there correlates 0.90 with the border just above the leaf's shade. Listed last because it lies over the two before it where they meet it: over the field's rectangle from x 5.45, just past the leg's mark, and over the open border's from z -1.03, where the sideboard ends and its shade with it."
     }
   ],
   "things": [
@@ -2603,10 +2555,55 @@
             1.3
           ],
           "note": "The fireplace wall's own, between the corner and its door's leaf: the door's case stands before the wall's plane there, and the mesh joins its faces to the piano: 32 triangles with their centres within 0.13 m of that wall's plane, 0.06 m2, 0.03 m2 of it facing the room. Like every drop box this one is in the first wall's frame, the rear wall's: its u is the distance from the fireplace wall's plane, its d the distance from the corner along that wall. It ends where the door's leaf begins (0.34 m): past that the leaf is flush with the plane, and what the mesh has before it is the piano's own side (the thing's note)."
+        },
+        {
+          "u": [
+            1.45,
+            1.48
+          ],
+          "d": [
+            0.125,
+            0.16
+          ],
+          "y": [
+            0.05,
+            0.12
+          ],
+          "note": "The floor behind the stool's back leg, drawn up as a web between that leg and the wall. Two triangles (37 and 52 cm2, both 87 degrees from level) run from the leg's own corner (u 1.49, 0.16 m out) to a point 6 cm nearer the wall (u 1.44, 0.12 m out), from 2 cm above the floor to 18 cm. Nothing stands there. They are drawn in the floor's picture and not the leg's: their texels' means are (110, 92, 74) and (71, 52, 39), the red 1.5 and 1.8 times the blue, where the floor round the piano has (107, 87, 64), 1.7 times, and the leg's own faces beside them 2.3 to 2.6 times. And the survey's panorama from the station that faces them with a clear line (1.6 to 1.7 m off, at a slant: the cosine 0.30 and 0.32) shows the floor's lit boards over 82 and 95 in 100 of them. The leg's own faces have their centres 1.4 cm and more outside the box. Like every drop box this one is in the rear wall's frame."
+        },
+        {
+          "u": [
+            1.46,
+            1.52
+          ],
+          "d": [
+            0.42,
+            0.485
+          ],
+          "y": [
+            0.0,
+            0.05
+          ],
+          "note": "The floor at the foot of the stool's front leg, which stands beside the piano's right leg in its trolley's cup. Round it the mesh draws the floor up as a tent in the floor's own picture, as at the counter's legs: five triangles have their centres in the box, 72 cm2 in all, 73 to 90 degrees from level, each with a corner on the floor (1 to 20 mm up) and running up to 4 to 10 cm. Their texels' means are (123, 98, 74), (116, 91, 65), (92, 69, 52), (133, 109, 86) and (131, 110, 76): the red 1.5 to 1.8 times the blue, as the floor's (1.7), and as bright. From the station that faces each most squarely with a clear line (1.7 to 2.9 m off, the cosine 0.43 to 0.85) the survey's panorama shows the floor's lit boards over 86 to 100 in 100 of it. The faces round them that stay have their centres 0.8 cm and more outside the box: the leg's own faces above 5 cm, and low ones whose picture is darker or redder ((87, 70, 58), (69, 52, 39), and (86, 61, 38) with the red 2.3 times the blue), three of which rise from the floor and are faced by no station with a clear line. They may be the leg's own foot, and a box that took them could take a face of the leg."
+        },
+        {
+          "u": [
+            1.505,
+            1.52
+          ],
+          "d": [
+            0.525,
+            0.54
+          ],
+          "y": [
+            0.0,
+            0.02
+          ],
+          "note": "One more side of the floor's tent by the same leg, towards the trolley's castors: 61 degrees from level, 10 cm2, two corners on the floor and one 4 cm up, its texels' mean (122, 101, 77), and the floor's lit boards over all of it in the panorama from the station that faces it (1.7 m off, the cosine 0.82). Its neighbour across the tent's ridge (its centre at u 1.492, 1.3 cm outside the box) is as steep and nearly as tan (92, 69, 50), but no station faces it with a clear line, and it stays."
         }
       ],
       "closeHoles": 0.9,
-      "note": "The grand piano in the rear corner by the fireplace wall, with the stool at its keyboard and the low frame that joins its legs, as the scan's mesh holds them: one connected piece of 9.22 m2, from u 0.07 to 1.57 of the rear wall and out to 1.95 m before it, its lid at 1.01 m. The rear wall's box runs 2.6 m along that wall from the corner and 2.6 m out. The fireplace wall's rear end is 2.2 m long and nothing lies in its box past its far end, so the cut ends 2.2 m before the rear wall, 25 cm clear of the piano; both boxes reach 1.3 m up, clear above it. They begin 7 cm before each wall's plane. In this corner each wall has faces of its own further out than that, joined in the mesh to the piano, and the two drop boxes leave them to the walls (0.35 m2 together). The side the piano turns to the fireplace wall is not dropped: it stands 8 to 13 cm before that wall's plane, before the wall's door, whose leaf is flush with the plane from 0.34 m from the corner, and the mesh has 0.11 m2 of it, turned to the wall, 0.47 to 0.98 m from the corner; the step keeps about 0.10 m2 of that, since five of its triangles hang on the rest by corners alone and go with the scraps. Of the 2,975 triangles in the boxes the step leaves out 382 as the floor's own (238 flat on it, 144 drawn up to the feet and the frame within 45 degrees of level) and 387 the scan has no picture of (0.65 m2, which would draw as shards of one colour); 47 scraps are then left out by the least area (0.17 m2 together): 11 that stand apart from the piano, of 0.03 m2 at most, and 36 that hang on it by corners alone (19 by one, 15 by two, 2 by three), most of them where their neighbours were the floor's or had no picture, of 0.013 m2 at most (0.07 m2 together). 38 loops of open edges, 0.07 to 0.71 m round, are closed: small gaps in its rim, its legs and its stool; one of 1.25 m round is left. The scan saw little of its underside and of the sides it turns to the walls: they are open or rough, and nothing here mends them. About 0.7 m2 of the piece lies wholly below 0.12 m: its feet and its frame. The scan's floor in this corner lies about 5 mm above the floor's plane (5 mm below it at its lowest), and the two corners of the piece that lay under the plane (by 2 mm at most) are laid on it."
+      "note": "The grand piano in the rear corner by the fireplace wall, with the stool at its keyboard and the steel trolley it stands on (three bars that join its legs a few centimetres above the floor, with a cup and castors under each leg), as the scan's mesh holds them: one connected piece of 9.20 m2, from u 0.07 to 1.57 of the rear wall and out to 1.95 m before it, its lid at 1.01 m. The rear wall's box runs 2.6 m along that wall from the corner and 2.6 m out. The fireplace wall's rear end is 2.2 m long and nothing lies in its box past its far end, so the cut ends 2.2 m before the rear wall, 25 cm clear of the piano; both boxes reach 1.3 m up, clear above it. They begin 7 cm before each wall's plane. In this corner each wall has faces of its own further out than that, joined in the mesh to the piano, and the first two drop boxes leave them to the walls (0.35 m2 together). The side the piano turns to the fireplace wall is not dropped: it stands 8 to 13 cm before that wall's plane, before the wall's door, whose leaf is flush with the plane from 0.34 m from the corner, and the mesh has 0.11 m2 of it, turned to the wall, 0.47 to 0.98 m from the corner; the step keeps about 0.10 m2 of that, since five of its triangles hang on the rest by corners alone and go with the scraps. Of the 2,975 triangles in the boxes the step leaves out 382 as the floor's own (238 flat on it, 144 drawn up to the feet and the trolley within 45.6 degrees of level) and 387 the scan has no picture of (0.65 m2, which would draw as shards of one colour); the last three drop boxes take eight triangles of the floor at the stool's feet (below); one triangle that the scan gives twice, once for each of its sides (4.6 cm2, 0.66 m up and 1.4 m before the rear wall), is left out the second time; 48 scraps are then left out by the least area (0.17 m2 together): 11 that stand apart from the piano, of 0.03 m2 at most, and 37 that hang on it by corners alone (20 by one, 15 by two, 2 by three), most of them where their neighbours were the floor's or had no picture, of 0.013 m2 at most (0.07 m2 together). 36 loops of open edges, 0.07 to 0.71 m round, are closed: small gaps in its rim, its legs and its stool; one of 1.25 m round is left. The scan saw little of its underside and of the sides it turns to the walls: they are open or rough, and nothing here mends them. About 0.7 m2 of the piece lies wholly below 0.12 m: its feet and its trolley. The scan's floor in this corner lies about 5 mm above the floor's plane (5 mm below it at its lowest), and the two corners of the piece that lay under the plane (by 2 mm at most) are laid on it. Its feet were looked at one by one on 3 December 2026, as the counter's were. 142 of the kept triangles rise from the floor (a corner within 2 cm of it; 0.19 m2). Each was held to two things: its own picture (its texels' mean against the floor's tan, the trolley's grey steel and the legs' wood, all measured on this cut) and what the survey's panoramas show where it stands, from the station that faces it most squarely with a clear line. The trolley is part of what stands in the room and stays whole: the bars, the cups and the castors, grey or black in both. The eight triangles the last three drop boxes take (171 cm2) are the floor's by both and stand clear of the trolley, at two of the stool's thin legs. 43 more are tan in their own picture (526 cm2, none higher than 8 cm) and stay. Most are low faces between the floor and the trolley's bars or round its cups and castors, where a texel of the scan (12 mm) holds bar, shade and floor together: the panoramas show the floor over six of them (35 cm2, at the bars), steel, shade or wood over 25, and no station faces the other 12 with a clear line. So the piano's lowest 8 cm are rough, and some of the floor's colour is left under the bars. Of the six triangles a review named on 3 December (77 cm2), one is the castor under the tail leg's cup (grey in its own picture and in the panorama), four are such low faces under the bars and at the stool's foot, and one is a sliver 7 mm high of the scan's own floor under the piano's body; all six stay."
     },
     {
       "id": "counter",
@@ -2643,7 +2640,7 @@
             0.0,
             0.67
           ],
-          "note": "A loudspeaker stood on the floor under the sideboard's middle: in the mesh from u 3.41 to 3.71 and 0.07 to 0.65 m before the wall, its top at 0.62 to 0.65 m. The sideboard's underside above it begins at 0.69 m, and the box ends between the two."
+          "note": "The loudspeaker that stood on the floor under the sideboard's middle. It is a thing of its own (`loudspeaker`, whose note has its measures) and no part of this one: the sideboard is mirrored about u 3.55 and the loudspeaker stands across that plane, so its triangles may not be among the sideboard's, or the mirror would cut it and draw half of it twice. This box leaves them out here, and the loudspeaker's own box lies inside this one, so that every triangle cut for it has its centre here and no triangle of the scan is in both things. The loudspeaker's top is at 0.63 to 0.65 m and the sideboard's underside above it begins at 0.69 m: the box ends between the two. Until 3 December 2026 this box was all that was done with the loudspeaker, which was left out of the room."
         },
         {
           "u": [
@@ -2712,7 +2709,47 @@
         "keep": "right"
       },
       "closeHoles": 0.75,
-      "note": "The carved sideboard against the front wall between its two doors (see that wall's note), which serves as a counter. Its box begins at u 2.66, where the lobby door's open leaf ends in the mesh, and runs past its right end (u 4.70) to 4.95; from 7 cm before the wall's plane (between the skirting and 0.6 m this wall's faces stand 3 to 6 cm before it) out to 1.2 m (its body reaches 0.82 m); and up to 1.3 m (in the mesh its top lies at 0.89 to 0.95 m, the higher towards its front, and its upstand's at 1.12 m). The open leaf stood before its left end, and the scan saw little of that end: what the mesh holds from u 2.3 to 2.65 reaches 1.0 m out and above 1.3 m, the leaf and not the sideboard. So the right half is kept and mirrored about u 3.55. Its inner front legs stand at u 2.80 and 4.29 (the middles of their triangles, by area), midway 3.545; and what the scan holds of the left half from u 2.95, clear of the leaf, lies a median 8 mm from the right half's reflection (9 in 10 points within 3 cm) for any plane from 3.54 to 3.57. Its left end is therefore drawn at u 2.40, 16 cm past the lobby door's case. The scan saw neither its back nor its underside, and they stay open. The scan's floor under it lies 13 mm below the floor's plane, and its legs' faces reach down to it: the step lays the corners that lay under the plane on it, so the legs stand on the floor a reader draws (the file has 4 corners at the floor). Round three legs of the kept half the mesh draws that floor up as a tent, steeper than the 45 degrees that part floor from leg and in the floor's own picture; the last three drop boxes take those seven triangles (their notes). The outer front leg and the back leg then end at the floor with their own faces. The inner front leg ends in a point: of its foot the scan has only the front, which narrows from 3 cm wide at 6 cm up to one corner on the floor, and the inner side, which stops 4 to 10 cm above the floor. Of the 1,221 triangles in its box the step leaves out 55 as the floor's own (43 flat on it, 12 drawn up within 45 degrees of level, at a leg, round the loudspeaker and along the wall) and 110 the scan has no picture of (0.22 m2, strips down its legs among them, which would draw as shards of one colour); four scraps (0.009 m2 together), three of which hang on it by corners alone, are then left out by the least area. Fifteen loops of open edges, 0.14 to 0.74 m round, are closed: cracks and small holes in its top, its apron and its ends, each with its twin about the plane, and one under its body on the plane. Seven longer ones are left, its legs' unseen sides and its underside among them."
+      "note": "The carved sideboard against the front wall between its two doors (see that wall's note), which serves as a counter. Its box begins at u 2.66, where the lobby door's open leaf ends in the mesh, and runs past its right end (u 4.70) to 4.95; from 7 cm before the wall's plane (between the skirting and 0.6 m this wall's faces stand 3 to 6 cm before it) out to 1.2 m (its body reaches 0.82 m); and up to 1.3 m (in the mesh its top lies at 0.89 to 0.95 m, the higher towards its front, and its upstand's at 1.12 m). The open leaf stood before its left end, and the scan saw little of that end: what the mesh holds from u 2.3 to 2.65 reaches 1.0 m out and above 1.3 m, the leaf and not the sideboard. So the right half is kept and mirrored about u 3.55. Its inner front legs stand at u 2.80 and 4.29 (the middles of their triangles, by area), midway 3.545; and what the scan holds of the left half from u 2.95, clear of the leaf, lies a median 8 mm from the right half's reflection (9 in 10 points within 3 cm) for any plane from 3.54 to 3.57. Its left end is therefore drawn at u 2.40, 16 cm past the lobby door's case. The scan saw neither its back nor its underside, and they stay open. The scan's floor under it lies 13 mm below the floor's plane, and its legs' faces reach down to it: the step lays the corners that lay under the plane on it, so the legs stand on the floor a reader draws (the file has 4 corners at the floor). Round three legs of the kept half the mesh draws that floor up as a tent, steeper than the 45.6 degrees that part floor from leg and in the floor's own picture; the last three drop boxes take those seven triangles (their notes). The outer front leg and the back leg then end at the floor with their own faces. The inner front leg ends in a point: of its foot the scan has only the front, which narrows from 3 cm wide at 6 cm up to one corner on the floor, and the inner side, which stops 4 to 10 cm above the floor. Of the 1,221 triangles in its box the step leaves out 55 as the floor's own (43 flat on it, 12 drawn up within 45.6 degrees of level, at a leg, round the loudspeaker and along the wall) and 110 the scan has no picture of (0.22 m2, strips down its legs among them, which would draw as shards of one colour); four scraps (0.009 m2 together), three of which hang on it by corners alone, are then left out by the least area. Fifteen loops of open edges, 0.14 to 0.74 m round, are closed: cracks and small holes in its top, its apron and its ends, each with its twin about the plane, and one under its body on the plane. Seven longer ones are left, its legs' unseen sides and its underside among them."
+    },
+    {
+      "id": "loudspeaker",
+      "name": "Loudspeaker",
+      "walls": [
+        {
+          "wall": "front",
+          "u": [
+            3.35,
+            3.78
+          ],
+          "d": [
+            0.07,
+            0.72
+          ]
+        }
+      ],
+      "y": [
+        0.0,
+        0.67
+      ],
+      "leastArea": 0.05,
+      "drop": [
+        {
+          "u": [
+            3.43,
+            3.45
+          ],
+          "d": [
+            0.62,
+            0.645
+          ],
+          "y": [
+            0.0,
+            0.015
+          ],
+          "note": "The floor at its front left corner: one triangle (12 cm2, 78 degrees from level) with two corners on the floor, one of them 2 cm before its front, and one on its front edge 2 cm up, drawn in the lit floor's picture (its texels' mean (109, 94, 87), where the loudspeaker's standing faces have (23, 22, 19)): a pale spike at the foot of a black box. Its centre is at u 3.440, 0.632 m out, 7 mm up; the nearest face that stays has its centre 1.5 cm outside the box."
+        }
+      ],
+      "note": "The black loudspeaker that stood on the floor under the sideboard's middle when the room was scanned, its back to the wall, as the scan's mesh holds it: one connected piece of 0.97 m2 from u 3.40 to 3.72 and 0.08 to 0.65 m before the wall, its top at 0.63 to 0.65 m. This line first left it out of the room on its own reading (the counter's first drop box, and three floor patches over its mark and its cable). The founder was asked on 3 December 2026 and answered that it is kept: so it is a thing of its own, and the floor's photograph is as scanned round it. It is not mirrored, and it is no part of the counter, whose mirror plane (u 3.55) it stands across. Its box (u 3.35 to 3.78, from 7 cm before the wall's plane to 0.72 m, up to 0.67 m) is 5 cm clear of its sides and 7 cm of its front, ends between its top and the sideboard's underside, which begins at 0.69 m (the highest corner cut is at 0.651 m), and lies inside the counter's first drop box, so that no triangle of the scan is in both things. The skirting's own face beside it (three triangles, 7 to 9 cm out, 106 cm2, joined to it in the mesh, on a texture page that holds none of the loudspeaker's triangles) reaches u 3.87, past the box's end, and is not cut. Of the 288 triangles in the box the step leaves out 17 as the floor's own (11 flat on it, 6 drawn up within 45.6 degrees of level) and 40 the scan has no picture of (0.05 m2); the drop box takes the floor's one triangle at its front left corner; three scraps (8 triangles, 0.013 m2 together), which hang on it by corners alone, are then left out by the least area. What the scan saw of it, by the way its 222 triangles face: its front (5 triangles, 0.16 m2 of about 0.20, from 5 mm above the floor to 0.64 m), which 25 of the 27 stations had in view; of each side the half towards the room (left: 32 triangles, 0.19 m2 of about 0.37, their centres 0.33 to 0.63 m from the wall; right: 40 triangles, 0.21 m2, 0.19 m2 of it there); and a top (13 triangles, 0.15 m2 of about 0.18, at 0.60 to 0.65 m), which the stations saw only at a slant under the sideboard: more than half of their lines to it meet the sideboard's body, and the squarest clear one has a cosine of 0.29. It holds no back (2 triangles turned to the wall, 27 cm2) and no underside. The other 130 triangles (0.25 m2) are faces the mesh draws inside it and between it and the wall, turned no one way; half their area is in no station's view. The stations did have lines to the halves of its sides by the wall (the lobby door's open leaf stood in the way of 84 of 300 such lines to its left side, the sideboard's body and legs of 33 of 210 to its right), but there the mesh has only those faces, caved in: it is black and stood in the sideboard's shade. So it is published with the halves of its sides by the wall, its back and its underside open or rough, and nothing here mends them: no mirror, and no hole is closed. Its five plain loops of open edges (0.11 to 0.32 m round) all lie among those inner faces, 0.10 to 0.41 m from the wall, where a fan would be one more face that no station saw; its front, the seen halves of its sides and its top have none. The scan's floor under it lies up to 8 mm below the floor's plane, and the six corners that lay under the plane are laid on it. Along the foot of its left side a strip 2 to 4 cm high leans 55 to 73 degrees (eight triangles, 113 cm2): its picture is the side's own dark (within 18 of the side's faces just above it, 28 to 60 from the floor's), it cannot be told from the side, and it stays."
     }
   ],
   "occluders": [

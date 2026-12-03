@@ -19,11 +19,12 @@ For each thing, in this order:
            some centimetres before the wall's plane: what stands nearer is the wall's own (a dado's
            mouldings, its rail), and the wall's relief already carries it.
   floor    a triangle wholly within FLOOR of the floor is the floor's; so is one that touches the
-           floor (a corner within FLOOR) and lies within 45 degrees of level: the floor as the
-           mesh draws it up to a foot or a frame that stands on it. A leg's own faces stand
-           steeper than that and stay, down to the floor. So does the floor where the mesh draws
-           it up round a thin leg as a tent steeper than 45 degrees: a low frame's own faces and
-           a leaning leg's stand no steeper, so a config names such a tent in a `drop` box.
+           floor (a corner within FLOOR) and lies within 45.6 degrees of level (LEVEL: the upright
+           part of its unit normal is 0.7 or more): the floor as the mesh draws it up to a foot or
+           a frame that stands on it. A leg's own faces stand steeper than that and stay, down to
+           the floor. So does the floor where the mesh draws it up round a thin leg as a tent
+           steeper than that: a low frame's own faces and a leaning leg's stand no steeper, so a
+           config names such a tent in a `drop` box.
   seen     a triangle the scan has no picture of is left out. The mesh gives a face it
            photographed a steady number of texels a metre (the Saloon's, about 83) and a face it
            never saw one texel or a sliver, which draws as a shard of one colour. A triangle with
@@ -31,6 +32,11 @@ For each thing, in this order:
            area) is such a face.
   drop     a triangle whose centre lies in one of the `drop` boxes is left out: something else
            that stood inside the thing's box (boxes in the first wall's frame).
+  twice    where the scan gives a face twice, as two triangles on the same three corners that run
+           opposite ways round, the first stays and the second is left out. A reader draws a
+           thing's faces from both sides, so the second shows nothing the first does not; and the
+           two cancel in the normal a reader works out for a corner, so that a corner only they
+           use has no direction at all.
   pieces   corners within WELD of each other are one, triangles with a side in common (two
            corners) are one piece, and a piece of less than `leastArea` is left out: a scrap of
            something else the box caught, one the drop boxes cut loose, or one left hanging by a
@@ -65,8 +71,9 @@ bytes of an index: 2 for 65,535 corners or fewer, else 4), the corners' position
 in the planner frame, metres), their texture positions (float32 u v, v UP from the picture's
 bottom), then the triangles' indices, and zero bytes up to a multiple of four. read_mesh() refuses
 what the web's reader refuses (a wrong magic, a file that is not padded or runs on past its end,
-an index past the corners, a position or a texture position that is not a finite number), and the
-step reads back each file it writes.
+an index past the corners, a position or a texture position that is not a finite number), and a
+mesh with no corners or no triangles, which the web refuses by the record's counts (whole numbers
+from 1) and not in its mesh reader. The step reads back each file it writes.
 
 Nothing here draws on a clock, a random number or the order of a folder: the same mesh and the
 same config give the same bytes. The mesh file's are numpy's and scipy's arithmetic alone; the
@@ -93,7 +100,7 @@ WELD = 0.002                # metres: corners nearer than this are one corner (t
 ON_PAGE = 1e-6              # how far past its page's edge (0 and 1) a texture position may lie and still be on it
 UNDER_FLOOR = 0.05          # metres: a corner of the scan no further than this below the floor's plane is laid on the plane
 FLOOR = 0.02                # metres: a triangle wholly below this is the floor's own
-LEVEL = 0.7                 # the upright part of a unit normal from which a face lies within 45 degrees of level (cos 45 is 0.707)
+LEVEL = 0.7                 # the upright part of a unit normal from which a face counts as level: within 45.6 degrees of it (arccos 0.7; cos 45 is 0.707)
 NO_PICTURE = 0.3            # a triangle with less than this share of the scan's usual texels a metre has no picture of its own
 ON_PLANE = 1e-9             # metres: a corner this near a mirror's plane lies on it
 GUTTER = 8                  # texels of a page's own edge repeated round it in the packed picture (the atlas's and the detail tiles' gutter)
@@ -166,12 +173,13 @@ def upright(P, tris):
 
 def off_floor(P, tris, floor_z):
     """The triangles that are not the floor's. The floor's are those wholly within FLOOR of it, and
-    those that touch it (a corner within FLOOR) and lie within 45 degrees of level (LEVEL): where a
-    foot or a frame stands on the floor the mesh draws the floor up to it, in the floor's own
-    picture. A face that stands (a leg's side) stays, down to the floor.
+    those that touch it (a corner within FLOOR) and lie within 45.6 degrees of level (LEVEL, the
+    upright part of the unit normal: arccos 0.7): where a foot or a frame stands on the floor the
+    mesh draws the floor up to it, in the floor's own picture. A face that stands (a leg's side)
+    stays, down to the floor.
 
     What this leaves in: round a thin leg the mesh draws the floor up as a tent whose sides are
-    steeper than 45 degrees (52 to 86 degrees round the legs of the Saloon's sideboard). Steepness
+    steeper than that (52 to 86 degrees round the legs of the Saloon's sideboard). Steepness
     alone does not tell such a side from a low frame's own faces or a leaning leg's, so no rule
     here takes it: a config names it in a `drop` box."""
     low = (P[:, 2] - floor_z)[tris] < FLOOR
@@ -280,6 +288,34 @@ def outside_boxes(P, tris, floor_z, wall, drops):
         (u0, u1), (d0, d1), (y0, y1) = box["u"], box["d"], box["y"]
         keep &= ~((cu >= u0) & (cu <= u1) & (cd >= d0) & (cd <= d1) & (cy >= y0) & (cy <= y1))
     return keep
+
+
+def given_twice(tris):
+    """Which triangles are a face the list has already given, the other way round: a triangle on
+    the same three corners as an EARLIER one (the same corner numbers, not corners a weld would
+    join) that runs them in the opposite order. A scan's mesh gives some faces so, one triangle
+    for each side: the Saloon's has 23 such pairs among its 330,200 triangles, each pair listed
+    one after the other, and one of them is in the piano. The first of a pair stays. A reader
+    draws a thing's faces from both sides, so either shows the same; and the list's order is the
+    scan's own, so the same scan keeps the same one. Left in, the two cancel in the normal a
+    reader works out for a corner (the sum of its triangles' normals), and a corner only they use
+    gets no direction at all.
+
+    A face given twice the SAME way round is no such pair, and both stay: their normals add (this
+    scan has none). So does a triangle that names a corner twice: it is a line, and no face."""
+    count = len(tris)
+    corners = np.sort(tris, axis=1)
+    whole = (corners[:, 0] != corners[:, 1]) & (corners[:, 1] != corners[:, 2])
+    rows = np.arange(count)
+    lowest = np.argmin(tris, axis=1)
+    rising = tris[rows, (lowest + 1) % 3] < tris[rows, (lowest + 2) % 3]        # the way round, read from its lowest corner
+    by = np.lexsort((rows, corners[:, 2], corners[:, 1], corners[:, 0]))        # the triangles of one three corners together, in the order given
+    again = np.zeros(count, bool)
+    again[1:] = (corners[by][1:] == corners[by][:-1]).all(axis=1)
+    first = np.maximum.accumulate(np.where(again, 0, rows))                     # for each, where its three corners' first triangle stands in `by`
+    twice = np.zeros(count, bool)
+    twice[by] = again & (rising[by] != rising[by[first]])
+    return twice & whole
 
 
 def compact(mesh):
@@ -492,6 +528,9 @@ def build(cfg, scan, thing, usual=None):
     tris = tris[keep]
     if not len(tris):
         raise SystemExit(f"thing {thing['id']}: its drop boxes leave nothing of it")
+    twice = given_twice(tris)             # before the pieces, so that a piece's area counts each of its faces once
+    facts["twice"] = dict(triangles=int(twice.sum()))
+    tris = tris[~twice]
     label, area = pieces(scan.P, tris)
     large = area >= thing["leastArea"]
     if not large.any():
@@ -636,18 +675,24 @@ def mesh_bytes(positions, uvs, tris):
 
 def read_mesh(data):
     """A mesh file as a reader takes it: (positions, uvs, triangles), or ValueError with what is
-    wrong. The refusals are the web reader's (thing-mesh.ts)."""
+    wrong. The refusals are the web reader's (thing-mesh.ts), and one more: a mesh with no corners
+    or no triangles. The web's mesh reader would take such a file; it is the record that refuses
+    it there, whose counts are whole numbers from 1 and are held to the file's. Here it is refused
+    as a file, so that nothing downstream (a publish working out its bounds) is handed arrays of
+    nothing."""
     if len(data) < HEADER or data[:4] != MAGIC:
         raise ValueError(f"not a {MAGIC.decode()} file")
     count, triangles, width = struct.unpack_from("<3I", data, 4)
     if width not in (2, 4):
         raise ValueError(f"an index of {width} bytes (2 or 4)")
+    if not count or not triangles:
+        raise ValueError(f"{count} corners and {triangles} triangles: a mesh has at least one of each")
     if len(data) != mesh_length(count, triangles, width):
         raise ValueError(f"{len(data)} bytes, but {count} corners and {triangles} triangles of {width}-byte indices take {mesh_length(count, triangles, width)}")
     positions = np.frombuffer(data, "<f4", count * 3, HEADER).reshape(count, 3)
     uvs = np.frombuffer(data, "<f4", count * 2, HEADER + 12 * count).reshape(count, 2)
     tris = np.frombuffer(data, "<u2" if width == 2 else "<u4", triangles * 3, HEADER + 20 * count).reshape(triangles, 3)
-    if triangles and int(tris.max()) >= count:
+    if int(tris.max()) >= count:
         raise ValueError(f"an index {int(tris.max())} past the last of {count} corners")
     if not np.isfinite(positions).all():
         raise ValueError("a position that is not a finite number")
