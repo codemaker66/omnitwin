@@ -1,4 +1,4 @@
-import type { SpaceDimensions } from "@omnitwin/types";
+import { TRADES_HALL_ROOM_FLOORS, TRADES_HALL_SHAPED_ROOM_SLUGS, type SpaceDimensions } from "@omnitwin/types";
 import { scaleForRendering, toRenderSpace } from "../constants/scale.js";
 import { computeBoundingBox, isPointInPolygon, roomGeometries } from "../data/room-geometries.js";
 
@@ -13,17 +13,17 @@ import { computeBoundingBox, isPointInPolygon, roomGeometries } from "../data/ro
 // rectangle let furniture through walls and refused it on real floor (audit
 // editor-save-4).
 //
-// This keeps furniture inside the walls the planner draws. It does not show
-// that a layout in these rooms then saves. The API refuses a save (422
-// PLACEMENT_OUT_OF_BOUNDS, packages/api/src/lib/placement-validation.ts) when
-// any piece's centre is outside the space's STORED outline, and the stored
-// outlines are not these walls: as read from production's public rooms
-// endpoint on 11 November 2026 each is a plain rectangle centred on the
-// origin (Grand Hall 21 m by 10 m, Saloon 12 by 7, Reception Room 13.4 by
-// 11.2, Robert Adam Room 9.7 by 5.6), as the seed writes them
-// (packages/api/src/db/seed.ts rectOutline). So a layout that uses a shaped
-// room's real floor is still refused, until the stored outlines are
-// reconciled with the drawn rooms: a change of data, and the owner's.
+// This keeps furniture inside the walls the planner draws. The API refuses a
+// save (422 PLACEMENT_OUT_OF_BOUNDS, packages/api/src/lib/placement-validation.ts)
+// when a new or moved piece's centre is outside the space's STORED outline.
+// Production's public rooms endpoint read on 11 November 2026 gave each shaped
+// room as a plain rectangle centred on the origin (Saloon 12 by 7, Reception
+// Room 13.4 by 11.2, Robert Adam Room 9.7 by 5.6), as the seed wrote them, so
+// a layout that used a shaped room's real floor was refused. T-773's data
+// release writes each shaped room's drawn floor into its stored row, by a
+// guarded migration, from the same record these walls are drawn from
+// (@omnitwin/types trades-hall-room-floors), so the save check judges the
+// floor drawn here.
 //
 // So a room whose walls are NOT that centred rectangle carries its floor, the
 // wall polygon where the room is drawn, beside its dimensions, and whatever
@@ -391,17 +391,21 @@ export const INNER_CORNER_CLEARANCE_M = 0.15;
  * from it, though no fill sets one there.
  *
  * Each run is named by its room and its place in that room's drawn outline
- * (data/room-geometries): run i joins corner i to corner i + 1. Only the
- * drawn outline itself carries them (roomFloorOf, by identity), so a copy of
- * it or a room drawn from a stored outline has none: an outline that
- * replaces the drawn one must be named here in its place. Every other run
- * keeps the band beyond its corners' stretch.
+ * (data/room-geometries): run i joins corner i to corner i + 1. They are
+ * recorded with the room's floor in @omnitwin/types (trades-hall-room-floors,
+ * `planner.pierRuns`), which travel together, and listed here by the room's
+ * name for every room that has any. Only the drawn outline itself carries
+ * them (roomFloorOf, by identity), so a copy of it or a room drawn from a
+ * stored outline has none: an outline that replaces the drawn one must carry
+ * them in its record. Every other run keeps the band beyond its corners'
+ * stretch.
  */
-export const PIER_RUNS: Readonly<Record<string, readonly number[]>> = {
-  // The two runs that meet at each of the room's step corners (corners 3 and 6):
-  // the step's own short run and the lower section's side wall.
-  "Reception Room": [2, 3, 5, 6],
-};
+export const PIER_RUNS: Readonly<Record<string, readonly number[]>> = Object.fromEntries(
+  TRADES_HALL_SHAPED_ROOM_SLUGS
+    .map((slug) => TRADES_HALL_ROOM_FLOORS[slug])
+    .filter((floor) => floor.planner.pierRuns.length > 0)
+    .map((floor) => [floor.name, floor.planner.pierRuns] as const),
+);
 
 /** The pier runs of a drawn outline (PIER_RUNS), by the room it is drawn for; none for any other outline. */
 function pierRunsOf(wallPolygon: readonly (readonly [number, number])[]): readonly number[] {
