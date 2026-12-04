@@ -753,8 +753,17 @@ fails so is run again; an erasure that fails so is tried again (the nightly clea
 run exits 1 and the person is erased the next night; an erasure on request answers 409,
 "Someone else changed this at the same moment. Please try again."). The other order
 would deadlock with the opposite writer and stall email traffic behind every wait, so
-this one is kept, and the merge is made with no erasure in progress and outside the
-nightly clean-up run (02:00 UTC).
+this one is kept.
+
+The rule for this merge slot, and for every later stage's: merge with no erasure in
+progress and outside any run of the Scheduled Cleanup workflow. Its cron says 02:00 UTC,
+but GitHub starts it late and at no dependable time: in the three weeks to 4 December
+2026 its runs began anywhere from mid-morning to after the next midnight, UTC. So at the
+slot, read the workflow's run list (none queued or under way), not the clock. Its pass
+that erases people is off until the repository variable `PEOPLE_RETENTION_STARTS_ON` is
+set. An erasure on request is one short request that nothing can show in advance; if one
+meets the migration, one side ends with 40P01 and the erase route's try-again, or a
+re-run of the deploy, puts it right.
 
 Stage 1 builds on T-774 (#508, merged 28 November): `createDbConnection`'s listener for a
 client the server ends while it is
