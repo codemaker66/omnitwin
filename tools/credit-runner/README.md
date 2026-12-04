@@ -24,11 +24,12 @@ whole budget as unknown if it would not stop, and exits non-zero. One press that
 reaches the launcher twice (on Linux and macOS the terminal and pnpm both pass
 Ctrl-C on) counts once; a second Ctrl-C there makes pnpm send the launcher a
 SIGTERM, so a quick double press books at once. A second press, or closing the
-window, books the session at once at its whole budget as unknown, once, then sends
-it one interrupt and exits within 2 s (in a real console, against a fake
-platform that answers at once, the process was gone about 0.3 s after a close;
-Windows allows about 5 s); a session the interrupt does not reach
-runs on until it stops or reaches its budget. `sandbox run` runs the launcher in
+window, books the session at once at its whole budget as unknown, once, then
+interrupts the session (the at-once interrupt, and the deadline path's) and exits
+within 2 s (in a probe in a real console, the process was gone about 0.3 s after
+a close, almost all of it the probe's fake platform holding each interrupt for
+300 ms, so the launcher's own share was a few milliseconds; Windows allows about
+5 s); a session the interrupts do not reach runs on until it stops or reaches its budget. `sandbox run` runs the launcher in
 one node process, so nothing between pnpm and the launcher can end it first, but
 on Windows pnpm may give the prompt back before the launcher has finished: keep
 the window open until it says the run has stopped, and do not press Ctrl-C at
