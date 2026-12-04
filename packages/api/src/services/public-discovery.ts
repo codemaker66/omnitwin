@@ -297,8 +297,9 @@ export interface PublicRoomSize {
 
 /**
  * THE ONE PLACE that decides what public discovery says about the size of a
- * room whose stored row is its planning floor rather than a size to publish:
- * Blake's decision, not yet made (T-793; D1 in T-773's design).
+ * room whose stored row is its planning floor rather than a size to publish.
+ * Blake chose to keep today's figures (4 December 2026; T-793, D1 in T-773's
+ * design), which is what these entries hold.
  *
  * Until T-773's data release, each of Trades Hall's three shaped rooms was
  * stored as the rectangle of its published size, and discovery published that
@@ -310,10 +311,10 @@ export interface PublicRoomSize {
  * what describeRoom gave for the room's seed row (a test pins them to it).
  * Height is still the row's, which the release does not change.
  *
- * Answering D1 is a change here alone. To publish the venue's own record, the
- * entries take their figures from TRADES_HALL_ROOM_DIMENSIONS (the Reception
- * Room's size withheld, so null; area only where the venue publishes one); to
- * publish the planning floor, the entries go and the rows speak.
+ * Changing that decision is a change here alone. To publish the venue's own
+ * record, the entries take their figures from TRADES_HALL_ROOM_DIMENSIONS (the
+ * Reception Room's size withheld, so null; area only where the venue publishes
+ * one); to publish the planning floor, the entries go and the rows speak.
  *
  * Keyed by DATABASE venue slug, then room slug: another venue's room of the
  * same name or slug is described from its own row.

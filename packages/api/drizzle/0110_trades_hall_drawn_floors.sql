@@ -22,8 +22,8 @@
 -- bounds, rounded to numeric(6,2) as 0007 rounds them (the invariant in
 -- db/schema.ts): Saloon 13.10 x 6.90, Reception Room 9.60 x 12.00, Robert Adam
 -- Room 11.40 x 12.70. height_m is untouched. Public discovery keeps stating the
--- sizes it stated before (services/public-discovery.ts), until Blake decides
--- what it should say about a shaped room (T-793).
+-- sizes it stated before (services/public-discovery.ts), as Blake chose on
+-- 4 December 2026 (T-793).
 --
 -- A row is found by its venue's slug, 'trades-hall-glasgow', and its own slug,
 -- both unique and unchangeable; never by name or id, so this does the same on

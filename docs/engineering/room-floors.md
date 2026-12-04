@@ -107,10 +107,10 @@ surfaces that state a room's size from its row follow: the hallkeeper sheet and
 its PDF, the admin panel, Event Architect's brief. So do the public read of a
 venue's spaces and the room size a new proposal version's drawing states for
 screen readers, which Blake chose on 25 November 2026 to leave reading the row.
-Public discovery (`get_venue`) does not follow: until Blake decides what it says
-about a shaped room (T-793), it states the figures it stated before R2, from
-`PUBLISHED_ROOM_SIZES` in `services/public-discovery.ts`, the one place that
-decision changes.
+Public discovery (`get_venue`) does not follow: Blake chose to keep today's
+figures (4 December 2026, T-793), so it states the figures it stated before R2,
+from `PUBLISHED_ROOM_SIZES` in `services/public-discovery.ts`, the one place a
+later change of that decision is made.
 
 The proposal composer's staff estimate takes a room's area from its outline
 (`roomFloorAreaM2`), not width times length, which over-states an L.

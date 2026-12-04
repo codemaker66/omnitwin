@@ -251,9 +251,9 @@ describe("rooms: recorded dimensions and published-only capacities", () => {
   });
 });
 
-// T-773: the data release stores each shaped room's drawn floor; what discovery publishes about its size is T-793 (D1),
-// Blake's decision, still open. Until it is made, the release changes none of the published figures.
-describe("rooms: a shaped room's published size outlasts its stored floor (D1 open)", () => {
+// T-773: the data release stores each shaped room's drawn floor. Blake chose to keep today's figures in public
+// discovery (4 December 2026, T-793), so the release changes none of the published figures.
+describe("rooms: a shaped room's published size outlasts its stored floor (T-793)", () => {
   /** A shaped room's row as stored before the release (its seed rectangle) or after it (its drawn floor and bounds). */
   function shapedRow(slug: (typeof TRADES_HALL_SHAPED_ROOM_SLUGS)[number], outline: readonly FloorPlanPoint[], heightM: string): PublicRoomRecord {
     const box = polygonBoundingBox(outline);
