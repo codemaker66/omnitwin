@@ -109,11 +109,26 @@ export interface CameraRigProps {
   /**
    * A room's own opening framing on landscape screens (the Grand Hall's
    * three-quarter view). Must be a stable object. Portrait keeps the generic
-   * interior angle.
+   * interior angle. A function is asked for the framing at the window's
+   * aspect (width over height), as a surveyed room's chosen view backs away
+   * on a narrower window; it too must be stable, and while the camera has
+   * not moved from it a resize asks it again.
    */
-  readonly defaultPose?: { readonly position: readonly [number, number, number]; readonly target: readonly [number, number, number] } | null;
+  readonly defaultPose?: OpeningPose | ((aspect: number) => OpeningPose) | null;
   /** Told each time the opening framing is applied: true when it was `defaultPose`. */
   readonly onOpeningPose?: (usedDefaultPose: boolean) => void;
+}
+
+/** Where the camera stands and what it looks at, in the room's frame (metres). */
+interface OpeningPose {
+  readonly position: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+}
+
+/** A room's own opening framing for a landscape window of `aspect`: a fixed pose as given, a fitted one asked for it. */
+function openingAt(pose: CameraRigProps["defaultPose"], aspect: number): OpeningPose | null {
+  if (pose === undefined || pose === null) return null;
+  return typeof pose === "function" ? pose(aspect) : pose;
 }
 
 interface PlannerCameraPose {
@@ -184,7 +199,8 @@ export function CameraRig({ dimensions, smoothControls = true, suspended = false
   // angle; landscape uses the elevated planning composition. Terminal capture
   // failure has a separate one-shot overview and must not reset on resize.
   const aspect = size.width / Math.max(size.height, 1);
-  const openingPose = aspect >= 1.2 ? defaultPose : null;
+  // Worked out once for each pose and window shape, so the opening below is applied again only when one of them changes.
+  const openingPose = useMemo(() => (aspect >= 1.2 ? openingAt(defaultPose, aspect) : null), [aspect, defaultPose]);
   const onOpeningPoseRef = useRef(onOpeningPose);
   onOpeningPoseRef.current = onOpeningPose;
   const target = useMemo(

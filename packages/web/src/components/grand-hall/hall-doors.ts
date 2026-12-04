@@ -553,6 +553,18 @@ export function doorTarget(cut: number, walk: boolean): number {
 }
 
 /**
+ * The cuts the doors swing by, from each wall's cut and the cut it is headed
+ * for. A wall headed under the floor (the stage's fourth wall,
+ * hall-stage-cuts.ts STAGE_NEAR_CUT_M) is gone with its doors: they stay shut,
+ * even while its cut is still easing down, so nothing past them
+ * (hall-beyond.ts, whose rooms show as far as their doors are open) stands
+ * along the stage's foot.
+ */
+export function doorCuts(cuts: readonly number[], targets: readonly number[]): number[] {
+  return cuts.map((cut, wall) => ((targets[wall] ?? cut) < 0 ? Number.POSITIVE_INFINITY : cut));
+}
+
+/**
  * Each door's angle on its spring (SPRING_PRESETS.doorSwing), stepped from
  * its wall's cut. Under reduced motion a door is at its target in the frame
  * its target changes.
