@@ -3219,6 +3219,8 @@ describe("guest list page state: a press of the Print button", () => {
     const noticed = noticing();
 
     // The browser's own Print command printed a moment ago: its sheet went out, and its record waits on the busy tab.
+    // That print's own flush has ended here, so no save is on its way as the button is pressed. (With
+    // one still on its way, the record is in that save: the next case.)
     say("busy");
     printAt("2026-11-14T09:59:00.000Z")();
     expect(await state().flush()).toEqual({ busy: true });
@@ -3234,6 +3236,94 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().list?.paperVersion).toBe(1);
     expect(state().changeWaiting()).toBe(true);
     noticed.stop();
+  });
+
+  it("a press stopped while a save that has taken a print's record is on its way leaves the plain busy words: nothing says that nothing was printed, then or once that save lands", async () => {
+    const { backend, store } = device();
+    const retry = aLockWait();
+    const afterIt = aLockWait();
+    let busy = false;
+    let tries = 0;
+    // Once another tab is busy: the first save is answered busy at once; its retry waits for the lock
+    // until the bound runs out, and is answered busy too; the try after that waits, and then lands.
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (!busy) return store.save(list, loaded, opts);
+        tries += 1;
+        if (tries === 1) return { kind: "busy" };
+        if (tries === 2) {
+          await retry.promise;
+          return { kind: "busy" };
+        }
+        await afterIt.promise;
+        return store.save(list, loaded, opts);
+      },
+    };
+    await openedWith(waits);
+    const noticed = noticing();
+
+    // The planner's change waits on a busy tab, and its retry is on its way.
+    busy = true;
+    state().apply(titled("Waiting"));
+    expect(await state().flush()).toEqual({ busy: true });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(tries).toBe(2);
+
+    // The browser's own Print command: a sheet goes out as version 1, and its flush (which the
+    // page does not wait for) waits for that retry.
+    state().browserPrinting();
+    printAt(PRESSED_AT)();
+    const browserPrint = state().flush();
+    // Then the Print button: its first step waits for that retry too.
+    const press = state().beginPrint();
+    const firstStep = state().flush();
+
+    // The retry is answered busy. The browser print's flush starts the next try at once, and that
+    // try takes the print's record with it; the button's flush answers busy, and the press stops.
+    retry.resolve(undefined);
+    const answer = await firstStep;
+    expect(answer).toEqual({ busy: true });
+    expect(tries).toBe(3);
+    await state().printNotMade(press, true, answer.busy);
+
+    // A save is on its way with a sheet's record in it: the busy words stand in their plain form.
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(state().changeWaiting()).toBe(true);
+    expect(state().list?.paperVersion).toBe(1);
+
+    // The other tab finishes and that save lands: the change and the sheet's record are kept, and
+    // nothing says, now or before, that nothing was printed.
+    afterIt.resolve(undefined);
+    expect(await browserPrint).toEqual({ busy: false });
+    expect(state().changeWaiting()).toBe(false);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt] : null)
+      .toEqual(["Waiting", 1, PRESSED_AT]);
+    expect(state().notice).toBeNull();
+    expect(noticed.kinds).not.toContain("print-held");
+    noticed.stop();
+  });
+
+  it("the dialog of a later press turns that sentence into the plain busy words: a sheet is going out now, and what still waits is still said", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    await heldByThePlannersOwnChange(say);
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
+
+    // The device then refuses to keep the list. Such a device still prints, so the next press reaches its dialog.
+    say("not-kept");
+    const again = state().beginPrint();
+    expect(await state().flush()).toEqual({ busy: false });
+    state().recordPress(again, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().kept).toBe(false);
+    state().printMade(again);
+
+    expect(state().notice).toEqual({ kind: "other-tab-busy" });
+    expect(state().changeWaiting()).toBe(true);
   });
 
   it("goes by the answer of its own flush, not by the words on the page: closing them does not let the print go", async () => {

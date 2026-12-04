@@ -212,8 +212,10 @@ export interface GuestListState {
    * use, so a showing word that a printout was made from an older copy is put
    * away. Unless the browser's own Print command printed during this press:
    * that sheet may be the one the word speaks of, so the word stays, in the
-   * form that names it (`byBrowserPrint`). Nothing for a press begun on
-   * another plan.
+   * form that names it (`byBrowserPrint`). And busy words that also say
+   * nothing was printed (`printHeld`) become the plain busy words: a sheet is
+   * going out now, and what still waits is still said. Nothing for a press
+   * begun on another plan.
    */
   printMade(press: PrintPress): void;
   /**
@@ -1074,10 +1076,15 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         try {
           const session = current;
           if (session === null || pressSession.get(press) !== session) return;
-          if (get().notice?.kind === "print-of-older-copy") {
+          const said = get().notice;
+          if (said?.kind === "print-of-older-copy") {
             // The sheet about to go out is the one to use. A printout the browser's own command made
             // during this press may be the one the word speaks of: then the word stays, and names it.
             set({ notice: press.otherPrint ? { kind: "print-of-older-copy", byBrowserPrint: true } : null });
+          } else if (said?.kind === "other-tab-busy" && said.printHeld === true) {
+            // A sheet is going out now, so "nothing was printed" stops being so. What still waits is
+            // still said: the plain busy words are left.
+            set({ notice: { kind: "other-tab-busy" } });
           }
         } finally {
           // The press has ended, whichever way this returned.
@@ -1156,8 +1163,11 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             if (press.otherPrint) return;
             // "Nothing was printed" is said alone only when nothing is left waiting.
             if (!waits) set({ notice: { kind: "print-held" } });
-            // The planner's own change waits on a busy tab, and no print's record waits with it: one sentence says both.
-            else if (busy && session.ifOther === null) set({ notice: { kind: "other-tab-busy", printHeld: true } });
+            // The planner's own change waits on a busy tab: no print's record waits with it, and no save
+            // is on its way. One sentence says both. Not while a save is on its way: a try takes what
+            // waits as it starts, so `ifOther` reads null from then though a print's record may be in
+            // that save. Nothing is said here then, and the busy word that save's answer sets stands.
+            else if (busy && session.running === null && session.ifOther === null) set({ notice: { kind: "other-tab-busy", printHeld: true } });
             else if (ownOlderCopy) set({ notice: inItsPlace });
           } else if (ownOlderCopy) {
             // The planner left the paper: nothing is said of the print; a change that still waits is said.
