@@ -11,36 +11,14 @@
 // (postgres-test-target-guards.test.ts).
 // ---------------------------------------------------------------------------
 
-/** The suite's only input: it never reads DATABASE_URL. */
-export const INTEGRATION_TEST_DATABASE_VARIABLE = "VENVIEWER_INTEGRATION_TEST_DATABASE_URL";
-
-/** The database the suite accepts, on the disposable cluster's loopback port. */
-export const INTEGRATION_TEST_DATABASE = "venviewer_integration_test";
-
-const REFUSAL = `The integration suite requires its disposable 127.0.0.1:55477/${INTEGRATION_TEST_DATABASE} target without URL parameters`;
-
-/**
- * The integration suite's target. Unset, the suite skips: `undefined`. Set,
- * it must be exactly a `postgresql://` URL for 127.0.0.1:55477/
- * venviewer_integration_test with no query string or fragment, or this
- * throws, so a wrong target fails the run instead of skipping it. An empty
- * value is a wrong target, not an unset one. The error never repeats the URL,
- * which may carry a password.
- */
-export function integrationTestDatabaseUrl(raw: string | undefined): string | undefined {
-  if (raw === undefined) return undefined;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(`${INTEGRATION_TEST_DATABASE_VARIABLE} is not a URL. ${REFUSAL}`);
-  }
-  if (url.protocol !== "postgresql:" || url.hostname !== "127.0.0.1" || url.port !== "55477"
-    || url.pathname !== `/${INTEGRATION_TEST_DATABASE}` || url.search !== "" || url.hash !== "") {
-    throw new Error(REFUSAL);
-  }
-  return raw;
-}
+// The target guard lives with the suite's CI gate, which checks it before it
+// migrates or seeds (scripts/run-integration-postgres-tests.ts, T-794); the
+// suite and its refusal tests read it from here.
+export {
+  INTEGRATION_TEST_DATABASE,
+  INTEGRATION_TEST_DATABASE_VARIABLE,
+  integrationTestDatabaseUrl,
+} from "../../scripts/run-integration-postgres-tests.js";
 
 /**
  * The keys that let the app reach a service or a person outside this machine,

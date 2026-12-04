@@ -570,7 +570,9 @@ async function seed(): Promise<void> {
   // The bind (migration 0090): every hold and ink is written with its event,
   // made the way the API makes one and marked as the seed's like the booking,
   // in one transaction; then each event takes the status its bookings give
-  // it (services/event-binding.ts).
+  // it (services/event-binding.ts). Keep this the seed's last write: the
+  // integration suite's gate takes these bookings as the sign that the whole
+  // seed ran (scripts/run-integration-postgres-tests.ts, seedPlan).
   const insertedBookings = await insertBoundBookings(db, diaryWeek);
   console.log(`  Diary bookings: ${String(insertedBookings.length)} created (${weekLabel}), each hold and confirmed booking with its event`);
 

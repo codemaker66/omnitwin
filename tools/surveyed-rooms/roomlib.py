@@ -33,6 +33,16 @@ _TO_PLANNER = {
 # step, gate B26). check_room holds the strip to the wall.
 BEHIND_STRIP = 0.10
 
+# A `floor-patch` edit: how far inside its rectangle's edge (metres) the patch reaches full strength
+# (the floor step, gate B29), as a wall's patch does over survey.atlas.featherTexels. check_room
+# holds the rectangle, in whole texels, to one texel at full strength each way (floor_patch_least).
+FLOOR_PATCH_FEATHER = 0.05
+
+
+def thing_files(thing_id):
+    """The two published files of one of the config's `things`: its mesh and its picture."""
+    return f"thing-{thing_id}.bin", f"thing-{thing_id}.webp"
+
 
 def load(path):
     with open(path, encoding="utf-8") as f:
@@ -190,6 +200,86 @@ def distance_to_outline(vertices, x, z):
     return best
 
 
+def box_planes(wall, u, d):
+    """A box in a wall's frame (u metres along the wall from its left end, d metres before its
+    plane) as four half-planes of the plan. A half-plane (a, b, c) holds the planner points with
+    a * x + b * z >= c; (a, b) is a unit vector, so a point's a * x + b * z - c is its distance
+    inside."""
+    (ox, oz), (ux, uz), (nx, nz) = wall["origin"], wall["u"], wall["normal"]
+    along, before = ox * ux + oz * uz, ox * nx + oz * nz
+    return [(ux, uz, along + u[0]), (-ux, -uz, -(along + u[1])), (nx, nz, before + d[0]), (-nx, -nz, -(before + d[1]))]
+
+
+def side_plane(wall, about, keep):
+    """The half-plane on the `keep` side ('left' or 'right', seen from inside the room) of u = about in a wall's frame."""
+    (ox, oz), (ux, uz) = wall["origin"], wall["u"]
+    at = ox * ux + oz * uz + about
+    return (ux, uz, at) if keep == "right" else (-ux, -uz, -at)
+
+
+def reflect_plane(plane, wall, about):
+    """A half-plane reflected in the line u = about of a wall's frame."""
+    a, b, c = plane
+    (ox, oz), (ux, uz) = wall["origin"], wall["u"]
+    dot = a * ux + b * uz
+    return (a - 2 * dot * ux, b - 2 * dot * uz, c - 2 * dot * (ox * ux + oz * uz + about))
+
+
+def clip_polygon(polygon, plane):
+    """The part of a convex polygon (planner x, z) inside a half-plane."""
+    a, b, c = plane
+    out = []
+    for i, p in enumerate(polygon):
+        q = polygon[(i + 1) % len(polygon)]
+        sp, sq = a * p[0] + b * p[1] - c, a * q[0] + b * q[1] - c
+        if sp >= 0:
+            out.append(p)
+        if (sp > 0 > sq) or (sp < 0 < sq):
+            t = sp / (sp - sq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def planes_polygon(planes, reach=1000.0):
+    """The convex polygon that half-planes bound together (within `reach` metres of the origin),
+    or [] where they share no area."""
+    polygon = [(-reach, -reach), (reach, -reach), (reach, reach), (-reach, reach)]
+    for plane in planes:
+        polygon = clip_polygon(polygon, plane)
+        if len(polygon) < 3:
+            return []
+    area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(polygon, polygon[1:] + polygon[:1])) / 2
+    return polygon if abs(area) > 1e-9 else []
+
+
+def length_inside(planes, p, q, margin):
+    """The length of the part of segment pq that lies more than `margin` inside every half-plane."""
+    t0, t1 = 0.0, 1.0
+    for a, b, c in planes:
+        sp, sq = a * p[0] + b * p[1] - c - margin, a * q[0] + b * q[1] - c - margin
+        if sp <= 0 and sq <= 0:
+            return 0.0
+        if sp < 0:
+            t0 = max(t0, sp / (sp - sq))
+        elif sq < 0:
+            t1 = min(t1, sp / (sp - sq))
+    return max(0.0, t1 - t0) * math.hypot(q[0] - p[0], q[1] - p[1])
+
+
+def thing_regions(room, thing, wmap=None):
+    """Where in plan one of the config's `things` may stand, as (what, half-planes): its walls'
+    boxes together; and with a mirror, the reflection of the side of them it keeps."""
+    wmap = wmap or wall_map(room)
+    planes = [plane for box in thing["walls"] for plane in box_planes(wmap[box["wall"]], box["u"], box["d"])]
+    out = [("its walls' boxes", planes)]
+    mirror = thing.get("mirror")
+    if mirror:
+        wall = wmap[mirror["wall"]]
+        kept = planes + [side_plane(wall, mirror["about"], mirror["keep"])]
+        out.append((f"the reflection of its {mirror['keep']} side", [reflect_plane(plane, wall, mirror["about"]) for plane in kept]))
+    return out
+
+
 def half_up(value):
     """Pixel count: nearest integer, halves up. Matches round() on the Grand Hall's wall
     tiles (none is a half) and the hand-set ceiling view (1588.5 -> 1589)."""
@@ -235,6 +325,41 @@ def bounding_box(room):
     xs = [v[0] for v in verts]
     zs = [v[1] for v in verts]
     return min(xs), max(xs), min(zs), max(zs)
+
+
+def floor_photo_size(room):
+    """(columns, rows) of the floor photograph a config with survey.floorPhoto.ppm lays: whole texels
+    of 1 / ppm metres over the outline's bounding box, the columns along planner +x from the box's
+    lowest x and the rows from its highest z down, so the photograph ends up to half a texel short
+    of or past the box's other two sides (surfaces.floor_grid's count, which the tests hold this to)."""
+    ppm = float(room["survey"]["floorPhoto"]["ppm"])
+    x0, x1, z0, z1 = bounding_box(room)
+    return int(round((x1 - x0) * ppm)), int(round((z1 - z0) * ppm))
+
+
+def floor_patch_texels(x0, z1, ppm, xa, xb, za, zb, dx, dz):
+    """A `floor-patch` in whole texels of a floor photograph whose columns run along planner +x from
+    x0 and whose rows run from planner z1 down, ppm texels a metre: (c0, c1, r0, r1, sc, sr). The
+    rectangle xa..xb by za..zb (planner metres) is columns c0 up to c1 and rows r0 up to r1, the
+    second of each not counted, and its texel at (row, column) takes the one at (row + sr,
+    column + sc): the offset dx along x and dz along z.
+
+    Each of the four edges and each part of the offset is rounded to a whole texel on its own, so
+    the texels can be one wider or narrower than the metres say and their source one nearer or
+    further. floor.patch_floor lays these texels and check_room holds these to the photograph: this
+    is the one working out of them, so the two never differ about which texels a patch is."""
+    c0, c1 = int(round((xa - x0) * ppm)), int(round((xb - x0) * ppm))
+    r0, r1 = int(round((z1 - zb) * ppm)), int(round((z1 - za) * ppm))
+    return c0, c1, r0, r1, int(round(dx * ppm)), -int(round(dz * ppm))    # rows run from +z: + dz is up the image
+
+
+def floor_patch_least(ppm):
+    """The fewest texels across (each way) a `floor-patch` rectangle can have and still lay one of
+    them at full strength. Texel i of n across takes min(i, n - 1 - i) / (FLOOR_PATCH_FEATHER x ppm)
+    of its source, and never more than all of it (floor.patch_floor's ramp): nothing on the edge's
+    own texel. So the middle texel takes all of its source from n = 2 x (the feather in texels,
+    rounded up to a whole one) + 1: 13 texels at 120 a metre, 11 at 100, 3 at 20."""
+    return 2 * math.ceil(FLOOR_PATCH_FEATHER * ppm) + 1
 
 
 def _plain(value):
