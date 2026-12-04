@@ -97,6 +97,9 @@ function init() {
   document.body.append(chooser); // in the document from the start, so that the cards' aria-controls name it
   let choosing = null;
   let chooserTimer = 0;
+  let chooserAt = 0;
+  // The second press of a double-click or a double-tap lands on the options as they rise in: it chooses nothing.
+  const CHOOSER_GUARD = 400;
 
   function openChooser(info) {
     if (choosing === info) {
@@ -106,6 +109,7 @@ function init() {
     if (choosing) closeChooser({ instant: true });
     clearTimeout(chooserTimer);
     choosing = info;
+    chooserAt = performance.now();
     info.card.append(chooser);
     info.card.classList.add("is-choosing");
     info.button.setAttribute("aria-expanded", "true");
@@ -143,6 +147,9 @@ function init() {
   chooser.addEventListener("click", (event) => {
     const info = choosing;
     if (!info) return;
+    // A keyboard's Enter or Space reports no clicks (detail 0); a pointer's second click, or a press as the chooser
+    // opens, is the tail of the double-click that opened it.
+    if (event.detail > 1 || (event.detail > 0 && performance.now() - chooserAt < CHOOSER_GUARD)) return;
     const option = event.target.closest(".pc-opt");
     if (!option) {
       closeChooser({ focus: true }); // a second tap on the poster
@@ -160,7 +167,8 @@ function init() {
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const step = { Tab: event.shiftKey ? -1 : 1, ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    // The arrows move between the two options; Tab leaves the chooser as it would any group, and closes it (focusout).
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
     if (step) {
       event.preventDefault();
       const at = options.indexOf(document.activeElement);
@@ -248,6 +256,7 @@ function init() {
     mode: "poster", // what was asked for; a card without an outside view still shows its poster
     pushed: false,
     skipPop: false,
+    calmUntil: 0, // the stage takes no input before this (performance.now()): the fly-in, and a double-click's tail
     geo: null,
     nav: null,
     anims: [],
@@ -485,6 +494,26 @@ function init() {
     viewer.style.setProperty("--pv-backdrop", String(backdropAlpha));
   }
 
+  // ------------------------------------------------------------------------------------------------ history scroll ---
+  // Closing goes back in the history (the entry the viewer pushed). With the browser's own scroll restoration ("auto")
+  // that traversal would put the sheet back where it was when the viewer opened, after the viewer had already scrolled
+  // it to the poster shown last and started the flight there. So it is "manual" while the viewer is open, set before the
+  // push so that the entry the close returns to carries it, and "auto" again once that return has landed: moving
+  // between pages, and reloading, keep the browser's own behaviour.
+  const canHoldScroll = "scrollRestoration" in history;
+
+  function holdScroll() {
+    if (canHoldScroll) history.scrollRestoration = "manual";
+  }
+
+  function releaseScroll() {
+    if (!canHoldScroll) return;
+    // after the popstate's own restore step, which reads the mode just after the event is handled
+    setTimeout(() => {
+      if (!state.open && !state.skipPop) history.scrollRestoration = "auto";
+    }, 0);
+  }
+
   // ------------------------------------------------------------------------------------------------ page lock --------
   function lockPage() {
     if (!gutterHolds) {
@@ -532,11 +561,21 @@ function init() {
     status.hidden = true;
 
     const from = info.img ? info.img.getBoundingClientRect() : null;
-    if (animate && !reduceMotion.matches && from && onScreen(from)) flyIn(info, from);
-    else state.anims.push(viewer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reduceMotion.matches ? 140 : 200, easing: "ease-out" }));
+    let entrance;
+    if (animate && !reduceMotion.matches && from && onScreen(from)) entrance = flyIn(info, from);
+    else {
+      entrance = reduceMotion.matches ? 140 : 200;
+      state.anims.push(viewer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: entrance, easing: "ease-out" }));
+    }
+    // A double-click or double-tap opens with its first press: its second must not close or zoom what it opened.
+    state.calmUntil = performance.now() + Math.max(entrance + 150, 500);
+    endGesture();
+    lastTap = null;
 
     closeBtn.focus({ preventScroll: true });
+    holdScroll();
     if (push) history.pushState(history.state, "", hashFor(info, shows(current())));
+    else replaceHash(); // a link may name a view the poster has not got (#FW02-outside): the address says what is shown
     state.pushed = push;
     loadCurrent();
   }
@@ -568,6 +607,7 @@ function init() {
       if (!state.closing) viewer.classList.remove("is-flying");
     };
     flight.finished.then(land, land);
+    return 460;
   }
 
   // Moves an open viewer to another card without animation (a link or the history named it).
@@ -609,6 +649,16 @@ function init() {
     state.pushed = false;
 
     const info = slot.info;
+    say("");
+    // A Back of the browser's own closes from its popstate, and the traversal's scroll restore comes just after that
+    // event: the sheet is measured, and scrolled to the poster, a frame later. (Mostly there is nothing to undo: the
+    // entry carries "manual" since the viewer opened; but a viewer reopened by Forward stands on another entry.)
+    if (fromHistory) requestAnimationFrame(() => flyHome(slot, info, dragged));
+    else flyHome(slot, info, dragged);
+  }
+
+  function flyHome(slot, info, dragged) {
+    if (!state.closing) return;
     // The sheet behind follows the viewer: closing lands on the poster you were looking at.
     let to = info.img ? info.img.getBoundingClientRect() : null;
     if (to && to.width > 0 && !mostlyOnScreen(to)) {
@@ -659,7 +709,19 @@ function init() {
     state.open = false;
     state.closing = false;
     statusKind = "";
-    if (info.button) info.button.focus({ preventScroll: true });
+    live.textContent = "";
+    releaseScroll();
+    if (info.button && !info.card.closest("[hidden]")) {
+      info.button.focus({ preventScroll: true });
+      return;
+    }
+    // The poster is in a collection the filter hides (/posters/, opened by a link): focus goes to the filter that is
+    // on, or else to the first poster in view, and the page shows it.
+    const fallback =
+      document.querySelector('.filter-pill[aria-pressed="true"]') ||
+      (visibleInfos()[0] && visibleInfos()[0].button) ||
+      null;
+    if (fallback) fallback.focus();
   }
 
   // ------------------------------------------------------------------------------------------------ navigation -------
@@ -698,6 +760,7 @@ function init() {
   // The heading changes as the slide starts, not when it lands.
   function showHeading(slot) {
     counterEl.textContent = `${state.index + 1} / ${state.list.length}`;
+    countWords.textContent = `Poster ${state.index + 1} of ${state.list.length}: `;
     codeEl.textContent = slot.info.code;
     titleEl.textContent = slot.info.title;
   }
@@ -893,6 +956,7 @@ function init() {
   stage.addEventListener("pointerdown", (event) => {
     if (!state.open || state.closing) return;
     lastPointerType = event.pointerType;
+    if (performance.now() < state.calmUntil) return; // the tail of the double-click or double-tap that opened it
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (event.pointerType === "mouse") event.preventDefault(); // no text selection or image drag
     try {
@@ -1010,7 +1074,8 @@ function init() {
   }
 
   stage.addEventListener("dblclick", (event) => {
-    if (!state.open || lastPointerType !== "mouse") return; // a touch double-tap is handled above
+    if (!state.open || state.closing || lastPointerType !== "mouse") return; // a touch double-tap is handled above
+    if (performance.now() < state.calmUntil) return;
     if (insideFrame(event.clientX, event.clientY) || zoom.s > 1.001) toggleZoom(event.clientX, event.clientY);
   });
 
@@ -1139,6 +1204,7 @@ function init() {
   window.addEventListener("popstate", () => {
     if (state.skipPop) {
       state.skipPop = false;
+      if (!state.open) releaseScroll(); // the viewer finished closing before its own Back landed
       if (!state.open || state.closing) return;
     }
     if (state.closing) return; // the viewer is already on its way back to its card

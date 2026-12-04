@@ -436,6 +436,9 @@
   left: 50%;
   bottom: 14px;
   z-index: 2;
+  /* one line where it fits; on a narrow phone it wraps inside its box rather than running past it */
+  box-sizing: border-box;
+  width: max-content;
   max-width: calc(100% - 32px);
   margin: 0;
   padding: 8px 16px;
@@ -444,7 +447,9 @@
   background: rgba(20, 23, 30, 0.9);
   color: #d9d4c8;
   font-size: 12.5px;
-  white-space: nowrap;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
   pointer-events: none;
 }
 
