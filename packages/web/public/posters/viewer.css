@@ -1,91 +1,477 @@
 /* The chooser and the full-size viewer shared by the three poster review sheets (4 December 2026); see viewer.js.
    Square corners, ivory on ink, gold for what matters: the sheets' own look. */
 
-/* ---------------------------------------------------------------- the chooser (over a card's poster) ---------- */
+/* ---------------------------------------------------------------- the chooser (a choice panel over the sheet) ---------- */
+/* Two A1 previews, Enlarge and Outside the Hall, on a floating panel; on a phone, a sheet that rises from the foot.
+   Its motion is in viewer.js (transform and opacity only). */
 
-.pc-chooser {
-  position: relative;
-  z-index: 2;
+.pc {
+  --pc-gold: var(--gold, #d6b87a);
+  --pc-ivory: var(--ivory, #f4efe3);
+  --pc-vh: 100vh;
+  --pc-edge: 24px; /* the least space round the panel */
+  --pc-pad-x: 32px;
+  --pc-pad-top: 28px;
+  --pc-pad-bottom: 30px;
+  --pc-gap: 22px;
+  --pc-reserve: 262px; /* everything above and below a preview, and the margins */
+  --pc-max: 320px;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 16px;
-  border: 1.5px solid var(--gold);
-  background: rgba(10, 12, 18, 0.5);
-  -webkit-backdrop-filter: blur(6px) saturate(0.85);
-  backdrop-filter: blur(6px) saturate(0.85);
-  opacity: 0;
-  transition: opacity 200ms ease;
-  cursor: pointer;
+  padding: var(--pc-edge);
+  color: var(--pc-ivory);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  overscroll-behavior: contain;
   -webkit-tap-highlight-color: transparent;
 }
 
-.pc-chooser[hidden] {
+@supports (height: 100dvh) {
+  .pc {
+    --pc-vh: 100dvh;
+  }
+}
+
+.pc[hidden] {
   display: none;
 }
 
-.pc-chooser.is-open {
-  opacity: 1;
+.pc-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 16, 0.72);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .pc-backdrop {
+    -webkit-backdrop-filter: blur(10px) saturate(0.85);
+    backdrop-filter: blur(10px) saturate(0.85);
+  }
+}
+
+.pc-panel {
+  /* A preview's width: the most the panel's width and the screen's height allow */
+  --pc-pic: min(
+    var(--pc-max),
+    calc((100vw - 2 * var(--pc-edge) - 2 * var(--pc-pad-x) - var(--pc-gap)) / 2),
+    calc((var(--pc-vh) - var(--pc-reserve)) * 594 / 841)
+  );
+  position: relative;
+  box-sizing: border-box;
+  width: calc(2 * var(--pc-pic) + var(--pc-gap) + 2 * var(--pc-pad-x));
+  max-width: 100%;
+  padding: var(--pc-pad-top) var(--pc-pad-x) var(--pc-pad-bottom);
+  border: 1px solid rgba(214, 184, 122, 0.22);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #1d212b 0%, #161920 62%, #14171e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 60px 140px -40px rgba(0, 0, 0, 0.9),
+    0 24px 48px -24px rgba(0, 0, 0, 0.7);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.pc-panel:focus {
+  outline: none;
+}
+
+.pc-grab {
+  display: none;
+}
+
+/* ---- the heading: the poster's code and title */
+.pc-head {
+  margin: 0 0 24px;
+  padding-right: 56px;
+  font-weight: 400;
+}
+
+.pc-code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  color: var(--pc-gold);
+  font: 600 11px/1 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  letter-spacing: 0.26em;
+}
+
+.pc-code::after {
+  content: "";
+  width: 28px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(214, 184, 122, 0.7), rgba(214, 184, 122, 0));
+}
+
+.pc-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--pc-ivory);
+  font: 400 18px/1.32 Georgia, "Times New Roman", serif;
+  letter-spacing: 0.035em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-wrap: balance;
+}
+
+/* ---- the close button */
+.pc-close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(244, 239, 227, 0.16);
+  border-radius: 50%;
+  background: rgba(244, 239, 227, 0.04);
+  color: rgba(244, 239, 227, 0.82);
+  cursor: pointer;
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease, transform 120ms ease;
+  touch-action: manipulation;
+}
+
+.pc-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pc-close:hover {
+    border-color: var(--pc-gold);
+    background: rgba(214, 184, 122, 0.08);
+    color: var(--pc-gold);
+  }
+}
+
+.pc-close:active {
+  transform: scale(0.94);
+}
+
+/* ---- the two options */
+.pc-opts {
+  display: grid;
+  grid-template-columns: repeat(2, var(--pc-pic));
+  justify-content: center;
+  gap: var(--pc-gap);
 }
 
 .pc-opt {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: min(100%, 250px);
-  min-height: 48px;
-  padding: 0 18px;
-  border: 1.5px solid var(--gold);
-  background: rgba(20, 23, 30, 0.9);
-  color: var(--ivory);
-  font: 600 15px/1.2 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-  letter-spacing: 0.02em;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
   cursor: pointer;
-  opacity: 0;
-  transform: translateY(14px);
-  transition: opacity 240ms ease, transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 150ms ease, color 150ms ease;
+  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
-.pc-opt svg {
+.pc-pic {
+  position: relative;
+  display: block;
+  width: var(--pc-pic);
+  aspect-ratio: 594 / 841;
+  overflow: hidden;
+  border-radius: 14px;
+  background: radial-gradient(120% 75% at 50% 18%, #262b38 0%, #181b23 60%, #121419 100%);
+  box-shadow:
+    0 26px 50px -20px rgba(0, 0, 0, 0.85),
+    0 8px 18px -8px rgba(0, 0, 0, 0.6);
+  transition: box-shadow 420ms ease;
+  isolation: isolate;
+}
+
+/* The fine gold hairline, laid over the picture's edge */
+.pc-pic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(214, 184, 122, 0.4);
+  transition: box-shadow 420ms ease;
+  pointer-events: none;
+}
+
+.pc-pic img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 400ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 320ms ease;
+  -webkit-user-drag: none;
+}
+
+/* The view outside the Hall fades in once decoded; until then the house's particle indicator works on the ground */
+.pc-opt[data-mode="outside"] .pc-pic:not(.is-ready) img {
+  opacity: 0;
+}
+
+.pc-wait {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  color: rgba(244, 239, 227, 0.7);
+  --vv-activity-accent: var(--pc-gold);
+  transition: opacity 320ms ease;
+}
+
+.pc-wait .vv-activity-indicator {
+  width: 30px;
+  height: 30px;
+}
+
+.pc-pic.is-ready .pc-wait,
+.pc-pic.is-missing .pc-wait {
+  opacity: 0;
+}
+
+/* While the viewer's flight carries the picture away, the tile's own copy stands aside */
+.pc-opt.is-flying .pc-pic img {
+  opacity: 0;
+  transition: none;
+}
+
+.pc-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--pc-ivory);
+  font: 400 16px/1.25 Georgia, "Times New Roman", serif;
+  letter-spacing: 0.02em;
+  transition: color 240ms ease;
+}
+
+.pc-name svg {
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  color: var(--gold);
-  transition: color 150ms ease;
+  width: 16px;
+  height: 16px;
+  color: var(--pc-gold);
 }
 
-.pc-chooser.is-open .pc-opt {
-  opacity: 1;
-  transform: none;
+.pc-sub {
+  margin-top: 5px;
+  color: var(--muted, #a8a59e);
+  font-size: 12.5px;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  text-wrap: balance;
 }
 
-.pc-chooser.is-open .pc-opt + .pc-opt {
-  transition-delay: 60ms, 60ms, 0s, 0s;
-}
-
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .pc-opt:hover {
-    background: var(--gold);
-    color: #14171e;
+    transform: translateY(-4px);
   }
-  .pc-opt:hover svg {
-    color: currentColor;
+  .pc-opt:hover .pc-pic {
+    box-shadow:
+      0 34px 60px -22px rgba(0, 0, 0, 0.9),
+      0 10px 22px -10px rgba(0, 0, 0, 0.6),
+      0 0 34px -4px rgba(214, 184, 122, 0.26);
+  }
+  .pc-opt:hover .pc-pic::after {
+    box-shadow: inset 0 0 0 1px var(--pc-gold);
+  }
+  .pc-opt:hover .pc-pic img {
+    transform: scale(1.04);
+  }
+  .pc-opt:hover .pc-name {
+    color: #fffaf0;
   }
 }
 
-.pc-chooser.is-open .pc-opt:active {
+.pc-opt:active:not(.is-held) {
   transform: scale(0.98);
-  transition-duration: 80ms;
+  transition-duration: 90ms;
 }
 
-.pc-opt:focus-visible {
-  outline: 2px solid var(--ivory);
-  outline-offset: 3px;
+.pc-opt:focus-visible,
+.pc-close:focus-visible {
+  outline: 2px solid var(--focus, #e7cf98);
+  outline-offset: 5px;
+}
+
+.pc-opt:focus-visible .pc-pic::after {
+  box-shadow: inset 0 0 0 1px var(--pc-gold);
+}
+
+/* ---- large screens: the previews grow with the screen, so the choice feels generous on a big monitor (the height term
+   in --pc-pic still keeps the whole panel on screen) */
+@media (min-width: 1600px) and (min-height: 900px) {
+  .pc {
+    --pc-max: 430px;
+    --pc-gap: 28px;
+    --pc-pad-x: 40px;
+  }
+}
+
+@media (min-width: 2200px) and (min-height: 1200px) {
+  .pc {
+    --pc-max: 540px;
+    --pc-gap: 34px;
+    --pc-pad-x: 48px;
+  }
+}
+
+/* ---- tablets of middling height: a little tighter */
+@media (max-height: 820px) and (min-width: 600px) {
+  .pc {
+    --pc-edge: 20px;
+    --pc-pad-top: 24px;
+    --pc-pad-bottom: 26px;
+    --pc-reserve: 240px;
+  }
+  .pc-head {
+    margin-bottom: 20px;
+  }
+}
+
+/* ---- phones: a sheet from the foot of the screen */
+.pc.is-sheet {
+  --pc-edge: 0px;
+  --pc-pad-x: 16px;
+  --pc-pad-top: 10px;
+  --pc-pad-bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px));
+  --pc-gap: 12px;
+  --pc-reserve: 250px;
+  --pc-max: 260px;
+  align-items: flex-end;
+  padding: 0;
+  touch-action: none;
+}
+
+.pc.is-sheet .pc-panel {
+  width: min(100%, calc(2 * var(--pc-pic) + var(--pc-gap) + 2 * var(--pc-pad-x) + env(safe-area-inset-left) + env(safe-area-inset-right)));
+  padding-left: calc(var(--pc-pad-x) + env(safe-area-inset-left));
+  padding-right: calc(var(--pc-pad-x) + env(safe-area-inset-right));
+  border-bottom: 0;
+  border-radius: 22px 22px 0 0;
+  background: linear-gradient(180deg, #1d212b 0%, #161920 70%, #14171e 100%);
+}
+
+/* The sheet's own colour reaches past the foot of the screen, so its spring never shows a gap beneath it */
+.pc.is-sheet .pc-panel::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 80px;
+  background: #14171e;
+  box-shadow: inset 1px 0 rgba(214, 184, 122, 0.22), inset -1px 0 rgba(214, 184, 122, 0.22);
+}
+
+.pc.is-sheet .pc-grab {
+  display: block;
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 12px;
+  border-radius: 2px;
+  background: rgba(244, 239, 227, 0.26);
+}
+
+.pc.is-sheet .pc-head {
+  margin-bottom: 16px;
+  padding-right: 52px;
+}
+
+.pc.is-sheet .pc-code {
+  margin-bottom: 8px;
+}
+
+.pc.is-sheet .pc-title {
+  font-size: 16px;
+}
+
+.pc.is-sheet .pc-close {
+  top: 16px;
+  right: calc(10px + env(safe-area-inset-right));
+}
+
+.pc.is-sheet .pc-name {
+  margin-top: 12px;
+  font-size: 15px;
+}
+
+.pc.is-sheet .pc-sub {
+  font-size: 11.5px;
+}
+
+/* A phone held sideways: the heading and the close button stand beside the previews, which take the height */
+@media (max-height: 499.98px) {
+  .pc.is-sheet {
+    --pc-side: 160px; /* the heading's column */
+    --pc-side-gap: 24px;
+    --pc-reserve: 88px;
+    --pc-pad-top: 8px;
+    --pc-pad-bottom: max(12px, calc(env(safe-area-inset-bottom) + 6px));
+    --pc-gap: 18px;
+  }
+  .pc.is-sheet .pc-panel {
+    --pc-pic: min(
+      var(--pc-max),
+      calc((100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 2 * var(--pc-pad-x) - var(--pc-gap) - var(--pc-side) - var(--pc-side-gap)) / 2),
+      calc((var(--pc-vh) - var(--pc-reserve)) * 594 / 841)
+    );
+    display: grid;
+    grid-template-columns: var(--pc-side) auto;
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas:
+      "grab  grab"
+      "head  opts"
+      "close opts";
+    column-gap: var(--pc-side-gap);
+    width: min(100%, calc(2 * var(--pc-pic) + var(--pc-gap) + var(--pc-side) + var(--pc-side-gap) + 2 * var(--pc-pad-x) + env(safe-area-inset-left) + env(safe-area-inset-right)));
+  }
+  .pc.is-sheet .pc-grab {
+    grid-area: grab;
+    margin-bottom: 8px;
+  }
+  .pc.is-sheet .pc-head {
+    grid-area: head;
+    margin: 6px 0 0;
+    padding-right: 0;
+  }
+  .pc.is-sheet .pc-title {
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    font-size: 15px;
+  }
+  .pc.is-sheet .pc-close {
+    grid-area: close;
+    position: static;
+    margin-top: 16px;
+  }
+  .pc.is-sheet .pc-opts {
+    grid-area: opts;
+  }
+  .pc.is-sheet .pc-name {
+    margin-top: 8px;
+  }
+  .pc.is-sheet .pc-sub {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- the viewer ---------- */
@@ -407,6 +793,10 @@
   opacity: 1;
 }
 
+.pv.is-opening .pv-layer--outside {
+  transition: none;
+}
+
 .pv-layer img {
   position: absolute;
   inset: 0;
@@ -586,14 +976,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-chooser,
   .pc-opt,
+  .pc-pic,
+  .pc-pic::after,
+  .pc-pic img,
   .pv-layer--outside,
   .pv-hi {
     transition-duration: 120ms;
   }
-  .pc-opt,
-  .pc-chooser.is-open .pc-opt:active,
+  .pc-opt:hover,
+  .pc-opt:active:not(.is-held),
+  .pc-opt:hover .pc-pic img,
+  .pc-close:active,
   .pv-btn:active,
   .pv-mode:active {
     transform: none;
