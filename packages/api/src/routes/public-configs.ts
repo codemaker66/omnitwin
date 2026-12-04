@@ -32,11 +32,7 @@ import {
   hashClaimSecret,
 } from "../services/configuration-claim-secrets.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
-import {
-  validatePlacementsInPolygon,
-  loadSpacePolygon,
-  placementOutOfBoundsBody,
-} from "../lib/placement-validation.js";
+import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-validation.js";
 import {
   configurationRevisionEtag,
   loadRevisionChange,
@@ -425,20 +421,20 @@ export async function publicConfigRoutes(
       }
     }
 
-    // Polygon containment check — every placement must lie inside the
-    // space's floor-plan outline. Guest submissions get the same gate as
-    // authenticated batches; we don't want anonymous users inserting
-    // objects outside the room either (they'd just show up as visual
-    // glitches in the hallkeeper sheet later).
-    if (parsed.data.objects.length > 0) {
-      const outline = await loadSpacePolygon(db, config.spaceId);
-      if (outline === null) {
-        return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
-      }
-      const invalid = validatePlacementsInPolygon(parsed.data.objects, outline);
-      if (invalid.length > 0) {
-        return reply.status(422).send(placementOutOfBoundsBody(invalid));
-      }
+    // Containment: every new or moved piece's centre must be on the room's
+    // floor. Guest submissions get the same gate as authenticated batches; we
+    // don't want anonymous users inserting objects outside the room either
+    // (they'd just show up as visual glitches in the hallkeeper sheet later).
+    // Judged after the revision check and before the allowance is charged, so
+    // a stale save answers 409 first and a refused one costs nothing. A piece
+    // of this plan re-sent where it stands is not judged again
+    // (lib/placement-validation.ts).
+    const invalid = await refusedPlacements(db, config.spaceId, params.data.configId, parsed.data.objects);
+    if (invalid === null) {
+      return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
+    }
+    if (invalid.length > 0) {
+      return reply.status(422).send(placementOutOfBoundsBody(invalid));
     }
 
     const configId = params.data.configId;

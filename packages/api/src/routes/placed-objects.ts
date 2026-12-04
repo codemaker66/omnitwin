@@ -29,6 +29,8 @@ import {
   validatePlacementsInPolygon,
   loadSpacePolygon,
   placementOutOfBoundsBody,
+  placementsToRefuse,
+  refusedPlacements,
 } from "../lib/placement-validation.js";
 import {
   configurationRevisionEtag,
@@ -112,18 +114,25 @@ type SignedInSaveOutcome =
   | { readonly status: "held-piece-omitted" };
 
 /**
- * The piece's details and whether its layout is a guest plan, read under a
- * lock on the piece: a single-piece write settles the note it reads here, and
- * no other write may change that note before this one lands. Runs after
+ * The piece's details, where it stands, and whether its layout is a guest
+ * plan, read under a lock on the piece: a single-piece write settles the note
+ * it reads here, and judges a move from the position it reads here, and no
+ * other write may change either before this one lands. Runs after
  * holdEditable, which holds the layout's row, so the layout cannot stop being
- * a guest plan (a claim) meanwhile.
+ * a guest plan (a claim) meanwhile. The layout's row, then the piece: the
+ * order every layout write takes them in.
  */
 async function pieceUnderLock(
   tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
   configId: string,
   pieceId: string,
-): Promise<{ readonly metadata: unknown; readonly isPublicPreview: boolean } | undefined> {
-  const [piece] = await tx.select({ metadata: placedObjects.metadata, isPublicPreview: configurations.isPublicPreview })
+): Promise<{ readonly metadata: unknown; readonly isPublicPreview: boolean; readonly positionX: string; readonly positionZ: string } | undefined> {
+  const [piece] = await tx.select({
+    metadata: placedObjects.metadata,
+    isPublicPreview: configurations.isPublicPreview,
+    positionX: placedObjects.positionX,
+    positionZ: placedObjects.positionZ,
+  })
     .from(placedObjects)
     .innerJoin(configurations, eq(configurations.id, placedObjects.configurationId))
     .where(and(eq(placedObjects.id, pieceId), eq(placedObjects.configurationId, configId)))
@@ -232,7 +241,8 @@ export async function placedObjectRoutes(
       return reply.status(result.status).send({ error: result.error, code: result.code });
     }
 
-    // Polygon containment check — reject placements outside the room.
+    // Containment: a new piece's centre must be on the room's floor
+    // (lib/placement-validation.ts).
     const outline = await loadSpacePolygon(db, result.config.spaceId);
     if (outline === null) {
       return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
@@ -296,21 +306,16 @@ export async function placedObjectRoutes(
       return reply.status(404).send({ error: "Placed object not found", code: "NOT_FOUND" });
     }
 
-    // Validate only when the edit touches positionX or positionZ. Height
-    // (positionY), rotation, scale and metadata edits bypass the polygon
-    // check — they can't move the object's floor-plan footprint, and
-    // re-validating pre-invariant objects would fail rotation-only edits.
-    if (parsed.data.positionX !== undefined || parsed.data.positionZ !== undefined) {
-      const outline = await loadSpacePolygon(db, result.config.spaceId);
-      if (outline === null) {
-        return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
-      }
-      const finalX = parsed.data.positionX ?? Number(existing.positionX);
-      const finalZ = parsed.data.positionZ ?? Number(existing.positionZ);
-      const invalid = validatePlacementsInPolygon([{ positionX: finalX, positionZ: finalZ }], outline);
-      if (invalid.length > 0) {
-        return reply.status(422).send(placementOutOfBoundsBody(invalid));
-      }
+    // Containment is judged only when the edit moves the piece on the floor.
+    // Height (positionY), rotation, scale and metadata edits cannot, and an
+    // x or z re-sent where the piece already stands does not: a piece saved
+    // inside an earlier outline keeps every other edit
+    // (lib/placement-validation.ts). The room's floor is read here; the piece
+    // is judged in the transaction below, where it stands under its lock.
+    const movesOnFloor = parsed.data.positionX !== undefined || parsed.data.positionZ !== undefined;
+    const outline = movesOnFloor ? await loadSpacePolygon(db, result.config.spaceId) : null;
+    if (movesOnFloor && outline === null) {
+      return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
     }
 
     const updateData: Record<string, unknown> = {};
@@ -330,17 +335,33 @@ export async function placedObjectRoutes(
     const written = await db.transaction(async (tx) => {
       const lock = await holdEditable(tx, params.data.configId, request.user);
       if (lock.status !== "editable") return lock;
+      const metadata = parsed.data.metadata;
+      const settlesNote = metadata !== undefined && parsed.data.notesIncluded !== true;
+      const piece = movesOnFloor || settlesNote
+        ? await pieceUnderLock(tx, params.data.configId, params.data.id)
+        : undefined;
+      // A move is judged where the piece stands now, under its lock, not where
+      // it stood when read above: a layout save landing in between could
+      // otherwise leave the sent axis beside an axis nobody judged with it.
+      // The axis not sent is the one held here, so the pair written is the
+      // pair judged.
+      if (movesOnFloor && outline !== null) {
+        if (piece === undefined) return { status: "piece-not-found" as const };
+        const standing = { positionX: Number(piece.positionX), positionZ: Number(piece.positionZ) };
+        const invalid = placementsToRefuse([{
+          id: params.data.id,
+          positionX: parsed.data.positionX ?? standing.positionX,
+          positionZ: parsed.data.positionZ ?? standing.positionZ,
+        }], outline, new Map([[params.data.id, standing]]));
+        if (invalid.length > 0) return { status: "out-of-bounds" as const, invalid };
+      }
       // A guest plan's note changes only from a write that says it was read
       // with the notes (BatchBody.notesIncluded); any other keeps it, or is
       // refused for changing it (lib/guest-plan-notes.ts settledMetadata).
-      const metadata = parsed.data.metadata;
-      if (metadata !== undefined && parsed.data.notesIncluded !== true) {
-        const piece = await pieceUnderLock(tx, params.data.configId, params.data.id);
-        if (piece?.isPublicPreview === true) {
-          const settled = settledMetadata(noteOf(piece.metadata), metadata, undefined);
-          if (settled === null) return { status: "note-held" as const };
-          updateData["metadata"] = settled.metadata;
-        }
+      if (settlesNote && piece?.isPublicPreview === true) {
+        const settled = settledMetadata(noteOf(piece.metadata), metadata, undefined);
+        if (settled === null) return { status: "note-held" as const };
+        updateData["metadata"] = settled.metadata;
       }
       const [updated] = await tx.update(placedObjects)
         .set(updateData)
@@ -350,6 +371,8 @@ export async function placedObjectRoutes(
     });
     if (written.status === "not_found") return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
     if (written.status === "locked") return reply.status(409).send(configLockedBody(written.reviewStatus));
+    if (written.status === "piece-not-found") return reply.status(404).send({ error: "Placed object not found", code: "NOT_FOUND" });
+    if (written.status === "out-of-bounds") return reply.status(422).send(placementOutOfBoundsBody(written.invalid));
     if (written.status === "note-held") return reply.status(409).send(NOTE_HELD_REFUSAL);
 
     return { data: written.updated };
@@ -425,19 +448,18 @@ export async function placedObjectRoutes(
       );
     }
 
-    // Polygon containment check. Batches are atomic — we validate every
-    // placement before opening the transaction; any failure fails the whole
-    // batch with a 422 that lists every offending row so the client can
-    // highlight them all at once.
-    if (parsed.data.objects.length > 0) {
-      const outline = await loadSpacePolygon(db, result.config.spaceId);
-      if (outline === null) {
-        return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
-      }
-      const invalid = validatePlacementsInPolygon(parsed.data.objects, outline);
-      if (invalid.length > 0) {
-        return reply.status(422).send(placementOutOfBoundsBody(invalid));
-      }
+    // Containment. Batches are atomic: every new or moved piece is judged
+    // before the transaction opens, after the revision check (so a stale save
+    // answers 409 first), and any failure fails the whole batch with a 422
+    // that lists every offending row so the client can highlight them all at
+    // once. A piece of this layout re-sent where it stands is not judged again
+    // (lib/placement-validation.ts).
+    const invalid = await refusedPlacements(db, result.config.spaceId, params.data.configId, parsed.data.objects);
+    if (invalid === null) {
+      return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
+    }
+    if (invalid.length > 0) {
+      return reply.status(422).send(placementOutOfBoundsBody(invalid));
     }
 
     // Full-sync batch: delete stale + update existing + insert new, all atomic.

@@ -1,5 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { verifyToken } from "@clerk/backend";
+import { decodeJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
 import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
 import { PlatformRoleSchema, USER_ROLES, type PlatformRole } from "@omnitwin/types";
@@ -361,6 +362,17 @@ export function clerkTokenVerificationOptions(
   return jwtKey === undefined || jwtKey === "" ? { secretKey } : { secretKey, jwtKey };
 }
 
+/** Whether a bearer credential decodes as a token at all: verifyToken's own
+ *  first step, with the same function, so whatever fails here it refuses too. */
+function decodesAsToken(token: string): boolean {
+  try {
+    decodeJwt(token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // authenticate — verifies Clerk session token, attaches user to request
 // ---------------------------------------------------------------------------
@@ -401,6 +413,15 @@ export async function authenticate(
 
   const secretKey = process.env["CLERK_SECRET_KEY"];
   if (secretKey === undefined || secretKey === "") {
+    // No token can be verified without the secret (production refuses to
+    // start without it, env.ts). One that does not even decode is refused
+    // under any key, so it is answered 401, as a missing credential is; only
+    // a decodable token, which a configured server would judge, answers 500.
+    // Before T-794 this answered every bearer token 500, a malformed one too.
+    if (!decodesAsToken(token)) {
+      await reply.status(401).send({ error: "Invalid or expired token", code: "UNAUTHORIZED" });
+      return;
+    }
     await reply.status(500).send({ error: "Clerk not configured", code: "SERVER_ERROR" });
     return;
   }
