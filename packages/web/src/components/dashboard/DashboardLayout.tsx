@@ -193,9 +193,11 @@ function findShortcut(): string {
 }
 
 /** Whether a modal dialog or a confirmation that asks first (the Diary's
- *  ink-move alert) is open: Find never opens over one. */
-function anotherDialogOpen(): boolean {
-  return document.querySelector('[aria-modal="true"], [role="alertdialog"]') !== null;
+ *  ink-move alert) is open: Find never opens over one. A dialog on its way
+ *  out, hidden from assistive technology while it fades (the planner's chair
+ *  question after a cancel), is not open. */
+function modalDialogOpen(): boolean {
+  return document.querySelector('[aria-modal="true"]:not([aria-hidden="true"]), [role="alertdialog"]:not([aria-hidden="true"])') !== null;
 }
 
 function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, findSource, chrome, children }: DashboardLayoutProps): React.ReactElement {
@@ -220,7 +222,15 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const [findOpen, setFindOpen] = useState(false);
   const [shortcut] = useState(findShortcut);
   const navigationType = useNavigationType();
-  useEffect(() => { if (navigationType !== NavigationType.Replace) setFindOpen(false); }, [location.key, navigationType]);
+  // Put away in the render that moves elsewhere, not by an effect after it (T-748): the place effect, below, must
+  // never find Find still drawn over a page it has left, or Back with Find open would leave focus behind (on the Find
+  // button, or nowhere) where it should reach the new page. State adjusted to a changed address while rendering, as
+  // DealPanel adjusts to a changed deal.
+  const [seenAddress, setSeenAddress] = useState(location.key);
+  if (seenAddress !== location.key) {
+    setSeenAddress(location.key);
+    if (findOpen && navigationType !== NavigationType.Replace) setFindOpen(false);
+  }
   useEffect(() => { setFindOpen(false); }, [user?.id, user?.venueId]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -234,7 +244,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
         setFindOpen(false);
         return;
       }
-      if (event.defaultPrevented || anotherDialogOpen()) return;
+      if (event.defaultPrevented || modalDialogOpen()) return;
       event.preventDefault();
       setOpenMenu(null);
       setFindOpen(true);
@@ -400,7 +410,10 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   // than on a menu that has closed or a link in the header. Not the view's
   // first heading: several views open with a card's ("New proposal"). Not
   // over a page that placed focus itself, and not on first arrival, which
-  // keeps the browser's own start.
+  // keeps the browser's own start. Never out of an open dialog (T-748): the
+  // header is drawn before a page's code arrives, so Find can be open, its
+  // field taking keys, when the page hands its view up, and moving focus
+  // then would leave the sheet open while what is typed goes nowhere.
   const mainRef = useRef<HTMLElement>(null);
   const place = `${location.pathname}|${activeView ?? ""}`;
   const previousPlace = useRef(place);
@@ -408,7 +421,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     if (previousPlace.current === place) return;
     previousPlace.current = place;
     const main = mainRef.current;
-    if (main === null || main.contains(document.activeElement)) return;
+    if (main === null || main.contains(document.activeElement) || modalDialogOpen()) return;
     main.focus({ preventScroll: true });
   }, [place]);
 
