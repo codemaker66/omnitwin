@@ -182,8 +182,9 @@ html.pv-locked {
 
 /* ---------------------------------------------------------------- steps ---------- */
 /* The image `sizes` on every card (written by hand on Gemini's cards and by the posters exporter on the Grandeur
-   cards) follows these steps: change both together. On a phone of 2.5 dppx or more it asks for two thirds of the
-   one-column slot, so that the 800-px file (about 2.2x) is chosen rather than the 1200-px one. */
+   cards) follows these steps: change both together. On a screen of 2.5 dppx or more (a phone, upright or held
+   sideways) it asks for two thirds of the one-, two- or three-column slot, so that the 800-px file (about 2.2x) is
+   chosen rather than the 1200-px one. */
 
 @media (max-width: 1279px) {
   :root {
