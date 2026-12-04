@@ -1,0 +1,245 @@
+/* Shared by the three poster review sheets: /posters/, /posters-weddings/ and /posters-corporate-tours/
+   (4 December 2026). Each page's own sheet.css keeps its colours, bars and type; this file follows it and carries
+   what the three have in common: the responsive grid, the cards' touch and keyboard states, the header's touch
+   sizes and the safe-area gutters. The viewer and the chooser are in viewer.css. */
+
+:root {
+  color-scheme: dark;
+  --cols: 4;
+  --gutter: 40px;
+  --gap-x: 26px;
+  --gap-y: 34px;
+  --focus: #e7cf98;
+  /* A round-headed doorway, the Hall's own front door: marks a poster that can also be seen outside the Hall */
+  --pc-arch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 21V11a7 7 0 0 1 14 0v10'/%3E%3Cpath d='M9.5 21v-7.5a2.5 2.5 0 0 1 5 0V21'/%3E%3Cpath d='M3 21h18'/%3E%3C/svg%3E");
+}
+
+html {
+  scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* The viewer locks the page behind it; the reserved gutter keeps the page from shifting sideways, and takes the
+   viewer's own ink so that it does not show as a strip beside it */
+html {
+  transition: background-color 0.3s ease;
+}
+
+html.pv-locked {
+  overflow: hidden;
+  background-color: #0a0c12;
+}
+
+.sheet {
+  padding: 36px max(var(--gutter), env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+}
+
+/* ---------------------------------------------------------------- header ---------- */
+
+.sheet-header h1 {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.subtitle,
+.section-head p {
+  text-wrap: pretty;
+}
+
+.dl-sheet,
+.sec-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.filter-pill {
+  min-height: 44px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Each sheet's own hover states apply only where a pointer can hover (sheet.css); a touch gets this press instead */
+.dl-sheet:active,
+.sec-action:active,
+.filter-pill:active {
+  transform: translateY(1px);
+}
+
+/* ---------------------------------------------------------------- grid ---------- */
+/* One wrapping row of cards per section. Every card has the width of a full row's card, and a short last row is
+   centred at that same width, so the sheet reads as rows of four on a desktop, three on a laptop or a tablet held
+   sideways, two on a tablet held upright and one on a phone. */
+
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--gap-y) var(--gap-x);
+}
+
+.grid > .poster-card {
+  /* 0.1px of slack keeps rounding from pushing the last card of a full row onto the next line */
+  flex: 0 0 calc((100% - (var(--cols) - 1) * var(--gap-x)) / var(--cols) - 0.1px);
+}
+
+/* ---------------------------------------------------------------- cards ---------- */
+
+.poster-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+}
+
+.poster-card > .card-bar {
+  grid-row: 1;
+  min-width: 0;
+}
+
+.poster-card > .poster-frame,
+.poster-card > .pc-chooser {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+.poster-card > .card-caption {
+  grid-row: 3;
+}
+
+.poster-frame {
+  position: relative;
+  color: inherit;
+  font: inherit;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) {
+  .poster-frame:hover {
+    border-color: var(--gold);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+  }
+}
+
+.poster-frame:active {
+  transform: scale(0.985);
+  transition-duration: 0.08s;
+}
+
+.poster-card[data-outside] .poster-frame {
+  cursor: pointer;
+}
+
+/* While the chooser is open over a card, its poster stays put */
+.poster-card.is-choosing .poster-frame {
+  border-color: var(--gold);
+  transform: none;
+  box-shadow: none;
+}
+
+/* While the viewer flies a poster off its card (or back), the card's own copy stands aside */
+.poster-card.is-flying .poster-frame img {
+  opacity: 0;
+}
+
+/* The quiet mark for a poster with a view outside the Hall: the doorway before the room's name */
+.poster-card[data-outside] .card-origin::before {
+  content: "";
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.4em;
+  vertical-align: -0.28em;
+  background-color: currentColor;
+  -webkit-mask: var(--pc-arch) center / contain no-repeat;
+  mask: var(--pc-arch) center / contain no-repeat;
+}
+
+/* ---------------------------------------------------------------- focus ---------- */
+
+.sheet a:focus-visible,
+.sheet button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.poster-frame:focus-visible {
+  outline-offset: 4px;
+}
+
+/* ---------------------------------------------------------------- footer ---------- */
+
+.sheet-footer {
+  text-wrap: pretty;
+}
+
+/* ---------------------------------------------------------------- steps ---------- */
+/* The image `sizes` on every card (written by hand on Gemini's cards and by the posters exporter on the Grandeur
+   cards) follows these steps: change both together. On a phone of 2.5 dppx or more it asks for two thirds of the
+   one-column slot, so that the 800-px file (about 2.2x) is chosen rather than the 1200-px one. */
+
+@media (max-width: 1279px) {
+  :root {
+    --cols: 3;
+    --gutter: 32px;
+    --gap-x: 24px;
+  }
+  .sheet {
+    padding-top: 28px;
+  }
+}
+
+@media (max-width: 899px) {
+  :root {
+    --cols: 2;
+    --gutter: 24px;
+    --gap-x: 20px;
+    --gap-y: 30px;
+  }
+  .sheet {
+    padding-top: 24px;
+  }
+}
+
+@media (max-width: 559px) {
+  :root {
+    --cols: 1;
+    --gutter: 16px;
+    --gap-y: 32px;
+  }
+  .sheet {
+    padding-top: 20px;
+    padding-bottom: calc(40px + env(safe-area-inset-bottom));
+  }
+  .sheet-header h1 {
+    font-size: clamp(15px, 4.4vw, 18px);
+  }
+  .section,
+  .section-added {
+    margin-top: 40px;
+  }
+  .sheet-footer {
+    flex-direction: column;
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poster-frame,
+  .dl-sheet,
+  .sec-action,
+  .filter-pill {
+    transition: none;
+  }
+  .poster-frame:hover,
+  .poster-frame:active {
+    transform: none;
+  }
+}
