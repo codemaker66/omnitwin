@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,24 +25,46 @@ function card(code, { outside = false, src, base = './images' } = {}) {
 </article>`;
 }
 
-function site({ codes = ['GW01', 'GW02'], outside = [], listing, html, extra } = {}) {
+// What every sheet loads: the shared viewer (a module) and the shared layout and viewer stylesheets.
+const HEAD = `<link rel="stylesheet" href="/posters/layout.css" />
+<link rel="stylesheet" href="/posters/viewer.css" />
+<script type="module" src="/posters/viewer.js"></script>`;
+
+function images(dir, code) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${code}.jpg`), jpeg(1200, 1699));
+  writeFileSync(join(dir, `${code}_480.jpg`), jpeg(480, 680));
+  writeFileSync(join(dir, `${code}_800.jpg`), jpeg(800, 1133));
+  writeFileSync(join(dir, `${code}_full.jpg`), jpeg(2376, 3364));
+  writeFileSync(join(dir, `${code}_outside.jpg`), jpeg(1200, 1699));
+  writeFileSync(join(dir, `${code}_outside_full.jpg`), jpeg(2376, 3364));
+}
+
+// The combined sheet: its filter script, its pills with their counts, its links to the two sheets with theirs.
+function combined({ head = `${HEAD}\n<script src="./sheet.js" defer></script>`, weddings = 2, all = 1, pill = 1 } = {}) {
+  return `<!doctype html>${head}
+<a class="dl-sheet" href="/posters-weddings/">Weddings Sheet (${weddings})</a>
+<a class="dl-sheet" href="/posters-corporate-tours/">Corporate &amp; Tours Sheet (1)</a>
+<button type="button" class="filter-pill is-active" data-filter="all" aria-pressed="true">All <span class="pill-count">${all}</span></button>
+<button type="button" class="filter-pill" data-filter="weddings" aria-pressed="false">Weddings <span class="pill-count">${pill}</span></button>
+<section class="section" data-section="weddings">
+${card('GW01', { base: '/posters-weddings/images' })}
+</section>\n`;
+}
+
+function site({ codes = ['GW01', 'GW02'], outside = [], listing, html, both, extra } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'poster-sheets-'));
   const page = join(root, 'posters-weddings');
   mkdirSync(join(page, 'images'), { recursive: true });
   mkdirSync(join(root, 'posters'), { recursive: true });
-  for (const name of ['viewer.js', 'viewer.css', 'layout.css']) writeFileSync(join(root, 'posters', name), '/* shared */\n');
-  writeFileSync(join(root, 'posters', 'index.html'),
-    `<!doctype html><script type="module" src="/posters/viewer.js"></script>\n${card('GW01', { base: '/posters-weddings/images' })}\n`);
-  for (const code of new Set(codes)) {
-    writeFileSync(join(page, 'images', `${code}.jpg`), jpeg(1200, 1699));
-    writeFileSync(join(page, 'images', `${code}_480.jpg`), jpeg(480, 680));
-    writeFileSync(join(page, 'images', `${code}_800.jpg`), jpeg(800, 1133));
-    writeFileSync(join(page, 'images', `${code}_full.jpg`), jpeg(2376, 3364));
-    writeFileSync(join(page, 'images', `${code}_outside.jpg`), jpeg(1200, 1699));
-    writeFileSync(join(page, 'images', `${code}_outside_full.jpg`), jpeg(2376, 3364));
-  }
+  for (const name of ['viewer.js', 'viewer.css', 'layout.css', 'sheet.js']) writeFileSync(join(root, 'posters', name), '/* shared */\n');
+  writeFileSync(join(root, 'posters', 'index.html'), both ?? combined({ weddings: codes.length }));
+  for (const code of new Set(codes)) images(join(page, 'images'), code);
   const body = codes.map((code) => card(code, { outside: outside.includes(code) })).join('\n');
-  writeFileSync(join(page, 'index.html'), html ?? `<!doctype html><script type="module" src="/posters/viewer.js"></script>\n${body}\n`);
+  writeFileSync(join(page, 'index.html'), html ?? `<!doctype html>${HEAD}\n${body}\n`);
+  const corporate = join(root, 'posters-corporate-tours');
+  images(join(corporate, 'images'), 'GC01');
+  writeFileSync(join(corporate, 'index.html'), `<!doctype html>${HEAD}\n${card('GC01')}\n`);
   const record = listing ?? (outside.length
     ? { stage: 'SH3', source: "Arcaid's 2009 photograph of the Hall's front", permission: 'Published with the photographer’s permission', posters: outside }
     : null);
@@ -60,7 +82,7 @@ function check(root) {
 }
 
 test('a sound sheet passes, with version queries and views outside the Hall', () => {
-  assert.deepEqual(check(site({ outside: ['GW02'] })), ['posters-weddings (2, 1 outside the Hall)', 'posters (1)']);
+  assert.deepEqual(check(site({ outside: ['GW02'] })), ['posters-weddings (2, 1 outside the Hall)', 'posters-corporate-tours (1)', 'posters (1)']);
 });
 
 test('the published sheets pass', () => {
@@ -116,10 +138,74 @@ test('a full-size file smaller than the footer promises is caught', () => {
 
 test('an in-the-sign views folder, an off-site image and a page without the viewer are refused', () => {
   assert.throws(() => check(site({ extra: (_, page) => mkdirSync(join(page, 'signs')) })), /in-the-sign views are not published/);
-  const offsite = `<script type="module" src="/posters/viewer.js"></script>${card('GW01', { src: 'https://example.com/a.jpg' })}`;
-  assert.throws(() => check(site({ html: offsite })), /is not on this site/);
+  const offsite = `${HEAD}${card('GW01', { src: 'https://example.com/a.jpg' })}`;
+  assert.throws(() => check(site({ codes: ['GW01'], html: offsite })), /is not on this site/);
   assert.throws(() => check(site({ html: card('GW01') })), /must load the shared viewer/);
   assert.throws(() => check(site({ extra: (root) => unlinkSync(join(root, 'posters', 'viewer.css')) })), /shared \/posters\/viewer\.css is missing/);
+});
+
+// The faults the pre-release review of 4 Dec 2026 got past the first version of this check (MINOR 4).
+const page = (codes, headWith) => `<!doctype html>${headWith}\n${codes.map((code) => card(code)).join('\n')}\n`;
+const without = (line) => HEAD.split('\n').filter((tag) => !tag.includes(line)).join('\n');
+
+test('a page without the viewer script, or with it only in a comment or not as a module, is refused', () => {
+  assert.throws(() => check(site({ html: page(['GW01', 'GW02'], without('viewer.js')) })), /posters-weddings: the page must load the shared viewer/);
+  const commented = HEAD.replace('<script type="module" src="/posters/viewer.js"></script>', '<!-- <script type="module" src="/posters/viewer.js"></script> -->');
+  assert.throws(() => check(site({ html: page(['GW01', 'GW02'], commented) })), /must load the shared viewer/);
+  const classic = HEAD.replace('<script type="module" ', '<script ');
+  assert.throws(() => check(site({ html: page(['GW01', 'GW02'], classic) })), /must load the shared viewer \(\/posters\/viewer\.js, as a module\)/);
+  // attribute order and quoting do not matter to a sound page
+  const reordered = HEAD.replace('<script type="module" src="/posters/viewer.js">', "<script src='/posters/viewer.js' type=module>");
+  assert.equal(check(site({ html: page(['GW01', 'GW02'], reordered) }))[0], 'posters-weddings (2)');
+});
+
+test('a page without the layout or the viewer stylesheet is refused', () => {
+  assert.throws(() => check(site({ html: page(['GW01', 'GW02'], without('layout.css')) })), /must load the shared \/posters\/layout\.css/);
+  assert.throws(() => check(site({ html: page(['GW01', 'GW02'], without('viewer.css')) })), /must load the shared \/posters\/viewer\.css/);
+  const notStyle = HEAD.replace('<link rel="stylesheet" href="/posters/viewer.css" />', '<link rel="preload" href="/posters/viewer.css" />');
+  assert.throws(() => check(site({ html: page(['GW01', 'GW02'], notStyle) })), /must load the shared \/posters\/viewer\.css/);
+});
+
+test('/posters/ without its filter script, or with counts that are not its cards, is refused', () => {
+  assert.throws(() => check(site({ both: combined({ head: HEAD }) })), /posters: the page must load its filter \(sheet\.js\)/);
+  assert.throws(() => check(site({ extra: (root) => unlinkSync(join(root, 'posters', 'sheet.js')) })), /its filter, sheet\.js, is missing/);
+  assert.throws(() => check(site({ both: combined({ pill: 3 }) })), /the weddings pill says 3 posters; the page has 1/);
+  assert.throws(() => check(site({ both: combined({ all: 2 }) })), /the all pill says 2 posters; the page has 1/);
+  assert.throws(() => check(site({ both: combined({ weddings: 5 }) })), /its link to \/posters-weddings\/ says 5 posters; that page has 2/);
+});
+
+test('a card is found and counted whatever the order of its attributes', () => {
+  // A card whose class is not its first attribute was not counted, so its missing full-size file shipped.
+  const hidden = card('GW02').replace('<article class="poster-card" data-code="GW02"', '<article data-x="1" class="poster-card" data-code="GW02"')
+    .replace('./images/GW02_full.jpg?v=2', './images/GW01_full.jpg?v=2');
+  assert.throws(() => check(site({ html: `<!doctype html>${HEAD}\n${card('GW01')}\n${hidden}\n` })), /GW02: the full-size file \.\/images\/GW01_full\.jpg\?v=2 is another poster's/);
+  const gone = card('GW02').replace('<article class="poster-card" data-code="GW02"', '<article data-x="1" class="poster-card extra" data-code="GW02"');
+  const missing = site({ html: `<!doctype html>${HEAD}\n${card('GW01')}\n${gone}\n`, extra: (_, p) => unlinkSync(join(p, 'images', 'GW02_full.jpg')) });
+  assert.throws(() => check(missing), /GW02: missing or empty image \.\/images\/GW02_full\.jpg/);
+  const counted = card('GW02').replace('<article class="poster-card" data-code="GW02"', "<article data-code='GW02' data-x=\"a > b\" class='poster-card'");
+  assert.equal(check(site({ html: `<!doctype html>${HEAD}\n${card('GW01')}\n${counted}\n` }))[0], 'posters-weddings (2)');
+  const notArticle = card('GW02').replace('<article class="poster-card"', '<div class="poster-card"').replace('</article>', '</div>');
+  assert.throws(() => check(site({ html: `<!doctype html>${HEAD}\n${card('GW01')}\n${notArticle}\n` })), /a poster card must be an <article>/);
+});
+
+test("a view outside the Hall that names another poster's file is refused", () => {
+  const swap = (from, to) => (_, p) => {
+    const path = join(p, 'index.html');
+    writeFileSync(path, readFileSync(path, 'utf8').replace(from, to));
+  };
+  const full = site({ outside: ['GW01', 'GW02'], extra: swap('data-outside="./images/GW01_outside_full.jpg"', 'data-outside="./images/GW02_outside_full.jpg"') });
+  assert.throws(() => check(full), /GW01: data-outside \.\/images\/GW02_outside_full\.jpg is another poster's/);
+  const thumb = site({ outside: ['GW01', 'GW02'], extra: swap('data-outside-thumb="./images/GW01_outside.jpg"', 'data-outside-thumb="./images/GW02_outside.jpg"') });
+  assert.throws(() => check(thumb), /GW01: data-outside-thumb \.\/images\/GW02_outside\.jpg is not GW01_outside\.jpg/);
+  const small = site({ outside: ['GW01'], extra: (_, p) => writeFileSync(join(p, 'images', 'GW01_outside.jpg'), jpeg(800, 1133)) });
+  assert.throws(() => check(small), /thumbnail must be 1200 x 1699/);
+});
+
+test('a missing page folder is refused, for each of the three', () => {
+  for (const name of ['posters-weddings', 'posters-corporate-tours', 'posters']) {
+    const root = site({ extra: (r) => rmSync(join(r, name), { recursive: true, force: true }) });
+    assert.throws(() => check(root), new RegExp(`${name}: the page's folder is missing`));
+  }
 });
 
 test('the frame header is read from a real progressive JPEG', () => {
