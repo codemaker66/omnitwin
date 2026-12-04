@@ -197,7 +197,7 @@ function firstDifference(a: string, b: string): number {
  * within its brief's budget, and whether that is the platform's final figure.
  * Never a dollar figure, since the drafts together would publish the account's
  * spend, and never the session id; both stay on the board and in result.json.
- * This was the design's call, and a reversible one. To put the figure back,
+ * This is the design's rule (its Delivery section). To put the figure back,
  * change this function's text; to put the session id back, add it in prBody as
  * one more inlineCode span, as every string from the run is. Either way, change
  * the two prBody tests in shift-publish.test.ts that pin that neither appears
