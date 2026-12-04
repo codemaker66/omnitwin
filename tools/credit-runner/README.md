@@ -110,6 +110,12 @@ nothing and never clears it.
   install script when the branch is installed, and the repository sets no
   `onlyBuiltDependencies` allow list, so the person reviewing reads the lockfile
   change.
+- The review checks that the whole series applies to the base with one
+  `git apply --cached --check`, which is stricter than `git am` applying the
+  commits one at a time: a series in which one commit renames a file and a later
+  one renames it back is rejected as not applying ("does not exist in index"),
+  though `git am` would apply it. The rejection is a false one, in the safe
+  direction.
 - Two launchers started at once can both pass the spend check.
 - On the first run after this check lands, a session of this lane whose spend is
   already in the ledger without its session id (a hand-written line, or an
