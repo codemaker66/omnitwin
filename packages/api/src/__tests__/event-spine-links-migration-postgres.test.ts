@@ -990,6 +990,26 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         ["first's proposal", "proposal", await w.proposal({ dealId: secondDeal, enquiryId: first })],
         ["second's proposal", "proposal", await w.proposal({ dealId: firstDeal, enquiryId: second })]];
     }],
+    // A worked enquiry whose proposal sits under a lost deal of no enquiry (a deal that never gets an event),
+    // with an open deal of its own; a second worked enquiry whose proposal sits under that open deal. Written
+    // the first enquiry first, the second first, and with the lost deal from a withdrawn enquiry.
+    ...([["first", false], ["second", false], ["first", true]] as const).map(([older, deadsEnquiry]): readonly [string, Shape] => [
+      `a proposal under a deal that never gets an event, and another's under its enquiry's open deal (${older} written first${
+        deadsEnquiry ? ", the dead deal from a withdrawn enquiry" : ""})`,
+      async (w) => {
+        const pair: Record<string, string> = {};
+        for (const name of older === "first" ? ["first", "second"] : ["second", "first"]) pair[name] = await w.enquiry({ replied: true });
+        const first = pair["first"], second = pair["second"];
+        if (first === undefined || second === undefined) throw new Error("No enquiries");
+        const withdrawn = deadsEnquiry ? await w.enquiry({ state: "withdrawn" }) : undefined;
+        const dead = await w.deal(withdrawn === undefined ? { stage: "lost" } : { stage: "lost", enquiryId: withdrawn });
+        const firstsDeal = await w.deal({ stage: "qualified", enquiryId: first });
+        return [["first", "enquiry", first], ["second", "enquiry", second], ["dead deal", "opportunity", dead],
+          ["first's deal", "opportunity", firstsDeal],
+          ["first's proposal", "proposal", await w.proposal({ dealId: dead, enquiryId: first })],
+          ["second's proposal", "proposal", await w.proposal({ dealId: firstsDeal, enquiryId: second })]];
+      },
+    ]),
   ];
 
   it("counts what a proposal with no event reaches before it makes an event, and lists what disagrees", async () => {
@@ -1039,7 +1059,15 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       cases.set(label, { reaching: { place: p, records }, eventsBefore: await venueEvents(p.venueId) });
     }
 
+    // The migration's run, then runs as the nightly makes them until one changes nothing: the groups written
+    // together need more rounds than one run makes (the rounds are the run's, over every venue), and what a
+    // group ends as is the same either way.
     await before.migrateToHead();
+    for (let runs = 1; ; runs += 1) {
+      const ran = await runJoin();
+      if (ran?.["joined"] === 0 && ran["events_made"] === 0 && ran["listed"] === 0) break;
+      if (runs === 4) throw new Error("Four runs after the migration's still changed something");
+    }
 
     const outcomes: Record<string, unknown> = {};
     for (const [label, { reaching, eventsBefore }] of cases) outcomes[label] = await outcome(reaching, eventsBefore);
@@ -1169,6 +1197,15 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
           first: { event: "made", join: ["new_event", true] }, second: { event: "made", join: joined("proposal") },
           "first deal": { event: "made", join: joined("enquiry") }, "second deal": { event: null, join: null },
           "first's proposal": { event: null, join: null }, "second's proposal": { event: "made", join: joined("deal") } } },
+      // Whichever enquiry is older: the first, whose other deal can never get an event, is made one; the
+      // second waits while the first can still get one, then joins it through its proposal under the first's
+      // deal, which joined it; nothing is listed.
+      ...Object.fromEntries(["first written first", "second written first", "first written first, the dead deal from a withdrawn enquiry"]
+        .map((how) => [`a proposal under a deal that never gets an event, and another's under its enquiry's open deal (${how})`, {
+          made: 1, listed: [], count: {}, records: {
+            first: { event: "made", join: ["new_event", true] }, second: { event: "made", join: joined("proposal") },
+            "dead deal": { event: null, join: null }, "first's deal": { event: "made", join: joined("enquiry") },
+            "first's proposal": { event: "made", join: joined("enquiry") }, "second's proposal": { event: "made", join: joined("deal") } } }])),
     });
     // A neighbour's proposal joined the event made for its enquiry, not another.
     for (const label of ["a plan linked only to a deleted event", "a plan linked only to another venue's event",
@@ -1424,8 +1461,14 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect(differences).toEqual({});
     // Each pick by age was met, and it differs from the group written in time order.
     expect(pickedByAge.sort()).toEqual(Object.keys(byAge).map((label) => `${label}: the other picked`).sort());
-    // Every group's reversed copy was compared, and so was at least one cut of every group.
-    for (const [label, tally] of Object.entries(coverage)) expect([label, tally.compared >= 2]).toEqual([label, true]);
+    // Every group's reversed copy was compared, and so was at least one cut of every group but one: the group whose
+    // first write is a worked enquiry with nothing else of its own, which any first part makes an event while the
+    // whole joins it elsewhere, so no cut of it can be compared; its twin written the other way round has them.
+    const noComparableCut = "a proposal under a deal that never gets an event, and another's under its enquiry's open deal (second written first)";
+    for (const [label, tally] of Object.entries(coverage)) {
+      expect([label, tally.compared >= (label === noComparableCut ? 1 : 2)]).toEqual([label, true]);
+    }
+    expect(coverage[noComparableCut]).toEqual({ cuts: 5, compared: 1 });
   }, 600_000);
 
   it("decides each deal of an enquiry by its own proposals, not by the enquiry's other deal, whichever deal is the older", async () => {
@@ -1522,7 +1565,18 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       listed: await count("SELECT count(*)::int AS count FROM event_link_reviews WHERE binding_review_id IS NULL"),
       made: await venueEvents(p.venueId),
     }).toEqual({ functions: ["spine_join_old_records", "spine_undo_joins"], joins: 0, listed: 0, made: 0 });
-    // The release's call, made again, says why, in a count, and changes nothing.
+    // Work its step 0 would do: an open question whose record a writer has since given an event.
+    const x = await event(p, "X");
+    const answered = await enquiry(p, { replied: true });
+    await q("UPDATE enquiries SET event_id = $2 WHERE id = $1", [answered, x]);
+    await q(`INSERT INTO event_link_reviews (venue_id, subject_kind, subject_id, reason, detail, candidate_event_ids)
+      VALUES ($1, 'enquiry', $2, 'reaches_many_events', 'TEST ONLY open question.', '{}')`, [p.venueId, answered]);
+    // Every table the function can write, as a fingerprint of its rows.
+    const written = async (): Promise<Row | undefined> => (await q(`SELECT ${["event_link_reviews", "event_link_joins", "enquiries",
+      "opportunities", "proposals", "proposal_deposit_requests", "events", "event_phases"].map((table) =>
+      `(SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) FROM ${table} t) AS ${table}`).join(", ")}`)).rows[0];
+    const beforeTheCall = await written();
+    // The release's call, made again, says why, in a count, and changes nothing at all: not even step 0's work.
     const { client, notices } = await noticing();
     try {
       expect((await client.query("SELECT * FROM spine_join_old_records(250)")).rows[0])
@@ -1531,8 +1585,56 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     } finally {
       client.release();
     }
+    expect(await written()).toEqual(beforeTheCall);
     // The nightly's call (no bound) joins all 251.
     expect(await runJoin()).toEqual({ joined: 251, events_made: 151, listed: 0, deals_skipped: 0 });
+  }, 180_000);
+
+  it("joins nothing in the migration's own run when it would read more than 1,000 quotes, says so, and joins at 1,000", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    // Three records to consider, beside 1,001 quotes on a draft enquiry (which the join never considers): every
+    // left-over enquiry's worked test would read them all, in every round.
+    const p = await place("1,001 quotes to read");
+    await toConsider(p, 0, 1);
+    const draft = await enquiry(p, { state: "draft" });
+    await q(`INSERT INTO quotes (venue_id, enquiry_id, name) SELECT $1, $2, 'TEST ONLY quote' FROM generate_series(1, 1001)`,
+      [p.venueId, draft]);
+    await before.migrateToHead();
+    expect([await count("SELECT count(*)::int AS count FROM event_link_joins"), await venueEvents(p.venueId)]).toEqual([0, 0]);
+    const { client, notices } = await noticing();
+    try {
+      // The release's call, made again, says why, in a count.
+      expect((await client.query("SELECT * FROM spine_join_old_records(250)")).rows[0])
+        .toEqual({ joined: 0, events_made: 0, listed: 0, deals_skipped: 0 });
+      // One quote fewer: it joins the three.
+      await q("DELETE FROM quotes WHERE id = (SELECT id FROM quotes WHERE enquiry_id = $1 LIMIT 1)", [draft]);
+      expect((await client.query("SELECT * FROM spine_join_old_records(250)")).rows[0])
+        .toEqual({ joined: 3, events_made: 1, listed: 0, deals_skipped: 0 });
+      expect(notices).toEqual([
+        "spine_join_old_records: 1001 quotes to read, more than 1000: nothing joined; the nightly run joins them",
+        "spine_join_old_records: 3 records to consider, at most 250: joining them now",
+      ]);
+    } finally {
+      client.release();
+    }
+  }, 180_000);
+
+  it("is dropped whole by the engineering note's rollback, as written there", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    // Step 5 of the note's rollback, its one SQL block, run as written.
+    const note = (await readFile(resolve(import.meta.dirname, "../../../../docs/engineering/the-spine.md"), "utf8")).replace(/\r\n/gu, "\n");
+    const step = note.indexOf("**Drop what the migration added**");
+    const open = note.indexOf("```sql\n", step), close = note.indexOf("```", open + 7);
+    if (step < 0 || open < 0 || close < 0) throw new Error("The note's rollback block was not found");
+    await q(note.slice(open + 7, close));
+    expect((await q(`SELECT
+      (SELECT array_agg(proname::text ORDER BY proname) FROM pg_proc
+        WHERE proname IN ('spine_join_old_records', 'spine_undo_joins', 'event_link_is_kept')) AS functions,
+      to_regclass('public.event_link_joins') IS NULL AND to_regclass('public.event_link_reviews') IS NULL AS tables_gone,
+      (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'event_id'
+        AND table_name IN ('enquiries', 'opportunities', 'proposals')) AS links`)).rows[0])
+      .toEqual({ functions: null, tables_gone: true, links: 0 });
   }, 180_000);
 
   it("counts exactly what its three loops read: the same predicates in its text, and as many records as a run then joins", async () => {

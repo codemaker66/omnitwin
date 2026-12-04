@@ -78,13 +78,21 @@ EXCLUSIVE (it can read them, not write them). The join is the long part of that
 hold, so the migration calls `spine_join_old_records(250)`: the function first counts
 what its three steps would read (enquiries that may become an event with none,
 undeleted deals with none, undeleted proposals with none: its own loops' predicates,
-which a case pins to them) and joins only when that is at most 250; otherwise it
-changes nothing and the nightly's run, which holds rows, not tables, does the first
-join. The bound, from measurements on seeded databases on a busy machine: about 0.1 s
-for the rest of the file, about 0.7 microseconds a row for the count (under 1 ms at 250, 22 ms
-over 33,000 rows), and 3.8 ms a record for the join at the slowest rate seen (0.95 s at
-250): about 1.05 s at the bound; over it, the hold is the file and the count (0.18 s
-at 33,000 records). The one-open-deal index's 100 ms wait cannot be reached inside the
+which a case pins to them) and the quotes it would read, and joins only when there are
+at most 250 records and at most 1,000 quotes (`release_quotes_at_most`, a constant in
+the function); otherwise it changes nothing and the nightly's run, which holds rows,
+not tables, does the first join. Quotes are bounded because an enquiry's worked test
+reads them by enquiry with no index, once for every left-over enquiry in every round,
+so they, not the records, set the worst hold (the index belongs to a later
+migration). The bounds, from measurements on seeded databases on a busy machine:
+about 0.1 s for the rest of the file; under 1 ms for the counts at the bounds (0.7
+microseconds a row); 3.8 ms a record for the join at the slowest rate seen on mixed
+records (0.95 s at 250): about 1.05 s in all; and the worst shape found at exactly 250
+records and 1,000 quotes (a chain that needs all ten rounds beside 215 unanswered
+enquiries) held the tables 0.76 s, against 2.45 s beside 5,000 quotes and 7.1 s beside
+20,000. The bounds do not bound the server's speed, nor a shape that needs more than
+ten rounds (a later run finishes it). Over either bound, the hold is the file and the
+counts (0.10 s to 0.18 s measured). The one-open-deal index's 100 ms wait cannot be reached inside the
 release: the file creates that column and index itself and holds `opportunities` from
 its LOCK, so no other transaction can hold an uncommitted open deal on an event; two
 deals the join itself puts on one event meet at once and the second is listed.
@@ -117,7 +125,8 @@ Its steps:
 2. **Deals** with no event, oldest first: joined to their enquiry's live event. With
    none, an open deal waits for its enquiry when the enquiry may become an event,
    has none, and something of the enquiry's own other than its deals reaches one
-   (or a deal of a proposal of it under another's deal has no event yet); otherwise
+   (or the deals of its proposals under another's deal are in one, or one of those has
+   no event yet and may still get one); otherwise
    it joins the one live event its own proposals with no event reach, or is listed
    when they reach several, and an event is made for it only when they reach none:
    for its enquiry too when the enquiry may become one and has none, so
@@ -157,19 +166,27 @@ event, follows its deal.
 
 **Rounds.** Steps 1 to 3 run in **up to ten rounds** (what needs more is finished by
 a later run). Rounds only join and list until one joins nothing anywhere in the
-database; the next may also make events; and when a round that may make changes nothing while
-something waits on another's deal, a last round decides that with what the run has,
-waiting there only for a deal that will still join its enquiry's live event in the
-run. After any round that joins or makes, rounds only join again. So an enquiry is
-settled from all of its deals and proposals together, nothing is made while
-something of the record's can still join an existing event, and nothing waits on
-another's deal from one run to the next. The rounds are the whole run's, over every
-venue, so one record's chain of joins puts off another's make by as many rounds; the
-migration suite's twenty-eight reach groups, written together, need nine to settle in one
-run, hence ten. **What a run leaves does not depend on the
-order records are read in**, but where a rule picks the older of two: of two open
-deals for one event the older joins it, and of enquiries that wait on each other's
-deal the older is made an event and the other joins it. Nor does a run between two
+database; the next may also make events. When a round that may make joins and makes
+nothing (a listing does not count) while something waits on another's deal, a last
+round decides that, waiting there only for a deal whose enquiry can still get an
+event in the run: it is in a live event, or it may become one, has none, is not
+listed, and is open (it can be made) or has a proposal under another's deal (it can be
+joined). Whether it can does not turn on what the same round has read or made before
+it. When that round too joins and makes nothing, what still waits waits on each
+other's deals: a cycle round decides it, reading what it has itself made, so the
+enquiry read first is made an event and the others then join it. After any round
+that joins or makes, rounds only join again. So an enquiry is settled from all of its
+deals and proposals together, nothing is made while something of the record's can
+still join an existing event (but in a cycle round, for what waits on the cycle), and
+nothing waits on another's deal from one run to the next. The rounds are the whole
+run's, over every venue, so one record's chain of joins puts off another's make by as
+many rounds; ten caps what one run costs (see the release's bound, above), and what
+needs more is finished the next night: the migration suite's thirty-one reach
+groups, written together, need more than one run's ten rounds. **What a run leaves
+does not depend on the order records are read in**, but where a rule picks the older
+of two (by `created_at`, then `id`): of two open deals for one event the older joins
+it, and of enquiries that wait on each other's deal the older is made an event and
+the others join it. Nor does a run between two
 records' arrivals change it, unless that run had already settled a record
 otherwise (a worked enquiry made an event the night before its proposal under
 another's deal was written, say). The migration suite checks both over every reach
@@ -643,7 +660,7 @@ ignore them. (The backup branch remains the last resort.)
    BEGIN;
    SET LOCAL lock_timeout = '5s';
    DROP FUNCTION IF EXISTS spine_undo_joins();
-   DROP FUNCTION IF EXISTS spine_join_old_records();
+   DROP FUNCTION IF EXISTS spine_join_old_records(integer);
    DROP TABLE IF EXISTS event_link_reviews;
    DROP TABLE IF EXISTS event_link_joins;
    DROP TRIGGER IF EXISTS proposals_event_link_kept ON proposals;
@@ -668,7 +685,9 @@ ignore them. (The backup branch remains the last resort.)
    ```
 
    The statements undo the migration's steps in reverse, object by object: the undo
-   and the join functions, the two tables, the three triggers before their function,
+   and the join functions (the join by its signature, `(integer)`: a drop that names no
+   argument finds no such function and skips; a suite runs this block as written), the
+   two tables, the three triggers before their function,
    the indexes before the keys and the keys before the columns, then the
    single-column client-account key back in place before the venue-pinned one goes,
    and last the deal's `(id, venue_id)` key, which nothing else references. A
