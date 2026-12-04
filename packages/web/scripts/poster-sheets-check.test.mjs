@@ -43,7 +43,9 @@ function site({ codes = ['GW01', 'GW02'], outside = [], listing, html, extra } =
   }
   const body = codes.map((code) => card(code, { outside: outside.includes(code) })).join('\n');
   writeFileSync(join(page, 'index.html'), html ?? `<!doctype html><script type="module" src="/posters/viewer.js"></script>\n${body}\n`);
-  const record = listing ?? (outside.length ? { stage: 'SH2', source: "The owner's own picture of the Hall's front", posters: outside } : null);
+  const record = listing ?? (outside.length
+    ? { stage: 'SH3', source: "Arcaid's 2009 photograph of the Hall's front", permission: 'Published with the photographer’s permission', posters: outside }
+    : null);
   if (record) writeFileSync(join(page, 'outside-views.json'), JSON.stringify(record));
   if (extra) extra(root, page);
   return root;
@@ -84,18 +86,22 @@ test('a repeated code is caught', () => {
   assert.throws(() => check(site({ codes: ['GW01', 'GW02', 'GW01'] })), /poster codes must be unique \(GW01/);
 });
 
+const listed = (extra) => ({ source: 'Arcaid, 2009', permission: 'With permission', posters: ['GW01'], ...extra });
+
 test('a view outside the Hall that the listing does not name is caught', () => {
-  const root = site({ outside: ['GW01', 'GW02'], listing: { stage: 'SH2', source: "The owner's own picture", posters: ['GW01'] } });
+  const root = site({ outside: ['GW01', 'GW02'], listing: listed({}) });
   assert.throws(() => check(root), /GW02 shows a view outside the Hall that outside-views\.json does not list/);
   const unlisted = site({ outside: ['GW01'], extra: (_, page) => unlinkSync(join(page, 'outside-views.json')) });
   assert.throws(() => check(unlisted), /need outside-views\.json/);
-  assert.throws(() => check(site({ listing: { stage: 'SH2', source: 'x', posters: ['GW01'] } })), /lists GW01, which has no view outside the Hall/);
+  assert.throws(() => check(site({ listing: listed({}) })), /lists GW01, which has no view outside the Hall/);
 });
 
-test('the Arcaid photograph, a local path or a stray field in the listing is refused', () => {
-  assert.throws(() => check(site({ outside: ['GW01'], listing: { stage: 'SH1', source: 'Arcaid photograph, gh_facade.JPG', posters: ['GW01'] } })), /Arcaid/);
-  assert.throws(() => check(site({ outside: ['GW01'], listing: { stage: 'SH2', source: 'D:/th assets/front.png', posters: ['GW01'] } })), /local path/);
-  assert.throws(() => check(site({ outside: ['GW01'], listing: { stage: 'SH2', source: 'x', posters: ['GW01'], made: 'today' } })), /exactly stage, source and posters/);
+test('a listing without its source or permission, with a local path or a stray field is refused', () => {
+  assert.equal(check(site({ outside: ['GW01'], listing: listed({}) }))[0], 'posters-weddings (2, 1 outside the Hall)');
+  assert.throws(() => check(site({ outside: ['GW01'], listing: listed({ source: ' ' }) })), /needs its source/);
+  assert.throws(() => check(site({ outside: ['GW01'], listing: listed({ permission: undefined }) })), /needs its permission/);
+  assert.throws(() => check(site({ outside: ['GW01'], listing: listed({ source: 'D:/th assets/gh_facade.JPG' }) })), /local path/);
+  assert.throws(() => check(site({ outside: ['GW01'], listing: listed({ made: 'today' }) })), /only stage, source, permission and posters \(not made\)/);
 });
 
 test('a variant whose width is not its descriptor is caught', () => {

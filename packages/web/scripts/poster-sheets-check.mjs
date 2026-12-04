@@ -10,14 +10,15 @@ import { isAbsolute, relative, resolve } from 'node:path';
 //   full-size files are the 2376 x 3364 the sheets' footer promises.
 // - No two cards on a page share a code: people quote the codes when they answer.
 // - A card with a view outside the Hall names both files (data-outside, data-outside-thumb), and is listed in its
-//   page's outside-views.json, whose source is never the Arcaid photograph of the Hall's front (gh_facade): the stage
-//   drawn from it is private (the owner, 2 Dec 2026). The listing carries no local path and no poster without a card.
+//   page's outside-views.json, which says where the views come from ("source") and on what permission they are
+//   published ("permission"), both non-empty, and may name their "stage". The listing carries nothing else, no local
+//   path, and no poster without a view on the page.
 // - No in-the-sign views folder (signs/) is published, and every sheet loads the shared viewer.
 // A version query on an image ("FW01_full.jpg?v=2", so that a browser fetches a replaced image afresh) names the same
 // file: the check strips it before looking.
 export const SHEET_PAGES = ['posters-weddings', 'posters-corporate-tours', 'posters'];
 const FULL = [2376, 3364];
-const PRIVATE_SOURCE = /arcaid|gh_facade/i;
+const LISTING_KEYS = ['permission', 'posters', 'source', 'stage'];
 const LOCAL_PATH = /[A-Za-z]:[\\/]|file:|\\\\|\/Users\/|\/home\//;
 
 function fail(message) {
@@ -92,12 +93,13 @@ function checkListing(pageRoot, page, outsideCodes) {
   } catch {
     fail(`${page}: outside-views.json is not valid JSON`);
   }
-  const keys = Object.keys(listing ?? {}).sort().join(',');
-  if (keys !== 'posters,source,stage') fail(`${page}: outside-views.json must hold exactly stage, source and posters`);
-  if (typeof listing.source !== 'string' || !listing.source.trim()) fail(`${page}: outside-views.json needs its source`);
-  if (PRIVATE_SOURCE.test(listing.source) || PRIVATE_SOURCE.test(String(listing.stage))) {
-    fail(`${page}: the views outside the Hall stand on the Arcaid photograph (gh_facade), which is private`);
+  if (listing === null || typeof listing !== 'object' || Array.isArray(listing)) fail(`${page}: outside-views.json must be an object`);
+  const extra = Object.keys(listing).filter((key) => !LISTING_KEYS.includes(key));
+  if (extra.length) fail(`${page}: outside-views.json holds only stage, source, permission and posters (not ${extra.join(', ')})`);
+  for (const key of ['source', 'permission']) {
+    if (typeof listing[key] !== 'string' || !listing[key].trim()) fail(`${page}: outside-views.json needs its ${key}`);
   }
+  if ('stage' in listing && (typeof listing.stage !== 'string' || !listing.stage.trim())) fail(`${page}: outside-views.json's stage must be a name`);
   if (LOCAL_PATH.test(text)) fail(`${page}: outside-views.json must not carry a local path`);
   if (!Array.isArray(listing.posters)) fail(`${page}: outside-views.json must list its posters`);
   for (const code of outsideCodes) {

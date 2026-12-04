@@ -63,8 +63,8 @@ refuses every database but the review test database and removes its own fixtures
 The same script checks the three review sheets (`/posters-weddings/`, `/posters-corporate-tours/` and `/posters/`)
 through `scripts/poster-sheets-check.mjs`: every card's thumbnail, srcset candidates (each as wide as its descriptor),
 full-size file (2376 × 3364) and any view outside the Hall exist; codes are unique on a page; every card with a view
-outside the Hall is listed in its page's `outside-views.json`, whose source is never the Arcaid photograph; every sheet
-loads the shared viewer (`/posters/viewer.js`). `node --test scripts/poster-sheets-check.test.mjs` proves each fault is
+outside the Hall is listed in its page's `outside-views.json`, which carries a non-empty `source` and `permission` (and
+optionally the `stage`) and no local path; every sheet loads the shared viewer (`/posters/viewer.js`). `node --test scripts/poster-sheets-check.test.mjs` proves each fault is
 caught. The sheets' chooser and viewer are `public/posters/viewer.js` and `viewer.css`, their shared grid and touch
 states `public/posters/layout.css`.
 

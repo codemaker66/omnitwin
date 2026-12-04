@@ -45,7 +45,7 @@ for (const [deck, ids] of Object.entries(DECKS)) {
 if (!published.length) fail('no poster collection is published');
 // Release guard for the three review sheets (/posters-weddings/, /posters-corporate-tours/ and /posters/): every card's
 // thumbnail, srcset candidates, full-size file and any view outside the Hall exist; codes are unique; every view outside
-// the Hall is listed in its page's outside-views.json, never from the Arcaid photograph; no in-the-sign view is
+// the Hall is listed in its page's outside-views.json with its source and permission; no in-the-sign view is
 // published. A version query on an image ("FW01_full.jpg?v=2") names the same file. See scripts/poster-sheets-check.mjs.
 const sheets = checkReviewSheets(publicRoot);
 const secrets = ['CARD_REVIEW_DATABASE_URL', 'CARD_REVIEW_OWNER_TOKEN', 'CARD_REVIEW_RATE_SECRET']
