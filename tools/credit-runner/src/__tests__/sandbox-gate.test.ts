@@ -581,6 +581,32 @@ describe("install-time code in a package.json, judged after every commit of the 
     ]);
   }, SLOW);
 
+  it("rejects a nested package.json that one commit creates with an install script and the next deletes, though neither the base nor the series' end has it", async () => {
+    const inner = "packages/web/src/deep/inner/package.json";
+    const result = await review(
+      [
+        { subject: "Add an inner package", write: { [inner]: manifest({ name: "@fixture/inner", version: "0.0.0", scripts: { postinstall: "node ./evil.mjs" } }) } },
+        // The new note gives the series a net diff, so the manifest is its only reason.
+        { subject: "Remove the inner package", remove: [inner], write: { "docs/inner.md": "# Inner\n" } },
+      ],
+      MANIFEST_BASE,
+    );
+    expect(result.verdict).toBe("rejected");
+    expect(result.reasons).toEqual([`${inner}: adds scripts.postinstall, ${INSTALL_SCRIPT}${onlyAfter("patch-0001.patch")}`]);
+  }, SLOW);
+
+  it("rejects a package.json that one commit leaves as invalid JSON and the next repairs", async () => {
+    const result = await review(
+      [
+        { subject: "Start a script", write: { "packages/api/package.json": edited(API_MANIFEST, '"test": "vitest run"', '"test": "vitest run",') } },
+        { subject: "Finish it", write: { "packages/api/package.json": API_MANIFEST, "docs/api.md": "# API\n" } },
+      ],
+      MANIFEST_BASE,
+    );
+    expect(result.verdict).toBe("rejected");
+    expect(result.reasons).toEqual(["packages/api/package.json: is not valid JSON after patch-0001.patch, so neither pnpm nor this review can read it"]);
+  }, SLOW);
+
   it("passes a series whose every commit changes only a dependency version or the test script", async () => {
     const bumped = edited(WEB_MANIFEST, '"three": "0.186.0"', '"three": "0.186.1"');
     const result = await review(
