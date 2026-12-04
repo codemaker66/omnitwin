@@ -60,5 +60,13 @@ no configured server secret appears in public text. `node --test server/poster-r
 the collections' separation, concurrent first saves and edits, rate counting and the database's own ID checks; it
 refuses every database but the review test database and removes its own fixtures.
 
+The same script checks the three review sheets (`/posters-weddings/`, `/posters-corporate-tours/` and `/posters/`)
+through `scripts/poster-sheets-check.mjs`: every card's thumbnail, srcset candidates (each as wide as its descriptor),
+full-size file (2376 × 3364) and any view outside the Hall exist; codes are unique on a page; every card with a view
+outside the Hall is listed in its page's `outside-views.json`, whose source is never the Arcaid photograph; every sheet
+loads the shared viewer (`/posters/viewer.js`). `node --test scripts/poster-sheets-check.test.mjs` proves each fault is
+caught. The sheets' chooser and viewer are `public/posters/viewer.js` and `viewer.css`, their shared grid and touch
+states `public/posters/layout.css`.
+
 The posters themselves are made in the Trades Hall posters project and exported here with its
 `build/venviewer_deck.py`.

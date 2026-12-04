@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DECKS } from '../server/poster-review-core.mjs';
+import { checkReviewSheets } from './poster-sheets-check.mjs';
 
 // Release guard for the poster selection pages: every published collection lists exactly its twenty IDs with their
 // poster and in-the-sign images, carries no internal notes, and no configured server secret appears in public text.
@@ -42,24 +43,11 @@ for (const [deck, ids] of Object.entries(DECKS)) {
   published.push(`${deck} (${designs.length})`);
 }
 if (!published.length) fail('no poster collection is published');
-// Release guard for the two review sheets (/posters-weddings/ and /posters-corporate-tours/): every poster card names a
-// thumbnail and a full-size file that exist, no two cards share a code (people quote the codes when they answer), and
-// no in-the-sign view is published there either. A version query on an image ("FW01_full.jpg?v=2", so that a browser
-// fetches a replaced image afresh) names the same file: the first version of this check refused it, and #531 had to
-// drop its cache-busters to pass.
-const sheets = [];
-for (const page of ['posters-weddings', 'posters-corporate-tours']) {
-  const root = resolve(publicRoot, page);
-  if (!existsSync(root)) continue;
-  const html = readFileSync(file(root, './index.html'), 'utf8');
-  const cards = [...html.matchAll(/<article class="poster-card"[^>]*\sdata-code="([^"]+)"[^>]*\sdata-full="([^"]+)"[^>]*>[\s\S]*?<img src="([^"]+)"/g)];
-  if (!cards.length || cards.length !== html.split('<article class="poster-card"').length - 1) fail(`${page}: every poster card needs a code, a thumbnail and a full-size file`);
-  if (new Set(cards.map(card => card[1])).size !== cards.length) fail(`${page}: poster codes must be unique`);
-  const bare = path => path.replace(/[?#].*$/, '');
-  for (const [, , full, thumbnail] of cards) { file(root, bare(full)); file(root, bare(thumbnail)); }
-  if (existsSync(resolve(root, 'signs'))) fail(`${page}: in-the-sign views are not published`);
-  sheets.push(`${page} (${cards.length})`);
-}
+// Release guard for the three review sheets (/posters-weddings/, /posters-corporate-tours/ and /posters/): every card's
+// thumbnail, srcset candidates, full-size file and any view outside the Hall exist; codes are unique; every view outside
+// the Hall is listed in its page's outside-views.json, never from the Arcaid photograph; no in-the-sign view is
+// published. A version query on an image ("FW01_full.jpg?v=2") names the same file. See scripts/poster-sheets-check.mjs.
+const sheets = checkReviewSheets(publicRoot);
 const secrets = ['CARD_REVIEW_DATABASE_URL', 'CARD_REVIEW_OWNER_TOKEN', 'CARD_REVIEW_RATE_SECRET']
   .map(key => process.env[key]).filter(value => value && value !== '[SENSITIVE]');
 function inspect(directory) {
@@ -73,5 +61,5 @@ function inspect(directory) {
     }
   }
 }
-for (const dir of readdirSync(publicRoot)) if (dir.startsWith('poster-selections')) inspect(resolve(publicRoot, dir));
+for (const dir of readdirSync(publicRoot)) if (dir.startsWith('poster-selections') || dir.startsWith('posters')) inspect(resolve(publicRoot, dir));
 console.log(`Poster review release check passed: ${published.join(', ')}; shared form, fonts and protected results pages; review sheets ${sheets.join(', ') || 'none'}.`);
