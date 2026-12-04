@@ -78,9 +78,11 @@ body {
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.dl-sheet:hover {
-  background: var(--gold);
-  color: #14171e;
+@media (hover: hover) {
+  .dl-sheet:hover {
+    background: var(--gold);
+    color: #14171e;
+  }
 }
 
 .section {
@@ -106,28 +108,6 @@ body {
   margin: 0;
   font-size: clamp(12.5px, 0.95vw, 14px);
   color: var(--muted);
-}
-
-.grid {
-  display: grid;
-  gap: 26px;
-}
-
-.grid-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-/* Match exact poster card width as 4-col row, centred cleanly for 3 posters */
-.grid-3-centred {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: calc((100% - 26px * 3) * 0.75 + 26px * 2);
-  margin: 0 auto;
-}
-
-.poster-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }
 
 .card-bar {
@@ -176,11 +156,6 @@ body {
   transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
-.poster-frame:hover {
-  border-color: var(--gold);
-  transform: translateY(-2px);
-}
-
 .poster-frame img {
   display: block;
   width: 100%;
@@ -207,154 +182,8 @@ body {
   color: var(--muted);
 }
 
-/* Lightbox */
-.lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgba(10, 12, 18, 0.95);
-  display: flex;
-  flex-direction: column;
-}
-
-.lightbox[hidden] {
-  display: none;
-}
-
-.lb-topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 24px;
-  background: #14171e;
-  border-bottom: 1px solid var(--rule-top);
-}
-
-.lb-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.lb-code {
-  font-weight: 700;
-  font-size: 16px;
-  color: var(--gold);
-}
-
-.lb-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 16px;
-  color: var(--ivory);
-}
-
-.lb-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.lb-btn {
-  padding: 7px 13px;
-  border: 1px solid #4e5364;
-  background: #1f2533;
-  color: var(--ivory);
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.lb-btn:hover {
-  border-color: var(--gold);
-  color: var(--gold);
-}
-
-.lb-dl {
-  border-color: var(--gold);
-  color: var(--gold);
-}
-
-.lb-stage {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px 24px;
-  cursor: zoom-out;
-}
-
-.lb-stage img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  box-shadow: 0 20px 64px rgba(0, 0, 0, 0.78);
-  border: 1px solid var(--frame-border);
-  cursor: default;
-}
-
-@media (max-width: 1120px) {
-  .sheet {
-    padding: 24px 20px 44px;
-  }
-  .grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .grid-3-centred {
-    width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 620px) {
-  .grid-4,
-  .grid-3-centred {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* grandeur:start (written by the posters project, build/venviewer_deck.py sheets: change it there) */
 .section-added {
   margin-top: 56px;
-}
-
-.section-added .grid + .grid {
-  margin-top: 34px;
-}
-
-/* A short last row keeps the four-column card width and is centred, as the page's own three-poster row is */
-.grid-2-centred {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: calc((100% - 26px * 3) * 0.5 + 26px);
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.grid-1-centred {
-  grid-template-columns: minmax(0, 1fr);
-  width: calc((100% - 26px * 3) * 0.25);
-  margin-left: auto;
-  margin-right: auto;
-}
-
-@media (max-width: 1120px) {
-  .grid-2-centred {
-    width: 100%;
-  }
-  .grid-1-centred {
-    width: calc((100% - 26px) * 0.5);
-  }
-}
-
-@media (max-width: 620px) {
-  .grid-2-centred {
-    grid-template-columns: 1fr;
-  }
-  .grid-1-centred {
-    width: 100%;
-  }
 }
 /* grandeur:end */

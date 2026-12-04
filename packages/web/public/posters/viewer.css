@@ -1,0 +1,611 @@
+/* The chooser and the full-size viewer shared by the three poster review sheets (4 December 2026); see viewer.js.
+   Square corners, ivory on ink, gold for what matters: the sheets' own look. */
+
+/* ---------------------------------------------------------------- the chooser (over a card's poster) ---------- */
+
+.pc-chooser {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1.5px solid var(--gold);
+  background: rgba(10, 12, 18, 0.5);
+  -webkit-backdrop-filter: blur(6px) saturate(0.85);
+  backdrop-filter: blur(6px) saturate(0.85);
+  opacity: 0;
+  transition: opacity 200ms ease;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pc-chooser[hidden] {
+  display: none;
+}
+
+.pc-chooser.is-open {
+  opacity: 1;
+}
+
+.pc-opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(100%, 250px);
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1.5px solid var(--gold);
+  background: rgba(20, 23, 30, 0.9);
+  color: var(--ivory);
+  font: 600 15px/1.2 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 240ms ease, transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 150ms ease, color 150ms ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pc-opt svg {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  color: var(--gold);
+  transition: color 150ms ease;
+}
+
+.pc-chooser.is-open .pc-opt {
+  opacity: 1;
+  transform: none;
+}
+
+.pc-chooser.is-open .pc-opt + .pc-opt {
+  transition-delay: 60ms, 60ms, 0s, 0s;
+}
+
+@media (hover: hover) {
+  .pc-opt:hover {
+    background: var(--gold);
+    color: #14171e;
+  }
+  .pc-opt:hover svg {
+    color: currentColor;
+  }
+}
+
+.pc-chooser.is-open .pc-opt:active {
+  transform: scale(0.98);
+  transition-duration: 80ms;
+}
+
+.pc-opt:focus-visible {
+  outline: 2px solid var(--ivory);
+  outline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- the viewer ---------- */
+
+.pv {
+  --pv-line: #4b4436;
+  --pv-btn: #1f2533;
+  --pv-btn-line: #5a6072;
+  --pv-pad: 20px;
+  --pv-side-l: max(16px, env(safe-area-inset-left));
+  --pv-side-r: max(16px, env(safe-area-inset-right));
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: var(--pv-side-l) minmax(0, 1fr) auto auto var(--pv-side-r);
+  grid-template-rows: calc(64px + env(safe-area-inset-top)) minmax(0, 1fr);
+  grid-template-areas:
+    ".     head  tools close ."
+    "stage stage stage stage stage";
+  column-gap: 8px;
+  height: 100vh;
+  height: 100dvh;
+  color: var(--ivory, #f4efe3);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.pv[hidden] {
+  display: none;
+}
+
+.pv-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: rgba(10, 12, 18, 0.985);
+}
+
+.pv-bar {
+  grid-column: 1 / -1;
+  z-index: 0;
+  background: rgba(20, 23, 30, 0.94);
+}
+
+.pv-bar--top {
+  grid-row: 1;
+  border-bottom: 1px solid var(--pv-line);
+}
+
+.pv-bar--bottom {
+  display: none;
+}
+
+/* A downward drag dims the chrome and the backdrop with it (viewer.js sets the two values) */
+.pv-backdrop {
+  opacity: var(--pv-backdrop, 1);
+}
+
+.pv-bar,
+.pv-head,
+.pv-tools,
+.pv-close {
+  opacity: var(--pv-chrome, 1);
+}
+
+.pv.is-settling .pv-backdrop,
+.pv.is-settling .pv-bar,
+.pv.is-settling .pv-head,
+.pv.is-settling .pv-tools,
+.pv.is-settling .pv-close {
+  transition: opacity 240ms ease;
+}
+
+.pv-head,
+.pv-tools,
+.pv-close {
+  z-index: 1;
+  align-self: end;
+  margin-bottom: 10px;
+}
+
+/* The view switch, the arrows and the download: one row, in the top bar on a desktop and at the foot on a phone */
+.pv-tools {
+  grid-area: tools;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pv-head {
+  grid-area: head;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  margin: 0 8px 22px 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.pv-counter {
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  color: var(--muted, #a8a59e);
+  font-variant-numeric: tabular-nums;
+}
+
+.pv-code {
+  flex: 0 0 auto;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.02em;
+  color: var(--gold, #d6b87a);
+}
+
+.pv-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 15.5px;
+  color: var(--ivory, #f4efe3);
+}
+
+.pv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--pv-btn-line);
+  background: var(--pv-btn);
+  color: var(--ivory, #f4efe3);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+  touch-action: manipulation;
+}
+
+.pv-btn svg,
+.pv-mode svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+@media (hover: hover) {
+  .pv-btn:hover {
+    border-color: var(--gold, #d6b87a);
+    color: var(--gold, #d6b87a);
+  }
+}
+
+.pv-btn:active,
+.pv-mode:active {
+  transform: translateY(1px);
+}
+
+.pv-nav {
+  display: flex;
+  gap: 8px;
+}
+
+.pv-dl {
+  border-color: var(--gold, #d6b87a);
+  color: var(--gold, #d6b87a);
+}
+
+.pv-close {
+  grid-area: close;
+}
+
+/* Poster | Outside the Hall */
+.pv-modes {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-right: 8px;
+  /* the frame is drawn inside, so each half is a full 44 px target */
+  box-shadow: inset 0 0 0 1px var(--gold, #d6b87a);
+  background: var(--pv-btn);
+}
+
+.pv-modes[hidden] {
+  display: none;
+}
+
+.pv-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ivory, #f4efe3);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+  touch-action: manipulation;
+}
+
+.pv-mode[aria-pressed="true"] {
+  background: var(--gold, #d6b87a);
+  color: #14171e;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .pv-mode[aria-pressed="false"]:hover {
+    color: var(--gold, #d6b87a);
+  }
+}
+
+.pv :focus-visible {
+  outline: 2px solid #e7cf98;
+  outline-offset: 2px;
+}
+
+.pv-mode:focus-visible {
+  outline-offset: -4px;
+}
+
+.pv-mode[aria-pressed="true"]:focus-visible {
+  outline-color: #14171e;
+}
+
+/* ---------------------------------------------------------------- the stage ---------- */
+
+.pv-stage {
+  grid-area: stage;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  cursor: default;
+}
+
+/* While a poster flies to or from its card, or is dragged down to close, it may pass over the bars: the stage does
+   not clip it then (the neighbouring slides stay a full screen away, out of sight) */
+.pv.is-flying .pv-stage,
+.pv.is-dismissing .pv-stage {
+  z-index: 2;
+  overflow: visible;
+}
+
+.pv-track,
+.pv-slide {
+  position: absolute;
+  inset: 0;
+}
+
+.pv-slide {
+  display: grid;
+  place-items: center;
+}
+
+.pv-frame {
+  position: relative;
+  width: var(--fw, 300px);
+  height: var(--fh, 425px);
+  transform-origin: 0 0;
+  cursor: zoom-in;
+}
+
+.pv[data-zoomed] .pv-frame {
+  cursor: grab;
+}
+
+.pv.is-panning .pv-frame {
+  cursor: grabbing;
+}
+
+.pv-zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  background: #0d1017;
+  box-shadow: 0 0 0 1px var(--frame-border, #4e4c46), 0 22px 64px rgba(0, 0, 0, 0.72);
+}
+
+.pv-zoom.is-easing {
+  transition: transform 300ms cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+
+.pv-zoom.is-moving {
+  will-change: transform;
+}
+
+.pv-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.pv-layer--outside {
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.pv-slide[data-show="outside"] .pv-layer--outside {
+  opacity: 1;
+}
+
+.pv-layer img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+.pv-layer img:not([src]) {
+  visibility: hidden;
+}
+
+.pv-hi {
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.pv-hi.is-ready {
+  opacity: 1;
+}
+
+.pv-status {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 2;
+  /* one line where it fits; on a narrow phone it wraps inside its box rather than running past it */
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 8px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--pv-btn-line);
+  background: rgba(20, 23, 30, 0.9);
+  color: #d9d4c8;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+
+.pv-status[hidden] {
+  display: none;
+}
+
+.pv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A laptop or a tablet held sideways: the buttons keep their icons and lose their words */
+@media (max-width: 1099px) {
+  .pv-btn {
+    padding: 0 12px;
+  }
+  .pv-btn .pv-label {
+    display: none;
+  }
+  .pv-head {
+    gap: 10px;
+  }
+}
+
+/* ---------------------------------------------------------------- phones and upright tablets ---------- */
+/* Title and close at the top; the view switch, the arrows and the download at the bottom, where a thumb is. */
+
+@media (max-width: 699px) and (min-height: 501px), (max-width: 899px) and (orientation: portrait), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait) {
+  .pv {
+    --pv-pad: 10px;
+    --pv-side-l: max(12px, env(safe-area-inset-left));
+    --pv-side-r: max(12px, env(safe-area-inset-right));
+    column-gap: 6px;
+    grid-template-columns: var(--pv-side-l) minmax(0, 1fr) auto var(--pv-side-r);
+    grid-template-rows: calc(60px + env(safe-area-inset-top)) minmax(0, 1fr) calc(66px + env(safe-area-inset-bottom));
+    grid-template-areas:
+      ".     head  close ."
+      "stage stage stage stage"
+      ".     tools tools .";
+  }
+  .pv-bar--bottom {
+    display: block;
+    grid-row: 3;
+    border-top: 1px solid var(--pv-line);
+  }
+  .pv-close {
+    margin-bottom: 6px;
+  }
+  .pv-head {
+    margin-bottom: 20px;
+    gap: 9px;
+  }
+  .pv-tools {
+    align-self: start;
+    margin: 9px 0 0;
+    gap: 6px;
+  }
+  .pv-modes {
+    margin-right: auto;
+  }
+  .pv-nav {
+    gap: 6px;
+  }
+  .pv-mode {
+    min-height: 48px;
+    padding: 0 12px;
+  }
+  .pv-mode svg {
+    display: none;
+  }
+  .pv-title {
+    font-size: 14.5px;
+  }
+  .pv-code {
+    font-size: 15px;
+  }
+  .pv-btn {
+    min-height: 48px;
+    padding: 0 11px;
+  }
+  .pv-close {
+    min-width: 48px;
+  }
+  .pv-btn .pv-label {
+    display: none;
+  }
+  .pv-status {
+    bottom: 10px;
+  }
+}
+
+/* A phone held sideways: one slim bar, so that the poster keeps the height */
+@media (max-height: 500px) and (orientation: landscape) {
+  .pv {
+    --pv-pad: 8px;
+    grid-template-rows: calc(54px + env(safe-area-inset-top)) minmax(0, 1fr);
+  }
+  .pv-head,
+  .pv-tools,
+  .pv-close {
+    margin-bottom: 5px;
+  }
+  .pv-head {
+    margin-bottom: 17px;
+  }
+}
+
+/* The narrowest phones show "Outside"; " the Hall" stays in the button's name */
+@media (max-width: 359px) {
+  .pv-mode {
+    padding: 0 10px;
+  }
+  .pv-mode-more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .pv-btn {
+    padding: 0 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-chooser,
+  .pc-opt,
+  .pv-layer--outside,
+  .pv-hi {
+    transition-duration: 120ms;
+  }
+  .pc-opt,
+  .pc-chooser.is-open .pc-opt:active,
+  .pv-btn:active,
+  .pv-mode:active {
+    transform: none;
+  }
+  .pv-zoom.is-easing {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .pv-mode[aria-pressed="true"] {
+    outline: 2px solid CanvasText;
+    outline-offset: -4px;
+  }
+}
