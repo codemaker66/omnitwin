@@ -179,9 +179,12 @@ export interface GuestListState {
    * The planner has just downloaded the list as a file. On a device that is
    * not keeping the list (it refuses to, or could not be read), the file now
    * holds what the page holds, so the browser is no longer asked before the
-   * tab goes over a change that only waits there: until the next ordinary
-   * change (a print's record is not one: it changes nothing the file holds),
-   * or until a save lands after all. Where the device is keeping the list,
+   * tab goes over a change that only waits there. That stands only while the
+   * device is not keeping the list, and only until the next ordinary change
+   * (a print's record is not one: it changes nothing the file holds). It
+   * ends as soon as the page learns that the device answers for the list
+   * after all: a save lands or gives way to another tab's list, a read
+   * works, a delete is refused. Where the device is keeping the list,
    * nothing changes.
    */
   listDownloaded(): void;
@@ -338,10 +341,13 @@ interface Session {
   /**
    * The planner downloaded the list while this device was not keeping it, and
    * has not changed it since: the file holds what the page holds, so the
-   * browser is not asked over a change that only waits. An ordinary change
-   * ends it; a print's record does not (the file is names, parties, tables
-   * and seats). So does a save that lands: the device is keeping the list
-   * then, and what waits afterwards is to be kept there.
+   * browser is not asked over a change that only waits. It stands only while
+   * this device is not keeping the list: it is cleared wherever the page
+   * learns that the device answers for the list after all (a save that lands
+   * or gives way to another tab's list, a list found removed, a read that
+   * works, a delete the device refuses, a new list started), and what waits
+   * afterwards is to be kept there. An ordinary change ends it too; a print's
+   * record does not (the file is names, parties, tables and seats).
    */
   downloaded: boolean;
   /**
@@ -555,6 +561,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
     function takeEmpty(session: Session): void {
       const notice: KitNotice = session.sweptHere ? { kind: "removed-by-rule" } : { kind: "removed-elsewhere" };
       session.sweptHere = false;
+      // The device has answered for this plan, and can keep a list: a downloaded file no longer stands in for it.
+      session.downloaded = false;
       clearTimer(session);
       nothingWaiting(session);
       // The lists remembered from the last give-way go too: no name of a removed list stays in memory here.
@@ -655,6 +663,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           if (answer.kind === "other-kept") {
             const theirs = answer.list;
             const onTheirs = since.ifOther ?? givesWay;
+            // The device holds a list, another tab's: it is keeping the list, and a file downloaded
+            // while it was not no longer stands in for it. What still waits is asked about again.
+            session.downloaded = false;
             // An ordinary change was made here while this save ran (or the answer was not asked for):
             // this tab's list is kept after all, by an ordinary save that says so.
             if (since.ordinary || onTheirs === null) {
@@ -927,6 +938,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           if (now.kind === "ready") {
             session.undo = [];
             session.loaded = stampOf(now.list);
+            // The device holds a list: a downloaded file does not stand in for it.
+            session.downloaded = false;
             set({
               phase: "ready",
               list: now.list,
@@ -942,6 +955,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         if (!isCurrent(session) || get().phase !== "unreadable") return;
         session.undo = [];
         session.loaded = null;
+        // A new list, which the device is taken to keep: a downloaded file does not stand in for it.
+        session.downloaded = false;
         set({
           phase: "ready",
           list: emptyGuestList(session.planId, session.now()),
@@ -989,6 +1004,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             // (what the device still holds, when that could be read) and the page says so.
             if (stillKept !== null) {
               session.loaded = stampOf(stillKept);
+              // The device holds the list: a file downloaded while it was not keeping it no longer stands in for it.
+              session.downloaded = false;
               set({ phase: "ready", list: stillKept, kept: true, notice: { kind: "not-deleted" }, canUndo: false });
             } else {
               set({ notice: { kind: "not-deleted" }, canUndo: false });
@@ -1193,9 +1210,11 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         if (!isCurrent(session) || get().phase !== "ready" || !quiet(session)) return;
         if (opened.kind === "new") {
           if (session.unread) {
-            // Nothing is stored: the device has been read after all.
+            // Nothing is stored: the device has been read after all, and can keep the list. A file
+            // downloaded while it could not be read no longer stands in for it.
             session.unread = false;
             session.loaded = null;
+            session.downloaded = false;
             set({ unread: false, kept: true });
           }
           // This session opened or saved a list that is no longer stored, or this page's sweep has just removed one.
@@ -1214,6 +1233,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         session.unread = false;
         session.loaded = stored;
         session.undo = [];
+        // The device holds this list: a file downloaded while it was not keeping one no longer stands in for it.
+        session.downloaded = false;
         // What the page was saying belonged to the copy before, and goes with it. Only the word that
         // a printout was made from an older copy still holds over the list now taken up.
         const before = get().notice;

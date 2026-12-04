@@ -2450,6 +2450,171 @@ describe("guest list page state: the browser is asked before the tab goes while 
     expect(asked()).toBe(true);
   });
 
+  // A downloaded file stops the question only while this device is not keeping the list. Wherever
+  // the page learns, without a save of its own landing, that the device answers for the list after
+  // all, the browser is asked again about whatever then waits.
+
+  /** A device that answers its saves as told: it refuses them, another tab is busy with the list, or they are tried for real. */
+  function toldDevice(store: GuestListStore): {
+    readonly waits: GuestListStore;
+    readonly say: (answer: "not-kept" | "busy" | "as-kept") => void;
+  } {
+    let answer: "not-kept" | "busy" | "as-kept" = "as-kept";
+    const waits: GuestListStore = {
+      ...store,
+      save: (list, loaded, opts) => (answer === "as-kept" ? store.save(list, loaded, opts) : Promise.resolve({ kind: answer })),
+    };
+    return { waits, say: (next) => { answer = next; } };
+  }
+
+  /** The browser's own Print command then records a print, and its record meets a busy tab: the browser is asked, through one listener. */
+  async function aPrintsRecordThatWaitsIsAskedAbout(say: (answer: "busy") => void, listeners: () => number): Promise<void> {
+    say("busy");
+    recordsAPrint("2026-11-14T12:00:00.000Z");
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().changeWaiting()).toBe(true);
+    expect(asked()).toBe(true);
+    expect(listeners()).toBe(1);
+  }
+
+  it("asks again, after a download, once a save gives way to a list another tab has kept: the device is keeping the list, and the print's record that then waits on a busy tab is asked about", async () => {
+    const { backend, store } = device();
+    await keptList(store, PLAN_A);
+    const listeners = leaveListeners();
+    let refuses = true;
+    let otherTabBusy = true;
+    let gaveWay = false;
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (refuses) return { kind: "not-kept" };
+        // Once a save here has given way to the other tab's copy, a tab holds the lock past the bound, until it has finished.
+        if (gaveWay && otherTabBusy) return { kind: "busy" };
+        const answer = await store.save(list, loaded, opts);
+        if (answer.kind === "other-kept") gaveWay = true;
+        return answer;
+      },
+    };
+    await state().open(PLAN_A, waits, clock());
+
+    // The device refuses writes. The browser's own Print command sends out version 1; its record is refused.
+    recordsAPrint("2026-11-14T10:00:00.000Z");
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().kept).toBe(false);
+    expect(asked()).toBe(true);
+
+    // The planner downloads the list, as the page asks: the question stops.
+    state().listDownloaded();
+    expect(asked()).toBe(false);
+    expect(listeners()).toBe(0);
+
+    // The device recovers, and another tab saves.
+    refuses = false;
+    const other = otherTabOn(backend);
+    const held = await loadedBy(other, PLAN_A);
+    expect((await other.save({ ...held.list, title: "Theirs", updatedAt: "2026-11-14T11:00:00.000Z" }, held.stamp)).kind).toBe("saved");
+
+    // The next try gives way to their list, which the device is keeping; the record on their list then meets a busy tab.
+    expect(await state().flush()).toEqual({ busy: true });
+    expect([state().kept, state().list?.title, state().list?.paperVersion]).toEqual([true, "Theirs", 1]);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(true);
+    // The file no longer stands in for anything: closing the tab now would lose that sheet's record.
+    expect(asked()).toBe(true);
+    expect(listeners()).toBe(1);
+
+    // The other tab finishes: the record is kept, and the browser is no longer asked.
+    otherTabBusy = false;
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(asked()).toBe(false);
+    expect(listeners()).toBe(0);
+    const stored = await reopened(backend, PLAN_A);
+    expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion] : null).toEqual(["Theirs", 1]);
+  });
+
+  it("asks again, after a download on a device that could not be read, once a later read takes up the list kept there", async () => {
+    const inner = memoryBackend();
+    await withBackend<unknown>(inner).put(PLAN_A, { ...emptyGuestList(PLAN_A, START), title: "Kept dinner", guests: [guest(1)] });
+    const listeners = leaveListeners();
+    const { waits, say } = toldDevice(createGuestListStore(withBackend<unknown>(readsRefusedAtFirst(inner, 1))));
+    await state().open(PLAN_A, waits, clock());
+    expect(state().unread).toBe(true);
+
+    // The planner downloads what the page shows. (With a change of their own waiting, no later read would be made.)
+    state().listDownloaded();
+    expect(asked()).toBe(false);
+
+    // A later read works, and takes up the list the device holds.
+    await state().refresh();
+    expect([state().unread, state().kept, state().list?.title]).toEqual([false, true, "Kept dinner"]);
+
+    await aPrintsRecordThatWaitsIsAskedAbout(say, listeners);
+  });
+
+  it("asks again, after a download on a device that could not be read, once a later read finds that nothing is kept there", async () => {
+    const listeners = leaveListeners();
+    const { waits, say } = toldDevice(createGuestListStore(withBackend<unknown>(readsRefusedAtFirst(memoryBackend(), 1))));
+    await state().open(PLAN_A, waits, clock());
+    expect(state().unread).toBe(true);
+    state().listDownloaded();
+    expect(asked()).toBe(false);
+
+    // A later read works: nothing is stored, and the device can keep the list.
+    await state().refresh();
+    expect([state().unread, state().kept]).toEqual([false, true]);
+
+    await aPrintsRecordThatWaitsIsAskedAbout(say, listeners);
+  });
+
+  it("asks again, after a download, once a save finds the list removed from a device that answers after all", async () => {
+    const { backend, store } = device();
+    await keptList(store, PLAN_A);
+    const listeners = leaveListeners();
+    const { waits, say } = toldDevice(store);
+    await state().open(PLAN_A, waits, clock());
+
+    // The device refuses a change, and the planner downloads the list.
+    say("not-kept");
+    state().apply(titled("Dinner"));
+    await state().flush();
+    expect(state().kept).toBe(false);
+    state().listDownloaded();
+    expect(asked()).toBe(false);
+
+    // Another tab deletes the list, and the device answers again: the next try finds the list gone.
+    await otherTabOn(backend).erase(PLAN_A);
+    say("as-kept");
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "removed-elsewhere" });
+    expect([state().kept, state().changeWaiting()]).toEqual([true, false]);
+
+    await aPrintsRecordThatWaitsIsAskedAbout(say, listeners);
+  });
+
+  it("asks again, after a download, once a delete the device refuses shows that it holds the list", async () => {
+    const { store } = device();
+    await keptList(store, PLAN_A);
+    const listeners = leaveListeners();
+    // The device removes nothing when asked to delete.
+    const { waits, say } = toldDevice({ ...store, erase: () => Promise.resolve() });
+    await state().open(PLAN_A, waits, clock());
+
+    // The device refuses a change, and the planner downloads the list.
+    say("not-kept");
+    state().apply(titled("Dinner"));
+    await state().flush();
+    expect(state().kept).toBe(false);
+    state().listDownloaded();
+    expect(asked()).toBe(false);
+
+    // The planner then asks for the delete. The device refuses it, and the read after it shows the list still kept.
+    expect(await state().eraseList()).toBe(false);
+    expect(state().notice).toEqual({ kind: "not-deleted" });
+    expect([state().kept, state().changeWaiting()]).toEqual([true, false]);
+
+    await aPrintsRecordThatWaitsIsAskedAbout(say, listeners);
+  });
+
   it("a download with no plan open does nothing", () => {
     expect(() => { state().listDownloaded(); }).not.toThrow();
     expect(asked()).toBe(false);
