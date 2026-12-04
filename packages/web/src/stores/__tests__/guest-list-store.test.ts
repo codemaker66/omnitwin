@@ -2350,6 +2350,42 @@ describe("guest list page state: the browser is asked before the tab goes while 
     expect([state().planId, state().phase, state().list, state().notice]).toEqual([null, "opening", null, null]);
   });
 
+  it("asks while Start a new list is removing a value that cannot be read, and no longer once that has ended", async () => {
+    const { backend, store } = device();
+    // What is kept for this plan cannot be read as a list. It may hold names all the same.
+    await backend.put(PLAN_A, { storedAt: START, value: { junk: true } });
+    const listeners = leaveListeners();
+    const lock = aLockWait();
+    // The removal waits, as for the lock another tab holds, until it is let go.
+    const waits: GuestListStore = {
+      ...store,
+      eraseUnreadable: async (planId) => {
+        await lock.promise;
+        await store.eraseUnreadable(planId);
+      },
+    };
+    await state().open(PLAN_A, waits, clock());
+    expect(state().phase).toBe("unreadable");
+    expect(asked()).toBe(false);
+    expect(listeners()).toBe(0);
+
+    // The planner starts a new list, and the removal waits. Closed now, the tab would leave that value on the device.
+    const starting = state().startAgain();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked()).toBe(true);
+    expect(state().changeWaiting()).toBe(true);
+    expect(listeners()).toBe(1);
+    expect(await backend.get(PLAN_A)).not.toBeNull();
+
+    lock.resolve(undefined);
+    await starting;
+    expect(asked()).toBe(false);
+    expect(state().changeWaiting()).toBe(false);
+    expect(listeners()).toBe(0);
+    expect(state().phase).toBe("ready");
+    expect(await backend.get(PLAN_A)).toBeNull();
+  });
+
   // On a device that is not keeping the list, the page says to download it before leaving. Once
   // the planner has, the file holds what the page holds, and the browser's question over that same
   // list would be a dead end: it is not asked again until the list changes.

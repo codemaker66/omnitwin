@@ -932,8 +932,21 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           // the device: another tab may have started a list here since this page found a value it
           // could not read, and a list is never erased. The device is read after that, so such a
           // list is taken up.
-          await eraseUnreadableSafely(session.store, session.planId);
-          const now = await openSafely(session.store, session.planId);
+          // This removal is a delete too: it waits for the lock another tab may hold, and a tab
+          // closed in that wait would keep the value, which may hold names. So it counts as a
+          // delete still going, and the browser is asked, until the read after it has returned.
+          const going = {};
+          deletesGoing.add(going);
+          watchLeaving();
+          let now: Opened;
+          try {
+            await eraseUnreadableSafely(session.store, session.planId);
+            now = await openSafely(session.store, session.planId);
+          } finally {
+            // After a reset its token is gone already, and this takes nothing out.
+            deletesGoing.delete(going);
+            watchLeaving();
+          }
           if (!isCurrent(session) || get().phase !== "unreadable") return;
           if (now.kind === "ready") {
             session.undo = [];
