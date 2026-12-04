@@ -585,22 +585,35 @@ describe("the Grand Hall's shipped relief through the room-driven path", () => {
     // hall's doorway cuts, or to this path, that dropped a hundred shared vertices or a few hundred
     // whole triangles would pass any ratio loose enough to be stable.
     //
-    // Of the hall's 19,938 vertices (it copies a vertex per material, neighbour and opening), 19,246
-    // stand bit for bit where one of this path's 17,913 does, on the same wall; the other 692 are
-    // points its doorway cuts made. 196 of this path's vertices have no twin: the relief inside the
-    // doorways, which the hall's modelled doors replace.
-    expect({ hallVertices, shared, cutPoints: hallVertices - shared }).toEqual({ hallVertices: 19938, shared: 19246, cutPoints: 692 });
+    // Of the hall's 19,924 vertices (it copies a vertex per material, neighbour and opening), 19,222
+    // stand bit for bit where one of this path's 17,913 does, on the same wall. Of the other 702, 692
+    // are points its doorway cuts made and 10 lie in the end and fireplace walls' planes, where the
+    // hall closes its radiator cases' ends in the door wall's corners. 196 of this path's vertices
+    // have no twin: the relief inside the doorways, which the hall's modelled doors replace.
+    //
+    // Two changes since 13 November, both T-777's (28 and 29 November 2026), each counted before it
+    // was pinned. The cases' 155 triangles in those corners no longer take the door wall's cut, so
+    // they use their own walls' copies: 33 fewer vertices, every one a shared one (19,938 and 19,246
+    // became 19,905 and 19,213). And the nine triangles that close the cases' ends are the hall's
+    // own, on nineteen vertices: the nine on the relief's last column stand where its vertices do
+    // (shared: 19,222), the ten in the walls' planes stand where nothing of the file does (702).
+    expect({ hallVertices, shared, cutPoints: hallVertices - shared }).toEqual({ hallVertices: 19924, shared: 19222, cutPoints: 702 });
     expect({ mine: walls.positions.length / 3, twinned: matched.size, untwinned: walls.positions.length / 3 - matched.size })
       .toEqual({ mine: 17913, twinned: 17717, untwinned: 196 });
     // At every shared vertex the atlas coordinate is the same 32-bit number.
     expect(worstUv).toBe(0);
-    // Of the hall's 35,099 triangles, the 34,600 whose corners all came from the file are each one
-    // of this path's, wound the same way: what faces the room there faces it here.
-    expect({ hallTriangles, wholeTriangles }).toEqual({ hallTriangles: 35099, wholeTriangles: 34600 });
+    // Of the hall's 35,108 triangles, the 34,600 whose corners all came from the file are each one
+    // of this path's, wound the same way: what faces the room there faces it here. (35,099 until
+    // T-777: the nine that close the cases' ends each have a corner in a wall's plane, so none of
+    // them is whole.)
+    expect({ hallTriangles, wholeTriangles }).toEqual({ hallTriangles: 35108, wholeTriangles: 34600 });
     expect(sameTriangles).toBe(wholeTriangles);
-    // The vertex normals agree too (19,033 of the 19,246 within a degree), except beside the
-    // doorways, where the hall's normals leave out the triangles it cut away.
-    expect(sameNormals).toBe(19033);
+    // The vertex normals agree too (19,000 of the 19,222 within a degree), except beside the
+    // doorways, where the hall's normals leave out the triangles it cut away, and on the closing
+    // faces' nine shared vertices, which look along their wall and not into the room. (19,033 until
+    // T-777: a copy has its vertex's own normal whatever it is keyed by, and each of the 33 copies
+    // that went was one that agreed.)
+    expect(sameNormals).toBe(19000);
   });
 
   it("lays the hall's floor and ceiling photographs as the hall's own code does", () => {
