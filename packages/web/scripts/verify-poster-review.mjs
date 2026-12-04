@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DECKS } from '../server/poster-review-core.mjs';
+import { checkReviewSheets } from './poster-sheets-check.mjs';
 
 // Release guard for the poster selection pages: every published collection lists exactly its twenty IDs with their
 // poster and in-the-sign images, carries no internal notes, and no configured server secret appears in public text.
@@ -42,6 +43,11 @@ for (const [deck, ids] of Object.entries(DECKS)) {
   published.push(`${deck} (${designs.length})`);
 }
 if (!published.length) fail('no poster collection is published');
+// Release guard for the three review sheets (/posters-weddings/, /posters-corporate-tours/ and /posters/): every card's
+// thumbnail, srcset candidates, full-size file and any view outside the Hall exist; codes are unique; every view outside
+// the Hall is listed in its page's outside-views.json with its source and permission; no in-the-sign view is
+// published. A version query on an image ("FW01_full.jpg?v=2") names the same file. See scripts/poster-sheets-check.mjs.
+const sheets = checkReviewSheets(publicRoot);
 const secrets = ['CARD_REVIEW_DATABASE_URL', 'CARD_REVIEW_OWNER_TOKEN', 'CARD_REVIEW_RATE_SECRET']
   .map(key => process.env[key]).filter(value => value && value !== '[SENSITIVE]');
 function inspect(directory) {
@@ -55,5 +61,5 @@ function inspect(directory) {
     }
   }
 }
-for (const dir of readdirSync(publicRoot)) if (dir.startsWith('poster-selections')) inspect(resolve(publicRoot, dir));
-console.log(`Poster review release check passed: ${published.join(', ')}; shared form, fonts and protected results pages.`);
+for (const dir of readdirSync(publicRoot)) if (dir.startsWith('poster-selections') || dir.startsWith('posters')) inspect(resolve(publicRoot, dir));
+console.log(`Poster review release check passed: ${published.join(', ')}; shared form, fonts and protected results pages; review sheets ${sheets.join(', ') || 'none'}.`);
