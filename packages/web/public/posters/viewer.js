@@ -5,8 +5,9 @@
 // hall, i want it so if we click the image a slick interface animates with the choice to enlarge the image or to show
 // outside the hall."
 //
-// - A card whose poster also has a view outside the Hall (data-outside, data-outside-thumb) opens a chooser over its
-//   poster: Enlarge, or Outside the Hall. Any other card opens the viewer at once.
+// - A card whose poster also has a view outside the Hall (data-outside, data-outside-thumb) opens a choice panel over
+//   the sheet: Enlarge, or Outside the Hall, each as its own preview (a sheet from the foot on a phone). The owner,
+//   4 Dec 2026: "i want the ui for that selection to be way more slick". Any other card opens the viewer at once.
 // - The viewer flies the poster up from its card and back into it, pages through the cards in page order (on /posters/
 //   only those the filter shows), switches Poster | Outside the Hall in the same frame, zooms (double-tap or
 //   double-click, pinch, ctrl+wheel, + and -), pans, swipes, and downloads the full image of what it shows.
@@ -85,100 +86,302 @@ function init() {
   document.addEventListener("touchstart", () => {}, { passive: true });
 
   // ------------------------------------------------------------------------------------------------ chooser ----------
+  // A card with a view outside the Hall opens a choice panel over the sheet: Enlarge, or Outside the Hall, each shown as
+  // its own A1 preview. A floating panel on a desktop or a tablet; a sheet that rises from the foot on a phone, and is
+  // drawn down to close. The chosen preview is where the viewer's flight begins, so the picture leaves the panel for
+  // the full-screen view and the panel fades beneath it.
+  const SPRING = "cubic-bezier(0.2, 0.9, 0.3, 1.15)";
+  const phoneSheet = window.matchMedia("(max-width: 599.98px), (max-height: 499.98px) and (max-width: 959.98px)");
   const chooser = document.createElement("div");
-  chooser.className = "pc-chooser";
-  chooser.id = "pc-chooser";
+  chooser.className = "pc";
   chooser.hidden = true;
-  chooser.setAttribute("role", "group");
-  chooser.innerHTML =
-    `<button type="button" class="pc-opt" data-mode="poster">${ICONS.enlarge}<span>Enlarge</span></button>` +
-    `<button type="button" class="pc-opt" data-mode="outside">${ICONS.outside}<span>Outside the Hall</span></button>`;
+  chooser.innerHTML = `
+    <div class="pc-backdrop"></div>
+    <div class="pc-panel" id="pc-chooser" role="dialog" aria-modal="true" aria-labelledby="pc-heading" tabindex="-1">
+      <div class="pc-grab" aria-hidden="true"></div>
+      <h2 class="pc-head" id="pc-heading"><span class="pc-code"></span><span class="pc-title"></span></h2>
+      <button type="button" class="pc-close" aria-label="Close">${ICONS.close}</button>
+      <div class="pc-opts">
+        <button type="button" class="pc-opt" data-mode="poster">
+          <span class="pc-pic"><img alt="" decoding="async" draggable="false" /></span>
+          <span class="pc-name">${ICONS.enlarge}<span>Enlarge</span></span>
+          <span class="pc-sub">See every detail</span>
+        </button>
+        <button type="button" class="pc-opt" data-mode="outside">
+          <span class="pc-pic"><img alt="" decoding="async" draggable="false" /><span class="pc-wait" aria-hidden="true"></span></span>
+          <span class="pc-name">${ICONS.outside}<span>Outside the Hall</span></span>
+          <span class="pc-sub">In the sign at the Hall’s front door</span>
+        </button>
+      </div>
+    </div>`;
+  document.body.append(chooser);
+  const pcBackdrop = chooser.querySelector(".pc-backdrop");
+  const panel = chooser.querySelector(".pc-panel");
+  const pcHead = chooser.querySelector(".pc-head");
+  const pcCode = chooser.querySelector(".pc-code");
+  const pcTitle = chooser.querySelector(".pc-title");
+  const pcClose = chooser.querySelector(".pc-close");
   const options = Array.from(chooser.querySelectorAll(".pc-opt"));
-  document.body.append(chooser); // in the document from the start, so that the cards' aria-controls name it
+  const [posterPic, outsidePic] = options.map((option) => option.querySelector(".pc-pic"));
+  const [posterImg, outsideImg] = [posterPic, outsidePic].map((pic) => pic.querySelector("img"));
+  const outsideWait = outsidePic.querySelector(".pc-wait");
+  const ring = [options[0], options[1], pcClose]; // the arrows' order
   let choosing = null;
-  let chooserTimer = 0;
   let chooserAt = 0;
-  // The second press of a double-click or a double-tap lands on the options as they rise in: it chooses nothing.
+  let chooserAnims = [];
+  let chooserToken = 0;
+  // The second press of a double-click or a double-tap lands on the panel as it rises in: it chooses nothing.
   const CHOOSER_GUARD = 400;
 
-  function openChooser(info) {
-    if (choosing === info) {
-      closeChooser({ focus: true });
+  const stopChooserAnims = () => {
+    for (const a of chooserAnims) a.cancel();
+    chooserAnims = [];
+  };
+
+  function showOutsidePreview(url, token) {
+    outsidePic.classList.remove("is-ready", "is-missing");
+    outsideImg.removeAttribute("src");
+    activity(outsideWait, "", true); // the house's particle indicator, inside a named button
+    if (!url) {
+      outsidePic.classList.add("is-missing");
       return;
     }
-    if (choosing) closeChooser({ instant: true });
-    clearTimeout(chooserTimer);
-    choosing = info;
-    chooserAt = performance.now();
-    info.card.append(chooser);
-    info.card.classList.add("is-choosing");
-    info.button.setAttribute("aria-expanded", "true");
-    chooser.setAttribute("aria-label", `${info.code}: choose a view`);
-    chooser.classList.remove("is-open");
-    chooser.hidden = false;
-    warm(info.outsideThumb);
-    void chooser.offsetWidth; // the closed state paints first, so the options rise in
-    chooser.classList.add("is-open");
-    options[0].focus({ preventScroll: true });
-    document.addEventListener("pointerdown", onPointerOutsideChooser, true);
+    outsideImg.src = url;
+    // The indicator moves only while the work does: once the preview is in, it fades and is taken away.
+    const settle = (outcome) => {
+      if (token !== chooserToken) return;
+      outsidePic.classList.add(outcome);
+      setTimeout(() => {
+        if (token === chooserToken) activity(outsideWait, "", false);
+      }, 360);
+    };
+    const ready = () => settle("is-ready");
+    const failed = () => settle("is-missing");
+    if (outsideImg.decode) outsideImg.decode().then(ready, () => (outsideImg.complete && outsideImg.naturalWidth ? ready() : failed()));
+    else if (outsideImg.complete && outsideImg.naturalWidth) ready();
+    else {
+      outsideImg.onload = ready;
+      outsideImg.onerror = failed;
+    }
   }
 
-  function closeChooser({ focus = false, instant = false } = {}) {
+  function openChooser(info) {
+    if (choosing || state.open) return;
+    stopChooserAnims();
+    const token = ++chooserToken;
+    choosing = info;
+    chooserAt = performance.now();
+    ensureActivityStyles();
+    pcCode.textContent = info.code;
+    pcTitle.textContent = info.title;
+    posterImg.src = thumbOf(info);
+    showOutsidePreview(info.outsideThumb, token);
+    options[0].setAttribute("aria-label", `Enlarge ${info.code}`);
+    options[1].setAttribute("aria-label", `Outside the Hall, ${info.code}`);
+    for (const option of options) option.classList.remove("is-flying");
+    chooser.classList.toggle("is-sheet", phoneSheet.matches);
+    panel.style.transform = "";
+    pcBackdrop.style.opacity = "";
+    lockPage();
+    chooser.hidden = false;
+    options[0].focus({ preventScroll: true });
+
+    const calm = reduceMotion.matches;
+    const run = (el, frames, opts) => chooserAnims.push(el.animate(frames, { fill: "backwards", ...opts }));
+    run(pcBackdrop, [{ opacity: 0 }, { opacity: 1 }], { duration: calm ? 160 : 320, easing: "ease-out" });
+    if (calm) run(panel, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+    else {
+      const away = phoneSheet.matches ? "translateY(100%)" : "translateY(16px) scale(0.94)";
+      run(panel, [{ transform: away }, { transform: "none" }], { duration: phoneSheet.matches ? 440 : 380, easing: SPRING });
+      run(panel, [{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+      run(pcHead, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 60, easing: "ease-out" });
+      options.forEach((option, i) =>
+        run(option, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], {
+          duration: 420,
+          delay: 110 + i * 60,
+          easing: SPRING,
+        }),
+      );
+    }
+  }
+
+  // `handoff`: the viewer is opening from a preview. The page stays locked for it, and the panel fades beneath the
+  // flight; otherwise the panel leaves, the page unlocks and focus returns to the card.
+  function closeChooser({ handoff = false, instant = false } = {}) {
     const info = choosing;
     if (!info) return;
     choosing = null;
-    document.removeEventListener("pointerdown", onPointerOutsideChooser, true);
-    info.card.classList.remove("is-choosing");
-    info.button.setAttribute("aria-expanded", "false");
-    chooser.classList.remove("is-open");
-    clearTimeout(chooserTimer);
+    endChooserDrag();
+    const token = chooserToken;
+    const current = (el) => getComputedStyle(el).transform;
+    const fromPanel = panel.style.transform || current(panel);
+    const fromBackdrop = getComputedStyle(pcBackdrop).opacity;
+    stopChooserAnims();
+    panel.style.transform = "";
+    pcBackdrop.style.opacity = "";
     const hide = () => {
-      if (!choosing) chooser.hidden = true;
+      if (token !== chooserToken || choosing) return;
+      stopChooserAnims();
+      chooser.hidden = true;
+      activity(outsideWait, "", false);
+      outsideImg.removeAttribute("src");
+      posterImg.removeAttribute("src");
     };
-    if (instant || reduceMotion.matches) hide();
-    else chooserTimer = setTimeout(hide, 200);
-    if (focus) info.button.focus({ preventScroll: true });
-  }
-
-  function onPointerOutsideChooser(event) {
-    if (!chooser.contains(event.target)) closeChooser();
-  }
-
-  chooser.addEventListener("click", (event) => {
-    const info = choosing;
-    if (!info) return;
-    // A keyboard's Enter or Space reports no clicks (detail 0); a pointer's second click, or a press as the chooser
-    // opens, is the tail of the double-click that opened it.
-    if (event.detail > 1 || (event.detail > 0 && performance.now() - chooserAt < CHOOSER_GUARD)) return;
-    const option = event.target.closest(".pc-opt");
-    if (!option) {
-      closeChooser({ focus: true }); // a second tap on the poster
+    if (!handoff) {
+      unlockPage();
+      if (info.button && !info.card.closest("[hidden]")) info.button.focus({ preventScroll: true });
+    }
+    if (instant) {
+      hide();
       return;
     }
-    closeChooser({ instant: true });
-    openViewer(info, option.dataset.mode);
+    const calm = reduceMotion.matches;
+    const out = (el, frames, opts) => {
+      const a = el.animate(frames, { fill: "forwards", ...opts });
+      chooserAnims.push(a);
+      return a;
+    };
+    let last;
+    if (handoff) {
+      out(panel, [{ opacity: 1 }, { opacity: 0 }], { duration: calm ? 120 : 240, easing: "ease-out" });
+      last = out(pcBackdrop, [{ opacity: fromBackdrop }, { opacity: 0 }], { duration: calm ? 160 : 460, easing: "ease-in-out" });
+    } else if (calm) {
+      out(panel, [{ opacity: 1 }, { opacity: 0 }], { duration: 120 });
+      last = out(pcBackdrop, [{ opacity: fromBackdrop }, { opacity: 0 }], { duration: 140 });
+    } else if (chooser.classList.contains("is-sheet")) {
+      out(panel, [{ transform: fromPanel }, { transform: "translateY(100%)" }], { duration: 300, easing: "cubic-bezier(0.4, 0, 0.9, 0.6)" });
+      last = out(pcBackdrop, [{ opacity: fromBackdrop }, { opacity: 0 }], { duration: 300, easing: "ease-in" });
+    } else {
+      out(panel, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(10px) scale(0.97)" }], { duration: 200, easing: "cubic-bezier(0.4, 0, 1, 1)" });
+      last = out(pcBackdrop, [{ opacity: fromBackdrop }, { opacity: 0 }], { duration: 240, easing: "ease-in" });
+    }
+    last.finished.then(hide, () => {});
+  }
+
+  function choose(option) {
+    const info = choosing;
+    if (!info) return;
+    const from = option.querySelector(".pc-pic").getBoundingClientRect();
+    option.classList.add("is-flying"); // the flight carries the picture: its copy in the tile stands aside
+    closeChooser({ handoff: true });
+    openViewer(info, option.dataset.mode, { from, radius: 14 });
+  }
+
+  const guarded = (event) => event.detail > 1 || (event.detail > 0 && performance.now() - chooserAt < CHOOSER_GUARD);
+
+  chooser.addEventListener("click", (event) => {
+    if (!choosing) return;
+    // A keyboard's Enter or Space reports no clicks (detail 0); a pointer's second click, or a press as the panel
+    // opens, is the tail of the double-click that opened it. A drag of the sheet is not a press either.
+    if (guarded(event) || drag.swallowClick) {
+      drag.swallowClick = false;
+      return;
+    }
+    const option = event.target.closest(".pc-opt");
+    if (option) choose(option);
+    else if (event.target.closest(".pc-close") || !panel.contains(event.target)) closeChooser();
   });
 
-  chooser.addEventListener("keydown", (event) => {
+  // A press on the backdrop leaves focus where it is (it would otherwise fall to the body, out of the panel's keys).
+  pcBackdrop.addEventListener("mousedown", (event) => event.preventDefault());
+
+  // On the document, not the panel: Escape and the arrows work wherever focus has gone.
+  document.addEventListener("keydown", (event) => {
+    if (!choosing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      closeChooser({ focus: true });
+      closeChooser();
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    // The arrows move between the two options; Tab leaves the chooser as it would any group, and closes it (focusout).
+    if (event.key === "Tab") {
+      // Focus stays in the panel: close, Enlarge, Outside the Hall, and round again.
+      const order = [pcClose, options[0], options[1]];
+      const at = order.indexOf(document.activeElement);
+      event.preventDefault();
+      order[(at + (event.shiftKey ? -1 : 1) + order.length) % order.length].focus();
+      return;
+    }
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
     if (step) {
       event.preventDefault();
-      const at = options.indexOf(document.activeElement);
-      options[(at + step + options.length) % options.length].focus();
+      const at = ring.indexOf(document.activeElement);
+      ring[(at + step + ring.length) % ring.length].focus();
     }
   });
 
-  chooser.addEventListener("focusout", (event) => {
-    if (choosing && event.relatedTarget && !chooser.contains(event.relatedTarget)) closeChooser();
+  document.addEventListener("focusin", (event) => {
+    if (choosing && !panel.contains(event.target)) options[0].focus({ preventScroll: true });
   });
+
+  phoneSheet.addEventListener?.("change", () => {
+    if (choosing) chooser.classList.toggle("is-sheet", phoneSheet.matches);
+  });
+
+  // ---- a phone's sheet is drawn down to close
+  const drag = { id: null, y: 0, dy: 0, t: 0, v: 0, moving: false, swallowClick: false };
+
+  panel.addEventListener("pointerdown", (event) => {
+    if (!choosing || !chooser.classList.contains("is-sheet") || drag.id !== null) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    drag.id = event.pointerId;
+    drag.y = event.clientY;
+    drag.dy = 0;
+    drag.t = event.timeStamp;
+    drag.v = 0;
+    drag.moving = false;
+    drag.swallowClick = false;
+  });
+
+  panel.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== drag.id) return;
+    const dy = Math.max(0, event.clientY - drag.y);
+    if (!drag.moving) {
+      if (event.clientY - drag.y < 8) return;
+      drag.moving = true;
+      stopChooserAnims();
+      try {
+        panel.setPointerCapture(event.pointerId);
+      } catch {}
+      for (const option of options) option.classList.add("is-held");
+    }
+    const dt = Math.max(1, event.timeStamp - drag.t);
+    drag.v = 0.7 * ((dy - drag.dy) / dt) + 0.3 * drag.v;
+    drag.t = event.timeStamp;
+    drag.dy = dy;
+    panel.style.transform = `translateY(${dy}px)`;
+    pcBackdrop.style.opacity = String(clamp(1 - dy / (panel.offsetHeight * 1.2), 0, 1));
+  });
+
+  function endChooserDrag() {
+    drag.id = null;
+    drag.moving = false;
+    for (const option of options) option.classList.remove("is-held");
+  }
+
+  const dragEnds = (event) => {
+    if (event.pointerId !== drag.id) return;
+    const moved = drag.moving;
+    const { dy, v } = drag;
+    endChooserDrag();
+    if (!moved) return;
+    drag.swallowClick = true;
+    setTimeout(() => (drag.swallowClick = false), 60);
+    if (event.type !== "pointercancel" && (dy > Math.min(110, panel.offsetHeight * 0.3) || v > 0.55)) {
+      closeChooser();
+      return;
+    }
+    // Not far enough: the sheet springs back.
+    const from = panel.style.transform;
+    panel.style.transform = "";
+    const back = pcBackdrop.style.opacity;
+    pcBackdrop.style.opacity = "";
+    chooserAnims.push(panel.animate([{ transform: from }, { transform: "none" }], { duration: 320, easing: SPRING }));
+    chooserAnims.push(pcBackdrop.animate([{ opacity: back || 1 }, { opacity: 1 }], { duration: 240, easing: "ease-out" }));
+  };
+  panel.addEventListener("pointerup", dragEnds);
+  panel.addEventListener("pointercancel", dragEnds);
 
   // ------------------------------------------------------------------------------------------------ viewer -----------
   const viewer = document.createElement("div");
@@ -536,13 +739,15 @@ function init() {
   }
 
   // ------------------------------------------------------------------------------------------------ open -------------
-  function openViewer(info, mode = "poster", { push = true, animate = true } = {}) {
+  // `from`: where the flight begins when it is not the card's own poster (a preview in the chooser), and `radius` the
+  // corners it has there.
+  function openViewer(info, mode = "poster", { push = true, animate = true, from: origin = null, radius = 0 } = {}) {
     if (!info) return;
     if (state.open) {
       jumpTo(info, mode);
       return;
     }
-    closeChooser({ instant: true });
+    if (choosing) closeChooser({ handoff: true, instant: true });
     const visible = visibleInfos();
     state.list = visible.includes(info) ? visible : infos.slice();
     state.index = state.list.indexOf(info);
@@ -551,6 +756,10 @@ function init() {
     state.closing = false;
     ensureActivityStyles();
     lockPage();
+    // The view asked for is there from the first frame: an outside view chosen in the panel flies as itself, not as the
+    // poster turning into it.
+    viewer.classList.add("is-opening");
+    requestAnimationFrame(() => requestAnimationFrame(() => viewer.classList.remove("is-opening")));
     viewer.hidden = false;
     setChromeDim(1, 1);
     measure();
@@ -560,9 +769,9 @@ function init() {
     statusKind = "";
     status.hidden = true;
 
-    const from = info.img ? info.img.getBoundingClientRect() : null;
+    const from = origin || (info.img ? info.img.getBoundingClientRect() : null);
     let entrance;
-    if (animate && !reduceMotion.matches && from && onScreen(from)) entrance = flyIn(info, from);
+    if (animate && !reduceMotion.matches && from && onScreen(from)) entrance = flyIn(info, from, radius);
     else {
       entrance = reduceMotion.matches ? 140 : 200;
       state.anims.push(viewer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: entrance, easing: "ease-out" }));
@@ -580,16 +789,20 @@ function init() {
     loadCurrent();
   }
 
-  function flyIn(info, from) {
+  function flyIn(info, from, radius = 0) {
     const slot = current();
     const to = frameBox();
     const scale = from.width / to.width;
     info.card.classList.add("is-flying");
     viewer.classList.add("is-flying");
-    const flight = slot.frame.animate(
-      [{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${scale})` }, { transform: "none" }],
-      { duration: 460, easing: EASE },
-    );
+    const start = { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${scale})` };
+    const end = { transform: "none" };
+    if (radius) {
+      // A preview's rounded corners square off as it lands (in the frame's own pixels, before its scale).
+      start.clipPath = `inset(0 round ${(radius / scale).toFixed(2)}px)`;
+      end.clipPath = "inset(0 round 0px)";
+    }
+    const flight = slot.frame.animate([start, end], { duration: 460, easing: EASE });
     state.anims.push(flight);
     for (const part of chrome) {
       const isBackdrop = part === backdrop;
@@ -1222,8 +1435,7 @@ function init() {
     if (!info.button) continue;
     if (info.outside) {
       info.button.setAttribute("aria-label", `View ${info.code}: enlarge it, or see it outside the Hall`);
-      info.button.setAttribute("aria-expanded", "false");
-      info.button.setAttribute("aria-controls", "pc-chooser");
+      info.button.setAttribute("aria-haspopup", "dialog");
     }
     info.button.addEventListener("click", () => (info.outside ? openChooser(info) : openViewer(info, "poster")));
   }
