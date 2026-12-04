@@ -50,11 +50,25 @@ function watch(page: Page): string[] {
 const codes = (page: Page): Promise<string[]> =>
   page.locator(".poster-card").evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset["code"] ?? ""));
 
+// No view outside the Hall is published yet (the first set was rejected on 4 Dec 2026). Until one is, the test gives
+// GW03 a stand-in in the page it is served, its own poster images, so that the chooser and the viewer's second view
+// are still exercised; nothing of the kind is in public/.
+async function withStandIn(page: Page): Promise<void> {
+  await page.route("**/posters-weddings/", async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    const body = html.includes("data-outside=") ? html
+      : html.replace('data-code="GW03"', 'data-code="GW03" data-outside="./images/GW03_full.jpg" data-outside-thumb="./images/GW03.jpg"');
+    await route.fulfill({ response, body });
+  });
+}
+
 test("the chooser opens the viewer in either view; the viewer switches, pages and closes onto its poster", async ({ page, sheets }) => {
   const problems = watch(page);
+  await withStandIn(page);
   await page.goto(`${sheets}/posters-weddings/`);
   const card = page.locator(".poster-card[data-outside]").first();
-  test.skip(await card.count() === 0, "no view outside the Hall is published on this sheet");
+  await expect(card).toHaveCount(1);
   const code = await card.getAttribute("data-code") ?? "";
   const all = await codes(page);
   const next = all[(all.indexOf(code) + 1) % all.length] ?? "";
