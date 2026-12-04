@@ -143,8 +143,10 @@ export const OTHER_TAB_BUSY =
 
 /**
  * The same, when the Print button was stopped by it too: the planner's own change waits on the
- * busy tab, and no print's record waits with it. One sentence says the consequence and the next
- * step. Once the change is kept, `PRINT_HELD` takes its place.
+ * busy tab, no print's record waits with it, and no save is on its way. One sentence says the
+ * consequence and the next step. Once the change is kept, `PRINT_HELD` takes its place: unless a
+ * press of this plan is going then (it is about to print), or that save went over another tab's
+ * copy (the words that this tab's version was kept are said then).
  */
 export const OTHER_TAB_BUSY_PRINT_HELD =
   "Another tab is busy with this list, so your last change is not kept yet and nothing was printed. Stay on this page until it is kept, then press Print again.";

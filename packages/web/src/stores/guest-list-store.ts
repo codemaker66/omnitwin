@@ -49,8 +49,9 @@ export type KitNotice =
   | { readonly kind: "not-deleted" }
   /**
    * Another tab is at work on the list: a change here is not kept yet. It is tried again while a
-   * kit page is open. With `printHeld`, a press of the Print button was stopped by it as well, with
-   * only the planner's own change waiting: nothing was printed.
+   * kit page is open. With `printHeld`, a press of the Print button was stopped by it as well:
+   * nothing was printed. That form is said only when the planner's own change waits, no print's
+   * record waits with it and no save is on its way.
    */
   | { readonly kind: "other-tab-busy"; readonly printHeld?: boolean }
   /** The Print button stopped before the dialog, as another tab was busy with the list or kept changing it, or a delete asked for here was still going: nothing was printed, and nothing of the press is left waiting. */
@@ -176,10 +177,12 @@ export interface GuestListState {
    */
   changeWaiting(): boolean;
   /**
-   * The planner has just downloaded the list as a file. On a device that is
-   * not keeping the list (it refuses to, or could not be read), the file now
-   * holds what the page holds, so the browser is no longer asked before the
-   * tab goes over a change that only waits there. That stands only while the
+   * The planner has just downloaded the list as a file. The file holds the
+   * guests' names, their parties, table numbers and seats; it does not hold
+   * the event's name, its date or the tables' own names. On a device that is
+   * not keeping the list (it refuses to, or could not be read), the file
+   * stands in for the list, so the browser is no longer asked before the tab
+   * goes over a change that only waits there. That stands only while the
    * device is not keeping the list, and only until the next ordinary change
    * (a print's record is not one: it changes nothing the file holds). It
    * ends as soon as the page learns that the device answers for the list
@@ -236,16 +239,18 @@ export interface GuestListState {
    *
    * The press's record is all that waits: the page's list is the one from
    * before the press again; or, when that record gave way to another tab's
-   * list and is waiting on it, their list as the device holds it. Nothing is
-   * left waiting or scheduled, so no later save speaks of a printout that
-   * never left.
+   * list and is waiting on it, their list as the device answered it then.
+   * Nothing is left waiting or scheduled, so no later save speaks of a
+   * printout that never left.
    *
    * A change was made on top of the record and waits with it (the planner
    * left the paper and typed before the press's last save was answered): only
    * the print is taken out. The page's list keeps that change, with the
-   * number and print day of the list the device holds (the list from before
-   * the press, or their list after a give-way), marked changed since its
-   * print; the change stays waiting and is tried again as any change is.
+   * number and print day of the copy this page last loaded or was answered
+   * (the list from before the press, or their list after a give-way), marked
+   * changed since its print; the change stays waiting and is tried again as
+   * any change is. That copy is not always what the device holds by then:
+   * another tab may have kept a later one, which the next save here meets.
    *
    * A record the device has kept by then is not taken back in either case:
    * that number went to no sheet. A word of an older printout that this press
@@ -255,9 +260,11 @@ export interface GuestListState {
    * print's word.
    *
    * What a held press then says. With nothing left waiting: that nothing was
-   * printed. With only the planner's own change waiting after a busy answer
-   * (no print's record with it): the busy words in the form that says both
-   * (`printHeld`). When the browser's own Print command printed during the
+   * printed. With the planner's own change waiting after a busy answer, no
+   * print's record waiting with it and no save on its way: the busy words in
+   * the form that says both (`printHeld`). With a save on its way, nothing is
+   * said here, and the busy words that save's answer sets stand: a print's
+   * record may be in it. When the browser's own Print command printed during the
    * press, or an earlier print's word of an older copy is showing, no word
    * is changed. A press the planner left says nothing of the print. Either
    * way, when the press's own word of an older copy is put away while
@@ -340,14 +347,16 @@ interface Session {
   erasing: boolean;
   /**
    * The planner downloaded the list while this device was not keeping it, and
-   * has not changed it since: the file holds what the page holds, so the
-   * browser is not asked over a change that only waits. It stands only while
-   * this device is not keeping the list: it is cleared wherever the page
+   * has not changed it since: the file stands in for the list, so the browser
+   * is not asked over a change that only waits. The file holds the guests'
+   * names, their parties, table numbers and seats; it does not hold the
+   * event's name, its date or the tables' own names. It stands in only while
+   * this device is not keeping the list: this is cleared wherever the page
    * learns that the device answers for the list after all (a save that lands
    * or gives way to another tab's list, a list found removed, a read that
    * works, a delete the device refuses, a new list started), and what waits
    * afterwards is to be kept there. An ordinary change ends it too; a print's
-   * record does not (the file is names, parties, tables and seats).
+   * record does not (it changes nothing the file holds).
    */
   downloaded: boolean;
   /**
@@ -450,9 +459,11 @@ function waitingNow(): boolean {
  * while anything waits, but for one case. On a device that is not keeping the
  * list, a change waits for as long as the tab lives, and the page says to
  * download the list before leaving. Once the planner has, and until the list
- * next changes, the file holds what the page holds, so a change that only
- * waits there (no save of it is running) is not asked about: the question
- * could never be satisfied.
+ * next changes or the device is found to be keeping it after all, the file
+ * stands in for the list, so a change that only waits there (no save of it
+ * is running) is not asked about: the question could never be satisfied.
+ * (The file holds the guests' names, their parties, table numbers and seats;
+ * not the event's name, its date or the tables' own names.)
  */
 function asksOnLeaving(): boolean {
   return retiring !== null || deletesGoing.size > 0 || (current !== null && (current.running !== null || (current.unsaved && !current.downloaded)));
@@ -720,6 +731,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             // was held takes their place, so the cue to press Print again is kept. Unless a press
             // of this plan is going now: it is about to print. The word that a print was held, when
             // it is the one showing, is left: it still says what to do, and the next print puts it away.
+            // Either way that word gives place, just below, when this save went over another tab's
+            // copy: the words that this tab's version was kept are said then.
             const said = get().notice;
             if (said?.kind === "other-tab-busy") {
               const pressGoing = Array.from(pressesGoing).some((press) => pressSession.get(press) === session);

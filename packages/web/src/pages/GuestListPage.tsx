@@ -785,8 +785,10 @@ function ReadyDesk({ planId, list, room, onErase, afterErase }: ReadyDeskProps):
           // What the status line said (where a guest sits, how many were added) may no longer be true.
           setSaid("");
         }}
-        // Where this device is not keeping the list, the file is now where it is kept: the page state
-        // stops asking the browser before the tab goes, until the list next changes.
+        // Where this device is not keeping the list, the file now stands in for it: the page state stops
+        // asking the browser before the tab goes, until the list next changes or the device is found to
+        // be keeping it after all. (The file holds the guests' names, their parties, table numbers and
+        // seats; not the event's name, its date or the tables' own names.)
         onDownloaded={() => { useGuestListStore.getState().listDownloaded(); }}
         onErase={onErase}
       />

@@ -345,9 +345,10 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
     const page = (): GuestListState => useGuestListStore.getState();
     /**
      * On a device that is keeping the list, something is still waiting to be kept, or a delete
-     * asked for in this tab is still going. A flush answers not busy all through such a delete
-     * (no save runs until it has finished, and what waits then is dropped with it), so the
-     * button asks this as well as the flush.
+     * asked for in this tab is still going. A flush answers not busy all through a delete of this
+     * plan's list (no save runs until it has finished, and what waits then is dropped with it),
+     * so the button asks this as well as the flush. A delete of a plan the page has left is
+     * counted too: it holds no save back here, and only stops the print until it has ended.
      */
     const stillWaits = (): boolean => {
       const s = page();
@@ -377,8 +378,9 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       // again.
       if (foundGone(takenUp)) return;
       // Or it found another tab busy with the list, so the change is still not kept; or a delete
-      // asked for in this tab is still going, and nothing can be kept until it has ended. The
-      // button stops here with nothing recorded.
+      // asked for in this tab is still going. When that delete is of this plan's list, nothing
+      // can be kept until it has ended; when it is of a plan the page has left, it only stops the
+      // print. The button stops here with nothing recorded.
       if (first.busy || stillWaits()) {
         held = true;
         return;
@@ -405,9 +407,11 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
         // The save of that record found the list gone (another tab's delete can land while this
         // save waits for the lock that tab holds): no dialog opens on an empty sheet.
         if (foundGone(takenUp)) return;
-        // Or it found another tab busy, or a delete asked for in this tab began meanwhile and is
-        // still going: the sheet's number is not on the device, so no dialog opens, and the button
-        // is free to be pressed again.
+        // Or it found another tab busy: the sheet's number is not on the device, so no dialog
+        // opens, and the button is free to be pressed again. The second half of the check is a
+        // guard. A press on the paper cannot meet a delete that began after its first step: a
+        // delete is asked for on the list page, and a press whose paper has gone has returned by
+        // then.
         if (kept.busy || stillWaits()) {
           held = true;
           return;
@@ -435,7 +439,8 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       try {
         // No dialog opened, so nothing was printed: what this press alone left waiting, or said, is
         // taken back or put away, and a press stopped on the paper says so: alone when nothing
-        // waits, or with the busy words when only the planner's own change waits on a busy tab.
+        // waits, or with the busy words when the planner's own change waits on a busy tab, no
+        // print's record waits with it and no save is on its way.
         if (!made) await page().printNotMade(press, held, lastFlushBusy);
       } finally {
         busy.current = false;
