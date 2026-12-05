@@ -425,7 +425,9 @@ export function describeVenue(profile: PublicVenueProfile, record: PublicVenueRe
     rooms: record.rooms.map((room) => describeRoom(profile, room)),
     notes: {
       dimensions:
-        "Room dimensions are the venue's room records in Venviewer, in metres; floor area is computed from the recorded floor plan.",
+        // True for every room: most rooms' figures are their stored row and its outline's area; Trades Hall's
+        // three shaped rooms keep the figures their records gave before (PUBLISHED_ROOM_SIZES, T-793).
+        "Room dimensions and floor areas are the venue's room records in Venviewer, in metres and square metres.",
       capacities:
         "Capacities are only the venue's own published figures, cited with their source. A layout without one is null and marked not published; final numbers depend on the layout agreed with the venue team.",
       availability: "Use check_availability. For a room whose diary the venue team has confirmed holds every booking it has, it says what Venviewer's diary holds for each date: booked, held, or nothing on our diary (which the venue team confirms). For any other room it says to ask the venue team, and nothing about its dates. It never shows who has booked or holds a date, or why.",

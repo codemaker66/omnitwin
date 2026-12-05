@@ -26,6 +26,7 @@ import {
   PublicDiscovery,
   VENUE_NOT_AVAILABLE_MESSAGE,
   describeRoom,
+  describeVenue,
   floorAreaM2,
   inclusiveDayCount,
   isCalendarDate,
@@ -272,6 +273,14 @@ describe("rooms: a shaped room's published size outlasts its stored floor (T-793
     expect(describeRoom(TRADES_HALL_PUBLIC_PROFILE, drawn).dimensions).toEqual(before);
     // The drawn floor alone would have said otherwise.
     expect([Number(drawn.widthM), Number(drawn.lengthM), floorAreaM2(drawn.floorPlanOutline)]).not.toEqual([before.widthM, before.lengthM, before.floorAreaM2]);
+  });
+
+  it("says where its sizes come from in words true of every room, the three kept ones included", () => {
+    const record: PublicVenueRecord = { id: "v", slug: "trades-hall-glasgow", timeZone: "Europe/London", rooms: [] };
+    const note = describeVenue(TRADES_HALL_PUBLIC_PROFILE, record).notes.dimensions;
+    expect(note).toBe("Room dimensions and floor areas are the venue's room records in Venviewer, in metres and square metres.");
+    // Not "computed from the recorded floor plan": the kept rooms' areas are not their stored outlines' areas.
+    expect(note).not.toMatch(/computed from the recorded floor plan/u);
   });
 
   it("describes another venue's room of the same slug, and Trades Hall's other rooms, from their own rows", () => {
