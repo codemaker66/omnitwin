@@ -59,13 +59,27 @@ locks the rows it would change. The reverse leaves the forward migration's
 ledger row in place.
 
 Once a migration is in production's ledger, never roll the API back to an image
-whose journal lacks it: the tail gate refuses a ledger longer than the journal,
-and this pre-deploy script refuses a ledger that does not match the journal's
-count, so every later deploy is refused. Reverse the data first, then roll
-forward a revert that keeps the migration's file and journal entry. An image
-rollback that cannot be avoided also needs the migration's ledger row removed,
-a production write on Blake's explicit yes. T-773's procedure is in
-[Room floors](room-floors.md).
+whose journal lacks it: the tail gate, which this pre-deploy script runs first,
+refuses a ledger longer than the journal, so every such deploy is refused.
+
+Master must never carry a migration's journal entry while production's ledger
+lacks its row. CI runs on every push to master with no path filter, the Deploy
+workflow runs `drizzle-kit migrate` after every green master CI (Railway's watch
+patterns skip only the API build), and drizzle runs every journal entry later
+than the ledger's newest `created_at`: any deploy of a master that carries the
+migration runs it again, including the Deploy workflow on a docs-only push. So a
+rollback past a data migration goes, in order: reverse the data while the
+current image serves (`--apply` on Blake's explicit yes); merge a revert that
+drops only that migration's file and journal entry, which both gates refuse
+while the ledger still holds it, so the current image keeps serving; remove its
+ledger row, a production write on Blake's explicit yes, after which the serving
+image answers `/health/ready` 503 until the next step; redeploy the revert. A
+revert that keeps the migration and the removal of its row exclude each other.
+With later migrations applied, drop only that migration's file and entry, and
+never redeploy an image older than the newest applied migration. An older image
+is redeployed only with the Deploy workflow and Railway's auto-deploy disabled
+until master no longer carries the migration. T-773's procedure, with what
+fails in each window, is in [Room floors](room-floors.md).
 
 ## Evidence
 

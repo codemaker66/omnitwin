@@ -13,15 +13,21 @@
 --
 -- Order. Reverse this data first, before any rollback of T-773's code:
 --   - never revert T-773's first release (the API rule that judges only a new
---     or moved piece) while this data is live: every piece of a layout would be
---     judged again against the drawn floor, so a layout holding a piece the old
---     rectangle admitted and the drawn floor does not would stop saving whole;
+--     or moved piece) once any layout has been saved while this data was live:
+--     this reverse moves no piece, so a piece saved on the drawn floor beyond
+--     the seed rectangle stays there, and without that rule its layout would
+--     stop saving whole;
 --   - never roll the API's image back past 0110 while this data is live: the
 --     readers 0110's release carries (public discovery's kept sizes, the sheet
 --     zones' frame) would be gone, and an image whose journal lacks 0110 is
 --     refused by every deploy once the ledger holds it.
--- After this reverse, a code rollback is rolled forward as a revert that keeps
--- 0110's file, its journal entry, this file and the runner (room-floors.md).
+-- Then (room-floors.md, Rolling R2 back): merge a revert that drops only
+-- 0110's file and journal entry, which the deploy gates refuse while the ledger
+-- holds 0110; remove 0110's ledger row, on Blake's explicit yes; redeploy the
+-- revert. Master must never carry 0110 while the ledger lacks its row: any
+-- deploy of a master that carries 0110 runs it again, including the Deploy
+-- workflow on a docs-only push. The withheld Reception Room size stays in any
+-- revert.
 --
 -- Guarded as 0110 is. A row is found by its venue's slug and its own slug. A
 -- row at the drawn floor and its bounds is put back; a row already at the seed
@@ -31,11 +37,10 @@
 --
 -- It leaves 0110's row in drizzle.__drizzle_migrations, deliberately: the
 -- migrator compares the journal with that ledger, so a deploy that still
--- carries 0110 does not run it again and undo this reversal. To store the
--- drawn floors again later, ship a new guarded migration from the record.
--- Never delete 0110's ledger row to make the migrator run it again; the one
--- reason to remove it is an unavoidable image rollback, after this reverse and
--- on Blake's explicit yes (room-floors.md).
+-- carries 0110 does not run it again and undo this reversal. The row is removed
+-- only after master stops carrying 0110, as above. To store the drawn floors
+-- again later, ship a new guarded migration from the record, numbered and
+-- timed after every ledger row; never put 0110 back.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 DO $reverse_floors$

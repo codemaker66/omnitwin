@@ -33,8 +33,11 @@ import { isLocalDatabaseUrl } from "../db/client.js";
 //     (no .env file is read: the API package's .env names the production
 //     database) and is never printed.
 //   - It leaves the forward migration's row in the ledger, so a deploy that
-//     still carries the forward file does not run it again. To store the
-//     forward data again, ship a new guarded migration.
+//     still carries the forward file does not run it again. The row is removed
+//     only after master stops carrying the forward file: any deploy of a master
+//     that carries it runs it again once the row is gone, including the Deploy
+//     workflow on a docs-only push (docs/engineering/room-floors.md, Rolling R2
+//     back). To store the forward data again, ship a new guarded migration.
 //
 // In the API's container (the service's own DATABASE_URL):
 //   node --conditions=omnitwin-dist dist/scripts/reverse-data-migration.js <tag> --host <host>

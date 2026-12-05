@@ -52,9 +52,11 @@
 -- To reverse: drizzle/reverse/0110_trades_hall_drawn_floors.sql, the mirror of
 -- this file, run by src/scripts/reverse-data-migration.ts (--apply against
 -- production only with Blake's explicit yes). Reverse this data before any
--- rollback of T-773's code: never revert T-773's first release, and never roll
--- the API's image back past this file, while this data is live. The procedure
--- is in docs/engineering/room-floors.md.
+-- rollback of T-773's code: never revert T-773's first release once any layout
+-- has been saved while this data was live, and never roll the API's image back
+-- past this file while this data is live. Master must never carry this file's
+-- journal entry while the ledger lacks its row. The procedure is in
+-- docs/engineering/room-floors.md.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 DO $floors$
