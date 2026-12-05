@@ -120,6 +120,16 @@ export function roomSizeWithheldFor(venueSlug: string, roomSlug: string): boolea
 }
 
 /**
+ * roomSizeWithheldFor a room of the proposal's venue, read from the database:
+ * the venue's slug is read only when the room's slug is one withheld.
+ */
+export async function roomSizeWithheldAt(db: Database, venueId: string, roomSlug: string | null): Promise<boolean> {
+  if (roomSlug === null || !isTradesHallRoomSizeWithheld(roomSlug)) return false;
+  const [venue] = await db.select({ slug: venues.slug }).from(venues).where(eq(venues.id, venueId)).limit(1);
+  return venue !== undefined && roomSizeWithheldFor(venue.slug, roomSlug);
+}
+
+/**
  * Resolve a configuration's room + placed objects from the database and build
  * the snapshot. Returns null when the configuration has no space, no outline,
  * or no renderable objects — the version is still created without a visual.

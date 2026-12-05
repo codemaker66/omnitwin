@@ -286,4 +286,54 @@ describe.skipIf(target === undefined)("proposal links through real routes and Po
     expect(payload.layoutSnapshot).toBeNull();
     expect(payload.facts?.roomName).toBeNull();
   });
+
+  // Blake's decision of 5 December 2026 (T-773): a new version gives no size
+  // for the Trades Hall Reception Room, by the venue's database slug and the
+  // room's slug, never by name. The server decides: its drawing is marked, and
+  // the room line it stores is null whatever room line was sent.
+  it("withholds a new version's room size only in Trades Hall's Reception Room, whatever room line is sent", async () => {
+    const SIZED = "9.6 m × 12.0 m floor · 115 m²";
+    const FLOOR = [{ x: -4.8, y: -6 }, { x: 4.8, y: -6 }, { x: 4.8, y: 6 }, { x: -4.8, y: 6 }];
+    async function versionIn(venueSlug: string, roomSlug: string) {
+      const venueId = randomUUID(), spaceId = randomUUID(), assetId = randomUUID(), layout = randomUUID(), actorId = randomUUID();
+      await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY room size venue", slug: venueSlug, address: "Disposable fixture" });
+      try {
+        await db.insert(schema.spaces).values({ id: spaceId, venueId, name: "TEST ONLY room", slug: roomSlug,
+          widthM: "9.6", lengthM: "12", heightM: "4", floorPlanOutline: FLOOR });
+        await db.insert(schema.assetDefinitions).values({ id: assetId, name: "TEST ONLY table", category: "table", widthM: "1.8", depthM: "0.8", heightM: "0.75" });
+        const actor = { id: actorId, email: `${actorId}@links.invalid`, role: "staff", venueId, platformRole: "none" };
+        await db.insert(schema.users).values({ ...actor, name: "Fixture staff" });
+        await db.insert(schema.configurations).values({ id: layout, venueId, spaceId, name: "Their layout", layoutStyle: "dinner-rounds" });
+        await db.insert(schema.placedObjects).values({ configurationId: layout, assetDefinitionId: assetId,
+          positionX: "0", positionY: "0", positionZ: "0", coordinateWriteToken: randomUUID() });
+        const headers = { authorization: `Bearer ${JSON.stringify(actor)}` };
+        const made = await server.inject({ method: "POST", url: "/proposals", headers, payload: { venueId, title: "Wedding proposal", configurationId: layout } });
+        expect(made.statusCode, made.body).toBe(201);
+        const id = made.json<{ data: { id: string } }>().data.id;
+        const saved = await server.inject({ method: "POST", url: `/proposals/${id}/versions`, headers, payload: { ...baseVersion, roomSummary: SIZED } });
+        expect(saved.statusCode, saved.body).toBe(201);
+        const [stored] = await db.select().from(schema.proposalVersions).where(eq(schema.proposalVersions.proposalId, id));
+        if (stored === undefined) throw new Error("Missing version");
+        expect(stored.sourceHash).toBe(proposalVersionPayloadDigest(stored.payload));
+        return stored.payload;
+      } finally {
+        // Venue slugs are unique: give this one back for the next case and the next run.
+        await db.update(schema.venues).set({ slug: venueId }).where(eq(schema.venues.id, venueId));
+      }
+    }
+
+    const reception = await versionIn("trades-hall-glasgow", "reception-room");
+    expect(reception.layoutSnapshot?.roomSizeWithheld).toBe(true);
+    expect(reception.layoutSnapshot?.roomWidthM).toBe(9.6);
+    expect(reception.roomSummary).toBeNull();
+    expect(reception.facts?.roomSlug).toBe("reception-room");
+
+    for (const [venueSlug, roomSlug] of [["trades-hall", "reception-room"], ["trades-hall-glasgow", "saloon"]] as const) {
+      const payload = await versionIn(venueSlug, roomSlug);
+      const drawing = payload.layoutSnapshot;
+      if (drawing === null || drawing === undefined) throw new Error(`${venueSlug} ${roomSlug}: no drawing`);
+      expect("roomSizeWithheld" in drawing, `${venueSlug} ${roomSlug}`).toBe(false);
+      expect(payload.roomSummary, `${venueSlug} ${roomSlug}`).toBe(SIZED);
+    }
+  });
 });
