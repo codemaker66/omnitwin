@@ -8,6 +8,7 @@ import {
   type ChangeFeedItem, type EventDayIssue, type EventDayIssueSeverity, type EventDayIssueStatus,
   type EventDayOpsBoard, type OpsTask, type OpsTaskStatus, type SupplierInstruction, type UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
+import { ZodError } from "zod";
 import { ApiError } from "../api/client.js";
 import { createEventDayIssue, getEventDayOpsBoard, updateEventDayIssue, updateOpsTaskStatus } from "../api/event-day-ops.js";
 import {
@@ -209,8 +210,12 @@ async function readAcknowledgedChangeIds(eventId: string): Promise<ReadonlySet<s
  *  a lock conflict (409 with code RETRY, the API's RETRY_ANSWER; #247),
  *  which wrote nothing. In each a press keeps its row and its key for the
  *  next drain; a write that did land before its answer was lost is answered
- *  from its key. */
+ *  from its key. Not a request this page's own schema refuses before it is
+ *  sent (api/event-day-ops.ts parses first): wording the issue rules do not
+ *  allow, a blank title or an over-long detail is refused the same way
+ *  however often it is tried. */
 function isRetriableError(err: unknown): boolean {
+  if (err instanceof ZodError) return false;
   if (!(err instanceof ApiError)) return true;
   if (err.status === 0 || err.status >= 500 || err.status === 408 || err.status === 429) return true;
   return err.status === 409 && err.code === "RETRY";

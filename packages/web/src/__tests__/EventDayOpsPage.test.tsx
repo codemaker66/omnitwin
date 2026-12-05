@@ -2664,6 +2664,13 @@ describe("EventDayOpsPage", () => {
     }
 
     const queuedIssue = { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const };
+    // The wording rules refuse this phrase (packages/types ops-compiler.ts),
+    // and the client checks them before it sends (api/event-day-ops.ts).
+    const refusedIssue = {
+      title: "Stage drapes",
+      detail: "Supplier says the drapes are fire approved but has no certificate on site.",
+      severity: "attention" as const,
+    };
 
     it("keeps a queued issue and task status the server answers 401, and sends both once signed in again", async () => {
       const queue = await deviceQueue();
@@ -2691,6 +2698,41 @@ describe("EventDayOpsPage", () => {
         TASK_ID,
         expect.objectContaining({ status: "done", idempotencyKey: "queued-before-the-session-ended" }),
       );
+      expect(await queue.list()).toEqual([]);
+      await waitFor(() => { expect(screen.getByText("Synced")).toBeTruthy(); });
+    });
+
+    it("says at once that an issue's wording was refused, keeps what was typed, and queues nothing", async () => {
+      const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
+      mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      renderPage();
+      await screen.findByText("Issue report");
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: refusedIssue.title } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: refusedIssue.detail } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+      expect(await screen.findByText("Issue could not be logged. Check the wording and try again.")).toBeTruthy();
+      expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
+      expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Title")).toHaveProperty("value", refusedIssue.title);
+      expect(screen.getByLabelText("Detail")).toHaveProperty("value", refusedIssue.detail);
+      expect(screen.getByText("Synced")).toBeTruthy();
+    });
+
+    it("drops a queued issue whose wording the rules refuse, as it drops one the server refuses", async () => {
+      // Queued by a page that took the browser's refusal for no signal: no
+      // sync can ever send it, and it would wait as "1 pending sync" for good.
+      const queue = await deviceQueue();
+      await queue.enqueueIssueCreate(EVENT_ID, refusedIssue);
+      const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
+      mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
       expect(await queue.list()).toEqual([]);
       await waitFor(() => { expect(screen.getByText("Synced")).toBeTruthy(); });
     });
