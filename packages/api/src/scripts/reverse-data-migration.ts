@@ -195,32 +195,76 @@ export function operatorRun(argv: readonly string[], env: Readonly<Record<string
   return { tag: args.tag, apply: args.apply, databaseUrl: checkTarget(env["DATABASE_URL"], args.host) };
 }
 
-async function main(): Promise<void> {
-  const run = operatorRun(process.argv.slice(2), process.env);
-  const pool = isLocalDatabaseUrl(run.databaseUrl)
-    ? new PgPool({ connectionString: run.databaseUrl, max: 1 })
-    : new NeonPool({ connectionString: run.databaseUrl, max: 1 });
-  const client = await pool.connect();
+/** One connection for an operator's run, and how to give it back. */
+export interface OperatorConnection {
+  readonly client: ReverseClient;
+  release(): Promise<void>;
+}
+
+/** Where an operator's run reports: its record on success, one bounded line on failure. */
+export interface OperatorOutput {
+  log(line: string): void;
+  error(line: string): void;
+}
+
+/** What a failed run may say: a refusal and the reverse's own named conflict (23514) carry no secret; anything else is not echoed. */
+function operatorFailure(error: unknown): { readonly status: "failed"; readonly reason: string; readonly code?: string } {
+  const code = typeof error === "object" && error !== null && "code" in error ? String((error as { readonly code: unknown }).code) : undefined;
+  const reason = error instanceof ReverseRefused || (code === "23514" && error instanceof Error)
+    ? error.message
+    : "The reverse failed; nothing was committed";
+  return { status: "failed", reason, ...(code === undefined ? {} : { code }) };
+}
+
+/**
+ * The operator's command as the script runs it: reads the command line and
+ * the target, connects, runs the reverse (committed only with --apply), gives
+ * the connection back and reports. Returns the exit code. Nothing connects
+ * before the target is checked, and a failure reports only operatorFailure's
+ * bounded line, never the URL.
+ */
+export async function runOperator(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  connect: (databaseUrl: string) => Promise<OperatorConnection>,
+  output: OperatorOutput,
+): Promise<number> {
   try {
-    const outcome = await runReverse(client, run.tag, { apply: run.apply });
-    // eslint-disable-next-line no-console -- the operator's record of what was reversed, or would be
-    console.log(JSON.stringify({ status: outcome.applied ? "reversed" : "dry run, rolled back", ...outcome }, null, 2));
-  } finally {
-    client.release();
+    const run = operatorRun(argv, env);
+    const connection = await connect(run.databaseUrl);
+    try {
+      const outcome = await runReverse(connection.client, run.tag, { apply: run.apply });
+      output.log(JSON.stringify({ status: outcome.applied ? "reversed" : "dry run, rolled back", ...outcome }, null, 2));
+    } finally {
+      await connection.release();
+    }
+    return 0;
+  } catch (error: unknown) {
+    output.error(JSON.stringify(operatorFailure(error)));
+    return 1;
+  }
+}
+
+/** The API's own drivers: pg for a local database, Neon's for a remote one. */
+async function connectPool(databaseUrl: string): Promise<OperatorConnection> {
+  const pool = isLocalDatabaseUrl(databaseUrl)
+    ? new PgPool({ connectionString: databaseUrl, max: 1 })
+    : new NeonPool({ connectionString: databaseUrl, max: 1 });
+  try {
+    const client = await pool.connect();
+    return { client, release: async () => { client.release(); await pool.end(); } };
+  } catch (error: unknown) {
     await pool.end();
+    throw error;
   }
 }
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
-  void main().catch((error: unknown) => {
-    const code = typeof error === "object" && error !== null && "code" in error ? String((error as { readonly code: unknown }).code) : undefined;
-    // A refusal and the reverse's own named conflict (23514) carry no secret; anything else is not echoed.
-    const reason = error instanceof ReverseRefused || (code === "23514" && error instanceof Error)
-      ? error.message
-      : "The reverse failed; nothing was committed";
+  void runOperator(process.argv.slice(2), process.env, connectPool, {
+    // eslint-disable-next-line no-console -- the operator's record of what was reversed, or would be
+    log: (line) => { console.log(line); },
     // eslint-disable-next-line no-console -- deliberately bounded operator error
-    console.error(JSON.stringify({ status: "failed", reason, ...(code === undefined ? {} : { code }) }));
-    process.exitCode = 1;
-  });
+    error: (line) => { console.error(line); },
+  }).then((code) => { process.exitCode = code; });
 }

@@ -21,7 +21,7 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { loadSpacePolygon } from "../lib/placement-validation.js";
 import { TRADES_HALL_VENUE_SLUG } from "../lib/venue-site.js";
-import { ReverseRefused, checkTarget, operatorRun, parseArguments, runReverse } from "../scripts/reverse-data-migration.js";
+import { ReverseRefused, checkTarget, operatorRun, parseArguments, runOperator, runReverse, type ReverseClient } from "../scripts/reverse-data-migration.js";
 import { migrationText, sqlWithoutComments, tagEndingWith } from "./migration-text.js";
 
 // Migration *_trades_hall_drawn_floors (T-773's data release) writes each of
@@ -33,7 +33,8 @@ import { migrationText, sqlWithoutComments, tagEndingWith } from "./migration-te
 // applied migration is never edited), the shaped rooms' records hold that floor
 // or name it among the shapes they supersede, the files key on the database's
 // Trades Hall venue and never on an id, and the runner checks its operator's
-// target and command line.
+// target and command line; its command rolls a dry run back, commits only with
+// --apply, and never prints the URL.
 //
 // On a throwaway schema per case, holding the rows production holds today (the
 // seed rectangles, as census A read them on 4 December 2026): the migration
@@ -203,6 +204,87 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
     expect(operatorRun(["0110_trades_hall_drawn_floors", "--host", "db-host", "--apply"], env).apply).toBe(true);
     expect(() => operatorRun(["0110_trades_hall_drawn_floors", "--host", "other.example", "--apply"], env)).toThrow(ReverseRefused);
     expect(() => operatorRun(["0110_trades_hall_drawn_floors", "--host", "db-host"], {})).toThrow(ReverseRefused);
+  });
+
+  // The script's own path, with the connection injected: what runs against
+  // production when an operator types the command. A dry run must roll back,
+  // never commit; a failure must exit 1 with a bounded line, never the URL.
+  describe("the operator's command (runOperator, as the script runs it)", () => {
+    const URL_WITH_SECRET = "postgresql://user:secret@db-host/app";
+    const TAG = "0110_trades_hall_drawn_floors";
+
+    function fakeDatabase(options: { readonly reverseFails?: Error; readonly connectFails?: Error } = {}) {
+      const statements: string[] = [];
+      const lines = { log: [] as string[], error: [] as string[] };
+      let connected = 0;
+      let released = 0;
+      const client: ReverseClient = {
+        query(text: string) {
+          statements.push(text);
+          if (text.startsWith("SELECT to_regclass")) return Promise.resolve({ rows: [{ present: true }] });
+          if (text.startsWith("SELECT 1 FROM")) return Promise.resolve({ rows: [{ "?column?": 1 }] });
+          if (options.reverseFails !== undefined && text.includes("reverse_floors")) return Promise.reject(options.reverseFails);
+          return Promise.resolve({ rows: [] });
+        },
+        on: () => client,
+        removeListener: () => client,
+      };
+      return {
+        statements,
+        lines,
+        connected: () => connected,
+        released: () => released,
+        connect: (databaseUrl: string) => {
+          connected += 1;
+          expect(databaseUrl).toBe(URL_WITH_SECRET);
+          if (options.connectFails !== undefined) return Promise.reject(options.connectFails);
+          return Promise.resolve({ client, release: () => { released += 1; return Promise.resolve(); } });
+        },
+        output: { log: (line: string) => { lines.log.push(line); }, error: (line: string) => { lines.error.push(line); } },
+      };
+    }
+    const ended = (statements: readonly string[]) => statements.filter((text) => text === "COMMIT" || text === "ROLLBACK");
+
+    it("rolls a dry run back and never commits it; commits only with --apply", async () => {
+      const dry = fakeDatabase();
+      expect(await runOperator([TAG, "--host", "db-host"], { DATABASE_URL: URL_WITH_SECRET }, dry.connect, dry.output)).toBe(0);
+      expect(ended(dry.statements)).toEqual(["ROLLBACK"]);
+      expect(dry.statements).not.toContain("COMMIT");
+      expect(JSON.parse(dry.lines.log[0] ?? "{}")).toMatchObject({ status: "dry run, rolled back", tag: TAG, applied: false });
+      expect(dry.released()).toBe(1);
+
+      const applied = fakeDatabase();
+      expect(await runOperator([TAG, "--host", "db-host", "--apply"], { DATABASE_URL: URL_WITH_SECRET }, applied.connect, applied.output)).toBe(0);
+      expect(ended(applied.statements)).toEqual(["COMMIT"]);
+      expect(JSON.parse(applied.lines.log[0] ?? "{}")).toMatchObject({ status: "reversed", applied: true });
+      expect(applied.released()).toBe(1);
+    });
+
+    it("refuses before connecting when the target is wrong, and exits 1 with the refusal", async () => {
+      const db = fakeDatabase();
+      expect(await runOperator([TAG, "--host", "other-host"], { DATABASE_URL: URL_WITH_SECRET }, db.connect, db.output)).toBe(1);
+      expect(db.connected()).toBe(0);
+      expect(db.lines.log).toEqual([]);
+      expect(JSON.parse(db.lines.error[0] ?? "{}")).toEqual({ status: "failed", reason: "--host does not name DATABASE_URL's host; nothing was run" });
+    });
+
+    it("exits 1 with a bounded line, never the URL, when anything else fails", async () => {
+      const db = fakeDatabase({ connectFails: Object.assign(new Error(`connect ECONNREFUSED ${URL_WITH_SECRET}`), { code: "ECONNREFUSED" }) });
+      expect(await runOperator([TAG, "--host", "db-host"], { DATABASE_URL: URL_WITH_SECRET }, db.connect, db.output)).toBe(1);
+      expect(db.lines.error).toHaveLength(1);
+      expect(JSON.parse(db.lines.error[0] ?? "{}")).toEqual({ status: "failed", reason: "The reverse failed; nothing was committed", code: "ECONNREFUSED" });
+      expect(db.lines.error[0]).not.toContain("secret");
+      expect(db.lines.error[0]).not.toContain("db-host");
+    });
+
+    it("names the reverse's own conflict, rolls back and gives the connection back", async () => {
+      const conflict = Object.assign(new Error("TRADES_HALL_FLOOR_CONFLICT: space s (saloon) is 12.50 x 7.00 m"), { code: "23514" });
+      const db = fakeDatabase({ reverseFails: conflict });
+      expect(await runOperator([TAG, "--host", "db-host", "--apply"], { DATABASE_URL: URL_WITH_SECRET }, db.connect, db.output)).toBe(1);
+      expect(ended(db.statements)).toEqual(["ROLLBACK"]);
+      expect(db.released()).toBe(1);
+      expect(JSON.parse(db.lines.error[0] ?? "{}")).toEqual({ status: "failed", reason: conflict.message, code: "23514" });
+    });
   });
 
   it("reads its operator's arguments strictly: one tag, a named host, --apply only when asked", () => {
