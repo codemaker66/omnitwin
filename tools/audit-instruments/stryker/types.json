@@ -1,0 +1,49 @@
+{
+  "packageManager": "pnpm",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "vitest": {
+    "configFile": "vitest.config.ts",
+    "related": true,
+    "pool": "forks"
+  },
+  "mutate": [
+    "src/booking.ts",
+    "src/pricing.ts",
+    "src/pricing-desk.ts",
+    "src/proposal.ts",
+    "src/deposits.ts",
+    "src/contracts.ts",
+    "src/hold-promotion.ts",
+    "src/crowded-day.ts",
+    "src/inventory-reservations.ts",
+    "src/venue-inventory-availability.ts",
+    "src/staff-rota-checks.ts",
+    "src/placement-containment.ts",
+    "src/enquiry.ts"
+  ],
+  "inPlace": true,
+  "ignoreStatic": false,
+  "concurrency": 4,
+  "timeoutMS": 5000,
+  "timeoutFactor": 1.5,
+  "dryRunTimeoutMinutes": 20,
+  "incremental": true,
+  "incrementalFile": "reports/stryker/types/incremental.json",
+  "reporters": ["json", "html", "clear-text", "progress"],
+  "jsonReporter": { "fileName": "reports/stryker/types/mutation.json" },
+  "htmlReporter": { "fileName": "reports/stryker/types/mutation.html" },
+  "clearTextReporter": {
+    "allowColor": false,
+    "logTests": false,
+    "reportTests": false,
+    "reportMutants": true,
+    "reportScoreTable": true,
+    "skipFull": false
+  },
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "tempDirName": ".stryker-tmp",
+  "cleanTempDir": "always",
+  "logLevel": "info",
+  "fileLogLevel": "info"
+}

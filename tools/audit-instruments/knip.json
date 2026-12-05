@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "includeEntryExports": true,
+  "workspaces": {
+    "packages/web": {
+      "entry": ["src/main.tsx!", "api/*.js!"]
+    },
+    "packages/api": {
+      "entry": ["src/index.ts!"]
+    }
+  }
+}

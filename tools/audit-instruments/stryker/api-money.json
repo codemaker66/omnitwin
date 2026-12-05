@@ -1,0 +1,44 @@
+{
+  "packageManager": "pnpm",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "vitest": {
+    "configFile": "vitest.config.ts",
+    "related": true,
+    "pool": "forks"
+  },
+  "mutate": [
+    "src/services/money.ts",
+    "src/services/price-calculator.ts",
+    "src/services/payments/deposit-events.ts",
+    "src/services/hold-promotion.ts",
+    "src/services/calendar-conflicts.ts",
+    "src/lib/placement-validation.ts",
+    "src/state-machines/booking.ts",
+    "src/state-machines/proposal.ts"
+  ],
+  "inPlace": true,
+  "ignoreStatic": false,
+  "concurrency": 3,
+  "timeoutMS": 10000,
+  "timeoutFactor": 1.5,
+  "dryRunTimeoutMinutes": 30,
+  "incremental": true,
+  "incrementalFile": "reports/stryker/api-money/incremental.json",
+  "reporters": ["json", "html", "clear-text", "progress"],
+  "jsonReporter": { "fileName": "reports/stryker/api-money/mutation.json" },
+  "htmlReporter": { "fileName": "reports/stryker/api-money/mutation.html" },
+  "clearTextReporter": {
+    "allowColor": false,
+    "logTests": false,
+    "reportTests": false,
+    "reportMutants": true,
+    "reportScoreTable": true,
+    "skipFull": false
+  },
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "tempDirName": ".stryker-tmp",
+  "cleanTempDir": "always",
+  "logLevel": "info",
+  "fileLogLevel": "info"
+}

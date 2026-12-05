@@ -1,0 +1,39 @@
+{
+  "packageManager": "pnpm",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "vitest": {
+    "configFile": "vitest.config.ts",
+    "related": true,
+    "pool": "forks"
+  },
+  "mutate": [
+    "src/utils/query.ts",
+    "src/middleware/auth.ts",
+    "src/middleware/require-editable-config.ts"
+  ],
+  "inPlace": true,
+  "ignoreStatic": true,
+  "concurrency": 3,
+  "timeoutMS": 10000,
+  "timeoutFactor": 1.5,
+  "dryRunTimeoutMinutes": 45,
+  "incremental": true,
+  "incrementalFile": "reports/stryker/api-access/incremental.json",
+  "reporters": ["json", "html", "clear-text", "progress"],
+  "jsonReporter": { "fileName": "reports/stryker/api-access/mutation.json" },
+  "htmlReporter": { "fileName": "reports/stryker/api-access/mutation.html" },
+  "clearTextReporter": {
+    "allowColor": false,
+    "logTests": false,
+    "reportTests": false,
+    "reportMutants": true,
+    "reportScoreTable": true,
+    "skipFull": false
+  },
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "tempDirName": ".stryker-tmp",
+  "cleanTempDir": "always",
+  "logLevel": "info",
+  "fileLogLevel": "info"
+}

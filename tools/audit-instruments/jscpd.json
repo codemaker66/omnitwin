@@ -1,0 +1,25 @@
+{
+  "minTokens": 70,
+  "minLines": 5,
+  "mode": "mild",
+  "format": ["typescript", "tsx", "javascript", "jsx", "python"],
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/__tests__/**",
+    "**/__snapshots__/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/test_*.py",
+    "**/test/**",
+    "**/tests/**",
+    "**/fixtures/**",
+    "**/generated/**",
+    "**/generated-*/**",
+    "**/*.generated.*",
+    "**/*.d.ts",
+    "**/packages/web/public/**"
+  ],
+  "reporters": ["json"]
+}

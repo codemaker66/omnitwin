@@ -1,0 +1,689 @@
+# =============================================================================
+# Audit instruments (T-798): measuring only, never merged
+# =============================================================================
+# Runs only on pushes to its own branch, or by hand. It deploys nothing, reads
+# no secret and touches no hosted service: every database is a disposable
+# service container on the runner, and every tool is installed on the runner
+# after `pnpm install --frozen-lockfile` (no manifest or lockfile change is
+# committed). Each job uploads its raw output (14 days) and writes a short table
+# to the run summary. A tool's own non-zero exit is recorded, never allowed to
+# skip the upload. tools/audit-instruments/README.md says what each job
+# measures and how to read its artifact.
+#
+# At most four jobs run at once:
+#   - mutation: three legs, max-parallel 3
+#   - every other job is one serial chain, each needing the one before it:
+#     dead-weight -> bundle -> migrations-from-empty -> coverage (types, web;
+#     max-parallel 1) -> coverage-api
+# =============================================================================
+
+name: Audit instruments
+
+on:
+  push:
+    branches: [claude/audit-t798-instruments]
+  workflow_dispatch:
+
+concurrency:
+  group: audit-instruments-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  OUT: ${{ github.workspace }}/audit-out
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 3. Mutation: can the tests catch a bug in money, bookings, holds, tenancy?
+  # ---------------------------------------------------------------------------
+  mutation:
+    name: Mutation (${{ matrix.leg }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - leg: types
+            package: "@omnitwin/types"
+            dir: packages/types
+          - leg: api-money
+            package: "@omnitwin/api"
+            dir: packages/api
+          - leg: api-access
+            package: "@omnitwin/api"
+            dir: packages/api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Add StrykerJS to this package (on the runner only)
+        # Added to the package itself so the runner's peer `vitest` resolves to
+        # the very Vitest instance the package's tests import.
+        run: pnpm --filter "${{ matrix.package }}" add -D --save-exact --ignore-scripts @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
+
+      - name: Build @omnitwin/types (the API tests import its dist)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Run StrykerJS
+        # inPlace (see the config) is safe on a throwaway runner and keeps tests
+        # that read files beside their own location working. The 80-minute cap
+        # leaves time to upload: on the cap StrykerJS gets SIGTERM and saves the
+        # mutants it has finished to incremental.json.
+        working-directory: ${{ matrix.dir }}
+        run: |
+          mkdir -p "reports/stryker/${{ matrix.leg }}"
+          rc=0
+          timeout --signal=TERM --kill-after=180 80m ./node_modules/.bin/stryker run "$GITHUB_WORKSPACE/tools/audit-instruments/stryker/${{ matrix.leg }}.json" || rc=$?
+          echo "$rc" > "reports/stryker/${{ matrix.leg }}/stryker.exit"
+          echo "StrykerJS exit code: $rc"
+
+      - name: Summarise
+        if: ${{ !cancelled() }}
+        run: >-
+          node tools/audit-instruments/scripts/summarize.mjs stryker
+          --label "${{ matrix.leg }}"
+          --dir "${{ matrix.dir }}/reports/stryker/${{ matrix.leg }}"
+          --exit-file "${{ matrix.dir }}/reports/stryker/${{ matrix.leg }}/stryker.exit"
+          --log "${{ matrix.dir }}/stryker.log"
+
+      - name: Upload the mutation reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-mutation-${{ matrix.leg }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ matrix.dir }}/reports/stryker/${{ matrix.leg }}/
+            ${{ matrix.dir }}/stryker.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 1. Dead weight: unused code and dependencies, cycles, duplication
+  # ---------------------------------------------------------------------------
+  dead-weight:
+    name: Dead weight (knip, dependency-cruiser, jscpd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Set the instruments aside, so only the product tree is measured
+        # The configs move to the runner's temp folder; the measured checkout is
+        # then exactly the commit's product files. knip finds its config at the
+        # root by its default name.
+        run: |
+          mkdir -p "$RUNNER_TEMP/instruments" "$OUT/dead-weight"
+          cp -R tools/audit-instruments/. "$RUNNER_TEMP/instruments/"
+          rm -rf tools/audit-instruments .github/workflows/audit-instruments.yml
+          cp "$RUNNER_TEMP/instruments/knip.json" knip.json
+
+      - name: Fetch the analysis tools (pinned)
+        # Warms pnpm's dlx cache so the measured runs below print only reports.
+        run: |
+          pnpm dlx knip@6.47.0 --version
+          pnpm --package=dependency-cruiser@18.8.0 --package=typescript@5.7.3 dlx depcruise --info | tee "$OUT/dead-weight/depcruise-info.txt"
+          pnpm dlx jscpd@5.4.3 --version
+
+      - name: knip, default mode (every workspace)
+        env:
+          # knip loads each workspace's tool configs. packages/web/vite.config.ts
+          # asserts a Clerk publishable key (this is CI's build-check fixture),
+          # and packages/api/drizzle.config.ts throws without DATABASE_URL; the
+          # placeholder below is never connected to.
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+          DATABASE_URL: postgresql://audit:audit@127.0.0.1:9/knip_config_load_only
+        run: |
+          rc=0
+          pnpm --silent dlx knip@6.47.0 --reporter json > "$OUT/dead-weight/knip.json" || rc=$?
+          echo "$rc" > "$OUT/dead-weight/knip.exit"
+          echo "knip exit code: $rc"
+
+      - name: knip, production mode (shipped code only; tests and dev tools left out)
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+          DATABASE_URL: postgresql://audit:audit@127.0.0.1:9/knip_config_load_only
+        run: |
+          rc=0
+          pnpm --silent dlx knip@6.47.0 --production --reporter json > "$OUT/dead-weight/knip-production.json" || rc=$?
+          echo "$rc" > "$OUT/dead-weight/knip-production.exit"
+          echo "knip --production exit code: $rc"
+
+      - name: dependency-cruiser, circular dependencies per package
+        run: |
+          for pkg in types api web; do
+            rc=0
+            pnpm --silent --package=dependency-cruiser@18.8.0 --package=typescript@5.7.3 dlx depcruise \
+              --config "$RUNNER_TEMP/instruments/dependency-cruiser.cjs" \
+              --ts-config "packages/$pkg/tsconfig.json" \
+              --include-only "^packages/$pkg/src/" \
+              --output-type json \
+              --output-to "$OUT/dead-weight/depcruise-$pkg.json" \
+              -- "packages/$pkg/src" || rc=$?
+            echo "$rc" > "$OUT/dead-weight/depcruise-$pkg.exit"
+            echo "depcruise packages/$pkg/src exit code: $rc"
+          done
+
+      - name: jscpd, duplicated code in packages/*/src and tools
+        run: |
+          rc=0
+          pnpm --silent dlx jscpd@5.4.3 \
+            --config "$RUNNER_TEMP/instruments/jscpd.json" \
+            --output "$OUT/dead-weight/jscpd" \
+            --silent \
+            packages/api/src packages/web/src packages/types/src packages/reconstruction-foundry/src tools || rc=$?
+          echo "$rc" > "$OUT/dead-weight/jscpd.exit"
+          echo "jscpd exit code: $rc"
+
+      - name: Summarise
+        if: ${{ !cancelled() }}
+        run: node "$RUNNER_TEMP/instruments/scripts/summarize.mjs" dead-weight --dir "$OUT/dead-weight"
+
+      - name: Upload the dead-weight reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-dead-weight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OUT }}/dead-weight/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 4. Bundle: what each emitted chunk is made of
+  # ---------------------------------------------------------------------------
+  bundle:
+    name: Web bundle composition
+    needs: dead-weight
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Add rollup-plugin-visualizer at the workspace root (on the runner only)
+        run: pnpm add -Dw --save-exact --ignore-scripts rollup-plugin-visualizer@7.1.3
+
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Build the web app as CI's Build job does, with the composition dump
+        env:
+          # CI's build-check fixture, not a credential: the bundle is measured
+          # and discarded, never served.
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+          AUDIT_BUNDLE_OUT: ${{ env.OUT }}/bundle
+        run: |
+          mkdir -p "$OUT/bundle"
+          rc=0
+          pnpm --filter @omnitwin/web exec vite build --config ../../tools/audit-instruments/bundle/vite.audit.config.mjs || rc=$?
+          echo "$rc" > "$OUT/bundle/build.exit"
+          echo "vite build exit code: $rc"
+
+      - name: Summarise (every emitted JS and CSS file, raw and gzip)
+        if: ${{ !cancelled() }}
+        run: node tools/audit-instruments/scripts/summarize.mjs bundle --dist packages/web/dist --dir "$OUT/bundle"
+
+      - name: Upload the bundle reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-bundle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OUT }}/bundle/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 5. Migrations from an empty PostgreSQL 17 database, then schema drift
+  # ---------------------------------------------------------------------------
+  migrations-from-empty:
+    name: Migrations from empty (PostgreSQL 17)
+    needs: bundle
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      migrations-postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_migrations_audit
+        ports:
+          - 55490:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d venviewer_migrations_audit"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # Disposable runner fixture only; never a hosted database.
+      AUDIT_DB_URL: postgresql://postgres:postgres@127.0.0.1:55490/venviewer_migrations_audit
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Record the empty database
+        run: |
+          mkdir -p "$OUT/migrations"
+          psql "$AUDIT_DB_URL" --no-psqlrc -At -c "SELECT version()" > "$OUT/migrations/server-version.txt"
+          psql "$AUDIT_DB_URL" --no-psqlrc -At -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')" > "$OUT/migrations/tables-before.txt"
+          cat "$OUT/migrations/server-version.txt" "$OUT/migrations/tables-before.txt"
+
+      - name: Apply every migration with the repository's migrate script
+        # `pnpm --filter @omnitwin/api db:migrate` (drizzle-kit migrate), the
+        # command the Deploy workflow runs against production.
+        run: |
+          rc=0
+          start=$(date +%s%N)
+          DATABASE_URL="$AUDIT_DB_URL" pnpm --filter @omnitwin/api db:migrate > "$OUT/migrations/migrate-first.log" 2>&1 || rc=$?
+          end=$(date +%s%N)
+          echo "{\"exit\": $rc, \"ms\": $(( (end - start) / 1000000 ))}" > "$OUT/migrations/migrate-first.json"
+          cat "$OUT/migrations/migrate-first.log"
+          cat "$OUT/migrations/migrate-first.json"
+          psql "$AUDIT_DB_URL" --no-psqlrc -At -c "SELECT count(*) FROM drizzle.__drizzle_migrations" > "$OUT/migrations/ledger-after-first.txt" || echo "no ledger" > "$OUT/migrations/ledger-after-first.txt"
+
+      - name: Run it again (it should apply nothing)
+        run: |
+          rc=0
+          start=$(date +%s%N)
+          DATABASE_URL="$AUDIT_DB_URL" pnpm --filter @omnitwin/api db:migrate > "$OUT/migrations/migrate-second.log" 2>&1 || rc=$?
+          end=$(date +%s%N)
+          echo "{\"exit\": $rc, \"ms\": $(( (end - start) / 1000000 ))}" > "$OUT/migrations/migrate-second.json"
+          cat "$OUT/migrations/migrate-second.log"
+          psql "$AUDIT_DB_URL" --no-psqlrc -At -c "SELECT count(*) FROM drizzle.__drizzle_migrations" > "$OUT/migrations/ledger-after-second.txt" || echo "no ledger" > "$OUT/migrations/ledger-after-second.txt"
+
+      - name: Keep the migrated schema and ledger as raw evidence
+        # pg_dump runs inside the service container, so its version matches the
+        # 17 server (the runner's own client is older and would refuse).
+        run: |
+          docker exec "${{ job.services.migrations-postgres.id }}" pg_dump -U postgres --schema-only --no-owner venviewer_migrations_audit > "$OUT/migrations/schema.sql" || echo "pg_dump failed"
+          psql "$AUDIT_DB_URL" --no-psqlrc --csv -c "SELECT id, hash, created_at FROM drizzle.__drizzle_migrations ORDER BY created_at, id" > "$OUT/migrations/ledger.csv" || true
+
+      - name: Compare the migrated database with the Drizzle schema
+        # No drift check exists in ci.yml or the repo's scripts, so
+        # tools/audit-instruments/migrations/schema-drift.mjs reads both sides.
+        # It is copied into packages/api (runner only) so pg and drizzle-orm
+        # resolve from the API's own dependencies.
+        run: |
+          cp tools/audit-instruments/migrations/schema-drift.mjs packages/api/.audit-schema-drift.mjs
+          rc=0
+          AUDIT_DRIFT_DATABASE_URL="$AUDIT_DB_URL" pnpm --filter @omnitwin/api exec tsx .audit-schema-drift.mjs --schema src/db/schema.ts --out "$OUT/migrations/drift.json" || rc=$?
+          echo "$rc" > "$OUT/migrations/drift.exit"
+          echo "drift comparison exit code: $rc"
+
+      - name: Summarise
+        if: ${{ !cancelled() }}
+        run: node tools/audit-instruments/scripts/summarize.mjs migrations --dir "$OUT/migrations" --journal packages/api/drizzle/meta/_journal.json
+
+      - name: Upload the migration reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-migrations-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OUT }}/migrations/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 2. Coverage: types and web (no database)
+  # ---------------------------------------------------------------------------
+  coverage:
+    name: Coverage (${{ matrix.leg }})
+    needs: migrations-from-empty
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - leg: types
+            package: "@omnitwin/types"
+            cover: "src/**/*.ts"
+          - leg: web
+            package: "@omnitwin/web"
+            cover: "src/**/*.{ts,tsx}"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Add the coverage provider matching vitest 4.1.12 (on the runner only)
+        run: pnpm --filter "${{ matrix.package }}" add -D --save-exact --ignore-scripts @vitest/coverage-v8@4.1.12
+
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Unit tests with v8 coverage
+        # The package's own vitest config and the same environment as CI's Test
+        # job (which sets nothing for these packages). Only vitest's tests are
+        # measured: the web test script's node --test files are not.
+        run: |
+          mkdir -p "$OUT/coverage"
+          rc=0
+          pnpm --filter "${{ matrix.package }}" exec vitest run \
+            --coverage.enabled --coverage.provider=v8 \
+            --coverage.reporter=json-summary --coverage.reporter=json \
+            --coverage.include='${{ matrix.cover }}' \
+            --coverage.exclude='**/__tests__/**' --coverage.exclude='**/*.test.ts' --coverage.exclude='**/*.test.tsx' \
+            --coverage.exclude='**/*.d.ts' --coverage.exclude='**/generated/**' --coverage.exclude='**/generated-*/**' \
+            --coverage.exclude='src/test/**' \
+            --coverage.reportOnFailure \
+            --coverage.reportsDirectory="$OUT/coverage/${{ matrix.leg }}" \
+            --reporter=default --reporter=json --outputFile="$OUT/coverage/${{ matrix.leg }}-vitest.json" || rc=$?
+          echo "$rc" > "$OUT/coverage/${{ matrix.leg }}-vitest.exit"
+          echo "vitest exit code: $rc"
+
+      - name: Summarise
+        if: ${{ !cancelled() }}
+        run: >-
+          node tools/audit-instruments/scripts/summarize.mjs coverage
+          --label "${{ matrix.leg }}"
+          --input "$OUT/coverage/${{ matrix.leg }}/coverage-final.json"
+          --vitest "$OUT/coverage/${{ matrix.leg }}-vitest.json"
+          --exit-file "$OUT/coverage/${{ matrix.leg }}-vitest.exit"
+          --out "$OUT/coverage/${{ matrix.leg }}-summary.json"
+
+      - name: Upload the coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-coverage-${{ matrix.leg }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OUT }}/coverage/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 2. Coverage: API, on the same PostgreSQL service containers as CI's Test job
+  # ---------------------------------------------------------------------------
+  coverage-api:
+    name: Coverage (api, with CI's PostgreSQL suites)
+    needs: coverage
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    services:
+      route-postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_route_atomicity_test
+        ports:
+          - 55476:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+      platform-postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_platform_test
+        ports:
+          - 55477:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Add the coverage provider matching vitest 4.1.12 (on the runner only)
+        run: pnpm --filter @omnitwin/api add -D --save-exact --ignore-scripts @vitest/coverage-v8@4.1.12
+
+      - name: Build @omnitwin/types
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Create the test databases CI's Test job creates
+        env:
+          PGPASSWORD: postgres
+        run: |
+          route_dbs="venviewer_internal_demo_review_test venviewer_timing_test venviewer_lane9_test venviewer_sheet_access_test
+            venviewer_forward_book_test venviewer_supplier_records_test venviewer_enquiry_funnel_test
+            venviewer_enquiry_funnel_migration_test venviewer_progress_test venviewer_venue_team_test venviewer_payments_test
+            venviewer_pricing_guard_test venviewer_web_vitals_test venviewer_db_client_test venviewer_readiness_test
+            omnitwin_timeline_0060_ci venviewer_onboarding_test venviewer_inventory_ci venviewer_visitor_plan_test
+            venviewer_ops_phase_test venviewer_push_test venviewer_turini_test venviewer_pricing_windows_test
+            venviewer_operating_settings_test venviewer_reconcile_test venviewer_s6_test"
+          for db in $route_dbs; do
+            psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 \
+              --command="CREATE DATABASE $db"
+          done
+          # The platform gate makes the public-enquiry database itself; it is not
+          # run here (below), so it is made here.
+          for db in venviewer_event_access_test venviewer_integration_test venviewer_public_enquiry_test; do
+            psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 \
+              --command="CREATE DATABASE $db"
+          done
+
+      - name: Migrate the platform and event-access databases, as their CI gates do first
+        # test:platform-db and test:event-access-db migrate their database and
+        # then run their files without coverage. Here the databases are migrated
+        # with the repository's migrate script and their files run once, inside
+        # the measured run below.
+        run: |
+          mkdir -p "$OUT/coverage"
+          for db in venviewer_platform_test venviewer_event_access_test; do
+            rc=0
+            DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:55477/$db" pnpm --filter @omnitwin/api db:migrate || rc=$?
+            echo "$rc" > "$OUT/coverage/migrate-$db.exit"
+            echo "migrate $db exit code: $rc"
+          done
+
+      - name: Integration gate, exactly as CI runs it (migrates and seeds its database)
+        # Its suite deletes what it writes, so the seeded database is reused by
+        # the measured run of the same suite below.
+        env:
+          VENVIEWER_INTEGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test
+        run: |
+          mkdir -p "$OUT/coverage"
+          rc=0
+          pnpm --filter @omnitwin/api test:integration-db || rc=$?
+          echo "$rc" > "$OUT/coverage/api-integration-gate.exit"
+          echo "integration gate exit code: $rc"
+
+      - name: API unit and PostgreSQL suites with v8 coverage
+        env:
+          # CI's Test job, "Test (Vitest, API with its PostgreSQL suites)".
+          VENVIEWER_ROUTE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test
+          VENVIEWER_INTERNAL_DEMO_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_internal_demo_review_test
+          VENVIEWER_TIMING_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_timing_test
+          VENVIEWER_REQUESTS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_lane9_test
+          VENVIEWER_SHEET_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_sheet_access_test
+          VENVIEWER_FORWARD_BOOK_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_forward_book_test
+          VENVIEWER_SUPPLIER_RECORDS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_supplier_records_test
+          VENVIEWER_ENQUIRY_FUNNEL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_enquiry_funnel_test
+          VENVIEWER_ENQUIRY_FUNNEL_MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_enquiry_funnel_migration_test
+          VENVIEWER_PROGRESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_progress_test
+          VENVIEWER_VENUE_TEAM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_venue_team_test
+          VENVIEWER_PAYMENTS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_payments_test
+          VENVIEWER_PRICING_GUARD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_pricing_guard_test
+          VENVIEWER_WEB_VITALS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_web_vitals_test
+          VENVIEWER_DB_CLIENT_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_db_client_test
+          VENVIEWER_READINESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_readiness_test
+          VENVIEWER_PHASE_LAYOUT_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/omnitwin_timeline_0060_ci
+          VENVIEWER_ONBOARDING_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_onboarding_test
+          VENVIEWER_INVENTORY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_inventory_ci
+          VENVIEWER_VISITOR_PLAN_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_visitor_plan_test
+          VENVIEWER_OPS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_ops_phase_test
+          VENVIEWER_PUSH_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_push_test
+          VENVIEWER_TURINI_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_turini_test
+          VENVIEWER_PRICING_WINDOWS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_pricing_windows_test
+          VENVIEWER_OPERATING_SETTINGS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_operating_settings_test
+          VENVIEWER_RECONCILE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_reconcile_test
+          VENVIEWER_S6_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_s6_test
+          # The platform and event-access gates' files, on the databases migrated above.
+          VENVIEWER_PLATFORM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test
+          VENVIEWER_PUBLIC_ENQUIRY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_public_enquiry_test
+          VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test
+        run: |
+          rc=0
+          pnpm --filter @omnitwin/api exec vitest run \
+            --coverage.enabled --coverage.provider=v8 \
+            --coverage.reporter=json-summary --coverage.reporter=json \
+            --coverage.include='src/**/*.{ts,tsx}' \
+            --coverage.exclude='**/__tests__/**' --coverage.exclude='**/*.test.ts' --coverage.exclude='**/*.d.ts' \
+            --coverage.reportOnFailure \
+            --coverage.reportsDirectory="$OUT/coverage/api-main" \
+            --reporter=default --reporter=json --outputFile="$OUT/coverage/api-main-vitest.json" || rc=$?
+          echo "$rc" > "$OUT/coverage/api-main-vitest.exit"
+          echo "vitest exit code: $rc"
+
+      - name: API integration suite with v8 coverage (its own config)
+        env:
+          VENVIEWER_INTEGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test
+        run: |
+          rc=0
+          pnpm --filter @omnitwin/api exec vitest run --config vitest.integration.config.ts \
+            --coverage.enabled --coverage.provider=v8 \
+            --coverage.reporter=json-summary --coverage.reporter=json \
+            --coverage.include='src/**/*.{ts,tsx}' \
+            --coverage.exclude='**/__tests__/**' --coverage.exclude='**/*.test.ts' --coverage.exclude='**/*.d.ts' \
+            --coverage.reportOnFailure \
+            --coverage.reportsDirectory="$OUT/coverage/api-integration" \
+            --reporter=default --reporter=json --outputFile="$OUT/coverage/api-integration-vitest.json" || rc=$?
+          echo "$rc" > "$OUT/coverage/api-integration-vitest.exit"
+          echo "vitest exit code: $rc"
+
+      - name: Summarise (the two runs merged)
+        if: ${{ !cancelled() }}
+        run: >-
+          node tools/audit-instruments/scripts/summarize.mjs coverage
+          --label "api"
+          --input "$OUT/coverage/api-main/coverage-final.json"
+          --input "$OUT/coverage/api-integration/coverage-final.json"
+          --vitest "$OUT/coverage/api-main-vitest.json"
+          --vitest "$OUT/coverage/api-integration-vitest.json"
+          --exit-file "$OUT/coverage/migrate-venviewer_platform_test.exit"
+          --exit-file "$OUT/coverage/migrate-venviewer_event_access_test.exit"
+          --exit-file "$OUT/coverage/api-integration-gate.exit"
+          --exit-file "$OUT/coverage/api-main-vitest.exit"
+          --exit-file "$OUT/coverage/api-integration-vitest.exit"
+          --out "$OUT/coverage/api-summary.json"
+
+      - name: Upload the coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-coverage-api-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.OUT }}/coverage/
+            packages/api/.test-results/integration-db/
+          if-no-files-found: warn
+          retention-days: 14
