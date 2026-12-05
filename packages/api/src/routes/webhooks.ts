@@ -218,9 +218,11 @@ function emailKey(email: string): string {
  * which no owned layout is. Its updated_at is left: nobody worked on it.
  * The enquiries such a row made (POST /enquiries, from a layout it owned) go
  * the same way, since they hold the details of a customer the venue gave the
- * person: owned by nobody, an enquiry opens only to the venue (canWorkEnquiry,
- * the upload check), is in no customer's list, and is still found by its
- * guest email on the venue's lead profile, which never read the owner.
+ * person: owned by nobody, an enquiry opens only to the venue and platform
+ * administrators (canWorkEnquiry, the upload check), is in no customer's
+ * list, and stays in the venue's inbox and its recent and upcoming lists,
+ * which never read the owner (it has no guest email, so it is on no lead
+ * profile).
  * A customer's own layouts and enquiries stay theirs. The email's pending
  * invitations are revoked and the row's active and invited memberships, and
  * the email's invited ones that never connected, removed, so no invitation

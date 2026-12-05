@@ -261,10 +261,12 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
       .where(inArray(schema.configurations.id, [layoutId, elsewhereLayoutId]));
     expect(owners).toEqual([{ userId: null }, { userId: null }]);
     expect((await loadClientEventSchedule(db, venue.admin.id, venue.eventId))?.layouts.map((layout) => layout.id)).toEqual([layoutId]);
-    // So is the enquiry: the returning customer cannot open it (canWorkEnquiry, the upload check); the venue can.
-    expect(await enquiryOwner(enquiryId)).toBeNull();
-    expect(canAccessResource(back, null, venue.venueId)).toBe(false);
-    expect(canAccessResource(venue.admin.actor, null, venue.venueId)).toBe(true);
+    // So is the enquiry. The owner check its routes make (canWorkEnquiry, the upload check) refuses the returning
+    // customer on the row's owner and admits the venue; those routes are not driven here.
+    const owner = await enquiryOwner(enquiryId);
+    expect(owner).toBeNull();
+    expect(canAccessResource(back, owner ?? null, venue.venueId)).toBe(false);
+    expect(canAccessResource(venue.admin.actor, owner ?? null, venue.venueId)).toBe(true);
     // The record names them, so a re-invited person can be given their work back deliberately.
     const metadata = (await deletionRecord(staff.clerkId))?.metadata;
     expect(metadata).toMatchObject({ userId: staff.id, role: "staff", venueId: venue.venueId, platformRole: "none",
