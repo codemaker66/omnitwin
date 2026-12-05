@@ -83,6 +83,7 @@ import { useSelectionStore } from "./selection-store.js";
 import { postPlacementNotice } from "./placement-notice-store.js";
 import { useCockpitStore } from "./cockpit-store.js";
 import { useShareStore } from "./share-store.js";
+import { useLightingRigStore } from "./lighting-rig-store.js";
 import { useActionLogStore } from "./action-log-store.js";
 import { createActionEmitter } from "../lib/action-log.js";
 import { plannerActionContext } from "./planner-action-log.js";
@@ -2876,10 +2877,13 @@ useEditorStore.subscribe((state, previous) => {
   // (Keeping unsaved work on this device happens inside set: deriveSaveFacts.)
   // So do the Share lens's inputs and last link: one client's event title,
   // message and proposal link never reach the next layout opened in this tab
-  // (audit editor-cockpit-2-1, web-lib-state-6).
+  // (audit editor-cockpit-2-1, web-lib-state-6). The lighting rig is saved
+  // nowhere and every plan opens with an empty one: a rig put in for one
+  // layout never feeds the next one's Costs, Power and Rigging lenses.
   if (state.configId !== previous.configId) {
     useCockpitStore.getState().setPlannedGuestCount(null);
     useShareStore.getState().reset();
+    useLightingRigStore.getState().startNewLayout();
   }
 });
 
