@@ -211,24 +211,33 @@ its PDF, the admin panel, Event Architect's brief.
 
 Blake's choice of 25 November 2026 left three public places reading the row
 until T-662 replaced it. Since R2 changes the row first, he decided again. For
-the two readers below: On 5 December 2026 Blake answered twice, Both follow the drawn floor at 10:41 UTC and App follows floor, no size at 10:57 UTC, then confirmed App follows floor, no size.
+the two readers below, on 5 December 2026 Blake answered twice, "Both follow
+the drawn floor" at 10:41 UTC and "App follows floor, no size" at 10:57 UTC,
+then confirmed "App follows floor, no size".
 
 - **Public discovery (`get_venue`)** keeps today's figures (4 December 2026,
   T-793). It states the sizes and areas it stated before R2, from
   `PUBLISHED_ROOM_SIZES` in `services/public-discovery.ts`, the one place a
-  later change is made, and its note says the figures are the venue's room
-  records rather than computed from the floor plan.
+  later change is made. Its note says the figures are the venue's room records
+  in Venviewer and, for a few rooms, the figures those records gave before the
+  room was redrawn; it never says they are computed from the floor plan.
 - **The app's room data**, the public read of a venue's spaces, follows the
   drawn floor (5 December 2026), as R2 does.
 - **A new proposal version** gives no size for the Reception Room (5 December
   2026, under his rule of 24 November: no Reception Room size until the venue
-  confirms one). The version's drawing keeps its scale; its screen-reader line
-  (`ProposalLayoutVisual`) drops the size clause, marked at save time by the
-  snapshot's `roomSizeWithheld`, and a version made from the planner's Share
-  lens carries no room size line. Keyed by the venue's database slug and the
-  room's slug (`isTradesHallRoomSizeWithheld`, from
-  `TRADES_HALL_WITHHELD_ROOM_DIMENSIONS`). Other rooms state their drawn floor's
-  size, and versions already made keep what they say.
+  confirms one). The API decides, keyed by the venue's database slug and the
+  room's slug (`roomSizeWithheldFor`, with `isTradesHallRoomSizeWithheld` from
+  `TRADES_HALL_WITHHELD_ROOM_DIMENSIONS`), never by name: it marks the version's
+  drawing `roomSizeWithheld`, so its screen-reader line
+  (`ProposalLayoutVisual`) drops the size clause, and it stores no room line,
+  whatever room line was sent. The planner's Share lens previews the same: it
+  keys on the venue's database slug alone (`TRADES_HALL_DATABASE_VENUE_SLUG`)
+  and withholds the line until the venue read names another venue. The
+  drawing keeps its scale, so its bounds (9.60 by 12.00 m) stay in the version's
+  data and in what the share link returns, though no surface states them. Other
+  rooms state their drawn floor: the Share lens's line gives a shaped room's
+  drawn floor area (the Robert Adam Room 110 m², not its bounds' 145 m²).
+  Versions already made keep what they say.
 
 The proposal composer's staff estimate takes a room's area from its outline
 (`roomFloorAreaM2`), not width times length, which over-states an L. The
@@ -237,13 +246,12 @@ floor's bounds, so the two can differ for a shaped room.
 
 ## Known limits
 
-- **Sheet zones in a room of two sections.** The zones are bands of the floor's
-  bounds. In the Robert Adam Room the north band is a third of the upper
+- **Sheet zones in a room of two sections** (T-800). The zones are bands of the
+  floor's bounds. In the Robert Adam Room the north band is a third of the upper
   section, and the upper section's middle reads as "Perimeter". A frame per
-  section is a follow-up.
-- **Event Architect's assumed entrance and exit.** Its guest-flow replay puts
-  them at the outline's horizontal extremes on the vertices' average depth,
-  which in the Robert Adam Room's floor (average y 6.15) lies outside the
-  walls; the replay snaps them to the nearest walkable cell, so its walking
-  figures there are approximate. Choosing points inside the floor is a
-  follow-up.
+  section is T-800's, after R3.
+- **Event Architect's assumed entrance and exit** (T-801). Its guest-flow replay
+  puts them at the outline's horizontal extremes on the vertices' average depth,
+  which in the Robert Adam Room's floor (average y 6.15) lies outside the walls;
+  the replay snaps them to the nearest walkable cell, so its walking figures
+  there are approximate. Choosing points inside the floor is T-801's, after R3.
