@@ -300,3 +300,81 @@ describe("ShareLensPanel", () => {
     expect(screen.queryByTestId("share-seat-fix-statement")).toBeNull();
   });
 });
+
+// Audit editor-cockpit-2-1 and web-lib-state-6: the link, the event title and
+// the message to the client belong to the layout they were made in. Another
+// layout opened in the same tab (the Slate's room switch, Open in planner,
+// back and forward) must not offer one client's link, or carry one client's
+// title and message into the next client's proposal.
+describe("share state belongs to the layout it was made in", () => {
+  const OTHER_ID = "22222222-2222-4222-8222-222222222222";
+
+  function chainAnswers(proposalId: string): void {
+    mocks.createProposal.mockResolvedValue({ id: proposalId, title: "Event plan" });
+    mocks.createProposalVersion.mockResolvedValue({});
+    mocks.transitionProposal.mockResolvedValue({});
+  }
+
+  it("leaves nothing of one layout's link, title or message on the next layout opened in the tab", () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    render(<ShareLensPanel />);
+    act(() => {
+      useShareStore.getState().setEventTitle("Duncan wedding");
+      useShareStore.getState().setClientMessage("Dear Mrs Duncan, here is your plan.");
+      useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/a", "p-a");
+    });
+    expect(screen.getByTestId("share-url").textContent).toBe("https://venue.test/proposal-share/a");
+
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+    expect(screen.queryByTestId("share-url")).toBeNull();
+    expect(screen.queryByTestId("share-preview")).toBeNull();
+    expect(screen.getByTestId<HTMLInputElement>("share-title").value).toBe("");
+    expect(screen.getByTestId<HTMLTextAreaElement>("share-message").value).toBe("");
+    expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
+  });
+
+  it("never shows a link that lands after another layout has opened", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    chainAnswers("p-a");
+    let landToken: ((token: unknown) => void) | undefined;
+    mocks.createProposalShareToken.mockImplementation(() => new Promise((resolve) => { landToken = resolve; }));
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p-a"); });
+    expect(screen.getByTestId("share-create").textContent).toContain("Creating link");
+
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+    // The other layout's lens is its own: nothing of the first one's request is under way there.
+    expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
+
+    await act(async () => {
+      landToken?.({ token: "tok-a", shareUrl: "/proposal-share/tok-a", tokenPrefix: "tok", proposal: {} });
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("share-url")).toBeNull();
+    expect(useShareStore.getState().lastShareUrl).toBeNull();
+    expect(useShareStore.getState().lastShareProposalId).toBeNull();
+  });
+
+  it("shows the next layout no error from the last one's request", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    chainAnswers("p-a");
+    let refuseToken: ((reason: Error) => void) | undefined;
+    mocks.createProposalShareToken.mockImplementation(() => new Promise((_resolve, reject) => { refuseToken = reject; }));
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p-a"); });
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+
+    await act(async () => {
+      refuseToken?.(new Error("network"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId("share-error")).toBeNull();
+  });
+});
