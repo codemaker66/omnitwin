@@ -232,9 +232,18 @@ async function findLinkedUserWithoutPendingInvitation(
  */
 export const CLERK_ACCOUNT_DELETED = { action: "clerk.user_deleted", targetType: "clerk_user" } as const;
 
+/** Serialises everything that grants, accepts or takes away access by one
+ *  normalised email: a first sign-in, a venue's invitation and its
+ *  cancellation (workspace-invitations.ts, onboarding.ts take the same key)
+ *  and the user.deleted webhook. Taken before the account's lock and before
+ *  any users row. */
+export async function lockAuthEmail(db: Pick<Database, "execute">, normalizedEmail: string): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
+}
+
 /** Serialises linking and unlinking one Clerk account: a sign-in that would
- *  link it and the user.deleted webhook. A sign-in takes it after its email's
- *  lock and before any users row; the webhook before its unlink. */
+ *  link it and the user.deleted webhook. Both take it after the email's lock
+ *  (lockAuthEmail) and before any users row. */
 export async function lockClerkAccount(db: Pick<Database, "execute">, clerkId: string): Promise<void> {
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`clerk-account:${clerkId}`}, 0))`);
 }
@@ -264,7 +273,7 @@ export async function getUserByClerkId(
     // HTTP, WebSocket, webhook and administrator writes share this lock.
     // A second first-login request observes the committed account instead of
     // losing an invitation race or creating a duplicate local identity.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
+    await lockAuthEmail(tx, normalizedEmail);
     // A deletion of this account under way finishes first, or waits for us.
     await lockClerkAccount(tx, clerkId);
     const [byClerk] = await tx.select().from(users).where(eq(users.clerkId, clerkId)).limit(1).for("update");
