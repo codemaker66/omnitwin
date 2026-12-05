@@ -1,11 +1,14 @@
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { Webhook } from "svix";
 import { z } from "zod";
-import { generalAuditLog, users } from "../db/schema.js";
+import { configurations, enquiries, generalAuditLog, userInvitations, users, workspaceMemberships } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { CLERK_ACCOUNT_DELETED, clerkAccountDeleted, getUserByClerkId, lockClerkAccount, normalizeAuthEmail } from "../middleware/auth.js";
+import {
+  CLERK_ACCOUNT_DELETED, clerkAccountDeleted, getUserByClerkId, lockAuthEmail, lockClerkAccount, normalizeAuthEmail,
+} from "../middleware/auth.js";
 import { evictClerkEmailCacheEntry } from "../middleware/clerk-email.js";
+import { isClientSideRole } from "../utils/query.js";
 
 const ClerkEmailAddressSchema = z.object({
   email_address: z.email(),
@@ -167,6 +170,130 @@ export async function processClerkWebhookEvent(
   return { status: "processed", clerkId: event.data.id };
 }
 
+/** What a users row keeps once its Clerk account is deleted: a customer's
+ *  role with no venue and no platform role. */
+const OFFBOARDED_ACCESS = { role: "client", venueId: null, platformRole: "none" } as const;
+
+/** Tries at taking the deleted account's email lock before giving up: each
+ *  further try follows an email changed between the read and the lock. */
+const OFFBOARDING_ATTEMPTS = 3;
+
+type WebhookTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** The linked row as the deletion found it, under both locks. */
+interface DeletedAccountRow {
+  readonly id: string;
+  readonly email: string;
+  readonly role: string;
+  readonly venueId: string | null;
+  readonly platformRole: string;
+}
+
+/** What the deletion took besides the row's role, venue and platform role. */
+interface TakenAway {
+  readonly layoutIds: readonly string[];
+  readonly enquiryIds: readonly string[];
+  readonly membershipIds: readonly string[];
+  readonly invitationIds: readonly string[];
+}
+
+const NOTHING_TAKEN: TakenAway = { layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] };
+
+/** The key invitations, memberships and the email's lock use: users.email
+ *  is written normalised, and this keeps any older row to the same key. */
+function emailKey(email: string): string {
+  return normalizeAuthEmail(email) ?? email.trim().toLowerCase();
+}
+
+/**
+ * Takes away everything the row held beyond a customer's access. The row
+ * becomes a customer with no venue. A row that held a venue or platform role
+ * gives up the layouts it owns: owning a layout linked to an event is what
+ * admits a customer to that event (clientHoldsEventLink), so a layout made by
+ * a member of staff would otherwise admit the returning customer to the
+ * event's schedule, client threads, room's day, window proposals and
+ * requests. Owned by nobody, a layout is its venue's: every owner check
+ * (canAccessResource, canJoinLayoutLive, the event link) passes only the
+ * venue's floor, and the claim and guest paths read only public previews,
+ * which no owned layout is. Its updated_at is left: nobody worked on it.
+ * The enquiries such a row made (POST /enquiries, from a layout it owned) go
+ * the same way, since they hold the details of a customer the venue gave the
+ * person: owned by nobody, an enquiry opens only to the venue and platform
+ * administrators (canWorkEnquiry, the upload check), is in no customer's
+ * list, and stays in the venue's inbox and its recent and upcoming lists,
+ * which never read the owner (it has no guest email, so it is on no lead
+ * profile).
+ * A customer's own layouts and enquiries stay theirs. The email's pending
+ * invitations are revoked and the row's active and invited memberships, and
+ * the email's invited ones that never connected, removed, so no invitation
+ * sent before the deletion is accepted by a new account with the same email.
+ */
+async function takeAccessAway(tx: WebhookTransaction, row: DeletedAccountRow, updatedAt: Date): Promise<TakenAway> {
+  const email = emailKey(row.email);
+  await tx.update(users).set({ clerkId: null, ...OFFBOARDED_ACCESS, updatedAt }).where(eq(users.id, row.id));
+  const heldAccess = !(isClientSideRole(row.role) && row.platformRole === "none");
+  const layouts = heldAccess ? await tx.update(configurations)
+    .set({ userId: null }).where(eq(configurations.userId, row.id)).returning({ id: configurations.id }) : [];
+  const ownEnquiries = heldAccess ? await tx.update(enquiries)
+    .set({ userId: null }).where(eq(enquiries.userId, row.id)).returning({ id: enquiries.id }) : [];
+  const invitations = await tx.update(userInvitations).set({ status: "revoked", updatedAt })
+    .where(and(eq(userInvitations.email, email), eq(userInvitations.status, "pending"), isNull(userInvitations.acceptedAt)))
+    .returning({ id: userInvitations.id });
+  const memberships = await tx.update(workspaceMemberships).set({ status: "removed", updatedAt })
+    .where(or(
+      and(eq(workspaceMemberships.userId, row.id), inArray(workspaceMemberships.status, ["active", "invited"])),
+      and(isNull(workspaceMemberships.userId), eq(workspaceMemberships.email, email), eq(workspaceMemberships.status, "invited")),
+    ))
+    .returning({ id: workspaceMemberships.id });
+  return {
+    layoutIds: layouts.map((layout) => layout.id),
+    enquiryIds: ownEnquiries.map((enquiry) => enquiry.id),
+    membershipIds: memberships.map((membership) => membership.id),
+    invitationIds: invitations.map((invitation) => invitation.id),
+  };
+}
+
+/** The record's summary, worded by what the deletion actually took. */
+function deletionSummary(row: DeletedAccountRow | undefined, taken: TakenAway): string {
+  if (row === undefined) return "Clerk deleted this account; no user was linked to it, and none can be.";
+  const tookAccess = row.role !== OFFBOARDED_ACCESS.role || row.venueId !== null || row.platformRole !== OFFBOARDED_ACCESS.platformRole
+    || taken.layoutIds.length > 0 || taken.enquiryIds.length > 0 || taken.membershipIds.length > 0 || taken.invitationIds.length > 0;
+  return tookAccess
+    ? "Clerk deleted this account; its user was unlinked, lost the access this record lists, and cannot be linked to it again."
+    : "Clerk deleted this account; its user was unlinked and cannot be linked to it again.";
+}
+
+/**
+ * One try at the deletion, in its own transaction, holding the email's lock
+ * (when the account was linked to a row with that email) and then the
+ * account's: the order a first sign-in takes them (getUserByClerkId), so a
+ * deletion never waits in a cycle with a sign-in, an invitation or a
+ * cancellation for the same email. False, with nothing written, when the row
+ * found under the locks has another email than the one locked.
+ */
+async function offboardDeletedAccount(
+  tx: WebhookTransaction,
+  clerkId: string,
+  lockedEmail: string | null,
+  updatedAt: Date,
+): Promise<boolean> {
+  if (lockedEmail !== null) await lockAuthEmail(tx, emailKey(lockedEmail));
+  await lockClerkAccount(tx, clerkId);
+  const [linked] = await tx.select({ id: users.id, email: users.email, role: users.role, venueId: users.venueId,
+    platformRole: users.platformRole }).from(users).where(eq(users.clerkId, clerkId)).limit(1).for("update");
+  if (linked !== undefined && linked.email !== lockedEmail) return false;
+  const taken = linked === undefined ? NOTHING_TAKEN : await takeAccessAway(tx, linked, updatedAt);
+  // A retried delivery finds the row unlinked and the record written.
+  if (await clerkAccountDeleted(tx, clerkId)) return true;
+  await tx.insert(generalAuditLog).values({ ...CLERK_ACCOUNT_DELETED, actorUserId: null, targetId: clerkId,
+    summary: deletionSummary(linked, taken),
+    // Every id taken, so whoever brings the person back can give them their work back deliberately.
+    metadata: linked === undefined ? null : { userId: linked.id, role: linked.role, venueId: linked.venueId,
+      platformRole: linked.platformRole, layoutIds: [...taken.layoutIds], enquiryIds: [...taken.enquiryIds], membershipIds: [...taken.membershipIds],
+      invitationIds: [...taken.invitationIds] } });
+  return true;
+}
+
 export function databasePersistence(db: Database): ClerkWebhookPersistence {
   return {
     resolveCreatedUser: async (clerkId, email) => {
@@ -181,14 +308,21 @@ export function databasePersistence(db: Database): ClerkWebhookPersistence {
     },
     unlinkUser: async (clerkId, updatedAt) => {
       // One transaction: the row is never unlinked without the record that
-      // keeps the deleted account from linking it again (auth.ts).
-      await db.transaction(async (tx) => {
-        await lockClerkAccount(tx, clerkId);
-        await tx.update(users).set({ clerkId: null, updatedAt }).where(eq(users.clerkId, clerkId));
-        if (await clerkAccountDeleted(tx, clerkId)) return;
-        await tx.insert(generalAuditLog).values({ ...CLERK_ACCOUNT_DELETED, actorUserId: null, targetId: clerkId,
-          summary: "Clerk deleted this account; its user was unlinked and cannot be linked to it again.", metadata: null });
-      });
+      // keeps the deleted account from linking it again (auth.ts), and never
+      // keeps more than a customer's access. A person offboarded by deleting
+      // their Clerk account leaves the venue's team, its emails, its
+      // workspace and its events; a new account with the same email signs in
+      // as a customer with no venue, and only an email invitation sent after
+      // the deletion brings a venue role back (or a pending domain-wide
+      // invitation for its domain, which nothing writes today). The email
+      // is read unlocked to take its lock first, and checked again under
+      // the locks.
+      for (let attempt = 0; attempt < OFFBOARDING_ATTEMPTS; attempt += 1) {
+        const [unlocked] = await db.select({ email: users.email }).from(users).where(eq(users.clerkId, clerkId)).limit(1);
+        if (await db.transaction((tx) => offboardDeletedAccount(tx, clerkId, unlocked?.email ?? null, updatedAt))) return;
+      }
+      // Answered 503, so Clerk delivers the deletion again.
+      throw new Error("The deleted account's email changed during each try; the deletion waits for Clerk's next delivery");
     },
   };
 }

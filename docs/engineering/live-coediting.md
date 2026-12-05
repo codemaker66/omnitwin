@@ -110,7 +110,16 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
   are held to their row's role and venue alone. A Clerk account deleted by the
   `user.deleted` webhook is recorded in `general_audit_log` and never links a row
   again, so a screen reconnecting with a token issued before the deletion is
-  refused.
+  refused. The row also keeps only a customer's access (`client`, no venue,
+  platform role `none`). If it held a venue or platform role, every layout and
+  enquiry it owned loses its owner and so becomes its venue's: a new account with
+  the same email joins no live room as their owner, holds no event link and
+  opens none of those enquiries. The email's pending invitations are revoked,
+  and the row's active and invited workspace memberships removed, with the
+  email's invited ones that never connected. So only an email invitation sent
+  after the deletion brings a venue role back (a pending domain-wide invitation
+  for the email's domain would too; nothing writes one today). The deletion
+  record lists every id taken.
 - **Public-preview guests** keep single-person planning; the client never opens
   the live room for a public draft.
 - The hub drops a client frame silently when it is malformed, over 128 KB or over
