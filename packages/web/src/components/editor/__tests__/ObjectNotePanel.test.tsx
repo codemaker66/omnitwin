@@ -10,7 +10,19 @@ import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import type { PlacedObject } from "../../../api/configurations.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
+
+// Only the save is stood in for: the remap case below runs the real save.
+vi.mock("../../../api/configurations.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/configurations.js")>(),
+  authBatchSave: vi.fn(),
+}));
+vi.mock("../../../api/action-log.js", () => ({
+  postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
+}));
+
+const configApi = await import("../../../api/configurations.js");
 
 function catalogueId(slug: string): string {
   const item = getCatalogueItemBySlug(slug);
@@ -284,6 +296,80 @@ describe("an open field whose note changes under it", () => {
     expect(chairField(container).value).toBe("Gold ballroom");
     fireEvent.blur(chairField(container));
     expect(pieceOf(firstTable.id)?.chairStyle).toBe("Gold ballroom");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A table placed in this session has a local id until the autosave lands and
+// the server gives it its own. The save renames it under an open field: the
+// words being typed stay in the field and go to the table under its new id
+// (audit editor-save-5). They used to be written to the old id, which no
+// longer existed, and wiped from the field.
+// ---------------------------------------------------------------------------
+
+const SERVER_FIRST = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a01";
+const SERVER_SECOND = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a02";
+
+function asSaved(id: string, source: EditorObject, sortOrder: number): PlacedObject {
+  return {
+    id,
+    configurationId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a00",
+    assetDefinitionId: source.assetDefinitionId,
+    positionX: "0.000",
+    positionY: "0.000",
+    positionZ: "0.000",
+    rotationX: "0.000",
+    rotationY: "0.000",
+    rotationZ: "0.000",
+    scale: "1.000",
+    sortOrder,
+    metadata: null,
+  };
+}
+
+describe("a new table given its server id by the autosave", () => {
+  it("keeps the note and chair style being typed, and writes them to the table under its new id", async () => {
+    vi.useFakeTimers();
+    useEditorStore.setState({ configId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a00", configRevision: 1, isPublicPreview: false });
+    const write = vi.spyOn(useEditorStore.getState(), "setObjectNotes");
+    const { container } = render(<DockFixture />);
+    fireEvent.change(field(container), { target: { value: "Speakers' table" } });
+    fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
+
+    const [first, second] = useEditorStore.getState().objects;
+    if (first === undefined || second === undefined) throw new Error("Missing tables");
+    vi.mocked(configApi.authBatchSave).mockResolvedValue({
+      objects: [asSaved(SERVER_FIRST, first, 0), asSaved(SERVER_SECOND, second, 1)],
+      revision: 2,
+    });
+    await act(async () => { await useEditorStore.getState().saveToServer(true); });
+    expect(useSelectionStore.getState().selectedIds.has(SERVER_FIRST)).toBe(true);
+
+    expect(field(container).value).toBe("Speakers' table");
+    expect(chairField(container).value).toBe("Gold ballroom");
+    act(() => { vi.advanceTimersByTime(NOTE_SAVE_DELAY_MS); });
+    expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
+    expect(write).toHaveBeenCalledWith(SERVER_FIRST, "Speakers' table");
+    fireEvent.blur(chairField(container));
+    expect(pieceOf(SERVER_FIRST)?.chairStyle).toBe("Gold ballroom");
+  });
+
+  it("still seeds the field from the other table's own note when the person moves to it after the save", async () => {
+    useEditorStore.setState({ configId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a00", configRevision: 1, isPublicPreview: false });
+    holdOn(secondTable.id, { notes: "Top table" });
+    const { container } = render(<DockFixture />);
+    const [first, second] = useEditorStore.getState().objects;
+    if (first === undefined || second === undefined) throw new Error("Missing tables");
+    vi.mocked(configApi.authBatchSave).mockResolvedValue({
+      objects: [asSaved(SERVER_FIRST, first, 0), { ...asSaved(SERVER_SECOND, second, 1), metadata: { notes: "Top table" } }],
+      revision: 2,
+    });
+    await act(async () => { await useEditorStore.getState().saveToServer(true); });
+    fireEvent.change(field(container), { target: { value: "Speakers' table" } });
+
+    act(() => { useSelectionStore.getState().select(SERVER_SECOND); });
+    expect(field(container).value).toBe("Top table");
+    expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
   });
 });
 

@@ -5,6 +5,7 @@ import { ApiError } from "../../api/client.js";
 import { persistAnonymousPlannerDraft, signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import {
+  currentPieceId,
   placedObjectToEditor,
   setEditorAutosaveRequester,
   setEditorConflictPolicy,
@@ -256,6 +257,11 @@ describe("Keep mine keeps every object of mine (finding 2)", () => {
     expect(kept.map(({ id: _id, ...rest }) => rest)).toEqual(MINE.map(({ id: _id, ...rest }) => rest));
     expect(store()).toMatchObject({ saveConflict: null, saveError: null, isDirty: false, configRevision: 4, keptOnDevice: false });
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    // Table 3 went on under a fresh local id, then under the id the save gave
+    // it: words still being typed for it under its old id follow it there
+    // (audit editor-save-5). A piece never renamed keeps its own id.
+    expect(currentPieceId(T3)).toBe(T5);
+    expect(currentPieceId(T1)).toBe(T1);
   });
 
   it("re-reads their version when it does not hold it, and saves nothing it cannot account for", async () => {

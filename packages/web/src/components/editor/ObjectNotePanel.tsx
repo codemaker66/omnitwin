@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { useEditorStore } from "../../stores/editor-store.js";
+import { currentPieceId, useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
@@ -105,7 +105,9 @@ function DressingSection({ objectId }: { readonly objectId: string }): React.Rea
     const centerpiece = savedCenterpiece ?? "";
     const previous = seeded.current;
     seeded.current = { objectId, chair, centerpiece };
-    if (previous === null || previous.objectId !== objectId) {
+    // The same piece under the id a save gave it is not another piece: words
+    // being typed stay and are committed to it (audit editor-save-5).
+    if (previous === null || (previous.objectId !== objectId && currentPieceId(previous.objectId) !== objectId)) {
       setChairDraft(chair);
       setCenterpieceDraft(centerpiece);
       return;
@@ -268,10 +270,13 @@ interface PendingNote {
 function writeNote(pending: PendingNote): boolean {
   if (isLayoutTimelineMutationLocked()) return false;
   const editor = useEditorStore.getState();
-  const object = editor.objects.find((candidate) => candidate.id === pending.id);
+  // Typed for a piece a save has since renamed (a new table's local id, now
+  // the server's): the words go to that piece under its new id (audit editor-save-5).
+  const id = editor.objects.some((candidate) => candidate.id === pending.id) ? pending.id : currentPieceId(pending.id);
+  const object = editor.objects.find((candidate) => candidate.id === id);
   if (object === undefined) return true;
   const text = pending.text.trim();
-  if (text !== object.notes) editor.setObjectNotes(pending.id, text);
+  if (text !== object.notes) editor.setObjectNotes(id, text);
   return true;
 }
 
@@ -331,9 +336,18 @@ export function ObjectNotePanel({ embedded = false, mobile = false, viewMode = "
 
   // A new target: the previous target's typing is written first (the effect's
   // cleanup, which also runs on unmount), then the field shows the new note.
+  // The same piece under the id a save gave it is not a new target: its
+  // words, written by that cleanup to the new id, stay in the field
+  // (audit editor-save-5).
+  const shownFor = useRef<string | null>(null);
   useEffect(() => {
-    const current = selectedId === null ? undefined : useEditorStore.getState().objects.find((o) => o.id === selectedId);
-    setDraft(current?.notes ?? "");
+    const previous = shownFor.current;
+    shownFor.current = selectedId;
+    const renamed = previous !== null && selectedId !== null && previous !== selectedId && currentPieceId(previous) === selectedId;
+    if (!renamed) {
+      const current = selectedId === null ? undefined : useEditorStore.getState().objects.find((o) => o.id === selectedId);
+      setDraft(current?.notes ?? "");
+    }
     return flush;
   }, [selectedId, flush]);
 
