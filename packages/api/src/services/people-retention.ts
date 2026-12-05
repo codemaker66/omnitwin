@@ -3,6 +3,7 @@ import { contacts, enquiries } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { sqlStateOf } from "../utils/sql-state.js";
+import { eventsMadeFor } from "./events-made-for.js";
 import {
   ENQUIRY_FIELDS,
   eraseFoundPerson,
@@ -11,6 +12,7 @@ import {
   keptRecord,
   lastInTouch,
   removeEnquiryRecords,
+  tiedToAnotherPerson,
 } from "./people-erasure.js";
 import type { PeopleTx } from "./people-records.js";
 
@@ -27,8 +29,10 @@ import type { PeopleTx } from "./people-records.js";
 //     (lastInTouch), so a person the team is still working with is never
 //     taken, and a staff edit to their record alone does not hold them;
 //   - keeps a person with a booking or a contract the venue must keep, never
-//     half-erased, but deletes their enquiries that never became one; the
-//     result lists who was kept (ids only), for the six-year rule by hand;
+//     half-erased, but deletes their enquiries that never became one (an
+//     event the join made from one loses the name and client name it copied
+//     while it still holds them); the result lists who was kept (ids only),
+//     for the six-year rule by hand;
 //   - deletes each enquiry linked to nobody, sent from an address no live
 //     person at its venue holds, last in touch 24 months ago and never
 //     booked, with what hangs off it (its guest lead included).
@@ -237,7 +241,17 @@ interface LapsedRow extends Record<string, unknown> {
  *   - their accounts, the proposals of their enquiries and deals (one on a
  *     near deal is near), and the events of their deals, accounts and
  *     proposals' layouts and of their enquiries' holds, but never a near
- *     deal's event, nor a booking pencilled from their enquiry onto one.
+ *     deal's event, nor a booking pencilled from their enquiry onto one;
+ *   - the events their enquiries, deals and proposals (near ones included)
+ *     point at themselves (the spine's links), and those made for one of
+ *     them, by a live writer or by the join, whose link has moved since
+ *     (eventsMadeFor, as erasure's linkedEvents reads them): theirs, unless another live
+ *     person's record points at one too (tiedToAnotherPerson, the erasure's
+ *     own expression), which makes it near. A booking pencilled from their
+ *     enquiry onto an event near only for that reason is still theirs, and so
+ *     is that event for what keeps them (own_events, and an enquiry's
+ *     its_events): only a near deal's event (deal_events) makes either another
+ *     person's, as erasure's guardEventIds reads it.
  * The records merged into them are left to the step, which follows the
  * chain: it can only find more of theirs, so nobody this reads as kept or in
  * touch is someone the step would take.
@@ -309,12 +323,42 @@ function lapsedPeople(cutoff: Date): SQL {
     ) as layouts
     cross join lateral (
       select array(
+        select le."event_id" from "enquiries" as le where le."id" = any(linked."ids") and le."event_id" is not null
+        union
+        select lo."event_id" from "opportunities" as lo where lo."id" = any(deals."own" || deals."near") and lo."event_id" is not null
+        union
+        select lp."event_id" from "proposals" as lp where lp."id" = any(props."all") and lp."event_id" is not null
+        union
+        select lm."event_id" from (${eventsMadeFor({
+          venueId: sql`c."venue_id"`,
+          records: {
+            enquiry: (id) => sql`${id} = any(linked."ids")`,
+            opportunity: (id) => sql`${id} = any(deals."own" || deals."near")`,
+            proposal: (id) => sql`${id} = any(props."all")`,
+          },
+        })}) as lm
+      ) as "ids"
+    ) as links
+    cross join lateral (
+      select array(
         (select ne."id" from "events" as ne
           where ne."opportunity_id" = any(deals."near") and not coalesce(ne."client_account_id" = any(accounts."ids"), false)
         union
         select nl."event_id" from "event_configuration_links" as nl where nl."configuration_id" = any(props."near_layouts"))
         except
         select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own")
+      ) as "ids"
+    ) as deal_events
+    cross join lateral (
+      select array(
+        select de."id" from unnest(deal_events."ids") as de("id")
+        union
+        (select te."id" from "events" as te
+          where te."id" = any(links."ids") and ${tiedToAnotherPerson(sql`te."id"`, sql`array[c."id"]`)}
+            and not coalesce(te."opportunity_id" = any(deals."own"), false)
+            and not coalesce(te."client_account_id" = any(accounts."ids"), false)
+        except
+        select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own"))
       ) as "ids"
     ) as near_events
     cross join lateral (
@@ -326,7 +370,9 @@ function lapsedPeople(cutoff: Date): SQL {
         where le."venue_id" = c."venue_id" and ecl."configuration_id" = any(layouts."own")
         union
         select bk."event_id" from "bookings" as bk
-        where bk."enquiry_id" = any(linked."ids") and bk."event_id" is not null and not (bk."event_id" = any(near_events."ids"))
+        where bk."enquiry_id" = any(linked."ids") and bk."event_id" is not null and not (bk."event_id" = any(deal_events."ids"))
+        union
+        select lk."id" from unnest(links."ids") as lk("id") where not (lk."id" = any(near_events."ids"))
       ) as "ids"
     ) as own_events
     cross join lateral (
@@ -344,7 +390,7 @@ function lapsedPeople(cutoff: Date): SQL {
         (
           exists (select 1 from "bookings" as kb
             where (kb."event_id" = any(own_events."ids")
-                or (kb."enquiry_id" = any(linked."ids") and (kb."event_id" is null or not (kb."event_id" = any(near_events."ids")))))
+                or (kb."enquiry_id" = any(linked."ids") and (kb."event_id" is null or not (kb."event_id" = any(deal_events."ids")))))
               and ${liveBooking("kb")})
           or exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
           or exists (select 1 from "proposal_deposit_requests" as dr
@@ -354,7 +400,10 @@ function lapsedPeople(cutoff: Date): SQL {
         -- keeps the step's records of that enquiry alone (keptRecord): a live
         -- booking pencilled out of it or on its events (those of its bookings, of the
         -- layouts of its proposals and its own, and of deals made out of it), and
-        -- a contract or deposit on its proposals or events.
+        -- a contract or deposit on its proposals or events. The events its own
+        -- records are linked to (the spine's links) are left out: a booking
+        -- there can only make the step keep an enquiry this reads as spare, so
+        -- such a person is looked at, never passed over.
         exists (
           select 1 from unnest(linked."ids") as se("id")
           cross join lateral (
@@ -368,10 +417,10 @@ function lapsedPeople(cutoff: Date): SQL {
           cross join lateral (
             select array(
               select sb0."event_id" from "bookings" as sb0
-              where sb0."enquiry_id" = se."id" and sb0."event_id" is not null and not (sb0."event_id" = any(near_events."ids"))
+              where sb0."enquiry_id" = se."id" and sb0."event_id" is not null and not (sb0."event_id" = any(deal_events."ids"))
               union
               select sl."event_id" from "event_configuration_links" as sl
-              where not (sl."event_id" = any(near_events."ids")) and sl."configuration_id" in (
+              where not (sl."event_id" = any(deal_events."ids")) and sl."configuration_id" in (
                 select spl."configuration_id" from "proposals" as spl where spl."id" = any(its_proposals."ids")
                 union select sel."configuration_id" from "enquiries" as sel where sel."id" = se."id")
               union
@@ -381,7 +430,7 @@ function lapsedPeople(cutoff: Date): SQL {
             ) as "ids"
           ) as its_events
           where not exists (select 1 from "bookings" as sb where sb."enquiry_id" = se."id" and ${liveBooking("sb")}
-              and (sb."event_id" is null or not (sb."event_id" = any(near_events."ids"))))
+              and (sb."event_id" is null or not (sb."event_id" = any(deal_events."ids"))))
             and not exists (select 1 from "bookings" as sb1 where sb1."event_id" = any(its_events."ids") and ${liveBooking("sb1")})
             and not exists (select 1 from "proposal_contract_versions" as scv where scv."proposal_id" = any(its_proposals."ids"))
             and not exists (select 1 from "proposal_deposit_requests" as sdr
