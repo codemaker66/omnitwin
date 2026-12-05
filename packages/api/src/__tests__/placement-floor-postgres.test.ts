@@ -19,6 +19,10 @@ import { eventArchitectRoutes } from "../routes/event-architect.js";
 import { placedObjectRoutes } from "../routes/placed-objects.js";
 import { publicConfigRoutes } from "../routes/public-configs.js";
 import { EventArchitectPlacementOutOfBoundsError } from "../services/event-architect.js";
+import { extractEventSheet } from "../services/event-sheet-extractor.js";
+import { assembleSheetDataV2 } from "../services/hallkeeper-sheet-v2-data.js";
+import { loadExtractionInputs } from "../services/sheet-snapshot.js";
+import { classifyZoneV2, roomFrameOf } from "../services/spatial-classifier-v2.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
 import { persistAutoSaveSnapshot, registerAutoSave, type ObjectData, type WsUser } from "../ws/auto-save.js";
 
@@ -436,6 +440,33 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
     expect(moved.statusCode, moved.body).toBe(200);
     refusal(await edit({ positionX: 1.0, positionZ: 6.0 }));
     expect((await stored(configId)).map((row) => [row.positionX, row.positionZ]).sort()).toEqual([["-2.000", "8.850"], ["-2.900", "6.000"]]);
+  });
+
+  // The Robert Adam Room's stored floor runs from z = -3.7 to +9.0: both sheet paths classify a piece by its frame.
+  it("zones a lower-section Robert Adam piece by the floor's frame, in the live sheet and in the snapshot's extraction", async () => {
+    const where = await room(ADAM_FLOOR, "robert-adam-room");
+    const configId = await layout(where, false);
+    const [projector] = await db.select({ id: schema.assetDefinitions.id }).from(schema.assetDefinitions)
+      .where(eq(schema.assetDefinitions.name, "Laser Projector")).limit(1);
+    if (projector === undefined) throw new Error("The catalogue's projector is not registered");
+    await db.insert(schema.placedObjects).values({ configurationId: configId, assetDefinitionId: projector.id,
+      positionX: "-2.9", positionY: "0", positionZ: "6", coordinateWriteToken: randomUUID() });
+    const frame = roomFrameOf({ ...bounds(ADAM_FLOOR), floorPlanOutline: ADAM_FLOOR });
+    const expected = classifyZoneV2(-2.9, 6, frame);
+    // The centred arithmetic would have put it against the south wall.
+    expect(classifyZoneV2(-2.9, 6, { widthM: frame.widthM, lengthM: frame.lengthM })).toBe("South wall");
+    expect(expected).not.toBe("South wall");
+
+    const sheet = await assembleSheetDataV2(db, configId, "http://127.0.0.1");
+    const zones = (sheet?.payload.phases ?? []).flatMap((phase) => phase.zones)
+      .filter((zone) => zone.rows.some((row) => row.name === "Laser Projector")).map((zone) => zone.zone);
+    expect(zones).toEqual([expected]);
+
+    const inputs = await loadExtractionInputs(db, configId);
+    if (inputs === null) throw new Error("No extraction inputs");
+    const sources = extractEventSheet(inputs).implicitRequirements.flatMap((requirement) => requirement.sources);
+    expect(sources.length).toBeGreaterThan(0);
+    expect(new Set(sources.map((source) => source.zone))).toEqual(new Set([expected]));
   });
 
   // --- single-piece create and edit ------------------------------------------

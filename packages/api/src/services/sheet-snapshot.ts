@@ -140,7 +140,8 @@ function hydrateSnapshotRow(row: SnapshotRow): ConfigurationSheetSnapshot {
 // Noted as cleanup candidate for Phase 2 review.
 // ---------------------------------------------------------------------------
 
-async function loadExtractionInputs(
+/** The extraction's inputs for a layout, its room's frame included; exported for its test. */
+export async function loadExtractionInputs(
   db: Database,
   configId: string,
 ): Promise<ExtractionInput | null> {

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -14,34 +14,38 @@ import {
   type TradesHallShapedRoomSlug,
 } from "@omnitwin/types";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate as drizzleMigrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool, type PoolClient } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { loadSpacePolygon } from "../lib/placement-validation.js";
 import { TRADES_HALL_VENUE_SLUG } from "../lib/venue-site.js";
-import { ReverseRefused, parseArguments, runReverse } from "../scripts/reverse-data-migration.js";
+import { ReverseRefused, checkTarget, operatorRun, parseArguments, runReverse } from "../scripts/reverse-data-migration.js";
 import { migrationText, sqlWithoutComments, tagEndingWith } from "./migration-text.js";
 
 // Migration *_trades_hall_drawn_floors (T-773's data release) writes each of
-// Trades Hall's three shaped rooms' floor into its row, from its record in
-// @omnitwin/types (trades-hall-room-floors), so the API's save check judges the
-// floor the planner draws. Its reverse (drizzle/reverse/<tag>.sql, run by
-// scripts/reverse-data-migration.ts) puts the seed rectangles back.
+// Trades Hall's three shaped rooms' floor into its row, so the API's save check
+// judges the floor the planner draws. Its reverse (drizzle/reverse/<tag>.sql,
+// run by scripts/reverse-data-migration.ts) puts the seed rectangles back.
 //
-// Without a database: both files' literals are the records' (the floor, and
-// the seed rectangle and size it supersedes), and the venue they key on is the
-// database's Trades Hall, not the asset namespace of the same constant name.
+// Without a database: both files' literals are 0110's own frozen figures (an
+// applied migration is never edited), the shaped rooms' records hold that floor
+// or name it among the shapes they supersede, the files key on the database's
+// Trades Hall venue and never on an id, and the runner checks its operator's
+// target and command line.
 //
 // On a throwaway schema per case, holding the rows production holds today (the
-// seed rectangles, as the public rooms read of 11 November 2026 gave them):
-// the migration rewrites the three rows and nothing else, replays inertly,
-// skips a database without them, stops and names a row in a shape it does not
-// know (writing nothing, the first two rooms included), never holds up a
-// layout save, and gives up on a held lock after its lock_timeout. The reverse
-// mirrors each of those. On the migrated platform database the migration
-// applies under the real triggers and keys, inside a transaction that is
-// rolled back.
+// seed rectangles, as census A read them on 4 December 2026): the migration
+// rewrites the three rows and nothing else, replays inertly, skips a database
+// without them, stops and names a row in a shape it does not know (each guard
+// condition on its own, writing nothing, the first two rooms included), never
+// holds up a layout save, and gives up on a held lock after its lock_timeout;
+// drizzle's own migrator, with its ledger in the schema, stops on an unknown
+// shape with 0110 still pending and applies it once the row is reconciled. The
+// reverse has the same cases. On the migrated platform database the migration
+// and reverse apply under the real triggers and keys, inside a transaction that
+// is rolled back, and the runner dry-runs by drizzle's own ledger.
 //
 // Platform gate only: the explicitly owned disposable database. Never .env,
 // never DATABASE_URL.
@@ -87,6 +91,38 @@ async function reverseText(): Promise<string> {
   return readFile(resolve(REVERSE_FOLDER, `${await tagEndingWith(SUFFIX)}.sql`), "utf8");
 }
 
+interface FrozenRoom {
+  readonly seedWidthM: number;
+  readonly seedLengthM: number;
+  readonly seed: readonly FloorPlanPoint[];
+  readonly floor: readonly FloorPlanPoint[];
+}
+
+/**
+ * 0110's own figures, frozen as it was written: the seed rectangle and size it
+ * rewrites from, and the floor it writes. An applied migration is never
+ * edited, so it is pinned to this copy, not to the living record, which a
+ * later shape (T-662's survey) changes; the record is checked separately to
+ * hold this floor or to name it among the shapes it supersedes.
+ */
+const FROZEN: Readonly<Record<TradesHallShapedRoomSlug, FrozenRoom>> = {
+  "reception-room": {
+    seedWidthM: 13.4, seedLengthM: 11.2,
+    seed: [{ x: -6.7, y: -5.6 }, { x: 6.7, y: -5.6 }, { x: 6.7, y: 5.6 }, { x: -6.7, y: 5.6 }],
+    floor: [{ x: -4.8, y: -6 }, { x: 4.8, y: -6 }, { x: 4.8, y: 1 }, { x: 3.65, y: 1 }, { x: 3.65, y: 6 }, { x: -3.65, y: 6 }, { x: -3.65, y: 1 }, { x: -4.8, y: 1 }],
+  },
+  "robert-adam-room": {
+    seedWidthM: 9.7, seedLengthM: 5.6,
+    seed: [{ x: -4.85, y: -2.8 }, { x: 4.85, y: -2.8 }, { x: 4.85, y: 2.8 }, { x: -4.85, y: 2.8 }],
+    floor: [{ x: -5.7, y: -3.7 }, { x: 5.7, y: -3.7 }, { x: 5.7, y: 3.7 }, { x: -0.1, y: 3.7 }, { x: -0.1, y: 8.7 }, { x: -1.6, y: 8.7 }, { x: -1.6, y: 9 }, { x: -2.4, y: 9 }, { x: -2.4, y: 8.7 }, { x: -3.3, y: 8.7 }, { x: -3.3, y: 9 }, { x: -4.1, y: 9 }, { x: -4.1, y: 8.7 }, { x: -5.7, y: 8.7 }, { x: -5.7, y: 8.2 }, { x: -4.9, y: 7.5 }, { x: -4.6, y: 6.7 }, { x: -4.5, y: 6.2 }, { x: -4.6, y: 5.7 }, { x: -4.9, y: 4.9 }, { x: -5.7, y: 4.2 }, { x: -5.7, y: 3.7 }],
+  },
+  "saloon": {
+    seedWidthM: 12, seedLengthM: 7,
+    seed: [{ x: -6, y: -3.5 }, { x: 6, y: -3.5 }, { x: 6, y: 3.5 }, { x: -6, y: 3.5 }],
+    floor: [{ x: -5.95, y: -3.45 }, { x: 5.95, y: -3.45 }, { x: 5.95, y: -1.95 }, { x: 6.55, y: -1.95 }, { x: 6.55, y: -0.15 }, { x: 5.95, y: -0.15 }, { x: 5.95, y: 0.15 }, { x: 6.55, y: 0.15 }, { x: 6.55, y: 1.95 }, { x: 5.95, y: 1.95 }, { x: 5.95, y: 3.45 }, { x: -5.95, y: 3.45 }, { x: -5.95, y: 1.95 }, { x: -6.55, y: 1.95 }, { x: -6.55, y: 0.15 }, { x: -5.95, y: 0.15 }, { x: -5.95, y: -0.15 }, { x: -6.55, y: -0.15 }, { x: -6.55, y: -1.95 }, { x: -5.95, y: -1.95 }],
+  },
+};
+
 /** The migration's journal `when`: what the migrator writes to its ledger's created_at. */
 async function forwardWhen(): Promise<number> {
   const journal = JSON.parse(await readFile(resolve("drizzle/meta/_journal.json"), "utf8")) as { entries: { tag: string; when: number }[] };
@@ -97,16 +133,26 @@ async function forwardWhen(): Promise<number> {
 }
 
 describe("the Trades Hall floors migration and its reverse, as written", () => {
-  it.each([["the migration", false], ["its reverse", true]] as const)("%s carries each record's floor and the seed rectangle it supersedes, in slug order", async (_name, reverse) => {
+  it.each([["the migration", false], ["its reverse", true]] as const)("%s carries 0110's frozen floors, seed rectangles and seed sizes, in slug order", async (_name, reverse) => {
     const sql = reverse ? await reverseText() : await migrationText(SUFFIX);
     const literals = literalsOf(sql);
     expect(literals.map((literal) => literal.slug)).toEqual([...TRADES_HALL_SHAPED_ROOM_SLUGS].sort());
     for (const literal of literals) {
-      const record = TRADES_HALL_ROOM_FLOORS[literal.slug as TradesHallShapedRoomSlug];
-      expect(literal.floorOutline, literal.slug).toEqual(record.outline);
-      expect(literal.seedOutline, literal.slug).toEqual(record.supersedes[0].outline);
-      const seedBox = polygonBoundingBox(record.supersedes[0].outline);
-      expect([literal.seedWidthM, literal.seedLengthM], literal.slug).toEqual([seedBox.widthM, seedBox.lengthM]);
+      const frozen = FROZEN[literal.slug as TradesHallShapedRoomSlug];
+      expect(literal.floorOutline, literal.slug).toEqual(frozen.floor);
+      expect(literal.seedOutline, literal.slug).toEqual(frozen.seed);
+      expect([literal.seedWidthM, literal.seedLengthM], literal.slug).toEqual([frozen.seedWidthM, frozen.seedLengthM]);
+      const seedBox = polygonBoundingBox(frozen.seed);
+      expect([seedBox.widthM, seedBox.lengthM], literal.slug).toEqual([frozen.seedWidthM, frozen.seedLengthM]);
+    }
+  });
+
+  it("is the floor each record holds, or one it names among the shapes it supersedes", () => {
+    for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) {
+      const record = TRADES_HALL_ROOM_FLOORS[slug];
+      const known = [record.outline, ...record.supersedes.map((shape) => shape.outline)];
+      expect(known.some((outline) => JSON.stringify(outline) === JSON.stringify(FROZEN[slug].floor)), slug).toBe(true);
+      expect(record.supersedes.some((shape) => JSON.stringify(shape.outline) === JSON.stringify(FROZEN[slug].seed)), slug).toBe(true);
     }
   });
 
@@ -127,6 +173,36 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
     const tag = await tagEndingWith(SUFFIX);
     expect(journal.entries.filter((entry) => entry.tag === tag)).toHaveLength(1);
     expect(journal.entries.some((entry) => entry.tag.startsWith("reverse"))).toBe(false);
+  });
+
+  it("runs only against the host the operator names, and never repeats the URL in a refusal", () => {
+    const url = "postgresql://user:secret@db.example:5432/app";
+    expect(checkTarget(url, "db.example")).toBe(url);
+    const refusals: [string | undefined, string, RegExp][] = [
+      [undefined, "db.example", /DATABASE_URL is required/u],
+      ["  ", "db.example", /DATABASE_URL is required/u],
+      ["not a url", "db.example", /not a URL/u],
+      [url, "other.example", /--host does not name/u],
+      [url, "DB.EXAMPLE", /--host does not name/u],
+      ["postgresql://user:secret@db.example/app?host=other.example", "db.example", /names a host in its query/u],
+      ["postgresql://user:secret@db.example/app?hostaddr=10.0.0.9", "db.example", /names a host in its query/u],
+    ];
+    for (const [databaseUrl, host, message] of refusals) {
+      let refused: unknown;
+      try { checkTarget(databaseUrl, host); } catch (error: unknown) { refused = error; }
+      expect(refused, `${String(databaseUrl)} / ${host}`).toBeInstanceOf(ReverseRefused);
+      expect((refused as Error).message).toMatch(message);
+      expect((refused as Error).message).not.toContain("secret");
+    }
+  });
+
+  it("carries the operator's tag, --apply and checked target into the run", () => {
+    const env = { DATABASE_URL: "postgresql://user:secret@db.example/app" };
+    expect(operatorRun(["0110_trades_hall_drawn_floors", "--host", "db.example"], env))
+      .toEqual({ tag: "0110_trades_hall_drawn_floors", apply: false, databaseUrl: env.DATABASE_URL });
+    expect(operatorRun(["0110_trades_hall_drawn_floors", "--host", "db.example", "--apply"], env).apply).toBe(true);
+    expect(() => operatorRun(["0110_trades_hall_drawn_floors", "--host", "other.example", "--apply"], env)).toThrow(ReverseRefused);
+    expect(() => operatorRun(["0110_trades_hall_drawn_floors", "--host", "db.example"], {})).toThrow(ReverseRefused);
   });
 
   it("reads its operator's arguments strictly: one tag, a named host, --apply only when asked", () => {
@@ -163,15 +239,14 @@ const HEIGHTS: Readonly<Record<TradesHallShapedRoomSlug, string>> = { saloon: "5
 
 /** A shaped room as production stores it before the migration: its seed rectangle and that rectangle's size. */
 function seedRow(slug: TradesHallShapedRoomSlug, venueId = TRADES_HALL): StoredSpace {
-  const record = TRADES_HALL_ROOM_FLOORS[slug];
-  const outline = record.supersedes[0].outline;
-  const box = polygonBoundingBox(outline);
-  return { id: randomUUID(), venueId, name: record.name, slug, widthM: box.widthM.toFixed(2), lengthM: box.lengthM.toFixed(2), heightM: HEIGHTS[slug], outline };
+  const frozen = FROZEN[slug];
+  return { id: randomUUID(), venueId, name: TRADES_HALL_ROOM_FLOORS[slug].name, slug,
+    widthM: frozen.seedWidthM.toFixed(2), lengthM: frozen.seedLengthM.toFixed(2), heightM: HEIGHTS[slug], outline: frozen.seed };
 }
 
 /** The size the migration must write: the floor's bounds, numeric(6,2). */
 function floorSize(slug: TradesHallShapedRoomSlug): { readonly width_m: string; readonly length_m: string } {
-  const box = polygonBoundingBox(TRADES_HALL_ROOM_FLOORS[slug].outline);
+  const box = polygonBoundingBox(FROZEN[slug].floor);
   return { width_m: box.widthM.toFixed(2), length_m: box.lengthM.toFixed(2) };
 }
 
@@ -298,7 +373,7 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
     const after = await rows();
     for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) {
       const row = after.get(rooms[slug].id);
-      expect(row?.floor_plan_outline, slug).toEqual(TRADES_HALL_ROOM_FLOORS[slug].outline);
+      expect(row?.floor_plan_outline, slug).toEqual(FROZEN[slug].floor);
       expect(row, slug).toMatchObject({ ...floorSize(slug), height_m: HEIGHTS[slug] });
       expect(row?.updated_at.getTime(), slug).toBeGreaterThan(Date.parse("2026-01-01T00:00:00Z"));
     }
@@ -345,12 +420,21 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
       sql: "UPDATE spaces SET width_m = 12.5, floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(centred(12.5, 7))] },
     { change: "the seed rectangle's corners in another order", slug: "saloon" as const,
       sql: "UPDATE spaces SET floor_plan_outline = $2 WHERE id = $1", values: () => {
-        const [first, ...rest] = TRADES_HALL_ROOM_FLOORS.saloon.supersedes[0].outline;
+        const [first, ...rest] = FROZEN.saloon.seed;
         return [JSON.stringify([...rest, first])];
       } },
     { change: "a size some other change rewrote", slug: "saloon" as const, sql: "UPDATE spaces SET length_m = 7.5 WHERE id = $1", values: () => [] },
     { change: "the drawn floor at the seed's size", slug: "robert-adam-room" as const,
-      sql: "UPDATE spaces SET floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline)] },
+      sql: "UPDATE spaces SET floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(FROZEN["robert-adam-room"].floor)] },
+    // One condition at a time, so no single term of the guard can be dropped unseen.
+    { change: "the seed outline and length with another width", slug: "saloon" as const,
+      sql: "UPDATE spaces SET width_m = 12.10 WHERE id = $1", values: () => [] },
+    { change: "a rectangle at the drawn floor's bounds and size, not the floor", slug: "saloon" as const,
+      sql: "UPDATE spaces SET width_m = 13.10, length_m = 6.90, floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(centred(13.1, 6.9))] },
+    { change: "the drawn floor and its width with another length", slug: "saloon" as const,
+      sql: "UPDATE spaces SET width_m = 13.10, length_m = 7.00, floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(FROZEN.saloon.floor)] },
+    { change: "the drawn floor and its length with another width", slug: "saloon" as const,
+      sql: "UPDATE spaces SET width_m = 12.00, length_m = 6.90, floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(FROZEN.saloon.floor)] },
   ])("stops on $change, names the row, and writes nothing, the rooms before it included", async ({ slug, sql, values }) => {
     await client.query(sql, [rooms[slug].id, ...values()]);
     const before = await wholeRows();
@@ -412,7 +496,7 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
     const after = await rows();
     for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) {
       const row = after.get(rooms[slug].id);
-      expect(row?.floor_plan_outline, slug).toEqual(TRADES_HALL_ROOM_FLOORS[slug].supersedes[0].outline);
+      expect(row?.floor_plan_outline, slug).toEqual(FROZEN[slug].seed);
       expect(row, slug).toMatchObject({ width_m: rooms[slug].widthM, length_m: rooms[slug].lengthM, height_m: HEIGHTS[slug] });
     }
     const whole = await wholeRows();
@@ -425,7 +509,7 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
     // And the forward migration applies again from there.
     await migrate();
     const reapplied = await rows();
-    for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) expect(reapplied.get(rooms[slug].id)?.floor_plan_outline).toEqual(TRADES_HALL_ROOM_FLOORS[slug].outline);
+    for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) expect(reapplied.get(rooms[slug].id)?.floor_plan_outline).toEqual(FROZEN[slug].floor);
   });
 
   it("reverses nothing where the rooms are not stored", async () => {
@@ -433,6 +517,94 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
     const before = await wholeRows();
     expect(await reverse()).toEqual([]);
     expect(await wholeRows()).toEqual(before);
+  });
+
+  it.each([
+    { change: "the drawn floor at the seed's size", sql: "UPDATE spaces SET width_m = 13.40, length_m = 11.20 WHERE id = $1", values: () => [] },
+    { change: "the drawn floor at a third size", sql: "UPDATE spaces SET width_m = 9.70 WHERE id = $1", values: () => [] },
+    { change: "the seed outline at the drawn floor's size", sql: "UPDATE spaces SET floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(FROZEN["reception-room"].seed)] },
+    { change: "the seed outline and length with another width", sql: "UPDATE spaces SET floor_plan_outline = $2, width_m = 13.50, length_m = 11.20 WHERE id = $1", values: () => [JSON.stringify(FROZEN["reception-room"].seed)] },
+    { change: "the seed outline and width with another length", sql: "UPDATE spaces SET floor_plan_outline = $2, width_m = 13.40, length_m = 11.30 WHERE id = $1", values: () => [JSON.stringify(FROZEN["reception-room"].seed)] },
+  ])("stops the reverse on $change, names the row, and writes nothing", async ({ sql, values }) => {
+    await migrate();
+    await client.query(sql, [rooms["reception-room"].id, ...values()]);
+    const before = await wholeRows();
+    const failure = await failureOf(() => reverse());
+    expect(failure.code).toBe("23514");
+    expect(failure.message).toContain(`TRADES_HALL_FLOOR_CONFLICT: space ${rooms["reception-room"].id} (reception-room) is `);
+    expect(await wholeRows()).toEqual(before);
+  });
+
+  it("gives up the reverse on a room another writer holds, after its own lock_timeout, and writes nothing", async () => {
+    await migrate();
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM spaces WHERE id = $1 FOR UPDATE", [rooms.saloon.id]);
+      const before = await wholeRows();
+      const started = performance.now();
+      const failure = await failureOf(() => reverse());
+      const waited = performance.now() - started;
+      expect(failure.code).toBe("55P03");
+      expect(waited).toBeGreaterThanOrEqual(4_500);
+      expect(waited).toBeLessThan(15_000);
+      await holder.query("ROLLBACK");
+      expect(await wholeRows()).toEqual(before);
+    } finally {
+      holder.release();
+    }
+  }, 30_000);
+
+  it("never holds up a layout save while the reverse's transaction is open", async () => {
+    await migrate();
+    await client.query("BEGIN");
+    await client.query(await reverseText());
+    const save = await pool.connect();
+    try {
+      await save.query("SET lock_timeout = '1s'");
+      for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) await save.query("INSERT INTO configurations (space_id) VALUES ($1)", [rooms[slug].id]);
+    } finally {
+      save.release();
+    }
+    await client.query("COMMIT");
+    expect((await rows()).get(rooms.saloon.id)?.floor_plan_outline).toEqual(FROZEN.saloon.seed);
+  });
+
+  // The deploy's own path: drizzle's migrator, with its ledger in this schema, running 0110 as the one pending file.
+  it("stops the real migrator on a room it does not know, keeps 0110 pending in the ledger, and applies it once the row is reconciled", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "th-floors-migrator-"));
+    try {
+      const tag = await tagEndingWith(SUFFIX);
+      await mkdir(join(folder, "meta"));
+      await writeFile(join(folder, "meta/_journal.json"), JSON.stringify({ version: "7", dialect: "postgresql",
+        entries: [{ idx: 0, version: "7", when: await forwardWhen(), tag, breakpoints: true }] }));
+      await writeFile(join(folder, `${tag}.sql`), await migrationText(SUFFIX));
+      const run = () => drizzleMigrate(drizzle(client), { migrationsFolder: folder, migrationsSchema: fixtureSchema, migrationsTable: "migrator_ledger" });
+      const ledgerRows = async () => (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM "${fixtureSchema}".migrator_ledger`)).rows[0]?.n;
+      await client.query("UPDATE spaces SET floor_plan_outline = $2, width_m = 12.50 WHERE id = $1", [rooms.saloon.id, JSON.stringify(centred(12.5, 7))]);
+      const before = await wholeRows();
+      // drizzle reports "Failed query: ..." and carries PostgreSQL's own error as its cause.
+      let refused: unknown;
+      try { await run(); } catch (error: unknown) { refused = error; await client.query("ROLLBACK"); }
+      const chain: { code?: unknown; message?: unknown }[] = [];
+      for (let cause = refused; typeof cause === "object" && cause !== null && chain.length < 5; cause = (cause as { cause?: unknown }).cause) {
+        chain.push(cause as { code?: unknown; message?: unknown });
+      }
+      expect(chain.map((error) => error.code)).toContain("23514");
+      expect(chain.map((error) => String(error.message)).join(" | "))
+        .toContain(`TRADES_HALL_FLOOR_CONFLICT: space ${rooms.saloon.id} (saloon) is 12.50 x 7.00 m`);
+      expect(await ledgerRows()).toBe(0);
+      expect(await wholeRows()).toEqual(before);
+      // Reconciled to the seed rectangle, the same journal applies it, once.
+      await client.query("UPDATE spaces SET floor_plan_outline = $2, width_m = 12.00 WHERE id = $1", [rooms.saloon.id, JSON.stringify(FROZEN.saloon.seed)]);
+      await run();
+      expect(await ledgerRows()).toBe(1);
+      for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) expect((await rows()).get(rooms[slug].id)?.floor_plan_outline, slug).toEqual(FROZEN[slug].floor);
+      await run();
+      expect(await ledgerRows()).toBe(1);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   it("stops the reverse on a room in a shape it does not know, names it, and writes nothing", async () => {
@@ -486,6 +658,13 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration on the m
     await pool.end();
   });
 
+  it("dry-runs the reverse by drizzle's own ledger, where the migrator recorded 0110, and commits nothing", async () => {
+    const outcome = await runReverse(client, await tagEndingWith(SUFFIX), { apply: false });
+    expect(outcome.applied).toBe(false);
+    // This database holds no Trades Hall rooms, so there is nothing to say about any.
+    expect(outcome.notices).toEqual([]);
+  });
+
   it("applies and reverses under the real triggers and keys, in a transaction that is rolled back", async () => {
     await client.query("BEGIN");
     const venueId = randomUUID();
@@ -498,12 +677,12 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration on the m
     expect(migrated.map((row) => row.slug)).toEqual([...TRADES_HALL_SHAPED_ROOM_SLUGS].sort());
     for (const row of migrated) {
       const slug = row.slug as TradesHallShapedRoomSlug;
-      expect(row.floor_plan_outline).toEqual(TRADES_HALL_ROOM_FLOORS[slug].outline);
+      expect(row.floor_plan_outline).toEqual(FROZEN[slug].floor);
       expect(row).toMatchObject(floorSize(slug));
     }
     await client.query(await reverseText());
     const { rows: reversed } = await client.query<SpaceRow>(select, [venueId]);
-    for (const row of reversed) expect(row.floor_plan_outline).toEqual(TRADES_HALL_ROOM_FLOORS[row.slug as TradesHallShapedRoomSlug].supersedes[0].outline);
+    for (const row of reversed) expect(row.floor_plan_outline).toEqual(FROZEN[row.slug as TradesHallShapedRoomSlug].seed);
     await client.query("ROLLBACK");
     const { rows: [left] } = await client.query<{ count: number }>("SELECT count(*)::int AS count FROM venues WHERE id = $1", [venueId]);
     expect(left?.count).toBe(0);

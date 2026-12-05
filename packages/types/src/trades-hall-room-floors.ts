@@ -50,8 +50,10 @@ export type TradesHallShapedRoomSlug = "saloon" | "reception-room" | "robert-ada
 
 /** A shape a room's stored row held before this record's outline, which a migration may rewrite from. */
 export interface SupersededFloor {
-  /** Where the shape came from: the centred rectangle the API's seed wrote from the room's published size. */
-  readonly source: "seed-rectangle";
+  /** Where the shape came from: the centred rectangle the API's seed wrote
+   *  from the room's published size, or a hand-drawn floor a later outline
+   *  (T-662's survey) replaces. */
+  readonly source: "seed-rectangle" | "hand-drawn";
   readonly outline: readonly FloorPlanPoint[];
 }
 
@@ -223,7 +225,8 @@ export function isTradesHallShapedRoomSlug(slug: string): slug is TradesHallShap
  *  Hall's scanned interior, the centred rectangle of its size, and each shaped
  *  room's floor record above. A shaped room's floor is not the rectangle of its
  *  published size, and the Robert Adam Room's is not centred on the origin: it
- *  runs from y = -3.7 to y = +9.0. */
+ *  runs from y = -3.7 to y = +9.0. `description` keeps each room's published
+ *  wording, sizes included; it is not a measure of the floor. */
 export const TRADES_HALL_ROOMS = [
   { name: "Grand Hall", slug: "grand-hall", description: "The flagship hall, 21.14m x 10.59m and about 6.7m to the coffered ceiling, with the dome rising above part of the hall.", dimensions: TRADES_HALL_GRAND_HALL_DIMENSIONS, sortOrder: 0, floorPlanOutline: centredRectangle(TRADES_HALL_GRAND_HALL_DIMENSIONS.width, TRADES_HALL_GRAND_HALL_DIMENSIONS.length) },
   { name: "Robert Adam Room", slug: "robert-adam-room", description: "Elegant intimate room, 9.7m x 5.6m.", dimensions: TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS, sortOrder: 1, floorPlanOutline: ROBERT_ADAM_ROOM.outline },

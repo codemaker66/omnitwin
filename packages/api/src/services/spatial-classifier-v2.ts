@@ -55,9 +55,14 @@ export interface RoomDimensions {
  * A stored room's frame for classification: its width and length as stored,
  * which are its outline's bounds (db/schema.ts), and the middle of those
  * bounds. For a room centred on the origin the middle is exactly 0, so every
- * zone is the one the centred arithmetic gave; for an off-centre floor the
- * bands follow its real walls instead of a rectangle of the same size centred
- * on the origin. A row without a usable outline is taken as centred.
+ * zone is the one the centred arithmetic gave. For an off-centre floor the
+ * bands are measured across its bounds, not across a rectangle of the same
+ * size centred on the origin, so no piece lands beyond them. They are bands of
+ * the bounds, not of the walls: a room of two sections is banded as one box.
+ * In the Robert Adam Room (bounds 11.4 x 12.7 m, an upper section 7.4 m deep)
+ * the north band is a third of the upper section and the upper section's
+ * middle reads as "Perimeter"; a frame per section is a follow-up (T-773's
+ * record). A row without a usable outline is taken as centred.
  */
 export function roomFrameOf(space: { readonly widthM: string; readonly lengthM: string; readonly floorPlanOutline: unknown }): RoomDimensions {
   const dimensions = { widthM: Number(space.widthM), lengthM: Number(space.lengthM) };
