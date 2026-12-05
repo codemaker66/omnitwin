@@ -7,8 +7,14 @@
 # after `pnpm install --frozen-lockfile` (no manifest or lockfile change is
 # committed). Each job uploads its raw output (14 days) and writes a short table
 # to the run summary. A tool's own non-zero exit is recorded, never allowed to
-# skip the upload. tools/audit-instruments/README.md says what each job
-# measures and how to read its artifact.
+# skip the upload. Each job's last step then fails the job when a tool left no
+# usable result ("crashed" or "did not run" in the summary), so a crash cannot
+# look green; an exit that only means findings were found stays green.
+# tools/audit-instruments/README.md says what each job measures and how to
+# read its artifact.
+#
+# A head commit whose message contains [mutation-only] runs the mutation legs
+# alone: every other job skips itself.
 #
 # At most four jobs run at once:
 #   - mutation: three legs, max-parallel 3
@@ -80,10 +86,23 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Let StrykerJS keep the Babel major it is built for (on the runner only)
+        # The root override "@babel/core": "7.29.7" also forced StrykerJS 10's
+        # instrumenter (which declares Babel ~8.0.0) onto Babel 7: it parsed with
+        # Babel 7 and printed with Babel 8, and every leg crashed in
+        # instrumentation (run 47466360381). This narrows the override to
+        # "@babel/core@<8" in the runner's copy of package.json, which keeps
+        # every existing consumer (all ask for ^7) on 7.29.7, and pins the
+        # instrumenter's Babel 8 packages exactly. Nothing is committed.
+        run: node tools/audit-instruments/scripts/stryker-babel.mjs prepare
+
       - name: Add StrykerJS to this package (on the runner only)
         # Added to the package itself so the runner's peer `vitest` resolves to
         # the very Vitest instance the package's tests import.
         run: pnpm --filter "${{ matrix.package }}" add -D --save-exact --ignore-scripts @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
+
+      - name: Check the instrumenter resolved Babel 8 throughout
+        run: node tools/audit-instruments/scripts/stryker-babel.mjs check "${{ matrix.dir }}"
 
       - name: Build @omnitwin/types (the API tests import its dist)
         run: pnpm --filter @omnitwin/types build
@@ -109,6 +128,7 @@ jobs:
           --dir "${{ matrix.dir }}/reports/stryker/${{ matrix.leg }}"
           --exit-file "${{ matrix.dir }}/reports/stryker/${{ matrix.leg }}/stryker.exit"
           --log "${{ matrix.dir }}/stryker.log"
+          --verdict "${{ matrix.dir }}/reports/stryker/${{ matrix.leg }}/verdict.json"
 
       - name: Upload the mutation reports
         if: ${{ !cancelled() }}
@@ -121,11 +141,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Verdict (fails the job when StrykerJS left no usable result)
+        if: ${{ !cancelled() }}
+        run: node tools/audit-instruments/scripts/summarize.mjs verdict --file "${{ matrix.dir }}/reports/stryker/${{ matrix.leg }}/verdict.json"
+
   # ---------------------------------------------------------------------------
   # 1. Dead weight: unused code and dependencies, cycles, duplication
   # ---------------------------------------------------------------------------
   dead-weight:
     name: Dead weight (knip, dependency-cruiser, jscpd)
+    # Skipped when the head commit's message carries [mutation-only], so a fix
+    # to the mutation legs can be proven without repeating the other jobs.
+    if: ${{ !contains(github.event.head_commit.message, '[mutation-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -220,7 +247,10 @@ jobs:
 
       - name: Summarise
         if: ${{ !cancelled() }}
-        run: node "$RUNNER_TEMP/instruments/scripts/summarize.mjs" dead-weight --dir "$OUT/dead-weight"
+        run: |
+          summarize="$RUNNER_TEMP/instruments/scripts/summarize.mjs"
+          [ -f "$summarize" ] || summarize=tools/audit-instruments/scripts/summarize.mjs
+          node "$summarize" dead-weight --dir "$OUT/dead-weight" --verdict "$OUT/dead-weight/verdict.json"
 
       - name: Upload the dead-weight reports
         if: ${{ !cancelled() }}
@@ -231,13 +261,20 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Verdict (fails the job when a tool left no usable result)
+        if: ${{ !cancelled() }}
+        run: |
+          summarize="$RUNNER_TEMP/instruments/scripts/summarize.mjs"
+          [ -f "$summarize" ] || summarize=tools/audit-instruments/scripts/summarize.mjs
+          node "$summarize" verdict --file "$OUT/dead-weight/verdict.json"
+
   # ---------------------------------------------------------------------------
   # 4. Bundle: what each emitted chunk is made of
   # ---------------------------------------------------------------------------
   bundle:
     name: Web bundle composition
     needs: dead-weight
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[mutation-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -281,7 +318,7 @@ jobs:
 
       - name: Summarise (every emitted JS and CSS file, raw and gzip)
         if: ${{ !cancelled() }}
-        run: node tools/audit-instruments/scripts/summarize.mjs bundle --dist packages/web/dist --dir "$OUT/bundle"
+        run: node tools/audit-instruments/scripts/summarize.mjs bundle --dist packages/web/dist --dir "$OUT/bundle" --verdict "$OUT/bundle/verdict.json"
 
       - name: Upload the bundle reports
         if: ${{ !cancelled() }}
@@ -292,13 +329,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Verdict (fails the job when the build or the dump left no usable result)
+        if: ${{ !cancelled() }}
+        run: node tools/audit-instruments/scripts/summarize.mjs verdict --file "$OUT/bundle/verdict.json"
+
   # ---------------------------------------------------------------------------
   # 5. Migrations from an empty PostgreSQL 17 database, then schema drift
   # ---------------------------------------------------------------------------
   migrations-from-empty:
     name: Migrations from empty (PostgreSQL 17)
     needs: bundle
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[mutation-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -392,7 +433,7 @@ jobs:
 
       - name: Summarise
         if: ${{ !cancelled() }}
-        run: node tools/audit-instruments/scripts/summarize.mjs migrations --dir "$OUT/migrations" --journal packages/api/drizzle/meta/_journal.json
+        run: node tools/audit-instruments/scripts/summarize.mjs migrations --dir "$OUT/migrations" --journal packages/api/drizzle/meta/_journal.json --verdict "$OUT/migrations/verdict.json"
 
       - name: Upload the migration reports
         if: ${{ !cancelled() }}
@@ -403,13 +444,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Verdict (fails the job when migrations or the drift comparison left no usable result)
+        if: ${{ !cancelled() }}
+        run: node tools/audit-instruments/scripts/summarize.mjs verdict --file "$OUT/migrations/verdict.json"
+
   # ---------------------------------------------------------------------------
   # 2. Coverage: types and web (no database)
   # ---------------------------------------------------------------------------
   coverage:
     name: Coverage (${{ matrix.leg }})
     needs: migrations-from-empty
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[mutation-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -478,6 +523,7 @@ jobs:
           --vitest "$OUT/coverage/${{ matrix.leg }}-vitest.json"
           --exit-file "$OUT/coverage/${{ matrix.leg }}-vitest.exit"
           --out "$OUT/coverage/${{ matrix.leg }}-summary.json"
+          --verdict "$OUT/coverage/${{ matrix.leg }}-verdict.json"
 
       - name: Upload the coverage reports
         if: ${{ !cancelled() }}
@@ -488,13 +534,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Verdict (fails the job when coverage left no usable result)
+        if: ${{ !cancelled() }}
+        run: node tools/audit-instruments/scripts/summarize.mjs verdict --file "$OUT/coverage/${{ matrix.leg }}-verdict.json"
+
   # ---------------------------------------------------------------------------
   # 2. Coverage: API, on the same PostgreSQL service containers as CI's Test job
   # ---------------------------------------------------------------------------
   coverage-api:
     name: Coverage (api, with CI's PostgreSQL suites)
     needs: coverage
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[mutation-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     services:
@@ -670,12 +720,13 @@ jobs:
           --input "$OUT/coverage/api-integration/coverage-final.json"
           --vitest "$OUT/coverage/api-main-vitest.json"
           --vitest "$OUT/coverage/api-integration-vitest.json"
-          --exit-file "$OUT/coverage/migrate-venviewer_platform_test.exit"
-          --exit-file "$OUT/coverage/migrate-venviewer_event_access_test.exit"
+          --setup-exit-file "$OUT/coverage/migrate-venviewer_platform_test.exit"
+          --setup-exit-file "$OUT/coverage/migrate-venviewer_event_access_test.exit"
           --exit-file "$OUT/coverage/api-integration-gate.exit"
           --exit-file "$OUT/coverage/api-main-vitest.exit"
           --exit-file "$OUT/coverage/api-integration-vitest.exit"
           --out "$OUT/coverage/api-summary.json"
+          --verdict "$OUT/coverage/api-verdict.json"
 
       - name: Upload the coverage reports
         if: ${{ !cancelled() }}
@@ -687,3 +738,7 @@ jobs:
             packages/api/.test-results/integration-db/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Verdict (fails the job when coverage left no usable result)
+        if: ${{ !cancelled() }}
+        run: node tools/audit-instruments/scripts/summarize.mjs verdict --file "$OUT/coverage/api-verdict.json"

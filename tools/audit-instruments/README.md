@@ -29,6 +29,24 @@ an artifact named `audit-<job>[-<leg>]-<run id>-<attempt>`, kept for 14 days. A
 tool's own non-zero exit is written to an `.exit` file beside its output and
 shown in the summary. It never skips the upload.
 
+A crash cannot look green. The summary's "Tool status" table gives each tool
+one of three statuses, in so many words:
+
+- **ran**: it produced a usable result, with findings or without.
+- **crashed**: it started but left no usable result. That covers a non-zero
+  exit with no report, and an empty or unparseable report.
+- **did not run**: an earlier step failed, so it never started.
+
+The job's last step (`summarize.mjs verdict`) fails the job unless every tool
+ran. An exit that only means findings were found stays green: knip's 1,
+dependency-cruiser's error count, failing tests in a coverage run, or a
+StrykerJS run stopped at its time cap with a partial report. Migrations that do
+not all apply from empty count as a crash, because the drift would then
+describe a partly migrated database.
+
+To prove a fix to the mutation legs alone, put `[mutation-only]` in the head
+commit's message. Every other job then skips itself.
+
 | Tool | Version | Installed as |
 | --- | --- | --- |
 | knip | 6.47.0 | `pnpm dlx` |
@@ -133,6 +151,17 @@ reruns the tests that cover each change. A change no test notices is a
 - StrykerJS runs under an 80-minute cap. When the cap is reached it gets
   SIGTERM and saves what it has finished to `incremental.json`. The summary
   then says **partial**.
+- **Babel.** StrykerJS 10's instrumenter declares Babel `~8.0.0`. It parses
+  with `@babel/core` and prints with `@babel/generator`. The root
+  `package.json` pins every `@babel/core` to 7.29.7 (`pnpm.overrides`), which
+  forced the instrumenter to parse with Babel 7 while printing with Babel 8,
+  and every leg crashed in instrumentation (`unknown node of type
+  "TSExpressionWithTypeArguments"`). On the runner only,
+  `scripts/stryker-babel.mjs prepare` narrows that override to
+  `"@babel/core@<8"`. Every existing consumer asks for `^7` and still gets
+  7.29.7. The script also pins the instrumenter's Babel packages to 8.0.10.
+  `stryker-babel.mjs check` then refuses to start StrykerJS unless the
+  instrumenter resolved Babel 8 throughout.
 
 The artifact holds `mutation.json` (the mutation-testing-report schema: per
 file, every mutant with `mutatorName`, `status`, `location`, `killedBy` and
@@ -174,13 +203,31 @@ schema the API runs against.
   `ledger.csv` lists the applied migrations.
 - `drift.json` comes from `migrations/schema-drift.mjs`. The repository has no
   drift check: drizzle-kit's snapshots stop at 0002, and later migrations are
-  hand-written. This script compares tables and columns (type, NOT NULL, and
-  whether the database fills a default), primary keys, foreign keys (by their
-  columns and target, with their ON DELETE and ON UPDATE actions), unique
-  constraints, indexes and checks (by name), and enums. `drift` is true when
-  any category is non-empty. `categories` lists each difference. Name-only
-  differences (an index or constraint named differently) are drift in naming,
-  not necessarily in behaviour.
+  hand-written. This script compares:
+  - tables and columns (type, NOT NULL, and whether the database fills a
+    default)
+  - primary keys
+  - foreign keys, by their columns and target, then their ON DELETE and ON
+    UPDATE actions
+  - unique constraints, by their set of columns
+  - indexes and checks, by name
+  - enums
+
+  Unique constraints are paired by columns because Drizzle names an unnamed
+  `.unique()` `<table>_<col>_unique`, while PostgreSQL names an inline UNIQUE
+  `<table>_<col>_key`: it is the same constraint.
+
+  Each difference falls into one of four groups (`summary`, `groups`):
+  - **conflicts**: both sides declare the object, differently.
+  - **declaredOnlyInSchema**: the code expects an object the database lacks.
+  - **presentOnlyInDatabase**: the database enforces something `schema.ts`
+    omits.
+  - **namingOnly**: the same object under two names. This is not drift.
+
+  `drift` is true when any of the first three groups is non-empty. Under
+  `categories`, every item carries the table, the object and both sides'
+  definitions (`pg_get_constraintdef`, `pg_get_indexdef`, the column default
+  expression).
 - Not run: the production deploy gate (`db:verify-tail --deploy-gate`). It
   connects only through Neon's serverless driver, so it cannot reach a
   runner's PostgreSQL.
@@ -193,4 +240,5 @@ schema the API runs against.
 | `stryker/types.json`, `stryker/api-money.json`, `stryker/api-access.json` | mutation |
 | `bundle/vite.audit.config.mjs` | bundle |
 | `migrations/schema-drift.mjs` | migrations-from-empty |
-| `scripts/summarize.mjs` | every job's run-summary table |
+| `scripts/stryker-babel.mjs` | mutation (runner-only Babel override and check) |
+| `scripts/summarize.mjs` | every job's run-summary table, tool statuses and last-step verdict |

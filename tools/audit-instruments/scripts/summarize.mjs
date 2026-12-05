@@ -1,15 +1,27 @@
 #!/usr/bin/env node
 // Turns each audit instrument's raw output into a short Markdown table for the
 // GitHub run summary, plus a small JSON digest beside the raw files. It never
-// changes a measurement and never fails a job: a missing or unreadable input is
-// reported as such in the table.
+// changes a measurement, and the summary commands never fail a step: a missing
+// or unreadable input is reported as such.
 //
-//   node summarize.mjs dead-weight --dir <dir>
+// Each tool also gets one of three statuses, in so many words:
+//   ran          it produced a usable result (findings or not)
+//   crashed      it was started but left no usable result (non-zero exit with
+//                no report, an empty or unparseable report)
+//   did not run  it was never started (an earlier step failed)
+// `--verdict <file>` writes them to a file; the job's last step, `verdict`,
+// fails the job unless every tool ran. An exit code that only means "findings
+// were found" (knip 1, dependency-cruiser's error count, failing tests in a
+// coverage run) is a result, not a crash.
+//
+//   node summarize.mjs dead-weight --dir <dir> [--verdict <file>]
 //   node summarize.mjs coverage    --label <leg> --input <coverage-final.json>... \
-//                                  --vitest <vitest-report.json>... --out <digest.json> [--exit-file <file>]...
-//   node summarize.mjs stryker     --label <leg> --dir <reports dir> --exit-file <file> [--log <stryker.log>]
-//   node summarize.mjs bundle      --dist <packages/web/dist> --dir <bundle out dir>
-//   node summarize.mjs migrations  --dir <dir> --journal <drizzle/meta/_journal.json>
+//                                  --vitest <vitest-report.json>... --out <digest.json> \
+//                                  [--exit-file <file>]... [--setup-exit-file <file>]... [--verdict <file>]
+//   node summarize.mjs stryker     --label <leg> --dir <reports dir> --exit-file <file> [--log <stryker.log>] [--verdict <file>]
+//   node summarize.mjs bundle      --dist <packages/web/dist> --dir <bundle out dir> [--verdict <file>]
+//   node summarize.mjs migrations  --dir <dir> --journal <drizzle/meta/_journal.json> [--verdict <file>]
+//   node summarize.mjs verdict     --file <verdict file>      (exit 1 unless every tool ran)
 //
 // Node 22, no dependencies.
 
@@ -22,6 +34,12 @@ const [command, ...rest] = process.argv.slice(2);
 const args = parseArgs(rest);
 const workspace = process.env.GITHUB_WORKSPACE ?? process.cwd();
 const lines = [];
+const statuses = [];
+
+/** Records one tool's outcome: "ran", "crashed" or "did not run". */
+function status(tool, state, detail) {
+  statuses.push({ tool, state, detail });
+}
 
 function parseArgs(list) {
   const parsed = {};
@@ -46,6 +64,12 @@ const emit = (text = "") => { lines.push(text); };
 
 function flush() {
   emit();
+  emit("### Tool status");
+  emit();
+  if (statuses.length === 0) status("summary", "crashed", "the summary recorded no tool at all");
+  table(["Tool", "Status", "Detail"], statuses.map((entry) => [entry.tool, `**${entry.state}**`, entry.detail]));
+  const verdictPath = one("verdict");
+  if (verdictPath !== undefined) writeDigest(verdictPath, { statuses });
   const cpu = cpus()[0]?.model ?? "unknown CPU";
   emit(`<sub>Runner: ${availableParallelism()} logical CPUs (${cpu}), ${(totalmem() / 2 ** 30).toFixed(1)} GiB memory.</sub>`);
   const text = `${lines.join("\n")}\n`;
@@ -154,6 +178,13 @@ function deadWeight(dir) {
     };
   }
   digest.knip = knip;
+  for (const mode of ["default", "production"]) {
+    const result = knip[mode];
+    const issues = Object.values(result.byType).reduce((sum, count) => sum + count, 0);
+    if (result.ok && (result.exit === 0 || result.exit === 1)) status(`knip (${mode} mode)`, "ran", `${int(issues)} issues; exit ${result.exit}`);
+    else if (result.exit === null && result.reason === "missing") status(`knip (${mode} mode)`, "did not run", "no exit code and no report");
+    else status(`knip (${mode} mode)`, "crashed", `exit ${exitLabel(result.exit)}; report ${result.ok ? "present" : result.reason}`);
+  }
   emit(`Exit codes: default ${exitLabel(knip.default.exit)}, production ${exitLabel(knip.production.exit)} (0 none found, 1 issues found, 2 knip could not run).`);
   for (const mode of ["default", "production"]) {
     if (!knip[mode].ok) emit(`The ${mode} report could not be read (${knip[mode].reason}).`);
@@ -175,11 +206,16 @@ function deadWeight(dir) {
   for (const pkg of ["types", "api", "web"]) {
     const parsed = readJson(join(dir, `depcruise-${pkg}.json`));
     const exit = readExit(join(dir, `depcruise-${pkg}.exit`));
-    if (!parsed.ok) {
-      cruise[pkg] = { exit, ok: false, reason: parsed.reason };
-      rows.push([`packages/${pkg}/src`, "n/a", "n/a", "n/a", "n/a", "n/a", `report ${parsed.reason}`]);
+    const tool = `dependency-cruiser (packages/${pkg}/src)`;
+    if (!parsed.ok || typeof parsed.value.summary !== "object" || !Array.isArray(parsed.value.modules)) {
+      const reason = parsed.ok ? "no summary or modules" : parsed.reason;
+      cruise[pkg] = { exit, ok: false, reason };
+      rows.push([`packages/${pkg}/src`, "n/a", "n/a", "n/a", "n/a", "n/a", `report ${reason}`]);
+      if (exit === null && reason === "missing") status(tool, "did not run", "no exit code and no report");
+      else status(tool, "crashed", `exit ${exitLabel(exit)}; report ${reason}`);
       continue;
     }
+    status(tool, "ran", `${int(parsed.value.summary.totalCruised)} modules; exit ${exitLabel(exit)} (= runtime-cycle edges)`);
     const summary = parsed.value.summary ?? {};
     const violations = summary.violations ?? [];
     const runtime = violations.filter((violation) => violation.rule?.name === "no-circular-at-runtime");
@@ -206,11 +242,15 @@ function deadWeight(dir) {
   emit();
   const jscpdReport = readJson(join(dir, "jscpd", "jscpd-report.json"));
   const jscpdExit = readExit(join(dir, "jscpd.exit"));
-  if (!jscpdReport.ok) {
-    emit(`The jscpd report could not be read (${jscpdReport.reason}); exit ${exitLabel(jscpdExit)}.`);
+  if (!jscpdReport.ok || typeof jscpdReport.value.statistics?.total !== "object") {
+    const reason = jscpdReport.ok ? "no statistics" : jscpdReport.reason;
+    emit(`The jscpd report could not be read (${reason}); exit ${exitLabel(jscpdExit)}.`);
     emit();
     digest.jscpd = { exit: jscpdExit, ok: false };
+    if (jscpdExit === null && reason === "missing") status("jscpd", "did not run", "no exit code and no report");
+    else status("jscpd", "crashed", `exit ${exitLabel(jscpdExit)}; report ${reason}`);
   } else {
+    status("jscpd", "ran", `${int(jscpdReport.value.statistics.total.clones)} clones; exit ${exitLabel(jscpdExit)}`);
     const statistics = jscpdReport.value.statistics ?? {};
     const formatRows = Object.entries(statistics.formats ?? {}).map(([format, data]) => {
       const total = data?.total ?? {};
@@ -339,12 +379,27 @@ function vitestDigest(path) {
   };
 }
 
-function coverage(label, inputs, vitestReports, out, exitFiles) {
+function coverage(label, inputs, vitestReports, out, exitFiles, setupExitFiles) {
   emit(`## Coverage: ${label}`);
   emit();
-  const exits = exitFiles.map((file) => `${file.split("/").pop()}: ${exitLabel(readExit(file))}`);
+  const exits = [...setupExitFiles, ...exitFiles].map((file) => `${file.split("/").pop()}: ${exitLabel(readExit(file))}`);
   if (exits.length > 0) emit(`Exit codes: ${exits.join(", ")} (coverage is reported even when a test fails).`);
   emit();
+  for (const file of setupExitFiles) {
+    const code = readExit(file);
+    const tool = `setup: ${file.split("/").pop().replace(/\.exit$/, "")}`;
+    if (code === null) status(tool, "did not run", "no exit code recorded");
+    else if (code === 0) status(tool, "ran", "exit 0");
+    else status(tool, "crashed", `exit ${code}: the measured run did not have the database it needs`);
+  }
+  for (const input of inputs) {
+    const parsed = readJson(input);
+    const tool = `coverage map ${repoPath(input)}`;
+    const files = parsed.ok && parsed.value !== null && typeof parsed.value === "object" ? Object.keys(parsed.value).length : 0;
+    if (parsed.ok && files > 0) status(tool, "ran", `${int(files)} files`);
+    else if (!parsed.ok && parsed.reason === "missing") status(tool, "did not run", "no coverage map written");
+    else status(tool, "crashed", parsed.ok ? "the coverage map is empty" : `coverage map ${parsed.reason}`);
+  }
   const { merged, warnings } = mergeCoverage(inputs);
   const totals = emptyTotals();
   const byDirectory = new Map();
@@ -382,8 +437,11 @@ function coverage(label, inputs, vitestReports, out, exitFiles) {
   for (const run of runs) {
     if (!run.ok) {
       emit(`Test report ${run.path} could not be read (${run.reason}).`);
+      status(`vitest report ${run.path}`, run.reason === "missing" ? "did not run" : "crashed", `test report ${run.reason}`);
       continue;
     }
+    if (run.files === 0) status(`vitest report ${run.path}`, "crashed", "the report lists no test file");
+    else status(`vitest report ${run.path}`, "ran", `${int(run.files)} files, ${int(run.failed)} failed tests (a failed test is a finding)`);
     emit(`Test report ${run.path}: ${int(run.files)} files, ${int(run.tests)} tests, ${int(run.passed)} passed, ${int(run.failed)} failed, ${int(run.skipped)} skipped or todo.`);
     if (run.filesFailed.length > 0) {
       emit();
@@ -437,6 +495,9 @@ function stryker(label, dir, exitFile, logFile) {
 
   emit(`StrykerJS exit code: ${exitLabel(exit)}${timedOut ? " (stopped by the step's time limit)" : ""}.`);
   if (reportPath === null) {
+    status(`StrykerJS (${label})`, exit === null ? "did not run" : "crashed", exit === null
+      ? "never started (an earlier step failed; see the Babel check)"
+      : `exit ${exit} with no mutation report`);
     emit();
     emit("No mutation report was written, so StrykerJS stopped before the mutation phase (usually a failed or timed-out initial test run). Read stryker.log in the artifact.");
     if (logFile !== undefined) {
@@ -459,10 +520,14 @@ function stryker(label, dir, exitFile, logFile) {
   }
   emit();
   const parsed = readJson(reportPath);
-  if (!parsed.ok) {
-    emit(`The report ${repoPath(reportPath)} could not be read (${parsed.reason}).`);
+  if (!parsed.ok || typeof parsed.value.files !== "object" || Object.keys(parsed.value.files).length === 0) {
+    const reason = parsed.ok ? "lists no file" : parsed.reason;
+    emit(`The report ${repoPath(reportPath)} could not be read (${reason}).`);
+    status(`StrykerJS (${label})`, "crashed", `report ${reason}; exit ${exitLabel(exit)}`);
     return;
   }
+  const mutantCount = Object.values(parsed.value.files).reduce((sum, file) => sum + (file.mutants?.length ?? 0), 0);
+  status(`StrykerJS (${label})`, "ran", `${int(mutantCount)} mutants${partial ? ", partial: stopped at the time cap" : ""}; exit ${exitLabel(exit)}`);
   const totals = zeroCounts();
   const rows = [];
   const survivorsByMutator = {};
@@ -513,8 +578,17 @@ function walk(directory) {
 function bundle(dist, dir) {
   emit("## Web bundle");
   emit();
-  emit(`Build exit code: ${exitLabel(readExit(join(dir, "build.exit")))}.`);
+  const buildExit = readExit(join(dir, "build.exit"));
+  emit(`Build exit code: ${exitLabel(buildExit)}.`);
   emit();
+  const compositionCheck = readJson(join(dir, "chunk-composition.json"));
+  const builds = compositionCheck.ok ? compositionCheck.value.builds ?? [] : [];
+  if (buildExit === null) status("vite build with the composition dump", "did not run", "no exit code recorded");
+  else if (buildExit !== 0) status("vite build with the composition dump", "crashed", `vite build exited ${buildExit}`);
+  else if (!existsSync(dist)) status("vite build with the composition dump", "crashed", "exit 0 but no packages/web/dist");
+  else if (!builds.some((build) => build.label === "main" && (build.chunks ?? []).length > 0)) {
+    status("vite build with the composition dump", "crashed", `exit 0 but the composition dump is ${compositionCheck.ok ? "empty" : compositionCheck.reason}`);
+  } else status("vite build with the composition dump", "ran", `${int(builds.length)} builds (main and workers)`);
   if (!existsSync(dist)) {
     emit(`No build output at ${repoPath(dist)}.`);
     return;
@@ -590,6 +664,8 @@ function migrations(dir, journalPath) {
   const driftExit = readExit(join(dir, "drift.exit"));
   const seconds = (run) => (run.ok && typeof run.value.ms === "number" ? (run.value.ms / 1000).toFixed(1) : "n/a");
   const exit = (run) => (run.ok ? exitLabel(run.value.exit) : "not recorded");
+  const driftValid = drift.ok && typeof drift.value.drift === "boolean";
+  const driftSummary = driftValid ? drift.value.summary ?? {} : {};
   table(["Measure", "Value"], [
     ["Server", server],
     ["Migrations in the journal", int(journalEntries)],
@@ -597,16 +673,38 @@ function migrations(dir, journalPath) {
     ["First run: seconds / exit", `${seconds(first)} / ${exit(first)}`],
     ["Second run (should apply nothing): seconds / exit", `${seconds(second)} / ${exit(second)}`],
     ["Ledger rows after the second run", ledgerSecond],
-    ["Drift between the migrated database and the Drizzle schema", drift.ok ? (drift.value.drift ? "**yes**" : "no") : `not measured (exit ${exitLabel(driftExit)})`],
+    ["Drift between the migrated database and the Drizzle schema", driftValid ? (drift.value.drift ? "**yes**" : "no") : `not measured (exit ${exitLabel(driftExit)})`],
   ]);
-  if (drift.ok) {
+
+  const applied = first.ok && first.value.exit === 0 && journalEntries !== null && ledgerFirst === String(journalEntries);
+  if (!first.ok) status("db:migrate from an empty database", "did not run", "no record of the first run");
+  else if (applied) status("db:migrate from an empty database", "ran", `${ledgerFirst} of ${int(journalEntries)} migrations applied in ${seconds(first)} s`);
+  else status("db:migrate from an empty database", "crashed", `exit ${exit(first)}; ledger ${ledgerFirst} of ${int(journalEntries)}: the drift below compares a partly migrated database`);
+  if (driftValid) status("schema drift comparator", "ran", `drift ${drift.value.drift ? "yes" : "no"}`);
+  else if (driftExit === null) status("schema drift comparator", "did not run", "no exit code recorded");
+  else status("schema drift comparator", "crashed", `exit ${driftExit}; report ${drift.ok ? "has no drift verdict" : drift.reason}`);
+
+  if (driftValid) {
     const sizes = drift.value.sizes ?? {};
-    emit(`Compared ${int(sizes.schemaTables)} schema tables with ${int(sizes.databaseTables)} database tables (${int(sizes.schemaColumns)} and ${int(sizes.databaseColumns)} columns).`);
+    emit(`Compared ${int(sizes.schemaTables)} schema tables with ${int(sizes.databaseTables)} database tables (${int(sizes.schemaColumns)} and ${int(sizes.databaseColumns)} columns; ${int(sizes.schemaChecks)} and ${int(sizes.databaseChecks)} check constraints).`);
     emit();
-    const counts = Object.entries(drift.value.counts ?? {}).filter(([, count]) => count > 0);
-    if (counts.length > 0) table(["Drift category", "Count"], counts.map(([category, count]) => [category, int(count)]));
-    const held = drift.value.informational?.uniqueConstraintsHeldAsUniqueIndex ?? [];
-    if (held.length > 0) emit(`Informational: ${held.length} schema unique constraints exist in the database as unique indexes of the same name.`);
+    const labels = {
+      conflicts: "Conflicts (both declare it, differently)",
+      declaredOnlyInSchema: "Declared in schema.ts, missing in the database",
+      presentOnlyInDatabase: "In the database, not declared in schema.ts",
+      namingOnly: "Same object, different name (not drift)",
+    };
+    const groups = drift.value.groups ?? {};
+    const rows = [];
+    for (const [group, label] of Object.entries(labels)) {
+      rows.push([`**${label}**`, `**${int(driftSummary[group] ?? 0)}**`]);
+      for (const category of groups[group] ?? []) {
+        const count = drift.value.counts?.[category] ?? 0;
+        if (count > 0) rows.push([`&nbsp;&nbsp;${category}`, int(count)]);
+      }
+    }
+    table(["Difference", "Count"], rows);
+    emit("Every item, with both sides' definitions, is in drift.json under `categories`.");
   }
   writeDigest(join(dir, "summary.json"), {
     server,
@@ -615,20 +713,50 @@ function migrations(dir, journalPath) {
     ledgerAfterSecond: ledgerSecond,
     first: first.ok ? first.value : null,
     second: second.ok ? second.value : null,
-    drift: drift.ok ? { drift: drift.value.drift, counts: drift.value.counts } : null,
+    drift: driftValid ? { drift: drift.value.drift, summary: driftSummary, counts: drift.value.counts } : null,
   });
 }
 
 // ---------------------------------------------------------------------------
+// verdict: the job's last step
+// ---------------------------------------------------------------------------
 
-try {
-  if (command === "dead-weight") deadWeight(one("dir"));
-  else if (command === "coverage") coverage(one("label"), many("input"), many("vitest"), one("out"), many("exit-file"));
-  else if (command === "stryker") stryker(one("label"), one("dir"), one("exit-file"), one("log"));
-  else if (command === "bundle") bundle(one("dist"), one("dir"));
-  else if (command === "migrations") migrations(one("dir"), one("journal"));
-  else throw new Error(`Unknown command: ${String(command)}`);
-} catch (error) {
-  emit(`Summary failed: ${error instanceof Error ? error.message : String(error)}`);
+function verdict(file) {
+  const parsed = readJson(file);
+  if (!parsed.ok || !Array.isArray(parsed.value.statuses)) {
+    process.stdout.write(`No verdict file (${file}: ${parsed.ok ? "no statuses" : parsed.reason}): the summary step did not run, so nothing here can be trusted.\n`);
+    return 1;
+  }
+  const failed = parsed.value.statuses.filter((entry) => entry.state !== "ran");
+  for (const entry of parsed.value.statuses) process.stdout.write(`${entry.state.padEnd(11)} ${entry.tool}: ${entry.detail}\n`);
+  if (failed.length > 0) {
+    process.stdout.write(`\n${failed.length} tool(s) produced no usable result; failing the job so a crash cannot look green.\n`);
+    return 1;
+  }
+  process.stdout.write("\nEvery tool ran.\n");
+  return 0;
 }
-flush();
+
+// ---------------------------------------------------------------------------
+
+if (command === "verdict") {
+  process.exitCode = verdict(one("file"));
+} else {
+  summarise();
+}
+
+function summarise() {
+  try {
+    if (command === "dead-weight") deadWeight(one("dir"));
+    else if (command === "coverage") coverage(one("label"), many("input"), many("vitest"), one("out"), many("exit-file"), many("setup-exit-file"));
+    else if (command === "stryker") stryker(one("label"), one("dir"), one("exit-file"), one("log"));
+    else if (command === "bundle") bundle(one("dist"), one("dir"));
+    else if (command === "migrations") migrations(one("dir"), one("journal"));
+    else throw new Error(`Unknown command: ${String(command)}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    emit(`Summary failed: ${message}`);
+    status("summary", "crashed", `the summary itself failed: ${message}`);
+  }
+  flush();
+}
