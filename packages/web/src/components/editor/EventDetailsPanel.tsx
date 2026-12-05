@@ -258,31 +258,38 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // Read now, not after the PATCH, because closing and reopening the sheet
     // while the PATCH is in flight starts a fresh load.
     const before = serverStateRef.current;
+    // Scrub a dangling empty-name contact before the PATCH: the server
+    // schema requires dayOfContact.name to be non-empty (min(1)). An
+    // empty draft should be treated as "no contact" rather than a 400.
+    const payload = normalizeForSave(state);
+    const memoryStep = memoryStepOnSave(memory, payload.dietary?.otherAllergies ?? "", configId);
+    // Only what the person changed is written. The PATCH replaces the whole
+    // instructions blob, and this sheet read it once, when it opened: an
+    // untouched sheet sent again would put that copy back over anything a
+    // colleague has saved since, an allergy note included, with no record
+    // of it. So an unchanged sheet writes nothing, and a change to the
+    // "remember" box alone writes only that. Both blobs share
+    // emptyEventInstructions()'s key order, so string comparison is a
+    // faithful deep-equal here.
+    const changed = before === null || JSON.stringify(before) !== JSON.stringify(payload);
+    if (!changed && memoryStep === "none") return;
     setSaving(true);
     setError(null);
     try {
-      // Scrub a dangling empty-name contact before the PATCH: the server
-      // schema requires dayOfContact.name to be non-empty (min(1)). An
-      // empty draft should be treated as "no contact" rather than a 400.
-      const payload = normalizeForSave(state);
-      const memoryStep = memoryStepOnSave(memory, payload.dietary?.otherAllergies ?? "", configId);
-      if (isLayoutTimelineMutationLocked()) return;
-      await patchConfigMetadata(configId, { instructions: payload });
-      // G4: one Action per changed save. A no-change save still PATCHes
-      // (behaviour untouched) but is not a mutation worth logging. Both
-      // blobs share emptyEventInstructions()'s key order, so string
-      // comparison is a faithful deep-equal here.
-      //
-      // Guarded: the panel survives /plan/A → /plan/B navigation (same
-      // route element, no remount), so a PATCH for A can resolve after the
-      // log has switched to B and serverStateRef holds B's hydration. That
-      // continuation must not append to B's log (the record would be
-      // fabricated from B's data) nor clobber B's baseline. Same-config
-      // close/reopen races stay honest without a guard: re-hydration either
-      // refetches the pre-PATCH blob (the logged inverse is exactly that)
-      // or the post-PATCH blob (the comparison dedups the entry).
-      if (useEditorStore.getState().configId === configId) {
-        if (before === null || JSON.stringify(before) !== JSON.stringify(payload)) {
+      if (changed) {
+        if (isLayoutTimelineMutationLocked()) return;
+        await patchConfigMetadata(configId, { instructions: payload });
+        // G4: one Action per changed save.
+        //
+        // Guarded: the panel survives /plan/A → /plan/B navigation (same
+        // route element, no remount), so a PATCH for A can resolve after the
+        // log has switched to B and serverStateRef holds B's hydration. That
+        // continuation must not append to B's log (the record would be
+        // fabricated from B's data) nor clobber B's baseline. Same-config
+        // close/reopen races stay honest without a guard: re-hydration either
+        // refetches the pre-PATCH blob (the logged inverse is exactly that)
+        // or the post-PATCH blob (a later save compares against that).
+        if (useEditorStore.getState().configId === configId) {
           logPlannerAction({
             intent: "event.details.update",
             tool: "event-details",
@@ -291,10 +298,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             payload: redactAllergyNote({ instructions: payload }),
             inverse: redactAllergyNote({ instructions: before }),
           });
+          serverStateRef.current = payload;
+          // The note is on this layout now, whether or not it came from memory.
+          setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
         }
-        serverStateRef.current = payload;
-        // The note is on this layout now, whether or not it came from memory.
-        setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
       }
       setSavedAt(new Date());
       const memoryError = await applyMemoryStep(memoryStep, configId);

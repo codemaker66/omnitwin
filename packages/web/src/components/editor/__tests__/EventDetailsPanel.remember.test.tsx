@@ -136,6 +136,28 @@ describe("the first ask", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("Your layout is saved, but the note was not remembered. The service is busy. Save again to try once more.");
   });
+
+  it("saving again after that tries the note once more without writing the layout a second time", async () => {
+    // The box started ticked, so after the layout saves nothing on the sheet
+    // differs from what it opened with: the second Save must still do what
+    // the words above promise.
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    rememberMock
+      .mockRejectedValueOnce(new ApiError(503, "The service is busy.", "UNAVAILABLE"))
+      .mockResolvedValueOnce(remembered({ otherAllergies: `${NOTE} One vegan.`, sourceLayout: { id: "cfg-now", name: "This year" } }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    fireEvent.change(await screen.findByDisplayValue(NOTE), { target: { value: `${NOTE} One vegan.` } });
+    expect(box().checked).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/Save again to try once more\./u);
+    expect(patchMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(2); });
+    expect(patchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("the next event", () => {
@@ -201,6 +223,24 @@ describe("taking it back", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(removeMock).toHaveBeenCalledWith(remembered().id); });
     expect(rememberMock).not.toHaveBeenCalled();
+    // Only the box changed: the layout's details, read when the sheet opened,
+    // are not written back over whatever a colleague has saved since.
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it("ticking the box on a note already saved remembers it and writes nothing to the layout", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    expect(box().checked).toBe(false);
+
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
+    expect(rememberMock).toHaveBeenCalledWith("cfg-now");
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(removeMock).not.toHaveBeenCalled();
   });
 
   it("emptying the note on one layout leaves the remembered note alone", async () => {
@@ -231,6 +271,7 @@ describe("who is offered the box", () => {
     render(<EventDetailsPanel open onClose={() => undefined} />);
     await screen.findByDisplayValue(NOTE);
     expect(screen.queryByRole("checkbox", { name: DIETARY_MEMORY_CONSENT.question })).toBeNull();
+    fireEvent.change(screen.getByDisplayValue(NOTE), { target: { value: `${NOTE} One vegan.` } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
     expect(rememberMock).not.toHaveBeenCalled();
