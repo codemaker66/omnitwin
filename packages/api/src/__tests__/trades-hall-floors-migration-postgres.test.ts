@@ -44,9 +44,10 @@ import { migrationText, sqlWithoutComments, tagEndingWith } from "./migration-te
 // holds up a layout save, and gives up on a held lock after its lock_timeout;
 // drizzle's own migrator, with its ledger in the schema, stops on an unknown
 // shape with 0110 still pending and applies it once the row is reconciled. The
-// reverse has the same cases. On the migrated platform database the migration
-// and reverse apply under the real triggers and keys, inside a transaction that
-// is rolled back, and the runner dry-runs by drizzle's own ledger.
+// reverse has the same kinds of case, one per condition of its own guard. On
+// the migrated platform database the migration and reverse apply under the
+// real triggers and keys, inside a transaction that is rolled back, and the
+// runner dry-runs by drizzle's own ledger.
 //
 // Platform gate only: the explicitly owned disposable database. Never .env,
 // never DATABASE_URL.
@@ -604,6 +605,7 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
   it.each([
     { change: "the drawn floor at the seed's size", sql: "UPDATE spaces SET width_m = 13.40, length_m = 11.20 WHERE id = $1", values: () => [] },
     { change: "the drawn floor at a third size", sql: "UPDATE spaces SET width_m = 9.70 WHERE id = $1", values: () => [] },
+    { change: "the drawn floor and its width with another length", sql: "UPDATE spaces SET length_m = 12.10 WHERE id = $1", values: () => [] },
     { change: "the seed outline at the drawn floor's size", sql: "UPDATE spaces SET floor_plan_outline = $2 WHERE id = $1", values: () => [JSON.stringify(FROZEN["reception-room"].seed)] },
     { change: "the seed outline and length with another width", sql: "UPDATE spaces SET floor_plan_outline = $2, width_m = 13.50, length_m = 11.20 WHERE id = $1", values: () => [JSON.stringify(FROZEN["reception-room"].seed)] },
     { change: "the seed outline and width with another length", sql: "UPDATE spaces SET floor_plan_outline = $2, width_m = 13.40, length_m = 11.30 WHERE id = $1", values: () => [JSON.stringify(FROZEN["reception-room"].seed)] },
