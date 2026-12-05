@@ -216,6 +216,16 @@ function isRetriableError(err: unknown): boolean {
   return err.status === 409 && err.code === "RETRY";
 }
 
+/** Whether a queued change keeps its row after this failure: always, unless
+ *  it was refused for a reason that can never change. An expired session
+ *  (401) is no such reason: the client asks for a fresh token for every
+ *  request, so the same change, sent once the hallkeeper is signed in again,
+ *  may land. A change pressed live that meets a 401 is not queued; the page
+ *  says at once that it was not saved. */
+function keepsQueuedRow(err: unknown): boolean {
+  return isRetriableError(err) || (err instanceof ApiError && err.status === 401);
+}
+
 function makeIdempotencyKey(taskId: string, status: OpsTaskStatus): string {
   const suffix = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -445,7 +455,7 @@ async function replayQueuedTaskStatus(presses: TaskPresses, op: QueuedTaskStatus
   try {
     answer = await sendQueuedStatus(op.opsTaskId, input);
   } catch (err) {
-    if (isRetriableError(err)) {
+    if (keepsQueuedRow(err)) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
@@ -792,7 +802,7 @@ export function EventDayOpsPage(): ReactElement {
           await createEventDayIssue(op.eventId, op.input);
           await ackEventDayOp(op.queueKey);
         } catch (err) {
-          if (!isRetriableError(err)) {
+          if (!keepsQueuedRow(err)) {
             await ackEventDayOp(op.queueKey);
           }
         }

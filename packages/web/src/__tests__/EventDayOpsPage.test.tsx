@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { UpdateOpsTaskStatusInputSchema } from "@omnitwin/types";
-import type { ChangeFeedItem, EventDayIssue, EventDayOpsBoard, OpsTask, UpdateOpsTaskStatusInput } from "@omnitwin/types";
+import type {
+  ChangeFeedItem,
+  CreateEventDayIssueInput,
+  EventDayIssue,
+  EventDayOpsBoard,
+  OpsTask,
+  UpdateOpsTaskStatusInput,
+} from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import { getVenue } from "../api/spaces.js";
@@ -2630,6 +2637,63 @@ describe("EventDayOpsPage", () => {
     });
     // It says who hears: the API raises notifications for staff and hallkeepers.
     expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
+  });
+
+  // What the hallkeeper queued stays on the device until it is sent, or is
+  // refused for a reason that can never change. An expired session is no such
+  // reason; wording the issue rules refuse is.
+  describe("a queued change is dropped only by a refusal that can never change", () => {
+    /** The device's real queue behind the module's mocks. */
+    async function deviceQueue(): Promise<ReturnType<typeof createEventDayQueue>> {
+      const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
+      const queue = actual.createEventDayQueue(withBackend<QueuedEventDayOp>(memoryBackend()));
+      mockEnqueueEventDayIssueCreate.mockImplementation((eventId: string, input: CreateEventDayIssueInput) => queue.enqueueIssueCreate(eventId, input));
+      mockEnqueueEventDayTaskStatus.mockImplementation((opsTaskId: string, input: UpdateOpsTaskStatusInput) => queue.enqueueTaskStatus(opsTaskId, input));
+      mockListPendingEventDayOps.mockImplementation(queue.list);
+      mockAckEventDayOp.mockImplementation(queue.ack);
+      mockAckEventDayOpIf.mockImplementation(queue.ackIf);
+      return queue;
+    }
+
+    /** Comes back online, and waits for the drain to finish (it reads the board last). */
+    async function comeBackOnline(): Promise<void> {
+      const readsBefore = mockGetEventDayOpsBoard.mock.calls.length;
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await waitFor(() => { expect(mockGetEventDayOpsBoard.mock.calls.length).toBeGreaterThan(readsBefore); });
+      await waitFor(() => { expect(screen.getByRole("button", { name: "Sync pending event-day changes" }).getAttribute("aria-busy")).toBe("false"); });
+    }
+
+    const queuedIssue = { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const };
+
+    it("keeps a queued issue and task status the server answers 401, and sends both once signed in again", async () => {
+      const queue = await deviceQueue();
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-the-session-ended" });
+      const expired = new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED");
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockRejectedValue(expired);
+      mockUpdateOpsTaskStatus.mockRejectedValue(expired);
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+      expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
+      expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
+      expect(screen.getByText("2 pending sync")).toBeTruthy();
+
+      // Signed in again: the next sync sends both, and only then are they acked.
+      mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
+      mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue).toHaveBeenLastCalledWith(EVENT_ID, queuedIssue);
+      expect(mockUpdateOpsTaskStatus).toHaveBeenLastCalledWith(
+        TASK_ID,
+        expect.objectContaining({ status: "done", idempotencyKey: "queued-before-the-session-ended" }),
+      );
+      expect(await queue.list()).toEqual([]);
+      await waitFor(() => { expect(screen.getByText("Synced")).toBeTruthy(); });
+    });
   });
 
   // --- Ship Friday, gate line 21 and decision 7 ---------------------------
