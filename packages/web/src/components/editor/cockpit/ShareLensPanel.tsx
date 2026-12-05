@@ -1,7 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type ReactElement } from "react";
 import { Share2 } from "lucide-react";
 import { ActivityIndicator } from "../../shared/Activity.js";
-import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld } from "@omnitwin/types";
+import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld, polygonAreaM2 } from "@omnitwin/types";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { SeatShortfallFix } from "./SeatShortfallFix.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -170,18 +170,27 @@ function StaffShareLens(): ReactElement {
     });
   }, [ask, placedItems, plannedGuestCount]);
 
+  // A shaped room's line gives its drawn floor's area, not its bounds' (the
+  // Robert Adam Room's two sections are 110 m², its bounds 145 m²).
+  const floorAreaM2 = useMemo(() => {
+    const floor = dimensions.floor;
+    if (floor === undefined) return null;
+    return polygonAreaM2(floor.outline.map(([x, z]) => ({ x, y: z }))) / (RENDER_SCALE * RENDER_SCALE);
+  }, [dimensions]);
+
   const draft = useMemo(
     () => buildShareProposalDraft({
       placedItems,
       roomWidthM: dimensions.width / RENDER_SCALE,
       roomLengthM: dimensions.length / RENDER_SCALE,
+      roomFloorAreaM2: floorAreaM2,
       plannedGuestCount,
       titleOverride: eventTitle,
       roomName,
       published,
       roomSizeWithheld,
     }),
-    [placedItems, dimensions, plannedGuestCount, eventTitle, roomName, published, roomSizeWithheld],
+    [placedItems, dimensions, floorAreaM2, plannedGuestCount, eventTitle, roomName, published, roomSizeWithheld],
   );
 
   const canShare = venueId !== null && configId !== null;

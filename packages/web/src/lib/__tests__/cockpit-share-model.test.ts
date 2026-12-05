@@ -104,6 +104,19 @@ describe("buildShareProposalDraft", () => {
       .toBe("21.0 m × 10.0 m floor · 210 m²");
   });
 
+  // A shaped room states its drawn floor's area, not its bounds' (T-773): the
+  // registry's Robert Adam Room is 109.61 m² within 11.4 by 12.7 m, the Saloon
+  // 86.43 m² within 13.1 by 6.9 m.
+  it("states a shaped room's drawn floor area, and width times length for a rectangle", () => {
+    const bare = { ...ROOM, placedItems: [], plannedGuestCount: null, titleOverride: null };
+    expect(buildShareProposalDraft({ ...bare, roomWidthM: 11.4, roomLengthM: 12.7, roomFloorAreaM2: 109.61 }).roomSummary)
+      .toBe("11.4 m × 12.7 m floor · 110 m²");
+    expect(buildShareProposalDraft({ ...bare, roomWidthM: 13.1, roomLengthM: 6.9, roomFloorAreaM2: 86.43 }).roomSummary)
+      .toBe("13.1 m × 6.9 m floor · 86 m²");
+    expect(buildShareProposalDraft({ ...bare, roomWidthM: 13.1, roomLengthM: 6.9, roomFloorAreaM2: null }).roomSummary)
+      .toBe("13.1 m × 6.9 m floor · 90 m²");
+  });
+
   // Blake's decision of 5 December 2026: a new proposal gives no size for the Trades Hall Reception Room.
   it("gives no room summary for a room whose size is withheld, and changes nothing else", () => {
     const items = [...place(roundTable(), 6), ...place(chair(), 60)];

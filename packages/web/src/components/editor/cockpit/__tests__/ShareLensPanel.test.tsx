@@ -45,6 +45,8 @@ import { createTableGroup } from "../../../../lib/table-group.js";
 import { seatingCountsFromPlacedItems } from "../../../../lib/seating-counts.js";
 import type { PlacedItem } from "../../../../lib/placement.js";
 import { rememberVenueSlug, resetTradesHallVenueReads } from "../../../../hooks/use-trades-hall-venue.js";
+import { roomGeometries } from "../../../../data/room-geometries.js";
+import { plannerRoomOf } from "../../../../lib/room-floor.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -278,6 +280,25 @@ describe("ShareLensPanel", () => {
     await act(async () => { await Promise.resolve(); });
     if (roomSummary === null) expect(screen.queryByText(/m² *$/u)).toBeNull();
     else expect(screen.getByText(roomSummary)).toBeTruthy();
+    expect(await sentRoomSummary()).toBe(roomSummary);
+    resetTradesHallVenueReads();
+  });
+
+  // A shaped room's line gives the planner's drawn floor's area, not its
+  // bounds' (T-773): the record says the other rooms state their drawn floor.
+  it.each([
+    ["Robert Adam Room", "robert-adam-room", "11.4 m × 12.7 m floor · 110 m²"],
+    ["Saloon", "saloon", "13.1 m × 6.9 m floor · 86 m²"],
+  ] as const)("states the %s's drawn floor area in its room line", async (name, slug, roomSummary) => {
+    resetTradesHallVenueReads();
+    rememberVenueSlug("v1", "trades-hall-glasgow");
+    shareRoom(slug);
+    const geometry = roomGeometries[name];
+    if (geometry === undefined) throw new Error(`No drawn walls for ${name}`);
+    useRoomDimensionsStore.setState({ dimensions: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight) });
+    render(<ShareLensPanel />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText(roomSummary)).toBeTruthy();
     expect(await sentRoomSummary()).toBe(roomSummary);
     resetTradesHallVenueReads();
   });

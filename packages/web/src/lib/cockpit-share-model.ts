@@ -88,6 +88,10 @@ export interface ShareDraftInput {
   readonly published?: PublishedCapacityAnswer;
   /** The room's size is withheld from what a client reads, so the draft gives none. */
   readonly roomSizeWithheld?: boolean;
+  /** The planner's floor's area in square metres, for a room whose walls are
+   *  not the rectangle of its width and length; the room line states it. Width
+   *  times length otherwise. */
+  readonly roomFloorAreaM2?: number | null;
 }
 
 /** Join phrases as a natural English list ("a, b and c"). */
@@ -167,8 +171,9 @@ function buildLayoutSummary(
   return parts.join(" · ");
 }
 
-function buildRoomSummary(roomWidthM: number, roomLengthM: number): string {
-  const area = Math.round(roomWidthM * roomLengthM);
+/** The room line: its bounds, and its floor's area (the planner's floor for a shaped room, else width times length). */
+function buildRoomSummary(roomWidthM: number, roomLengthM: number, floorAreaM2: number | null): string {
+  const area = Math.round(floorAreaM2 ?? roomWidthM * roomLengthM);
   return `${roomWidthM.toFixed(1)} m × ${roomLengthM.toFixed(1)} m floor · ${String(area)} m²`;
 }
 
@@ -208,7 +213,7 @@ export function buildShareProposalDraft(input: ShareDraftInput): ShareProposalDr
 
   return {
     title,
-    roomSummary: input.roomSizeWithheld === true ? null : buildRoomSummary(input.roomWidthM, input.roomLengthM),
+    roomSummary: input.roomSizeWithheld === true ? null : buildRoomSummary(input.roomWidthM, input.roomLengthM, input.roomFloorAreaM2 ?? null),
     layoutSummary: buildLayoutSummary(
       seating.roundTables,
       seating.banquetTables,
