@@ -103,6 +103,16 @@ function progressUrl(configId: string, eventId: string | null | undefined): stri
   return `${API_URL}/hallkeeper/${configId}/progress${query}`;
 }
 
+/** Headers for one progress request, with a token asked for now. A sync sends
+ *  its queued ticks one after another, which takes a while on a weak signal:
+ *  a token read once at the start can lapse before the last of them goes. */
+async function progressHeaders(): Promise<Record<string, string>> {
+  const token = await getAuthToken();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token !== null) headers["Authorization"] = `Bearer ${token}`;
+  return headers;
+}
+
 /** The event a queued tick belongs to. A tick queued before ticks carried an
  *  event has none recorded; it was made on the sheet now open, so it is that
  *  sheet's. */
@@ -612,8 +622,12 @@ export function HallkeeperPage(): React.ReactElement {
       // The server actively REJECTED the toggle (revoked access, deleted
       // row, bad payload). Replaying it could never succeed, so don't
       // queue a poison op — revert the optimistic flip so the UI stays
-      // honest about what the server actually holds.
-      if (result.status !== null && isReplayStatusTerminal(result.status)) {
+      // honest about what the server actually holds. A 401 (the session
+      // has ended) is reverted too, not queued: the hallkeeper is told at
+      // once, as the Day Board tells them, rather than left ticking rows
+      // that wait for a sign-in nobody has asked for. A tick already queued
+      // that meets a 401 on replay is kept (resolveReplayDisposition).
+      if (result.status === 401 || (result.status !== null && isReplayStatusTerminal(result.status))) {
         rollback();
         return;
       }
@@ -651,7 +665,9 @@ export function HallkeeperPage(): React.ReactElement {
   // (`checked: desiredChecked`), which converges on the user's intent
   // regardless of any change between the read and the write (no toggle
   // TOCTOU). Successful and terminally-rejected replays are dropped;
-  // network/5xx failures stay queued for the next try.
+  // network/5xx failures, and a 401 (a session that has ended or a token
+  // that lapsed), stay queued for the next try. Every request asks for its
+  // own token (progressHeaders).
   //
   // `untaggedEventId` is the event a tick queued before ticks carried one
   // goes to: the open sheet's, and such a tick is only ever drained there.
@@ -665,9 +681,6 @@ export function HallkeeperPage(): React.ReactElement {
     const replays = { answered: false };
     try {
       if (mountedRef.current) setSyncingConfigs((previous) => new Set(previous).add(sheetId));
-      const token = await getAuthToken();
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token !== null) headers["Authorization"] = `Bearer ${token}`;
 
       // Ticks belong to an event, so each event's queued ticks are
       // reconciled against that event's own server truth and replayed
@@ -685,7 +698,7 @@ export function HallkeeperPage(): React.ReactElement {
         // event's ops queued rather than guessing and dropping edits.
         let serverChecked: Set<string>;
         try {
-          const stateRes = await fetch(progressUrl(sheetId, scopeEventId), { headers });
+          const stateRes = await fetch(progressUrl(sheetId, scopeEventId), { headers: await progressHeaders() });
           if (!stateRes.ok) continue;
           const stateJson = (await stateRes.json()) as { data: { checked: Record<string, string> } };
           serverChecked = new Set(Object.keys(stateJson.data.checked));
@@ -714,7 +727,8 @@ export function HallkeeperPage(): React.ReactElement {
             let result: ReplayResult;
             try {
               const res = await fetch(progressUrl(op.configId, scopeEventId), {
-                method: "PATCH", headers, body: JSON.stringify({ rowKey: op.rowKey, checked: op.desiredChecked }),
+                method: "PATCH", headers: await progressHeaders(),
+                body: JSON.stringify({ rowKey: op.rowKey, checked: op.desiredChecked }),
               });
               result = { ok: res.ok, status: res.status };
             } catch {

@@ -206,10 +206,16 @@ describe("a row's writes take turns", () => {
 });
 
 describe("isReplayStatusTerminal", () => {
-  it("treats 4xx (except 408/429) as terminal — the op can never succeed", () => {
-    for (const status of [400, 401, 403, 404, 409, 410, 422]) {
+  it("treats 4xx (except 401/408/429) as terminal — the op can never succeed", () => {
+    for (const status of [400, 403, 404, 409, 410, 422]) {
       expect(isReplayStatusTerminal(status)).toBe(true);
     }
+  });
+
+  it("treats 401 as retriable: the session has ended, the tick has not been refused", () => {
+    // The API answers an expired or missing token 401. The same tick, sent
+    // once the hallkeeper is signed in again, lands.
+    expect(isReplayStatusTerminal(401)).toBe(false);
   });
 
   it("treats 408 (timeout) and 429 (rate limited) as retriable", () => {
@@ -242,6 +248,10 @@ describe("resolveReplayDisposition", () => {
   it("drops (acks) a terminal 4xx so it can't poison the queue forever", () => {
     expect(resolveReplayDisposition({ ok: false, status: 403 })).toBe("ack");
     expect(resolveReplayDisposition({ ok: false, status: 404 })).toBe("ack");
+  });
+
+  it("keeps a replay the server answers 401 queued, for when the hallkeeper is signed in again", () => {
+    expect(resolveReplayDisposition({ ok: false, status: 401 })).toBe("keep");
   });
 
   it("keeps a retriable failure (5xx / 408 / 429) queued", () => {
