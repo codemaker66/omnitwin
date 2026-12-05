@@ -1,7 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type ReactElement } from "react";
 import { Share2 } from "lucide-react";
 import { ActivityIndicator } from "../../shared/Activity.js";
-import { ProposalVersionPayloadSchema, isTradesHallRoomSizeWithheld } from "@omnitwin/types";
+import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld } from "@omnitwin/types";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { SeatShortfallFix } from "./SeatShortfallFix.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -11,7 +11,7 @@ import { useEditorStore } from "../../../stores/editor-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useShareStore } from "../../../stores/share-store.js";
 import { usePlannerTruth } from "../../../hooks/use-planner-truth.js";
-import { useTradesHallVenueStatus } from "../../../hooks/use-trades-hall-venue.js";
+import { useVenueSlug } from "../../../hooks/use-trades-hall-venue.js";
 import { RENDER_SCALE } from "../../../constants/scale.js";
 import { plannerLayoutStyle, publishedFormatForStyle } from "../../../lib/planner-truth.js";
 import { seatingCountsFromPlacedItems } from "../../../lib/seating-counts.js";
@@ -148,12 +148,14 @@ function StaffShareLens(): ReactElement {
   // The capacity line states the venue's published figure, never a computed one.
   const { published, roomName, ask } = usePlannerTruth();
   // A Trades Hall room whose size is withheld (the Reception Room) gets no size
-  // line in what the client reads, and none until the venue read says the room
-  // is another venue's.
+  // line, keyed by the venue's database slug as the API keys it, and none until
+  // the venue read names another venue: this is a preview, and the API decides
+  // what a version stores (it stores no room line for that room).
   const roomSlug = useEditorStore((state) => state.space?.slug ?? null);
   const roomVenueId = useEditorStore((state) => state.space?.venueId ?? state.venueId);
-  const roomVenueStatus = useTradesHallVenueStatus(roomVenueId);
-  const roomSizeWithheld = roomSlug !== null && isTradesHallRoomSizeWithheld(roomSlug) && roomVenueStatus !== "other";
+  const roomVenue = useVenueSlug(roomVenueId);
+  const roomSizeWithheld = roomSlug !== null && isTradesHallRoomSizeWithheld(roomSlug)
+    && !(roomVenue.status === "read" && roomVenue.slug !== TRADES_HALL_DATABASE_VENUE_SLUG);
   // When the tables are full and there is no room for another, the shortfall
   // fix names the person to ask; the capacity note above already gives the
   // published figure.

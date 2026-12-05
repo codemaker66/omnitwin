@@ -10,11 +10,17 @@ const mocks = vi.hoisted(() => ({
   transitionProposal: vi.fn(),
   createProposalShareToken: vi.fn(),
   listPlanViewLinks: vi.fn(),
+  getVenue: vi.fn(),
 }));
 // A visitor's view-only links list the plan's working links; no network here.
 vi.mock("../../../../api/plan-view.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../../api/plan-view.js")>(),
   listPlanViewLinks: mocks.listPlanViewLinks,
+}));
+// The venue read: answered per test (rememberVenueSlug), else this mock.
+vi.mock("../../../../api/spaces.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../api/spaces.js")>(),
+  getVenue: mocks.getVenue,
 }));
 vi.mock("../../../../api/proposals.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../api/proposals.js")>();
@@ -38,7 +44,7 @@ import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../../../../lib/catalog
 import { createTableGroup } from "../../../../lib/table-group.js";
 import { seatingCountsFromPlacedItems } from "../../../../lib/seating-counts.js";
 import type { PlacedItem } from "../../../../lib/placement.js";
-import { rememberTradesHallVenue, resetTradesHallVenueReads } from "../../../../hooks/use-trades-hall-venue.js";
+import { rememberVenueSlug, resetTradesHallVenueReads } from "../../../../hooks/use-trades-hall-venue.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -53,6 +59,9 @@ beforeEach(() => {
   mocks.createProposalShareToken.mockReset();
   mocks.listPlanViewLinks.mockReset();
   mocks.listPlanViewLinks.mockResolvedValue([]);
+  mocks.getVenue.mockReset();
+  // No API here: a venue no test answered cannot be read.
+  mocks.getVenue.mockRejectedValue(new Error("No API in this test"));
   usePlacementStore.setState({ placedItems: [] });
   useCockpitStore.getState().reset();
   useShareStore.getState().reset();
@@ -215,15 +224,7 @@ describe("ShareLensPanel", () => {
     expect(screen.getByTestId("share-another-hint").textContent).toBe("Another link starts a new proposal. This one stays in Proposals.");
   });
 
-  // Blake's decision of 5 December 2026: a new proposal gives no size for the Trades Hall Reception Room; another
-  // room's version states its size as before.
-  it.each([
-    ["the Trades Hall Reception Room", "reception-room", true, null],
-    ["the Trades Hall Saloon", "saloon", true, "13.1 m × 6.9 m floor · 90 m²"],
-    ["another venue's Reception Room", "reception-room", false, "13.1 m × 6.9 m floor · 90 m²"],
-  ] as const)("sends %s's version with the room size it may state", async (_room, slug, tradesHall, roomSummary) => {
-    resetTradesHallVenueReads();
-    rememberTradesHallVenue("v1", tradesHall);
+  function shareRoom(slug: string): void {
     signInStaff();
     useRoomDimensionsStore.setState({ dimensions: { width: 13.1, length: 6.9, height: 5 } });
     useEditorStore.setState({ configId: CONFIG_ID, space: {
@@ -235,15 +236,49 @@ describe("ShareLensPanel", () => {
     mocks.createProposalVersion.mockResolvedValue({});
     mocks.transitionProposal.mockResolvedValue({});
     mocks.createProposalShareToken.mockResolvedValue({ token: "tok", shareUrl: "/proposal-share/tok", tokenPrefix: "tok", proposal: {} });
+  }
+
+  async function sentRoomSummary(): Promise<string | null> {
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1); });
+    const payload = mocks.createProposalVersion.mock.calls[0]?.[1] as { roomSummary?: string | null } | undefined;
+    return payload?.roomSummary ?? null;
+  }
+
+  // While the venue read is in flight or has failed, the preview withholds the
+  // Reception Room's line; the API decides what the version stores.
+  it.each([
+    ["still being read", () => new Promise<never>(() => undefined)],
+    ["unreadable", () => Promise.reject(new Error("offline"))],
+  ] as const)("withholds the Reception Room's size while the venue read is %s", async (_state, read) => {
+    resetTradesHallVenueReads();
+    mocks.getVenue.mockImplementation(read);
+    shareRoom("reception-room");
+    render(<ShareLensPanel />);
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.getVenue).toHaveBeenCalledWith("v1");
+    expect(screen.queryByText(/m² *$/u)).toBeNull();
+    expect(await sentRoomSummary()).toBeNull();
+    resetTradesHallVenueReads();
+  });
+
+  // Blake's decision of 5 December 2026: a new proposal gives no size for the Trades Hall Reception Room; another
+  // room's version states its size as before. Keyed by the venue's database slug alone, as the API keys it.
+  it.each([
+    ["the Trades Hall Reception Room", "reception-room", "trades-hall-glasgow", null],
+    ["the Trades Hall Saloon", "saloon", "trades-hall-glasgow", "13.1 m × 6.9 m floor · 90 m²"],
+    ["another venue's Reception Room", "reception-room", "another-venue", "13.1 m × 6.9 m floor · 90 m²"],
+    ["the Reception Room of a venue slugged as the asset namespace", "reception-room", "trades-hall", "13.1 m × 6.9 m floor · 90 m²"],
+  ] as const)("sends %s's version with the room size it may state", async (_room, slug, venueSlug, roomSummary) => {
+    resetTradesHallVenueReads();
+    rememberVenueSlug("v1", venueSlug);
+    shareRoom(slug);
     render(<ShareLensPanel />);
     // The venue read settles before the version is built.
     await act(async () => { await Promise.resolve(); });
     if (roomSummary === null) expect(screen.queryByText(/m² *$/u)).toBeNull();
     else expect(screen.getByText(roomSummary)).toBeTruthy();
-    fireEvent.click(screen.getByTestId("share-create"));
-    await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1); });
-    const payload = mocks.createProposalVersion.mock.calls[0]?.[1] as { roomSummary?: string | null } | undefined;
-    expect(payload?.roomSummary ?? null).toBe(roomSummary);
+    expect(await sentRoomSummary()).toBe(roomSummary);
     resetTradesHallVenueReads();
   });
 
