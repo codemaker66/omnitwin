@@ -176,16 +176,16 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
   });
 
   it("runs only against the host the operator names, and never repeats the URL in a refusal", () => {
-    const url = "postgresql://user:secret@db.example:5432/app";
-    expect(checkTarget(url, "db.example")).toBe(url);
+    const url = "postgresql://user:secret@db-host:5432/app";
+    expect(checkTarget(url, "db-host")).toBe(url);
     const refusals: [string | undefined, string, RegExp][] = [
-      [undefined, "db.example", /DATABASE_URL is required/u],
-      ["  ", "db.example", /DATABASE_URL is required/u],
-      ["not a url", "db.example", /not a URL/u],
+      [undefined, "db-host", /DATABASE_URL is required/u],
+      ["  ", "db-host", /DATABASE_URL is required/u],
+      ["not a url", "db-host", /not a URL/u],
       [url, "other.example", /--host does not name/u],
-      [url, "DB.EXAMPLE", /--host does not name/u],
-      ["postgresql://user:secret@db.example/app?host=other.example", "db.example", /names a host in its query/u],
-      ["postgresql://user:secret@db.example/app?hostaddr=10.0.0.9", "db.example", /names a host in its query/u],
+      [url, "DB-HOST", /--host does not name/u],
+      ["postgresql://user:secret@db-host/app?host=other.example", "db-host", /names a host in its query/u],
+      ["postgresql://user:secret@db-host/app?hostaddr=10.0.0.9", "db-host", /names a host in its query/u],
     ];
     for (const [databaseUrl, host, message] of refusals) {
       let refused: unknown;
@@ -197,12 +197,12 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
   });
 
   it("carries the operator's tag, --apply and checked target into the run", () => {
-    const env = { DATABASE_URL: "postgresql://user:secret@db.example/app" };
-    expect(operatorRun(["0110_trades_hall_drawn_floors", "--host", "db.example"], env))
+    const env = { DATABASE_URL: "postgresql://user:secret@db-host/app" };
+    expect(operatorRun(["0110_trades_hall_drawn_floors", "--host", "db-host"], env))
       .toEqual({ tag: "0110_trades_hall_drawn_floors", apply: false, databaseUrl: env.DATABASE_URL });
-    expect(operatorRun(["0110_trades_hall_drawn_floors", "--host", "db.example", "--apply"], env).apply).toBe(true);
+    expect(operatorRun(["0110_trades_hall_drawn_floors", "--host", "db-host", "--apply"], env).apply).toBe(true);
     expect(() => operatorRun(["0110_trades_hall_drawn_floors", "--host", "other.example", "--apply"], env)).toThrow(ReverseRefused);
-    expect(() => operatorRun(["0110_trades_hall_drawn_floors", "--host", "db.example"], {})).toThrow(ReverseRefused);
+    expect(() => operatorRun(["0110_trades_hall_drawn_floors", "--host", "db-host"], {})).toThrow(ReverseRefused);
   });
 
   it("reads its operator's arguments strictly: one tag, a named host, --apply only when asked", () => {
