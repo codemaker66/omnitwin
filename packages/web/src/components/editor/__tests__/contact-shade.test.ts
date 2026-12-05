@@ -5,7 +5,7 @@ import {
   createContactShadowMesh, fillContactShadows, shadowReach, type ContactShadowShape,
 } from "../FurnitureContactShadows.js";
 import { CATALOGUE_ITEMS, getCatalogueItemBySlug, type CatalogueItem } from "../../../lib/catalogue.js";
-import { createPlacedItem } from "../../../lib/placement.js";
+import { computeSurfaceHeight, createPlacedItem, type PlacedItem } from "../../../lib/placement.js";
 import { compileTsl } from "../../../test/tsl-eval.js";
 import { TargetSafeMRTNode } from "../../../lib/target-safe-mrt.js";
 
@@ -168,7 +168,8 @@ describe("the soft shade round a piece goes with its height (#513's review, FV1)
       // The same piece on a staging deck keeps its contact line alone (GD3).
       expect(shapeOf(slug, clothed, 0.4).ambient, slug).toBe(0);
     }
-    // The line: at it, the shade is kept; a centimetre over it, the contact line alone.
+    // The line: 0.1 m, two panels' height. At it, the shade is kept; a centimetre over it, the contact line alone.
+    expect(SOFT_SHADE_UP_TO).toBe(0.1);
     expect(shapeOf("chiavari-chair", false, SOFT_SHADE_UP_TO).ambient).toBe(1);
     expect(shapeOf("chiavari-chair", false, SOFT_SHADE_UP_TO + 0.01).ambient).toBe(0);
     // Of everything a piece can stand on (the staging pieces, and tables for what may stand on a table), the dance
@@ -176,6 +177,39 @@ describe("the soft shade round a piece goes with its height (#513's review, FV1)
     const supports = CATALOGUE_ITEMS.filter((item) => item.category === "stage" || item.category === "table");
     expect(supports.length).toBeGreaterThan(5);
     expect(supports.filter((item) => item.height <= SOFT_SHADE_UP_TO).map((item) => item.slug)).toEqual(["dancefloor-panel"]);
+  });
+
+  it("keeps the shade of a chair the planner seats on one or two dance-floor panels, not on three or on a panel on a deck (T-790)", () => {
+    // Every piece seated by the planner's own surface rule: a stage piece may stand on another, so panels stack 5 cm at
+    // a time and a panel may stand on a 0.4 m deck; a chair takes the highest surface under it. Each stack 10 m from the
+    // next, so no chair stands over another stack. Two of them use a panel scale only a legacy layout can still hold.
+    const placed: PlacedItem[] = [];
+    const seat = (slug: string, x: number, scale?: number): PlacedItem => {
+      const item = piece(slug);
+      const y = computeSurfaceHeight(x, 0, item, placed, new Set<string>());
+      const one: PlacedItem = { ...createPlacedItem(item.id, x, 0, 0, null, y), ...(scale === undefined ? {} : { scale }) };
+      placed.push(one);
+      return one;
+    };
+    const stacks: readonly (readonly [string, readonly (readonly [string, number?])[]])[] = [
+      ["one panel", [["dancefloor-panel"]]],
+      ["two panels", [["dancefloor-panel"], ["dancefloor-panel"]]],
+      ["three panels", [["dancefloor-panel"], ["dancefloor-panel"], ["dancefloor-panel"]]],
+      ["a panel on a deck", [["platform"], ["dancefloor-panel"]]],
+      ["a panel at twice its size", [["dancefloor-panel", 2]]],
+      ["a panel past twice its size", [["dancefloor-panel", 2.05]]],
+    ];
+    const chairs = stacks.map(([, under], i) => {
+      for (const [slug, scale] of under) seat(slug, i * 10, scale);
+      return seat("chiavari-chair", i * 10);
+    });
+    // Where the planner seats each chair: 5 and 10 cm, then 15; the deck's 0.4 m and a panel; 10 cm, then 10.25.
+    [0.05, 0.1, 0.15, 0.45, 0.1, 0.1025].forEach((y, i) => { expect(chairs[i]?.y, stacks[i]?.[0]).toBeCloseTo(y, 12); });
+    // The share of the soft shade each is drawn with, as the fill writes it for the shader: kept to two panels' height.
+    const buffers = createContactShadowMesh(placed.length);
+    expect(fillContactShadows(buffers, placed, null)).toBe(placed.length);
+    expect(chairs.map((chair) => buffers.shape.getW(placed.indexOf(chair)))).toEqual([1, 1, 0, 0, 1, 0]);
+    buffers.mesh.geometry.dispose();
   });
 
   it("is a shade, not a surface: what lies behind keeps its own normal and motion for the occlusion (#513's delta, GD3)", () => {
