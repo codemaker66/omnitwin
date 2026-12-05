@@ -15,7 +15,7 @@ import { databasePersistence } from "../routes/webhooks.js";
 // ---------------------------------------------------------------------------
 
 type Step =
-  | "read email" | "begin" | "lock email" | "lock account" | "read row" | "unlink" | "layouts"
+  | "read email" | "begin" | "lock email" | "lock account" | "read row" | "unlink" | "layouts" | "enquiries"
   | "invitations" | "memberships" | "recorded?" | "record" | "commit" | "rollback";
 
 const STEPS: readonly (readonly [Step, RegExp])[] = [
@@ -28,6 +28,7 @@ const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["read row", /^select .+ from "users" where "users"\."clerk_id" = \$1 .*for update$/],
   ["unlink", /^update "users" set /],
   ["layouts", /^update "configurations" set /],
+  ["enquiries", /^update "enquiries" set /],
   ["invitations", /^update "user_invitations" set /],
   ["memberships", /^update "workspace_memberships" set /],
   ["recorded?", /^select "id" from "general_audit_log"/],
@@ -49,6 +50,7 @@ interface Script {
   readonly emails: readonly (string | null)[];
   readonly rows: readonly (Row | null)[];
   readonly layoutIds?: readonly string[];
+  readonly enquiryIds?: readonly string[];
   readonly invitationIds?: readonly string[];
   readonly membershipIds?: readonly string[];
   readonly recorded?: boolean;
@@ -68,6 +70,7 @@ function recordingDatabase(script: Script): { readonly db: Database; readonly se
         return row === null ? [] : [[row.id, row.email, row.role, row.venueId, row.platformRole]];
       }
       case "layouts": return (script.layoutIds ?? []).map((id) => [id]);
+      case "enquiries": return (script.enquiryIds ?? []).map((id) => [id]);
       case "invitations": return (script.invitationIds ?? []).map((id) => [id]);
       case "memberships": return (script.membershipIds ?? []).map((id) => [id]);
       case "recorded?": return script.recorded === true ? [["record-1"]] : [];
@@ -92,6 +95,10 @@ const address = (name: string): string => `${name}@offboarding.invalid`;
 
 const STAFF: Row = { id: "user-row-1", email: address("leaving"), role: "staff", venueId: "venue-1", platformRole: "none" };
 const WHEN = new Date("2026-12-05T09:00:00.000Z");
+const MEMBERSHIPS_STATEMENT = 'update "workspace_memberships" set "status" = $1, "updated_at" = $2 where '
+  + '(("workspace_memberships"."user_id" = $3 and "workspace_memberships"."status" in ($4, $5)) or '
+  + '("workspace_memberships"."user_id" is null and "workspace_memberships"."email" = $6 and '
+  + '"workspace_memberships"."status" = $7)) returning "id"';
 
 function steps(sent: readonly Sent[]): Step[] {
   return sent.map((statement) => statement.step);
@@ -112,44 +119,54 @@ function recordOf(sent: readonly Sent[]): unknown {
 describe("the user.deleted persistence", () => {
   it("takes the email's lock, then the account's, reads the row for update, keys every write by it, and records last", async () => {
     const { db, sent } = recordingDatabase({ emails: [STAFF.email], rows: [STAFF], layoutIds: ["layout-1"],
-      invitationIds: ["invitation-1"], membershipIds: ["membership-1", "membership-2"] });
+      enquiryIds: ["enquiry-1"], invitationIds: ["invitation-1"], membershipIds: ["membership-1", "membership-2"] });
 
     await databasePersistence(db).unlinkUser("user_clerk_1", WHEN);
 
     expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts",
-      "invitations", "memberships", "recorded?", "record", "commit"]);
+      "enquiries", "invitations", "memberships", "recorded?", "record", "commit"]);
     expect(only(sent, "lock email").params).toEqual([STAFF.email]);
     expect(only(sent, "lock account").params).toContain("clerk-account:user_clerk_1");
     expect(only(sent, "unlink").params).toEqual(expect.arrayContaining(["client", "none", STAFF.id]));
     expect(only(sent, "unlink").text).toMatch(/where "users"\."id" = \$\d+$/);
     expect(only(sent, "layouts").text).toBe('update "configurations" set "user_id" = $1 where "configurations"."user_id" = $2 returning "id"');
     expect(only(sent, "layouts").params).toEqual([null, STAFF.id]);
+    expect(only(sent, "enquiries").text).toBe('update "enquiries" set "user_id" = $1 where "enquiries"."user_id" = $2 returning "id"');
+    expect(only(sent, "enquiries").params).toEqual([null, STAFF.id]);
     expect(only(sent, "invitations").params).toEqual(expect.arrayContaining(["revoked", STAFF.email, "pending"]));
-    expect(only(sent, "memberships").params).toEqual(expect.arrayContaining(["removed", STAFF.id, "active", "invited", STAFF.email]));
+    // The row's active and invited memberships by its id; by email, only invited ones no user ever connected.
+    expect(only(sent, "memberships").text).toBe(MEMBERSHIPS_STATEMENT);
+    expect(only(sent, "memberships").params).toEqual(["removed", WHEN.toISOString(), STAFF.id, "active", "invited",
+      STAFF.email, "invited"]);
     expect(recordOf(sent)).toEqual({ userId: STAFF.id, role: "staff", venueId: "venue-1", platformRole: "none",
-      layoutIds: ["layout-1"], membershipIds: ["membership-1", "membership-2"], invitationIds: ["invitation-1"] });
+      layoutIds: ["layout-1"], enquiryIds: ["enquiry-1"], membershipIds: ["membership-1", "membership-2"],
+      invitationIds: ["invitation-1"] });
     expect(only(sent, "record").params).toContain(
       "Clerk deleted this account; its user was unlinked, lost the access this record lists, and cannot be linked to it again.");
   });
 
-  it("leaves a customer's own layouts with them", async () => {
+  it("leaves a customer's own layouts and enquiries with them", async () => {
     const client: Row = { id: "user-row-2", email: address("customer"), role: "client", venueId: null, platformRole: "none" };
     const { db, sent } = recordingDatabase({ emails: [client.email], rows: [client] });
 
     await databasePersistence(db).unlinkUser("user_clerk_2", WHEN);
 
     expect(steps(sent)).not.toContain("layouts");
-    expect(recordOf(sent)).toMatchObject({ layoutIds: [], membershipIds: [], invitationIds: [] });
+    expect(steps(sent)).not.toContain("enquiries");
+    expect(recordOf(sent)).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] });
     expect(only(sent, "record").params).toContain("Clerk deleted this account; its user was unlinked and cannot be linked to it again.");
   });
 
-  it("takes a platform administrator's layouts even with a customer's role", async () => {
+  it("takes a platform administrator's platform role, layouts and enquiries even with a customer's role", async () => {
     const operator: Row = { id: "user-row-3", email: address("operator"), role: "client", venueId: null, platformRole: "admin" };
     const { db, sent } = recordingDatabase({ emails: [operator.email], rows: [operator] });
 
     await databasePersistence(db).unlinkUser("user_clerk_3", WHEN);
 
+    expect(only(sent, "unlink").params).toEqual(expect.arrayContaining(["client", "none", operator.id]));
+    expect(only(sent, "unlink").params).not.toContain("admin");
     expect(steps(sent)).toContain("layouts");
+    expect(steps(sent)).toContain("enquiries");
   });
 
   it("writes nothing under a lock taken for an email the row no longer has, and starts again under the new one", async () => {
@@ -159,8 +176,8 @@ describe("the user.deleted persistence", () => {
     await databasePersistence(db).unlinkUser("user_clerk_1", WHEN);
 
     expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "commit",
-      "read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts", "invitations", "memberships",
-      "recorded?", "record", "commit"]);
+      "read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts", "enquiries", "invitations",
+      "memberships", "recorded?", "record", "commit"]);
     expect(sent.filter((statement) => statement.step === "lock email").map((statement) => statement.params)).toEqual([
       [STAFF.email], [renamed.email]]);
   });

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Fastify from "fastify";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, inArray } from "drizzle-orm";
@@ -7,6 +8,7 @@ import { LAYOUT_STYLES } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { getUserByClerkId, type JwtUser } from "../middleware/auth.js";
+import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { databasePersistence, processClerkWebhookEvent } from "../routes/webhooks.js";
 import { loadClientEventSchedule } from "../services/client-event-schedule.js";
 import { clientConversationSnapshot, sendClientMessageCore } from "../services/conversations.js";
@@ -15,6 +17,7 @@ import { createClientRequestCore } from "../services/requests.js";
 import { loadRoomDay } from "../services/room-day.js";
 import { proposeWindowCore } from "../services/window-proposals.js";
 import { cancelVenueInvitation, OnboardingConflict, prepareWorkspaceInvitation } from "../services/workspace-invitations.js";
+import { canAccessResource } from "../utils/query.js";
 
 // ---------------------------------------------------------------------------
 // Clerk's user.deleted webhook offboards the person (T-672's follow-up), on
@@ -23,7 +26,9 @@ import { cancelVenueInvitation, OnboardingConflict, prepareWorkspaceInvitation }
 // nothing left behind gives it back to a new Clerk account with the same
 // verified email:
 //   - the layouts a venue or platform role made stop being the person's, so
-//     no event they were linked to admits the returning customer;
+//     no event they were linked to admits the returning customer, and so do
+//     the enquiries it made, with the customer details typed into them;
+//   - the person is off the venue's team and its new-enquiry emails;
 //   - the email's pending invitations are revoked and its invited memberships
 //     removed, so none is accepted by the returning account;
 //   - only this person's memberships change.
@@ -94,6 +99,20 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     return id;
   }
 
+  /** An enquiry this person made from their layout (POST /enquiries), naming a customer. */
+  async function enquiryFrom(venue: { venueId: string; roomId: string }, layoutId: string, ownerId: string): Promise<string> {
+    const [enquiry] = await db.insert(schema.enquiries).values({ venueId: venue.venueId, spaceId: venue.roomId,
+      configurationId: layoutId, userId: ownerId, name: "TEST ONLY customer", email: `customer-${randomUUID()}@offboarding.invalid`,
+      state: "submitted" }).returning({ id: schema.enquiries.id });
+    if (enquiry === undefined) throw new Error("The enquiry was not written");
+    return enquiry.id;
+  }
+
+  async function enquiryOwner(enquiryId: string): Promise<string | null | undefined> {
+    const [row] = await db.select({ userId: schema.enquiries.userId }).from(schema.enquiries).where(eq(schema.enquiries.id, enquiryId));
+    return row?.userId;
+  }
+
   async function workspaceAt(venueId: string): Promise<string> {
     const [organisation] = await db.insert(schema.organisations).values({ name: `TEST ONLY offboarding ${randomUUID()}` })
       .returning({ id: schema.organisations.id });
@@ -149,7 +168,7 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     expect(await membershipStatuses([membership.id])).toEqual({ [membership.id]: "removed" });
     // The record says what was taken away, for whoever brings the person back.
     expect((await deletionRecord(manager.clerkId))?.metadata).toEqual({ userId: manager.id, role: "manager", venueId: venue.venueId,
-      platformRole: "operator", layoutIds: [], membershipIds: [membership.id], invitationIds: [] });
+      platformRole: "operator", layoutIds: [], enquiryIds: [], membershipIds: [membership.id], invitationIds: [] });
 
     // A new Clerk account with the same verified email signs in with no venue.
     const returningClerkId = `user_${randomUUID()}`;
@@ -163,6 +182,52 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
       .toMatchObject({ id: manager.id, role: "staff", venueId: venue.venueId, platformRole: "none" });
   });
 
+  it("a deleted member of staff gets no more new-enquiry emails, and a colleague still does", async () => {
+    const venue = await venueWithEvent();
+    const leaving = await person(venue.venueId, "sales");
+    const colleague = await person(venue.venueId, "sales");
+    // The public form takes enquiries for the listed venues; this venue's slug is its id.
+    const listed = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
+    process.env["TWIN_PUBLIC_VENUE_SLUGS"] = venue.venueId;
+    const server = Fastify();
+    try {
+      await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
+      await server.ready();
+      /** Whether this enquiry's notification was written for this person: keyed (enquiry, recipient). */
+      const emailed = async (enquiryId: string, userId: string): Promise<boolean> => (await db.select({ id: schema.emailSends.id })
+        .from(schema.emailSends).where(eq(schema.emailSends.idempotencyKey, `enquiry-new:${enquiryId}:${userId}`))).length > 0;
+      const until = async (done: () => Promise<boolean>): Promise<void> => {
+        for (let wait = 0; wait < 100 && !(await done()); wait += 1) await new Promise((resolve) => { setTimeout(resolve, 50); });
+      };
+      const enquire = async (): Promise<string> => {
+        const res = await server.inject({ method: "POST", url: "/public/enquiries", payload: { venueSlug: venue.venueId,
+          email: `guest-${randomUUID()}@offboarding.invalid`, name: "TEST ONLY guest", eventType: "Dinner", eventDate: DAY,
+          guestCount: 80 } });
+        expect(res.statusCode).toBe(201);
+        return (JSON.parse(res.body) as { data: { enquiryId: string } }).data.enquiryId;
+      };
+
+      // While on the team the person is emailed like the colleague: the wait below sees both.
+      const before = await enquire();
+      await until(async () => await emailed(before, colleague.id) && await emailed(before, leaving.id));
+      expect([await emailed(before, colleague.id), await emailed(before, leaving.id)]).toEqual([true, true]);
+
+      await deleteAccount(leaving.clerkId);
+
+      // The recipients are read (venue and role) before any email is queued, so once the colleague's is
+      // written the person's would have been too; a further second gives a slow write every chance.
+      const after = await enquire();
+      await until(() => emailed(after, colleague.id));
+      expect(await emailed(after, colleague.id)).toBe(true);
+      await new Promise((resolve) => { setTimeout(resolve, 1000); });
+      expect(await emailed(after, leaving.id)).toBe(false);
+    } finally {
+      await server.close();
+      if (listed === undefined) delete process.env["TWIN_PUBLIC_VENUE_SLUGS"];
+      else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = listed;
+    }
+  });
+
   it("a returning account is refused every event its staff role's layouts were linked to, and the venues keep the layouts", async () => {
     const venue = await venueWithEvent();
     const elsewhere = await venueWithEvent();
@@ -170,6 +235,8 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     const layoutId = await linkedLayout(venue, staff.id);
     // One made at another venue and linked to its event: a customer's link there too, after the demotion.
     const elsewhereLayoutId = await linkedLayout(elsewhere, staff.id);
+    // And an enquiry made from the venue layout, with a customer's details typed in.
+    const enquiryId = await enquiryFrom(venue, layoutId, staff.id);
     // The office has written to the customer in the event's client-facing thread.
     expect(await sendClientMessageCore(db, venue.admin.actor, venue.eventId,
       { body: "TEST ONLY the office writes to the customer", idempotencyKey: randomUUID() })).not.toHaveProperty("ok", false);
@@ -194,18 +261,23 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
       .where(inArray(schema.configurations.id, [layoutId, elsewhereLayoutId]));
     expect(owners).toEqual([{ userId: null }, { userId: null }]);
     expect((await loadClientEventSchedule(db, venue.admin.id, venue.eventId))?.layouts.map((layout) => layout.id)).toEqual([layoutId]);
+    // So is the enquiry: the returning customer cannot open it (canWorkEnquiry, the upload check); the venue can.
+    expect(await enquiryOwner(enquiryId)).toBeNull();
+    expect(canAccessResource(back, null, venue.venueId)).toBe(false);
+    expect(canAccessResource(venue.admin.actor, null, venue.venueId)).toBe(true);
     // The record names them, so a re-invited person can be given their work back deliberately.
     const metadata = (await deletionRecord(staff.clerkId))?.metadata;
     expect(metadata).toMatchObject({ userId: staff.id, role: "staff", venueId: venue.venueId, platformRole: "none",
-      membershipIds: [], invitationIds: [] });
+      enquiryIds: [enquiryId], membershipIds: [], invitationIds: [] });
     expect(metadata?.["layoutIds"]).toEqual(expect.arrayContaining([layoutId, elsewhereLayoutId]));
     expect(metadata?.["layoutIds"]).toHaveLength(2);
   });
 
-  it("a customer who deletes their account keeps their own layouts and events", async () => {
+  it("a customer who deletes their account keeps their own layouts, enquiries and events", async () => {
     const venue = await venueWithEvent();
     const client = await person(null, "client");
     const layoutId = await linkedLayout(venue, client.id);
+    const enquiryId = await enquiryFrom(venue, layoutId, client.id);
 
     await deleteAccount(client.clerkId);
     const back = await returning(client.email);
@@ -213,7 +285,8 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     expect(back).toMatchObject({ id: client.id, role: "client", venueId: null });
     expect((await loadClientEventSchedule(db, back.id, venue.eventId))?.layouts.map((layout) => layout.id)).toEqual([layoutId]);
     const record = await deletionRecord(client.clerkId);
-    expect(record?.metadata).toMatchObject({ layoutIds: [], membershipIds: [], invitationIds: [] });
+    expect(await enquiryOwner(enquiryId)).toBe(client.id);
+    expect(record?.metadata).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] });
     expect(record?.summary).toBe("Clerk deleted this account; its user was unlinked and cannot be linked to it again.");
   });
 
@@ -269,6 +342,7 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     const leaving = await person(venue.venueId, "staff");
     const colleague = await person(venue.venueId, "staff");
     const colleagueLayoutId = await linkedLayout(venue, colleague.id);
+    const colleagueEnquiryId = await enquiryFrom(venue, colleagueLayoutId, colleague.id);
     const first = await workspaceAt(venue.venueId), second = await workspaceAt(venue.venueId);
     const insert = async (values: typeof schema.workspaceMemberships.$inferInsert) => {
       const [row] = await db.insert(schema.workspaceMemberships).values(values).returning({ id: schema.workspaceMemberships.id });
@@ -284,15 +358,21 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
       role: "staff", venueRole: "staff", status: "active" });
     const colleaguesInvitation = await insert({ workspaceId: second, userId: null, email: colleague.email,
       role: "staff", venueRole: "staff", status: "invited" });
+    // The colleague's invited membership under the address the leaving person now holds: it is the
+    // colleague's (their user id), so the email branch, which takes only memberships no user connected, leaves it.
+    const colleaguesUnderLeavingAddress = await insert({ workspaceId: await workspaceAt(venue.venueId), userId: colleague.id,
+      email: leaving.email, role: "admin", venueRole: "admin", status: "invited" });
 
     await deleteAccount(leaving.clerkId);
 
-    expect(await membershipStatuses([underOldAddress, suspended, colleagues, colleaguesInvitation])).toEqual({
-      [underOldAddress]: "removed", [suspended]: "suspended", [colleagues]: "active", [colleaguesInvitation]: "invited" });
+    expect(await membershipStatuses([underOldAddress, suspended, colleagues, colleaguesInvitation, colleaguesUnderLeavingAddress]))
+      .toEqual({ [underOldAddress]: "removed", [suspended]: "suspended", [colleagues]: "active", [colleaguesInvitation]: "invited",
+        [colleaguesUnderLeavingAddress]: "invited" });
     expect(await access(colleague.id)).toEqual({ clerkId: colleague.clerkId, role: "staff", venueId: venue.venueId, platformRole: "none" });
     const [layout] = await db.select({ userId: schema.configurations.userId }).from(schema.configurations)
       .where(eq(schema.configurations.id, colleagueLayoutId));
     expect(layout?.userId).toBe(colleague.id);
-    expect((await deletionRecord(leaving.clerkId))?.metadata).toMatchObject({ membershipIds: [underOldAddress] });
+    expect(await enquiryOwner(colleagueEnquiryId)).toBe(colleague.id);
+    expect((await deletionRecord(leaving.clerkId))?.metadata).toMatchObject({ enquiryIds: [], membershipIds: [underOldAddress] });
   });
 });
