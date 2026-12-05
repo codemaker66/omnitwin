@@ -10,6 +10,7 @@ import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import type { EditorObject } from "../../../stores/editor-store.js";
 
 function catalogueId(slug: string): string {
   const item = getCatalogueItemBySlug(slug);
@@ -181,6 +182,108 @@ describe("docked ObjectNotePanel", () => {
     expect(useEditorStore.getState().history.past.filter((entry) => entry.label === "Edit note")).toHaveLength(1);
     // The open entry is not in the log until a later gesture or save seals it.
     expect(append).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The field shows the words the layout holds. A colleague's save adopted in
+// the live room, or an undo, changes them under an open field: with nothing
+// typed and unsent, the field follows, so the next words build on the newer
+// ones and nothing writes the older ones back (audit lib-3-2). Words still
+// being typed keep their place. The dressing fields keep the same law.
+// ---------------------------------------------------------------------------
+
+/** The layout holds these words on a piece now, as an adopted newer copy would. */
+function holdOn(id: string, patch: Partial<EditorObject>): void {
+  const next = useEditorStore.getState().objects.map((object) => (object.id === id ? { ...object, ...patch } : object));
+  useEditorStore.setState({ objects: next, baseObjects: next, isDirty: false });
+}
+
+function pieceOf(id: string): EditorObject | undefined {
+  return useEditorStore.getState().objects.find((object) => object.id === id);
+}
+
+function textInput(container: HTMLElement, placeholderStart: string): HTMLInputElement {
+  const input = container.querySelector<HTMLInputElement>(`input[placeholder^="${placeholderStart}"]`);
+  if (input === null) throw new Error(`Missing input ${placeholderStart}`);
+  return input;
+}
+
+const chairField = (container: HTMLElement): HTMLInputElement => textInput(container, "e.g. Chiavari");
+const centrepieceField = (container: HTMLElement): HTMLInputElement => textInput(container, "e.g. low white");
+
+const NEWER = "Blue linen. Leave wheelchair access";
+
+describe("an open field whose note changes under it", () => {
+  it("shows a colleague's newer note when nothing is typed, and the next words build on it", () => {
+    vi.useFakeTimers();
+    holdOn(firstTable.id, { notes: "Blue linen" });
+    const { container } = render(<DockFixture />);
+    expect(field(container).value).toBe("Blue linen");
+
+    act(() => { holdOn(firstTable.id, { notes: NEWER }); });
+    expect(field(container).value).toBe(NEWER);
+
+    fireEvent.change(field(container), { target: { value: `${field(container).value} for lunch` } });
+    act(() => { vi.advanceTimersByTime(NOTE_SAVE_DELAY_MS); });
+    expect(noteOf(firstTable.id)).toBe(`${NEWER} for lunch`);
+  });
+
+  it("keeps words still being typed when the note changes under them, and writes them", () => {
+    vi.useFakeTimers();
+    holdOn(firstTable.id, { notes: "Blue linen" });
+    const { container } = render(<DockFixture />);
+    fireEvent.change(field(container), { target: { value: "Blue linen, VIP" } });
+
+    act(() => { holdOn(firstTable.id, { notes: NEWER }); });
+    expect(field(container).value).toBe("Blue linen, VIP");
+    act(() => { vi.advanceTimersByTime(NOTE_SAVE_DELAY_MS); });
+    expect(noteOf(firstTable.id)).toBe("Blue linen, VIP");
+  });
+
+  it("keeps a trailing space in the field when its own pause writes the note", () => {
+    vi.useFakeTimers();
+    const { container } = render(<DockFixture />);
+    fireEvent.change(field(container), { target: { value: "Blue linen " } });
+    act(() => { vi.advanceTimersByTime(NOTE_SAVE_DELAY_MS); });
+    expect(noteOf(firstTable.id)).toBe("Blue linen");
+    expect(field(container).value).toBe("Blue linen ");
+  });
+
+  it("shows what an undo brings back on the table still selected", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(field(container), { target: { value: "First words" } });
+    fireEvent.blur(field(container));
+    expect(noteOf(firstTable.id)).toBe("First words");
+
+    act(() => { useEditorStore.getState().undo(); });
+    expect(noteOf(firstTable.id)).toBe("");
+    expect(field(container).value).toBe("");
+  });
+
+  it("dressing: a click in and out of a field writes nothing back over a colleague's chair style or centrepiece", () => {
+    holdOn(firstTable.id, { chairStyle: "Chiavari gold", centerpiece: "Low florals" });
+    const { container } = render(<DockFixture />);
+    expect(chairField(container).value).toBe("Chiavari gold");
+
+    act(() => { holdOn(firstTable.id, { chairStyle: "House banquet", centerpiece: "Candelabra" }); });
+    fireEvent.blur(chairField(container));
+    fireEvent.blur(centrepieceField(container));
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("House banquet");
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
+    expect(chairField(container).value).toBe("House banquet");
+    expect(centrepieceField(container).value).toBe("Candelabra");
+  });
+
+  it("dressing: keeps a chair style being typed when the saved one changes, and writes it on blur", () => {
+    holdOn(firstTable.id, { chairStyle: "Chiavari gold" });
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
+
+    act(() => { holdOn(firstTable.id, { chairStyle: "House banquet" }); });
+    expect(chairField(container).value).toBe("Gold ballroom");
+    fireEvent.blur(chairField(container));
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Gold ballroom");
   });
 });
 
