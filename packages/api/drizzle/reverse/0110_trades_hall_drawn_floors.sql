@@ -1,34 +1,41 @@
 -- REVERSE of migration 0110_trades_hall_drawn_floors (T-773's data release).
 -- Never journaled and never run by the migrator: an operator runs it, in one
--- transaction, with src/scripts/reverse-data-migration.ts (a dry run first,
--- which rolls back; then --apply). docs/engineering/room-floors.md has the
--- order and the commands.
+-- transaction, with src/scripts/reverse-data-migration.ts: a dry run first,
+-- then --apply. Against production, --apply runs only with Blake's explicit
+-- yes, given for that run; the dry run needs none, though it is a write that
+-- is rolled back and briefly locks the three rows. docs/engineering/
+-- room-floors.md has the procedure and the commands.
 --
 -- It puts the Saloon, the Reception Room and the Robert Adam Room back to the
 -- seed rectangles 0110 replaced, with the sizes they had (12.00 x 7.00,
 -- 13.40 x 11.20, 9.70 x 5.60), height untouched: the mirror of 0110, with the
--- same literals (a test pins both to packages/types/src/trades-hall-room-floors.ts).
+-- same literals (a test pins both files to the same frozen copy).
 --
--- Order. Reverse this data BEFORE rolling back T-773's first release (the API
--- rule that judges only a new or moved piece). With the drawn floors stored
--- and that rule gone, every piece in a layout is judged again against the
--- drawn floor, so a layout holding a piece in a strip the old rectangle
--- admitted and the drawn floor does not stops saving whole. With the
--- rectangles back and the rule still live, a piece saved in the Robert Adam
--- Room's lower section meanwhile keeps saving where it stands; only a new or
--- moved piece there is refused again, as it was before 0110.
+-- Order. Reverse this data first, before any rollback of T-773's code:
+--   - never revert T-773's first release (the API rule that judges only a new
+--     or moved piece) while this data is live: every piece of a layout would be
+--     judged again against the drawn floor, so a layout holding a piece the old
+--     rectangle admitted and the drawn floor does not would stop saving whole;
+--   - never roll the API's image back past 0110 while this data is live: the
+--     readers 0110's release carries (public discovery's kept sizes, the sheet
+--     zones' frame) would be gone, and an image whose journal lacks 0110 is
+--     refused by every deploy once the ledger holds it.
+-- After this reverse, a code rollback is rolled forward as a revert that keeps
+-- 0110's file, its journal entry, this file and the runner (room-floors.md).
 --
 -- Guarded as 0110 is. A row is found by its venue's slug and its own slug. A
 -- row at the drawn floor and its bounds is put back; a row already at the seed
--- rectangle is left as it is, so running it twice is inert; a database
--- without the row is left alone. A row in any other shape stops the run and
--- names the row, and nothing is written.
+-- rectangle and its size is left as it is, so running it twice is inert; a
+-- database without the row is left alone. A row in any other shape stops the
+-- run and names the row, and nothing is written.
 --
 -- It leaves 0110's row in drizzle.__drizzle_migrations, deliberately: the
 -- migrator compares the journal with that ledger, so a deploy that still
 -- carries 0110 does not run it again and undo this reversal. To store the
--- drawn floors again later, ship a new migration from the record (its
--- `supersedes` names the seed rectangle), or run 0110's file the same way.
+-- drawn floors again later, ship a new guarded migration from the record.
+-- Never delete 0110's ledger row to make the migrator run it again; the one
+-- reason to remove it is an unavoidable image rollback, after this reverse and
+-- on Blake's explicit yes (room-floors.md).
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 DO $reverse_floors$

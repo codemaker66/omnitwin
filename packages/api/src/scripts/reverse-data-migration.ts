@@ -21,14 +21,20 @@ import { isLocalDatabaseUrl } from "../db/client.js";
 //     reverse on a database the forward file never ran on.
 //   - With no --apply it is a dry run: the reverse runs inside a transaction
 //     that is rolled back, and the notices it raises say what it would do to
-//     each row. --apply commits the same transaction.
-//   - Either way it must name its target: --host must equal DATABASE_URL's
-//     host, because shape checks alone cannot tell production from a clone.
-//     The URL comes from the environment only (no .env file is read: the API
-//     package's .env names the production database) and is never printed.
+//     each row. A dry run is still a write that is rolled back: it locks the
+//     rows it would change (FOR NO KEY UPDATE, at most 5 s to take them) until
+//     the rollback. --apply commits the same transaction.
+//   - Against production, --apply runs only with Blake's explicit yes, given
+//     for that run; the dry run needs none.
+//   - Either way it must name its target: --host must equal the host
+//     DATABASE_URL connects to, because shape checks alone cannot tell
+//     production from a clone; a URL that names another host in its query
+//     (host= or hostaddr=) is refused. The URL comes from the environment only
+//     (no .env file is read: the API package's .env names the production
+//     database) and is never printed.
 //   - It leaves the forward migration's row in the ledger, so a deploy that
-//     still carries the forward file does not run it again. The reverse file's
-//     header says how to store the forward data again.
+//     still carries the forward file does not run it again. To store the
+//     forward data again, ship a new guarded migration.
 //
 // In the API's container (the service's own DATABASE_URL):
 //   node --conditions=omnitwin-dist dist/scripts/reverse-data-migration.js <tag> --host <host>
@@ -157,19 +163,43 @@ export function parseArguments(argv: readonly string[]): ReverseArguments {
   return { tag, apply: argv.includes("--apply"), host };
 }
 
-async function main(): Promise<void> {
-  const args = parseArguments(process.argv.slice(2));
-  const databaseUrl = process.env["DATABASE_URL"];
+/**
+ * The database URL an operator's run may use: DATABASE_URL, present and a URL,
+ * whose host is the one --host names, with no host= or hostaddr= in its query
+ * (the driver would connect there instead). Refuses otherwise, before any
+ * connection; the refusal never repeats the URL.
+ */
+export function checkTarget(databaseUrl: string | undefined, host: string): string {
   if (databaseUrl === undefined || databaseUrl.trim() === "") throw new ReverseRefused("DATABASE_URL is required");
-  let hostname: string;
-  try { hostname = new URL(databaseUrl).hostname; } catch { throw new ReverseRefused("DATABASE_URL is not a URL"); }
-  if (hostname !== args.host) throw new ReverseRefused("--host does not name DATABASE_URL's host; nothing was run");
-  const pool = isLocalDatabaseUrl(databaseUrl)
-    ? new PgPool({ connectionString: databaseUrl, max: 1 })
-    : new NeonPool({ connectionString: databaseUrl, max: 1 });
+  let url: URL;
+  try { url = new URL(databaseUrl); } catch { throw new ReverseRefused("DATABASE_URL is not a URL"); }
+  if (url.searchParams.has("host") || url.searchParams.has("hostaddr")) {
+    throw new ReverseRefused("DATABASE_URL names a host in its query; nothing was run");
+  }
+  if (url.hostname !== host) throw new ReverseRefused("--host does not name DATABASE_URL's host; nothing was run");
+  return databaseUrl;
+}
+
+export interface OperatorRun {
+  readonly tag: string;
+  readonly apply: boolean;
+  readonly databaseUrl: string;
+}
+
+/** What an operator's command line and environment ask for, checked: the tag, whether to commit, and the target. */
+export function operatorRun(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): OperatorRun {
+  const args = parseArguments(argv);
+  return { tag: args.tag, apply: args.apply, databaseUrl: checkTarget(env["DATABASE_URL"], args.host) };
+}
+
+async function main(): Promise<void> {
+  const run = operatorRun(process.argv.slice(2), process.env);
+  const pool = isLocalDatabaseUrl(run.databaseUrl)
+    ? new PgPool({ connectionString: run.databaseUrl, max: 1 })
+    : new NeonPool({ connectionString: run.databaseUrl, max: 1 });
   const client = await pool.connect();
   try {
-    const outcome = await runReverse(client, args.tag, { apply: args.apply });
+    const outcome = await runReverse(client, run.tag, { apply: run.apply });
     // eslint-disable-next-line no-console -- the operator's record of what was reversed, or would be
     console.log(JSON.stringify({ status: outcome.applied ? "reversed" : "dry run, rolled back", ...outcome }, null, 2));
   } finally {

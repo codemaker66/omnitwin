@@ -47,14 +47,25 @@ approval gate.
 
 The pre-deploy command and its timeout live in `.railway/railway.ts`, Railway's new format, and reach Railway's stored settings through a reviewed apply. Until T-722 they were in `railway.json`, which was deleted because Railway stops reading such files on 1 December 2026: [the Railway config move](../operations/railway-config-move.md).
 
-## Reversing a data migration
+## Reversing a data migration, and rolling back past one
 
 The migrator only goes forward. A migration that rewrites rows can carry a
 guarded reverse at `packages/api/drizzle/reverse/<tag>.sql`, which an operator
 runs in one transaction, a dry run first, with
 `dist/scripts/reverse-data-migration.js` (`--host` names the database, `--apply`
-commits). It leaves the forward migration's ledger row in place. The convention,
-and T-773's rollback order, are in [Room floors](room-floors.md).
+commits). **Against production, `--apply` runs only with Blake's explicit yes;
+the dry run needs none**, though it is a write that is rolled back and briefly
+locks the rows it would change. The reverse leaves the forward migration's
+ledger row in place.
+
+Once a migration is in production's ledger, never roll the API back to an image
+whose journal lacks it: the tail gate refuses a ledger longer than the journal,
+and this pre-deploy script refuses a ledger that does not match the journal's
+count, so every later deploy is refused. Reverse the data first, then roll
+forward a revert that keeps the migration's file and journal entry. An image
+rollback that cannot be avoided also needs the migration's ledger row removed,
+a production write on Blake's explicit yes. T-773's procedure is in
+[Room floors](room-floors.md).
 
 ## Evidence
 

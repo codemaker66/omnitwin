@@ -1,7 +1,9 @@
 -- Trades Hall's three shaped rooms, stored at the floor the planner draws
--- (T-773, its data release). 0110 at journal idx 107 until the release queue
--- assigns the number: renumber the tag AND the journal `when` so the migrator
--- orders it after everything merged first.
+-- (T-773, its data release). 0110 at journal idx 107 while it is the first
+-- migration ready to merge; otherwise it renumbers once, to the next free
+-- number at merge. A renumber moves together: this file's name, the journal
+-- entry's tag, idx and `when` (later than every entry before it, or Drizzle
+-- skips it silently), the reverse file's name, and the docs that name 0110.
 --
 -- The Saloon, the Reception Room and the Robert Adam Room are stored as
 -- rectangles centred on the origin, 12 x 7, 13.4 x 11.2 and 9.7 x 5.6 m: the
@@ -16,9 +18,12 @@
 -- hallkeeper sheet, the visitor plan, proposals and Event Architect all read
 -- the room the planner drew.
 --
--- Each floor is its record in packages/types/src/trades-hall-room-floors.ts;
--- a test parses the literals below and pins them to those records, the floor
--- and the seed rectangle it replaces. width_m and length_m become the floor's
+-- Each floor is its record in packages/types/src/trades-hall-room-floors.ts
+-- as it stands when this is written. A test parses the literals below and pins
+-- them, and the reverse's, to a frozen copy of these figures, and checks that
+-- the record still holds this floor or names it among the shapes it
+-- supersedes: once applied, this file is never edited, and a later shape
+-- reaches the rows by a new migration. width_m and length_m become the floor's
 -- bounds, rounded to numeric(6,2) as 0007 rounds them (the invariant in
 -- db/schema.ts): Saloon 13.10 x 6.90, Reception Room 9.60 x 12.00, Robert Adam
 -- Room 11.40 x 12.70. height_m is untouched. Public discovery keeps stating the
@@ -45,9 +50,11 @@
 -- hanging it.
 --
 -- To reverse: drizzle/reverse/0110_trades_hall_drawn_floors.sql, the mirror of
--- this file, run by src/scripts/reverse-data-migration.ts. Reverse this data
--- BEFORE ever rolling back T-773's first release (the API's judge-on-change
--- rule): see docs/engineering/room-floors.md.
+-- this file, run by src/scripts/reverse-data-migration.ts (--apply against
+-- production only with Blake's explicit yes). Reverse this data before any
+-- rollback of T-773's code: never revert T-773's first release, and never roll
+-- the API's image back past this file, while this data is live. The procedure
+-- is in docs/engineering/room-floors.md.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 DO $floors$
