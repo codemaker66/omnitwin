@@ -100,6 +100,19 @@ describe("buildShareProposalDraft", () => {
   it("includes the room dimensions and floor area in the room summary", () => {
     const draft = buildShareProposalDraft({ ...ROOM, placedItems: [], plannedGuestCount: null, titleOverride: null });
     expect(draft.roomSummary).toBe("21.0 m × 10.0 m floor · 210 m²");
+    expect(buildShareProposalDraft({ ...ROOM, placedItems: [], plannedGuestCount: null, titleOverride: null, roomSizeWithheld: false }).roomSummary)
+      .toBe("21.0 m × 10.0 m floor · 210 m²");
+  });
+
+  // Blake's decision of 5 December 2026: a new proposal gives no size for the Trades Hall Reception Room.
+  it("gives no room summary for a room whose size is withheld, and changes nothing else", () => {
+    const items = [...place(roundTable(), 6), ...place(chair(), 60)];
+    const base = { ...ROOM, roomWidthM: 9.6, roomLengthM: 12, placedItems: items, plannedGuestCount: 60, titleOverride: null };
+    const withheld = buildShareProposalDraft({ ...base, roomSizeWithheld: true });
+    const stated = buildShareProposalDraft(base);
+    expect(withheld.roomSummary).toBeNull();
+    expect(stated.roomSummary).toBe("9.6 m × 12.0 m floor · 115 m²");
+    expect({ ...withheld, roomSummary: null }).toEqual({ ...stated, roomSummary: null });
   });
 
   it("states the venue's published figure for the layout, with who stated it, never a computed count", () => {

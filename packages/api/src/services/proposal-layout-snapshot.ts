@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { FloorPlanPoint, ProposalLayoutItem, ProposalLayoutSnapshot } from "@omnitwin/types";
-import { MAX_PROPOSAL_LAYOUT_ITEMS } from "@omnitwin/types";
-import { assetDefinitions, configurations, placedObjects, spaces } from "../db/schema.js";
+import { MAX_PROPOSAL_LAYOUT_ITEMS, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld } from "@omnitwin/types";
+import { assetDefinitions, configurations, placedObjects, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +62,10 @@ export function buildProposalLayoutSnapshot(
   outline: readonly FloorPlanPoint[],
   objects: readonly SnapshotPlacedObject[],
   assetById: ReadonlyMap<string, SnapshotAssetDims>,
+  options: {
+    /** The room's size is withheld from client-facing surfaces (roomSizeWithheldFor). */
+    readonly roomSizeWithheld?: boolean;
+  } = {},
 ): ProposalLayoutSnapshot | null {
   if (outline.length < 3) return null;
 
@@ -101,7 +105,18 @@ export function buildProposalLayoutSnapshot(
   }
   if (items.length === 0) return null;
 
-  return { roomWidthM, roomLengthM, items };
+  return { roomWidthM, roomLengthM, items, ...(options.roomSizeWithheld === true ? { roomSizeWithheld: true as const } : {}) };
+}
+
+/**
+ * Whether a version saved now must give no size for its room: a Trades Hall
+ * room whose published size is withheld (isTradesHallRoomSizeWithheld, today
+ * the Reception Room; Blake's decision of 5 December 2026). Keyed by the
+ * venue's database slug and the room's slug, never by a name, so another
+ * venue's room of the same name or slug keeps its size.
+ */
+export function roomSizeWithheldFor(venueSlug: string, roomSlug: string): boolean {
+  return venueSlug === TRADES_HALL_DATABASE_VENUE_SLUG && isTradesHallRoomSizeWithheld(roomSlug);
 }
 
 /**
@@ -121,8 +136,9 @@ export async function resolveProposalLayoutSnapshot(
     .limit(1);
   if (config === undefined) return null;
 
-  const [space] = await db.select({ outline: spaces.floorPlanOutline })
+  const [space] = await db.select({ outline: spaces.floorPlanOutline, slug: spaces.slug, venueSlug: venues.slug })
     .from(spaces)
+    .innerJoin(venues, eq(venues.id, spaces.venueId))
     .where(and(eq(spaces.id, config.spaceId), eq(spaces.venueId, venueId), isNull(spaces.deletedAt)))
     .limit(1);
   if (space === undefined) return null;
@@ -171,5 +187,6 @@ export async function resolveProposalLayoutSnapshot(
       assetDefinitionId: o.assetDefinitionId,
     })),
     assetById,
+    { roomSizeWithheld: roomSizeWithheldFor(space.venueSlug, space.slug) },
   );
 }

@@ -61,7 +61,9 @@ export interface ShareSeatingShortfall {
 /** A client-safe proposal draft built from the live layout. */
 export interface ShareProposalDraft {
   readonly title: string;
-  readonly roomSummary: string;
+  /** The room's size, or null for a room whose size is withheld (the Trades
+   *  Hall Reception Room: Blake's decisions of 24 November and 5 December 2026). */
+  readonly roomSummary: string | null;
   readonly layoutSummary: string;
   readonly capacityNote: string;
   readonly summary: ShareLayoutSummary;
@@ -84,6 +86,8 @@ export interface ShareDraftInput {
   /** The venue's published figures for the room. Without them the note names
    *  who confirms the capacity; it never states a computed count. */
   readonly published?: PublishedCapacityAnswer;
+  /** The room's size is withheld from what a client reads, so the draft gives none. */
+  readonly roomSizeWithheld?: boolean;
 }
 
 /** Join phrases as a natural English list ("a, b and c"). */
@@ -204,7 +208,7 @@ export function buildShareProposalDraft(input: ShareDraftInput): ShareProposalDr
 
   return {
     title,
-    roomSummary: buildRoomSummary(input.roomWidthM, input.roomLengthM),
+    roomSummary: input.roomSizeWithheld === true ? null : buildRoomSummary(input.roomWidthM, input.roomLengthM),
     layoutSummary: buildLayoutSummary(
       seating.roundTables,
       seating.banquetTables,

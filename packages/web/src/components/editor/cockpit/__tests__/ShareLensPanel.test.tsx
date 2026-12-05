@@ -38,6 +38,7 @@ import { CATALOGUE_ITEMS, getCatalogueItemBySlug } from "../../../../lib/catalog
 import { createTableGroup } from "../../../../lib/table-group.js";
 import { seatingCountsFromPlacedItems } from "../../../../lib/seating-counts.js";
 import type { PlacedItem } from "../../../../lib/placement.js";
+import { rememberTradesHallVenue, resetTradesHallVenueReads } from "../../../../hooks/use-trades-hall-venue.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -212,6 +213,38 @@ describe("ShareLensPanel", () => {
     expect(screen.getByTestId("share-result").textContent).toContain("Link ready. Not emailed; copy it into your message.");
     expect(screen.getByTestId("share-result").textContent).not.toMatch(/sent/iu);
     expect(screen.getByTestId("share-another-hint").textContent).toBe("Another link starts a new proposal. This one stays in Proposals.");
+  });
+
+  // Blake's decision of 5 December 2026: a new proposal gives no size for the Trades Hall Reception Room; another
+  // room's version states its size as before.
+  it.each([
+    ["the Trades Hall Reception Room", "reception-room", true, null],
+    ["the Trades Hall Saloon", "saloon", true, "13.1 m × 6.9 m floor · 90 m²"],
+    ["another venue's Reception Room", "reception-room", false, "13.1 m × 6.9 m floor · 90 m²"],
+  ] as const)("sends %s's version with the room size it may state", async (_room, slug, tradesHall, roomSummary) => {
+    resetTradesHallVenueReads();
+    rememberTradesHallVenue("v1", tradesHall);
+    signInStaff();
+    useRoomDimensionsStore.setState({ dimensions: { width: 13.1, length: 6.9, height: 5 } });
+    useEditorStore.setState({ configId: CONFIG_ID, space: {
+      id: "s1", venueId: "v1", name: "Room", slug,
+      widthM: "13.10", lengthM: "6.90", heightM: "5.00",
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 13.1, y: 0 }, { x: 13.1, y: 6.9 }, { x: 0, y: 6.9 }],
+    } });
+    mocks.createProposal.mockResolvedValue({ id: "p1", title: "Event plan" });
+    mocks.createProposalVersion.mockResolvedValue({});
+    mocks.transitionProposal.mockResolvedValue({});
+    mocks.createProposalShareToken.mockResolvedValue({ token: "tok", shareUrl: "/proposal-share/tok", tokenPrefix: "tok", proposal: {} });
+    render(<ShareLensPanel />);
+    // The venue read settles before the version is built.
+    await act(async () => { await Promise.resolve(); });
+    if (roomSummary === null) expect(screen.queryByText(/m² *$/u)).toBeNull();
+    else expect(screen.getByText(roomSummary)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1); });
+    const payload = mocks.createProposalVersion.mock.calls[0]?.[1] as { roomSummary?: string | null } | undefined;
+    expect(payload?.roomSummary ?? null).toBe(roomSummary);
+    resetTradesHallVenueReads();
   });
 
   // web-lib-state-2: the server draws the version's layout from the layout as
