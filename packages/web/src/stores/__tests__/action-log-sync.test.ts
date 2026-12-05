@@ -199,6 +199,35 @@ describe("flushActionLog", () => {
     expect(useActionLogStore.getState().sentCount).toBe(0); // B's tail still unsent
   });
 
+  it("still sends every chunk of the old layout's unsent log when another layout is opened mid-flush", async () => {
+    // Opening another layout starts a fresh log (beginLog), so the flush's
+    // own snapshot is the only copy of the old layout's unsent entries left:
+    // stopping after the first chunk would lose the rest.
+    const count = ACTION_LOG_MAX_BATCH * 2 + 200;
+    seedLog(count);
+    const sent: { readonly configId: string; readonly ids: readonly string[] }[] = [];
+    let releaseFirst: (() => void) | undefined;
+    const post = vi.fn<ActionLogPost>((configId, batch) => {
+      sent.push({ configId, ids: batch.actions.map((action) => action.id) });
+      const answer = { accepted: batch.actions.length, duplicates: 0 };
+      if (sent.length > 1) return Promise.resolve(answer);
+      return new Promise<{ accepted: number; duplicates: number }>((resolve) => { releaseFirst = () => { resolve(answer); }; });
+    });
+
+    const flushing = flushActionLog({ revision: 1, post });
+    useActionLogStore.getState().beginLog("cfg-after-switch");
+    useActionLogStore.getState().append(testAction(90_000));
+    if (releaseFirst === undefined) throw new Error("post never started");
+    releaseFirst();
+    await flushing;
+
+    expect(sent.map((batch) => batch.configId)).toEqual(["cfg-sync-test", "cfg-sync-test", "cfg-sync-test"]);
+    expect(sent.flatMap((batch) => batch.ids)).toEqual(Array.from({ length: count }, (_, n) => testAction(n).id));
+    // The new layout's log is its own: nothing of it was sent or marked sent.
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+    expect(useActionLogStore.getState().entries).toHaveLength(1);
+  });
+
   it("skips silently with no open log or nothing unsent", async () => {
     const post = vi.fn<ActionLogPost>(() => Promise.resolve({ accepted: 0, duplicates: 0 }));
     await flushActionLog({ revision: 1, post });
