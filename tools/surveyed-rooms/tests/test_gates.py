@@ -1977,7 +1977,8 @@ class Things(unittest.TestCase):
         import check_room  # noqa: PLC0415
         from roombuild import publish  # noqa: PLC0415
         things = self.things
-        legs = dict(wall="window", top=0.6, clearBelow=0.55, width=[0.03, 0.05], template=dict(leg=0, y=[0.1, 0.5]),
+        # The legs' top is 1 cm under the apron's foot: what is left of the scan's leg there joins the two.
+        legs = dict(wall="window", top=0.59, clearBelow=0.55, width=[0.03, 0.05], template=dict(leg=0, y=[0.1, 0.5]),
                     at=[dict(u=[1.495, 1.495], d=0.9, clear=dict(u=[1.45, 1.55], d=[0.8, 0.92])),
                         dict(u=[1.495, 1.495], d=0.36, clear=dict(u=[1.45, 1.55], d=[0.28, 0.4]))])
         legged = dict(TABLE, id="legged", name="Table on legs", legs=legs)
@@ -1992,14 +1993,14 @@ class Things(unittest.TestCase):
                           scan_sheet(wall, (0.5, 0.02, 0.0), (3.0, 0, 0), (0, 0, 1.2), 6, 3, 4)])       # the wall's own
         self.assertEqual(check_room.check(cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
         self.assertEqual([(r["where"], r["note"]) for r in room.ledger() if r["gate"] == "B28"],
-                         [("thing legged", "before window; mirrored about u 2 on window; holes to 0.3 m round closed; 4 legs rebuilt below 0.6 m")])
+                         [("thing legged", "before window; mirrored about u 2 on window; holes to 0.3 m round closed; 4 legs rebuilt below 0.59 m")])
         # ... and without the mirror the plan counts the two the config lists
         lone = write_room(os.path.join(T4, "things-legs-lone"), dict(self.cfg, things=[{key: value for key, value in legged.items() if key != "mirror"}]))
-        self.assertEqual([r["note"] for r in lone.ledger() if r["gate"] == "B28"], ["before window; holes to 0.3 m round closed; 2 legs rebuilt below 0.6 m"])
+        self.assertEqual([r["note"] for r in lone.ledger() if r["gate"] == "B28"], ["before window; holes to 0.3 m round closed; 2 legs rebuilt below 0.59 m"])
         # ... and one leg is one leg
         one = {key: value for key, value in dict(legged, legs=dict(legs, at=legs["at"][:1])).items() if key != "mirror"}
         self.assertEqual([r["note"] for r in write_room(os.path.join(T4, "things-legs-one"), dict(self.cfg, things=[one])).ledger() if r["gate"] == "B28"],
-                         ["before window; holes to 0.3 m round closed; 1 leg rebuilt below 0.6 m"])
+                         ["before window; holes to 0.3 m round closed; 1 leg rebuilt below 0.59 m"])
         log = step(work, "things").stdout
         self.assertRegex(log, r"thing legged: \d+ corners, \d+ triangles")
 
@@ -2012,19 +2013,19 @@ class Things(unittest.TestCase):
 
         first = outputs()
         (entry,) = json.loads(first["things.json"])["things"]
-        # Of the scan's leg, on each side of the mirror: its twelve triangles, the top two of which reach above 0.55 m
-        # and are cut there. Four legs are built: the config's two and their reflections.
-        self.assertEqual(entry["repair"]["legs"], dict(wall="window", top=0.6, clearBelow=0.55, built=4, trianglesCleared=24, trianglesCut=4,
+        # Of the scan's leg, on each side of the mirror: its twelve triangles, the top two of which reach above the legs'
+        # top (0.59 m) and are cut there, their tops kept. Four legs are built: the config's two and their reflections.
+        self.assertEqual(entry["repair"]["legs"], dict(wall="window", top=0.59, clearBelow=0.55, built=4, trianglesCleared=24, trianglesCut=4,
                                                        trianglesAdded=4 * 48, cornersAdded=4 * 56))
         self.assertEqual((entry["config"], sorted(entry["repair"])), (legged, ["holes", "legs", "mirror"]))
         positions, uv, tris = things.read_mesh(first["thing-legged.bin"])
         self.assertEqual((entry["vertices"], entry["triangles"]), (len(positions), len(tris)))
         self.assertTrue((uv >= 0).all() and (uv <= 1).all())
         # Planner frame: the window wall's u = 0 is at x -3, its plane at z -2. The legs are the file's last corners: each
-        # stands on the floor (y 0) on a foot 3 cm square and is 5 cm square at 0.6 m; the front ones' fronts are 0.9 m
+        # stands on the floor (y 0) on a foot 3 cm square and is 5 cm square at 0.59 m; the front ones' fronts are 0.9 m
         # before the wall, the back ones' 0.36 m, and the second pair is the first reflected about u 2.0 (x -1).
         feet = positions[-4 * 56:].reshape(4, 7, 8, 3).astype(np.float64)
-        self.assertTrue(np.array_equal(feet[:, 0, :, 1], np.zeros((4, 8))) and np.allclose(feet[:, 6, :, 1], 0.6, atol=1e-6))
+        self.assertTrue(np.array_equal(feet[:, 0, :, 1], np.zeros((4, 8))) and np.allclose(feet[:, 6, :, 1], 0.59, atol=1e-6))
         for leg, (x, z) in zip(feet, ((-1.505, -1.1), (-1.505, -1.64), (-0.495, -1.1), (-0.495, -1.64))):
             for ring, width in ((0, 0.03), (6, 0.05)):
                 self.assertTrue(np.allclose([leg[ring, :, 0].min(), leg[ring, :, 0].max(), leg[ring, :, 2].min(), leg[ring, :, 2].max()],

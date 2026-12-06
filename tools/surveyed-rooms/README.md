@@ -161,13 +161,16 @@ steps.
   takes the picture at the nearest height inside. Before the legs are built the thing's
   triangles of each are cleared, as the mirror and the hole closing left them (the scan's own,
   their reflections, and what the hole closing laid among them): one whose centre lies in the
-  leg's `clear` box and whose lowest corner is below `clearBelow` is cut at that height and only
-  its part above kept; nothing else is touched. Set `clearBelow` a little under `top`, so that a
-  rebuilt leg and what is left of the thing's own leg overlap in height and no gap opens between
-  them there. Where the two stand in plan is the entry's to get right, and a rebuilt leg is
+  leg's `clear` box and whose lowest corner is below `clearBelow` is the leg's, and is cut at
+  `top`, only its part above kept; nothing else is touched. So from the floor to `top` the
+  rebuilt leg stands alone, and no piece of the scan's leg is left in it or beside it there.
+  Set `clearBelow` a little under `top`: what begins between the two in a clear box (the foot
+  of an apron that the scan has a little low) is then no leg's, and stays whole. A triangle of
+  the body that dips under `clearBelow` in a clear box is taken with the leg, and the body ends
+  at `top` there (the Saloon's outer front leg, whose note has the numbers). A rebuilt leg is
   upright in depth, since `d` is one number. Where the scan's leg leans in depth, measure `d`
-  where the leg meets the body (at the foot of an apron, say), so that between `clearBelow` and
-  `top` the leg's front stands in the scan's own or just behind it, and its open top stands
+  where the leg meets the body (at the foot of an apron, say), so that the leg's front stands
+  in the plane the body's own has just above `top`, or just behind it, and its open top stands
   under the body. A `d` taken at the foot of a leg that leans back leaves the top standing
   before the body with nothing above it (the Saloon's outer front leg, whose note has the
   numbers). `top` is the author's to hold under the thing's body: neither the checker nor the
@@ -188,7 +191,7 @@ steps.
   more than 2 cm on the face from the flat picture nearest them all (the scan's texture cut
   across the face, though both parts lie on one page, or two skins of the mesh each read in
   part; the Saloon's own positions lie within 5 mm); and positions that are no picture at all,
-  one point of the page or a line across it. What `legs` costs: below `clearBelow`
+  one point of the page or a line across it. What `legs` costs: below `top`
   a rebuilt leg is no longer the scan's own triangles but a shape drawn from a few numbers, all
   its faces wear a picture the scan took of one face of one leg, and it stands where it was
   measured to stand. The record says so: the thing's `repair.legs` gives how many legs were
@@ -204,8 +207,9 @@ steps.
   thing's, `clearBelow` under `top` and `top` inside the thing's heights, no width over 0.3 m,
   the template one of the legs listed with its heights in order between the floor and `top`,
   each leg inside its own clear box, each clear box inside the thing's boxes and on the side
-  its mirror keeps, and no two legs standing in one another at the floor or at `top` (a leg
-  listed twice would be built twice). `roombuild/things.py` says what the step does and how its
+  its mirror keeps, and no two legs standing in one another at any height from the floor to
+  `top` (a leg listed twice would be built twice; two that are clear of each other at both ends
+  are found where one crosses the other, or leans past it, between them). `roombuild/things.py` says what the step does and how its
   mesh file is laid out.
 - **Stations**: list every one the room uses. `room` stations must lie inside the outline;
   `doorway` stations name the opening they stand in or just beyond (up to 2 m beyond its face);
@@ -1112,8 +1116,10 @@ to the room (`CheckRoom`: each refusal of the schema and of the checker by its o
 that a wall of the outline runs through though all its corners are inside, the reflection of a
 mirror's kept side; and a thing's `legs`: each refusal by its own words on the Saloon's counter,
 on a thing before two walls a leg held in plan to both its boxes and to a mirror on its
-other wall, and on both two legs that stand in one another at the floor, at `top` or at both,
-by their place along the wall and by their depth, where legs that only touch are let be), the
+other wall, and on both two legs that stand in one another at the floor, at `top`, at both,
+or between the two alone (one that crosses another, and one that leans past it and never
+crosses), by their place along the wall and by their depth, where legs that only touch are let
+be), the
 Saloon's loudspeaker to its place (its box inside the counter's first drop box,
 so that no triangle is in both things; across the counter's mirror plane, with no mirror and no
 hole closed of its own; no floor patch over its plan), the Saloon's plan (three B28 rows, the
@@ -1134,7 +1140,7 @@ triangles; a closed box cut and mirrored that is closed again, with its volume, 
 outwards and no doubled corner on the plane; a small hole closed with a fan coloured from its
 rim, a long loop and forking edges left; the legs (a plane held to some triangles cutting those
 and no others, with no doubled corner, and refusing a list that is not one true or false a
-triangle; the clear by a triangle's centre and its lowest corner, a centre on a box's edge in
+triangle; the clear by a triangle's centre and its lowest corner, cut at `top`, a centre on a box's edge in
 the box, with a mirror's reflection of the box; a rebuilt leg's shape, ring by ring, its faces
 outwards and open at both ends; the template found among faces that are not it (one behind the
 plane, one turned to the wall, one outside the box, one that leans on the plane with a corner

@@ -68,18 +68,20 @@ For each thing, in this order:
            mesh, would give the legs a smear). Then the thing's triangles of each leg are
            cleared, as the stages before left them (the scan's own, the mirror's reflections of
            them, and what the hole closing laid among them): one whose centre lies in a leg's
-           `clear` box and whose lowest corner is below `clearBelow` is cut at that height and
-           only its part above kept, and nothing else is touched. Then each leg is built from the
-           floor's plane to `top`: four faces on LEG_RINGS rings of corners, open at the floor and
-           at the top. Between `clearBelow` and `top` it stands where what is left of the thing's
-           own leg stands, and whether one hides the other there is the entry's to see to: a
-           rebuilt leg is upright in depth (its front in one plane `d`, measured where the leg
-           meets the body), whichever way the scan's own leans, and nothing looks whether `top`
-           lies under the thing's body. It is the last stage, after the holes: an open end of a
-           rebuilt leg is a short loop, and closed, the one at the floor would be a cap lying in
-           the floor's own plane. A rebuilt leg is not the scan's own triangles, and the report
-           says what was done (repair.legs; the triangles it counts as cleared are the thing's,
-           reflections and the hole closing's among them).
+           `clear` box and whose lowest corner is below `clearBelow` is the leg's, and is cut at
+           `top`, only its part above kept; nothing else is touched. Then each leg is built from
+           the floor's plane to `top`: four faces on LEG_RINGS rings of corners, open at the floor
+           and at the top. So from the floor to `top` a rebuilt leg stands alone where the
+           thing's own leg stood: nothing of that leg is left in it or beside it. `clearBelow`
+           lies a little under `top`, so that what begins between the two in a clear box (the
+           foot of an apron) is no leg's and stays whole. A rebuilt leg is upright in depth (its
+           front in one plane `d`, measured where the leg meets the body), whichever way the
+           scan's own leans, and nothing looks whether `top` lies under the thing's body. It is
+           the last stage, after the holes: an open end of a rebuilt leg is a short loop, and
+           closed, the one at the floor would be a cap lying in the floor's own plane. A rebuilt
+           leg is not the scan's own triangles, and the report says what was done (repair.legs;
+           the triangles it counts as cleared are the thing's, reflections and the hole closing's
+           among them).
   picture  the texture pages the thing uses, side by side in one picture. Of each page only the
            texels the thing's triangles read are kept as the scan has them (those within
            OWN_REACH of a triangle's place in the page: a page of the scan holds many parts of
@@ -732,10 +734,12 @@ def leg_picture(mesh, wall, floor_z, legs, name):
 
 
 def clear_legs(mesh, wall, floor_z, legs, plane=None):
-    """The mesh without its own triangles of the legs: a triangle whose centre lies in a
-    leg's `clear` box (in the wall's frame) and whose lowest corner is below `clearBelow` is cut
-    at that height and only its part above kept (clip). Nothing else is touched: not a triangle
-    that reaches into a box from outside, not one in a box that lies wholly above the height.
+    """The mesh without its own triangles of the legs. A triangle is a leg's when its centre
+    lies in that leg's `clear` box (in the wall's frame) and its lowest corner is below
+    `clearBelow`. It is cut at `top`, the height a rebuilt leg rises to, and only its part above
+    kept (clip): from the floor to `top` nothing of it is left, in the rebuilt leg or beside it.
+    Nothing else is touched: not a triangle that reaches into a box from outside, and not one in
+    a box whose lowest corner is at `clearBelow` or above it, though it begins under `top`.
     The mesh is the thing as the stages before left it, so what is taken is the scan's
     triangles and, with them, the mirror's reflections and the hole closing's fans that lie
     there: the count says how many triangles, not how many of the scan's.
@@ -749,9 +753,12 @@ def clear_legs(mesh, wall, floor_z, legs, plane=None):
         cu, cd = u[mesh.tris].mean(axis=1), d[mesh.tris].mean(axis=1)
         for leg in legs["at"]:
             boxed |= in_plan(cu, cd, leg["clear"])
-    s = (mesh.P[:, 2] - floor_z) - legs["clearBelow"]
-    s = np.where(np.abs(s) <= ON_PLANE, 0.0, s)                        # as clip() takes a corner on the plane
-    taken = boxed & (s[mesh.tris] < 0).any(axis=1)
+    height = mesh.P[:, 2] - floor_z
+    low = height - legs["clearBelow"]
+    low = np.where(np.abs(low) <= ON_PLANE, 0.0, low)                  # as clip() takes a corner on the plane
+    taken = boxed & (low[mesh.tris] < 0).any(axis=1)
+    s = height - legs["top"]
+    s = np.where(np.abs(s) <= ON_PLANE, 0.0, s)
     cleared, _ = clip(mesh, s, only=taken)
     return cleared, int(taken.sum()), int((taken & (s[mesh.tris] > 0).any(axis=1)).sum())
 
