@@ -126,21 +126,35 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
   (`services/offboarding.ts`), but keeps their account: the row becomes
   `client` with no venue and keeps its `clerk_id`, email and platform role, so
   the same Clerk account signs in again as a customer, and no deleted-account
-  record is written. Every layout and enquiry it owned, at any venue, loses its
-  owner; only that venue's pending invitations for the email are revoked, and
-  only memberships in that venue's workspaces removed. One
-  `venue_team.member_removed` record names the remover and lists every id
-  taken. The remover is judged again from the database, never themselves,
-  never the venue's last administrator, and a platform role holder only by a
-  platform administrator. Removals at one venue take that venue's lock first,
-  then the email's and the row, so two administrators removing each other
-  cannot leave the venue without one. When access ends: HTTP reads the row on
-  every request (no cache), so the next request is refused; one already past
-  sign-in finishes with what it read. On an open socket, a Diary command and a
-  layout flush re-read the row first and are refused at once; the heartbeat
-  revokes the Diary connection and the live room within one 20 s beat, so for
-  up to that long the person can still receive the board's broadcasts and
-  peers' live ops. The removed person is not emailed.
+  record is written. Every layout and enquiry it owned at that venue loses its
+  owner and becomes the venue's; what it owns at any other venue stays its
+  own, with the customer access that brings (its own plans there, and the
+  events they admit it to). Only that venue's pending invitations for the
+  email are revoked, and only memberships in that venue's workspaces removed.
+  One `venue_team.member_removed` record names the remover and lists every id
+  taken. The remover is judged again from the database, never themselves, and
+  a platform role holder only by a platform administrator; a removal never
+  takes the venue's last administrator. Removals at one venue take that
+  venue's lock first, then the email's and the row (`FOR NO KEY UPDATE`, so
+  the person's own layout save, which needs the row only to exist, is not
+  held up), so two administrators removing each other cannot leave the venue
+  without one. Only removals are held to that: deleting a Clerk account can
+  still take a venue's last administrator, as before. Someone not on the
+  venue's team is refused before any lock of theirs is taken. Notices
+  addressed to the person about the venue (hold moves, rota changes,
+  escalated requests) stop reaching them once they no longer belong to it.
+  When access ends: HTTP reads the row on every request (no cache), so the
+  next request is refused; one already past sign-in finishes with what it
+  read. On an open socket, a Diary command and a layout flush re-read the row
+  first and are refused at once (a command already past that read finishes);
+  the heartbeat revokes the Diary connection and the live room normally
+  within one 20 s beat, longer if a re-check is slow or fails, and until then
+  the person can still receive the board's broadcasts and peers' live ops.
+  The removed person is not emailed. Two residuals, neither made by a
+  removal: an earlier invitation from this venue to another address of the
+  person stays open (it shows under Waiting to join, where it can be
+  cancelled), and someone who was once another venue's staff may still own
+  layouts they made there.
 - **Public-preview guests** keep single-person planning; the client never opens
   the live room for a public draft.
 - The hub drops a client frame silently when it is malformed, over 128 KB or over

@@ -9,10 +9,11 @@ import {
 } from "./offboarding.js";
 
 // ---------------------------------------------------------------------------
-// Removing someone from a venue's team (T-802). Blake, 5 December 2026:
-// "Same as account deletion (Recommended)". A venue administrator takes a
-// person off the Team tab and they are offboarded the way deleting their
-// Clerk account offboards them (routes/webhooks.ts, #499), with the steps in
+// Removing someone from a venue's team (T-802). The founder decided on 6
+// December 2026 that it works as account deletion does: a venue
+// administrator takes a person off the Team tab and they are offboarded the
+// way deleting their Clerk account offboards them (routes/webhooks.ts, #499),
+// with the steps in
 // services/offboarding.ts, except that they keep their account:
 //   - the row becomes a customer with no venue (role client). It keeps its
 //     clerk_id, email and platform role, writes no deleted-account record,
