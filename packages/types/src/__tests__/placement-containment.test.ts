@@ -9,11 +9,12 @@ import {
 } from "../placement-containment.js";
 import { distanceToEdge, pointInPolygon } from "../solver/geometry.js";
 import type { FloorPlanPoint } from "../space.js";
+import { TRADES_HALL_ROOM_FLOORS } from "../trades-hall-room-floors.js";
 
 // ---------------------------------------------------------------------------
-// Fixtures. The Saloon and the Reception Room are the planner's drawn floors
-// (packages/web/src/data/room-geometries.ts), as {x, y} with y = planner z.
-// Copied here as test data only: this release reads no registry.
+// Fixtures. The Saloon and the Reception Room are their records' floors
+// (trades-hall-room-floors.ts): the shapes the planner draws and the rooms'
+// stored rows hold, as {x, y} with y = planner z.
 // ---------------------------------------------------------------------------
 
 const SQUARE: readonly FloorPlanPoint[] = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
@@ -23,18 +24,11 @@ const L_SHAPE: readonly FloorPlanPoint[] = [
   { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 4 }, { x: 4, y: 4 }, { x: 4, y: 10 }, { x: 0, y: 10 },
 ];
 
-/** +/-5.95 x +/-3.45 with four 0.6 x 1.8 m alcoves on the long walls. */
-const SALOON: readonly FloorPlanPoint[] = [
-  [-5.95, -3.45], [5.95, -3.45], [5.95, -1.95], [6.55, -1.95], [6.55, -0.15], [5.95, -0.15],
-  [5.95, 0.15], [6.55, 0.15], [6.55, 1.95], [5.95, 1.95], [5.95, 3.45], [-5.95, 3.45],
-  [-5.95, 1.95], [-6.55, 1.95], [-6.55, 0.15], [-5.95, 0.15], [-5.95, -0.15], [-6.55, -0.15],
-  [-6.55, -1.95], [-5.95, -1.95],
-].map(([x, y]) => ({ x: x ?? 0, y: y ?? 0 }));
+/** +/-5.95 x +/-3.45 with four 0.6 x 1.8 m alcoves in the end walls. */
+const SALOON = TRADES_HALL_ROOM_FLOORS.saloon.outline;
 
 /** The drawn L: upper section |x| <= 4.8 for y in [-6, 1], lower |x| <= 3.65 for y in [1, 6]. */
-const RECEPTION_ROOM: readonly FloorPlanPoint[] = [
-  [-4.8, -6.0], [4.8, -6.0], [4.8, 1.0], [3.65, 1.0], [3.65, 6.0], [-3.65, 6.0], [-3.65, 1.0], [-4.8, 1.0],
-].map(([x, y]) => ({ x: x ?? 0, y: y ?? 0 }));
+const RECEPTION_ROOM = TRADES_HALL_ROOM_FLOORS["reception-room"].outline;
 
 const at = (positionX: number, positionZ: number) => ({ positionX, positionZ });
 

@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { inArray } from "drizzle-orm";
-import { type FloorPlanPoint, polygonBoundingBox, ACCESSORY_RULES } from "@omnitwin/types";
+import { type FloorPlanPoint, polygonBoundingBox, ACCESSORY_RULES, TRADES_HALL_ROOM_FLOORS } from "@omnitwin/types";
 import { validateEnv } from "../env.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { createDb, isLocalDatabaseUrl } from "./client.js";
@@ -23,9 +23,10 @@ import {
 // Run: pnpm --filter @omnitwin/api db:seed
 // ---------------------------------------------------------------------------
 
-/** Rectangular floor plan centred at origin. The polygon is the source of
- *  truth; the seed derives width/length via `polygonBoundingBox` so the
- *  dataflow matches the runtime invariant documented in db/schema.ts. */
+/** Rectangular floor plan centred at origin, for the rooms that are
+ *  rectangles. The polygon is the source of truth; the seed derives
+ *  width/length via `polygonBoundingBox` so the dataflow matches the runtime
+ *  invariant documented in db/schema.ts. */
 function rectOutline(w: number, l: number): readonly FloorPlanPoint[] {
   const hw = w / 2;
   const hl = l / 2;
@@ -70,27 +71,28 @@ async function seed(): Promise<void> {
   if (venue === undefined) throw new Error("Failed to create venue");
   console.log(`  Venue: ${venue.name} (${venue.id})`);
 
-  // --- 2. Spaces (real dimensions from official Trades Hall website; the
-  // Grand Hall's floor and clear height from its E57 laser scan, as
-  // production stores them: db/grand-hall-e57.ts) ---
-  // Dataflow: we pick canonical source dimensions for each room, build the
-  // rectangular polygon from them, then derive widthM/lengthM from the
-  // polygon's bbox. The derived values equal the source by construction for
-  // rectangles — but running them through `polygonBoundingBox` makes the
-  // seed express the same polygon-is-source-of-truth invariant that the
-  // write path enforces at runtime.
+  // --- 2. Spaces (the Grand Hall's floor and clear height from its E57
+  // laser scan, as production stores them: db/grand-hall-e57.ts; the three
+  // shaped rooms' floors from their records in @omnitwin/types
+  // (trades-hall-room-floors), as T-773's migration stores them; the
+  // galleries as rectangles) ---
+  // Dataflow: each room's polygon is its source of truth, and widthM/lengthM
+  // are derived from the polygon's bbox, the same invariant the write path
+  // enforces at runtime (db/schema.ts). A shaped room's bbox is its drawn
+  // floor's (the Saloon's 13.1 x 6.9 m, with its alcoves), not its published
+  // size.
   const spaceData = [
-    { name: "Grand Hall", slug: "grand-hall", width: GRAND_HALL_E57_INTERIOR.widthM, length: GRAND_HALL_E57_INTERIOR.lengthM, height: GRAND_HALL_E57_INTERIOR.heightM, sort: 0 },
-    { name: "Saloon", slug: "saloon", width: 12, length: 7, height: 5.4, sort: 1 },
-    { name: "Reception Room", slug: "reception-room", width: 13.4, length: 11.2, height: 3.2, sort: 2 },
-    { name: "Robert Adam Room", slug: "robert-adam-room", width: 9.7, length: 5.6, height: 2.18, sort: 3 },
-    { name: "North Gallery", slug: "north-gallery", width: 8, length: 4, height: 3, sort: 4 },
-    { name: "South Gallery", slug: "south-gallery", width: 8, length: 4, height: 3, sort: 5 },
+    { name: "Grand Hall", slug: "grand-hall", outline: rectOutline(GRAND_HALL_E57_INTERIOR.widthM, GRAND_HALL_E57_INTERIOR.lengthM), height: GRAND_HALL_E57_INTERIOR.heightM, sort: 0 },
+    { name: "Saloon", slug: "saloon", outline: TRADES_HALL_ROOM_FLOORS.saloon.outline, height: 5.4, sort: 1 },
+    { name: "Reception Room", slug: "reception-room", outline: TRADES_HALL_ROOM_FLOORS["reception-room"].outline, height: 3.2, sort: 2 },
+    { name: "Robert Adam Room", slug: "robert-adam-room", outline: TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline, height: 2.18, sort: 3 },
+    { name: "North Gallery", slug: "north-gallery", outline: rectOutline(8, 4), height: 3, sort: 4 },
+    { name: "South Gallery", slug: "south-gallery", outline: rectOutline(8, 4), height: 3, sort: 5 },
   ] as const;
 
   const insertedSpaces = await db.insert(spaces).values(
     spaceData.map((s) => {
-      const outline = rectOutline(s.width, s.length);
+      const outline = [...s.outline];
       const bbox = polygonBoundingBox(outline);
       return {
         venueId: venue.id,

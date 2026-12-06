@@ -392,6 +392,11 @@ export const ProposalLayoutSnapshotSchema = z.object({
   roomWidthM: z.number().positive(),
   roomLengthM: z.number().positive(),
   items: z.array(ProposalLayoutItemSchema).max(MAX_PROPOSAL_LAYOUT_ITEMS),
+  /** Set on a version saved for a room whose size no client-facing surface
+   *  states (isTradesHallRoomSizeWithheld: the Trades Hall Reception Room,
+   *  from 5 December 2026). The drawing keeps its scale; its description gives
+   *  no size. Absent from every version saved before, which keep what they say. */
+  roomSizeWithheld: z.literal(true).optional(),
 });
 export type ProposalLayoutSnapshot = z.infer<typeof ProposalLayoutSnapshotSchema>;
 
