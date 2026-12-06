@@ -697,7 +697,7 @@ test("the table plan prints readable, on whole pages", async ({ page }) => {
 
 ### Task 13: Whole-branch checks and hand-over
 
-- [ ] **Step 1: Run, one at a time through `heavy-hold.sh`:** `pnpm -F @omnitwin/web typecheck`; `pnpm -F @omnitwin/web lint`; `pnpm -F @omnitwin/web test`; `pnpm -F @omnitwin/web build`. Expected: all pass. After the build, `src/__tests__/public-copy-sweep.test.ts` must pass against `dist/`.
+- [ ] **Step 1: Run, one at a time through the workstation's queue:** `pnpm -F @omnitwin/web typecheck`; `pnpm -F @omnitwin/web lint`; `pnpm -F @omnitwin/web test`; `pnpm -F @omnitwin/web build`. Expected: all pass. After the build, `src/__tests__/public-copy-sweep.test.ts` must pass against `dist/`.
 - [ ] **Step 2: Confirm the page's chunk is small.** In the build's output the `GuestListPage` and `GuestPaperPage` chunks must not include `three` (check the chunk's imports in `dist/assets`). If `lib/catalogue.ts` pulls it in, read the plan's tables through `CANONICAL_ASSETS` from `@omnitwin/types` in `plan-tables.ts` and keep Task 6's tests.
 - [ ] **Step 3: Look at it.** Start the dev server, open `/plan/<a plan's id>/guests?kit=on` at 1360 px and 390 px, paste 180 names, seat them, open each sheet in print preview. Compare with the mock-up. Capture the screen and the print preview for the pull request.
 - [ ] **Step 4: Update the record.** Add the session-log entry and T-719's ledger note (only once the pull request that carries those rows has merged), saying: built behind `?kit=on`; names never leave the device; nobody has yet watched a planner use it.
