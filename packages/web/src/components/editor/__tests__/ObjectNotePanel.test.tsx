@@ -5,18 +5,22 @@ import { placedItemToEditor } from "../EditorBridge.js";
 import { createPlacedItem, type PlacedItem } from "../../../lib/placement.js";
 import { createTableGroup } from "../../../lib/table-group.js";
 import { getCatalogueItemBySlug } from "../../../lib/catalogue.js";
-import { useEditorStore } from "../../../stores/editor-store.js";
+import { editorToBatch, useEditorStore } from "../../../stores/editor-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../../stores/selection-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
-import type { PlacedObject } from "../../../api/configurations.js";
+import { ApiError } from "../../../api/client.js";
+import type { Configuration, PlacedObject } from "../../../api/configurations.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
 
-// Only the save is stood in for: the remap case below runs the real save.
+// Only the network is stood in for: the save and adoption cases below run the
+// editor store's real save, conflict and adoption paths.
 vi.mock("../../../api/configurations.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/configurations.js")>(),
   authBatchSave: vi.fn(),
+  publicBatchSave: vi.fn(),
+  getConfig: vi.fn(),
 }));
 vi.mock("../../../api/action-log.js", () => ({
   postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
@@ -205,10 +209,52 @@ describe("docked ObjectNotePanel", () => {
 // being typed keep their place. The dressing fields keep the same law.
 // ---------------------------------------------------------------------------
 
-/** The layout holds these words on a piece now, as an adopted newer copy would. */
-function holdOn(id: string, patch: Partial<EditorObject>): void {
+const LAYOUT_ID = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a00";
+
+/** The layout opens holding these words on a piece (both the working and the confirmed copy). */
+function opensWith(id: string, patch: Partial<EditorObject>): void {
   const next = useEditorStore.getState().objects.map((object) => (object.id === id ? { ...object, ...patch } : object));
   useEditorStore.setState({ objects: next, baseObjects: next, isDirty: false });
+}
+
+/** A piece as the API sends it, holding exactly what the editor holds. */
+function wireOf(id: string, object: EditorObject): PlacedObject {
+  const sent = editorToBatch(object);
+  return {
+    id,
+    configurationId: LAYOUT_ID,
+    assetDefinitionId: sent.assetDefinitionId,
+    positionX: String(sent.positionX),
+    positionY: String(sent.positionY),
+    positionZ: String(sent.positionZ),
+    rotationX: String(sent.rotationX),
+    rotationY: String(sent.rotationY),
+    rotationZ: String(sent.rotationZ),
+    scale: String(sent.scale),
+    sortOrder: sent.sortOrder,
+    metadata: sent.metadata ?? null,
+  };
+}
+
+function serverCopy(revision: number, objects: readonly PlacedObject[]): Configuration {
+  return {
+    id: LAYOUT_ID,
+    spaceId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4b01",
+    venueId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4b02",
+    userId: null,
+    name: "TEST ONLY layout",
+    isPublicPreview: false,
+    revision,
+    objects: [...objects],
+  };
+}
+
+/** A colleague's save, adopted as the live room adopts a newer copy: these words on one piece, the rest as the layout holds it. */
+function colleagueSaves(id: string, patch: Partial<EditorObject>): void {
+  const state = useEditorStore.getState();
+  const theirs = state.baseObjects.map((object) => (object.id === id ? { ...object, ...patch } : object));
+  const outcome = state.adoptServerConfiguration(serverCopy((state.configRevision ?? 1) + 1, theirs.map((object) => wireOf(object.id, object))));
+  expect(outcome.status).toBe("adopted");
 }
 
 function pieceOf(id: string): EditorObject | undefined {
@@ -227,13 +273,18 @@ const centrepieceField = (container: HTMLElement): HTMLInputElement => textInput
 const NEWER = "Blue linen. Leave wheelchair access";
 
 describe("an open field whose note changes under it", () => {
+  beforeEach(() => {
+    // An open, saved layout in the live room, nothing unsaved.
+    useEditorStore.setState({ configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false, baseObjects: useEditorStore.getState().objects });
+  });
+
   it("shows a colleague's newer note when nothing is typed, and the next words build on it", () => {
     vi.useFakeTimers();
-    holdOn(firstTable.id, { notes: "Blue linen" });
+    opensWith(firstTable.id, { notes: "Blue linen" });
     const { container } = render(<DockFixture />);
     expect(field(container).value).toBe("Blue linen");
 
-    act(() => { holdOn(firstTable.id, { notes: NEWER }); });
+    act(() => { colleagueSaves(firstTable.id, { notes: NEWER }); });
     expect(field(container).value).toBe(NEWER);
 
     fireEvent.change(field(container), { target: { value: `${field(container).value} for lunch` } });
@@ -243,11 +294,11 @@ describe("an open field whose note changes under it", () => {
 
   it("keeps words still being typed when the note changes under them, and writes them", () => {
     vi.useFakeTimers();
-    holdOn(firstTable.id, { notes: "Blue linen" });
+    opensWith(firstTable.id, { notes: "Blue linen" });
     const { container } = render(<DockFixture />);
     fireEvent.change(field(container), { target: { value: "Blue linen, VIP" } });
 
-    act(() => { holdOn(firstTable.id, { notes: NEWER }); });
+    act(() => { colleagueSaves(firstTable.id, { notes: NEWER }); });
     expect(field(container).value).toBe("Blue linen, VIP");
     act(() => { vi.advanceTimersByTime(NOTE_SAVE_DELAY_MS); });
     expect(noteOf(firstTable.id)).toBe("Blue linen, VIP");
@@ -274,11 +325,11 @@ describe("an open field whose note changes under it", () => {
   });
 
   it("dressing: a click in and out of a field writes nothing back over a colleague's chair style or centrepiece", () => {
-    holdOn(firstTable.id, { chairStyle: "Chiavari gold", centerpiece: "Low florals" });
+    opensWith(firstTable.id, { chairStyle: "Chiavari gold", centerpiece: "Low florals" });
     const { container } = render(<DockFixture />);
     expect(chairField(container).value).toBe("Chiavari gold");
 
-    act(() => { holdOn(firstTable.id, { chairStyle: "House banquet", centerpiece: "Candelabra" }); });
+    act(() => { colleagueSaves(firstTable.id, { chairStyle: "House banquet", centerpiece: "Candelabra" }); });
     fireEvent.blur(chairField(container));
     fireEvent.blur(centrepieceField(container));
     expect(pieceOf(firstTable.id)?.chairStyle).toBe("House banquet");
@@ -288,11 +339,11 @@ describe("an open field whose note changes under it", () => {
   });
 
   it("dressing: keeps a chair style being typed when the saved one changes, and writes it on blur", () => {
-    holdOn(firstTable.id, { chairStyle: "Chiavari gold" });
+    opensWith(firstTable.id, { chairStyle: "Chiavari gold" });
     const { container } = render(<DockFixture />);
     fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
 
-    act(() => { holdOn(firstTable.id, { chairStyle: "House banquet" }); });
+    act(() => { colleagueSaves(firstTable.id, { chairStyle: "House banquet" }); });
     expect(chairField(container).value).toBe("Gold ballroom");
     fireEvent.blur(chairField(container));
     expect(pieceOf(firstTable.id)?.chairStyle).toBe("Gold ballroom");
@@ -310,36 +361,24 @@ describe("an open field whose note changes under it", () => {
 const SERVER_FIRST = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a01";
 const SERVER_SECOND = "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a02";
 
-function asSaved(id: string, source: EditorObject, sortOrder: number): PlacedObject {
-  return {
-    id,
-    configurationId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a00",
-    assetDefinitionId: source.assetDefinitionId,
-    positionX: "0.000",
-    positionY: "0.000",
-    positionZ: "0.000",
-    rotationX: "0.000",
-    rotationY: "0.000",
-    rotationZ: "0.000",
-    scale: "1.000",
-    sortOrder,
-    metadata: null,
-  };
+function bothTables(): readonly [EditorObject, EditorObject] {
+  const [first, second] = useEditorStore.getState().objects;
+  if (first === undefined || second === undefined) throw new Error("Missing tables");
+  return [first, second];
 }
 
 describe("a new table given its server id by the autosave", () => {
   it("keeps the note and chair style being typed, and writes them to the table under its new id", async () => {
     vi.useFakeTimers();
-    useEditorStore.setState({ configId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a00", configRevision: 1, isPublicPreview: false });
+    useEditorStore.setState({ configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false });
     const write = vi.spyOn(useEditorStore.getState(), "setObjectNotes");
     const { container } = render(<DockFixture />);
     fireEvent.change(field(container), { target: { value: "Speakers' table" } });
     fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
 
-    const [first, second] = useEditorStore.getState().objects;
-    if (first === undefined || second === undefined) throw new Error("Missing tables");
+    const [first, second] = bothTables();
     vi.mocked(configApi.authBatchSave).mockResolvedValue({
-      objects: [asSaved(SERVER_FIRST, first, 0), asSaved(SERVER_SECOND, second, 1)],
+      objects: [wireOf(SERVER_FIRST, first), wireOf(SERVER_SECOND, second)],
       revision: 2,
     });
     await act(async () => { await useEditorStore.getState().saveToServer(true); });
@@ -355,13 +394,12 @@ describe("a new table given its server id by the autosave", () => {
   });
 
   it("still seeds the field from the other table's own note when the person moves to it after the save", async () => {
-    useEditorStore.setState({ configId: "7a1c0e52-3f4b-4d2a-9c61-0b5e8d2f4a00", configRevision: 1, isPublicPreview: false });
-    holdOn(secondTable.id, { notes: "Top table" });
+    useEditorStore.setState({ configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false });
+    opensWith(secondTable.id, { notes: "Top table" });
     const { container } = render(<DockFixture />);
-    const [first, second] = useEditorStore.getState().objects;
-    if (first === undefined || second === undefined) throw new Error("Missing tables");
+    const [first, second] = bothTables();
     vi.mocked(configApi.authBatchSave).mockResolvedValue({
-      objects: [asSaved(SERVER_FIRST, first, 0), { ...asSaved(SERVER_SECOND, second, 1), metadata: { notes: "Top table" } }],
+      objects: [wireOf(SERVER_FIRST, first), wireOf(SERVER_SECOND, second)],
       revision: 2,
     });
     await act(async () => { await useEditorStore.getState().saveToServer(true); });
@@ -370,6 +408,63 @@ describe("a new table given its server id by the autosave", () => {
     act(() => { useSelectionStore.getState().select(SERVER_SECOND); });
     expect(field(container).value).toBe("Top table");
     expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
+  });
+
+  it("keeps the note being typed when a newer revision holding exactly this document is taken as this save done", async () => {
+    // An earlier save of this very document landed unheard: this one is
+    // refused for revision 2, which holds it, under the server's ids.
+    useEditorStore.setState({ configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false });
+    const { container } = render(<DockFixture />);
+    fireEvent.change(field(container), { target: { value: "Speakers' table" } });
+
+    const [first, second] = bothTables();
+    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT",
+      { expectedRevision: 1, currentRevision: 2, changedBy: null, changedAt: null }));
+    vi.mocked(configApi.getConfig).mockResolvedValue(serverCopy(2, [wireOf(SERVER_FIRST, first), wireOf(SERVER_SECOND, second)]));
+    let saved = false;
+    await act(async () => { saved = await useEditorStore.getState().saveToServer(true); });
+    expect(saved).toBe(true);
+    expect(useSelectionStore.getState().selectedIds.has(SERVER_FIRST)).toBe(true);
+
+    expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
+    expect(field(container).value).toBe("Speakers' table");
+  });
+
+  it("keeps the note being typed on a table brought back during a save when it takes its own id back", () => {
+    // A guest plan read without its notes. The table is taken away and
+    // brought back while a save is on its way, so it returns under a fresh
+    // local id. That save's answer says the table has since come to hold a
+    // note this browser is not shown: at the next save it takes its own id
+    // back (putBackHeldNotePieces).
+    const round = catalogueId("round-table-6ft");
+    load([createPlacedItem(round, 0, 0, 0, null, 0, SERVER_FIRST), createPlacedItem(round, 4, 0, 0, null, 0, SERVER_SECOND)]);
+    useEditorStore.setState({
+      configId: LAYOUT_ID, configRevision: 1, isPublicPreview: true, notesIncluded: false,
+      baseObjects: useEditorStore.getState().objects,
+    });
+    act(() => {
+      useEditorStore.setState({ isSaving: true });
+      useEditorStore.getState().removeObject(SERVER_FIRST);
+      useEditorStore.getState().undo();
+      useEditorStore.setState({ isSaving: false });
+    });
+    const copy = useEditorStore.getState().objects.find((object) => object.id !== SERVER_SECOND)?.id ?? "";
+    expect(copy).toMatch(/^local-/u);
+    useEditorStore.setState({
+      baseObjects: useEditorStore.getState().baseObjects.map((object) => (object.id === SERVER_FIRST ? { ...object, noteHeld: true } : object)),
+    });
+    act(() => { useSelectionStore.getState().select(copy); });
+    const { container } = render(<DockFixture />);
+    fireEvent.change(field(container), { target: { value: "Speakers' table" } });
+
+    vi.mocked(configApi.publicBatchSave).mockReturnValue(new Promise(() => undefined));
+    act(() => { void useEditorStore.getState().saveToServer(true); });
+    expect(useSelectionStore.getState().selectedIds.has(SERVER_FIRST)).toBe(true);
+
+    // The words are the person's own, on the table under its own id: shown,
+    // so they can be read and taken off, never dropped.
+    expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
+    expect(field(container).value).toBe("Speakers' table");
   });
 });
 
