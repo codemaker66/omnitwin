@@ -549,7 +549,7 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
 describe("a queued tick outlasts a session that has ended", () => {
   const expired = (): Response => new Response(JSON.stringify({ error: "Invalid or expired token", code: "UNAUTHORIZED" }), { status: 401 });
 
-  it("keeps a queued tick the server answers 401, and sends it once the hallkeeper is signed in again", async () => {
+  it("keeps a queued tick the server answers 401, and sends it under whoever signs in next", async () => {
     // Ticked on an earlier visit with no signal. The session has ended since,
     // so every write is answered 401; the read of the shared checks is let
     // through, as one made just before the token lapsed would be.

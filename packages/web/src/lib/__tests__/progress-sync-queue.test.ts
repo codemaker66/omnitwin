@@ -213,8 +213,8 @@ describe("isReplayStatusTerminal", () => {
   });
 
   it("treats 401 as retriable: the session has ended, the tick has not been refused", () => {
-    // The API answers an expired or missing token 401. The same tick, sent
-    // once the hallkeeper is signed in again, lands.
+    // The API answers an expired or missing token 401. The same tick lands
+    // once someone is signed in again, under whoever signs in next.
     expect(isReplayStatusTerminal(401)).toBe(false);
   });
 
@@ -250,7 +250,7 @@ describe("resolveReplayDisposition", () => {
     expect(resolveReplayDisposition({ ok: false, status: 404 })).toBe("ack");
   });
 
-  it("keeps a replay the server answers 401 queued, for when the hallkeeper is signed in again", () => {
+  it("keeps a replay the server answers 401 queued, for whoever signs in next", () => {
     expect(resolveReplayDisposition({ ok: false, status: 401 })).toBe("keep");
   });
 

@@ -23,6 +23,7 @@ import {
   enqueueEventDayIssueCreate,
   enqueueEventDayTaskStatus,
   listPendingEventDayOps,
+  type QueueAuthor,
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
@@ -275,6 +276,9 @@ interface TaskPress {
   readonly pressedAt: string;
   /** The task as the server had last told this page when this was pressed. */
   readonly seen: ServerTaskWrite;
+  /** Who pressed it, kept with its row if it is queued: the row is sent
+   *  under whoever is signed in when it replays. */
+  readonly author: QueueAuthor | null;
   outcome: "sending" | "landed" | "unsent" | "refused";
   /** Once it has landed, and only when the answer showed its own status:
    *  the write it made, as the answer gave it (pressLanded). */
@@ -383,7 +387,15 @@ async function refusePress(presses: TaskPresses, opsTaskId: string, press: TaskP
   press.outcome = "refused";
   if (!hadLastWord) return;
   const standing = standingPress(presses, opsTaskId);
-  if (standing?.outcome === "unsent") await enqueueEventDayTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, standing));
+  if (standing?.outcome === "unsent") await enqueueEventDayTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, standing), standing.author);
+}
+
+/** The person signed in now, as a queued row names them: their name, or
+ *  their sign-in email when the account has no name. */
+function queueAuthor(): QueueAuthor | null {
+  const user = useAuthStore.getState().user;
+  if (user === null) return null;
+  return { authorUserId: user.id, authorName: user.name.trim() === "" ? user.email : user.name };
 }
 
 /** The server refused a replay because the task has moved on since it was
@@ -979,6 +991,7 @@ export function EventDayOpsPage(): ReactElement {
       input,
       pressedAt: new Date().toISOString(),
       seen: serverTasks.current.get(task.id) ?? { status: task.status, updatedAt: task.updatedAt },
+      author: queueAuthor(),
       outcome: "sending",
     };
     presses.set(task.id, [...earlier, press]);
@@ -999,7 +1012,7 @@ export function EventDayOpsPage(): ReactElement {
     if (mayHold.has(status) && (replaying.current.has(task.id) || earlier.some((made) => made.outcome === "sending"))) {
       press.outcome = "unsent";
       press.heldBack = true;
-      void enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press))
+      void enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author)
         .then(refreshPendingCount)
         .catch(() => {
           setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, task) } : prev);
@@ -1028,7 +1041,7 @@ export function EventDayOpsPage(): ReactElement {
           // A status pressed since has the last word, unless the server
           // refuses it (refusePress puts this one back in the queue then).
           if (standingPress(presses, task.id) !== press) return;
-          return enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press))
+          return enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author)
             .then(() => {
               refreshPendingCount();
               setNotice("Task saved on this device and will sync when the connection returns.");
@@ -1056,6 +1069,7 @@ export function EventDayOpsPage(): ReactElement {
       detail: issueDraft.detail,
       severity: issueDraft.severity,
     };
+    const author = queueAuthor();
     setPendingIssues((count) => count + 1);
     void createEventDayIssue(eventId, input)
       .then((issue) => {
@@ -1072,7 +1086,7 @@ export function EventDayOpsPage(): ReactElement {
       })
       .catch((err: unknown) => {
         if (isRetriableError(err)) {
-          return enqueueEventDayIssueCreate(eventId, input)
+          return enqueueEventDayIssueCreate(eventId, input, author)
             .then(() => {
               setIssueDraft(EMPTY_ISSUE_DRAFT);
               refreshPendingCount();

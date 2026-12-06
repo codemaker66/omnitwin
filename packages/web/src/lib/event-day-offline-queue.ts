@@ -26,7 +26,9 @@ export const MAX_EARLIER_PRESS_KEYS = 20;
 // task (input.earlierPressKeys): the server refuses its replay once the task
 // has moved on, unless its last write was one of those presses (#418). Issue
 // creation keeps every queued issue; a step on a floor request keeps every
-// press, in the order pressed, each under its own key.
+// press, in the order pressed, each under its own key. A queued status or
+// issue keeps who pressed it and when (QueueAuthor, queuedAt): it is sent
+// under whoever is signed in when it replays.
 // ---------------------------------------------------------------------------
 
 /** The keys a task's new row carries: those the replaced row carried, the
@@ -40,21 +42,31 @@ function earlierPressKeysFor(replaced: QueuedEventDayOp | undefined, input: Upda
   return keys.slice(-MAX_EARLIER_PRESS_KEYS);
 }
 
+/** Who pressed a queued status or logged a queued issue. Such a row is sent
+ *  under whoever is signed in when it replays, which on a shared tablet may
+ *  be the next person on shift; the row keeps its author, with the time it
+ *  was queued (queuedAt), so the record can say who queued it and when.
+ *  Rows queued before rows carried this have neither field. */
+export interface QueueAuthor {
+  readonly authorUserId: string;
+  readonly authorName: string;
+}
+
 export type QueuedEventDayOp =
-  | {
+  | ({
     readonly kind: "task_status";
     readonly queueKey: string;
     readonly opsTaskId: string;
     readonly input: UpdateOpsTaskStatusInput;
     readonly queuedAt: string;
-  }
-  | {
+  } & Partial<QueueAuthor>)
+  | ({
     readonly kind: "issue_create";
     readonly queueKey: string;
     readonly eventId: string;
     readonly input: CreateEventDayIssueInput;
     readonly queuedAt: string;
-  }
+  } & Partial<QueueAuthor>)
   | {
     /** Goal 19 S5: a fact about the room, tapped while offline. The key was
      *  minted at the tap, so the replay is the same fact; observedAt is the
@@ -123,6 +135,11 @@ function requestStepKey(commandId: string): string {
   return `request:${commandId}`;
 }
 
+/** A row's author fields: none when no author is known. */
+function authorFields(author: QueueAuthor | null): Partial<QueueAuthor> {
+  return author === null ? {} : { authorUserId: author.authorUserId, authorName: author.authorName };
+}
+
 function makeClientOperationId(prefix: string): string {
   const random = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -182,7 +199,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
      *  (expectedStatus) keeps the keys of the device's earlier presses for
      *  the task: the replaced row's, read and written in the same step of
      *  the store (#418, ruling A). */
-    async enqueueTaskStatus(opsTaskId: string, input: UpdateOpsTaskStatusInput): Promise<void> {
+    async enqueueTaskStatus(opsTaskId: string, input: UpdateOpsTaskStatusInput, author: QueueAuthor | null = null): Promise<void> {
       const key = taskKey(opsTaskId);
       const idempotencyKey = input.idempotencyKey ?? makeClientOperationId("task");
       await handle.upsert(key, (replaced): QueuedEventDayOp => {
@@ -194,6 +211,8 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
           opsTaskId,
           input: { ...pressed, idempotencyKey, ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys: [...earlierPressKeys] }) },
           queuedAt: new Date().toISOString(),
+          // The row is this press now, so its author is this press's.
+          ...authorFields(author),
         };
       });
     },
@@ -202,6 +221,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       eventId: string,
       input: CreateEventDayIssueInput,
       clientOperationId = makeClientOperationId("issue"),
+      author: QueueAuthor | null = null,
     ): Promise<void> {
       const key = issueKey(clientOperationId);
       await handle.put(key, {
@@ -210,6 +230,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
         eventId,
         input,
         queuedAt: new Date().toISOString(),
+        ...authorFields(author),
       });
     },
 
@@ -279,15 +300,17 @@ const defaultQueue = createEventDayQueue(queueCache());
 export function enqueueEventDayTaskStatus(
   opsTaskId: string,
   input: UpdateOpsTaskStatusInput,
+  author: QueueAuthor | null = null,
 ): Promise<void> {
-  return defaultQueue.enqueueTaskStatus(opsTaskId, input);
+  return defaultQueue.enqueueTaskStatus(opsTaskId, input, author);
 }
 
 export function enqueueEventDayIssueCreate(
   eventId: string,
   input: CreateEventDayIssueInput,
+  author: QueueAuthor | null = null,
 ): Promise<void> {
-  return defaultQueue.enqueueIssueCreate(eventId, input);
+  return defaultQueue.enqueueIssueCreate(eventId, input, undefined, author);
 }
 
 export function enqueueEventDayObservation(venueId: string, input: RecordObservation): Promise<void> {

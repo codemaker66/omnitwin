@@ -15,6 +15,7 @@ import type {
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import { getVenue } from "../api/spaces.js";
+import { useAuthStore } from "../stores/auth-store.js";
 import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.js";
 import { ZodError } from "zod";
 import type { QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
@@ -1228,6 +1229,37 @@ describe("EventDayOpsPage", () => {
     });
   });
 
+  // A queued change is sent under whoever is signed in when it replays: its
+  // row keeps who pressed it (the queue adds when), so the record can say so.
+  it("queues a task status and an issue under the name of the person who pressed them", async () => {
+    const person = {
+      id: "00000000-0000-4000-8000-0000000000a1", email: "morag@hall.test", role: "hallkeeper",
+      platformRole: "none" as const, venueId: "00000000-0000-4000-8000-000000003004", name: "Morag Hallkeeper",
+    };
+    useAuthStore.setState({ user: person, isAuthenticated: true, isLoading: false });
+    try {
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      mockCreateEventDayIssue.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      fireEvent.click(screen.getByText("Done"));
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supplier late" } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+      const author = { authorUserId: person.id, authorName: "Morag Hallkeeper" };
+      await waitFor(() => {
+        expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(TASK_ID, expect.objectContaining({ status: "done" }), author);
+      });
+      await waitFor(() => {
+        expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Supplier late" }), author);
+      });
+    } finally {
+      useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
+    }
+  });
+
   it("queues task status when the network is unavailable", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
@@ -1240,6 +1272,8 @@ describe("EventDayOpsPage", () => {
       expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(
         TASK_ID,
         expect.objectContaining({ status: "done" }),
+        // Nobody is signed in here, so the row names nobody.
+        null,
       );
     });
   });
@@ -2685,7 +2719,7 @@ describe("EventDayOpsPage", () => {
       severity: "attention" as const,
     };
 
-    it("keeps a queued issue and task status the server answers 401, and sends both once signed in again", async () => {
+    it("keeps a queued issue and task status the server answers 401, and sends both under whoever signs in next", async () => {
       const queue = await deviceQueue();
       await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
       await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-the-session-ended" });
