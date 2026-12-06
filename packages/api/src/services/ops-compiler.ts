@@ -1270,7 +1270,9 @@ export async function compileOpsHandoffPackFromConfiguration(
     // The house order the erasure keeps (people-erasure.ts): the event and the
     // layout before the sheet. KEY SHARE, which the pack's foreign keys take
     // anyway, waits only on a writer holding them FOR UPDATE (an approval, an
-    // erasure) and holds up no edit of the layout.
+    // erasure, and an undeclared signed-in save of a guest plan, which holds
+    // the layout FOR UPDATE (routes/placed-objects.ts)) and holds up no other
+    // edit of the layout.
     if (input.eventId !== null) {
       await tx.select({ id: events.id }).from(events).where(eq(events.id, input.eventId)).for("key share");
     }
