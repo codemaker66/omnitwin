@@ -68,6 +68,9 @@ function layout(options: { owner?: string; dietaryNote?: string | null; instruct
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks keeps a once-only answer a test left unused, which would
+  // then answer the next test's opening read. Each test gives getConfig its own.
+  getConfigMock.mockReset();
   listMock.mockResolvedValue([]);
   useAuthStore.getState().setUser(CLIENT);
   useEditorStore.setState({ configId: "cfg-now", isPublicPreview: false });
@@ -258,11 +261,14 @@ describe("remembering a note the client has not seen", () => {
     await screen.findByDisplayValue(NOTE);
 
     fireEvent.click(box());
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
     // Read once on opening and once, just before, to see the note is the same.
     expect(getConfigMock).toHaveBeenCalledTimes(2);
     expect(patchMock).not.toHaveBeenCalled();
+    // The save was the remembered note alone: saved once that step is done.
+    expect(await screen.findByText(/Saved at/u)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -343,12 +349,15 @@ describe("taking it back", () => {
 
     fireEvent.click(box());
     expect(screen.getByText(/Saving removes the remembered note from your account\./u)).toBeTruthy();
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(removeMock).toHaveBeenCalledWith(remembered().id); });
     expect(rememberMock).not.toHaveBeenCalled();
     // Only the box changed: the layout's details, read when the sheet opened,
     // are not written back over whatever a colleague has saved since.
     expect(patchMock).not.toHaveBeenCalled();
+    // Saved once the remembered note is removed.
+    expect(await screen.findByText(/Saved at/u)).toBeTruthy();
   });
 
   it("ticking the box on a note already saved remembers it and writes nothing to the layout", async () => {
