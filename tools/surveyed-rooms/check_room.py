@@ -652,8 +652,9 @@ def check_legs(rep, t, label, wmap, sound):
     the leg as it is drawn stands inside its box at the floor and at top (or the scan's triangles
     where it stands would stay), and the box lies inside the thing's own boxes and, for a mirrored
     thing, on the side its mirror keeps: the other side's legs are reflections; and no two legs
-    listed stand in one another, at the floor or at top (the same leg listed twice would be
-    built twice). `sound`: whether the thing's boxes and its mirror passed their own checks; a
+    listed stand in one another at any height from the floor to top (the same leg listed twice
+    would be built twice; two that are clear of each other at both ends are found where one
+    crosses the other, or leans past it, between them). `sound`: whether the thing's boxes and its mirror passed their own checks; a
     clear box is not held to boxes that did not. Whether the template is one whole picture on a
     face of the scan is the step's to tell, on the mesh (leg_picture); whether top lies under
     the thing's body is the config's author's, on the scan."""
@@ -664,7 +665,8 @@ def check_legs(rep, t, label, wmap, sound):
         rep.error(f"{label}: its legs name wall {legs['wall']}, which is not one of its walls ({', '.join(named)})")
     top, below = legs["top"], legs["clearBelow"]
     if not below < top:
-        rep.error(f"{label}: legs: clearBelow {below} is not under top {top}: the scan's legs are cut away below it, and a rebuilt leg rises past it to top")
+        rep.error(f"{label}: legs: clearBelow {below} is not under top {top}: a triangle that reaches below clearBelow is a leg's and is cut away below top, "
+                  "and one that begins between the two stays whole")
     if t["y"][0] > TOL or top > t["y"][1] + TOL:
         rep.error(f"{label}: legs: a rebuilt leg stands from the floor to top {top}, which is not inside the thing's own y {t['y'][0]}..{t['y'][1]}")
     for where, width in zip(("at the floor", "at top"), legs["width"]):
@@ -708,18 +710,52 @@ def check_legs(rep, t, label, wmap, sound):
         elif kept is not None and outside(corners, [kept]):
             rep.error(f"{label}: leg {k}: its clear box ({said} on wall {legs['wall']}) reaches past the mirror's plane u = {mirror['about']} on wall "
                       f"{mirror['wall']}: legs.at lists the legs of the {mirror['keep']} side, which the mirror keeps, and the other side's are their reflections")
-    # Two legs of one entry: at the floor and at top each is a square of that height's width, its front in the plane d.
+    # Two legs of one entry. At any height each is a square of that height's width, its front in its plane d and its
+    # middle on its own line along the wall; the two stand in one another there when they overlap both along the
+    # wall and in depth. At the floor and at top first, by the entry's own numbers; then between the two.
+    def shared(leg, other, share):
+        """What two legs both stand on at a share of the way from the floor to top: (u from, u to, d from, d to).
+        They stand in one another there where both ranges have a length."""
+        width = legs["width"][0] + share * (legs["width"][1] - legs["width"][0])
+        a, b = (side["u"][0] + share * (side["u"][1] - side["u"][0]) for side in (leg, other))
+        return max(a, b) - width / 2, min(a, b) + width / 2, max(leg["d"], other["d"]) - width, min(leg["d"], other["d"])
+
+    def between(leg, other):
+        """The shares of the way up, between the floor and top, at which two legs may stand in one another further
+        than they do at either end. Along the wall they overlap by the width less how far apart their middles are;
+        in depth by the width less how far apart their fronts are, which is the same all the way up. Where the
+        middles are nearer than the fronts, the overlap in depth is the lesser, and it runs straight; where they are
+        further apart, the overlap along the wall is the lesser, and it runs straight too. So the lesser of the two
+        is greatest at an end or where one stretch gives way to the other: where the middles are as far apart along
+        the wall as the fronts are in depth (for fronts in one plane, where the middles pass each other). Legs whose
+        middles keep their distance all the way up have no such height."""
+        low, high = leg["u"][0] - other["u"][0], leg["u"][1] - other["u"][1]
+        if high == low:
+            return []
+        apart = abs(leg["d"] - other["d"])
+        return sorted({share for share in ((level - low) / (high - low) for level in (apart, -apart)) if 0.0 < share < 1.0})
+
     for k, leg in enumerate(legs["at"]):
         for j in range(k + 1, len(legs["at"])):
             other = legs["at"][j]
+            found = False
             for where, a, b, width in zip(("at the floor", "at top"), leg["u"], other["u"], legs["width"]):
                 u0, u1 = max(a, b) - width / 2, min(a, b) + width / 2
                 d0, d1 = max(leg["d"], other["d"]) - width, min(leg["d"], other["d"])
                 if u1 - u0 > TOL and d1 - d0 > TOL:
+                    found = True
                     rep.error(f"{label}: legs {k} and {j}: {where} both stand on u {u0:.3f}..{u1:.3f}, d {d0:.3f}..{d1:.3f}: two legs of one entry may not "
                               "stand in one another (a leg listed twice would be built twice)")
+            if found:
+                continue
+            # Clear of each other at both ends: one may still cross the other between them, or lean past it.
+            most = max(((min(u1 - u0, d1 - d0), share, u0, u1, d0, d1) for share in between(leg, other) for u0, u1, d0, d1 in [shared(leg, other, share)]), default=None)
+            if most is not None and most[0] > TOL:
+                _, share, u0, u1, d0, d1 = most
+                rep.error(f"{label}: legs {k} and {j}: {share * top:.3f} m above the floor both stand on u {u0:.3f}..{u1:.3f}, d {d0:.3f}..{d1:.3f}: two legs of one "
+                          "entry may not stand in one another (a leg listed twice would be built twice)")
     count = len(legs["at"]) * (2 if mirror else 1)
-    rep.fact(f"{label}: legs: {count} to rebuild from the floor to {top} on wall {legs['wall']}, the scan's own cut away below {below}")
+    rep.fact(f"{label}: legs: {count} to rebuild from the floor to {top} on wall {legs['wall']}, the scan's own (those that reach below {below}) cut away below {top}")
 
 
 def check_things(rep, room, wmap):

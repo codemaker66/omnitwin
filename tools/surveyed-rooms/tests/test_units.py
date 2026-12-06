@@ -2515,18 +2515,18 @@ class Things(unittest.TestCase):
 
     def test_a_legs_own_triangles_are_cleared_by_their_centre_and_their_lowest_corner(self):
         """clear_legs: a triangle whose CENTRE lies in a leg's clear box and whose LOWEST corner is below clearBelow
-        is cut at that height and its part above kept; nothing else is touched."""
+        is the leg's: it is cut at TOP and its part above kept; nothing else is touched."""
         corners_ = [(1.05, 0.5, 0.1), (1.15, 0.5, 0.1), (1.1, 0.5, 0.3),          # 0: in the box, wholly below: gone
-                    (1.05, 0.5, 0.25), (1.15, 0.5, 0.25), (1.1, 0.5, 0.65),        # 1: in the box, across the height: cut, and its top kept
-                    (1.05, 0.5, 0.5), (1.15, 0.5, 0.5), (1.1, 0.5, 0.7),           # 2: in the box, wholly above: stays
-                    (1.05, 0.45, 0.45), (1.15, 0.45, 0.45), (1.1, 0.45, 0.6),      # 3: in the box, its lowest corners AT the height: stays whole
+                    (1.05, 0.5, 0.25), (1.15, 0.5, 0.25), (1.1, 0.5, 0.65),        # 1: in the box, from under clearBelow to above top: cut at top, its part above kept
+                    (1.05, 0.5, 0.5), (1.15, 0.5, 0.5), (1.1, 0.5, 0.7),           # 2: in the box, wholly at top or above: stays
+                    (1.05, 0.45, 0.45), (1.15, 0.45, 0.45), (1.1, 0.45, 0.6),      # 3: in the box, its lowest corners AT clearBelow, under top: no leg's, stays whole
                     (1.15, 0.5, 0.1), (1.45, 0.5, 0.1), (1.3, 0.5, 0.3),           # 4: reaches into the box, its centre (u 1.3) outside: stays
                     (1.05, 0.7, 0.1), (1.15, 0.7, 0.1), (1.1, 0.7, 0.3),           # 5: in the box along the wall, 10 cm before it: stays
                     (1.1, 0.5, 0.05), (1.19, 0.5, 0.05), (1.25, 0.5, 0.2),         # 6: reaches out of the box, its centre (u 1.18) inside: gone
                     (1.85, 0.5, 0.1), (1.95, 0.5, 0.1), (1.9, 0.5, 0.3)]           # 7: where the box is as reflected about u 1.5
         mesh = things.Mesh(self.in_frame(corners_), self.picture([c[0] for c in corners_], [c[2] for c in corners_]), np.repeat(np.arange(8), 3) + 20,
                            np.arange(24).reshape(8, 3))
-        legs = dict(clearBelow=0.45, at=[dict(clear=dict(u=[1.0, 1.2], d=[0.4, 0.6]))])
+        legs = dict(top=0.5, clearBelow=0.45, at=[dict(clear=dict(u=[1.0, 1.2], d=[0.4, 0.6]))])
 
         def left(cleared):
             """The triangles left, each by its page (one a triangle of the scan here) with its corners' heights."""
@@ -2534,14 +2534,20 @@ class Things(unittest.TestCase):
 
         cleared, taken, parted = things.clear_legs(mesh, self.south, 0.5, legs)
         self.assertEqual((taken, parted, len(cleared.tris)), (3, 1, 6))
-        self.assertEqual(left(cleared), {1: [0.45, 0.45, 0.65], 2: [0.5, 0.5, 0.7], 3: [0.45, 0.45, 0.6], 4: [0.1, 0.1, 0.3], 5: [0.1, 0.1, 0.3], 7: [0.1, 0.1, 0.3]})
-        self.assertAlmostEqual(self.area(cleared), self.area(mesh) - 0.01 - (0.02 - 0.005) - 0.5 * 0.09 * 0.15, places=12)       # less 0, all of 1 but its top, and 6
+        self.assertEqual(left(cleared), {1: [0.5, 0.5, 0.65], 2: [0.5, 0.5, 0.7], 3: [0.45, 0.45, 0.6], 4: [0.1, 0.1, 0.3], 5: [0.1, 0.1, 0.3], 7: [0.1, 0.1, 0.3]})
+        self.assertAlmostEqual(self.area(cleared), self.area(mesh) - 0.01 - (0.02 - 0.0028125) - 0.5 * 0.09 * 0.15, places=12)       # less 0, all of 1 but its top above 0.5 m, and 6
         # the cut triangle's new corners take the picture at the place they stand at, as the mirror's cut gives it
         u, _ = things.wall_coordinates(self.south, cleared.P)
         self.assertTrue(np.allclose(cleared.UV, self.picture(u, cleared.P[:, 2] - 0.5), atol=1e-12))
         # nothing else is touched: every other triangle has its own three corners, positions and picture, as they were
         before = {tuple(np.concatenate([mesh.P[tri], mesh.UV[tri]], axis=1).reshape(-1).tolist()) for tri in mesh.tris[[2, 3, 4, 5, 7]]}
         self.assertTrue(before <= {tuple(np.concatenate([cleared.P[tri], cleared.UV[tri]], axis=1).reshape(-1).tolist()) for tri in cleared.tris})
+        # A leg's triangle that ends under top goes whole, though it reaches above clearBelow: from the floor to top
+        # nothing of a leg is left, and a mesh that was that triangle alone is left with none.
+        short = [(1.05, 0.5, 0.3), (1.15, 0.5, 0.3), (1.1, 0.5, 0.49)]
+        alone = things.Mesh(self.in_frame(short), self.picture([c[0] for c in short], [c[2] for c in short]), np.full(3, 20), np.arange(3).reshape(1, 3))
+        nothing, taken, parted = things.clear_legs(alone, self.south, 0.5, legs)
+        self.assertEqual((taken, parted, len(nothing.tris), len(nothing.P)), (1, 0, 0, 0))
         # with a mirror's plane the box is also taken as it is reflected: the leg of the other side
         plane = things.mirror_plane(self.south, 1.5)
         cleared, taken, parted = things.clear_legs(mesh, self.south, 0.5, legs, plane)
@@ -2558,7 +2564,7 @@ class Things(unittest.TestCase):
         for box in (dict(u=[cu, cu + 0.1], d=[cd - 0.1, cd + 0.1]), dict(u=[cu - 0.1, cu], d=[cd - 0.1, cd + 0.1]),
                     dict(u=[cu - 0.1, cu + 0.1], d=[cd, cd + 0.1]), dict(u=[cu - 0.1, cu + 0.1], d=[cd - 0.1, cd])):
             self.assertTrue(bool(things.in_plan(np.array([cu]), np.array([cd]), box)[0]), box)
-            on_edge, taken, _ = things.clear_legs(mesh, self.south, 0.5, dict(clearBelow=0.45, at=[dict(clear=box)]))
+            on_edge, taken, _ = things.clear_legs(mesh, self.south, 0.5, dict(top=0.5, clearBelow=0.45, at=[dict(clear=box)]))
             self.assertTrue(taken >= 1 and 20 not in on_edge.page.tolist(), box)                     # triangle 0 (page 20) is gone
         # ... and a hair outside it, it is not
         for box in (dict(u=[np.nextafter(cu, 9.0), cu + 0.1], d=[cd - 0.1, cd + 0.1]), dict(u=[cu - 0.1, np.nextafter(cu, 0.0)], d=[cd - 0.1, cd + 0.1]),
@@ -2896,8 +2902,9 @@ class Things(unittest.TestCase):
         mesh, facts = things.build(self.CFG, scan, thing)
         rings = things.LEG_RINGS
         # Four legs: the entry's two and their reflections. Of the scan's, on each side: the front's four triangles
-        # and the smear's four (two of each reach above 0.45 m and are cut there) and the back leg's one (cut).
-        self.assertEqual(facts["repair"]["legs"], dict(wall="south", top=0.5, clearBelow=0.45, built=4, trianglesCleared=18, trianglesCut=10,
+        # and the smear's four, which end at the legs' top (0.5 m) and go whole, and the back leg's one, which
+        # reaches 0.55 m and is cut at the top.
+        self.assertEqual(facts["repair"]["legs"], dict(wall="south", top=0.5, clearBelow=0.45, built=4, trianglesCleared=18, trianglesCut=2,
                                                        trianglesAdded=4 * 8 * (rings - 1), cornersAdded=4 * 8 * rings))
         json.dumps(facts)
         # LAST: the mirror and the hole closing did what they do to the thing without legs (the hole in the top and
@@ -2908,7 +2915,7 @@ class Things(unittest.TestCase):
         added, corners_ = facts["repair"]["legs"]["trianglesAdded"], facts["repair"]["legs"]["cornersAdded"]
         plane = things.mirror_plane(self.south, 1.5)
         cleared, taken, parted = things.clear_legs(bare, self.south, 0.5, self.LEGS, plane)
-        self.assertEqual((taken, parted), (18, 10))
+        self.assertEqual((taken, parted), (18, 2))
         self.assertTrue(np.array_equal(mesh.P[:-corners_], cleared.P) and np.array_equal(mesh.UV[:-corners_], cleared.UV)
                         and np.array_equal(mesh.page[:-corners_], cleared.page) and np.array_equal(mesh.tris[:-added], cleared.tris))
         # So no leg's open end is closed: a leg is open at the floor and at its top (loops 8 and 24 cm round, well
@@ -2922,8 +2929,8 @@ class Things(unittest.TestCase):
         rounds = sorted(round(sum(float(np.linalg.norm(mesh.P[b] - mesh.P[a])) for a, b in ring), 9) for ring in loops)
         self.assertEqual(rounds, [0.08] * 4 + [0.24] * 4)
         # The picture is the template's, read BEFORE the clear took the template's own triangles: nothing of the
-        # scan's legs is left below 0.45 m in a clear box, on either side, and the legs wear what leg_picture reads
-        # on the thing as it stood.
+        # scan's legs is left below their top (0.5 m) in a clear box, on either side, and the legs wear what
+        # leg_picture reads on the thing as it stood.
         uv, page = things.leg_picture(bare, self.south, 0.5, self.LEGS, "table")
         with self.assertRaises(SystemExit) as gone:
             things.leg_picture(cleared, self.south, 0.5, self.LEGS, "table")
@@ -2933,10 +2940,15 @@ class Things(unittest.TestCase):
         u, d = things.wall_coordinates(self.south, mesh.P)
         old = mesh.tris[:-added]
         cu, cd = u[old].mean(axis=1), d[old].mean(axis=1)
+        lowest = []
         for leg in self.LEGS["at"]:
             for side in (cu, 3.0 - cu):                                                    # the box, and the box as reflected about u 1.5
                 boxed = things.in_plan(side, cd, leg["clear"])
-                self.assertTrue(boxed.any() and float(height[old[boxed]].min()) >= 0.45 - 1e-12)
+                self.assertTrue(boxed.any())
+                lowest.append(round(float(height[old[boxed]].min()), 9))
+        # In the front leg's box the lowest thing left is the apron's foot: it begins AT clearBelow (0.45 m), under the
+        # legs' top, so it is no leg's and stays whole. In the back leg's it is the top of that leg's one triangle, from 0.5 m.
+        self.assertEqual(lowest, [0.45, 0.45, 0.5, 0.5])
         # the thing above the legs is as it was: every triangle of the scan's that lay wholly at or above 0.45 m
         def above(m, tris):
             return sorted(tuple(np.round(m.P[tri], 9).reshape(-1).tolist()) for tri in tris if (m.P[tri, 2] - 0.5 >= 0.45 - 1e-12).all())
@@ -2962,8 +2974,8 @@ class Things(unittest.TestCase):
         positions = things.planner_positions(self.CFG, mesh.P)
         self.assertEqual((float(positions[:, 1].min()), int((positions[-corners_:, 1] == 0).sum())), (0.0, 4 * 8))
         entry = json.loads(json.dumps(things.entry(thing, positions, mesh.tris, facts, {})))
-        # (of the ten cut triangles, on each side: three are left of the front's two and of the smear's two, one of the back leg's)
-        self.assertEqual((entry["repair"]["legs"]["built"], entry["config"]["legs"], entry["triangles"]), (4, self.LEGS, len(bare.tris) - 18 + 2 * (3 + 3 + 1) + added))
+        # (of the eighteen taken, one on each side is cut and its top left: the back leg's)
+        self.assertEqual((entry["repair"]["legs"]["built"], entry["config"]["legs"], entry["triangles"]), (4, self.LEGS, len(bare.tris) - 18 + 2 * 1 + added))
         # the scan handed in is not touched, and the same scan gives the same thing again
         self.assertTrue(all(np.array_equal(a_, b_) for a_, b_ in zip(scan, self.table_with_legs()[0])))
         again, _ = things.build(self.CFG, scan, thing)
@@ -2975,7 +2987,7 @@ class Things(unittest.TestCase):
         single = {key: value for key, value in thing.items() if key != "mirror"}
         lone, did = things.build(self.CFG, scan, single)
         self.assertEqual([did["repair"]["legs"][key] for key in ("built", "trianglesCleared", "trianglesCut", "trianglesAdded", "cornersAdded")],
-                         [2, 9, 5, 2 * 8 * (rings - 1), 2 * 8 * rings])
+                         [2, 9, 1, 2 * 8 * (rings - 1), 2 * 8 * rings])
         self.assertTrue(np.array_equal(lone.P[-2 * 8 * rings:], own.P))
 
     def test_legs_given_before_one_wall_are_reflected_in_a_mirror_on_another(self):
@@ -2990,8 +3002,8 @@ class Things(unittest.TestCase):
                      walls=[dict(wall="south", u=[0.0, 1.5], d=[0.07, 1.5]), dict(wall="west", u=[2.5, 4.0], d=[0.07, 1.0])])
         mesh, facts = things.build(self.CFG, scan, thing)
         rings = things.LEG_RINGS
-        # the front's four triangles on the kept side and their four twins beyond the plane; of each four, two reach above 0.45 m
-        self.assertEqual(facts["repair"]["legs"], dict(wall="south", top=0.5, clearBelow=0.45, built=2, trianglesCleared=8, trianglesCut=4,
+        # the front's four triangles on the kept side and their four twins beyond the plane: all end at the leg's top and go whole
+        self.assertEqual(facts["repair"]["legs"], dict(wall="south", top=0.5, clearBelow=0.45, built=2, trianglesCleared=8, trianglesCut=0,
                                                        trianglesAdded=2 * 8 * (rings - 1), cornersAdded=2 * 8 * rings))
         u, d = things.wall_coordinates(self.south, mesh.P)
         own, twin = slice(len(mesh.P) - 2 * 8 * rings, len(mesh.P) - 8 * rings), slice(len(mesh.P) - 8 * rings, len(mesh.P))
@@ -3005,9 +3017,9 @@ class Things(unittest.TestCase):
         share = (centre[:, 2] - 0.5) / 0.5
         axis = self.in_frame(np.stack([np.full(len(tris), 0.7), 1.2 - (0.5 - (0.02 + share * 0.04) / 2), centre[:, 2] - 0.5], axis=1))
         self.assertTrue((np.einsum("ij,ij->i", np.cross(b - a, c - a), centre - axis) > 0).all())
-        # nothing of the scan's leg, or of its twin, is left below 0.45 m
+        # nothing of the scan's leg, or of its twin, is left: what is left of the thing is its top, 0.6 m up
         old = mesh.tris[:-2 * 8 * (rings - 1)]
-        low = old[(mesh.P[old, 2] - 0.5 < 0.45 - 1e-12).any(axis=1)]
+        low = old[(mesh.P[old, 2] - 0.5 < 0.6 - 1e-12).any(axis=1)]
         self.assertEqual(len(low), 0)
 
     def test_a_thing_without_legs_is_as_it_was(self):

@@ -780,10 +780,14 @@ class CheckRoom(unittest.TestCase):
 
         beside = fourth(4.33)
 
+        def crossing(r):                                                  # a leg that leans across the inner front leg, in its plane
+            r["things"][1]["legs"]["at"].append(dict(u=[4.328, 4.238], d=0.807, clear=dict(u=[4.19, 4.36], d=[0.695, 0.825])))
+
         for change, want in (
                 (legs("wall", "rear"), "thing counter: its legs name wall rear, which is not one of its walls (front)"),
                 (legs("wall", "nowhere"), "thing counter: its legs name wall nowhere, which is not one of its walls (front)"),
-                (legs("clearBelow", 0.52), "thing counter: legs: clearBelow 0.52 is not under top 0.52: the scan's legs are cut away below it, and a rebuilt leg rises past it to top"),
+                (legs("clearBelow", 0.52), "thing counter: legs: clearBelow 0.52 is not under top 0.52: a triangle that reaches below clearBelow is a leg's and is cut away below top, "
+                                            "and one that begins between the two stays whole"),
                 (legs("clearBelow", 0.6), "thing counter: legs: clearBelow 0.6 is not under top 0.52"),
                 (legs("top", 1.4), "thing counter: legs: a rebuilt leg stands from the floor to top 1.4, which is not inside the thing's own y 0.0..1.3"),
                 (lambda r: r["things"][1].__setitem__("y", [0.1, 1.3]), "thing counter: legs: a rebuilt leg stands from the floor to top 0.52, which is not inside the thing's own y 0.1..1.3"),
@@ -816,6 +820,10 @@ class CheckRoom(unittest.TestCase):
                 (again(1), "thing counter: legs 1 and 3: at top both stand on u 4.609..4.667, d 0.618..0.676: two legs of one entry may not stand in one another"),
                 # ... and a leg 4 cm along the wall from the inner front leg's foot: clear of it at the floor, where both are 2.4 cm wide, and in it at top (5.8 cm)
                 (beside, "thing counter: legs 0 and 3: at top both stand on u 4.301..4.327, d 0.749..0.807: two legs of one entry may not stand in one another"),
+                # ... and one that crosses the inner front leg BETWEEN the floor and top: 4 cm along the wall from its foot and 6 cm the
+                # other way from its top, clear of it at both, and through it 0.21 m up, where each is 3.8 cm wide
+                (crossing, "thing counter: legs 0 and 3: 0.208 m above the floor both stand on u 4.273..4.311, d 0.769..0.807: two legs of one entry may not "
+                           "stand in one another (a leg listed twice would be built twice)"),
                 # a number that is none, by its place
                 (lambda r: r["things"][1]["legs"]["at"][0]["u"].__setitem__(1, float("nan")), "$.things[1].legs.at[0].u[1]: nan is not a finite number"),
                 (legs("top", float("inf")), "$.things[1].legs.top: inf is not a finite number"),
@@ -840,8 +848,8 @@ class CheckRoom(unittest.TestCase):
                 (lambda r: r["things"][1].__setitem__("legs", []), "schema $.things[1].legs: expected object")):
             self.assertIn(want, self.errors(change))
         # each of these is the one thing wrong: the leg that leans too far, the box that begins behind the thing's, the leg left of the mirror,
-        # the leg that stands in another at top alone
-        for change in (leg(1, "u", [4.641, 4.7]), lambda r: r["things"][1]["legs"]["at"][2]["clear"].__setitem__("d", [0.02, 0.21]), left_of_the_mirror, beside):
+        # the leg that stands in another at top alone, the leg that crosses another between the floor and top
+        for change in (leg(1, "u", [4.641, 4.7]), lambda r: r["things"][1]["legs"]["at"][2]["clear"].__setitem__("d", [0.02, 0.21]), left_of_the_mirror, beside, crossing):
             self.assertEqual(self.errors(change).count("\n"), 0, self.errors(change))
         self.assertEqual(self.errors(again(1)).count("\n"), 1, self.errors(again(1)))           # at the floor and at top, and of no other two legs
         # ... and these are nothing wrong: the picture read from the floor to top itself, and a width of the widest a leg may have
@@ -860,7 +868,7 @@ class CheckRoom(unittest.TestCase):
         self.assertNotIn("leg ", said)
         # the Saloon's own: three legs listed, six to rebuild; without the entry the counter is checked as it was, and the piano has none
         facts = "\n".join(check(roomlib.load(SALOON), manifest=False).facts)
-        self.assertIn("thing counter: legs: 6 to rebuild from the floor to 0.52 on wall front, the scan's own cut away below 0.5", facts)
+        self.assertIn("thing counter: legs: 6 to rebuild from the floor to 0.52 on wall front, the scan's own (those that reach below 0.5) cut away below 0.52", facts)
         self.assertEqual(facts.count(": legs: "), 1)
         _, plain = variant(SALOON, "saloon-no-legs.room.json", lambda r: r["things"][1].pop("legs"))
         rep = check(plain, manifest=False)
@@ -894,7 +902,7 @@ class CheckRoom(unittest.TestCase):
             return rep
 
         rep = said()
-        self.assertEqual((rep.errors, rep.facts[0]), ([], "thing stand: legs: 2 to rebuild from the floor to 0.5 on wall west, the scan's own cut away below 0.45"))
+        self.assertEqual((rep.errors, rep.facts[0]), ([], "thing stand: legs: 2 to rebuild from the floor to 0.5 on wall west, the scan's own (those that reach below 0.45) cut away below 0.5"))
         # 1.2 m before the west wall is past the west's own box (to 1.0), though inside the south's (u to 1.5)
         self.assertEqual(said(d=[0.3, 1.2]).errors, ["thing stand: leg 0: its clear box (u 2.9..3.1, d 0.3..1.2 on wall west) reaches outside the thing's own boxes: a leg is a part of the thing"])
         # u 2.3 of the west wall is 1.7 m before the south wall: past the south's box (d to 1.5), and before the west's own (u from 2.5)
@@ -934,6 +942,24 @@ class CheckRoom(unittest.TestCase):
         self.assertEqual(two([3.01, 3.065], 0.5), ["thing stand: legs 0 and 1: at the floor both stand on u 3.000..3.010, d 0.480..0.500" + why])
         # 5 cm behind it (nearer the wall): clear of it at the floor and in it at top, in depth
         self.assertEqual(two([3.0, 3.0], 0.45), ["thing stand: legs 0 and 1: at top both stand on u 2.970..3.030, d 0.440..0.450" + why])
+        # BETWEEN the floor and top, where neither end shows it. A leg that crosses it: 3 cm along the wall from it at the
+        # floor and 6 cm the other way at top (clear of it at the floor, touching it at top), through it a third of the way up
+        self.assertEqual(two([3.03, 2.94], 0.5), ["thing stand: legs 0 and 1: 0.167 m above the floor both stand on u 2.983..3.017, d 0.467..0.500" + why])
+        # ... and one that never crosses it but leans past it: in line with it and 3 cm behind it at the floor (apart in
+        # depth), 6 cm along the wall from it at top (touching), and in it by a centimetre each way half way up
+        self.assertEqual(two([3.0, 3.06], 0.47), ["thing stand: legs 0 and 1: 0.250 m above the floor both stand on u 3.010..3.020, d 0.460..0.470" + why])
+        # ... or leans past it the other way
+        self.assertEqual(two([3.0, 2.94], 0.47), ["thing stand: legs 0 and 1: 0.250 m above the floor both stand on u 2.980..2.990, d 0.460..0.470" + why])
+        # A leg that crosses it 5 cm behind it, from 7 cm along the wall at the floor to 7 cm the other way at top (clear
+        # of it at both): where their middles pass, 0.25 m up, they are 3.4 cm wide and clear; higher, where the middles
+        # are 5 cm apart again, they are 5.4 cm wide and in one another by 4 mm each way. The height found is that one.
+        self.assertEqual(two([3.07, 2.93], 0.45), ["thing stand: legs 0 and 1: 0.429 m above the floor both stand on u 2.973..2.977, d 0.446..0.450" + why])
+        # ... and 5.7 cm behind it they are never as wide as they are apart: two legs
+        self.assertEqual(two([3.07, 2.93], 0.443), [])
+        # two that cross where they are further apart in depth than they are wide, all the way up, do not
+        self.assertEqual(two([3.03, 2.94], 0.42), [])
+        # a pair found at an end is told of once, there: one that is in it at the floor and crosses it just above
+        self.assertEqual(two([3.005, 2.94], 0.5), ["thing stand: legs 0 and 1: at the floor both stand on u 2.995..3.010, d 0.480..0.500" + why])
         # Legs that only touch are two legs: one width along the wall at top, or one width behind. So are legs in line along
         # the wall but apart in depth, and in line in depth but apart along the wall: both must overlap.
         self.assertEqual(two([3.06, 3.06], 0.5), [])
@@ -1268,7 +1294,7 @@ class SurveyRecord(unittest.TestCase):
         self.assertEqual(counter["repair"]["holes"]["longest"], 0.75)
         # The counter's legs are rebuilt, the piano's are the scan's own, and the record says which: six legs (the three
         # the config lists and their reflections, 48 triangles on 56 corners each), for which the stand-in board's two
-        # triangles and their two twins were cut at 0.5 m. A thing without legs has no such key: its block is as it was.
+        # triangles and their two twins were cut at the legs' top, 0.52 m. A thing without legs has no such key: its block is as it was.
         self.assertEqual(counter["repair"]["legs"], dict(wall="front", top=0.52, clearBelow=0.5, built=6, trianglesCleared=4, trianglesCut=4,
                                                          trianglesAdded=6 * 48, cornersAdded=6 * 56))
         self.assertEqual((sorted(piano["repair"]), sorted(counter["repair"])), (["holes", "mirror"], ["holes", "legs", "mirror"]))
@@ -1282,11 +1308,11 @@ class SurveyRecord(unittest.TestCase):
         # The loudspeaker stands under the counter, across the plane the counter is mirrored about: its stand-in box (0.344 m
         # square, from 0.17 to 0.47 m up) lies in the counter's own box, and the counter's first drop box leaves it to the
         # thing it is. So the counter's lowest corner but its rebuilt legs' (the file's last six times 56) is its own
-        # stand-in board's, cut at 0.5 m for the legs, and not the loudspeaker's; and the loudspeaker is its whole box,
+        # stand-in board's, cut at 0.52 m for the legs, and not the loudspeaker's; and the loudspeaker is its whole box,
         # as the scan has it: ten triangles on eight corners, not mirrored, no hole closed, no legs.
         with open(os.path.join(work, "proj", counter["mesh"]), "rb") as f:
             own = things.read_mesh(f.read())[0]
-        self.assertAlmostEqual(float(own[:-6 * 56, 1].min()), legs["clearBelow"], places=5)
+        self.assertAlmostEqual(float(own[:-6 * 56, 1].min()), legs["top"], places=5)
         self.assertEqual((speaker["name"], speaker["vertices"], speaker["triangles"], speaker["repair"]), ("Loudspeaker", 8, 10, dict(mirror=None, holes=None)))
         self.assertTrue(all(abs(a - b) < 1e-5 for a, b in zip([speaker["bounds"]["min"][1], speaker["bounds"]["max"][1]], [0.67 - 0.2 - 0.3, 0.67 - 0.2])))
         self.assertAlmostEqual(speaker["bounds"]["max"][2] - speaker["bounds"]["min"][2], 0.8 * (3.78 - 3.35), places=5)
