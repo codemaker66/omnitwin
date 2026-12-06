@@ -229,12 +229,22 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // After the layout is saved: remember its allergy note, or remove the
   // remembered one, as the box says. A failure here leaves the layout saved
   // and says so, with what to do next.
-  const applyMemoryStep = async (step: MemoryStep, savedConfigId: string): Promise<string | null> => {
+  //
+  // The API remembers the note the layout holds when it is asked: it copies
+  // it from the layout. A save that wrote the layout has just put the sheet's
+  // note there. One that wrote nothing (only the box changed, or a retry)
+  // passes the sheet's note as `unwrittenNote`, and the layout is read again
+  // first: if its note is no longer that one, a colleague has saved since the
+  // sheet opened, the client never saw those words, and nothing is remembered.
+  const applyMemoryStep = async (step: MemoryStep, savedConfigId: string, unwrittenNote: string | null): Promise<string | null> => {
     if (step === "none") return null;
     const remembered = memory.remembered;
     const stillHere = (): boolean => useEditorStore.getState().configId === savedConfigId;
     try {
       if (step === "remember") {
+        if (unwrittenNote !== null && await layoutAllergyNoteNow(savedConfigId) !== unwrittenNote) {
+          return NOTE_CHANGED_SINCE_OPENED;
+        }
         const note = await rememberDietaryNote(savedConfigId);
         if (stillHere()) setMemory((m) => ({ ...m, status: "ready", remembered: note, initiallyTicked: true, ticked: true }));
       } else if (remembered !== null) {
@@ -302,10 +312,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           // The note is on this layout now, whether or not it came from memory.
           setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
         }
+        setSavedAt(new Date());
       }
-      setSavedAt(new Date());
-      const memoryError = await applyMemoryStep(memoryStep, configId);
+      const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "");
       if (memoryError !== null) setError(memoryError);
+      // With the layout unwritten, the save was the remembered note alone:
+      // saved once that step is done, never when it was refused.
+      else if (!changed) setSavedAt(new Date());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
     } finally {
@@ -852,6 +865,20 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       </div>
     </div>
   );
+}
+
+/** The remembered-note step found the layout's note changed since the sheet opened. */
+const NOTE_CHANGED_SINCE_OPENED = "This layout's allergy note has changed since you opened it. Reopen the details to see it.";
+
+/**
+ * The allergy note the layout holds now, read as the sheet reads it when it
+ * opens. Null when the layout's details no longer read: the note on the sheet
+ * then cannot be shown to be the one the layout holds.
+ */
+async function layoutAllergyNoteNow(configId: string): Promise<string | null> {
+  const config = await getConfig(configId);
+  const parsed = ConfigurationMetadataSchema.nullable().safeParse(config.metadata ?? null);
+  return parsed.success ? parsed.data?.instructions?.dietary?.otherAllergies ?? "" : null;
 }
 
 // ---------------------------------------------------------------------------

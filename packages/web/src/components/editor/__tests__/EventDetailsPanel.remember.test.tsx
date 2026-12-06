@@ -153,9 +153,90 @@ describe("the first ask", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText(/Save again to try once more\./u);
     expect(patchMock).toHaveBeenCalledTimes(1);
+    // The layout now holds the note this save wrote.
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: `${NOTE} One vegan.` }));
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(2); });
+    expect(patchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+// The API remembers the note the layout holds when it is asked: it copies it
+// there. A save that writes the layout puts the sheet's note there first. One
+// that writes nothing (only the box changed, or a retry) must not remember
+// words a colleague saved since the sheet opened: the client never saw them,
+// and their consent was given for the note on their screen.
+describe("remembering a note the client has not seen", () => {
+  const STAFF_NOTE = `${NOTE} One guest: peanut, severe.`;
+  const CHANGED = "This layout's allergy note has changed since you opened it. Reopen the details to see it.";
+
+  /** Presses Save and waits until the save has settled (the button is Save again, and enabled). */
+  async function saveAndSettle(): Promise<void> {
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false); });
+  }
+
+  it("remembers nothing when the box alone changed and the layout's note has changed since, and says so", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    rememberMock.mockResolvedValue(remembered({ otherAllergies: STAFF_NOTE, sourceLayout: { id: "cfg-now", name: "This year" } }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    // A colleague saves a newer note while the sheet is open.
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: STAFF_NOTE }));
+
+    fireEvent.click(box());
+    await saveAndSettle();
+    expect(rememberMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe(CHANGED);
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Saved at/u)).toBeNull();
+  });
+
+  it("remembers nothing on an untouched sheet whose box started ticked once the note has changed, and says so", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    rememberMock.mockResolvedValue(remembered({ otherAllergies: STAFF_NOTE, sourceLayout: { id: "cfg-now", name: "This year" } }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    expect(box().checked).toBe(true);
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: STAFF_NOTE }));
+
+    await saveAndSettle();
+    expect(rememberMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe(CHANGED);
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it("remembers the note once when the layout still holds the one on the sheet", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(rememberMock).toHaveBeenCalledTimes(1); });
+    // Read once on opening and once, just before, to see the note is the same.
+    expect(getConfigMock).toHaveBeenCalledTimes(2);
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("remembers nothing on a retry once a colleague has changed the note since the layout saved", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    rememberMock.mockRejectedValueOnce(new ApiError(503, "The service is busy.", "UNAVAILABLE"));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    fireEvent.change(await screen.findByDisplayValue(NOTE), { target: { value: `${NOTE} One vegan.` } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/Save again to try once more\./u);
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: STAFF_NOTE }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(CHANGED);
+    expect(rememberMock).toHaveBeenCalledTimes(1);
     expect(patchMock).toHaveBeenCalledTimes(1);
   });
 });
