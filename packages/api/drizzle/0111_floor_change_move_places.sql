@@ -1,7 +1,7 @@
 -- A Diary move keeps its places as data (12 November 2026; PR #361's review).
--- 0110 at journal idx 107, after master's 0109 (web vital samples), with a
+-- 0111 at journal idx 108, after master's 0110 (Trades Hall drawn floors), with a
 -- later journal `when`: drizzle applies a migration only when its `when` is
--- later than the last one applied. #364 and #365 number theirs 0111 and 0112;
+-- later than the last one applied. #364 and #365 number theirs 0112 and 0113;
 -- the release queue renumbers them after this one (the tag AND the `when`).
 --
 -- #361 tells the floor of each Diary move of a booking in its event's change

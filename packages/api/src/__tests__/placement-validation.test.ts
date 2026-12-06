@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { FloorPlanPoint } from "@omnitwin/types";
 import {
   validatePlacementsInPolygon,
+  placementsToRefuse,
   placementOutOfBoundsBody,
   PLACEMENT_OUT_OF_BOUNDS_CODE,
 } from "../lib/placement-validation.js";
@@ -139,6 +140,64 @@ describe("validatePlacementsInPolygon", () => {
       [{ x: 0, y: 0 }, { x: 1, y: 0 }],
     );
     expect(invalid.map((i) => i.index)).toEqual([0, 1]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T-773: one millimetre at the wall, and judged only when new or moved
+// ---------------------------------------------------------------------------
+
+describe("the millimetre at the wall", () => {
+  it("admits a centre on a wall, at a corner, and up to a millimetre beyond", () => {
+    expect(validatePlacementsInPolygon([
+      { positionX: 10, positionZ: 5 },
+      { positionX: 0, positionZ: 0 },
+      { positionX: 10.001, positionZ: 5 },
+      { positionX: 5, positionZ: -0.001 },
+    ], SQUARE_ROOM)).toEqual([]);
+    expect(validatePlacementsInPolygon([{ positionX: 4.001, positionZ: 7 }], L_SHAPED_ROOM)).toEqual([]);
+  });
+
+  it("refuses a centre two millimetres beyond", () => {
+    expect(validatePlacementsInPolygon([
+      { positionX: 10.002, positionZ: 5 },
+      { positionX: 4.002, positionZ: 7 },
+    ], L_SHAPED_ROOM).map((refused) => refused.index)).toEqual([0, 1]);
+  });
+});
+
+describe("placementsToRefuse: a piece is judged when it is new or moved", () => {
+  const stored = new Map([
+    ["beyond", { positionX: 15, positionZ: 5 }],
+    ["inside", { positionX: 5, positionZ: 5 }],
+  ]);
+
+  it("does not judge a piece re-sent where it stands, even off the floor", () => {
+    expect(placementsToRefuse([
+      { id: "beyond", positionX: 15, positionZ: 5 },
+      { id: "beyond", positionX: 15.0004, positionZ: 4.9996 },
+      { id: "inside", positionX: 5, positionZ: 5 },
+    ], SQUARE_ROOM, stored)).toEqual([]);
+  });
+
+  it("judges that piece once it moves more than half a millimetre", () => {
+    expect(placementsToRefuse([
+      { id: "beyond", positionX: 15.01, positionZ: 5 },
+      { id: "beyond", positionX: 15, positionZ: 5.0006 },
+    ], SQUARE_ROOM, stored).map((refused) => refused.index)).toEqual([0, 1]);
+  });
+
+  it("judges a piece moved off the floor from inside it", () => {
+    expect(placementsToRefuse([{ id: "inside", positionX: 15, positionZ: 5 }], SQUARE_ROOM, stored))
+      .toEqual([{ index: 0, positionX: 15, positionZ: 5 }]);
+  });
+
+  it("judges a piece with no id, or an id the layout does not hold, as new", () => {
+    expect(placementsToRefuse([
+      { positionX: 15, positionZ: 5 },
+      { id: "another-layouts-piece", positionX: 15, positionZ: 5 },
+      { id: undefined, positionX: 5, positionZ: 5 },
+    ], SQUARE_ROOM, stored).map((refused) => refused.index)).toEqual([0, 1]);
   });
 });
 

@@ -1,57 +1,91 @@
-import { eq } from "drizzle-orm";
-import { pointInPolygon, type FloorPlanPoint } from "@omnitwin/types";
-import { spaces } from "../db/schema.js";
+import { and, eq, inArray } from "drizzle-orm";
+import {
+  placementsOutsideFloor,
+  positionUnchanged,
+  type FloorPlacement,
+  type FloorPlanPoint,
+  type PlacementOutsideFloor,
+} from "@omnitwin/types";
+import { placedObjects, spaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 
 // ---------------------------------------------------------------------------
-// Placement validation — does a 3D-space (x, y, z) position fall inside the
-// 2D polygonal outline of the room?
+// Placement validation: is a placed piece's centre on its room's floor?
 //
-// Coordinate mapping: placed-object positions are 3D where `positionY` is
-// vertical height and `positionZ` is floor-plan depth. The space outline is
-// 2D in floor-plan coordinates where the polygon's `y` axis is depth. So
-// the containment check is:
+// Every write of a piece's position applies one rule, shared from
+// @omnitwin/types (placement-containment.ts):
 //
-//     pointInPolygon({ x: positionX, y: positionZ }, outline)
+//   - the floor is the space's stored outline (spaces.floor_plan_outline),
+//     with the outline's `y` as the piece's `positionZ`; height never counts;
+//   - the centre must be inside it, or outside by at most a millimetre;
+//   - only a new piece, or one the write would store somewhere other than
+//     where it stands, is judged. A piece re-sent where it already stands is
+//     not judged again, so a layout that saved keeps saving when its room's
+//     outline changes.
 //
-// `positionY` (height) is orthogonal to the floor plan and doesn't affect
-// containment — it lets objects be stacked or suspended vertically without
-// leaving the room footprint.
-//
-// Why the polygon, not a bounding box: bbox is a necessary-but-not-sufficient
-// test. For non-convex rooms (L-shaped, galleries with wings, the Trades Hall
-// saloon's stage alcove) the bbox includes exterior wall corners that are
-// not part of the floor. `pointInPolygon` via ray-casting correctly rejects
-// those; the bbox does not.
+// Why the polygon, not a bounding box: for non-convex rooms (an L, alcoves,
+// a narrower lower section) the box includes floor that is not the room's.
 // ---------------------------------------------------------------------------
 
-export interface PlacementCandidate {
-  readonly positionX: number;
-  readonly positionZ: number;
+/** What a write says about a piece's position; `id` names a piece it already holds. */
+export interface PlacementCandidate extends FloorPlacement {
+  readonly id?: string | undefined;
 }
 
-export interface InvalidPlacement {
-  readonly index: number;
-  readonly positionX: number;
-  readonly positionZ: number;
+export type InvalidPlacement = PlacementOutsideFloor;
+
+/** Where a layout's pieces stand now, by id, as their numeric(8,3) columns read back. */
+export type StoredPositions = ReadonlyMap<string, FloorPlacement>;
+
+type Reader = Pick<Database, "select">;
+
+/**
+ * Every placement whose centre is off the floor, each judged as new. For a
+ * write of new pieces only; a write that names existing pieces uses
+ * `placementsToRefuse` with their stored positions.
+ */
+export function validatePlacementsInPolygon(
+  placements: readonly FloorPlacement[],
+  outline: readonly FloorPlanPoint[],
+): readonly InvalidPlacement[] {
+  return placementsOutsideFloor(placements, outline);
 }
 
 /**
- * Returns the list of placements whose (x, z) lies outside the polygon.
- * `index` is the position of the placement in the input array — preserved
- * so batch callers can report exactly which rows failed.
+ * The placements a save must refuse: new ones, and ones naming a piece of
+ * this layout that the write would move, whose centre is off the floor. A
+ * placement naming a piece of this layout where that piece already stands is
+ * never refused. An id absent from `stored` (a piece of another layout, or one
+ * gone) is judged as new. `index` is the placement's position in the list.
  */
-export function validatePlacementsInPolygon(
+export function placementsToRefuse(
   placements: readonly PlacementCandidate[],
   outline: readonly FloorPlanPoint[],
+  stored: StoredPositions,
 ): readonly InvalidPlacement[] {
-  const invalid: InvalidPlacement[] = [];
-  for (const [index, p] of placements.entries()) {
-    if (!pointInPolygon({ x: p.positionX, y: p.positionZ }, outline)) {
-      invalid.push({ index, positionX: p.positionX, positionZ: p.positionZ });
-    }
-  }
-  return invalid;
+  return placementsOutsideFloor(placements, outline, (index) => {
+    const placement = placements[index];
+    if (placement?.id === undefined) return false;
+    const standing = stored.get(placement.id);
+    return standing !== undefined && positionUnchanged(placement, standing);
+  });
+}
+
+/**
+ * Where the named pieces of this layout stand now. Ids of other layouts'
+ * pieces, and of pieces that no longer exist, are absent from the result.
+ */
+export async function loadStoredPositions(
+  db: Reader,
+  configurationId: string,
+  ids: readonly string[],
+): Promise<StoredPositions> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await db.select({ id: placedObjects.id, positionX: placedObjects.positionX, positionZ: placedObjects.positionZ })
+    .from(placedObjects)
+    .where(and(eq(placedObjects.configurationId, configurationId), inArray(placedObjects.id, unique)));
+  return new Map(rows.map((row) => [row.id, { positionX: Number(row.positionX), positionZ: Number(row.positionZ) }]));
 }
 
 /**
@@ -64,7 +98,7 @@ export function validatePlacementsInPolygon(
  * (0007_polygon_bbox_invariant), so an unchecked cast is safe at read time.
  */
 export async function loadSpacePolygon(
-  db: Database,
+  db: Reader,
   spaceId: string,
 ): Promise<readonly FloorPlanPoint[] | null> {
   const [row] = await db.select({ outline: spaces.floorPlanOutline })
@@ -73,6 +107,27 @@ export async function loadSpacePolygon(
     .limit(1);
   if (row === undefined) return null;
   return row.outline as readonly FloorPlanPoint[];
+}
+
+/**
+ * Judges a write to one layout against its room's floor and where the pieces
+ * it names stand now, both read with `db`. The HTTP routes call it before
+ * their transaction, so a revision conflict still answers first and a refused
+ * guest save is never charged; the socket calls it inside its own. Null when
+ * the space has no outline.
+ */
+export async function refusedPlacements(
+  db: Reader,
+  spaceId: string,
+  configurationId: string,
+  placements: readonly PlacementCandidate[],
+): Promise<readonly InvalidPlacement[] | null> {
+  if (placements.length === 0) return [];
+  const outline = await loadSpacePolygon(db, spaceId);
+  if (outline === null) return null;
+  const ids = placements.flatMap((placement) => placement.id === undefined ? [] : [placement.id]);
+  const stored = await loadStoredPositions(db, configurationId, ids);
+  return placementsToRefuse(placements, outline, stored);
 }
 
 // ---------------------------------------------------------------------------
