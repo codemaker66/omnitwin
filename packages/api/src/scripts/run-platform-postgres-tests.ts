@@ -69,6 +69,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/socket-identity-postgres.test.ts",
   // A deleted Clerk account's person keeps no venue role, layout link, pending invitation or other person's membership (T-672).
   "src/__tests__/clerk-offboarding-postgres.test.ts",
+  // ...and removing them from a venue's Team tab does the same at that venue, keeping their account; never its last administrator (T-802).
+  "src/__tests__/venue-team-removal-postgres.test.ts",
   // A socket that never signs in is closed at a deadline, on both socket routes.
   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
   "src/__tests__/public-mcp-postgres.test.ts",
