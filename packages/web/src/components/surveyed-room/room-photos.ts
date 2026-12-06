@@ -18,6 +18,8 @@
 // The record carries no average colours, so every placeholder is the same
 // tone; a photograph that fails to load leaves its surface in it, and the
 // caller is told (SurveyedRoomModel counts it as failed, never as loaded).
+// So does one that is not the size its record lists (photo-loader.ts): it is
+// not the picture that record was published with, and is never decoded.
 //
 // A thing that stands in the room (survey-record.ts `things`) wears one
 // picture, published at one size. It is one more photograph here: named by
@@ -29,7 +31,6 @@
 import {
   ClampToEdgeWrapping,
   DataTexture,
-  ImageBitmapLoader,
   LinearFilter,
   LinearMipmapLinearFilter,
   RGBAFormat,
@@ -38,6 +39,7 @@ import {
   UnsignedByteType,
 } from "three";
 import { texture as textureNode } from "three/tsl";
+import { PhotographLoader } from "./photo-loader.js";
 import type { SurveyedRoomEntry } from "./room-registry.js";
 import type { SurveyRecord } from "./survey-record.js";
 import { surveyFileUrl } from "./use-surveyed-room.js";
@@ -51,6 +53,8 @@ export interface RoomSurfacePhotoSource {
   readonly kind: RoomPhotoKind;
   readonly file: string;
   readonly url: string;
+  /** The size the record lists for the file, in bytes (null where it lists none): the image fetched is held to it. */
+  readonly bytes: number | null;
 }
 
 /** The picture a thing that stands in the room wears. */
@@ -60,6 +64,8 @@ export interface RoomThingPhotoSource {
   readonly thing: string;
   readonly file: string;
   readonly url: string;
+  /** The size the record lists for the file, in bytes (null where it lists none): the image fetched is held to it. */
+  readonly bytes: number | null;
 }
 
 /** One photograph to load for a room on this device. */
@@ -80,22 +86,24 @@ export function roomPhotoFile(files: readonly string[], quality: number): string
 }
 
 /**
- * The photographs a room loads on a device, each at the entry's revision: its
- * surfaces' at the size the device takes, then the picture of each thing that
- * stands in it, which is published at one size.
+ * The photographs a room loads on a device, each at the entry's revision and
+ * with the size the record lists for it: its surfaces' at the size the device
+ * takes, then the picture of each thing that stands in it, which is published
+ * at one size.
  */
 export function roomPhotoSources(
-  record: Pick<SurveyRecord, "atlas" | "ceiling" | "floor" | "things">, entry: SurveyedRoomEntry, quality: number,
+  record: Pick<SurveyRecord, "atlas" | "ceiling" | "floor" | "things" | "files">, entry: SurveyedRoomEntry, quality: number,
 ): RoomPhotoSource[] {
   const lists: Readonly<Record<RoomPhotoKind, readonly string[]>> = {
     walls: record.atlas.files, ceiling: record.ceiling.files, floor: record.floor.files,
   };
+  const listed = (file: string): number | null => record.files[file]?.bytes ?? null;
   const surfaces = ROOM_PHOTO_KINDS.flatMap((kind): RoomPhotoSource[] => {
     const file = roomPhotoFile(lists[kind], quality);
-    return file === null ? [] : [{ kind, file, url: surveyFileUrl(entry, file) }];
+    return file === null ? [] : [{ kind, file, url: surveyFileUrl(entry, file), bytes: listed(file) }];
   });
   const things = (record.things ?? []).map((thing): RoomPhotoSource => (
-    { kind: "thing", thing: thing.id, file: thing.picture, url: surveyFileUrl(entry, thing.picture) }
+    { kind: "thing", thing: thing.id, file: thing.picture, url: surveyFileUrl(entry, thing.picture), bytes: listed(thing.picture) }
   ));
   return [...surfaces, ...things];
 }
@@ -149,7 +157,7 @@ export class RoomPhotos {
   private loaded: Texture[] = [];
   private bitmaps: ImageBitmap[] = [];
   /** The load under way; its requests are stopped when the photographs are let go. */
-  private loader: ImageBitmapLoader | null = null;
+  private loader: PhotographLoader | null = null;
   /** Raised by each load and each dispose: an image that lands for an earlier one is closed, not shown. */
   private generation = 0;
 
@@ -188,15 +196,16 @@ export class RoomPhotos {
     this.release();
     const generation = this.generation;
     const wanted = (): boolean => this.generation === generation;
-    // Decoded off the main thread: an image element is decoded on it at its
-    // first upload, hundreds of milliseconds for a 4096 px atlas. The bitmap
-    // is flipped as it decodes, so either backend uploads it unflipped and
-    // sees the same orientation; its alpha is kept as stored, since the wall
+    // Held to the size its record lists, then decoded off the main thread
+    // (photo-loader.ts): an image element is decoded on it at its first
+    // upload, hundreds of milliseconds for a 4096 px atlas. The bitmap is
+    // flipped as it decodes, so either backend uploads it unflipped and sees
+    // the same orientation; its alpha is kept as stored, since the wall
     // atlas's alpha is a mask (glass), not a coverage to premultiply by.
-    const loader = new ImageBitmapLoader().setOptions({ imageOrientation: "flipY", premultiplyAlpha: "none" });
+    const loader = new PhotographLoader({ imageOrientation: "flipY", premultiplyAlpha: "none" });
     this.loader = loader;
     for (const source of sources) {
-      loader.load(source.url, (bitmap) => {
+      loader.load(source, (bitmap) => {
         if (!wanted()) { bitmap.close(); return; }
         this.bitmaps.push(bitmap);
         const image = new Texture(bitmap);
@@ -214,9 +223,9 @@ export class RoomPhotos {
         place.current = image;
         for (const node of place.nodes) node.value = image;
         onSettled(source, true);
-      }, undefined, () => {
-        // A missing photograph leaves its surface, or its thing, in the placeholder's tone.
-        // (A request stopped by release() ends here too, and is no longer wanted.)
+      }, () => {
+        // A photograph that is missing, or is not the one its record lists, leaves its surface, or its thing, in
+        // the placeholder's tone. (A request stopped by release() ends here too, and is no longer wanted.)
         if (wanted()) onSettled(source, false);
       });
     }
