@@ -225,7 +225,8 @@ describe("remembering a note the client has not seen", () => {
 
     await saveAndSettle();
     expect(rememberMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toBe("Your layout is saved, but the note was not remembered. The service is busy. Save again to try once more.");
+    // This save wrote nothing to the layout, so it says nothing of saving it.
+    expect(screen.getByRole("alert").textContent).toBe("The note was not remembered. The service is busy. Save again to try once more.");
 
     await saveAndSettle();
     expect(rememberMock).toHaveBeenCalledTimes(1);

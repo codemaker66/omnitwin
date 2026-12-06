@@ -227,8 +227,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       || memoryChoiceChanged(memory, allergyNote));
 
   // After the layout is saved: remember its allergy note, or remove the
-  // remembered one, as the box says. A failure here leaves the layout saved
-  // and says so, with what to do next.
+  // remembered one, as the box says. A failure here says what was not done,
+  // with what to do next.
   //
   // The API remembers the note the layout holds when it is asked: it copies
   // it from the layout. A save that wrote the layout has just put the sheet's
@@ -256,6 +256,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       const reason = err instanceof Error ? err.message : "";
       const retry = !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
       const next = retry ? " Save again to try once more." : "";
+      // A save that wrote nothing to the layout (it passed `unwrittenNote`)
+      // must not say the layout is saved: it may not even have been read.
+      if (step === "remember" && unwrittenNote !== null) return `The note was not remembered. ${reason}${next}`;
       return step === "remember"
         ? `Your layout is saved, but the note was not remembered. ${reason}${next}`
         : `Your layout is saved, but the remembered note was not removed. ${reason}${next}`;
