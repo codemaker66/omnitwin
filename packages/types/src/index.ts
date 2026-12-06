@@ -29,6 +29,7 @@ export {
   SpaceSchema,
   CreateSpaceSchema,
   polygonBoundingBox,
+  polygonAreaM2,
   type SpaceId,
   type SpaceDimensions,
   type FloorPlanPoint,
@@ -39,7 +40,6 @@ export {
   TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS,
   TRADES_HALL_RECEPTION_ROOM_DIMENSIONS,
   TRADES_HALL_SALOON_DIMENSIONS,
-  TRADES_HALL_ROOMS,
 } from "./space.js";
 
 // The API's rule for a placed piece's centre: on its room's floor, judged when new or moved.
@@ -53,6 +53,18 @@ export {
   type FloorPlacement,
   type PlacementOutsideFloor,
 } from "./placement-containment.js";
+
+// Trades Hall's shaped rooms: each room's floor, the one source text its stored row, seed and planner take it from (T-773).
+export {
+  TRADES_HALL_DATABASE_VENUE_SLUG,
+  TRADES_HALL_ROOMS,
+  TRADES_HALL_ROOM_FLOORS,
+  TRADES_HALL_SHAPED_ROOM_SLUGS,
+  isTradesHallShapedRoomSlug,
+  type SupersededFloor,
+  type TradesHallRoomFloor,
+  type TradesHallShapedRoomSlug,
+} from "./trades-hall-room-floors.js";
 
 export {
   ConfigurationIdSchema,
