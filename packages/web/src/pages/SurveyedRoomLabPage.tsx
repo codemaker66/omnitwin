@@ -17,7 +17,8 @@ import { readRenderDeviceContext, selectRenderProfile } from "../lib/render-qual
 //
 //   /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=2
 //
-// `base` is the survey's folder and `r` its revision (1 when left out);
+// `base` is the survey's folder and `r` its revision (left out: the registry's
+// where the folder is a listed room's, else 1);
 // `photos=half` or `photos=full` takes that size of the photographs whatever
 // the device. The room is drawn through the planner's own pipeline for this
 // device (`?render=phone|tablet|desktop|office|off` to choose, `?pipeline=ao`

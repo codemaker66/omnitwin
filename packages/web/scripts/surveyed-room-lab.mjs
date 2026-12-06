@@ -9,9 +9,12 @@
 // the page's uncaught errors, and names the commit of the checkout this
 // script is in with the number of paths changed since it: the tree a dev
 // server started from this checkout serves.
-//   node scripts/surveyed-room-lab.mjs --room /rooms/saloon/survey-2026-07-11 [--r 1] \
+//   node scripts/surveyed-room-lab.mjs --room /rooms/saloon/survey-2026-07-11 [--r <n>] \
 //     [--base http://127.0.0.1:5213] [--out <folder>] [--profile desktop|tablet|phone|office|off] \
 //     [--poses overview,plan,eye,ceiling,floor,0,3] [--photos full|half] [--exposure 1] [--glow 1]
+//
+// A revision left out (`--r`) is left to the page: the registry's where the
+// folder is a listed room's, else 1.
 //
 // A pose is a wall's id, one of the lab's names (overview, plan, eye, ceiling,
 // floor) or a wall's index in the record (0 is the first wall), tried in that
@@ -47,7 +50,7 @@ function checkout() {
 
 const BASE = option("base", "http://127.0.0.1:5213");
 const ROOM = option("room", null);
-const REVISION = option("r", "1");
+const REVISION = option("r", "");
 const OUT = option("out", join(tmpdir(), "surveyed-room-lab"));
 const PROFILE = option("profile", "desktop");
 const POSES = option("poses", "overview,plan,eye,ceiling,floor").split(",").filter((pose) => pose.length > 0);
@@ -69,7 +72,8 @@ if (device === undefined) throw new Error(`Unknown profile ${PROFILE}`);
 if (!Number.isFinite(EXPOSURE) || !Number.isFinite(GLOW)) throw new Error("--exposure and --glow take numbers");
 mkdirSync(OUT, { recursive: true });
 
-const query = new URLSearchParams({ base: ROOM, r: REVISION, render: PROFILE });
+const query = new URLSearchParams({ base: ROOM, render: PROFILE });
+if (REVISION !== "") query.set("r", REVISION);
 if (PHOTOS !== null) query.set("photos", PHOTOS);
 
 const browser = await chromium.launch({
@@ -78,7 +82,7 @@ const browser = await chromium.launch({
   headless: true,
   args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"],
 });
-const summary = { base: BASE, ...checkout(), room: ROOM, revision: REVISION, profile: PROFILE, exposure: EXPOSURE, glow: GLOW, drawnBy: null, status: null, captures: [], pageErrors: [], console: [] };
+const summary = { base: BASE, ...checkout(), room: ROOM, revision: REVISION === "" ? null : REVISION, profile: PROFILE, exposure: EXPOSURE, glow: GLOW, drawnBy: null, status: null, captures: [], pageErrors: [], console: [] };
 console.log(`checkout: ${summary.commit ?? "unknown (git could not say)"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : ""}`);
 let failed = false;
 try {

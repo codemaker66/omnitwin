@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  listedRevision,
   SURVEYED_ROOMS,
   surveyedRoomFor,
   surveyedRoomsBySlug,
@@ -49,6 +50,23 @@ describe("surveyed room registry", () => {
     expect(surveyedRoomFor("", "saloon", ROOMS)).toBeNull();
     expect(surveyedRoomFor("trades-hall", "grand-hall", ROOMS)).toBeNull();
     expect(surveyedRoomFor("trades-hall", "constructor", ROOMS)).toBeNull();
+  });
+});
+
+describe("the revision a folder is listed at", () => {
+  it("is the registry's for a listed room's folder, and none for any other", () => {
+    const rooms: ReadonlyMap<string, SurveyedRoomEntry> = new Map([
+      ["saloon", SALOON], ["reception-room", { slug: "reception-room", base: "/rooms/reception-room/survey-2026-08-01", revision: 7 }],
+    ]);
+    expect(listedRevision("/rooms/saloon/survey-2026-07-11", rooms)).toBe(3);
+    expect(listedRevision("/rooms/reception-room/survey-2026-08-01", rooms)).toBe(7);
+    // The folder itself, whole: not one beside it, under it or with a slash more.
+    expect(listedRevision("/rooms/saloon/survey-2026-07-12", rooms)).toBeNull();
+    expect(listedRevision("/rooms/saloon", rooms)).toBeNull();
+    expect(listedRevision("/rooms/saloon/survey-2026-07-11/", rooms)).toBeNull();
+    expect(listedRevision("/staging/try-3", rooms)).toBeNull();
+    // The planner's own table: the Saloon's folder at the revision its entry gives.
+    expect(listedRevision("/rooms/saloon/survey-2026-07-11")).toBe(SURVEYED_ROOMS.get("saloon")?.revision);
   });
 });
 
