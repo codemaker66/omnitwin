@@ -66,6 +66,11 @@ function refused(code: VenueTeamRemovalRefusal): TeamRemovalResult {
   return { kind: "refused", code };
 }
 
+/** Whether a users row is on this venue's team: the people its Team list shows. */
+function onThisTeam(person: { readonly venueId: string | null; readonly role: string }, venueId: string): boolean {
+  return person.venueId === venueId && TEAM_ROLES.has(person.role);
+}
+
 function platformRoleOf(raw: string): PlatformRole {
   const parsed = PlatformRoleSchema.safeParse(raw);
   return parsed.success ? parsed.data : "none";
@@ -89,12 +94,22 @@ async function lockVenueTeam(tx: OffboardingTransaction, venueId: string): Promi
  *      below on what the other has not yet committed (write skew), and the
  *      second finds its remover gone or the last administrator protected.
  *   2. The person's email (lockAuthEmail), then
- *   3. their users row FOR UPDATE: the house order, the email before any
- *      users row, which a first sign-in (getUserByClerkId), a venue's
+ *   3. their users row FOR NO KEY UPDATE: the house order, the email before
+ *      any users row, which a first sign-in (getUserByClerkId), a venue's
  *      invitation and its cancellation (workspace-invitations.ts,
  *      onboarding.ts) and the user.deleted webhook keep too. So a removal and
  *      an invitation, a cancellation or a deletion for the same email run one
  *      after the other, and an invitation sent after the removal stands.
+ * The row lock is FOR NO KEY UPDATE, not FOR UPDATE, because the removal
+ * changes no key column (it writes role, venue_id and updated_at). It still
+ * waits for, and holds off, every writer that takes the row FOR UPDATE (a
+ * first sign-in, the user.deleted webhook, an invitation) or FOR SHARE (a live
+ * layout flush), but not a transaction that only needs the row to exist: a
+ * foreign key to users takes FOR KEY SHARE. The person's own layout save holds
+ * their layout and then records its revision under their id (that foreign
+ * key); under FOR UPDATE it would wait on the removal while the removal waits
+ * on that layout, a deadlock. Under FOR NO KEY UPDATE the save finishes and
+ * the removal follows.
  * The Clerk account's lock (lockClerkAccount) is not taken. It serialises
  * linking and unlinking an account, and a removal does neither: the row keeps
  * its clerk_id. A sign-in under a newer email than the row's (profile sync
@@ -105,6 +120,10 @@ async function lockVenueTeam(tx: OffboardingTransaction, venueId: string): Promi
  * lock, this try writes nothing and a new transaction starts again, because
  * waiting for the new email's lock while holding the row would wait in a
  * cycle with a sign-in under that email.
+ * Anyone not on this venue's team is answered from the unlocked read, before
+ * their email's lock or their row is touched, so a refusal for someone at
+ * another venue holds nothing of theirs and takes as long as one for nobody.
+ * The locked read judges it again.
  */
 async function removeOnce(
   tx: OffboardingTransaction,
@@ -122,21 +141,26 @@ async function removeOnce(
     : { role: actorRow.role, venueId: actorRow.venueId, platformRole: platformRoleOf(actorRow.platformRole) };
   if (actor === null || !canManageVenueTeam(actor, venueId)) return refused("FORBIDDEN");
 
-  // The email is read unlocked to take its lock first, and checked again under it.
-  const [unlocked] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
-  if (unlocked === undefined) return refused("NOT_FOUND");
+  // The person read unlocked: anyone not on this venue's team gets the same
+  // answer as nobody at all, here, before any lock of theirs is taken, so the
+  // route says nothing about who is at another venue. The email is read to
+  // take its lock first, and everything is checked again under it.
+  const [unlocked] = await tx.select({ email: users.email, venueId: users.venueId, role: users.role })
+    .from(users).where(eq(users.id, userId)).limit(1);
+  if (unlocked === undefined || !onThisTeam(unlocked, venueId)) return refused("NOT_FOUND");
   await lockAuthEmail(tx, emailKey(unlocked.email));
   const [row] = await tx.select({ id: users.id, email: users.email, role: users.role, venueId: users.venueId,
-    platformRole: users.platformRole }).from(users).where(eq(users.id, userId)).limit(1).for("update");
-  if (row === undefined) return refused("NOT_FOUND");
+    platformRole: users.platformRole }).from(users).where(eq(users.id, userId)).limit(1).for("no key update");
+  // Off the team by now: NOT_FOUND, whatever became of the email. Still on it
+  // under another email: this try writes nothing and the next takes that email's lock.
+  if (row === undefined || !onThisTeam(row, venueId)) return refused("NOT_FOUND");
   if (row.email !== unlocked.email) return EMAIL_CHANGED;
-  // Anyone not on this venue's team gets the same answer as nobody at all, so
-  // the route says nothing about who is at another venue.
-  if (row.venueId !== venueId || !TEAM_ROLES.has(row.role)) return refused("NOT_FOUND");
   if (row.platformRole !== "none" && actor.platformRole !== "admin") return refused("PLATFORM_ROLE_HOLDER");
   if (row.role === "admin") {
     // Counted under the venue's lock, after every earlier removal committed.
-    // A first sign-in only ever adds an administrator.
+    // A first sign-in only ever adds an administrator. Only removals are held
+    // to this: deleting a Clerk account (#499) can still take a venue's last
+    // administrator, as it could before.
     const [others] = await tx.select({ n: count() }).from(users)
       .where(and(eq(users.venueId, venueId), eq(users.role, "admin"), ne(users.id, row.id)));
     if ((others?.n ?? 0) === 0) return refused("LAST_ADMIN");

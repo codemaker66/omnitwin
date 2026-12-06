@@ -211,6 +211,13 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     return rows.map((row) => row.id);
   }
 
+  /** How many of the route's connections are waiting on a lock now. */
+  async function waitingOnLocks(): Promise<number> {
+    return (await observer.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+      [routeConnections])).rows[0]?.n ?? 0;
+  }
+
   async function until(done: () => Promise<boolean>, what: string, waitMs = 10_000): Promise<void> {
     const started = Date.now();
     while (!(await done())) {
@@ -486,9 +493,6 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
    * the other on the venue's lock, before its checks.
    */
   async function atOnce(layoutIds: readonly string[], removals: () => Promise<Response>[]): Promise<Response[]> {
-    const waitingOnLocks = async (): Promise<number> => (await observer.query<{ n: number }>(
-      "SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
-      [routeConnections])).rows[0]?.n ?? 0;
     const blocker = new Client({ connectionString: target, application_name: `${routeConnections}_blocker` });
     await blocker.connect();
     try {
@@ -523,6 +527,36 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     expect(await access(loser.id)).toMatchObject({ role: "client", venueId: null });
     expect(await removalRecords(loser.id)).toHaveLength(1);
     expect(await removalRecords(winner.id)).toEqual([]);
+  });
+
+  it("lets the person's own layout save finish while they are being removed, and then removes them", async () => {
+    const venue = await venueWithEvent();
+    const leaving = await person(venue.venueId, "staff");
+    const layoutId = await layout(venue, leaving.id, false);
+    // As the HTTP batch save does it (placed-objects.ts): the layout first (its revision), then the revision's
+    // row under the person's id, whose foreign key to users needs FOR KEY SHARE on the person's row.
+    const saver = new Client({ connectionString: target, application_name: `${routeConnections}_saver`,
+      options: "-c lock_timeout=10000" });
+    await saver.connect();
+    let removal: Promise<Response> | undefined;
+    try {
+      await saver.query("BEGIN");
+      await saver.query("UPDATE configurations SET revision = revision + 1 WHERE id = $1", [layoutId]);
+      removal = remove(venue.admin.actor, venue.venueId, leaving.id);
+      // The removal holds the person's row and waits on the layout the save holds.
+      await until(async () => await waitingOnLocks() === 1, "the removal to wait on the layout");
+      await saver.query(`INSERT INTO configuration_layout_revisions (configuration_id, revision, source, actor_user_id, payload)
+        VALUES ($1, 100000, 'authenticated_batch', $2, '{}'::jsonb)`, [layoutId, leaving.id]);
+      await saver.query("COMMIT");
+    } finally {
+      await saver.end();
+    }
+
+    expect(await removal).toEqual({ status: 204, body: null });
+    const [saved] = await db.select({ actor: schema.configurationLayoutRevisions.actorUserId }).from(schema.configurationLayoutRevisions)
+      .where(and(eq(schema.configurationLayoutRevisions.configurationId, layoutId), eq(schema.configurationLayoutRevisions.revision, 100000)));
+    expect(saved).toEqual({ actor: leaving.id });
+    expect(await layoutOwners([layoutId])).toEqual({ [layoutId]: null });
   });
 
   it("an administrator removed while removing the other leaves the venue one administrator", async () => {
