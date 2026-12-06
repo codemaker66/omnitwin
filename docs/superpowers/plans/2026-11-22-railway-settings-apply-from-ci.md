@@ -34,12 +34,13 @@ tool 5.74.0 as a release file checked against a SHA-256. Railway's kit 3.17.0 fr
 argues from it. The founder approved it on 22 November 2026.
 
 Written 22 November 2026. Amended to follow the design's two review rounds, what the build of Tasks 1 to 10
-found, the release lead's four reviews of this plan, on 25, 26 and 27 November, and a second review of
+found, the release lead's five reviews of this plan, on 25, 26, 27 and 28 November, and a second review of
 the build itself. Each of Tasks 1 to 10 ends
 with an "As built" note. It says what the code holds beyond this plan's first wording, and what is still to
-change in it, so that the plan matches the code a reviewer reads. At the build's head on 27 November its
-suite held 457 tests, all passing, and the check folder's two packages were pinned. The rest of Tasks 11
-onward was not yet built.
+change in it, so that the plan matches the code a reviewer reads. The notes are read against one commit of
+the build's branch, `a2e1a37e`, of 27 November: there its suite held 457 tests, all passing, and the check
+folder's two packages were pinned. The branch has moved on since, with Task 11, which has no note here
+yet. Tasks 12 onward were not yet built.
 
 ## The whole build, in order
 
@@ -245,7 +246,7 @@ file step 1 cannot vouch for, and its run's page says so.
     dashboard, which step 2 prints before every second approval, and Task 25's page, item 9, says that
     the workflow never reads staged changes.
 
-**What the three reviews of this plan did not change in the design.** Step 1 is written by code the commit
+**What the five reviews of this plan did not change in the design.** Step 1 is written by code the commit
 cannot change, and nothing of the commit runs before the first approval (the section above). That narrows
 what a merged change can do and widens nothing step 1 claims, so the design's sentence in its section 3
 stands as written, and the settings file is evaluated where design 6.2 evaluates it. Two fallbacks of the
@@ -299,12 +300,12 @@ change: the first one is someone's later pull request, and Task 27 says how it i
   condition of its own, but three in the live `apply` that the CI check holds letter for letter and each
   to its own step. The two of them that may run after a failure name the proof's own success (Task 11,
   rule 14).
-- **npm reads its settings from four places, and each is closed.** The folder it installs into: no file
+- **npm takes its settings from six places, and each is closed.** The folder it installs into: no file
   named `npmrc` or `.npmrc` may be anywhere under `.railway/` (Task 11, rule 27). The folders above it:
   `--prefix`. Its "global" file, which with `--prefix` would be `etc/npmrc` inside the settings folder:
   `--globalconfig` names an empty file the workflow's own code wrote. The home folder's file:
   `--userconfig` names a second empty file beside it: npm refuses to load one file as both, and ends
-  before it reads anything. npm's environment holds `PATH` and `HOME` and nothing else,
+  with code 1 before it installs anything. npm's environment holds `PATH` and `HOME` and nothing else,
   so no variable sets a setting either, and npm's own built-in file is inside the runtime folder, which
   is checked against its sum before npm is started (Task 3).
 - **A trusted file is run or read only as git holds it.** No job runs or reads a trusted file from a
@@ -411,7 +412,9 @@ that owns the code.
     must stop, and the page must still say what was applied and that the redeploy is not confirmed, and
     must not say that the apply itself is unknown. (Task 11: "the long wait stops when the job is
     cancelled, and the summary is written by a step of its own"; Task 21's tests of `after` with
-    `CANCELLED`; Task 13 on a runner.)
+    `CANCELLED`; Task 13 on a runner.) One exception, said where it arises: with the fallback switched on,
+    which it is not, the waiting is the token step's own, and a stop there reads as an apply that is not
+    known, though it was made (Task 21, where the limits are added up; Task 27's row).
 17. **A file name that holds a character which reverses the reading order, and another that holds the six
     written characters of its code.** The page must draw the two differently. (Task 10: "a name is drawn
     one to one, as the name of a removed file and as the target of a link".)
@@ -1285,7 +1288,7 @@ deployment list --service <service> --json
     holds nothing. `reinstallKit` itself writes the two into one new folder of the runner's temporary
     space just before it starts npm, each made anew and for its owner alone, and removes them afterwards.
     They are two files and not one: npm refuses to load one file as both, and ends with code 1 before it
-    reads anything. A temporary space that is the kit's folder or lies under it, or a folder or a file
+    installs anything. A temporary space that is the kit's folder or lies under it, or a folder or a file
     that cannot be made, refuses with a fixed sentence, and npm is not started. No file of the commit,
     and no file that code run earlier in the job could have left in the home folder, is then read as
     npm's settings.
@@ -3184,7 +3187,8 @@ In `railway-settings.yml`, also:
     change was applied (Task 5).
     **No file of a checkout is started when its proof did not pass: no step of the file has an `if`, but
     three.** In both forms the proof step has the `id` `proof` and the step that installs the runtime has
-    the `id` `runtime`. A step with no `if` is skipped once an earlier step has failed or the job is
+    the `id` `runtime`, and no other step has either: the check holds each id to its own step, not to
+    "some step". A step with no `if` is skipped once an earlier step has failed or the job is
     cancelled, so it cannot run after a proof that refused. A step with an `if` may: GitHub leaves its own
     "only after success" out of any condition that names a status function, `success()` as much as
     `always()`, so `${{ success() || true }}` runs after a failure as surely as `${{ always() }}` does.
@@ -3446,6 +3450,14 @@ test('no step of an approved job runs a file of the checkout when the proof did 
   for (const id of ['proof', 'runtime'])
     for (const job of ['plan', 'apply'])
       assert.ok(checkWorkflows({ ...files(), 'railway-settings.yml': edited(LIVE, (doc) => { delete doc.jobs[job].steps.find((s) => s.id === id).id; }) }).length > 0, `${job}: ${id}`);
+  // 4. ... and each id stands on its own step and on no other. A check that only asked that some step carries each id
+  //    would pass part 3 and let `id: proof` sit on the checkout step, where it proves nothing. In both jobs:
+  const stepsOf = (doc, job) => { const s = doc.jobs[job].steps; return { s, proof: s.find((x) => x.id === 'proof'), runtime: s.find((x) => x.id === 'runtime') }; };
+  for (const job of ['plan', 'apply']) {
+    fails(LIVE, (doc) => { const { s, proof } = stepsOf(doc, job); delete proof.id; s[0].id = 'proof'; }, `${job}: proof on the checkout step`);
+    fails(LIVE, (doc) => { const { proof, runtime } = stepsOf(doc, job); proof.id = 'runtime'; runtime.id = 'proof'; }, `${job}: the two ids swapped`);
+    fails(LIVE, (doc) => { const { s, runtime } = stepsOf(doc, job); delete runtime.id; s.find((x) => /gate again$/.test(x.run ?? '')).id = 'runtime'; }, `${job}: runtime on the gate again`);
+  }
 });
 test('the long wait stops when the job is cancelled, and the summary is written by a step of its own', () => {
   const doc = parse(LIVE), steps = doc.jobs.apply.steps;
@@ -3679,16 +3691,20 @@ fails CI's tooling job, with the file and the reason beside it.
     its step with curl's own code, and does not eat the job's time unseen.
   - **Most waits on something outside the runner have a limit of their own,** so that a job's time can be
     added up (Task 21 adds it up). Each fetch by `curl`: five minutes, as above. Each `git fetch` written
-    in a script: two minutes, by `timeout 120`. Each read of GitHub by `cli.mjs`: thirty seconds, by an
-    abort signal on the fetch; a read that passes it is a failed read, and is treated as that read's task
-    says. Each call to Railway's tool: the limit Task 21 gives it. An evaluation of the settings file and
+    in a script: two minutes, by `timeout 120`. Each read `cli.mjs` makes over the network: thirty
+    seconds, by an abort signal on the fetch; a read that passes it is a failed read, and is treated as
+    that read's task says. That is every read of GitHub, `render`'s read of `master`'s head among them
+    (Task 20), and the one read that is not of GitHub: step 3's read of the API's public version probe
+    (Task 21). Each call to Railway's tool: the limit Task 21 gives it. An evaluation of the settings file and
     an install of the kit: Task 3's two limits. The history, and the wait for the redeploy: each by its
     command's own clock. **Four have none, and the job's own `timeout-minutes` is all that bounds them.**
     A checkout, which is GitHub's action. A file's contents that git fetches by itself when `cat-file`
     asks for one the sparse checkout did not bring: that fetch is git's own and is not under
     `timeout 120`. The number of reads in one look: one for each run that is open, and nothing caps how
     many are open. And the fallback's rounds, which are counted and not timed (Task 9). Task 21 counts
-    these four as estimates and says so. A job that overruns them is cancelled at its limit, and in
+    these four as estimates and says so. It says the same of two figures that rest on a number of reads
+    nobody fixed, though each read has its limit: the gate's reads of the rules and the trees, which take
+    any further page GitHub gives, and the same reads made over by `gate again`. A job that overruns them is cancelled at its limit, and in
     `apply`, once the proof and the runtime have passed, the last step then says so (Task 21).
   - `run.sh <command...>`: works out which copy it is, and starts that copy's `runtime/bin/node` on that
     copy's `cli.mjs` with its arguments, telling it the copy in `SETTINGS_COPY`. It starts nothing else. It
@@ -4221,7 +4237,7 @@ jobs:
 | The read of the environment | `environments/Production 200` | Add `deployments: read` to the job and run again. The least read-only set that gives `200` becomes the permissions of all three jobs. **If no read-only set gives it:** stop. Design 6.1's read-back cannot be built with the run's own token. Take it back to the release lead and the founder; no stronger token and no read without a token is used |
 | The read of that environment's branch rules | `environments/Production/deployment-branch-policies 404`, and `"policy": "null"`. That is GitHub's answer for an environment with no custom rule, to any token. Record it as "not provable here; first made in Task 17" | `200`: an environment has gained a custom rule since this plan was written. Then read the answer's keys and check them against Task 5's fixture (`total_count`, `branch_policies`, and in each `name` and `type`). Any other code: record it and read it again in Task 17 |
 | The bypass field. `jq`'s `type` says `null` for a key that is missing and for one that holds `null`, so the proof prints `present` beside it to tell them apart | `"present": true, "kind": "boolean"`: a run's token sees the answer | `"present": false`: a run's token cannot see it. Task 14 sets `BYPASS_VISIBLE` to `false`. The workflow then does not check that rule, says so in every summary, and the rule rests on the founder's own look (Task 16). `"present": true, "kind": "null"`: the key is there with no answer in it. The gate refuses that on every run (Task 5), and the design's exemption is for a missing field only. Stop, and take it to the release lead: the choice is between treating an explicit `null` as "cannot see" and not building the read-back of that rule at all |
-| `cut-short` | GitHub cancels the job at one minute. The long step is stopped within seconds of that, and its log never holds "ran to its end". The last step then runs and prints `cancelled=true` | If the long step is not stopped: a wait under `!cancelled()` does not end at a time-out as the runner's source says, and Task 21's wait is then bounded only by its own clock; raise job `apply`'s limit so that the last step always gets its turn, and say so to the release lead. If the last step does not run, or prints `cancelled=false`: Task 21's last step cannot say that the job was cut short in that case. Task 25's page and Task 27's row then say that a job which ran out of time may end with no sentence, and that "Run workflow" shows what Railway holds |
+| `cut-short` | GitHub cancels the job at one minute. The long step is stopped within seconds of that, and its log never holds "ran to its end". The last step then runs and prints `cancelled=true` | If the long step is not stopped: **stop, and take it to the release lead,** as in the row below. A wait under `!cancelled()` then does not end at a time-out as the runner's source says, and no longer limit mends that: four waits have no limit but the job's own (Task 12), so no figure gives the last step its turn every time. Task 21 is not built on it. If the last step does not run, or prints `cancelled=false`: Task 21's last step cannot say that the job was cut short in that case. Task 25's page and Task 27's row then say that a job which ran out of time may end with no sentence, and that "Run workflow" shows what Railway holds |
 | `cancelled-by-hand`, after `gh run cancel` | The same: the long step is stopped at once, and the last step runs and prints `cancelled=true` | If the long step is not stopped by a person's Cancel: **stop, and take it to the release lead.** A longer limit does not help here: a wait that Cancel cannot end is the very thing the two steps were written to prevent, and Task 21 is not built on it. If the long step stops and the last step does not run, or prints `cancelled=false`: Task 25's page and Task 27's row say that a cancelled job may end with no sentence, and that "Run workflow" shows what Railway holds |
 | `proof-refused` | The first step fails; the step that stands for the runtime is skipped; and both last steps are skipped: neither "this must never run" line is in the log | **Stop, and take it to the release lead.** A condition that names the proof's success does not hold a step back. Task 21's two last steps would then start a file of a checkout whose proof refused, and no token is stored until another guard is agreed |
 | `never` | Skipped | (it cannot run: its need failed) |
@@ -4944,7 +4960,11 @@ Tasks 19 to 24. The token is stored only after pull request 2 has merged.
     and `renderPlan` then refuses every change as `the plan is not what the settings file declares`.
     `declared-last.json` is missing, or JSON that holds exactly two maps, `build` and `deploy`; anything
     else is `null`, and old values are hidden. `toolVersion` comes from the pins, and `sourceTree` is read
-    as the gate reads it for the run's commit. It reads `master`'s head for the `redeploys` sentence, reads
+    as the gate reads it for the run's commit. It reads `master`'s head for the `redeploys` sentence, before
+    it writes to the summary or the outputs, and with the abort signal of thirty seconds that every read of GitHub carries
+    (Task 12). A read of the head that fails, or that is aborted at that limit, is a failed read: `render`
+    exits non-zero with the summary and the outputs still empty, and its log says in fixed words that
+    `master`'s head could not be read. Nothing is then pending, and step 3 is not asked for. It reads
     the word in `WORK/state` for the sentence about Railway, gives `planWords` its `fileChanged` as
     `declarationChanged` of the two readings, writes step 2's summary, and outputs `mode=live`, `pending`,
     `lines` (the JSON of the list, without marks), `planned_at`, `declared_last` (the second reading as
@@ -5022,7 +5042,10 @@ test('the step that writes the lines comes after the token step and holds no sec
   written as `hand` with its reason, the words "up to date" are nowhere in the summary, and `render` exits
   non-zero; a plan with no change and nothing against it is written as `upToDate`, with `pending=false`.
   For a plan to apply, the output `named_head` is the whole commit the fake gave as `master`'s head, and the
-  `redeploys` sentence names its first seven characters. With `declared-now.json` missing, not JSON, or the answer of a file that manages variables, a plan with
+  `redeploys` sentence names its first seven characters. **`render`'s read of `master`'s head carries an
+  abort signal of thirty seconds, and is not made without one;** with a read that is aborted, and with one
+  that fails, `render` exits non-zero, the summary file and the outputs file are empty, and the log holds
+  the fixed sentence. With `declared-now.json` missing, not JSON, or the answer of a file that manages variables, a plan with
   a change is written as `hand` with the reason `the plan is not what the settings file declares`. With
   `declared-last.json` missing, not JSON, or holding a third key, old values read `(hidden)`, the output
   `declared_last` is empty and nothing fails; with a good one the output is that JSON. **With two readings
@@ -5098,7 +5121,10 @@ is building or deploying just now.
     - `gateHead` is the text of `WORK/gate-head`, which this job's `gate again` wrote.
     - `github.head` reads `master`'s head and keeps the answer's `Date` header exactly as it came.
     - `probe` reads `master`'s head, reads `VERSION_PROBE`, compares that commit with that head through
-      GitHub, lists the files between them, and answers that head with the rest.
+      GitHub, lists the files between them, and answers that head with the rest. The read of
+      `VERSION_PROBE` is the one read step 3 makes that is not of GitHub: it goes to the API's own public
+      address. It carries the same abort signal of thirty seconds as the others, and aborted it is a
+      failed read like any of them: step 3 refuses with `unread`, and the apply call is not made.
     - its `tool` gives `runTool` the checkout's root as `folder`, and absolute paths for the rest (Task 3).
     - `wait(seconds)` sleeps. `afterVerdict` answers `cannot` while `listVerdict` is not built; with
       `FALLBACK_READ` `false` it is never called.
@@ -5114,25 +5140,36 @@ is building or deploying just now.
     limit of their own (Task 12), and those are added here as limits, in minutes. Four have none, and are
     added as estimates, each named as one: a checkout, counted as one minute; a file's contents that git
     fetches by itself, counted inside the step that asks for it; the reads of a look; and the fallback's
-    rounds. The room each job has to spare is what covers them, and the job's own limit is what ends a
-    job that outruns them.
+    rounds. Two more figures are estimates of another kind, and are named below where they stand: each
+    read in them has its limit of thirty seconds, but how many reads there are is not fixed, because a
+    read of the rules or of a tree takes any further page GitHub gives. The room each job has to spare is
+    what covers all six, and the job's own limit is what ends a job that outruns them.
     - `gate`: three checkouts and their proofs, 4; two installs of the runtime, 5 each; the gate's reads
-      of the rules and the trees, some twenty of them at thirty seconds each, 10; the history, 5 by its
-      own clock; what changed, 3 (a fetch of 2); the page, 1. That is 33, and the job has 45.
-    - `plan`: the checkout and its proof, 2; the runtime, 5; the gate again, 8; the kit, 10; the tool and
+      of the rules and the trees, 10, an estimate: some twenty reads at thirty seconds each, and more
+      when an answer runs to a further page; the history, 5 by its own clock; what changed, 3 (a fetch of
+      2); the page, 1. That is 33, and the job has 45.
+    - `plan`: the checkout and its proof, 2; the runtime, 5; the gate again, 8, an estimate of the same
+      kind, for it makes those reads of the rules and the trees over; the kit, 10; the tool and
       its check, 6; the older commit's settings folder, 3; the reading of the file, 14 (two evaluations of
       2 each, and the older commit's kit, 10); the token step, 7 (5 for the plan, 2 for the state); the
       lines, 1. That is 56, and the job has 75. (An earlier wording gave this job thirty and left the older
       commit's kit out of the count.)
-    - `apply`: before its token step as `plan` without the older commit: 2, 5, 8, 10, 6, and 2 for the one
-      evaluation. That is 33. The token step: 5 for the plan; 10 for the look, which is an estimate (2 for
+    - `apply`: before its token step as `plan` without the older commit: 2, 5, 8 (the same estimate), 10,
+      6, and 2 for the one evaluation. That is 33. The token step: 5 for the plan; 10 for the look, which is an estimate (2 for
       Railway's list, and some fifteen reads of GitHub when few runs are open; every open run adds one);
       11 for `recheck`; 2 for a look made again, since an apply is refused when its look is older than
       that; 10 for the apply; 5 for the closing plan. That is 43. The wait, 76 by its own clock. The last
       step, 1. That is 153, and the job has 180. With `FALLBACK_READ` the token step's own fifth call
       does the waiting in the wait step's place, which then reads nothing. That is an estimate of about
       as long: it counts 150 rounds of thirty seconds and no clock, so answers that come slowly make it
-      longer, and the job's limit is what ends it.
+      longer, and the job's limit is what ends it. **With the fallback on, a stop during that waiting
+      hides the apply.** `outcome.json` is written only when the token step's work returns, and the fifth
+      call is part of that work. So a Cancel or a time-out during it leaves no outcome on record, and the
+      last step says `cutShort`, "whether Railway took the apply is not known", although the apply was
+      made and its closing plan read. The page then says less than is true, never more; the run does not
+      count as the last change applied; and "Run workflow" shows what Railway holds. This is the one case
+      in which a stop while waiting does not say what was applied, and it exists only while
+      `FALLBACK_READ` is `true`, which it is not (Task 7).
     A job that still runs out of time is cancelled by GitHub. The wait is then stopped, and the last step
     says so, as below.
   - `wait`: the long wait, in a step of its own, so that a Cancel or a time-out can stop it. It reads
@@ -5224,7 +5261,9 @@ is building or deploying just now.
   job at its limit would be ended with its page unwritten. The wait is therefore under `!cancelled()`,
   which lets it run after a failed step and stops it at a cancel. The last step is under `always()`,
   holds no token, reads no network and is done in seconds, so it fits in the time GitHub leaves. Task 13
-  proves each of these three behaviours on a runner before this task is built.
+  proves each of these three behaviours on a runner before this task is built. (With the fallback on, the
+  waiting is inside the token step and the two steps do not help it: the sum of the limits above says
+  what a stop there reads as.)
 
   The bracketed test at the end of the job's `if` becomes `(needs.plan.outputs.pending == 'true')`. The
   step "Read what the file declares, with no token" stays where the rehearsal form has it, just before
@@ -5313,8 +5352,11 @@ is building or deploying just now.
     300,000 milliseconds for the four of step 3, and none without one.
   - `apply`'s look, for a run that lists no job: one made two minutes before the read refuses with `busy`;
     one made an hour before does not.
-  - each read of GitHub that `apply` and `wait` make carries an abort signal of thirty seconds, and none
-    is made without one. In `apply` a read that is aborted is a failed read, and refuses with `unread`.
+  - each read that `apply` and `wait` make over the network carries an abort signal of thirty seconds, and
+    none is made without one: every read of GitHub, and `apply`'s read of `VERSION_PROBE`. In `apply` a
+    read that is aborted is a failed read, and refuses with `unread`. That is so of the probe by itself
+    too: with `VERSION_PROBE` aborted and every read of GitHub answering, the outcome is `refused`,
+    `unread`, and the apply call is not made.
 - [ ] **Step 2: Run to see them fail.** Expected: FAIL, in exactly these: Task 14's first test (the
   committed `apply` job is still in rehearsal form); Task 20's first test, for `apply` (no step of the
   committed job holds a secret yet); the new test that the committed file holds no `rehearse`; and the new
@@ -5433,8 +5475,11 @@ item 7 point here and give no order of their own.
 
 1. **In two cases only, the old token is deleted first,** at once, on Railway. When the token may have
    leaked: that is the design's own order for that case (its section 8, "If the token may have leaked"),
-   and this step is the first of that list, which Task 25's page repeats as its item 8. And when the
+   and this step is the first of that list, which Task 25's page repeats as its item 8. The rest of that
+   list comes next, before step 2 here: Railway's record of activity, the removals, the redeploy of
+   `master` and the rotation of production's secrets. Only then steps 2 to 6. And when the
    token has failed, so that Task 24's first row sent him here: a token that does not work is no loss.
+   This second case is the plan's own: the design's section 8 is silent on a token that fails.
    A deleted token leaks nothing more, and until the new one is saved every run fails at step 2 with
    nothing read. **In every other case he skips this step,** and the old token is deleted in step 6, as
    the design's section 8 orders a replacement: at its 90 days, and at once after anything went wrong
@@ -5742,19 +5787,20 @@ values are shown again.
 | If instead | Then |
 |---|---|
 | Step 3 says a deploy or a migration is under way | Railway became busy between the two approvals, or a Deploy job started. Nothing was applied. Start a new run later |
-| Step 3 says something it must read could not be read | Nothing was applied. One sentence stands for every cause, and the page does not say which. Step 2 made the same read of Railway minutes earlier, so look first at the reads of GitHub: its answer about executing jobs, the public version probe, and `master`'s head, any of them failed or slower than thirty seconds. Then at the commits the step was handed: the head its own currency check wrote down, and the head step 2 named, either one missing or not a commit. Then at three things that are not failed reads and are said in the same words: the look was more than two minutes old at the apply even after it had been made again, because its own reads were slow; the plan file on the runner was no longer the text that had been judged; or a head that moved between the approvals could not be written to the log. Start a new run in every case |
+| Step 3 says something it must read could not be read | Nothing was applied. One sentence stands for every cause, and the page does not say which. Step 2 made the same read of Railway minutes earlier, so look first at the reads this step makes over the network, any of them failed or slower than thirty seconds: GitHub's answer about executing jobs, the API's public version probe, and `master`'s head. Then at the commits the step was handed: the head its own currency check wrote down, and the head step 2 named, either one missing or not a commit. Then at three things that are not failed reads and are said in the same words: the look was more than two minutes old at the apply even after it had been made again, because its own reads were slow; the plan file on the runner was no longer the text that had been judged; or a head that moved between the approvals could not be written to the log. Start a new run in every case |
 | Step 3 says the apply failed, with an exit code | This is the first apply a project token has made. Nothing is known to be applied. He presses "Run workflow": step 2 then shows what Railway holds. If the lines are still there, the token may not be allowed to apply; that goes to the release lead and the founder, and the change is applied by hand |
 | Step 3 says applied, but something still differs | The apply ran and its closing plan was not empty. The job still waits for the redeploy, and its last step says what became of it. A person reads step 2 of a new run to see what is left |
 | Step 3 says the redeploy is not confirmed | The apply succeeded, and the run still counts as the last change applied. A person reads Railway's own page for the deployment, and the session log records why no record counted: `master` moved in those seconds, or Railway posted none. If Railway posted none, this is the case Task 6's note names: the fallback's counting rule (Task 7) is then built, in a reviewed pull request |
 | Step 3 says master moved while this step ran | A merge landed while the apply job ran, between its currency check and its last read of the head. Nothing was applied: an apply would have made Railway deploy a commit the look had not judged. The cheapest way on is GitHub's "Re-run failed jobs": within six hours of step 2 it runs the apply job again on one approval of its own, with every check made anew, and it applies if the trusted places are still `master`'s. Task 17 step 6 proved, before any token existed, that such a new attempt waits for that approval; had it not, this row and the sentence would say "Run workflow" alone (Task 19). If the merge changed a trusted place, its own run is the one to approve. "Run workflow" starts afresh |
 | Step 3 says, before the redeploy, that master moved since step 2 named a commit | A merge landed between the two approvals. Nothing is wrong and nothing was refused: step 3 judged the newer head by its own look, and the apply redeploys `master`'s head, which is the commit the sentence names. He reads which commit that is |
-| The last step says the job was cancelled or ran out of time, and that whether Railway took the apply is not known | The job was stopped before the token step recorded anything: before that step began, or in the middle of it. The sentence is the same for both, and warns of the worse. The run's page tells them apart. With the step "Plan again, look, apply, plan again, with the token" shown as not run, nothing was applied. With it shown as cancelled, whether Railway took the apply is not known. Either way he presses "Run workflow": step 2 shows what Railway holds. If Railway did take the apply, this run does not count as the last change applied, and step 2 may say that the file changed and the plan shows nothing: the second cause in the last row |
-| The last step says the job was cancelled or ran out of time while it waited for the redeploy | The apply was made, and the sentence above this one says how it ended. Only the wait was stopped. When that sentence says the change was applied, and the run's page shows the step "Nothing is left to change" as succeeded, the run counts as the last change applied although GitHub shows the job as cancelled (Task 5, condition 7). If the sentence says the change was applied and that step shows as not run, the cancel fell in the moment between the two steps: the change is on Railway and the run does not count, which is the second cause in the last row. After any other sentence (something still differs, or the apply did not finish) that step is left out by its own condition, the run does not count, and that sentence's own row says what to do. The redeploy is not confirmed by this run in any of these: a person reads Railway's own page for the deployment |
+| The last step says the job was cancelled or ran out of time, and that whether Railway took the apply is not known | The job was stopped before the token step recorded anything: before that step began, or in the middle of it. The sentence is the same for both, and warns of the worse. The run's page tells them apart. With the step "Plan again, look, apply, plan again, with the token" shown as not run, nothing was applied. With it shown as cancelled, whether Railway took the apply is not known. Either way he presses "Run workflow": step 2 shows what Railway holds. If Railway did take the apply, this run does not count as the last change applied, and step 2 may say that the file changed and the plan shows nothing: the second cause in the last row. With the fallback switched on (Task 7; it is not), a stop during the token step's own wait for the redeploy reads this way too, though the apply was made: the token step shows as cancelled, and step 2 of the new run shows Railway up to date |
+| The last step says the job was cancelled or ran out of time while it waited for the redeploy | The apply was made, and the sentence above this one says how it ended. Only the wait was stopped. When that sentence says the change was applied, and the run's page shows the step "Nothing is left to change" as succeeded, the run counts as the last change applied although GitHub shows the job as cancelled (Task 5, condition 7). If the sentence says the change was applied and that step shows as not run, or as cancelled, the cancel fell after the apply and before that step had ended. No wait for the redeploy had begun then, though the sentence speaks of one. The change is on Railway and the run does not count, which is the second cause in the last row. After any other sentence (something still differs, or the apply did not finish) that step is left out by its own condition, the run does not count, and that sentence's own row says what to do. The redeploy is not confirmed by this run in any of these: a person reads Railway's own page for the deployment |
 | The apply job is shown as cancelled and its page holds no sentence of step 3 at all | There are two cases, and the run's page shows which by the step the job reached. **The job was cancelled, or ran out of time, before its proof and its runtime's install had both succeeded.** The last step is then left out on purpose: it would have to start a file of a checkout that was not proven (Task 11, rule 14). Nothing was applied, because the token step comes after both. This case is certain, and Task 25's page names it. **Or the job was stopped later, and GitHub ended it before its last step ran:** only if Task 13 found that this can happen, and Task 25's page then says so. That one is read as the first of the two rows above: the token step's own state on the run's page says whether anything could have been applied, and "Run workflow" shows what Railway holds. (A job whose proof refused holds no sentence of step 3 either. It holds the proof's own, and the rows of Task 17 step 1 apply) |
 | Step 3 says the apply did not finish | The tool was stopped at its limit or ended with no code, and the plan read afterwards was not empty or could not be read. The job still waits for the redeploy, and its last step says what became of it. A person presses "Run workflow": step 2 shows what Railway holds now |
 | The last step says the job ended without a record of what it did | A step failed before the token step had written its outcome. Either the token step itself, named "Plan again, look, apply, plan again, with the token", stopped on an error of its own; or a step before it failed (the second gate read, the kit, the tool, or the reading of the file), and then the token step never ran and nothing was applied. The run's page shows which step is red. A person reads that step's log, and presses "Run workflow" to see what Railway holds |
 | The run ended red after its step "Nothing is left to change" had succeeded, and someone pressed GitHub's "Re-run failed jobs" | Nothing is lost and nothing is applied twice. The new attempt asks for a review; approved, it finds Railway up to date, or its plan more than six hours old, and applies nothing. The run still counts as the last change applied, by its first attempt. It need not be done: "Run workflow" starts a clean run that shows what Railway holds |
 | Any other red run, and someone pressed "Re-run failed jobs" | **This re-run can apply.** After a refusal, a failed apply or a job cut short, nothing was applied, or nobody knows. The new attempt of the apply job asks for a review (Task 17 step 6 proved that it waits for one), makes every check again, and within six hours of step 2 applies the plan if they pass. So its review is a real second approval: he approves it only as he would approve a new run, having read step 2's lines again, or he rejects it and presses "Run workflow" |
+| Step 2's second step, "Write the plan's lines, with no token", is red, and the page holds no sentence of step 2 | Its log says that `master`'s head could not be read: GitHub failed that read, or did not answer it in thirty seconds. Railway's plan had been read, and nothing was done with it. Nothing is pending and nothing was applied. He presses "Run workflow" |
 | Step 2 says Railway's plan shows no change though the file's declaration changed | Four causes, and the sentence names none. A change made by hand since the last change applied: nothing to do. An apply Railway took in a run that did not count, because it did not finish or was cut short: nothing to do once the dashboard shows the setting. A setting at the tool's own default that the file newly names or no longer names: nothing to do. A move of the one replica to another region (Task 18 step 4): this one is made on Railway's dashboard, by hand, with his yes. He compares the dashboard with the file to tell which. The sentence comes back on every run until a change is applied from GitHub |
 
 **What a person sees:** the changed setting live in production, a green run with two approvals, and a green
@@ -5780,12 +5826,12 @@ receipt.
 | That a run from another branch is refused by the environment itself, and that the branch rule still holds with `deployment: false`. GitHub's page implies it and its table of rules has no row for it | Task 17 step 4, from a throwaway branch, before any token exists; if not, no token is stored and the plan stops for a design amendment |
 | What GitHub's phone app shows | Task 17 step 5; if lacking, the phone's browser; if that lacks it too, a computer with no agent session, as the last stop |
 | GitHub's exact words for its buttons. They are written from what its pages said when this plan was written, and were not read again from the pages | Tasks 16, 17 and 23: if a button reads otherwise he says so, and the list is corrected before anything is pressed |
-| That a long step under `!cancelled()` is stopped when its job is cancelled or runs out of time, and that a last step under `always()` then runs and is told so | Task 13, in the job `cut-short`, of one minute, and in the job `cancelled-by-hand`. If the long step is not stopped at a time-out, job `apply`'s limit is raised so the last step always gets its turn, and the release lead is told. If it is not stopped by a person's Cancel: stop, and Task 21 is not built on it. If the last step does not run, the page and Task 27's row say that such a job may end with no sentence |
+| That a long step under `!cancelled()` is stopped when its job is cancelled or runs out of time, and that a last step under `always()` then runs and is told so | Task 13, in the job `cut-short`, of one minute, and in the job `cancelled-by-hand`. If the long step is not stopped, at a time-out or by a person's Cancel: stop, and Task 21 is not built on it. If the last step does not run, the page and Task 27's row say that such a job may end with no sentence |
 | That a step whose condition names the proof's success is held back when the proof failed, under `always()` too | Task 13's job `proof-refused`. If not: stop. No token is stored until another guard is agreed |
 | That a re-run of an approved job waits for a review of its own. GitHub's page on re-running jobs implies it and does not say it for a protected environment. **If it were false it would fail open:** a re-run of a red apply job would apply on no approval of its own | Task 17 step 6, on the rehearsal run, before any token exists. If it does not wait: no token is stored until the release lead has answered, and every mention of a re-run as a way on is taken out (Task 19) |
 | That such a re-run is handed the first attempt's step 2: its lines, its time and the head it named | Not proven before a token exists: it is GitHub's own page on re-running jobs. If it is handed nothing, step 3 refuses before any call to Railway: a time that is no number, or a head that is no commit (Task 9, steps 1 and 2) |
 | GitHub's words for the form that replaces a stored secret. They were not read at all | Task 23's "When the secret is already there": he reads them before any new token exists, and stops if no button replaces the value |
-| That npm, told `--globalconfig` and `--userconfig`, reads no settings file in the kit's folder or the home folder | Task 3's test, with the real npm of the Node that runs the tests, on the builder's computer and in CI. It is not run with the pinned runtime's own npm, which is first started in Task 13. Rule 27 forbids such a file under the settings folder in any case |
+| That npm, told `--globalconfig` and `--userconfig`, reads no settings file in the kit's folder or the home folder | Task 3's test, with the real npm of the Node that runs the tests, in CI, on Linux; on another system the test checks the arguments only. It is not run with the pinned runtime's own npm, which is first started in Task 13. Rule 27 forbids such a file under the settings folder in any case |
 | That GitHub's summary page shows `<pre>` and `<details>` as Task 10 expects, and the size it allows one step | Task 17 step 1, on the real page. `marked` in Task 10's test is a second opinion and not GitHub's renderer |
 | How the tool writes a detail for replicas, for a value that is its default, and for a cleared setting. Read from the tool's public source at its tag; one real plan was seen | Task 1's fixtures and reader follow the source. A detail in any other shape is refused |
 | That a move of the one replica to another region gives no plan at all, and that a rise from one replica is written with `null` for its old side. Both are read from the tool's source | Task 18 step 4, by two read-only plans made by hand. Until then Task 1 follows the source, and step 2 says so when a file changed and the plan shows nothing |
