@@ -13,13 +13,24 @@ import {
   lockHolds,
   requireEditableConfig,
 } from "../middleware/require-editable-config.js";
-import { syncPlacedObjectBatch } from "../lib/placed-object-batch.js";
+import { syncPlacedObjectBatch, type PlacedObjectRow } from "../lib/placed-object-batch.js";
+import {
+  HELD_PIECE_OMITTED_REFUSAL,
+  NOTE_HELD_REFUSAL,
+  noteOf,
+  settledMetadata,
+  settledNotes,
+  type SettledNotes,
+} from "../lib/guest-plan-notes.js";
+import { writeOrRefuse } from "../services/people-records.js";
 import { canAccessResource } from "../utils/query.js";
 import { emit } from "../observability/event-bus.js";
 import {
   validatePlacementsInPolygon,
   loadSpacePolygon,
   placementOutOfBoundsBody,
+  placementsToRefuse,
+  refusedPlacements,
 } from "../lib/placement-validation.js";
 import {
   configurationRevisionEtag,
@@ -58,7 +69,12 @@ const UpdateObjectBody = z.object({
   scale: z.number().positive().optional(),
   sortOrder: z.number().int().nonnegative().optional(),
   metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+  // As on the batch (BatchBody.notesIncluded); read for the write, never stored.
+  notesIncluded: z.boolean().optional(),
 });
+
+// A removal has no body, so it says it was read with the notes in its query.
+const RemoveObjectQuery = z.object({ notesIncluded: z.enum(["true", "false"]).optional() });
 
 const BatchObjectItem = z.object({
   id: z.uuid().optional(),
@@ -77,7 +93,53 @@ const BatchObjectItem = z.object({
 const BatchBody = z.object({
   expectedRevision: z.number().int().min(1),
   objects: z.array(BatchObjectItem).max(500),
+  // The document being saved was read with the plan's notes: for a guest
+  // plan, through the signed-in read, which shows everyone these routes admit
+  // every note. Without it, a guest plan's notes are settled note by note
+  // (lib/guest-plan-notes.ts), so a stale planner build that saves a copy read
+  // without them through the public read cannot erase them (T-759; review of
+  // #388 and #389, R8X2). A protocol-version marker against such builds, not
+  // an authorization control: anyone these routes admit may change every note
+  // anyway, so nothing may lean on it as a guard. Every other layout's save
+  // is taken as sent, said or not.
+  notesIncluded: z.boolean().optional(),
 });
+
+/** How a signed-in save ends. Only "saved" keeps anything it wrote. */
+type SignedInSaveOutcome =
+  | { readonly status: "saved"; readonly objects: readonly PlacedObjectRow[]; readonly revision: number }
+  | { readonly status: "conflict"; readonly currentRevision: number }
+  | { readonly status: "locked"; readonly reviewStatus: string }
+  | { readonly status: "note-held" }
+  | { readonly status: "held-piece-omitted" };
+
+/**
+ * The piece's details, where it stands, and whether its layout is a guest
+ * plan, read under a lock on the piece: a single-piece write settles the note
+ * it reads here, and judges a move from the position it reads here, and no
+ * other write may change either before this one lands. Runs after
+ * holdEditable, which holds the layout's row, so the layout cannot stop being
+ * a guest plan (a claim) meanwhile. The layout's row, then the piece: the
+ * order every layout write takes them in.
+ */
+async function pieceUnderLock(
+  tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+  configId: string,
+  pieceId: string,
+): Promise<{ readonly metadata: unknown; readonly isPublicPreview: boolean; readonly positionX: string; readonly positionZ: string } | undefined> {
+  const [piece] = await tx.select({
+    metadata: placedObjects.metadata,
+    isPublicPreview: configurations.isPublicPreview,
+    positionX: placedObjects.positionX,
+    positionZ: placedObjects.positionZ,
+  })
+    .from(placedObjects)
+    .innerJoin(configurations, eq(configurations.id, placedObjects.configurationId))
+    .where(and(eq(placedObjects.id, pieceId), eq(placedObjects.configurationId, configId)))
+    .limit(1)
+    .for("update", { of: placedObjects });
+  return piece;
+}
 
 // ---------------------------------------------------------------------------
 // Helper: verify config ownership
@@ -87,7 +149,7 @@ const BatchBody = z.object({
 // hundreds of KB that no object route needs.
 // ---------------------------------------------------------------------------
 
-type ConfigAccessRow = Pick<typeof configurations.$inferSelect, "userId" | "venueId" | "spaceId" | "revision">;
+type ConfigAccessRow = Pick<typeof configurations.$inferSelect, "userId" | "venueId" | "spaceId" | "revision" | "isPublicPreview">;
 
 async function verifyConfigAccess(
   db: Database,
@@ -99,6 +161,7 @@ async function verifyConfigAccess(
     venueId: configurations.venueId,
     spaceId: configurations.spaceId,
     revision: configurations.revision,
+    isPublicPreview: configurations.isPublicPreview,
   })
     .from(configurations)
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
@@ -178,7 +241,8 @@ export async function placedObjectRoutes(
       return reply.status(result.status).send({ error: result.error, code: result.code });
     }
 
-    // Polygon containment check — reject placements outside the room.
+    // Containment: a new piece's centre must be on the room's floor
+    // (lib/placement-validation.ts).
     const outline = await loadSpacePolygon(db, result.config.spaceId);
     if (outline === null) {
       return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
@@ -242,21 +306,16 @@ export async function placedObjectRoutes(
       return reply.status(404).send({ error: "Placed object not found", code: "NOT_FOUND" });
     }
 
-    // Validate only when the edit touches positionX or positionZ. Height
-    // (positionY), rotation, scale and metadata edits bypass the polygon
-    // check — they can't move the object's floor-plan footprint, and
-    // re-validating pre-invariant objects would fail rotation-only edits.
-    if (parsed.data.positionX !== undefined || parsed.data.positionZ !== undefined) {
-      const outline = await loadSpacePolygon(db, result.config.spaceId);
-      if (outline === null) {
-        return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
-      }
-      const finalX = parsed.data.positionX ?? Number(existing.positionX);
-      const finalZ = parsed.data.positionZ ?? Number(existing.positionZ);
-      const invalid = validatePlacementsInPolygon([{ positionX: finalX, positionZ: finalZ }], outline);
-      if (invalid.length > 0) {
-        return reply.status(422).send(placementOutOfBoundsBody(invalid));
-      }
+    // Containment is judged only when the edit moves the piece on the floor.
+    // Height (positionY), rotation, scale and metadata edits cannot, and an
+    // x or z re-sent where the piece already stands does not: a piece saved
+    // inside an earlier outline keeps every other edit
+    // (lib/placement-validation.ts). The room's floor is read here; the piece
+    // is judged in the transaction below, where it stands under its lock.
+    const movesOnFloor = parsed.data.positionX !== undefined || parsed.data.positionZ !== undefined;
+    const outline = movesOnFloor ? await loadSpacePolygon(db, result.config.spaceId) : null;
+    if (movesOnFloor && outline === null) {
+      return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
     }
 
     const updateData: Record<string, unknown> = {};
@@ -276,6 +335,34 @@ export async function placedObjectRoutes(
     const written = await db.transaction(async (tx) => {
       const lock = await holdEditable(tx, params.data.configId, request.user);
       if (lock.status !== "editable") return lock;
+      const metadata = parsed.data.metadata;
+      const settlesNote = metadata !== undefined && parsed.data.notesIncluded !== true;
+      const piece = movesOnFloor || settlesNote
+        ? await pieceUnderLock(tx, params.data.configId, params.data.id)
+        : undefined;
+      // A move is judged where the piece stands now, under its lock, not where
+      // it stood when read above: a layout save landing in between could
+      // otherwise leave the sent axis beside an axis nobody judged with it.
+      // The axis not sent is the one held here, so the pair written is the
+      // pair judged.
+      if (movesOnFloor && outline !== null) {
+        if (piece === undefined) return { status: "piece-not-found" as const };
+        const standing = { positionX: Number(piece.positionX), positionZ: Number(piece.positionZ) };
+        const invalid = placementsToRefuse([{
+          id: params.data.id,
+          positionX: parsed.data.positionX ?? standing.positionX,
+          positionZ: parsed.data.positionZ ?? standing.positionZ,
+        }], outline, new Map([[params.data.id, standing]]));
+        if (invalid.length > 0) return { status: "out-of-bounds" as const, invalid };
+      }
+      // A guest plan's note changes only from a write that says it was read
+      // with the notes (BatchBody.notesIncluded); any other keeps it, or is
+      // refused for changing it (lib/guest-plan-notes.ts settledMetadata).
+      if (settlesNote && piece?.isPublicPreview === true) {
+        const settled = settledMetadata(noteOf(piece.metadata), metadata, undefined);
+        if (settled === null) return { status: "note-held" as const };
+        updateData["metadata"] = settled.metadata;
+      }
       const [updated] = await tx.update(placedObjects)
         .set(updateData)
         .where(eq(placedObjects.id, params.data.id))
@@ -284,6 +371,9 @@ export async function placedObjectRoutes(
     });
     if (written.status === "not_found") return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
     if (written.status === "locked") return reply.status(409).send(configLockedBody(written.reviewStatus));
+    if (written.status === "piece-not-found") return reply.status(404).send({ error: "Placed object not found", code: "NOT_FOUND" });
+    if (written.status === "out-of-bounds") return reply.status(422).send(placementOutOfBoundsBody(written.invalid));
+    if (written.status === "note-held") return reply.status(409).send(NOTE_HELD_REFUSAL);
 
     return { data: written.updated };
   });
@@ -293,6 +383,10 @@ export async function placedObjectRoutes(
     const params = ObjectIdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
+    }
+    const query = RemoveObjectQuery.safeParse(request.query);
+    if (!query.success) {
+      return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: query.error.issues });
     }
 
     const result = await verifyConfigAccess(db, params.data.configId, request.user);
@@ -312,11 +406,18 @@ export async function placedObjectRoutes(
     const removed = await db.transaction(async (tx) => {
       const lock = await holdEditable(tx, params.data.configId, request.user);
       if (lock.status !== "editable") return lock;
+      // A guest plan's piece that holds a note goes only with a removal that
+      // says it was read with the notes; any other would take the note too.
+      if (query.data.notesIncluded !== "true") {
+        const piece = await pieceUnderLock(tx, params.data.configId, params.data.id);
+        if (piece?.isPublicPreview === true && noteOf(piece.metadata) !== null) return { status: "held-piece-omitted" as const };
+      }
       await tx.delete(placedObjects).where(eq(placedObjects.id, params.data.id));
       return { status: "deleted" as const };
     });
     if (removed.status === "not_found") return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
     if (removed.status === "locked") return reply.status(409).send(configLockedBody(removed.reviewStatus));
+    if (removed.status === "held-piece-omitted") return reply.status(409).send(HELD_PIECE_OMITTED_REFUSAL);
 
     return reply.status(204).send();
   });
@@ -347,26 +448,58 @@ export async function placedObjectRoutes(
       );
     }
 
-    // Polygon containment check. Batches are atomic — we validate every
-    // placement before opening the transaction; any failure fails the whole
-    // batch with a 422 that lists every offending row so the client can
-    // highlight them all at once.
-    if (parsed.data.objects.length > 0) {
-      const outline = await loadSpacePolygon(db, result.config.spaceId);
-      if (outline === null) {
-        return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
-      }
-      const invalid = validatePlacementsInPolygon(parsed.data.objects, outline);
-      if (invalid.length > 0) {
-        return reply.status(422).send(placementOutOfBoundsBody(invalid));
-      }
+    // Containment. Batches are atomic: every new or moved piece is judged
+    // before the transaction opens, after the revision check (so a stale save
+    // answers 409 first), and any failure fails the whole batch with a 422
+    // that lists every offending row so the client can highlight them all at
+    // once. A piece of this layout re-sent where it stands is not judged again
+    // (lib/placement-validation.ts).
+    const invalid = await refusedPlacements(db, result.config.spaceId, params.data.configId, parsed.data.objects);
+    if (invalid === null) {
+      return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
+    }
+    if (invalid.length > 0) {
+      return reply.status(422).send(placementOutOfBoundsBody(invalid));
     }
 
     // Full-sync batch: delete stale + update existing + insert new, all atomic.
     const configId = params.data.configId;
 
-    const saveResult = await db.transaction(async (tx) => {
+    // A save refused for a guest plan's note has already advanced the
+    // revision by then, so its transaction is rolled back and keeps nothing.
+    const saveResult = await writeOrRefuse<SignedInSaveOutcome>(db, async (tx, refuse) => {
       const txResults: (typeof placedObjects.$inferSelect)[] = [];
+
+      // A save that will be settled note by note (a guest plan's, not saying
+      // it was read with the notes) holds the layout FOR UPDATE first, before
+      // it reads the stored notes. The retention pass
+      // (services/piece-note-retention.ts) takes the layout FOR KEY SHARE,
+      // which the revision advance below (FOR NO KEY UPDATE) does not wait on,
+      // so a note the pass took off between this save's read and its write
+      // was written back. FOR UPDATE conflicts with FOR KEY SHARE: the pass
+      // waits for this save, or this save for the pass, and the note this save
+      // reads is the one it writes. Taken first, so this save never holds a
+      // weaker lock on the row while it waits for the stronger.
+      //
+      // So this save takes the layout's row before migration 0058's root lock,
+      // which the advance's statement trigger takes, as a submit, a claim and
+      // an erasure already do. Planner writes take the root lock shared, so
+      // they never wait on one another for it; but a queued exclusive taker of
+      // it (the kill switch, a foundry write) can make this save wait behind it
+      // for up to deadlock_timeout, which PostgreSQL resolves by reordering its
+      // queue. Nothing aborts, and no note is at risk. No cycle forms because
+      // the only exclusive holders of the root lock never lock a layout row; if
+      // one ever did, the deadlock is answered 409 RETRY (the catch below).
+      //
+      // The cost: for the rest of this save, any other transaction that
+      // inserts or updates a row referencing this layout (a foreign-key check,
+      // FOR KEY SHARE) waits behind it. A plan claimed since the access read is
+      // locked for nothing.
+      if (result.config.isPublicPreview && parsed.data.notesIncluded !== true) {
+        await tx.select({ id: configurations.id }).from(configurations)
+          .where(eq(configurations.id, configId))
+          .for("update");
+      }
 
       const [advanced] = await tx.update(configurations)
         .set({
@@ -379,7 +512,7 @@ export async function placedObjectRoutes(
           isNull(configurations.deletedAt),
           editableAtWrite(request.user, result.config.venueId),
         ))
-        .returning({ revision: configurations.revision });
+        .returning({ revision: configurations.revision, isPublicPreview: configurations.isPublicPreview });
 
       if (advanced === undefined) {
         const [current] = await tx.select({ revision: configurations.revision, reviewStatus: configurations.reviewStatus })
@@ -397,7 +530,19 @@ export async function placedObjectRoutes(
         };
       }
 
-      txResults.push(...await syncPlacedObjectBatch(tx, configId, parsed.data.objects));
+      // A guest plan's notes are taken as sent only from a save that says it
+      // was read with them (BatchBody.notesIncluded). The others are read
+      // here, under the layout held FOR UPDATE above: no other write lands a
+      // note between this read and the batch, and the retention pass cannot
+      // take one off. Every other layout's save is taken as sent, as before.
+      const settled: SettledNotes = advanced.isPublicPreview && parsed.data.notesIncluded !== true
+        ? await settledNotes(tx, configId, parsed.data.objects)
+        : { pieces: parsed.data.objects, refused: [], omitted: [] };
+      // As on the public save: a save that would remove a held note is
+      // answered for that first.
+      if (settled.omitted.length > 0) return refuse({ status: "held-piece-omitted" });
+      if (settled.refused.length > 0) return refuse({ status: "note-held" });
+      txResults.push(...await syncPlacedObjectBatch(tx, configId, settled.pieces));
 
       await tx.insert(configurationLayoutRevisions).values({
         configurationId: configId,
@@ -417,8 +562,12 @@ export async function placedObjectRoutes(
       };
     }).catch((error: unknown) => {
       // A deadlock or serialisation failure rolled the whole save back. A
-      // submit locks the layout's row before migration 0058's global lock,
-      // which this save takes first, so the two can deadlock.
+      // declared save takes migration 0058's root lock (its advance's
+      // statement trigger) before the layout's row; an undeclared save of a
+      // guest plan takes the row first (above), as a submit does. Writes that
+      // hold them in opposite orders can deadlock, behind a queued exclusive
+      // taker of the root lock; PostgreSQL usually resolves that by reordering
+      // its queue, and a deadlock it does not is asked to try again here.
       const pgCode = lockConflictOf(error);
       if (pgCode === null) throw error;
       request.log.warn({ event: "placed_objects.batch.retry", configId, pgCode }, "layout save met a lock conflict");
@@ -429,6 +578,8 @@ export async function placedObjectRoutes(
     if (saveResult.status === "locked") {
       return reply.status(409).send(configLockedBody(saveResult.reviewStatus));
     }
+    if (saveResult.status === "note-held") return reply.status(409).send(NOTE_HELD_REFUSAL);
+    if (saveResult.status === "held-piece-omitted") return reply.status(409).send(HELD_PIECE_OMITTED_REFUSAL);
     if (saveResult.status === "conflict") {
       const change = await loadRevisionChange(db, configId, saveResult.currentRevision,
         { ...revisionDisclosure(request.user, result.config), log: request.log });

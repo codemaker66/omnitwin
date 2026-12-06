@@ -1,10 +1,12 @@
-import { BufferAttribute, BufferGeometry, Color, FrontSide, Mesh, NearestFilter, PerspectiveCamera, RenderTarget, Scene, type Texture } from "three";
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, FrontSide, Mesh, NearestFilter, PerspectiveCamera, RenderTarget, Scene, type Texture } from "three";
 import { lights } from "three/tsl";
 import { MeshBasicNodeMaterial, WebGPURenderer, WGSLNodeBuilder, type MRTNode } from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import { RENDER_PROFILES } from "../../../lib/render-quality.js";
 import { plannerSceneOutputs } from "../../scene/PlannerRenderPipeline.js";
-import { createRoomMaterials, disposeRoomMaterials, GLASS_ALPHA_SCALE, RoomGradeUniforms, type RoomMaterials } from "../room-materials.js";
+import {
+  createRoomMaterials, disposeRoomMaterials, GLASS_ALPHA_SCALE, RoomGradeUniforms, THING_MATERIAL_NAME, type RoomMaterials,
+} from "../room-materials.js";
 import { RoomPhotos } from "../room-photos.js";
 
 // What a GPU would be handed, without one: three r186's own WGSL builder run on
@@ -98,6 +100,38 @@ function texturesRead(material: MeshBasicNodeMaterial): TextureRead[] {
   return [...found];
 }
 
+/** The numbers and colours (linear r, g, b) a material's colour reads from uniforms. */
+function uniformsRead(material: MeshBasicNodeMaterial): { readonly numbers: number[]; readonly colours: string[] } {
+  const numbers = new Set<number>();
+  const colours = new Set<string>();
+  material.colorNode?.traverse((node) => {
+    if (!("isUniformNode" in node) || node.isUniformNode !== true || !("value" in node)) return;
+    const value: unknown = node.value;
+    if (typeof value === "number") numbers.add(value);
+    if (value instanceof Color) colours.add(value.toArray().join(" "));
+  });
+  return { numbers: [...numbers].sort((a, b) => a - b), colours: [...colours] };
+}
+
+interface Furnished {
+  readonly photos: RoomPhotos;
+  readonly grade: RoomGradeUniforms;
+  readonly materials: RoomMaterials;
+  /** The first thing's material, and the second's. */
+  readonly piano: MeshBasicNodeMaterial;
+  readonly counter: MeshBasicNodeMaterial;
+}
+
+/** A room with two things standing in it, named as a record names them. */
+function furnished(): Furnished {
+  const photos = new RoomPhotos();
+  const grade = new RoomGradeUniforms();
+  const materials = createRoomMaterials(photos, grade, ["piano", "counter"]);
+  const [piano, counter] = materials.things;
+  if (piano === undefined || counter === undefined) throw new Error("the things have no materials");
+  return { photos, grade, materials, piano, counter };
+}
+
 describe("a surveyed room's materials", () => {
   it("are unlit, opaque and drawn front faces only, with no outputs of their own", () => {
     const { photos, materials } = room();
@@ -135,6 +169,72 @@ describe("a surveyed room's materials", () => {
     for (const kind of KINDS) materials[kind].addEventListener("dispose", () => { freed.push(kind); });
     disposeRoomMaterials(materials);
     expect(freed).toEqual(["walls", "ceiling", "floor"]);
+    photos.dispose();
+  });
+});
+
+describe("the materials of the things that stand in a surveyed room", () => {
+  it("are made one a thing, in the order given, and none for a room with nothing standing in it", () => {
+    const bare = room();
+    expect(bare.materials.things).toEqual([]);
+    const { photos, materials, piano, counter } = furnished();
+    expect(materials.things).toHaveLength(2);
+    expect(materials.things[0]).toBe(piano);
+    expect(materials.things[1]).toBe(counter);
+    expect(piano).not.toBe(counter);
+    bare.photos.dispose();
+    photos.dispose();
+  });
+
+  it("draw both sides, the one exception to front faces only: a cut from a scan's mesh is not a closed solid", () => {
+    const { photos, materials } = furnished();
+    for (const material of materials.things) {
+      expect(material).toBeInstanceOf(MeshBasicNodeMaterial);
+      expect(material.side).toBe(DoubleSide);
+      // Otherwise as the room's own: unlit, opaque, out of the fog, and the scene pass's outputs theirs.
+      expect(material.fog).toBe(false);
+      expect(material.transparent).toBe(false);
+      expect(material.mrtNode).toBeNull();
+      expect(material.colorNode).not.toBeNull();
+      // One name for every thing's: a thing is named on its mesh, and nothing of it reaches what is compiled.
+      expect(material.name).toBe(THING_MATERIAL_NAME);
+    }
+    // The room's own surfaces keep to front faces, whatever stands in the room.
+    for (const kind of KINDS) expect(materials[kind].side, kind).toBe(FrontSide);
+    disposeRoomMaterials(materials);
+    photos.dispose();
+  });
+
+  it("each read their own picture, once and unbiased, and no photograph of the room's", () => {
+    const { photos, materials, piano, counter } = furnished();
+    const pictures = [piano, counter].map((material) => texturesRead(material));
+    expect(pictures.map((nodes) => nodes.length)).toEqual([1, 1]);
+    expect(pictures.flat().map((node) => node.biasNode)).toEqual([null, null]);
+    const images = [...KINDS.flatMap((kind) => texturesRead(materials[kind])), ...pictures.flat()].map((node) => node.value);
+    // Three photographs and two pictures: five images, no two of them the same.
+    expect(new Set(images).size).toBe(5);
+    photos.dispose();
+  });
+
+  it("take the room's exposure and tint, and never the glow", () => {
+    const { photos, grade, materials, piano, counter } = furnished();
+    expect(uniformsRead(piano)).toEqual({ numbers: [1], colours: ["1 1 1"] });
+    grade.set({ exposure: 0.5, glow: 2.25, tint: new Color(1, 0.5, 0) });
+    expect(uniformsRead(piano)).toEqual({ numbers: [0.5], colours: ["1 0.5 0"] });
+    expect(uniformsRead(counter)).toEqual({ numbers: [0.5], colours: ["1 0.5 0"] });
+    // The walls, whose glass glows, read all three.
+    expect(uniformsRead(materials.walls)).toEqual({ numbers: [0.5, 2.25], colours: ["1 0.5 0"] });
+    photos.dispose();
+  });
+
+  it("free their GPU programs with the room's when disposed", () => {
+    const { photos, materials, piano, counter } = furnished();
+    const freed: string[] = [];
+    for (const kind of KINDS) materials[kind].addEventListener("dispose", () => { freed.push(kind); });
+    piano.addEventListener("dispose", () => { freed.push("piano"); });
+    counter.addEventListener("dispose", () => { freed.push("counter"); });
+    disposeRoomMaterials(materials);
+    expect(freed).toEqual(["walls", "ceiling", "floor", "piano", "counter"]);
     photos.dispose();
   });
 });
@@ -257,5 +357,51 @@ describe("the shaders three writes for a surveyed room (no device)", () => {
     atlas.value = unfiltered;
     expect(wgsl(materials.walls, desktopPass.target, desktopPass.outputs).fragment).not.toEqual(before.fragment);
     photos.dispose();
+  });
+
+  it("draw a thing plainly to the canvas: one colour from its picture and the grade, with nothing read of its normal or of which way a face looks", () => {
+    const { photos, piano } = furnished();
+    const shader = wgsl(piano, canvas.target, canvas.outputs);
+    expect(outputsWritten(shader)).toBe(1);
+    // No normal among the attributes: nothing of the colour asks for one.
+    expect(attributesRead(shader)).toEqual(["position", "uv"]);
+    // One plain sample of the picture, with no level of its own.
+    expect(shader.fragment.match(/textureSample\w*\(/g)).toEqual(["textureSample("]);
+    expect(shader.fragment).not.toContain("front_facing");
+    photos.dispose();
+  });
+
+  it("write the planner's scene pass in full for a thing, its normal turned on a back face since both sides are drawn", () => {
+    expect(desktopPass.outputs).not.toBeNull();
+    const { photos, materials, piano } = furnished();
+    const shader = wgsl(piano, desktopPass.target, desktopPass.outputs);
+    expect(outputsWritten(shader)).toBe(3);
+    // The pass's normal output, from the normals the geometry is given (room-buffers.ts).
+    expect(attributesRead(shader)).toContain("normal");
+    expect(shader.fragment).toContain("( ( normalView * vec3<f32>( 0.5 ) ) + vec3<f32>( 0.5 ) ), 1.0 )");
+    // Which way a face looks is asked for that normal alone (the canvas's shader, above, asks nothing), and a
+    // surface drawn front faces only never asks.
+    expect(shader.fragment).toContain("front_facing");
+    expect(wgsl(materials.floor, desktopPass.target, desktopPass.outputs).fragment).not.toContain("front_facing");
+    // Colour and normal where the pass keeps no motion (a tablet); colour alone into a snapshot's unnamed target.
+    expect(outputsWritten(wgsl(piano, tabletPass.target, tabletPass.outputs))).toBe(2);
+    const plain = wgsl(piano, snapshot.target, snapshot.outputs);
+    expect(outputsWritten(plain)).toBe(1);
+    expect(plain.fragment).toContain("output.color = ");
+    photos.dispose();
+  });
+
+  it("are the same text for every thing of every room, so things share their pipelines", () => {
+    const one = furnished();
+    const other = furnished();
+    other.grade.set({ exposure: 0.4, tint: new Color(1, 0.8, 0.6), glow: 3 });
+    for (const { target, outputs } of [canvas, desktopPass, tabletPass, snapshot]) {
+      const text = wgsl(one.piano, target, outputs);
+      expect(wgsl(one.counter, target, outputs)).toEqual(text);
+      expect(wgsl(other.piano, target, outputs)).toEqual(text);
+      expect(wgsl(other.counter, target, outputs)).toEqual(text);
+    }
+    one.photos.dispose();
+    other.photos.dispose();
   });
 });
