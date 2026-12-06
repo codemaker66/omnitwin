@@ -1311,7 +1311,7 @@ export const emailSends = pgTable("email_sends", {
   sentAt: timestamp("sent_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  // T-702, migration 0110: what a queued send needs. Unused until the next
+  // T-702, migration 0111: what a queued send needs. Unused until the next
   // piece. A send names the venue it belongs to, and an event or enquiry only
   // under that same venue. Each link column has a partial index, so removing
   // an event or enquiry checks its sends (the keys are RESTRICT) by index.
@@ -6961,7 +6961,7 @@ export const webVitalSamples = pgTable("web_vital_samples", {
   index("web_vital_samples_recorded_idx").on(table.recordedAt),
 ]);
 
-// T-702, migration 0110: the job list. Work the API carries out later, kept in
+// T-702, migration 0111: the job list. Work the API carries out later, kept in
 // PostgreSQL so that it survives a restart and is tried again when it fails.
 // A job carries ids, never facts (`payload` is at most 2,048 bytes); `kind`
 // and `key` together name it, so the same work asked for twice is one job. A

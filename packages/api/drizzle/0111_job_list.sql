@@ -1,5 +1,5 @@
 -- ---------------------------------------------------------------------------
--- 0110 — the job list (T-702, the plumbing's piece 0)
+-- 0111 — the job list (T-702, the plumbing's piece 0)
 --
 -- jobs: the list of work the API carries out later, in PostgreSQL, so that
 -- work asked for in a request survives a restart and is tried again when it
@@ -29,7 +29,7 @@
 -- venue index is partial too. Every existing row has all three links null,
 -- so the three indexes are built empty.
 --
--- Written as 0110 (journal idx 107) on the plumbing branch; the number is
+-- Written as 0111 (journal idx 108) on the plumbing branch; the number is
 -- fixed again at merge. Running code reads none of this until the next
 -- release.
 --

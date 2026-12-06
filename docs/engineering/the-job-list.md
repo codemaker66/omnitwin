@@ -587,9 +587,9 @@ Each step that reads or changes production needs the owner's approval. In this o
 ## The way back
 
 The switch is the way back: unset `JOBS_WORKER` (or set it to `off`) and restart, and
-no job is taken. Code goes back only by a forward revert that keeps `0110_job_list.sql`
+no job is taken. Code goes back only by a forward revert that keeps `0111_job_list.sql`
 byte for byte and its journal entry (the tail gate hashes each journal entry's file, and
-the migrator refuses an entry with no file): once 0110 is applied, an image from before
+the migrator refuses an entry with no file): once 0111 is applied, an image from before
 it has fewer journal entries
 than the database has applied, and the pre-deploy tail gate refuses it
 (`verify-migration-tail-readiness.ts` requires the applied count not to exceed the
@@ -698,7 +698,7 @@ registered is the whole-server test in `admin-jobs-postgres.test.ts`.
 
 ## The migration
 
-The table is `jobs`, in `packages/api/drizzle/0110_job_list.sql` (journal idx 107). Its
+The table is `jobs`, in `packages/api/drizzle/0111_job_list.sql` (journal idx 108). Its
 number is fixed when it merges, and renumbering it needs a journal `when` later than the
 newest entry on master: drizzle's migrator applies a migration only when its `when` is
 later than the newest one recorded as applied, and would skip an older one. See
@@ -732,7 +732,7 @@ the deploy. It takes the locks its keys need on `venues`, `events` and `enquirie
 then `users`' for the new table, and only then touches `email_sends`, which it holds
 against reads and writes until the commit while it reads the rows to check the keys and
 the rule and builds the indexes. So no wait for another table's lock happens while
-email traffic is held, as long as 0110 is the last migration its deploy applies: the
+email traffic is held, as long as 0111 is the last migration its deploy applies: the
 migrator applies every pending migration in one transaction, so a later migration
 deployed with it would make its own lock waits while `email_sends` is still held. The
 next migration's pull request therefore merges only after this one is deployed. A wait
