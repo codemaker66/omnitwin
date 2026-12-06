@@ -204,9 +204,51 @@ describe("remembering a note the client has not seen", () => {
     getConfigMock.mockResolvedValue(layout({ dietaryNote: STAFF_NOTE }));
 
     await saveAndSettle();
+    // Nothing on this sheet is unsaved, so a refused save that still claimed
+    // a time would show it here.
+    expect(screen.getByText("No unsaved changes")).toBeTruthy();
     expect(rememberMock).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe(CHANGED);
     expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it("remembers nothing when the layout cannot be read again, says so, and remembers it on the next save", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    fireEvent.click(box());
+    getConfigMock.mockRejectedValueOnce(new ApiError(503, "The service is busy.", "UNAVAILABLE"));
+
+    await saveAndSettle();
+    expect(rememberMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Your layout is saved, but the note was not remembered. The service is busy. Save again to try once more.");
+
+    await saveAndSettle();
+    expect(rememberMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it("remembers nothing when the layout's details no longer read as this sheet reads them", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    fireEvent.click(box());
+    // The very note on the sheet, beside a value this build's schema refuses:
+    // only the refusal of an unreadable copy can keep the note unremembered.
+    getConfigMock.mockResolvedValue({
+      ...layout({ dietaryNote: NOTE }),
+      metadata: {
+        instructions: { ...emptyEventInstructions(), specialInstructions: "Loaded", dietary: { ...emptyDietarySummary(), otherAllergies: NOTE } },
+        eventKind: "gala",
+      },
+    });
+
+    await saveAndSettle();
+    expect(rememberMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe(CHANGED);
   });
 
   it("remembers the note once when the layout still holds the one on the sheet", async () => {
