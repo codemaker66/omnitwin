@@ -9,7 +9,7 @@ import {
 } from "@omnitwin/types";
 import { configurations, enquiries, opportunities, spaces, type proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { resolveProposalLayoutSnapshot } from "./proposal-layout-snapshot.js";
+import { resolveProposalLayoutSnapshot, roomSizeWithheldAt } from "./proposal-layout-snapshot.js";
 
 // ---------------------------------------------------------------------------
 // What a proposal version takes from the proposal when it is saved, rather
@@ -88,13 +88,17 @@ export interface TakenAtSave {
   /** Absent with no layout linked; null when the layout has nothing to draw. */
   readonly layoutSnapshot?: ProposalLayoutSnapshot | null;
   readonly facts: ProposalFacts;
+  /** Present when the room the facts name gives no size (roomSizeWithheldAt):
+   *  the version then stores no room line, whatever was sent. */
+  readonly roomSizeWithheld?: true;
 }
 
 /** What a version saved now would take from the proposal. */
 export async function takenAtSave(db: Database, proposal: TakenFrom): Promise<TakenAtSave> {
   const facts = await clientFacts(db, proposal);
-  if (proposal.configurationId === null) return { facts };
-  return { layoutSnapshot: await resolveProposalLayoutSnapshot(db, proposal.configurationId, proposal.venueId), facts };
+  const withheld = await roomSizeWithheldAt(db, proposal.venueId, facts.roomSlug) ? { roomSizeWithheld: true as const } : {};
+  if (proposal.configurationId === null) return { facts, ...withheld };
+  return { layoutSnapshot: await resolveProposalLayoutSnapshot(db, proposal.configurationId, proposal.venueId), facts, ...withheld };
 }
 
 // ---------------------------------------------------------------------------

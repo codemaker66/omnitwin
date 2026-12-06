@@ -7,7 +7,12 @@ reviewed inventory, including the original skips and expected failures.
 
 **GPU scope (Blake, 26 September 2026).** The GPU run is required only when a
 change can reach what it measures: the renderer, the tour, the benchmark and
-the toolchain that serves them. `gpu-scope.mjs` holds the rules; its tests list
+the toolchain that serves them. A change to the gate's own tooling under
+`.github/gpu/` is in scope too, so it proves itself on its own GPU run (release
+lead, 3 Dec 2026). That rule works by exclusion, so anything new there is in.
+Only top-level files that never run in the GPU gate stay out: its `*.md`, the
+CPU browser gate's `browser-baseline.json` and `reconcile-browser*.mjs`, and
+unit tests (`*.test.mjs`, `test_*.py`). `gpu-scope.mjs` holds the rules; its tests list
 examples on both sides. A change it cannot compare with a base commit is always
 in scope. Inside the scope, the final job requires both paths, and a missing GPU
 result is a failed gate, never an exemption. Outside it, the GPU job is skipped
@@ -360,7 +365,9 @@ request belongs to the still-active, unexpired hosted attempt. An expired reques
 requires a new hosted attempt and its fresh request. The normal source, runtime,
 clock, performance and publication checks still determine acceptance.
 
-If publication is interrupted after its durable intent is written, do not delete
+The publisher settles an uncertain blob or status POST itself, by reading GitHub
+and re-sending identical bytes only where that is safe ([publishing](PUBLISHING.md)).
+If publication still stops after its durable intent is written, do not delete
 the intent or blindly rerun the publisher. Inspect the retained intent, bundle
 and any blob/status responses, then query the exact nonce-bound status context
 and Git blob. Verify the source/run/attempt, actor and exact bundle hashes before
@@ -398,7 +405,8 @@ The operator status authenticates an execution assertion, not hardware remote
 attestation. The hosted verifier independently checks the exact report, request,
 source, actor, run/attempt, nonce, expiry and raw performance observations. A
 durable publication intent prevents blind retries after an uncertain GitHub
-write. Inspect retained responses before resolving an interrupted publication.
+write: the publisher re-sends a status only after reading that it is absent.
+Inspect retained responses before resolving an interrupted publication.
 
 These are mandatory CI workflow dependencies and the release procedure. They
 do not claim that GitHub server-side rules prohibit every direct branch push.
