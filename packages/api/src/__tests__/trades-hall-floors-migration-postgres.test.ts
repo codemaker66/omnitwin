@@ -214,7 +214,7 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
     const URL_WITH_SECRET = "postgresql://user:secret@db-host/app";
     const TAG = "0110_trades_hall_drawn_floors";
 
-    function fakeDatabase(options: { readonly reverseFails?: Error; readonly connectFails?: Error } = {}) {
+    function fakeDatabase(options: { readonly reverseFails?: Error; readonly connectFails?: Error; readonly releaseFails?: Error } = {}) {
       const statements: string[] = [];
       const lines = { log: [] as string[], error: [] as string[] };
       let connected = 0;
@@ -239,7 +239,10 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
           connected += 1;
           expect(databaseUrl).toBe(URL_WITH_SECRET);
           if (options.connectFails !== undefined) return Promise.reject(options.connectFails);
-          return Promise.resolve({ client, release: () => { released += 1; return Promise.resolve(); } });
+          return Promise.resolve({ client, release: () => {
+            released += 1;
+            return options.releaseFails === undefined ? Promise.resolve() : Promise.reject(options.releaseFails);
+          } });
         },
         output: { log: (line: string) => { lines.log.push(line); }, error: (line: string) => { lines.error.push(line); } },
       };
@@ -273,9 +276,20 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
       const db = fakeDatabase({ connectFails: Object.assign(new Error(`connect ECONNREFUSED ${URL_WITH_SECRET}`), { code: "ECONNREFUSED" }) });
       expect(await runOperator([TAG, "--host", "db-host"], { DATABASE_URL: URL_WITH_SECRET }, db.connect, db.output)).toBe(1);
       expect(db.lines.error).toHaveLength(1);
-      expect(JSON.parse(db.lines.error[0] ?? "{}")).toEqual({ status: "failed", reason: "The reverse failed; nothing was committed", code: "ECONNREFUSED" });
+      expect(JSON.parse(db.lines.error[0] ?? "{}")).toEqual({ status: "failed", reason: "The reverse failed; no commit was reported", code: "ECONNREFUSED" });
       expect(db.lines.error[0]).not.toContain("secret");
       expect(db.lines.error[0]).not.toContain("db-host");
+    });
+
+    it("says a committed reverse was committed when the connection then fails to close", async () => {
+      const db = fakeDatabase({ releaseFails: new Error(`socket closed for ${URL_WITH_SECRET}`) });
+      expect(await runOperator([TAG, "--host", "db-host", "--apply"], { DATABASE_URL: URL_WITH_SECRET }, db.connect, db.output)).toBe(1);
+      expect(ended(db.statements)).toEqual(["COMMIT"]);
+      expect(JSON.parse(db.lines.log[0] ?? "{}")).toMatchObject({ status: "reversed", applied: true });
+      expect(db.lines.error.map((line) => JSON.parse(line) as unknown)).toEqual([
+        { status: "failed", reason: "The reverse was committed; the connection did not close cleanly" },
+      ]);
+      expect(db.lines.error.join("")).not.toContain("secret");
     });
 
     it("names the reverse's own conflict, rolls back and gives the connection back", async () => {

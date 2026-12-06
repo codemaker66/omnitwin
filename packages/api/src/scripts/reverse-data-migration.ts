@@ -211,7 +211,7 @@ function operatorFailure(error: unknown): { readonly status: "failed"; readonly 
   const code = typeof error === "object" && error !== null && "code" in error ? String((error as { readonly code: unknown }).code) : undefined;
   const reason = error instanceof ReverseRefused || (code === "23514" && error instanceof Error)
     ? error.message
-    : "The reverse failed; nothing was committed";
+    : "The reverse failed; no commit was reported";
   return { status: "failed", reason, ...(code === undefined ? {} : { code }) };
 }
 
@@ -219,8 +219,10 @@ function operatorFailure(error: unknown): { readonly status: "failed"; readonly 
  * The operator's command as the script runs it: reads the command line and
  * the target, connects, runs the reverse (committed only with --apply), gives
  * the connection back and reports. Returns the exit code. Nothing connects
- * before the target is checked, and a failure reports only operatorFailure's
- * bounded line, never the URL.
+ * before the target is checked, and a failure reports only a bounded line,
+ * never the URL. Once the reverse has reported, what it did is said first: a
+ * connection that then fails to close is reported as that, never as a reverse
+ * that failed.
  */
 export async function runOperator(
   argv: readonly string[],
@@ -228,20 +230,32 @@ export async function runOperator(
   connect: (databaseUrl: string) => Promise<OperatorConnection>,
   output: OperatorOutput,
 ): Promise<number> {
+  let connection: OperatorConnection;
+  let outcome: ReverseOutcome;
   try {
     const run = operatorRun(argv, env);
-    const connection = await connect(run.databaseUrl);
+    connection = await connect(run.databaseUrl);
     try {
-      const outcome = await runReverse(connection.client, run.tag, { apply: run.apply });
-      output.log(JSON.stringify({ status: outcome.applied ? "reversed" : "dry run, rolled back", ...outcome }, null, 2));
-    } finally {
-      await connection.release();
+      outcome = await runReverse(connection.client, run.tag, { apply: run.apply });
+    } catch (error: unknown) {
+      // The reverse's own failure is what the operator needs; a connection
+      // that also fails to close adds nothing to it.
+      await connection.release().catch(() => undefined);
+      throw error;
     }
-    return 0;
   } catch (error: unknown) {
     output.error(JSON.stringify(operatorFailure(error)));
     return 1;
   }
+  output.log(JSON.stringify({ status: outcome.applied ? "reversed" : "dry run, rolled back", ...outcome }, null, 2));
+  try {
+    await connection.release();
+  } catch {
+    const done = outcome.applied ? "The reverse was committed" : "The dry run was rolled back";
+    output.error(JSON.stringify({ status: "failed", reason: `${done}; the connection did not close cleanly` }));
+    return 1;
+  }
+  return 0;
 }
 
 /** The API's own drivers: pg for a local database, Neon's for a remote one. */
