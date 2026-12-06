@@ -32,7 +32,14 @@ export const HALL_DETAIL_SLOTS = { desktop: 64, tablet: 32, phone: 16 } as const
 
 export const FULL_HALL_FINISH: HallFinish = { photoQuality: 1, liveLight: true, detailSlots: HALL_DETAIL_SLOTS.desktop };
 
-/** Whether a GPU renderer string names a software rasteriser. */
+/**
+ * Whether a GPU renderer string names a software rasteriser. Only the WebGL2
+ * renderer gives a string (lib/native-renderer.ts), and only SwiftShader's,
+ * llvmpipe's and "Software Rasterizer" are known (lib/device-tier.ts): WARP
+ * ("Microsoft Basic Render Driver") and WebGPU's software adapters are taken
+ * for GPUs and draw the hall's live light, the floor's included. A follow-up
+ * (#513's first review).
+ */
 export function isSoftwareRenderer(gpu: string | null): boolean {
   return gpu !== null && gpu.trim() !== "" && classifyDevice(gpu) === "poster";
 }

@@ -1,5 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { verifyToken } from "@clerk/backend";
+import { decodeJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
 import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
 import { PlatformRoleSchema, USER_ROLES, type PlatformRole } from "@omnitwin/types";
@@ -223,16 +224,26 @@ async function findLinkedUserWithoutPendingInvitation(
 /**
  * The audit record of a Clerk account's deletion. Clerk never gives a
  * deleted account's id to another, so the deletion is final: the user.deleted
- * webhook unlinks the local row and writes this, and a token that account
- * was issued before it was deleted never links a row again (release audit
- * events-diary-5: a Diary screen reconnecting with such a token would
- * otherwise re-link its row by email and stay open for hours).
+ * webhook unlinks the local row, takes its venue and platform access away and
+ * writes this, and a token that account was issued before it was deleted
+ * never links a row again (release audit events-diary-5: a Diary screen
+ * reconnecting with such a token would otherwise re-link its row by email and
+ * stay open for hours).
  */
 export const CLERK_ACCOUNT_DELETED = { action: "clerk.user_deleted", targetType: "clerk_user" } as const;
 
+/** Serialises everything that grants, accepts or takes away access by one
+ *  normalised email: a first sign-in, a venue's invitation and its
+ *  cancellation (workspace-invitations.ts, onboarding.ts take the same key)
+ *  and the user.deleted webhook. Taken before the account's lock and before
+ *  any users row. */
+export async function lockAuthEmail(db: Pick<Database, "execute">, normalizedEmail: string): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
+}
+
 /** Serialises linking and unlinking one Clerk account: a sign-in that would
- *  link it and the user.deleted webhook. A sign-in takes it after its email's
- *  lock and before any users row; the webhook before its unlink. */
+ *  link it and the user.deleted webhook. Both take it after the email's lock
+ *  (lockAuthEmail) and before any users row. */
 export async function lockClerkAccount(db: Pick<Database, "execute">, clerkId: string): Promise<void> {
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`clerk-account:${clerkId}`}, 0))`);
 }
@@ -262,7 +273,7 @@ export async function getUserByClerkId(
     // HTTP, WebSocket, webhook and administrator writes share this lock.
     // A second first-login request observes the committed account instead of
     // losing an invitation race or creating a duplicate local identity.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
+    await lockAuthEmail(tx, normalizedEmail);
     // A deletion of this account under way finishes first, or waits for us.
     await lockClerkAccount(tx, clerkId);
     const [byClerk] = await tx.select().from(users).where(eq(users.clerkId, clerkId)).limit(1).for("update");
@@ -361,6 +372,17 @@ export function clerkTokenVerificationOptions(
   return jwtKey === undefined || jwtKey === "" ? { secretKey } : { secretKey, jwtKey };
 }
 
+/** Whether a bearer credential decodes as a token at all: verifyToken's own
+ *  first step, with the same function, so whatever fails here it refuses too. */
+function decodesAsToken(token: string): boolean {
+  try {
+    decodeJwt(token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // authenticate — verifies Clerk session token, attaches user to request
 // ---------------------------------------------------------------------------
@@ -401,6 +423,15 @@ export async function authenticate(
 
   const secretKey = process.env["CLERK_SECRET_KEY"];
   if (secretKey === undefined || secretKey === "") {
+    // No token can be verified without the secret (production refuses to
+    // start without it, env.ts). One that does not even decode is refused
+    // under any key, so it is answered 401, as a missing credential is; only
+    // a decodable token, which a configured server would judge, answers 500.
+    // Before T-794 this answered every bearer token 500, a malformed one too.
+    if (!decodesAsToken(token)) {
+      await reply.status(401).send({ error: "Invalid or expired token", code: "UNAUTHORIZED" });
+      return;
+    }
     await reply.status(500).send({ error: "Clerk not configured", code: "SERVER_ERROR" });
     return;
   }
