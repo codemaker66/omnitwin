@@ -308,6 +308,32 @@ export const SHARED_MIN_PROUD = 0.1;
 export const SHARED_REACH_MARGIN = 0.05;
 
 /**
+ * The end and fireplace walls' radiator cases run along those walls into
+ * their corners with the door wall, up to 0.79 m proud and 0.81 m high. By the
+ * rule above they would be the door wall's as well: every triangle of a case
+ * within its own depth of the corner, and each long triangle of its top and
+ * front that touches there (some reach 3.5 m along the wall). Lowered with the
+ * door wall, they left the cases torn open over two metres and more wherever
+ * that wall is cut below them: where the hall is shown as a stage
+ * (hall-stage-cuts.ts), and for a low camera behind the door wall.
+ *
+ * They are their own walls'. Nothing of the door wall's stands in those two
+ * corners under this height: the shipped relief holds the cases' own profile
+ * there, the same from the corner to three metres along (and above the cases
+ * nothing proud of the panelling until past this height). So a triangle of
+ * either wall wholly under it is not shared with the door wall. The door
+ * wall's own depth map saw the fireplace wall's case end-on; that copy stays
+ * the fireplace wall's too.
+ */
+export const CORNER_CASE_TOP = 1.48;
+
+/** Whether `wallIndex`'s radiator case runs into its corner with `neighbour` (CORNER_CASE_TOP). */
+function ownsCaseAgainst(wallIndex: number, neighbour: number): boolean {
+  const own = HALL_WALLS[wallIndex]?.id;
+  return (own === "end" || own === "fireplace") && HALL_WALLS[neighbour]?.id === "door";
+}
+
+/**
  * The neighbouring wall a relief triangle shares (its index in HALL_WALLS), or
  * -1. `corners` are its wall-local (u, v, depth) points.
  */
@@ -315,24 +341,29 @@ export function sharedNeighbour(wallIndex: number, wallLength: number, corners: 
   let proud = -Infinity;
   let low = Infinity;
   let high = -Infinity;
+  let top = -Infinity;
   for (const c of corners) {
     proud = Math.max(proud, c[2]);
     low = Math.min(low, c[0]);
     high = Math.max(high, c[0]);
+    top = Math.max(top, c[1]);
   }
-  return sharedNeighbourOf(wallIndex, wallLength, proud, low, high);
+  return sharedNeighbourOf(wallIndex, wallLength, proud, low, high, top);
 }
 
-/** sharedNeighbour from a triangle's furthest proud and its u extent. */
-function sharedNeighbourOf(wallIndex: number, wallLength: number, proud: number, low: number, high: number): number {
+/** sharedNeighbour from a triangle's furthest proud, its u extent and its highest point. */
+function sharedNeighbourOf(wallIndex: number, wallLength: number, proud: number, low: number, high: number, top: number): number {
   if (proud <= SHARED_MIN_PROUD) return -1;
   // The wall before this one meets its start (u = 0), the next its end.
   const fromStart = low;
   const fromEnd = wallLength - high;
   const count = HALL_WALLS.length;
-  if (fromStart <= fromEnd && proud > fromStart + SHARED_REACH_MARGIN) return (wallIndex + count - 1) % count;
-  if (fromEnd < fromStart && proud > fromEnd + SHARED_REACH_MARGIN) return (wallIndex + 1) % count;
-  return -1;
+  let neighbour = -1;
+  if (fromStart <= fromEnd && proud > fromStart + SHARED_REACH_MARGIN) neighbour = (wallIndex + count - 1) % count;
+  else if (fromEnd < fromStart && proud > fromEnd + SHARED_REACH_MARGIN) neighbour = (wallIndex + 1) % count;
+  // A wall's own radiator case in the door wall's corner keeps its own wall's cut.
+  if (neighbour >= 0 && top < CORNER_CASE_TOP && ownsCaseAgainst(wallIndex, neighbour)) return -1;
+  return neighbour;
 }
 
 /**
@@ -477,7 +508,7 @@ function* reliefWall(hb: HallBuilders, wall: HallWall, wallIndex: number, mesh: 
       const centreU = (u0 + u1 + u2) / 3;
       const centreV = (v0 + v1 + v2) / 3;
       const key = wallMaterial(centreV);
-      const neighbour = sharedNeighbourOf(wallIndex, wall.length, proud, Math.min(u0, u1, u2), Math.max(u0, u1, u2));
+      const neighbour = sharedNeighbourOf(wallIndex, wall.length, proud, Math.min(u0, u1, u2), Math.max(u0, u1, u2), Math.max(v0, v1, v2));
       const opening = openingAt(wall.id, centreU, centreV);
       const builder = hb.get(key);
       const remapKey = ((key === "wallPhotoGloss" ? 1 : 0) * neighbours + neighbour + 1) * openings + opening + 1;
@@ -499,6 +530,97 @@ function* reliefWall(hb: HallBuilders, wall: HallWall, wallIndex: number, mesh: 
         return created;
       };
       builder.triangle(vertexOf(i0), vertexOf(i1), vertexOf(i2));
+    }
+  } finally {
+    hb.wallB = previousNeighbour;
+    hb.opening = previousOpening;
+  }
+  closeCaseEnds(hb, wall, wallIndex, mesh);
+}
+
+/** How near a corner's plane a relief vertex stands to be of the relief's last column, metres (positions are quantised to 0.3 mm). */
+const LAST_COLUMN = 1e-3;
+
+type ReliefPoint = readonly [number, number, number];
+
+/**
+ * Closes the ends of the end and fireplace walls' relief in the door wall's
+ * corners. A relief is a skin over its wall: where it stops at a corner,
+ * nothing joins its last column to the wall's plane, and what hides the gap
+ * is the neighbouring wall. With the door wall cut below a radiator case the
+ * gap showed: a slit as high as the case and as wide as the relief stands in
+ * its last column (0.12 m), open into the case's hollow. The stage frames
+ * both of these corners at its picture's foot.
+ *
+ * So under CORNER_CASE_TOP, where the corner holds only its own wall's, every
+ * edge of the last column that stands in front of the wall's plane is joined
+ * to that plane by a face in the corner's own plane. The face looks where the
+ * door wall stands and takes its own wall's cut alone. Above that height the
+ * corner may hold the door wall's fittings, which go with that wall, and
+ * nothing is closed. The shipped relief's last column stands proud there too:
+ * up to 9.5 cm on the end wall (at about 2.1 m, its own wall's) and 11.5 cm on
+ * the fireplace wall (at about 2 m, shared with the door wall). With the door
+ * wall cut below them the stage shows a few pixels of background at those
+ * heights at its picture's edges, as it did before the cases' ends were closed.
+ */
+function closeCaseEnds(hb: HallBuilders, wall: HallWall, wallIndex: number, mesh: WallReliefMesh): void {
+  const walls = HALL_WALLS.length;
+  // The wall before this one meets its start (u = 0), the next its end.
+  const ends = [{ u: 0, neighbour: (wallIndex + walls - 1) % walls }, { u: wall.length, neighbour: (wallIndex + 1) % walls }]
+    .filter((end) => ownsCaseAgainst(wallIndex, end.neighbour));
+  if (ends.length === 0) return;
+  const { positions, indices } = mesh;
+  const count = positions.length / 3;
+  const point = (i: number): ReliefPoint => [positions[i * 3] ?? 0, positions[i * 3 + 1] ?? 0, positions[i * 3 + 2] ?? 0];
+  /** Where the column's edge from `p` (in front of the wall's plane) to `q` (not) meets that plane. */
+  const atPlane = (p: ReliefPoint, q: ReliefPoint): ReliefPoint => {
+    const t = p[2] / (p[2] - q[2]);
+    return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, 0];
+  };
+  const previousNeighbour = hb.wallB;
+  const previousOpening = hb.opening;
+  hb.wallB = -1;
+  hb.opening = -1;
+  try {
+    for (const end of ends) {
+      const beyond = HALL_WALLS[end.neighbour];
+      if (beyond === undefined) continue;
+      const facing: V3 = [-beyond.normal[0], -beyond.normal[1], -beyond.normal[2]];
+      const inColumn = (i: number): boolean => Math.abs((positions[i * 3] ?? 0) - end.u) < LAST_COLUMN;
+      // The column's own edges: those with both ends in it that one triangle alone holds.
+      const edges = new Map<number, { readonly a: number; readonly b: number; uses: number }>();
+      for (let t = 0; t < indices.length; t += 3) {
+        for (let k = 0; k < 3; k++) {
+          const a = indices[t + k] ?? 0;
+          const b = indices[t + ((k + 1) % 3)] ?? 0;
+          if (!inColumn(a) || !inColumn(b)) continue;
+          const key = Math.min(a, b) * count + Math.max(a, b);
+          const known = edges.get(key);
+          if (known === undefined) edges.set(key, { a, b, uses: 1 });
+          else known.uses += 1;
+        }
+      }
+      for (const edge of edges.values()) {
+        if (edge.uses !== 1) continue;
+        const pa = point(edge.a);
+        const pb = point(edge.b);
+        if (Math.max(pa[1], pb[1]) >= CORNER_CASE_TOP || Math.max(pa[2], pb[2]) <= 0) continue;
+        // From the wall's plane out to the edge, and no further back than the plane where the edge dips behind it.
+        const outline: ReliefPoint[] = pa[2] > 0 && pb[2] > 0 ? [[pa[0], pa[1], 0], [pb[0], pb[1], 0], pb, pa]
+          : pa[2] > 0 ? [[pa[0], pa[1], 0], atPlane(pa, pb), pa]
+            : [[pb[0], pb[1], 0], atPlane(pb, pa), pb];
+        const corners = outline.map((p): V3 => wallPoint(wall, p[0], p[1], p[2]));
+        const [c0, c1, c2] = corners;
+        if (c0 === undefined || c1 === undefined || c2 === undefined) continue;
+        const winding = vec.cross(vec.sub(c1, c0), vec.sub(c2, c0));
+        if (Math.hypot(winding[0], winding[1], winding[2]) < 1e-12) continue;
+        // Wound so that its front is the side it looks from.
+        const front = winding[0] * facing[0] + winding[1] * facing[1] + winding[2] * facing[2] > 0;
+        const order = front ? outline : [...outline].reverse();
+        hb.get(wallMaterial((pa[1] + pb[1]) / 2)).polygon(
+          order.map((p): V3 => wallPoint(wall, p[0], p[1], p[2])), order.map((p): [number, number] => [p[0], p[1]]), facing,
+        );
+      }
     }
   } finally {
     hb.wallB = previousNeighbour;
