@@ -573,13 +573,16 @@ function MemberList({ venueId, members, viewerId, onRemoved, onStale }: MemberLi
   // After a refusal that reads the list again, focus follows the person: while
   // they are still listed it stays on their Remove; once the list no longer
   // has them (they had already gone, or a removal that could not be confirmed
-  // went through), it moves to the list's heading instead of falling to the page.
+  // went through), their Remove goes with them and focus would fall to the
+  // page, so it moves to the list's heading instead. Only then: someone who
+  // has moved on to another control keeps it.
   const refocusAfterRead = useRef<string | null>(null);
   useEffect(() => {
     const memberId = refocusAfterRead.current;
     if (memberId === null) return;
     refocusAfterRead.current = null;
-    if (!members.some((member) => member.id === memberId)) headingRef.current?.focus();
+    const fellToPage = document.activeElement === null || document.activeElement === document.body;
+    if (fellToPage && !members.some((member) => member.id === memberId)) headingRef.current?.focus();
   }, [members]);
 
   const keep = (memberId: string): void => {

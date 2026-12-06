@@ -534,6 +534,48 @@ describe("TeamView: removing someone from the team", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Has access" }));
   });
 
+  it("leaves focus on another control the user moved to before the list read again lands", async () => {
+    const withoutRory = team({ members: team().members.filter((member) => member.id !== HALLKEEPER_ID) });
+    const reread = deferred<VenueTeam>();
+    mocks.getVenueTeam.mockReset().mockResolvedValueOnce(team()).mockReturnValueOnce(reread.promise);
+    mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(404, "This person is not on the venue's team.", "NOT_FOUND"));
+    render(<TeamView />);
+    fireEvent.click(await screen.findByRole("button", RORY_REMOVE));
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+    await screen.findByRole("alert");
+
+    // The user moves on to the invite form while the list is read again.
+    emailField().focus();
+    await act(async () => { reread.resolve(withoutRory); await reread.promise; });
+
+    expect(within(screen.getByRole("region", { name: "Has access" })).queryByText("Rory Douglas")).toBeNull();
+    expect(document.activeElement).toBe(emailField());
+  });
+
+  it("leaves focus in the invite form when a later list, after a failed re-read, no longer has them", async () => {
+    const withoutRory = team({ members: team().members.filter((member) => member.id !== HALLKEEPER_ID), invitations: [NEWCOMER, ANNA] });
+    mocks.getVenueTeam.mockReset()
+      .mockResolvedValueOnce(team())
+      .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockResolvedValueOnce(withoutRory);
+    mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    mocks.inviteVenueTeamMember.mockResolvedValue({ invitation: NEWCOMER, emailDelivery: "sent" });
+    render(<TeamView />);
+    fireEvent.click(await screen.findByRole("button", RORY_REMOVE));
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+    // The removal could not be confirmed, and the list could not be read again either.
+    expect(await screen.findByText("The list could not be read again, so it shows the team as last loaded.")).toBeTruthy();
+
+    // They carry on with an invitation; the list read after it no longer has Rory (the removal had gone through).
+    await fillInvite(NEWCOMER.email, "Venue manager");
+    emailField().focus();
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => {
+      expect(within(screen.getByRole("region", { name: "Has access" })).queryByText("Rory Douglas")).toBeNull();
+    });
+    expect(document.activeElement).toBe(emailField());
+  });
+
   it("keeps focus on their Remove when the list read again still has them", async () => {
     mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(409, "The venue's only administrator.", "LAST_ADMIN"));
     render(<TeamView />);
