@@ -1,7 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type ReactElement } from "react";
 import { Share2 } from "lucide-react";
 import { ActivityIndicator } from "../../shared/Activity.js";
-import { ProposalVersionPayloadSchema } from "@omnitwin/types";
+import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld, polygonAreaM2 } from "@omnitwin/types";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { SeatShortfallFix } from "./SeatShortfallFix.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -11,6 +11,7 @@ import { useEditorStore } from "../../../stores/editor-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useShareStore } from "../../../stores/share-store.js";
 import { usePlannerTruth } from "../../../hooks/use-planner-truth.js";
+import { useVenueSlug } from "../../../hooks/use-trades-hall-venue.js";
 import { RENDER_SCALE } from "../../../constants/scale.js";
 import { plannerLayoutStyle, publishedFormatForStyle } from "../../../lib/planner-truth.js";
 import { seatingCountsFromPlacedItems } from "../../../lib/seating-counts.js";
@@ -146,6 +147,15 @@ function StaffShareLens(): ReactElement {
   const [copied, setCopied] = useState(false);
   // The capacity line states the venue's published figure, never a computed one.
   const { published, roomName, ask } = usePlannerTruth();
+  // A Trades Hall room whose size is withheld (the Reception Room) gets no size
+  // line, keyed by the venue's database slug as the API keys it, and none until
+  // the venue read names another venue: this is a preview, and the API decides
+  // what a version stores (it stores no room line for that room).
+  const roomSlug = useEditorStore((state) => state.space?.slug ?? null);
+  const roomVenueId = useEditorStore((state) => state.space?.venueId ?? state.venueId);
+  const roomVenue = useVenueSlug(roomVenueId);
+  const roomSizeWithheld = roomSlug !== null && isTradesHallRoomSizeWithheld(roomSlug)
+    && !(roomVenue.status === "read" && roomVenue.slug !== TRADES_HALL_DATABASE_VENUE_SLUG);
   // When the tables are full and there is no room for another, the shortfall
   // fix names the person to ask; the capacity note above already gives the
   // published figure.
@@ -160,17 +170,27 @@ function StaffShareLens(): ReactElement {
     });
   }, [ask, placedItems, plannedGuestCount]);
 
+  // A shaped room's line gives its drawn floor's area, not its bounds' (the
+  // Robert Adam Room's two sections are 110 m², its bounds 145 m²).
+  const floorAreaM2 = useMemo(() => {
+    const floor = dimensions.floor;
+    if (floor === undefined) return null;
+    return polygonAreaM2(floor.outline.map(([x, z]) => ({ x, y: z }))) / (RENDER_SCALE * RENDER_SCALE);
+  }, [dimensions]);
+
   const draft = useMemo(
     () => buildShareProposalDraft({
       placedItems,
       roomWidthM: dimensions.width / RENDER_SCALE,
       roomLengthM: dimensions.length / RENDER_SCALE,
+      roomFloorAreaM2: floorAreaM2,
       plannedGuestCount,
       titleOverride: eventTitle,
       roomName,
       published,
+      roomSizeWithheld,
     }),
-    [placedItems, dimensions, plannedGuestCount, eventTitle, roomName, published],
+    [placedItems, dimensions, floorAreaM2, plannedGuestCount, eventTitle, roomName, published, roomSizeWithheld],
   );
 
   const canShare = venueId !== null && configId !== null;
@@ -257,7 +277,7 @@ function StaffShareLens(): ReactElement {
           />
         </label>
         <p className="lens-panel__note" data-testid="share-effective-title">Shared as “{draft.title}”.</p>
-        <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.roomSummary}</p>
+        {draft.roomSummary !== null && <p className="lens-panel__paragraph lens-panel__paragraph--muted">{draft.roomSummary}</p>}
       </LensPanelSection>
 
       <LensPanelSection label="What the client sees">

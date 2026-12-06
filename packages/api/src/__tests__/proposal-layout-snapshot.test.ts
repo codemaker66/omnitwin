@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { FloorPlanPoint } from "@omnitwin/types";
+import { ProposalLayoutSnapshotSchema, TRADES_HALL_ROOM_FLOORS, type FloorPlanPoint } from "@omnitwin/types";
 import {
   buildProposalLayoutSnapshot,
+  roomSizeWithheldFor,
   type SnapshotAssetDims,
   type SnapshotPlacedObject,
 } from "../services/proposal-layout-snapshot.js";
@@ -117,5 +118,34 @@ describe("buildProposalLayoutSnapshot", () => {
       expect(item.xM).toBeLessThanOrEqual(snapshot?.roomWidthM ?? 0);
       expect(item.zM).toBeLessThanOrEqual(snapshot?.roomLengthM ?? 0);
     }
+  });
+});
+
+// Blake's decision of 5 December 2026: a new proposal version gives no size for the Trades Hall Reception Room
+// (his rule of 24 November: no Reception Room size until the venue confirms one). The other rooms keep theirs, and
+// versions already saved keep what they say.
+describe("a new version's room size, withheld for the Trades Hall Reception Room", () => {
+  it("withholds it only for Trades Hall's room whose published size is withheld, by venue and room slug", () => {
+    expect(roomSizeWithheldFor("trades-hall-glasgow", "reception-room")).toBe(true);
+    for (const room of ["saloon", "robert-adam-room", "grand-hall", "north-gallery", "constructor", "__proto__"]) {
+      expect(roomSizeWithheldFor("trades-hall-glasgow", room), room).toBe(false);
+    }
+    // Another venue's room of the same slug, and the asset namespace of the same constant name.
+    expect(roomSizeWithheldFor("another-venue", "reception-room")).toBe(false);
+    expect(roomSizeWithheldFor("trades-hall", "reception-room")).toBe(false);
+  });
+
+  it("marks the snapshot of a withheld room and keeps its drawing; marks no other", () => {
+    const reception = TRADES_HALL_ROOM_FLOORS["reception-room"].outline;
+    const objects = [placed({ assetDefinitionId: ROUND_TABLE, positionX: 0, positionZ: 0 })];
+    const withheld = buildProposalLayoutSnapshot(reception, objects, ASSETS, { roomSizeWithheld: true });
+    const stated = buildProposalLayoutSnapshot(reception, objects, ASSETS);
+    expect(withheld?.roomSizeWithheld).toBe(true);
+    expect(stated).not.toHaveProperty("roomSizeWithheld");
+    // The same drawing: only the flag differs.
+    expect({ ...withheld, roomSizeWithheld: undefined }).toEqual({ ...stated, roomSizeWithheld: undefined });
+    expect(ProposalLayoutSnapshotSchema.parse(withheld)).toEqual(withheld);
+    // A version saved before the flag existed still parses as it was.
+    expect(ProposalLayoutSnapshotSchema.parse(stated)).toEqual(stated);
   });
 });

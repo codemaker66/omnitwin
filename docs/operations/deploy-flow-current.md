@@ -73,16 +73,34 @@ dashboards before a release.
 - Rollback is manual: redeploy the previous provider deployment or revert and
   push a new commit. Database rollback is not automatic and must follow
   expand-contract discipline.
-  - Standing rule, in force from 25 November 2026: while the API half of the
-    guest-plan notes work is live (#389, merge
-    `8ccf0d1e5b9245e8ef2a461a43e84d59abd904ef`), never roll the web back past
-    its web half (#388, merge `4af5bc3b134fff3c1528dc189f369bb0ce23fe0c`)
-    unless #389 is rolled back first. A web build without #388 opens a guest
-    plan's link through the public read, which under #389 withholds the
-    guest's notes, and venue staff's next save through the signed-in batch
-    then stores every piece without its note, erasing them all. Until the
-    signed-in batch refuses such a save itself (T-759), only this rule
-    prevents it.
+  - Standing rule, in force from 3 December 2026: while a web build from before
+    #388 (merge `4af5bc3b134fff3c1528dc189f369bb0ce23fe0c`) could still be
+    served, never roll the API back past #507 (T-759's API half, merge
+    `b11fc11e1aa5841b2610d8c652196616f9610a4e`). A web build without #388
+    opens a guest plan's link through the public read, which under #389
+    withholds the guest's notes; with #507 live, venue staff's next save
+    through the signed-in batch keeps every note it sends no word of, and is
+    refused whole if it would change a note or remove a piece that holds one.
+    Without #507 that save would store every piece without its note, erasing
+    them all. The rule of 25 November (never roll the web back past #388 while
+    #389 is live, unless #389 is rolled back first) is retired: #507 guards
+    that path on the API.
+  - With that API guard live, a planner page on a build without the flag
+    (#505, T-759's web half) cannot lose a note it did not change: every
+    other note stays as stored, and a note it clears is answered as saved but
+    kept. A save from that page that carries a note change, or the removal of
+    a piece that holds a note, is refused whole, so the page's other unsaved
+    edits wait until the person takes their words off the note or undoes the
+    removal. What a reload then does depends on why the page has no flag:
+    - a tab opened before #505's deploy: the reload opens #505's planner,
+      which saves the work the tab kept as it stands, the refused change
+      included. To keep the piece or the note, undo the change in the tab
+      before reloading;
+    - a web rolled back past #505: the reload meets the same refusal, and
+      undoing then discards the work the page kept.
+
+    No note is exposed either way: staff on the signed-in routes always read
+    the notes.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 

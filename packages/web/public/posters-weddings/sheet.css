@@ -1,0 +1,203 @@
+/* Exact visual match to SHEET_wedding_final_11.jpg */
+:root {
+  --bg: #14171e;
+  --ivory: #f4efe3;
+  --gold: #d6b87a;
+  --muted: #a8a59e;
+  --caption: #bab6ae;
+  --rule-top: #4b4436;
+  --rule-sec: #3a3e48;
+  --frame-border: #4e4c46;
+  --bar-dark: #362c22;
+  --bar-vellum: #222e44;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ivory);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.sheet {
+  max-width: 1840px;
+  margin: 0 auto;
+  padding: 36px 40px 56px;
+}
+
+.sheet-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid var(--rule-top);
+}
+
+.header-main {
+  flex: 1 1 560px;
+  min-width: 0;
+}
+
+.sheet-header h1 {
+  margin: 0 0 8px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(18px, 1.55vw, 27px);
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  color: var(--ivory);
+  line-height: 1.18;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: clamp(12.5px, 1vw, 15px);
+  color: var(--gold);
+  line-height: 1.4;
+}
+
+.dl-sheet {
+  display: inline-block;
+  padding: 9px 16px;
+  border: 1.5px solid var(--gold);
+  background: var(--bar-dark);
+  color: var(--ivory);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+@media (hover: hover) {
+  .dl-sheet:hover {
+    background: var(--gold);
+    color: #14171e;
+  }
+}
+
+.sheet-rows {
+  margin-top: 28px;
+}
+
+.card-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 9px;
+  margin-bottom: 4px;
+  border: 1.5px solid var(--gold);
+}
+
+.bar-dark {
+  background: var(--bar-dark);
+}
+
+.bar-vellum {
+  background: var(--bar-vellum);
+}
+
+.card-id {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.card-code {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ivory);
+  letter-spacing: 0.02em;
+}
+
+.card-ref {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #dfd8ca;
+}
+
+.card-origin {
+  font-size: 10.5px;
+  color: var(--gold);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.poster-frame {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1.5px solid var(--frame-border);
+  background: #0d1017;
+  cursor: zoom-in;
+  overflow: hidden;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.poster-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 594 / 841;
+}
+
+.card-caption {
+  margin: 9px 2px 0;
+  font-size: 12px;
+  color: var(--caption);
+  letter-spacing: 0.015em;
+  line-height: 1.35;
+}
+
+.sheet-footer {
+  margin-top: 44px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule-sec);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* grandeur:start (written by the posters project, build/venviewer_deck.py sheets: change it there) */
+.section-added .section-head {
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  border-bottom: 2px solid var(--rule-sec);
+}
+
+.section-added .section-head h2 {
+  margin: 0 0 6px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(17px, 1.65vw, 24px);
+  font-weight: 700;
+  color: var(--gold);
+  letter-spacing: 0.015em;
+}
+
+.section-added .section-head p {
+  margin: 0;
+  font-size: clamp(12.5px, 0.95vw, 14px);
+  color: var(--muted);
+}
+
+.section-added {
+  margin-top: 56px;
+}
+/* grandeur:end */

@@ -8,9 +8,12 @@
 // Trades Hall (never another venue's room of the same slug), and this device
 // has asked for surveyed rooms.
 //
-// No room is listed yet: the Saloon joins once its files are published. The
-// Grand Hall keeps its own code (components/grand-hall) and is not listed.
-// An entry names its room, and the load holds the folder's record to it
+// The Saloon is listed, the first room drawn this way; its files are in the
+// web's public folder, and __tests__/room-registry-files.test.ts holds every
+// listed entry to them (the folder there, its record that room's at that
+// revision, every file it lists present and nothing else). The Grand Hall
+// keeps its own code (components/grand-hall) and is not listed. An entry
+// names its room, and the load holds the folder's record to it
 // (use-surveyed-room.ts): another room's survey, or another venue's, is
 // refused rather than drawn.
 //
@@ -25,6 +28,7 @@
 // ---------------------------------------------------------------------------
 
 import { isTradesHallVenueSlug } from "../../hooks/use-trades-hall-venue.js";
+import type { RoomOpeningPose } from "./room-opening-view.js";
 
 export interface SurveyedRoomEntry {
   /**
@@ -39,10 +43,26 @@ export interface SurveyedRoomEntry {
    * never pairs a new record with an old atlas or relief it kept.
    */
   readonly revision: number;
+  /**
+   * The room's own opening view, where one has been chosen on a render: the
+   * camera's position and target in the planner's frame, metres, as captured
+   * on a wide window. A narrower window backs the camera away along the same
+   * line until the room is in frame (room-opening-view.ts). Left out, the
+   * room opens on the planner's own composition from further back.
+   */
+  readonly opening?: RoomOpeningPose;
 }
 
-/** Trades Hall's surveyed rooms. None is listed yet. */
-const LISTED: readonly SurveyedRoomEntry[] = [];
+/** Trades Hall's surveyed rooms. */
+const LISTED: readonly SurveyedRoomEntry[] = [
+  {
+    slug: "saloon",
+    base: "/rooms/saloon/survey-2026-07-11",
+    revision: 1,
+    // Straight on from the fireplace side, the three windows centred.
+    opening: { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] },
+  },
+];
 
 /** Rooms by space slug: each is filed under its own slug, so a key cannot name another room's entry. */
 export function surveyedRoomsBySlug(listed: readonly SurveyedRoomEntry[]): ReadonlyMap<string, SurveyedRoomEntry> {

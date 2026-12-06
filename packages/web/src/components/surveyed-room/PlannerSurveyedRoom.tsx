@@ -19,12 +19,14 @@
 //     drawn, or failed with the file and the reason;
 //   - once the room is ready it hands the scene the room to draw (a
 //     SurveyedRoomModel element, which the scene places in its canvas while
-//     the model view shows) and the camera's opening pose for it
-//     (room-opening-view.ts), and takes both back when the room leaves.
+//     the model view shows) and the camera's opening for it
+//     (room-opening-view.ts): the room's own chosen pose, fitted to each
+//     window, where its entry names one, and otherwise the planner's own
+//     composition from further back. It takes both back when the room leaves.
 //
-// The opening pose is one object for as long as the room and the size of its
-// data stand. CameraRig opens the camera afresh whenever it is handed a new
-// pose object, so the pose follows the room's numbers, as the rig's own
+// The opening is one object for as long as the room, its entry's pose and the
+// size of its data stand. CameraRig opens the camera afresh whenever it is
+// handed a new opening, so it follows the room's numbers, as the rig's own
 // dimensions do, and never the object that carries them: a space read again
 // and found equal leaves the camera where the planner put it.
 // ---------------------------------------------------------------------------
@@ -33,7 +35,7 @@ import { useEffect, useLayoutEffect, useMemo } from "react";
 import type { SpaceDimensions } from "@omnitwin/types";
 import { useTradesHallVenueStatus } from "../../hooks/use-trades-hall-venue.js";
 import { useSurveyedRoomStore } from "../../stores/surveyed-room-store.js";
-import { surveyedRoomOpeningPose } from "./room-opening-view.js";
+import { surveyedRoomOpening } from "./room-opening-view.js";
 import { SurveyedRoomModel, type SurveyedRoomPhotoProgress } from "./SurveyedRoomModel.js";
 import type { PlannerSurveyedRoomDrawn, PlannerSurveyedRoomRequest } from "./use-planner-surveyed-room.js";
 import { useSurveyedRoom } from "./use-surveyed-room.js";
@@ -86,9 +88,10 @@ export function PlannerSurveyedRoom({ request, roomName, dimensions, fovDeg, onD
   const room = state.status === "ready" ? state.room : null;
   // By the room's numbers, never the object that carries them: see the note at the top.
   const { width, length, height } = dimensions;
+  const chosen = request.entry.opening ?? null;
   const opening = useMemo(
-    () => (room === null ? null : surveyedRoomOpeningPose(room.geometry, { width, length, height }, fovDeg)),
-    [fovDeg, height, length, room, width],
+    () => (room === null ? null : surveyedRoomOpening(room.geometry, chosen, { width, length, height }, fovDeg)),
+    [chosen, fovDeg, height, length, room, width],
   );
   const model = useMemo(() => (room === null ? null : <SurveyedRoomModel room={room} onPhotoProgress={reportPhotos} />), [room]);
   // Before the planner paints again, so the shell goes and the room comes in one step of the scene.

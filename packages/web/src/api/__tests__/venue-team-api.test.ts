@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VenueTeam } from "@omnitwin/types";
 import { API_URL } from "../../config/env.js";
 import { _resetTokenGetterForTests } from "../auth-bridge.js";
-import { cancelVenueTeamInvitation, getVenueTeam, inviteVenueTeamMember } from "../venue-team.js";
+import { cancelVenueTeamInvitation, getVenueTeam, inviteVenueTeamMember, removeVenueTeamMember } from "../venue-team.js";
 
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 const venueId = "00000000-0000-4000-8000-000000007101";
@@ -75,5 +75,20 @@ describe("the venue team API boundary", () => {
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe(`${API_URL}/venues/${venueId}/team/invitations/${invitationId}`);
     expect(init?.method).toBe("DELETE");
+  });
+
+  it("removes a member with DELETE on their own address and accepts the 204", async () => {
+    const memberId = "00000000-0000-4000-8000-000000007104";
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(removeVenueTeamMember(venueId, memberId)).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe(`${API_URL}/venues/${venueId}/team/members/${memberId}`);
+    expect(init?.method).toBe("DELETE");
+  });
+
+  it("keeps a removal refusal's code, so the Team tab can say it in its own words", async () => {
+    fetchMock.mockResolvedValue(json({ error: "This is the venue's only administrator.", code: "LAST_ADMIN" }, 409));
+    await expect(removeVenueTeamMember(venueId, "00000000-0000-4000-8000-000000007104"))
+      .rejects.toMatchObject({ status: 409, code: "LAST_ADMIN" });
   });
 });

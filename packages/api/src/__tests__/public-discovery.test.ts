@@ -7,20 +7,26 @@ import {
   ROOM_BLOCKING_BOOKING_KINDS,
   ROOM_OPTION_BOOKING_KINDS,
   TRADES_HALL_PUBLIC_PROFILE,
+  TRADES_HALL_ROOM_FLOORS,
+  TRADES_HALL_SHAPED_ROOM_SLUGS,
   bookingRoomStatus,
+  polygonBoundingBox,
   isLiveBooking,
   publicDayStatus,
   type BookingKind,
   type BookingLiveness,
+  type FloorPlanPoint,
   type PublicVenueProfile,
 } from "@omnitwin/types";
 import {
   PUBLIC_DISCOVERY_CACHE_TTL_MS,
   PUBLIC_DISCOVERY_VENUES,
   PUBLIC_FORWARD_BOOK_CACHE_TTL_MS,
+  PUBLISHED_ROOM_SIZES,
   PublicDiscovery,
   VENUE_NOT_AVAILABLE_MESSAGE,
   describeRoom,
+  describeVenue,
   floorAreaM2,
   inclusiveDayCount,
   isCalendarDate,
@@ -240,9 +246,52 @@ describe("rooms: recorded dimensions and published-only capacities", () => {
   });
 
   it("reports unusable dimensions as unknown rather than zero", () => {
-    const described = describeRoom(TRADES_HALL_PUBLIC_PROFILE, room("saloon", { heightM: "0", widthM: "abc" }));
+    const described = describeRoom(TRADES_HALL_PUBLIC_PROFILE, room("grand-hall", { heightM: "0", widthM: "abc" }));
     expect(described.dimensions.heightM).toBeNull();
     expect(described.dimensions.widthM).toBeNull();
+  });
+});
+
+// T-773: the data release stores each shaped room's drawn floor. Blake chose to keep today's figures in public
+// discovery (4 December 2026, T-793), so the release changes none of the published figures.
+describe("rooms: a shaped room's published size outlasts its stored floor (T-793)", () => {
+  /** A shaped room's row as stored before the release (its seed rectangle) or after it (its drawn floor and bounds). */
+  function shapedRow(slug: (typeof TRADES_HALL_SHAPED_ROOM_SLUGS)[number], outline: readonly FloorPlanPoint[], heightM: string): PublicRoomRecord {
+    const box = polygonBoundingBox(outline);
+    return room(slug, { widthM: box.widthM.toFixed(2), lengthM: box.lengthM.toFixed(2), heightM, floorPlanOutline: outline });
+  }
+  const HEIGHTS = { saloon: "5.40", "reception-room": "3.20", "robert-adam-room": "2.18" } as const;
+
+  it.each(TRADES_HALL_SHAPED_ROOM_SLUGS.map((slug) => [slug] as const))("%s: states the figures its seed row gave, from the seed row and from the drawn floor alike", (slug) => {
+    const record = TRADES_HALL_ROOM_FLOORS[slug];
+    const seed = shapedRow(slug, record.supersedes[0].outline, HEIGHTS[slug]);
+    const drawn = shapedRow(slug, record.outline, HEIGHTS[slug]);
+    // What discovery published before the release: the seed row's width, length and outline area.
+    const before = { widthM: Number(seed.widthM), lengthM: Number(seed.lengthM), heightM: Number(seed.heightM), floorAreaM2: floorAreaM2(seed.floorPlanOutline) };
+    expect(PUBLISHED_ROOM_SIZES["trades-hall-glasgow"]?.[slug]).toEqual({ widthM: before.widthM, lengthM: before.lengthM, floorAreaM2: before.floorAreaM2 });
+    expect(describeRoom(TRADES_HALL_PUBLIC_PROFILE, seed).dimensions).toEqual(before);
+    expect(describeRoom(TRADES_HALL_PUBLIC_PROFILE, drawn).dimensions).toEqual(before);
+    // The drawn floor alone would have said otherwise.
+    expect([Number(drawn.widthM), Number(drawn.lengthM), floorAreaM2(drawn.floorPlanOutline)]).not.toEqual([before.widthM, before.lengthM, before.floorAreaM2]);
+  });
+
+  it("says where its sizes come from in words true of every room, the three kept ones included", () => {
+    const record: PublicVenueRecord = { id: "v", slug: "trades-hall-glasgow", timeZone: "Europe/London", rooms: [] };
+    const note = describeVenue(TRADES_HALL_PUBLIC_PROFILE, record).notes.dimensions;
+    expect(note).toBe("Room dimensions and floor areas are the venue's room records in Venviewer, in metres and square metres; for a few rooms, the figures those records gave before the room was redrawn.");
+    // Not "computed from the recorded floor plan": the kept rooms' areas are not their stored outlines' areas,
+    // and the note says some figures are what the records gave before the room was redrawn.
+    expect(note).not.toMatch(/computed from the recorded floor plan/u);
+  });
+
+  it("describes another venue's room of the same slug, and Trades Hall's other rooms, from their own rows", () => {
+    const elsewhere: PublicVenueProfile = { ...TRADES_HALL_PUBLIC_PROFILE, dbSlug: "another-venue" };
+    const drawn = room("saloon", { widthM: "13.10", lengthM: "6.90", floorPlanOutline: TRADES_HALL_ROOM_FLOORS.saloon.outline });
+    expect(describeRoom(elsewhere, drawn).dimensions).toEqual({ widthM: 13.1, lengthM: 6.9, heightM: 7, floorAreaM2: 86.4 });
+    expect(describeRoom(TRADES_HALL_PUBLIC_PROFILE, room("grand-hall")).dimensions).toEqual({ widthM: 21, lengthM: 10.5, heightM: 7, floorAreaM2: 220.5 });
+    for (const slug of ["constructor", "__proto__", "toString"]) {
+      expect(describeRoom(TRADES_HALL_PUBLIC_PROFILE, room(slug)).dimensions).toEqual({ widthM: 21, lengthM: 10.5, heightM: 7, floorAreaM2: 220.5 });
+    }
   });
 });
 

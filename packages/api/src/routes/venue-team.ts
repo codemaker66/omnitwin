@@ -12,6 +12,7 @@ import {
   type VenueTeamEmailDelivery,
   type VenueTeamInvitation,
   type VenueTeamMember,
+  type VenueTeamRemovalRefusal,
 } from "@omnitwin/types";
 import { generalAuditLog, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -25,25 +26,42 @@ import {
 } from "../services/workspace-invitations.js";
 import { isEmailDeliveryConfigured, sendEmail } from "../services/email.js";
 import { formatCalendarDay, venueTeamInvitation } from "../services/email-templates.js";
+import { removeVenueTeamMember } from "../services/venue-team-removal.js";
 
 // ---------------------------------------------------------------------------
 // The venue team (Plan 19 L1): a venue administrator sees who has access,
-// invites people and cancels an invitation, without a platform admin.
+// invites people, cancels an invitation and removes someone (T-802), without
+// a platform admin.
 //
 // The grant is the one Clients & access records (services/workspace-
 // invitations.ts), accepted only by that email's verified first sign-in
 // (middleware/auth.ts). When the venue has a managed workspace the grant is
-// recorded on it too, so both screens show the same invitation. Every invite
-// and cancel is written to general_audit_log, which is also how the list
-// names who sent an invitation made here.
+// recorded on it too, so both screens show the same invitation. Every invite,
+// cancel and removal is written to general_audit_log, which is also how the
+// list names who sent an invitation made here. A removal offboards the person
+// as deleting their Clerk account does (services/venue-team-removal.ts).
 // ---------------------------------------------------------------------------
 
 const VenueParams = z.object({ venueId: z.uuid() });
 const InvitationParams = VenueParams.extend({ invitationId: z.uuid() });
+const MemberParams = VenueParams.extend({ userId: z.uuid() });
 
 const INVITATION_CREATED = "venue_team.invitation_created";
 const INVITATION_CANCELLED = "venue_team.invitation_cancelled";
 const FORBIDDEN = { error: "Only the venue's administrators manage its team", code: "FORBIDDEN" } as const;
+
+/** Each refused removal's status and words. Nothing changed in any of them. */
+const REMOVAL_REFUSALS: Readonly<Record<VenueTeamRemovalRefusal, { readonly status: 403 | 404 | 409; readonly error: string }>> = {
+  FORBIDDEN: { status: 403, error: FORBIDDEN.error },
+  CANNOT_REMOVE_SELF: { status: 409, error: "You cannot remove yourself from the team. Another administrator can." },
+  NOT_FOUND: { status: 404, error: "This person is not on the venue's team." },
+  PLATFORM_ROLE_HOLDER: {
+    status: 403,
+    error: "This person also has Venviewer platform access, so only a Venviewer administrator can remove them.",
+  },
+  LAST_ADMIN: { status: 409, error: "This is the venue's only administrator. Invite another administrator before removing them." },
+  ACCOUNT_CHANGED: { status: 409, error: "Their account changed while they were being removed. Nothing has changed; try again." },
+};
 
 type InvitationRow = typeof userInvitations.$inferSelect;
 
@@ -275,5 +293,22 @@ export async function venueTeamRoutes(
       if (error instanceof OnboardingConflict) return reply.status(error.statusCode).send({ error: error.message, code: error.code });
       throw error;
     }
+  });
+
+  // DELETE /members/:userId — take someone off the venue's team (T-802). They
+  // keep their account as a customer; their layouts and enquiries stay with
+  // the venue; an invitation brings them back.
+  server.delete("/members/:userId", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = MemberParams.safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: "Invalid team member", code: "VALIDATION_ERROR" });
+    if (!canManageVenueTeam(request.user, params.data.venueId)) return reply.status(403).send(FORBIDDEN);
+    const result = await removeVenueTeamMember(db, {
+      venueId: params.data.venueId, userId: params.data.userId, actorUserId: request.user.id,
+    });
+    if (result.kind === "refused") {
+      const refusal = REMOVAL_REFUSALS[result.code];
+      return reply.status(refusal.status).send({ error: refusal.error, code: result.code });
+    }
+    return reply.status(204).send();
   });
 }

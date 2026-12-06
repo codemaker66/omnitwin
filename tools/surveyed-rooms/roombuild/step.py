@@ -6,7 +6,7 @@ Grand Hall script:
 Steps: inputs [base-url] | corners | labels <wall> | wall-photo <wall> | canvases <wall> |
 project-ceiling | project-dome <id> | project-floor | windows | atlas [--alpha-from <dir>] |
 wall-depth | ceiling-relief | overhead [out-dir] | flatten-floor <in.npz> <out.npz> <ppm> |
-pack-floor <in.npz> <out-dir> | detail <wall> | pack-detail
+pack-floor <in.npz> <out-dir> | detail <wall> | pack-detail | things
 """
 import os
 import sys
@@ -34,7 +34,7 @@ ROOMS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOMS not in sys.path:
     sys.path.insert(0, ROOMS)
 
-from roombuild import atlas, corners, floor, inputs, overhead, relief, surfaces, walls, windows  # noqa: E402
+from roombuild import atlas, corners, floor, inputs, overhead, relief, surfaces, things, walls, windows  # noqa: E402
 from roombuild.context import Room  # noqa: E402
 
 
@@ -77,6 +77,8 @@ def main():
         floor.flatten(room, args[0], args[1], float(args[2]))
     elif step == 'pack-floor':
         floor.pack(room, args[0], args[1])
+    elif step == 'things':
+        things.run(room)
     else:
         sys.exit(f"unknown step {step}\n{__doc__}")
 

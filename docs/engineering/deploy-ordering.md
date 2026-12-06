@@ -7,8 +7,10 @@
    promotes the new container once `/health/ready` is green, about two and a
    half minutes after the push.
 2. The Deploy workflow (`.github/workflows/deploy.yml`) waits for master's CI to
-   pass (about fourteen minutes), runs the read-only migration tail gate, then
-   `drizzle-kit migrate` against the production database.
+   pass (about fourteen minutes), then for the Production environment's required
+   reviewer, and only then runs the read-only migration tail gate and
+   `drizzle-kit migrate` against the production database, for the commit that CI
+   run tested if master contains it.
 
 Until this change the API therefore served new code against the old schema in
 the gap. On 9 October 2026 the requests routes selected migration 0087's columns
@@ -46,6 +48,30 @@ The workflow remains the audited second pass and keeps the explicit 0044
 approval gate.
 
 The pre-deploy command and its timeout live in `.railway/railway.ts`, Railway's new format, and reach Railway's stored settings through a reviewed apply. Until T-722 they were in `railway.json`, which was deleted because Railway stops reading such files on 1 December 2026: [the Railway config move](../operations/railway-config-move.md).
+
+## Reversing a data migration, and rolling back past one
+
+The migrator only goes forward. A migration that rewrites rows can carry a
+guarded reverse at `packages/api/drizzle/reverse/<tag>.sql`, which an operator
+runs in one transaction, a dry run first, with
+`dist/scripts/reverse-data-migration.js` (`--host` names the database, `--apply`
+commits). **Against production, `--apply` runs only with Blake's explicit yes;
+the dry run needs none**, though it is a write that is rolled back and briefly
+locks the rows it would change. The reverse leaves the forward migration's
+ledger row in place.
+
+Once a migration is in production's ledger, an image whose journal lacks it is
+refused: the tail gate, which this pre-deploy script runs first, refuses a
+ledger longer than the journal. A rollback past a data migration is therefore
+not an image rollback. Reverse the data while the serving image stays
+(`--apply` on Blake's explicit yes), and if code must go too, roll forward a
+revert that keeps the migration's file and journal entry. Never remove its
+ledger row: every deployment and commit that carries the migration then finds
+nothing pending, so Railway redeploys and CI or Deploy re-runs apply nothing,
+while without the row any of them would apply it again (the gate passes a
+ledger that is a prefix of their journal, and drizzle runs every entry later
+than the ledger's newest `created_at`). Bringing the data back later is a new
+migration. T-773's procedure is in [Room floors](room-floors.md).
 
 ## Evidence
 

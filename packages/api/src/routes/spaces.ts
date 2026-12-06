@@ -152,7 +152,9 @@ export async function spaceRoutes(
     return { data: { ...space, loadoutCount } };
   });
 
-  // POST /venues/:venueId/spaces — admin or hallkeeper of that venue
+  // POST /venues/:venueId/spaces — the venue's administration (canAdministerVenue:
+  // its admin, manager or staff, or a platform admin), not its hallkeepers
+  // (goal 18 decision 6b)
   server.post("/", { preHandler: [authenticate] }, async (request, reply) => {
     const params = VenueIdParam.safeParse(request.params);
     if (!params.success) {
@@ -225,7 +227,7 @@ export async function spaceRoutes(
     }
   });
 
-  // PATCH /venues/:venueId/spaces/:id — admin or hallkeeper of that venue
+  // PATCH /venues/:venueId/spaces/:id — the venue's administration (canAdministerVenue)
   server.patch("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = SpaceIdParam.safeParse(request.params);
     if (!params.success) {
@@ -276,7 +278,7 @@ export async function spaceRoutes(
     return { data: updated };
   });
 
-  // DELETE /venues/:venueId/spaces/:id — admin or hallkeeper, soft delete
+  // DELETE /venues/:venueId/spaces/:id — the venue's administration (canAdministerVenue), soft delete
   server.delete("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = SpaceIdParam.safeParse(request.params);
     if (!params.success) {

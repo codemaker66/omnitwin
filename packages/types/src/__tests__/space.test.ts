@@ -8,12 +8,12 @@ import {
   SpaceSchema,
   CreateSpaceSchema,
   polygonBoundingBox,
-  TRADES_HALL_ROOMS,
   TRADES_HALL_GRAND_HALL_DIMENSIONS,
   TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS,
   TRADES_HALL_RECEPTION_ROOM_DIMENSIONS,
   TRADES_HALL_SALOON_DIMENSIONS,
 } from "../space.js";
+import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, TRADES_HALL_SHAPED_ROOM_SLUGS, isTradesHallShapedRoomSlug } from "../trades-hall-room-floors.js";
 
 // ---------------------------------------------------------------------------
 // Test fixtures
@@ -557,7 +557,7 @@ describe("Trades Hall room constants", () => {
     expect(TRADES_HALL_SALOON_DIMENSIONS).toEqual({ width: 12, length: 7, height: 5.4 });
   });
 
-  it("each room has a valid floor plan outline (4 rectangle corners)", () => {
+  it("each room has a valid floor plan outline", () => {
     for (const room of TRADES_HALL_ROOMS) {
       const result = FloorPlanOutlineSchema.safeParse(room.floorPlanOutline);
       expect(result.success).toBe(true);
@@ -586,13 +586,14 @@ describe("Trades Hall room constants", () => {
     ]);
   });
 
-  it("centres every room's outline on the origin", () => {
-    for (const room of TRADES_HALL_ROOMS) {
-      const xs = room.floorPlanOutline.map((p) => p.x);
-      const ys = room.floorPlanOutline.map((p) => p.y);
-      expect(Math.min(...xs) + Math.max(...xs), room.slug).toBeCloseTo(0, 9);
-      expect(Math.min(...ys) + Math.max(...ys), room.slug).toBeCloseTo(0, 9);
+  it("gives every shaped room its registry floor, not the rectangle of its published size", () => {
+    // T-773: the Robert Adam Room's floor is not centred on the origin (y from -3.7 to +9.0), so no
+    // test may assume a room is; each shaped room's outline is its record in trades-hall-room-floors.
+    for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) {
+      const room = TRADES_HALL_ROOMS.find((candidate) => candidate.slug === slug);
+      expect(room?.floorPlanOutline, slug).toBe(TRADES_HALL_ROOM_FLOORS[slug].outline);
     }
+    expect(TRADES_HALL_ROOMS.map((room) => room.slug).filter((slug) => !isTradesHallShapedRoomSlug(slug))).toEqual(["grand-hall"]);
   });
 
   it("each room has a non-empty name and slug", () => {
@@ -653,12 +654,13 @@ describe("polygonBoundingBox", () => {
       .toThrow(/at least 3 points/);
   });
 
-  it("produces the same bbox as the Trades Hall seed constants for every room", () => {
+  it("produces the bbox the stored rows hold for every room", () => {
+    // The Grand Hall's scanned interior, and each shaped room's drawn floor's bounds (T-773).
     const expected: Record<string, { w: number; l: number }> = {
       "grand-hall": { w: 21.14, l: 10.59 },
-      "robert-adam-room": { w: 9.7, l: 5.6 },
-      "reception-room": { w: 13.4, l: 11.2 },
-      "saloon": { w: 12, l: 7 },
+      "robert-adam-room": { w: 11.4, l: 12.7 },
+      "reception-room": { w: 9.6, l: 12 },
+      "saloon": { w: 13.1, l: 6.9 },
     };
     for (const room of TRADES_HALL_ROOMS) {
       const bbox = polygonBoundingBox(room.floorPlanOutline);

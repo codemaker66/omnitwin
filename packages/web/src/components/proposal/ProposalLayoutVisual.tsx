@@ -64,7 +64,13 @@ export function ProposalLayoutVisual({
 
   const tables = snapshot.items.filter((item) => item.kind === "table").length;
   const chairs = snapshot.items.filter((item) => item.kind === "chair").length;
-  const summary = `Read-only top-down plan of the proposed layout: ${String(tables)} tables, ${String(chairs)} seats, room about ${snapshot.roomWidthM.toFixed(1)} by ${snapshot.roomLengthM.toFixed(1)} metres.`;
+  // A version saved for a room whose size is withheld (the Trades Hall
+  // Reception Room, from 5 December 2026) says nothing of its size; every
+  // other version, and every version saved before, reads as it always has.
+  const roomSize = snapshot.roomSizeWithheld === true
+    ? ""
+    : `, room about ${snapshot.roomWidthM.toFixed(1)} by ${snapshot.roomLengthM.toFixed(1)} metres`;
+  const summary = `Read-only top-down plan of the proposed layout: ${String(tables)} tables, ${String(chairs)} seats${roomSize}.`;
 
   return (
     <svg

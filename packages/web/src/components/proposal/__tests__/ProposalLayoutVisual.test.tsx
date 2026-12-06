@@ -41,6 +41,27 @@ describe("ProposalLayoutVisual", () => {
     expect(rotated).toBeDefined();
   });
 
+  // Blake's decision of 5 December 2026: a new version gives no size for the Trades Hall Reception Room.
+  it("gives no room size for a version saved with its size withheld, and draws it the same", () => {
+    const { container } = render(<ProposalLayoutVisual snapshot={snapshot({ roomWidthM: 9.6, roomLengthM: 12, roomSizeWithheld: true })} />);
+    const label = screen.getByTestId("proposal-layout-visual").getAttribute("aria-label");
+    expect(label).toBe("Read-only top-down plan of the proposed layout: 1 tables, 1 seats.");
+    expect(label).not.toMatch(/room about|metres/u);
+    expect(container.querySelectorAll("ellipse").length).toBe(1);
+    expect(container.querySelectorAll("rect").length).toBe(1 + 2);
+  });
+
+  it("states the drawn floor's size for another room, and keeps what a version saved before says", () => {
+    render(<ProposalLayoutVisual snapshot={snapshot({ roomWidthM: 13.1, roomLengthM: 6.9 })} />);
+    expect(screen.getByTestId("proposal-layout-visual").getAttribute("aria-label"))
+      .toBe("Read-only top-down plan of the proposed layout: 1 tables, 1 seats, room about 13.1 by 6.9 metres.");
+    cleanup();
+    // A Reception Room version saved before the decision carries no flag: it reads as it was sent.
+    render(<ProposalLayoutVisual snapshot={snapshot({ roomWidthM: 13.4, roomLengthM: 11.2 })} />);
+    expect(screen.getByTestId("proposal-layout-visual").getAttribute("aria-label"))
+      .toBe("Read-only top-down plan of the proposed layout: 1 tables, 1 seats, room about 13.4 by 11.2 metres.");
+  });
+
   it("renders nothing when there are no items", () => {
     const { container } = render(<ProposalLayoutVisual snapshot={snapshot({ items: [] })} />);
     expect(container.querySelector("svg")).toBeNull();

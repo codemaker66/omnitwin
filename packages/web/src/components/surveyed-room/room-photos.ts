@@ -18,6 +18,12 @@
 // The record carries no average colours, so every placeholder is the same
 // tone; a photograph that fails to load leaves its surface in it, and the
 // caller is told (SurveyedRoomModel counts it as failed, never as loaded).
+//
+// A thing that stands in the room (survey-record.ts `things`) wears one
+// picture, published at one size. It is one more photograph here: named by
+// the record, decoded and uploaded exactly as the others, on a placeholder of
+// its own until it arrives, and loaded, counted and let go in the same load.
+// So whatever waits for a room's photographs waits for its things' too.
 // ---------------------------------------------------------------------------
 
 import {
@@ -40,12 +46,24 @@ export type RoomPhotoKind = "walls" | "ceiling" | "floor";
 
 export const ROOM_PHOTO_KINDS: readonly RoomPhotoKind[] = ["walls", "ceiling", "floor"];
 
-/** One photograph to load for a room on this device. */
-export interface RoomPhotoSource {
+/** The photograph of one of the room's surfaces, at the size this device takes. */
+export interface RoomSurfacePhotoSource {
   readonly kind: RoomPhotoKind;
   readonly file: string;
   readonly url: string;
 }
+
+/** The picture a thing that stands in the room wears. */
+export interface RoomThingPhotoSource {
+  readonly kind: "thing";
+  /** The thing's id in the record. */
+  readonly thing: string;
+  readonly file: string;
+  readonly url: string;
+}
+
+/** One photograph to load for a room on this device. */
+export type RoomPhotoSource = RoomSurfacePhotoSource | RoomThingPhotoSource;
 
 /** At or above this photograph quality a device takes the largest image. */
 export const FULL_PHOTO_QUALITY = 0.75;
@@ -61,17 +79,25 @@ export function roomPhotoFile(files: readonly string[], quality: number): string
   return quality >= FULL_PHOTO_QUALITY ? largest : next ?? largest;
 }
 
-/** The photographs a room loads on a device, each at the entry's revision. */
+/**
+ * The photographs a room loads on a device, each at the entry's revision: its
+ * surfaces' at the size the device takes, then the picture of each thing that
+ * stands in it, which is published at one size.
+ */
 export function roomPhotoSources(
-  record: Pick<SurveyRecord, "atlas" | "ceiling" | "floor">, entry: SurveyedRoomEntry, quality: number,
+  record: Pick<SurveyRecord, "atlas" | "ceiling" | "floor" | "things">, entry: SurveyedRoomEntry, quality: number,
 ): RoomPhotoSource[] {
   const lists: Readonly<Record<RoomPhotoKind, readonly string[]>> = {
     walls: record.atlas.files, ceiling: record.ceiling.files, floor: record.floor.files,
   };
-  return ROOM_PHOTO_KINDS.flatMap((kind): RoomPhotoSource[] => {
+  const surfaces = ROOM_PHOTO_KINDS.flatMap((kind): RoomPhotoSource[] => {
     const file = roomPhotoFile(lists[kind], quality);
     return file === null ? [] : [{ kind, file, url: surveyFileUrl(entry, file) }];
   });
+  const things = (record.things ?? []).map((thing): RoomPhotoSource => (
+    { kind: "thing", thing: thing.id, file: thing.picture, url: surveyFileUrl(entry, thing.picture) }
+  ));
+  return [...surfaces, ...things];
 }
 
 /** What every surface shows until its photograph arrives: a plain, warm mid-grey (sRGB). */
@@ -99,11 +125,27 @@ function photoNode(image: Texture, uv: Parameters<typeof textureNode>[1]) {
 
 export type RoomPhotoNode = ReturnType<typeof photoNode>;
 
+/** One photograph's place: the plain tone it rests on, what it shows now, and the nodes sampling it. */
+interface PhotoPlace {
+  /** Shown until the photograph arrives, and again once it is let go. */
+  readonly resting: Texture;
+  current: Texture;
+  readonly nodes: RoomPhotoNode[];
+}
+
+/** Where a thing's picture is kept: under a mark no surface's kind holds, so a thing may have any id. */
+function thingPlace(id: string): string {
+  return `thing:${id}`;
+}
+
+/** Where the photograph a source names is kept. */
+function placeOf(source: RoomPhotoSource): string {
+  return source.kind === "thing" ? thingPlace(source.thing) : source.kind;
+}
+
 export class RoomPhotos {
-  private readonly current: Record<RoomPhotoKind, Texture>;
-  private readonly placeholders: Texture[];
-  private readonly nodes: Record<RoomPhotoKind, RoomPhotoNode[]> = { walls: [], ceiling: [], floor: [] };
-  private readonly resting: Readonly<Record<RoomPhotoKind, Texture>>;
+  /** Each photograph's place: a surface's by its kind, a thing's by its id (thingPlace). */
+  private readonly places = new Map<string, PhotoPlace>();
   private loaded: Texture[] = [];
   private bitmaps: ImageBitmap[] = [];
   /** The load under way; its requests are stopped when the photographs are let go. */
@@ -111,20 +153,31 @@ export class RoomPhotos {
   /** Raised by each load and each dispose: an image that lands for an earlier one is closed, not shown. */
   private generation = 0;
 
-  constructor() {
-    const walls = placeholder();
-    const ceiling = placeholder();
-    const floor = placeholder();
-    this.resting = { walls, ceiling, floor };
-    this.current = { walls, ceiling, floor };
-    this.placeholders = [walls, ceiling, floor];
+  /** A photograph's place, made on its placeholder the first time anything asks for it: a material, or the image arriving. */
+  private place(key: string): PhotoPlace {
+    const known = this.places.get(key);
+    if (known !== undefined) return known;
+    const resting = placeholder();
+    const made: PhotoPlace = { resting, current: resting, nodes: [] };
+    this.places.set(key, made);
+    return made;
   }
 
-  /** A sampling node for one photograph at the given texture coordinates. */
-  sample(kind: RoomPhotoKind, uv: Parameters<typeof textureNode>[1]): RoomPhotoNode {
-    const node = photoNode(this.current[kind], uv);
-    this.nodes[kind].push(node);
+  private sampleAt(key: string, uv: Parameters<typeof textureNode>[1]): RoomPhotoNode {
+    const place = this.place(key);
+    const node = photoNode(place.current, uv);
+    place.nodes.push(node);
     return node;
+  }
+
+  /** A sampling node for one surface's photograph at the given texture coordinates. */
+  sample(kind: RoomPhotoKind, uv: Parameters<typeof textureNode>[1]): RoomPhotoNode {
+    return this.sampleAt(kind, uv);
+  }
+
+  /** A sampling node for the picture of the thing with this id, at the given texture coordinates. */
+  sampleThing(id: string, uv: Parameters<typeof textureNode>[1]): RoomPhotoNode {
+    return this.sampleAt(thingPlace(id), uv);
   }
 
   /**
@@ -157,11 +210,12 @@ export class RoomPhotos {
         image.anisotropy = 8;
         image.needsUpdate = true;
         this.loaded.push(image);
-        this.current[source.kind] = image;
-        for (const node of this.nodes[source.kind]) node.value = image;
+        const place = this.place(placeOf(source));
+        place.current = image;
+        for (const node of place.nodes) node.value = image;
         onSettled(source, true);
       }, undefined, () => {
-        // A missing photograph leaves its surface in the placeholder's tone.
+        // A missing photograph leaves its surface, or its thing, in the placeholder's tone.
         // (A request stopped by release() ends here too, and is no longer wanted.)
         if (wanted()) onSettled(source, false);
       });
@@ -171,18 +225,17 @@ export class RoomPhotos {
   /**
    * Lets go of what a load brought and of what it is still fetching: the
    * requests in flight are stopped (a change of room or of quality would
-   * otherwise download and decode up to three images only to close them),
-   * every surface goes back to its placeholder, and the photographs' textures
-   * and bitmaps are freed.
+   * otherwise download and decode every image only to close it), every
+   * surface and thing goes back to its placeholder, and the photographs'
+   * textures and bitmaps are freed.
    */
   private release(): void {
     this.generation += 1;
     this.loader?.abort();
     this.loader = null;
-    for (const kind of ROOM_PHOTO_KINDS) {
-      const resting = this.resting[kind];
-      this.current[kind] = resting;
-      for (const node of this.nodes[kind]) node.value = resting;
+    for (const place of this.places.values()) {
+      place.current = place.resting;
+      for (const node of place.nodes) node.value = place.resting;
     }
     for (const texture of this.loaded) texture.dispose();
     for (const bitmap of this.bitmaps) bitmap.close();
@@ -199,6 +252,6 @@ export class RoomPhotos {
    */
   dispose(): void {
     this.release();
-    for (const texture of this.placeholders) texture.dispose();
+    for (const place of this.places.values()) place.resting.dispose();
   }
 }

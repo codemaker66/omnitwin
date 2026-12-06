@@ -90,6 +90,23 @@ export function polygonBoundingBox(
   return { widthM: maxX - minX, lengthM: maxY - minY };
 }
 
+/** A floor plan's area in square metres: the shoelace formula, unrounded.
+ *  An outline that crosses itself has no area of its own and this is not it;
+ *  every stored outline is a simple polygon. */
+export function polygonAreaM2(outline: readonly FloorPlanPoint[]): number {
+  if (outline.length < MIN_POLYGON_POINTS) {
+    throw new Error(
+      `polygon outline must have at least ${String(MIN_POLYGON_POINTS)} points`,
+    );
+  }
+  let twiceArea = 0;
+  for (const [index, current] of outline.entries()) {
+    const next = outline[(index + 1) % outline.length] ?? current;
+    twiceArea += current.x * next.y - next.x * current.y;
+  }
+  return Math.abs(twiceArea) / 2;
+}
+
 // ---------------------------------------------------------------------------
 // Space — the full persisted entity (matches DB columns)
 //
@@ -152,18 +169,7 @@ export const TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS: SpaceDimensions = { width:
 export const TRADES_HALL_RECEPTION_ROOM_DIMENSIONS: SpaceDimensions = { width: 13.4, length: 11.2, height: 3.2 };
 export const TRADES_HALL_SALOON_DIMENSIONS: SpaceDimensions = { width: 12, length: 7, height: 5.4 };
 
-/** Builds a rectangular floor plan from width and length, centred on the
- *  origin as the API's seed stores every room (db/seed.ts rectOutline) and as
- *  the planner draws it. */
-function rectangleOutline(width: number, length: number): readonly FloorPlanPoint[] {
-  const hw = width / 2;
-  const hl = length / 2;
-  return [{ x: -hw, y: -hl }, { x: hw, y: -hl }, { x: hw, y: hl }, { x: -hw, y: hl }];
-}
-
-export const TRADES_HALL_ROOMS = [
-  { name: "Grand Hall", slug: "grand-hall", description: "The flagship hall, 21.14m x 10.59m and about 6.7m to the coffered ceiling, with the dome rising above part of the hall.", dimensions: TRADES_HALL_GRAND_HALL_DIMENSIONS, sortOrder: 0, floorPlanOutline: rectangleOutline(TRADES_HALL_GRAND_HALL_DIMENSIONS.width, TRADES_HALL_GRAND_HALL_DIMENSIONS.length) },
-  { name: "Robert Adam Room", slug: "robert-adam-room", description: "Elegant intimate room, 9.7m x 5.6m.", dimensions: TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS, sortOrder: 1, floorPlanOutline: rectangleOutline(9.7, 5.6) },
-  { name: "Reception Room", slug: "reception-room", description: "Versatile event space, 13.4m x 11.2m.", dimensions: TRADES_HALL_RECEPTION_ROOM_DIMENSIONS, sortOrder: 2, floorPlanOutline: rectangleOutline(13.4, 11.2) },
-  { name: "Saloon", slug: "saloon", description: "Grand entertaining room, 12m x 7m.", dimensions: TRADES_HALL_SALOON_DIMENSIONS, sortOrder: 3, floorPlanOutline: rectangleOutline(12, 7) },
-] as const;
+// TRADES_HALL_ROOMS, the four photographed rooms with their floors, is in
+// trades-hall-room-floors.ts, beside the shaped rooms' floor records it takes
+// them from: the enquiry forms' bundles carry this module (see
+// enquiry-module-imports.test.ts) and need none of the rooms' floors.

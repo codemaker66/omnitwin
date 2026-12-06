@@ -50,6 +50,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // A long proposal thread reaches the desk with its newest messages (audit contract-n-4).
   "src/__tests__/proposal-conversation-postgres.test.ts",
   "src/__tests__/placed-object-batch-postgres.test.ts",
+  // A piece is judged against its room's floor when new or moved, on every write path; never when re-sent where it stands (T-773).
+  "src/__tests__/placement-floor-postgres.test.ts",
   // The review loop: a layout sent back, declined or withdrawn goes to the venue again; a stale move writes nothing.
   "src/__tests__/configuration-review-loop-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
@@ -60,9 +62,15 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-save-pace-postgres.test.ts",
   // Who can find and read a guest's plan: code lookups, and notes kept to the browser that made it.
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
+  // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
+  "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
   // An open socket acts with its person's current role: /ws/configurations saves and /ws/diary commands.
   "src/__tests__/socket-identity-postgres.test.ts",
+  // A deleted Clerk account's person keeps no venue role, layout link, pending invitation or other person's membership (T-672).
+  "src/__tests__/clerk-offboarding-postgres.test.ts",
+  // ...and removing them from a venue's Team tab does the same at that venue, keeping their account; never its last administrator (T-802).
+  "src/__tests__/venue-team-removal-postgres.test.ts",
   // A socket that never signs in is closed at a deadline, on both socket routes.
   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
   "src/__tests__/public-mcp-postgres.test.ts",
@@ -106,6 +114,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/foundry-product-lock-postgres.test.ts",
   // The Grand Hall at its E57 interior and clear height (0106): one row, inert on replay, stops named, a chair against a long wall saves.
   "src/__tests__/grand-hall-e57-migration-postgres.test.ts",
+  // Trades Hall's shaped rooms at their drawn floors (T-773): keyed by venue and room slug, inert on replay, stops named; and its reverse.
+  "src/__tests__/trades-hall-floors-migration-postgres.test.ts",
   // The Truth Mode summary answers a layout's owner and venue floor only, and counts only their layouts.
   "src/__tests__/truth-mode-summary-tenancy-postgres.test.ts",
   // A pricing rule's dates are real calendar dates a date column holds: an impossible one is a 400, not a 500.

@@ -4,10 +4,16 @@ import type { Phase } from "@omnitwin/types";
 // Hallkeeper floor-plan geometry — pure helpers
 //
 // Placed-object coordinates are stored in the room's floor-plan frame:
-// x goes along the room's width, z along the length. Both are centred on
-// the room's midpoint (the origin). These helpers convert those
-// coordinates to normalised SVG space so the interactive floor plan
-// can draw markers that align with placements.
+// x goes along the room's width, z along the length. These helpers convert
+// those coordinates to normalised SVG space for the LEGACY floor plan, which
+// assumes the room is the rectangle of its width and length centred on the
+// origin. That holds only for the sheets it draws: those frozen with no saved
+// floor plan, before floor plans were saved, when every room was stored as
+// such a rectangle. Every sheet the API assembles now carries its floor plan
+// (hallkeeper-sheet-v2-data, buildHallkeeperFloorPlan), drawn from the stored
+// outline's own bounds (hallkeeper-frozen-plan.ts), so a room whose floor is
+// not centred (the Robert Adam Room's, z from -3.7 to +9.0, T-773) never
+// reaches these helpers.
 // ---------------------------------------------------------------------------
 
 export interface RoomDims {

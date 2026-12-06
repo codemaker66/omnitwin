@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, count, desc, eq, exists, isNotNull, isNull, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, exists, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   ChangeFeedListQuerySchema,
@@ -85,8 +85,20 @@ function notificationEventScope(
   db: Database,
   request: FastifyRequest,
 ): SQL {
-  const personal = isNull(eventPlanNotifications.eventId);
+  const eventless = isNull(eventPlanNotifications.eventId);
   const platformAdmin = isPlatformAdmin(request.user);
+  // A notice addressed to someone about a venue (a hold of theirs moved, a
+  // rota change, an escalated request) is that venue's business: it reaches
+  // them while they belong to the venue and stops when they no longer do,
+  // as when removed from its team (T-802). Every writer addresses these only
+  // to people whose venue it is (hold-promotion.ts, rota.ts, requests.ts'
+  // dutyAdminsFor), so no current reader loses one. Role notices, notices
+  // with no venue, and platform administrators are as before.
+  const personal = platformAdmin ? eventless : and(eventless, or(
+    isNull(eventPlanNotifications.recipientUserId),
+    isNull(eventPlanNotifications.venueId),
+    request.user.venueId === null ? undefined : eq(eventPlanNotifications.venueId, request.user.venueId),
+  )) ?? sql`false`;
   if (!platformAdmin && (request.user.venueId === null || !canAccessInternalEvent(request.user, request.user.venueId))) {
     return personal;
   }

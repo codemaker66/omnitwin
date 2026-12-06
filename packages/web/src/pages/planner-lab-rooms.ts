@@ -1,4 +1,4 @@
-import { TRADES_HALL_SALOON_DIMENSIONS, type Space, type SpaceDimensions } from "@omnitwin/types";
+import { TRADES_HALL_ROOM_FLOORS, TRADES_HALL_SALOON_DIMENSIONS, polygonBoundingBox, type FloorPlanPoint, type Space, type SpaceDimensions } from "@omnitwin/types";
 import { scaleForRendering } from "../constants/scale.js";
 import { computeBoundingBox, resolveRoomGeometry } from "../data/room-geometries.js";
 
@@ -16,23 +16,19 @@ import { computeBoundingBox, resolveRoomGeometry } from "../data/room-geometries
 /** The lab's made-up venue, which it answers for as Trades Hall (the same id as its Grand Hall's). */
 export const PLANNER_LAB_VENUE_ID = "00000000-0000-4000-8000-00000000a11a";
 
-function labRoom(id: string, name: string, slug: string, dimensions: SpaceDimensions, sortOrder: number): Space {
-  const { width, length, height } = dimensions;
+/** A room as its stored row holds it: the outline, and its bounds as numeric(6,2) width and length. */
+function labRoom(id: string, name: string, slug: string, outline: readonly FloorPlanPoint[], heightM: number, sortOrder: number): Space {
+  const box = polygonBoundingBox(outline);
   return {
     id,
     venueId: PLANNER_LAB_VENUE_ID,
     name,
     slug,
     description: null,
-    widthM: String(width),
-    lengthM: String(length),
-    heightM: String(height),
-    floorPlanOutline: [
-      { x: -width / 2, y: -length / 2 },
-      { x: width / 2, y: -length / 2 },
-      { x: width / 2, y: length / 2 },
-      { x: -width / 2, y: length / 2 },
-    ],
+    widthM: box.widthM.toFixed(2),
+    lengthM: box.lengthM.toFixed(2),
+    heightM: heightM.toFixed(2),
+    floorPlanOutline: outline.map((point) => ({ x: point.x, y: point.y })),
     meshUrl: null,
     thumbnailUrl: null,
     sortOrder,
@@ -41,9 +37,10 @@ function labRoom(id: string, name: string, slug: string, dimensions: SpaceDimens
   };
 }
 
-/** The rooms `?space=` can ask for, by slug: each as production stores its row. */
+/** The rooms `?space=` can ask for, by slug: each as production stores its row once T-773's data release has
+ *  written the shaped rooms' floors (@omnitwin/types trades-hall-room-floors). */
 const ROOMS: ReadonlyMap<string, Space> = new Map([
-  ["saloon", labRoom("00000000-0000-4000-8000-00000000a11c", "Saloon", "saloon", TRADES_HALL_SALOON_DIMENSIONS, 3)],
+  ["saloon", labRoom("00000000-0000-4000-8000-00000000a11c", "Saloon", "saloon", TRADES_HALL_ROOM_FLOORS.saloon.outline, TRADES_HALL_SALOON_DIMENSIONS.height, 3)],
 ]);
 
 /** The room `?space=<slug>` asks for, or null for the lab's own Grand Hall. */

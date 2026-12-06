@@ -12,12 +12,12 @@
 // status (stores/surveyed-room-store.ts) and the caption reads it.
 // ---------------------------------------------------------------------------
 
-/** The photographs a drawn room loads on this device, as counted by its model. */
+/** The photographs a drawn room loads on this device, its things' pictures among them, as counted by its model. */
 export interface SurveyedRoomPhotosStatus {
   readonly expected: number;
   /** Those that have arrived or failed. */
   readonly settled: number;
-  /** Those that failed: their surfaces stay in a plain tone. */
+  /** Those that failed: their surfaces, or the things whose pictures they are, stay in a plain tone. */
   readonly failed: number;
 }
 

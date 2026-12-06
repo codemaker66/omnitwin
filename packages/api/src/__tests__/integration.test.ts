@@ -1,25 +1,39 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import "dotenv/config";
 import { eq, inArray, like } from "drizzle-orm";
 import { createDb, type Database } from "../db/client.js";
+import { validateEnv } from "../env.js";
 import {
   users, configurations, placedObjects, enquiries,
   enquiryStatusHistory, guestLeads, spaces, emailSends,
   assetDefinitions, assetAccessories, hallkeeperProgress,
 } from "../db/schema.js";
+import {
+  INTEGRATION_TEST_DATABASE_VARIABLE, integrationTestDatabaseUrl, isolateFromOutsideServices, outboundKeysSet,
+} from "./support/integration-database-target.js";
 
 // ---------------------------------------------------------------------------
-// Integration test suite — runs against the real Neon database
+// Integration test suite — the whole app on an explicit disposable database
 // ---------------------------------------------------------------------------
-// Skip if DATABASE_URL is not set or is a mock URL.
+// The suite creates and deletes users, layouts, placed pieces and enquiries.
+// It takes its database only from VENVIEWER_INTEGRATION_TEST_DATABASE_URL,
+// which must name the disposable loopback venviewer_integration_test database
+// (support/integration-database-target.ts): migrated, and seeded with the
+// Trades Hall venue. It never reads DATABASE_URL or an env file for its
+// target. Unset, the suite skips; set to any other target, it fails before
+// it connects. Before it imports the app it stops the app's env-file load and
+// empties every key that reaches an outside service (email, Clerk, push, AI,
+// error reporting), and fails if any is set after the import.
 // Run with: pnpm --filter @omnitwin/api test:integration
+// (vitest.integration.config.ts; the ordinary config excludes this file.)
 //
 // Authentication: uses mock tokens (JSON-encoded user objects) which the
 // auth middleware accepts when NODE_ENV=test. No Clerk dependency.
 
-const DATABASE_URL = process.env["DATABASE_URL"] ?? "";
-const IS_REAL_DB = DATABASE_URL.length > 0 && !DATABASE_URL.includes("mock");
+const TARGET = integrationTestDatabaseUrl(process.env[INTEGRATION_TEST_DATABASE_VARIABLE]);
+const IS_REAL_DB = TARGET !== undefined;
 
 // ---------------------------------------------------------------------------
 // Test-run unique prefix to avoid collisions
@@ -50,13 +64,22 @@ let enquiryId = "";
 
 // Prompt 6.5 additions
 let publicConfigId = "";
+// The one-time secret POST /public/configurations gives the browser that
+// made the plan; only it can claim the plan (T-672, public-surface-1).
+let publicConfigClaimSecret = "";
 let guestEnquiryId = "";
 const GUEST_EMAIL = `guest-${Date.now().toString(36)}@integration.test`;
 const CLAIMER_EMAIL = `claimer-${Date.now().toString(36)}@integration.test`;
 let claimerToken = "";
 let claimerUserId = "";
 
-// Prompt 6: L-shape space for polygon-containment regression tests
+// Prompt 6: L-shape space for polygon-containment regression tests. The
+// venue's manager adds the room: a venue's rooms are its administration's
+// (admin, manager, staff, or a platform admin), not its hallkeepers' (goal 18
+// decision 6b).
+const MANAGER_EMAIL = `manager-${RUN_ID}@integration.test`;
+let managerUserId = "";
+let managerToken = "";
 let lShapeSpaceId = "";
 let lShapeConfigId = "";
 
@@ -83,14 +106,26 @@ function auth(token: string): { authorization: string } {
 // ---------------------------------------------------------------------------
 
 beforeAll(async () => {
-  if (!IS_REAL_DB) return;
+  if (TARGET === undefined) return;
 
   // Set NODE_ENV so the auth middleware accepts mock tokens
   process.env["NODE_ENV"] = "test";
 
+  // index.ts imports "dotenv/config", and dotenv never replaces a variable
+  // already set. Before the import: no env file is read (its path lies under
+  // this test file, so it can never be a file), every key that reaches a
+  // service or person outside this machine is "", and DATABASE_URL is the
+  // guarded target. The server's own environment names only that target.
+  isolateFromOutsideServices(process.env, join(fileURLToPath(import.meta.url), "no-env-file"));
+  process.env["DATABASE_URL"] = TARGET;
   const { buildServer } = await import("../index.js");
-  server = await buildServer();
-  db = createDb(DATABASE_URL);
+  const reachable = outboundKeysSet(process.env);
+  if (reachable.length > 0 || process.env["DATABASE_URL"] !== TARGET) {
+    throw new Error(`The integration suite must not reach outside services: set after the app's import: ${
+      [...reachable, ...(process.env["DATABASE_URL"] === TARGET ? [] : ["DATABASE_URL"])].join(", ")}`);
+  }
+  server = await buildServer(validateEnv({ NODE_ENV: "test", DATABASE_URL: TARGET }));
+  db = createDb(TARGET);
 }, 30000);
 
 afterAll(async () => {
@@ -149,7 +184,7 @@ afterAll(async () => {
     if (guestEnquiryId !== "") {
       await db.delete(emailSends).where(like(emailSends.idempotencyKey, `%${guestEnquiryId}%`));
     }
-    const testUserIds = [plannerUserId, hallkeeperUserId, claimerUserId].filter((id) => id !== "");
+    const testUserIds = [plannerUserId, hallkeeperUserId, claimerUserId, managerUserId].filter((id) => id !== "");
     if (testUserIds.length > 0) {
       await db.delete(users).where(inArray(users.id, testUserIds));
     }
@@ -166,7 +201,7 @@ afterAll(async () => {
 // Tests — sequential, each builds on the previous
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
+describe.skipIf(!IS_REAL_DB)("Integration: end-to-end on the disposable integration database", () => {
   // --- 1. Seed test users directly (Clerk handles real auth; tests use mock tokens) ---
   it("1. create planner user in DB + generate mock token", async () => {
     const [planner] = await db.insert(users).values({
@@ -486,8 +521,12 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
     }
   }, 15000);
 
-  // --- 21. Invalid token → 401 ---
-  it("21. expired/invalid token returns 401", async () => {
+  // --- 21. Undecodable token → 401 ---
+  // The suite runs with no Clerk secret, so it cannot judge a token that
+  // decodes: an expired one answers 500 "Clerk not configured" here by design
+  // (auth-without-clerk.test.ts). Expiry is judged only by a configured
+  // server's verifier.
+  it("21. a bearer token that does not decode returns 401", async () => {
     const res = await server.inject({
       method: "GET",
       url: "/configurations",
@@ -570,10 +609,14 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
       payload: { spaceId },
     });
     expect(createRes.statusCode).toBe(201);
-    const createBody = JSON.parse(createRes.body) as { data: { id: string; isPublicPreview: boolean; userId: string | null } };
+    const createBody = JSON.parse(createRes.body) as {
+      data: { id: string; isPublicPreview: boolean; userId: string | null; claimSecret: string };
+    };
     publicConfigId = createBody.data.id;
+    publicConfigClaimSecret = createBody.data.claimSecret;
     expect(createBody.data.isPublicPreview).toBe(true);
     expect(createBody.data.userId).toBeNull();
+    expect(publicConfigClaimSecret.length).toBeGreaterThanOrEqual(16);
 
     const batchRes = await server.inject({
       method: "POST",
@@ -633,7 +676,12 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
   }, 30000);
 
   // --- 28. Create claimer user + claim the preview config ---
-  it("28. create claimer user then claim preview config", async () => {
+  // A plan's id travels (its link, a sheet's QR), so the id alone never lets
+  // an account take a plan: the claim needs the one-time secret test 26's
+  // create gave the browser that made it, and consumes it (77bc14ec0, T-672,
+  // release audit public-surface-1). A wrong secret is refused before any
+  // write, so the right one still claims afterwards.
+  it("28. create claimer user then claim preview config with its claim secret", async () => {
     const [claimer] = await db.insert(users).values({
       clerkId: `clerk_test_claimer_${RUN_ID}`,
       email: CLAIMER_EMAIL,
@@ -650,21 +698,24 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
       venueId: null,
     });
 
-    const claimRes = await server.inject({
+    const claim = (claimSecret: string) => server.inject({
       method: "POST",
       url: `/configurations/${publicConfigId}/claim`,
       headers: auth(claimerToken),
+      payload: { claimSecret },
     });
+
+    const wrongSecretRes = await claim("not-the-secret-this-plan-was-made-with");
+    expect(wrongSecretRes.statusCode).toBe(403);
+    expect((JSON.parse(wrongSecretRes.body) as { code: string }).code).toBe("NOT_PLAN_CREATOR");
+
+    const claimRes = await claim(publicConfigClaimSecret);
     expect(claimRes.statusCode).toBe(200);
     const claimBody = JSON.parse(claimRes.body) as { data: { userId: string; isPublicPreview: boolean } };
     expect(claimBody.data.userId).toBe(claimerUserId);
     expect(claimBody.data.isPublicPreview).toBe(false);
 
-    const reClaimRes = await server.inject({
-      method: "POST",
-      url: `/configurations/${publicConfigId}/claim`,
-      headers: auth(claimerToken),
-    });
+    const reClaimRes = await claim(publicConfigClaimSecret);
     expect(reClaimRes.statusCode).toBe(409);
   }, 30000);
 
@@ -709,11 +760,28 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
   // =========================================================================
 
   // --- 31. Create an L-shaped space via POST /venues/:venueId/spaces ---
-  it("31. hallkeeper creates an L-shaped space at Trades Hall", async () => {
-    const res = await server.inject({
+  // A venue's rooms are its administration's to add (canAdministerVenue:
+  // admin, manager or staff of that venue, or a platform admin). Hallkeepers
+  // run the room and do not edit the venue's record or its rooms: goal 18
+  // plan section 6, decision 6b, made in 0f9aad05d, which moved this write
+  // off canManageVenue. The hallkeeper's refusal writes nothing, so the
+  // venue's manager then adds the room under the same address.
+  it("31. a venue manager creates an L-shaped space at Trades Hall; its hallkeeper may not", async () => {
+    const [manager] = await db.insert(users).values({
+      clerkId: `clerk_test_manager_${RUN_ID}`,
+      email: MANAGER_EMAIL,
+      name: "Integration Venue Manager",
+      role: "manager",
+      venueId,
+    }).returning();
+    expect(manager).toBeDefined();
+    managerUserId = manager!.id;
+    managerToken = mockToken({ id: managerUserId, email: MANAGER_EMAIL, role: "manager", venueId });
+
+    const createSpace = (token: string) => server.inject({
       method: "POST",
       url: `/venues/${venueId}/spaces`,
-      headers: auth(hallkeeperToken),
+      headers: auth(token),
       payload: {
         name: `L-Shape Test ${RUN_ID}`,
         slug: `l-shape-test-${RUN_ID.toLowerCase()}`,
@@ -730,6 +798,12 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
         ],
       },
     });
+
+    const refused = await createSpace(hallkeeperToken);
+    expect(refused.statusCode).toBe(403);
+    expect((JSON.parse(refused.body) as { code: string }).code).toBe("FORBIDDEN");
+
+    const res = await createSpace(managerToken);
     expect(res.statusCode).toBe(201);
     const body = JSON.parse(res.body) as { data: { id: string; widthM: string; lengthM: string } };
     lShapeSpaceId = body.data.id;
@@ -868,7 +942,7 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
   }, 20000);
 
   // =========================================================================
-  // Prompt 9: email audit + idempotency against real Neon
+  // Prompt 9: email audit + idempotency against the disposable database
   //
   // Tests 13–15 above already drove the approval/rejection transitions,
   // each of which fires an email via the new sendEmailAsync pipeline.
@@ -979,7 +1053,7 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
   }, 15000);
 
   // =========================================================================
-  // HALLKEEPER PIPELINE — full end-to-end against real Neon
+  // HALLKEEPER PIPELINE — full end-to-end against the disposable database
   //
   // These tests prove the pipeline that the hallkeeper sheet depends on:
   //   insert assets → insert accessories → place objects → /v2 → verify
@@ -1168,34 +1242,53 @@ describe.skipIf(!IS_REAL_DB)("Integration: end-to-end against Neon", () => {
     expect(res.rawPayload.slice(0, 4).toString("ascii")).toBe("%PDF");
   }, 15000);
 
-  it("46. PATCH /progress checks a row, GET /progress returns it", async () => {
-    // Check a row
-    const patchRes = await server.inject({
+  // The setup checklist is the venue crew's record of its own work: only the
+  // venue's floor (its admin, manager, staff or hallkeeper) or a platform
+  // admin ticks it, and the layout's owner reads it (3179da97b, release audit
+  // tenancy-f-2). Test 42 made the planner the owner; the hallkeeper ticks.
+  it("46. the venue's hallkeeper ticks a row and the planner who owns the layout reads it, but may not tick", async () => {
+    const rowKey = "dress|Centre|Ivory Tablecloth|0";
+    const readChecked = async (): Promise<Record<string, string>> => {
+      const getRes = await server.inject({
+        method: "GET",
+        url: `/hallkeeper/${hkConfigId}/progress`,
+        headers: auth(plannerToken),
+      });
+      expect(getRes.statusCode).toBe(200);
+      return (JSON.parse(getRes.body) as { data: { checked: Record<string, string> } }).data.checked;
+    };
+
+    // The owner's tick is refused before any write
+    const refused = await server.inject({
       method: "PATCH",
       url: `/hallkeeper/${hkConfigId}/progress`,
       headers: auth(plannerToken),
-      payload: { rowKey: "dress|Centre|Ivory Tablecloth|0" },
+      payload: { rowKey },
+    });
+    expect(refused.statusCode).toBe(403);
+    expect((JSON.parse(refused.body) as { code: string }).code).toBe("FORBIDDEN");
+    expect((await readChecked())[rowKey]).toBeUndefined();
+
+    // The venue's hallkeeper checks the row
+    const patchRes = await server.inject({
+      method: "PATCH",
+      url: `/hallkeeper/${hkConfigId}/progress`,
+      headers: auth(hallkeeperToken),
+      payload: { rowKey },
     });
     expect(patchRes.statusCode).toBe(200);
     const patchBody = JSON.parse(patchRes.body) as { data: { checked: boolean } };
     expect(patchBody.data.checked).toBe(true);
 
-    // GET progress — the key should be present
-    const getRes = await server.inject({
-      method: "GET",
-      url: `/hallkeeper/${hkConfigId}/progress`,
-      headers: auth(plannerToken),
-    });
-    expect(getRes.statusCode).toBe(200);
-    const getBody = JSON.parse(getRes.body) as { data: { checked: Record<string, string> } };
-    expect(getBody.data.checked["dress|Centre|Ivory Tablecloth|0"]).toBeDefined();
+    // GET progress, as the layout's owner — the key should be present
+    expect((await readChecked())[rowKey]).toBeDefined();
   }, 15000);
 
   it("47. PATCH same rowKey again unchecks it (toggle)", async () => {
     const patchRes = await server.inject({
       method: "PATCH",
       url: `/hallkeeper/${hkConfigId}/progress`,
-      headers: auth(plannerToken),
+      headers: auth(hallkeeperToken),
       payload: { rowKey: "dress|Centre|Ivory Tablecloth|0" },
     });
     expect(patchRes.statusCode).toBe(200);

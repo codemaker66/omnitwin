@@ -17,6 +17,15 @@ packages/web/public/trades-house-media/voice/*.mp3 -text
 # The Amissing Book, a static game build copied in from its own project: byte-exact
 # for the same reason, so its audio, art and bundles reach the Linux checkout unchanged.
 packages/web/public/amissing-book/** -text
+# A published survey set (a surveyed room's record, pictures, reliefs, things and detail tiles):
+# the record lists each file's bytes and SHA-256, and a test holds the folder to them, so every
+# file reaches every checkout byte for byte. Without this a Windows checkout gives a set's JSON
+# files CRLF line ends. The Grand Hall's folder came before the rule and is left as it was: its
+# six JSON files are text to git, and a checkout that already holds them with CRLF line ends
+# would show them as changed if the rule reached them. The rule also reaches the four photographs
+# at the rooms folder's root, which git already took as binary: their bytes are unchanged.
+packages/web/public/rooms/** -text
+packages/web/public/rooms/grand-hall/** !text
 # pnpm's lockfile records dependency patch hashes; keep the same patch bytes
 # on Windows and Linux checkouts.
 patches/**/*.patch text eol=lf

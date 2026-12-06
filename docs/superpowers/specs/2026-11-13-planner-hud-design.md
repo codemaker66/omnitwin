@@ -40,14 +40,19 @@ touching it answers at once and in proportion; and it could not be taken away wi
   every upright in the room is upright on the screen, and the room's lines run with the screen's own edges.
 - The floor's near corners stand on the picture's foot corners: the whole floor is in view, the screen's sides
   cut the end walls, and the door wall is the missing fourth wall (lowered under the floor on this screen).
+- The camera looks at the floor's near edge about 33 degrees down (`NEAR_EDGE_SLOPE`, 0.643), so the hall is
+  drawn through a lens about 65 degrees across at a maximised full-HD window and the floor takes half the
+  picture's height. The founder chose this lens on 29 November 2026 from real frames of three. Until 30 November
+  the slope was 1 (45 degrees down, a lens about 95 degrees across), which widened the end walls and the fireplace.
 - The picture is 2.39:1 wherever the canvas has the height for it, and a taller canvas keeps the rest as night
-  above the walls. That puts the camera about 11 m up, which keeps the chandeliers in the picture.
+  above the walls. That puts the camera about 12.7 m up, and the stage shows the chandeliers under 13.5 m.
 - A flatter canvas is filled, and the camera comes closer and lower to do it, as far as 2.7:1: a maximised
-  full-HD browser window is 2.55:1, and 2.67:1 under a bookmarks bar. No further. Past that the lens is over a
-  hundred degrees across, the end walls balloon and the far wall shrinks, and at 3.1:1 the camera would stand
-  below the walls' tops. So on a canvas flatter still (a 768-line laptop, full HD at 125 %, a 21:9 monitor) the
+  full-HD browser window is 2.55:1, and 2.67:1 under a bookmarks bar. No further: at 2.7:1 the camera stands
+  2.5 m above the walls' tops and the lens is about 72 degrees across, and past about 3.11:1, whatever the
+  slope, the camera would stand below the walls' tops. So on a canvas flatter still (a 768-line laptop, full HD at 125 %, a 21:9 monitor) the
   camera stays where 2.7:1 puts it, and the hall stands whole in the middle of the canvas with its end walls' cut
-  stone ends and the night beside it. Only a picture under 240 px high gets no stage (a phone on its side).
+  stone ends and the night beside it (under the Atelier section, the first floor's card stands there, behind the
+  picture's foot). Only a picture under 240 px high gets no stage (a phone on its side).
 - The shift lives where the camera builds its projection, because temporal anti-aliasing sets and clears a view
   offset on every frame.
 - A wheel, a drag or an arrow-key pan lets go in one frame, to an ordinary orbit that shows the same picture (the

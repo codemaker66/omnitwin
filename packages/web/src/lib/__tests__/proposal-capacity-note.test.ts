@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { findUnsupportedProposalClaim, LAYOUT_STYLES, TRADES_HALL_ROOM_CAPACITIES } from "@omnitwin/types";
+import { findUnsupportedProposalClaim, LAYOUT_STYLES, TRADES_HALL_ROOM_CAPACITIES, TRADES_HALL_ROOM_FLOORS, type FloorPlanPoint } from "@omnitwin/types";
 import {
   buildProposalCapacityGuidance,
   CAPACITY_GUIDANCE_DISCLOSURE,
   CAPACITY_STYLE_LABELS,
+  roomFloorAreaM2,
 } from "../proposal-capacity-note.js";
 import { publishedCapacityFor, publishedCapacityNote, publishedFormatForStyle } from "../planner-truth.js";
 
@@ -23,6 +24,42 @@ describe("buildProposalCapacityGuidance", () => {
     const empty = buildProposalCapacityGuidance(0, 0, "theatre");
     expect(empty.comfortableCapacity).toBe(0);
     expect(empty.band).toBe("open");
+  });
+});
+
+function centredRectangle(widthM: number, lengthM: number): FloorPlanPoint[] {
+  return [
+    { x: -widthM / 2, y: -lengthM / 2 }, { x: widthM / 2, y: -lengthM / 2 },
+    { x: widthM / 2, y: lengthM / 2 }, { x: -widthM / 2, y: lengthM / 2 },
+  ];
+}
+
+// T-773: the staff estimate's area is the stored outline's, not its bounding box's.
+describe("roomFloorAreaM2", () => {
+  it("gives a rectangular room the same estimate as width times length, at every count and style", () => {
+    // The Grand Hall and the galleries as their rows store them.
+    for (const [widthM, lengthM] of [[21.14, 10.59], [8, 4], [12, 7], [13.4, 11.2], [9.7, 5.6]] as const) {
+      const room = { widthM: widthM.toFixed(2), lengthM: lengthM.toFixed(2), floorPlanOutline: centredRectangle(widthM, lengthM) };
+      expect(roomFloorAreaM2(room)).toBeCloseTo(widthM * lengthM, 9);
+      for (const style of LAYOUT_STYLES) {
+        for (let guests = 0; guests <= 300; guests += 1) {
+          expect(buildProposalCapacityGuidance(roomFloorAreaM2(room), guests, style)).toEqual(buildProposalCapacityGuidance(widthM * lengthM, guests, style));
+        }
+      }
+    }
+  });
+
+  it("measures a shaped room's floor, not the box around it", () => {
+    const row = (slug: keyof typeof TRADES_HALL_ROOM_FLOORS, widthM: string, lengthM: string) =>
+      ({ widthM, lengthM, floorPlanOutline: TRADES_HALL_ROOM_FLOORS[slug].outline });
+    expect(roomFloorAreaM2(row("reception-room", "9.60", "12.00")).toFixed(2)).toBe("103.70");
+    expect(roomFloorAreaM2(row("robert-adam-room", "11.40", "12.70")).toFixed(2)).toBe("109.61");
+    expect(roomFloorAreaM2(row("saloon", "13.10", "6.90")).toFixed(2)).toBe("86.43");
+  });
+
+  it("falls back to width times length for a row without a usable outline", () => {
+    expect(roomFloorAreaM2({ widthM: "10.00", lengthM: "5.00", floorPlanOutline: [] })).toBe(50);
+    expect(roomFloorAreaM2({ widthM: "10.00", lengthM: "5.00", floorPlanOutline: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }] })).toBe(50);
   });
 });
 

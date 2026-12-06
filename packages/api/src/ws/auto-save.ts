@@ -18,6 +18,9 @@ import {
   users,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { HELD_PIECE_OMITTED_REFUSAL, noteOf } from "../lib/guest-plan-notes.js";
+import { placementOutOfBoundsBody, refusedPlacements, type InvalidPlacement } from "../lib/placement-validation.js";
+import { writeOrRefuse } from "../services/people-records.js";
 import { clerkTokenVerificationOptions, getUserByClerkId } from "../middleware/auth.js";
 import { resolveVerifiedClerkEmailWithFallback } from "../middleware/clerk-email.js";
 import { canOverrideReviewLock } from "../middleware/require-editable-config.js";
@@ -60,6 +63,13 @@ export const DeleteObjectMessage = z.object({
   type: z.literal("delete_object"),
   expectedRevision: z.number().int().min(1),
   objectId: z.uuid(),
+  // The piece was removed from a document read with the plan's notes, as on
+  // the signed-in batch (routes/placed-objects.ts BatchBody.notesIncluded).
+  // Without it, removing a guest plan's piece that holds a note is refused
+  // (lib/guest-plan-notes.ts). A protocol-version marker, not an
+  // authorization control: everyone this socket admits may change every note
+  // anyway. Optional, so a frame without it reads as before.
+  notesIncluded: z.boolean().optional(),
 });
 
 export const AuthMessage = z.object({
@@ -104,12 +114,17 @@ export type AutoSavePersistResult =
   | { readonly status: "not_found" }
   | { readonly status: "forbidden" }
   | { readonly status: "locked"; readonly reviewStatus: string }
-  | { readonly status: "conflict"; readonly expectedRevision: number; readonly currentRevision: number };
+  | { readonly status: "conflict"; readonly expectedRevision: number; readonly currentRevision: number }
+  | { readonly status: "held-piece-omitted" }
+  /** Pieces new or moved off the room's floor; `index` is the position in the snapshot's updates. */
+  | { readonly status: "placement-out-of-bounds"; readonly invalid: readonly InvalidPlacement[] };
 
 export interface AutoSaveSnapshot {
   readonly expectedRevision: number;
   readonly updates: readonly ObjectData[];
   readonly deletes: readonly string[];
+  /** Of `deletes`, those removed from a document read with the plan's notes (DeleteObjectMessage.notesIncluded). */
+  readonly deletesReadWithNotes?: readonly string[];
 }
 
 function canManageConfiguration(user: WsUser, config: AutoSaveConfiguration): boolean {
@@ -150,6 +165,8 @@ export function assessAutoSaveConfiguration(
 export class AutoSaveBuffer {
   readonly #updates: ObjectData[] = [];
   readonly #deletes: string[] = [];
+  /** Beside each of #deletes: the removal said it was read with the plan's notes. */
+  readonly #deletesReadWithNotes: boolean[] = [];
   #expectedRevision: number | null = null;
   #activeFlush: Promise<AutoSavePersistResult | null> | null = null;
 
@@ -167,9 +184,10 @@ export class AutoSaveBuffer {
     return true;
   }
 
-  enqueueDelete(expectedRevision: number, objectId: string): boolean {
+  enqueueDelete(expectedRevision: number, objectId: string, readWithNotes = false): boolean {
     if (!this.#acceptsRevision(expectedRevision)) return false;
     this.#deletes.push(objectId);
+    this.#deletesReadWithNotes.push(readWithNotes);
     return true;
   }
 
@@ -205,12 +223,14 @@ export class AutoSaveBuffer {
       expectedRevision: this.#expectedRevision,
       updates: [...this.#updates],
       deletes: [...this.#deletes],
+      deletesReadWithNotes: this.#deletes.filter((_, at) => this.#deletesReadWithNotes[at] === true),
     };
   }
 
   #acknowledge(snapshot: AutoSaveSnapshot, revision: number): void {
     this.#updates.splice(0, snapshot.updates.length);
     this.#deletes.splice(0, snapshot.deletes.length);
+    this.#deletesReadWithNotes.splice(0, snapshot.deletes.length);
     this.#expectedRevision = this.pendingCount === 0 ? null : revision;
   }
 }
@@ -323,7 +343,9 @@ export async function persistAutoSaveSnapshot(
   connected: WsUser,
   snapshot: AutoSaveSnapshot,
 ): Promise<AutoSavePersistResult> {
-  return db.transaction(async (tx) => {
+  // A snapshot refused for a guest plan's note has already advanced the
+  // revision by then, so its transaction is rolled back and keeps nothing.
+  return writeOrRefuse<AutoSavePersistResult>(db, async (tx, refuse) => {
     const user = await currentWsUser(tx, connected);
     if (user === null) return { status: "forbidden" };
     const initial = await loadAutoSaveConfiguration(tx, configId);
@@ -344,7 +366,11 @@ export async function persistAutoSaveSnapshot(
     const [advanced] = await tx.update(configurations).set({
       revision: sql`${configurations.revision} + 1`,
       updatedAt: new Date(),
-    }).where(and(...conditions)).returning({ revision: configurations.revision });
+    }).where(and(...conditions)).returning({
+      revision: configurations.revision,
+      isPublicPreview: configurations.isPublicPreview,
+      spaceId: configurations.spaceId,
+    });
 
     if (advanced === undefined) {
       const current = await loadAutoSaveConfiguration(tx, configId);
@@ -355,7 +381,34 @@ export async function persistAutoSaveSnapshot(
         : currentAssessment;
     }
 
+    // Containment, as on the layout batches: every new or moved piece's
+    // centre must be on the room's floor, and a piece re-sent where it stands
+    // is not judged again (lib/placement-validation.ts). Judged after the
+    // revision advance, so a stale snapshot answers REVISION_CONFLICT first,
+    // and before any write; a refusal rolls the advance back.
+    const invalid = await refusedPlacements(tx, advanced.spaceId, configId, snapshot.updates.map((object) => ({
+      id: object.id,
+      positionX: object.position.x,
+      positionZ: object.position.z,
+    })));
+    if (invalid === null) throw new Error("Space outline missing for configuration");
+    if (invalid.length > 0) return refuse({ status: "placement-out-of-bounds", invalid });
+
     if (snapshot.deletes.length > 0) {
+      // A guest plan's piece that holds a note goes only with a removal that
+      // says it was read with the notes, as on the single-piece removal
+      // (lib/guest-plan-notes.ts); the whole snapshot is refused otherwise.
+      // Its updates cannot touch a note: they never carry one, and keep the
+      // stored note (metadataForObject). Read under the row this snapshot has
+      // just advanced, and under the pieces' own locks.
+      const declared = new Set(snapshot.deletesReadWithNotes ?? []);
+      const undeclared = snapshot.deletes.filter((id) => !declared.has(id));
+      if (advanced.isPublicPreview && undeclared.length > 0) {
+        const going = await tx.select({ metadata: placedObjects.metadata }).from(placedObjects)
+          .where(and(inArray(placedObjects.id, undeclared), eq(placedObjects.configurationId, configId)))
+          .for("update");
+        if (going.some((piece) => noteOf(piece.metadata) !== null)) return refuse({ status: "held-piece-omitted" });
+      }
       await tx.delete(placedObjects).where(and(
         inArray(placedObjects.id, snapshot.deletes),
         eq(placedObjects.configurationId, configId),
@@ -418,7 +471,7 @@ export async function persistAutoSaveSnapshot(
   });
 }
 
-function autoSaveErrorPayload(result: Exclude<AutoSavePersistResult, { status: "saved" }>): Record<string, unknown> {
+export function autoSaveErrorPayload(result: Exclude<AutoSavePersistResult, { status: "saved" }>): Record<string, unknown> {
   switch (result.status) {
     case "not_found":
       return { type: "error", code: "CONFIGURATION_NOT_FOUND", message: "Configuration not found" };
@@ -434,6 +487,13 @@ function autoSaveErrorPayload(result: Exclude<AutoSavePersistResult, { status: "
         expectedRevision: result.expectedRevision,
         currentRevision: result.currentRevision,
       };
+    case "held-piece-omitted":
+      return { type: "error", code: HELD_PIECE_OMITTED_REFUSAL.code, message: HELD_PIECE_OMITTED_REFUSAL.error };
+    case "placement-out-of-bounds": {
+      // The REST routes' 422 body as a frame: the same code, words and list.
+      const body = placementOutOfBoundsBody(result.invalid);
+      return { type: "error", code: body.code, message: body.error, details: body.details };
+    }
   }
 }
 
@@ -730,7 +790,7 @@ export async function registerAutoSave(
           scheduleFlush();
           break;
         case "delete_object":
-          if (!buffer.enqueueDelete(parsed.data.expectedRevision, parsed.data.objectId)) {
+          if (!buffer.enqueueDelete(parsed.data.expectedRevision, parsed.data.objectId, parsed.data.notesIncluded === true)) {
             send({
               type: "error",
               code: "REVISION_QUEUE_MISMATCH",

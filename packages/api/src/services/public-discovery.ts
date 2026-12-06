@@ -7,6 +7,7 @@ import {
   PUBLIC_ROOM_ASK_THE_TEAM_WORDING,
   ROOM_BLOCKING_BOOKING_KINDS,
   ROOM_OPTION_BOOKING_KINDS,
+  TRADES_HALL_DATABASE_VENUE_SLUG,
   TRADES_HALL_PUBLIC_PROFILE,
   addRotaDays,
   bookingRoomStatus,
@@ -287,6 +288,53 @@ function metres(value: string): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+/** What public discovery states as a room's floor size: metres, and square metres. */
+export interface PublicRoomSize {
+  readonly widthM: number | null;
+  readonly lengthM: number | null;
+  readonly floorAreaM2: number | null;
+}
+
+/**
+ * THE ONE PLACE that decides what public discovery says about the size of a
+ * room whose stored row is its planning floor rather than a size to publish.
+ * Blake chose to keep today's figures (4 December 2026; T-793, D1 in T-773's
+ * design), which is what these entries hold.
+ *
+ * Until T-773's data release, each of Trades Hall's three shaped rooms was
+ * stored as the rectangle of its published size, and discovery published that
+ * row: its width and length, and the area of its outline. The release stores
+ * each room's drawn floor instead (Saloon 13.10 x 6.90, Reception Room
+ * 9.60 x 12.00, Robert Adam Room 11.40 x 12.70), so publishing the row would
+ * change what AI assistants are told as a side effect of a planning fix. These
+ * entries keep the figures discovery published before it, exactly: each is
+ * what describeRoom gave for the room's seed row (a test pins them to it).
+ * Height is still the row's, which the release does not change.
+ *
+ * Changing that decision is a change here alone. To publish the venue's own
+ * record, the entries take their figures from TRADES_HALL_ROOM_DIMENSIONS (the
+ * Reception Room's size withheld, so null; area only where the venue publishes
+ * one); to publish the planning floor, the entries go and the rows speak.
+ *
+ * Keyed by DATABASE venue slug, then room slug: another venue's room of the
+ * same name or slug is described from its own row.
+ */
+export const PUBLISHED_ROOM_SIZES: Readonly<Record<string, Readonly<Record<string, PublicRoomSize>>>> = {
+  [TRADES_HALL_DATABASE_VENUE_SLUG]: {
+    saloon: { widthM: 12, lengthM: 7, floorAreaM2: 84 },
+    "reception-room": { widthM: 13.4, lengthM: 11.2, floorAreaM2: 150.1 },
+    "robert-adam-room": { widthM: 9.7, lengthM: 5.6, floorAreaM2: 54.3 },
+  },
+};
+
+/** The size discovery states for a room: its venue's recorded entry (PUBLISHED_ROOM_SIZES), else its row's. */
+export function publicRoomSize(venueSlug: string, room: PublicRoomRecord): PublicRoomSize {
+  const venue = Object.prototype.hasOwnProperty.call(PUBLISHED_ROOM_SIZES, venueSlug) ? PUBLISHED_ROOM_SIZES[venueSlug] : undefined;
+  const recorded = venue !== undefined && Object.prototype.hasOwnProperty.call(venue, room.slug) ? venue[room.slug] : undefined;
+  if (recorded !== undefined) return recorded;
+  return { widthM: metres(room.widthM), lengthM: metres(room.lengthM), floorAreaM2: floorAreaM2(room.floorPlanOutline) };
+}
+
 export interface PublicCapacity {
   readonly layout: string;
   readonly label: string;
@@ -337,14 +385,15 @@ const NOT_PUBLISHED_NOTE =
 
 export function describeRoom(profile: PublicVenueProfile, room: PublicRoomRecord): PublicRoomDescription {
   const published = publishedRoomCapacity(profile, room.slug);
+  const size = publicRoomSize(profile.dbSlug, room);
   return {
     slug: room.slug,
     name: room.name,
     dimensions: {
-      widthM: metres(room.widthM),
-      lengthM: metres(room.lengthM),
+      widthM: size.widthM,
+      lengthM: size.lengthM,
       heightM: metres(room.heightM),
-      floorAreaM2: floorAreaM2(room.floorPlanOutline),
+      floorAreaM2: size.floorAreaM2,
     },
     capacities: CAPACITY_FORMATS.map((format) => {
       const figure = published === null ? null : published[format.key];
@@ -376,7 +425,10 @@ export function describeVenue(profile: PublicVenueProfile, record: PublicVenueRe
     rooms: record.rooms.map((room) => describeRoom(profile, room)),
     notes: {
       dimensions:
-        "Room dimensions are the venue's room records in Venviewer, in metres; floor area is computed from the recorded floor plan.",
+        // True for every room: most rooms' figures are their stored row and its outline's area; Trades Hall's
+        // three shaped rooms keep the figures their records gave before they were redrawn (PUBLISHED_ROOM_SIZES,
+        // T-793), which the note says.
+        "Room dimensions and floor areas are the venue's room records in Venviewer, in metres and square metres; for a few rooms, the figures those records gave before the room was redrawn.",
       capacities:
         "Capacities are only the venue's own published figures, cited with their source. A layout without one is null and marked not published; final numbers depend on the layout agreed with the venue team.",
       availability: "Use check_availability. For a room whose diary the venue team has confirmed holds every booking it has, it says what Venviewer's diary holds for each date: booked, held, or nothing on our diary (which the venue team confirms). For any other room it says to ask the venue team, and nothing about its dates. It never shows who has booked or holds a date, or why.",

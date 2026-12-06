@@ -489,7 +489,21 @@
 }
 
 .team-row__action {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
   justify-self: end;
+}
+
+/* Why an action rests (the venue's only administrator): quiet, beside it. */
+.team-row__held {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--reg-text-2);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: right;
+  text-wrap: balance;
 }
 
 .team-confirm {
@@ -733,7 +747,13 @@
   }
 
   .team-row__action {
+    justify-items: start;
     justify-self: start;
+  }
+
+  .team-row__held {
+    max-width: none;
+    text-align: left;
   }
 }
 

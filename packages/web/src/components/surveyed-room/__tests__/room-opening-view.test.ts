@@ -8,7 +8,14 @@ import { computeBoundingBox, resolveRoomGeometry } from "../../../data/room-geom
 import { computeCameraTarget, computeDefaultCameraPosition, computeDistanceLimits } from "../../../lib/camera-rig.js";
 import { buildRoomFrame } from "../room-frame.js";
 import { buildRoomGeometry, surfaceBounds, type RoomGeometry, type SurfaceGeometry } from "../room-geometry.js";
-import { OPENING_FRAME_MARGIN, OPENING_POSE_MIN_ASPECT, surveyedRoomOpeningPose, type RoomOpeningPose } from "../room-opening-view.js";
+import {
+  OPENING_FRAME_MARGIN,
+  OPENING_POSE_MIN_ASPECT,
+  surveyedRoomChosenOpening,
+  surveyedRoomOpening,
+  surveyedRoomOpeningPose,
+  type RoomOpeningPose,
+} from "../room-opening-view.js";
 import { parseSurveyRecord } from "../survey-record.js";
 
 const SALOON = parseSurveyRecord(JSON.parse(
@@ -123,5 +130,69 @@ describe("the planner's opening view of a surveyed room", () => {
     expect(distance(deeper)).toBeGreaterThan(distance(pose));
     const { across, up } = reach(deeper, corners(recessed.walls, recessed.floor), OPENING_POSE_MIN_ASPECT);
     expect(Math.max(across, up)).toBeCloseTo(IN_FRAME, 6);
+  });
+});
+
+/** A view of the Saloon chosen on a render: straight on from the fireplace side, its three windows centred. */
+const CHOSEN: RoomOpeningPose = { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] };
+/** The window it was chosen on, 1536 by 704. */
+const CHOSEN_ON = 1536 / 704;
+
+/** The unit vector from a pose's target back to its camera. */
+const backwards = (pose: RoomOpeningPose): Vector3 => new Vector3(...pose.position).sub(new Vector3(...pose.target)).normalize();
+
+describe("a room's own chosen opening view", () => {
+  const opening = surveyedRoomChosenOpening(ROOM, CHOSEN, SALOON_DATA, FOV);
+  const box = corners(ROOM.walls, ROOM.floor);
+
+  it.each([
+    ["the window it was chosen on", CHOSEN_ON],
+    ["a 21:9 screen", 21 / 9],
+    ["a 16:9 screen", 16 / 9],
+  ])("is exactly the pose chosen on %s, which holds the room there", (_name, aspect) => {
+    expect(opening(aspect)).toEqual(CHOSEN);
+    const { across, up } = reach(CHOSEN, box, aspect);
+    expect(Math.max(across, up)).toBeLessThanOrEqual(IN_FRAME);
+  });
+
+  it.each([
+    ["the narrowest landscape screen the rig gives it", OPENING_POSE_MIN_ASPECT],
+    ["a 3:2 laptop", 3 / 2],
+  ])("stands further back along the same line on %s, until every corner of the room is in frame", (_name, aspect) => {
+    const pose = opening(aspect);
+    expect(pose.target).toEqual(CHOSEN.target);
+    expect(backwards(pose).distanceTo(backwards(CHOSEN))).toBeLessThan(1e-12);
+    expect(distance(pose)).toBeGreaterThan(distance(CHOSEN));
+    const { across, up } = reach(pose, box, aspect);
+    expect(across).toBeLessThanOrEqual(IN_FRAME + 1e-9);
+    expect(up).toBeLessThanOrEqual(IN_FRAME + 1e-9);
+    // Fitted, not merely far: the room comes to the margin on the axis that binds, here its width on the screen.
+    expect(across).toBeCloseTo(IN_FRAME, 6);
+  });
+
+  it("is never nearer than the pose chosen", () => {
+    // A pose chosen from further back than the room needs on any landscape window is the one opened on every window.
+    const at = new Vector3(...CHOSEN.target).addScaledVector(backwards(CHOSEN), 20);
+    const far: RoomOpeningPose = { position: [at.x, at.y, at.z], target: CHOSEN.target };
+    const fromFar = surveyedRoomChosenOpening(ROOM, far, SALOON_DATA, FOV);
+    for (const aspect of [OPENING_POSE_MIN_ASPECT, 3 / 2, 16 / 9, CHOSEN_ON]) expect(fromFar(aspect)).toEqual(far);
+  });
+
+  it("is held at the camera's limit for the room", () => {
+    // A room whose data is much smaller than its survey: the camera may stand no more than 15 m back, and the
+    // narrowest window would need it 16 m back to hold the room.
+    const small: SpaceDimensions = { width: 6, length: 4, height: 3 };
+    const held = surveyedRoomChosenOpening(ROOM, CHOSEN, small, FOV)(OPENING_POSE_MIN_ASPECT);
+    expect(distance(held)).toBeCloseTo(computeDistanceLimits(small).maxDistance, 9);
+    expect(backwards(held).distanceTo(backwards(CHOSEN))).toBeLessThan(1e-12);
+    expect(reach(held, box, OPENING_POSE_MIN_ASPECT).across).toBeGreaterThan(IN_FRAME);
+  });
+
+  it("is what the rig is handed only where an entry names it: without one the planner's composition stands", () => {
+    expect(surveyedRoomOpening(ROOM, null, SALOON_DATA, FOV)).toEqual(surveyedRoomOpeningPose(ROOM, SALOON_DATA, FOV));
+    const handed = surveyedRoomOpening(ROOM, CHOSEN, SALOON_DATA, FOV);
+    if (typeof handed !== "function") throw new Error("a chosen view is fitted to each window");
+    expect(handed(CHOSEN_ON)).toEqual(CHOSEN);
+    expect(handed(OPENING_POSE_MIN_ASPECT)).toEqual(opening(OPENING_POSE_MIN_ASPECT));
   });
 });

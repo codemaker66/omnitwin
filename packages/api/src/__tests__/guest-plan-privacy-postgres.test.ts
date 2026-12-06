@@ -465,10 +465,13 @@ describe.skipIf(target === undefined)("who can find and read a guest's plan, thr
   it("still lets venue staff, signed in, remove a piece that holds a note", async () => {
     const { plan, bare } = await planWithOneNote("198.51.100.4");
     const staff = { id: staffId, email: `${staffId}@guest-privacy.invalid`, role: "staff", platformRole: "none", venueId };
+    // The planner reads a guest plan again through the signed-in route, which
+    // shows staff every note, before it saves there, and says so
+    // (signed-in-guest-notes-postgres covers a save that does not).
     const response = await server.inject({
       method: "POST", url: `/configurations/${plan.id}/objects/batch`,
       headers: { authorization: `Bearer ${JSON.stringify(staff)}` },
-      payload: { expectedRevision: plan.revision, objects: [piece(4, undefined, bare.id)] },
+      payload: { expectedRevision: plan.revision, objects: [piece(4, undefined, bare.id)], notesIncluded: true },
     });
     expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
     expect(notesByPosition((await asMade(plan)).objects)).toEqual({ 4: null });

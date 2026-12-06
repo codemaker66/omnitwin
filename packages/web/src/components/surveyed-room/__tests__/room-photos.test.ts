@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClampToEdgeWrapping, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from "three";
 import { float, uv } from "three/tsl";
 import { parseSurveyRecord } from "../survey-record.js";
+import { recordWithThings } from "./fixtures/thing-file.js";
 
 // The photographs decode through createImageBitmap, off the main thread; a
 // fake loader stands in for it here and records what it was asked to do.
@@ -34,9 +35,10 @@ vi.mock("three", async (importOriginal) => {
 const { RoomPhotos, roomPhotoFile, roomPhotoSources, ROOM_PLACEHOLDER_TONE } = await import("../room-photos.js");
 type RoomPhotoSource = import("../room-photos.js").RoomPhotoSource;
 
-const SALOON = parseSurveyRecord(JSON.parse(
-  readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8"),
-));
+const SALOON_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
+const SALOON = parseSurveyRecord(JSON.parse(SALOON_TEXT));
+/** The Saloon with the fixture's two things standing in it: a piano, then a counter. */
+const FURNISHED = parseSurveyRecord(recordWithThings(SALOON_TEXT));
 const ENTRY = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 3 };
 
 /** A decoded image, with its close() kept apart for assertions. */
@@ -84,6 +86,19 @@ describe("which size of a photograph a device takes", () => {
   it("leaves out a surface that publishes no photograph", () => {
     const bare = { ...SALOON, floor: { ...SALOON.floor, files: [] } };
     expect(roomPhotoSources(bare, ENTRY, 1).map((source) => source.kind)).toEqual(["walls", "ceiling"]);
+  });
+
+  it("adds the picture of each thing that stands in the room, after the surfaces' and at its one size", () => {
+    const full = roomPhotoSources(FURNISHED, ENTRY, 1);
+    expect(full.slice(0, 3)).toEqual(roomPhotoSources(SALOON, ENTRY, 1));
+    expect(full.slice(3)).toEqual([
+      { kind: "thing", thing: "piano", file: "thing-piano.webp", url: "/rooms/saloon/survey-2026-07-11/thing-piano.webp?r=3" },
+      { kind: "thing", thing: "counter", file: "thing-counter.webp", url: "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=3" },
+    ]);
+    // A thing's picture is published once: a device that takes the smaller photographs takes the same picture.
+    expect(roomPhotoSources(FURNISHED, ENTRY, 0.5).map((source) => source.file)).toEqual([
+      "walls-2048.webp", "ceiling-915.webp", "floor-732.webp", "thing-piano.webp", "thing-counter.webp",
+    ]);
   });
 });
 
@@ -223,5 +238,104 @@ describe("RoomPhotos", () => {
     expect(second).toEqual([["walls-4096.webp", true]]);
     photos.dispose();
     expect(fresh.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("RoomPhotos, for the things that stand in a room", () => {
+  it("keeps a thing's picture on a placeholder of its own, then shows it decoded and uploaded as the photographs are", () => {
+    const photos = new RoomPhotos();
+    const piano = photos.sampleThing("piano", uv());
+    const counter = photos.sampleThing("counter", uv());
+    const walls = photos.sample("walls", uv());
+    const resting = { piano: piano.value, counter: counter.value, walls: walls.value };
+    // Each its own, in the plain tone every surface starts in, and filtered as a surface's is.
+    expect(new Set(Object.values(resting)).size).toBe(3);
+    const tone = resting.piano.image as { readonly data: Uint8Array; readonly width: number; readonly height: number };
+    expect(Array.from(tone.data)).toEqual([...ROOM_PLACEHOLDER_TONE, 255]);
+    expect([tone.width, tone.height]).toEqual([1, 1]);
+    expect(resting.piano.magFilter).toBe(LinearFilter);
+    expect(resting.piano.minFilter).toBe(LinearFilter);
+    expect(resting.piano.colorSpace).toBe(SRGBColorSpace);
+
+    const settled: [string, boolean][] = [];
+    const sources = roomPhotoSources(FURNISHED, ENTRY, 1);
+    photos.load(sources, (source, loaded) => { settled.push([source.file, loaded]); });
+    // One loader for the room's five images: a thing's picture is decoded with the photographs' own options.
+    expect(recorded.options).toEqual([{ imageOrientation: "flipY", premultiplyAlpha: "none" }]);
+    expect(recorded.loads.map((load) => load.url)).toEqual(sources.map((source) => source.url));
+    expect(recorded.loads).toHaveLength(5);
+
+    const decoded = bitmap();
+    loadFor("thing-piano").onLoad(decoded.image);
+    expect(piano.value.image).toBe(decoded.image);
+    expect(piano.value.flipY).toBe(false);
+    expect(piano.value.colorSpace).toBe(SRGBColorSpace);
+    expect(piano.value.generateMipmaps).toBe(true);
+    expect(piano.value.minFilter).toBe(LinearMipmapLinearFilter);
+    expect(piano.value.magFilter).toBe(LinearFilter);
+    expect(piano.value.wrapS).toBe(ClampToEdgeWrapping);
+    expect(piano.value.wrapT).toBe(ClampToEdgeWrapping);
+    expect(piano.value.anisotropy).toBe(8);
+    expect(settled).toEqual([["thing-piano.webp", true]]);
+    // Only the piano changed, and a node made later samples its picture too.
+    expect(counter.value).toBe(resting.counter);
+    expect(walls.value).toBe(resting.walls);
+    expect(photos.sampleThing("piano", uv()).value.image).toBe(decoded.image);
+    photos.dispose();
+  });
+
+  it("leaves a thing in its plain tone when its picture fails, and says so", () => {
+    const photos = new RoomPhotos();
+    const counter = photos.sampleThing("counter", uv());
+    const placeholder = counter.value;
+    const settled: [string, boolean][] = [];
+    photos.load(roomPhotoSources(FURNISHED, ENTRY, 1), (source, loaded) => { settled.push([source.file, loaded]); });
+    loadFor("thing-counter").onError();
+    expect(counter.value).toBe(placeholder);
+    expect(settled).toEqual([["thing-counter.webp", false]]);
+    photos.dispose();
+  });
+
+  it("keeps a thing's picture apart from a surface's photograph, whatever the thing's id", () => {
+    const photos = new RoomPhotos();
+    const surface = photos.sample("walls", uv());
+    // A thing may be called anything, a surface's own name included.
+    const thing = photos.sampleThing("walls", uv());
+    expect(thing.value).not.toBe(surface.value);
+    const sources: RoomPhotoSource[] = [
+      { kind: "walls", file: "walls-4096.webp", url: "/rooms/saloon/staged/walls-4096.webp?r=1" },
+      { kind: "thing", thing: "walls", file: "thing-walls.webp", url: "/rooms/saloon/staged/thing-walls.webp?r=1" },
+    ];
+    photos.load(sources, () => undefined);
+    const atlas = bitmap();
+    loadFor("/walls-4096").onLoad(atlas.image);
+    expect(surface.value.image).toBe(atlas.image);
+    expect(thing.value.image).not.toBe(atlas.image);
+    const picture = bitmap();
+    loadFor("/thing-walls").onLoad(picture.image);
+    expect(thing.value.image).toBe(picture.image);
+    expect(surface.value.image).toBe(atlas.image);
+    photos.dispose();
+  });
+
+  it("frees a thing's picture, its bitmap and its placeholder with the rest, and puts the thing back on its placeholder", () => {
+    const photos = new RoomPhotos();
+    const piano = photos.sampleThing("piano", uv());
+    const placeholder = piano.value;
+    const freed: string[] = [];
+    placeholder.addEventListener("dispose", () => { freed.push("piano placeholder"); });
+    photos.load(roomPhotoSources(FURNISHED, ENTRY, 1), () => undefined);
+    const kept = bitmap();
+    loadFor("thing-piano").onLoad(kept.image);
+    piano.value.addEventListener("dispose", () => { freed.push("piano picture"); });
+    photos.dispose();
+    expect(freed.sort()).toEqual(["piano picture", "piano placeholder"]);
+    expect(kept.close).toHaveBeenCalledTimes(1);
+    expect(piano.value).toBe(placeholder);
+    // One that lands after is closed, and shown to nobody.
+    const late = bitmap();
+    loadFor("thing-counter").onLoad(late.image);
+    expect(late.close).toHaveBeenCalledTimes(1);
+    expect(photos.sampleThing("counter", uv()).value.image).not.toBe(late.image);
   });
 });

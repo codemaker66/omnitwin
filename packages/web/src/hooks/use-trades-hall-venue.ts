@@ -13,16 +13,28 @@ import { getVenue } from "../api/spaces.js";
 const TRADES_HALL_SLUGS: ReadonlySet<string> = new Set([TRADES_HALL_VENUE_SLUG, "trades-hall-glasgow"]);
 
 const reads = new Map<string, Promise<boolean>>();
+const slugReads = new Map<string, Promise<string>>();
 
 /** Whether a venue slug is Trades Hall's. */
 export function isTradesHallVenueSlug(slug: string): boolean {
   return TRADES_HALL_SLUGS.has(slug);
 }
 
+/** The venue's database slug, read once per venue; both reads share it. */
+function readVenueSlug(venueId: string): Promise<string> {
+  const existing = slugReads.get(venueId);
+  if (existing !== undefined) return existing;
+  const read = getVenue(venueId).then((venue) => venue.slug);
+  slugReads.set(venueId, read);
+  // A failed read may be retried by the next caller.
+  void read.catch(() => { slugReads.delete(venueId); });
+  return read;
+}
+
 function readTradesHall(venueId: string): Promise<boolean> {
   const existing = reads.get(venueId);
   if (existing !== undefined) return existing;
-  const read = getVenue(venueId).then((venue) => isTradesHallVenueSlug(venue.slug));
+  const read = readVenueSlug(venueId).then(isTradesHallVenueSlug);
   reads.set(venueId, read);
   // A failed read may be retried by the next caller.
   void read.catch(() => { reads.delete(venueId); });
@@ -37,9 +49,41 @@ export function rememberTradesHallVenue(venueId: string, tradesHall: boolean): v
   reads.set(venueId, Promise.resolve(tradesHall));
 }
 
+/** Answers both reads for a venue from its database slug, without reading it; for tests. */
+export function rememberVenueSlug(venueId: string, slug: string): void {
+  slugReads.set(venueId, Promise.resolve(slug));
+  reads.set(venueId, Promise.resolve(isTradesHallVenueSlug(slug)));
+}
+
 /** Forgets every read; for tests. */
 export function resetTradesHallVenueReads(): void {
   reads.clear();
+  slugReads.clear();
+}
+
+/** A venue's database slug as far as it is known: still being read, read, or not readable (or no venue). */
+export type VenueSlugRead =
+  | { readonly status: "reading" }
+  | { readonly status: "read"; readonly slug: string }
+  | { readonly status: "unknown" };
+
+/**
+ * The venue's database slug, for a rule keyed by it exactly as the API keys
+ * it (one spelling, unlike {@link isTradesHallVenueSlug}'s two).
+ */
+export function useVenueSlug(venueId: string | null): VenueSlugRead {
+  const [result, setResult] = useState<{ readonly venueId: string; readonly read: VenueSlugRead } | null>(null);
+  useEffect(() => {
+    if (venueId === null) return undefined;
+    let current = true;
+    void readVenueSlug(venueId).then(
+      (slug) => { if (current) setResult({ venueId, read: { status: "read", slug } }); },
+      () => { if (current) setResult({ venueId, read: { status: "unknown" } }); },
+    );
+    return () => { current = false; };
+  }, [venueId]);
+  if (venueId === null) return { status: "unknown" };
+  return result?.venueId === venueId ? result.read : { status: "reading" };
 }
 
 /**

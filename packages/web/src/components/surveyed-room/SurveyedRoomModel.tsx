@@ -9,16 +9,23 @@
 // included (room-visibility.ts), so a camera outside the room sees in past
 // the walls nearest it with nothing of them left floating.
 //
-// The surfaces are there from the first frame, in a plain tone; the
-// photographs follow in the background and are swapped in as each arrives
-// (room-photos.ts). `onPhotoProgress` says how many this device loads and how
-// many have arrived or failed, by name: a caller shows that through the
-// shared Activity component and can say when a photograph did not load.
+// What stands in the room and stays in it (the record's `things`: the
+// Saloon's piano, its counter) is one more draw each, a mesh cut from the
+// scan wearing its own picture, both sides drawn. A thing is inside the room,
+// so the camera's side takes none of it away: it is drawn from wherever the
+// camera stands, and like the room it is never selected.
 //
-// Everything on the GPU is made here and freed here: the three geometries,
-// the three materials and the photographs go when the room, the photograph
-// quality or the component does. Frames are drawn on demand: one is asked for
-// when a photograph arrives or the grade changes.
+// The surfaces and the things are there from the first frame, in a plain
+// tone; the photographs, the things' pictures among them, follow in the
+// background and are swapped in as each arrives (room-photos.ts).
+// `onPhotoProgress` says how many this device loads and how many have arrived
+// or failed, by name: a caller shows that through the shared Activity
+// component and can say when a photograph did not load.
+//
+// Everything on the GPU is made here and freed here: the geometries, the
+// materials and the photographs go when the room, the photograph quality or
+// the component does. Frames are drawn on demand: one is asked for when a
+// photograph arrives or the grade changes.
 //
 // Version 1 leaves out, on purpose, what the Grand Hall's own model has: the
 // walls' 2 mm detail, relighting by baked light, the cutaway's wall bodies
@@ -43,13 +50,13 @@ import type { SurveyedRoom } from "./use-surveyed-room.js";
 /** The room itself is never selected, so a press does not test its triangles (lib/raycast-gate.ts). */
 const ROOM_USER_DATA = { [SELECTION_PICK_IGNORED]: true };
 
-/** How a room's photographs stand: counted as files, never estimated. */
+/** How a room's photographs stand, its things' pictures among them: counted as files, never estimated. */
 export interface SurveyedRoomPhotoProgress {
-  /** The photographs this device loads for the room. */
+  /** The photographs this device loads for the room: its surfaces', and one a thing that stands in it. */
   readonly expected: number;
   /** Those that have arrived or failed. */
   readonly settled: number;
-  /** The files that failed; their surfaces stay in the plain tone. */
+  /** The files that failed; their surfaces, or their things, stay in the plain tone. */
   readonly failed: readonly string[];
 }
 
@@ -75,15 +82,22 @@ export function SurveyedRoomModel({ room, photoQuality, grade, onPhotoProgress }
   const deviceFinish = useHallFinish();
   const quality = photoQuality ?? deviceFinish.photoQuality;
 
-  const buffers = useMemo(() => createRoomBuffers(room.geometry), [room]);
+  const buffers = useMemo(() => createRoomBuffers(room.geometry, room.things), [room]);
   useEffect(() => () => { buffers.dispose(); }, [buffers]);
 
   // The photographs belong to the room and the device's quality; the materials sample them.
   const photos = useMemo(() => new RoomPhotos(), [quality, room]);
   useEffect(() => () => { photos.dispose(); }, [photos]);
   const uniforms = useMemo(() => new RoomGradeUniforms(), []);
-  const materials = useMemo(() => createRoomMaterials(photos, uniforms), [photos, uniforms]);
+  const materials = useMemo(() => createRoomMaterials(photos, uniforms, room.things.map((thing) => thing.id)), [photos, room, uniforms]);
   useEffect(() => () => { disposeRoomMaterials(materials); }, [materials]);
+  // Each thing with the geometry and the material made for it. Both lists are made from the room's
+  // own, one entry a thing and in its order, so neither is ever short of one.
+  const things = room.things.flatMap((thing, index) => {
+    const geometry = buffers.things[index];
+    const material = materials.things[index];
+    return geometry === undefined || material === undefined ? [] : [{ id: thing.id, geometry, material }];
+  });
 
   // Before the first frame, and whenever a value changes.
   const exposure = grade?.exposure ?? 1;
@@ -165,6 +179,10 @@ export function SurveyedRoomModel({ room, photoQuality, grade, onPhotoProgress }
       <mesh name="surveyed-room-walls" geometry={buffers.walls} material={materials.walls} frustumCulled={false} userData={ROOM_USER_DATA} />
       <mesh ref={ceilingMesh} name="surveyed-room-ceiling" geometry={buffers.ceiling} material={materials.ceiling} frustumCulled={false} userData={ROOM_USER_DATA} />
       <mesh name="surveyed-room-floor" geometry={buffers.floor} material={materials.floor} frustumCulled={false} userData={ROOM_USER_DATA} />
+      {/* What stands in the room: always drawn, whichever walls the camera's side has taken away. */}
+      {things.map((thing) => (
+        <mesh key={thing.id} name={`surveyed-room-thing-${thing.id}`} geometry={thing.geometry} material={thing.material} frustumCulled={false} userData={ROOM_USER_DATA} />
+      ))}
     </group>
   );
 }
