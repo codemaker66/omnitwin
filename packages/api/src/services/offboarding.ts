@@ -8,8 +8,8 @@ import { normalizeAuthEmail } from "../middleware/auth-email.js";
 // user.deleted webhook, routes/webhooks.ts, #499) and removing them from a
 // venue's team (services/venue-team-removal.ts, T-802). Each runs inside the
 // caller's transaction, under the email's lock (lockAuthEmail) and with the
-// users row held FOR UPDATE. The deletion takes every invitation and
-// membership the email and row have; the removal keeps to one venue's, by
+// users row locked. The deletion takes every layout, enquiry, invitation and
+// membership the row and email have; the removal keeps to one venue's, by
 // passing `atVenue`. Without it each statement is exactly the deletion's
 // (clerk-offboarding-persistence.test.ts pins their text).
 // ---------------------------------------------------------------------------
@@ -29,8 +29,11 @@ export interface ReleasedWork {
 }
 
 /**
- * Every layout and enquiry the row owns, at any venue, stops being its.
- * Owning a layout linked to an event is what admits a customer to that event
+ * Every layout and enquiry the row owns stops being its: at every venue for
+ * the deletion, whose account is gone; with `atVenue`, at that venue only, for
+ * a removal from its team, so the person keeps, as a customer, what they own
+ * at any other venue (their own plans there and the events those admit them
+ * to). Owning a layout linked to an event is what admits a customer to that event
  * (clientHoldsEventLink), so a layout made by a member of staff would
  * otherwise admit the person, as a customer, to the event's schedule, client
  * threads, room's day, window proposals and requests. Owned by nobody, a
@@ -45,11 +48,15 @@ export interface ReleasedWork {
  * the venue's inbox and its recent and upcoming lists, which never read the
  * owner (it has no guest email, so it is on no lead profile).
  */
-export async function releaseOwnedWork(tx: OffboardingTransaction, userId: string): Promise<ReleasedWork> {
-  const layouts = await tx.update(configurations)
-    .set({ userId: null }).where(eq(configurations.userId, userId)).returning({ id: configurations.id });
-  const ownEnquiries = await tx.update(enquiries)
-    .set({ userId: null }).where(eq(enquiries.userId, userId)).returning({ id: enquiries.id });
+export async function releaseOwnedWork(tx: OffboardingTransaction, userId: string, atVenue?: string): Promise<ReleasedWork> {
+  const layouts = await tx.update(configurations).set({ userId: null })
+    .where(atVenue === undefined ? eq(configurations.userId, userId)
+      : and(eq(configurations.userId, userId), eq(configurations.venueId, atVenue)))
+    .returning({ id: configurations.id });
+  const ownEnquiries = await tx.update(enquiries).set({ userId: null })
+    .where(atVenue === undefined ? eq(enquiries.userId, userId)
+      : and(eq(enquiries.userId, userId), eq(enquiries.venueId, atVenue)))
+    .returning({ id: enquiries.id });
   return { layoutIds: layouts.map((layout) => layout.id), enquiryIds: ownEnquiries.map((enquiry) => enquiry.id) };
 }
 

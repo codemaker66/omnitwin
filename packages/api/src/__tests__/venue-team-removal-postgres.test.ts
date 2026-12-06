@@ -219,14 +219,15 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     }
   }
 
-  it("takes a member off the team, their layouts and enquiries to the venue, and this venue's grants with them", async () => {
+  it("takes a member off the team, this venue's layouts and enquiries to the venue, and this venue's grants with them", async () => {
     const venue = await venueWithEvent();
     const elsewhere = await venueWithEvent();
     const leaving = await person(venue.venueId, "staff");
     const colleague = await person(venue.venueId, "staff");
     const layoutId = await layout(venue, leaving.id);
-    // One made at another venue and linked to its event: a customer's link there too, after the removal.
+    // Their own plan at another venue, as that venue's customer: a layout linked to its event, and an enquiry from it.
     const elsewhereLayoutId = await layout(elsewhere, leaving.id);
+    const elsewhereEnquiryId = await enquiryFrom(elsewhere, elsewhereLayoutId, leaving.id);
     const enquiryId = await enquiryFrom(venue, layoutId, leaving.id);
     const colleagueLayoutId = await layout(venue, colleague.id, false);
     const colleagueEnquiryId = await enquiryFrom(venue, colleagueLayoutId, colleague.id);
@@ -260,26 +261,30 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     expect(await membershipStatuses([active, neverConnected, colleagues]))
       .toEqual({ [active]: "removed", [neverConnected]: "removed", [colleagues]: "active" });
 
-    // Their layouts and enquiry belong to the venues now; the colleague's stay the colleague's.
+    // This venue's layout and enquiry belong to the venue now; the colleague's stay the colleague's, and
+    // what they own at the other venue stays theirs: a removal from one team changes nothing elsewhere.
     expect(await layoutOwners([layoutId, elsewhereLayoutId, colleagueLayoutId]))
-      .toEqual({ [layoutId]: null, [elsewhereLayoutId]: null, [colleagueLayoutId]: colleague.id });
+      .toEqual({ [layoutId]: null, [elsewhereLayoutId]: leaving.id, [colleagueLayoutId]: colleague.id });
     expect(await enquiryOwner(enquiryId)).toBeNull();
+    expect(await enquiryOwner(elsewhereEnquiryId)).toBe(leaving.id);
     expect(await enquiryOwner(colleagueEnquiryId)).toBe(colleague.id);
 
-    // The same Clerk account signs in as a customer with no venue, and is refused every event its layouts were linked to.
+    // The same Clerk account signs in as a customer with no venue, and is refused this venue's event its layout was linked to.
     const back = await getUserByClerkId(db, leaving.clerkId, leaving.email);
     expect(back).toMatchObject({ id: leaving.id, role: "client", venueId: null, platformRole: "none" });
     if (back === null) throw new Error("The removed person was refused a sign-in");
-    for (const where of [venue, elsewhere]) {
-      // The client schedule, the client-facing threads, the room's day, a HOLD window proposal and a request.
-      expect(await loadClientEventSchedule(db, back.id, where.eventId)).toBeNull();
-      expect(await clientConversationSnapshot(db, back, where.eventId, 0)).toMatchObject({ ok: false, status: 403 });
-      expect(await loadRoomDay(db, back, where.eventId, { spaceId: where.roomId, day: DAY })).toMatchObject({ ok: false, status: 403 });
-      expect(await proposeWindowCore(db, back, where.eventId, { spaceId: where.roomId, startsAt: at("10:00"), endsAt: at("12:00"),
-        idempotencyKey: randomUUID() })).toMatchObject({ ok: false, status: 403 });
-      expect(await createClientRequestCore(db, back, where.eventId, { bookingId: where.bookingId, kind: "access", urgency: "routine",
-        idempotencyKey: randomUUID() })).toMatchObject({ ok: false, status: 403 });
-    }
+    // The client schedule, the client-facing threads, the room's day, a HOLD window proposal and a request.
+    expect(await loadClientEventSchedule(db, back.id, venue.eventId)).toBeNull();
+    expect(await clientConversationSnapshot(db, back, venue.eventId, 0)).toMatchObject({ ok: false, status: 403 });
+    expect(await loadRoomDay(db, back, venue.eventId, { spaceId: venue.roomId, day: DAY })).toMatchObject({ ok: false, status: 403 });
+    expect(await proposeWindowCore(db, back, venue.eventId, { spaceId: venue.roomId, startsAt: at("10:00"), endsAt: at("12:00"),
+      idempotencyKey: randomUUID() })).toMatchObject({ ok: false, status: 403 });
+    expect(await createClientRequestCore(db, back, venue.eventId, { bookingId: venue.bookingId, kind: "access", urgency: "routine",
+      idempotencyKey: randomUUID() })).toMatchObject({ ok: false, status: 403 });
+    // At the other venue they are still that venue's customer: their schedule, threads and room's day open as before.
+    expect((await loadClientEventSchedule(db, back.id, elsewhere.eventId))?.layouts.map((linked) => linked.id)).toEqual([elsewhereLayoutId]);
+    expect(await clientConversationSnapshot(db, back, elsewhere.eventId, 0)).not.toHaveProperty("ok", false);
+    expect(await loadRoomDay(db, back, elsewhere.eventId, { spaceId: elsewhere.roomId, day: DAY })).not.toHaveProperty("ok", false);
     // Still linked, and still the venue floor's to open; the enquiry opens to the venue, not to them.
     expect((await loadClientEventSchedule(db, venue.admin.id, venue.eventId))?.layouts.map((linked) => linked.id)).toEqual([layoutId]);
     expect(canAccessResource(back, null, venue.venueId)).toBe(false);
@@ -299,9 +304,8 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     expect(record).toMatchObject({ actorUserId: venue.admin.id, action: "venue_team.member_removed", targetType: "user",
       summary: `Removed ${leaving.email} (staff) from the venue's team` });
     expect(record?.metadata).toEqual({ venueId: venue.venueId, role: "staff",
-      layoutIds: expect.arrayContaining([layoutId, elsewhereLayoutId]), enquiryIds: [enquiryId],
+      layoutIds: [layoutId], enquiryIds: [enquiryId],
       membershipIds: expect.arrayContaining([active, neverConnected]), invitationIds: [upgrade] });
-    expect(record?.metadata?.["layoutIds"]).toHaveLength(2);
     expect(record?.metadata?.["membershipIds"]).toHaveLength(2);
     expect(await clerkAccountDeleted(db, leaving.clerkId)).toBe(false);
   });

@@ -17,8 +17,13 @@ import {
 //   - the row becomes a customer with no venue (role client). It keeps its
 //     clerk_id, email and platform role, writes no deleted-account record,
 //     and so still signs in, as a customer;
-//   - every layout and enquiry it owns, at any venue, loses its owner and so
-//     becomes its venue's (releaseOwnedWork says why);
+//   - every layout and enquiry it owns at this venue loses its owner and so
+//     becomes the venue's (releaseOwnedWork says why). What it owns at any
+//     other venue stays its own, with the customer access that brings: a
+//     removal from one venue's team changes nothing at another venue. (A
+//     person who was once another venue's staff may still own layouts made
+//     there; that is older than this removal, which neither creates nor
+//     fixes it.);
 //   - this venue's pending invitations for the email are revoked, and the
 //     row's active and invited memberships in this venue's workspaces, with
 //     the email's never-connected invited ones there, removed. Another
@@ -139,7 +144,7 @@ async function removeOnce(
 
   const email = emailKey(row.email);
   await tx.update(users).set({ role: "client", venueId: null, updatedAt: now }).where(eq(users.id, row.id));
-  const work = await releaseOwnedWork(tx, row.id);
+  const work = await releaseOwnedWork(tx, row.id, venueId);
   const invitationIds = await revokePendingInvitations(tx, email, now, venueId);
   const membershipIds = await removeMemberships(tx, row.id, email, now, venueId);
   const taken: TakenFromMember = { role: row.role, layoutIds: work.layoutIds, enquiryIds: work.enquiryIds, membershipIds, invitationIds };

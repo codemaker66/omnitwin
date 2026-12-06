@@ -107,7 +107,11 @@ const LEAVING: Row = { id: "user-row-1", email: address("leaving"), role: "staff
 const WHEN = new Date("2026-12-06T09:00:00.000Z");
 const REQUEST = { venueId: VENUE, userId: LEAVING.id, actorUserId: "actor-1" } as const;
 
-const INVITATIONS_STATEMENT = 'update "user_invitations" set "status" = $1, "updated_at" = $2 where ("user_invitations"."email" = $3 and '
+const LAYOUTS_STATEMENT = 'update "configurations" set "user_id" = $1 where ("configurations"."user_id" = $2 and '
+  + '"configurations"."venue_id" = $3) returning "id"';
+const ENQUIRIES_STATEMENT = 'update "enquiries" set "user_id" = $1 where ("enquiries"."user_id" = $2 and '
+  + '"enquiries"."venue_id" = $3) returning "id"';
+const INVITATIONS_STATEMENT ='update "user_invitations" set "status" = $1, "updated_at" = $2 where ("user_invitations"."email" = $3 and '
   + '"user_invitations"."status" = $4 and "user_invitations"."accepted_at" is null and "user_invitations"."venue_id" = $5) returning "id"';
 const MEMBERSHIPS_STATEMENT = 'update "workspace_memberships" set "status" = $1, "updated_at" = $2 where '
   + '((("workspace_memberships"."user_id" = $3 and "workspace_memberships"."status" in ($4, $5)) or '
@@ -144,10 +148,11 @@ describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
     // A customer with no venue; the Clerk account, email and platform role are not written.
     expect(only(sent, "demote").text).toBe('update "users" set "role" = $1, "venue_id" = $2, "updated_at" = $3 where "users"."id" = $4');
     expect(only(sent, "demote").params).toEqual(["client", null, WHEN.toISOString(), LEAVING.id]);
-    // The deletion's own statements for the work (clerk-offboarding-persistence pins them too).
-    expect(only(sent, "layouts").params).toEqual([null, LEAVING.id]);
-    expect(only(sent, "enquiries").params).toEqual([null, LEAVING.id]);
-    // Kept to this venue.
+    // Every statement after the demotion is kept to this venue: the work they own elsewhere stays theirs.
+    expect(only(sent, "layouts").text).toBe(LAYOUTS_STATEMENT);
+    expect(only(sent, "layouts").params).toEqual([null, LEAVING.id, VENUE]);
+    expect(only(sent, "enquiries").text).toBe(ENQUIRIES_STATEMENT);
+    expect(only(sent, "enquiries").params).toEqual([null, LEAVING.id, VENUE]);
     expect(only(sent, "invitations").text).toBe(INVITATIONS_STATEMENT);
     expect(only(sent, "invitations").params).toEqual(["revoked", WHEN.toISOString(), LEAVING.email, "pending", VENUE]);
     expect(only(sent, "memberships").text).toBe(MEMBERSHIPS_STATEMENT);
