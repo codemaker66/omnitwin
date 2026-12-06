@@ -2879,7 +2879,8 @@ useEditorStore.subscribe((state, previous) => {
   // message and proposal link never reach the next layout opened in this tab
   // (audit editor-cockpit-2-1, web-lib-state-6). The lighting rig is saved
   // nowhere and every plan opens with an empty one: a rig put in for one
-  // layout never feeds the next one's Costs, Power and Rigging lenses.
+  // layout never feeds the lenses that read the rig (Lighting, Costs, Power,
+  // Rigging, Ops) on the next one.
   if (state.configId !== previous.configId) {
     useCockpitStore.getState().setPlannedGuestCount(null);
     useShareStore.getState().reset();
