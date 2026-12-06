@@ -340,8 +340,14 @@ export class MeshBuilder {
    * where the profile turns by more than `crease` radians: there the faces
    * either side keep their own (a drum's rim, a shaft's foot), from two rings
    * at the one point.
+   *
+   * With `onBand`, every inner point has two rings, one for the band under it
+   * and one for the band over it, with the same normals as without, so each
+   * band between two points is its own run of vertices; onBand(j) is called
+   * before band j's first ring, for vertex data of its own (a band that a cut
+   * takes on its own, hall-beyond.ts).
    */
-  lathe(centre: V3, profile: readonly V2[], segments: number, scaleX = 1, scaleZ = 1, phase = 0, crease = Math.PI): void {
+  lathe(centre: V3, profile: readonly V2[], segments: number, scaleX = 1, scaleZ = 1, phase = 0, crease = Math.PI, onBand?: (band: number) => void): void {
     const first = profile[0];
     const last = profile[profile.length - 1];
     const points = first !== undefined && last !== undefined && last[1] < first[1] ? [...profile].reverse() : profile;
@@ -377,9 +383,14 @@ export class MeshBuilder {
       const outR = next[0] - point[0];
       const outY = next[1] - point[1];
       const turn = Math.abs(Math.atan2(inR * outY - inY * outR, inR * outR + inY * outY));
-      if (j > 0 && j < points.length - 1 && turn > crease) {
-        under.push(ring(point, j, inR, inY));
-        over.push(ring(point, j, outR, outY));
+      const inner = j > 0 && j < points.length - 1;
+      const creased = inner && turn > crease;
+      if (j === 0) onBand?.(0);
+      if (creased || (inner && onBand !== undefined)) {
+        // Two rings at the one point: the band under's, then the band over's.
+        under.push(creased ? ring(point, j, inR, inY) : ring(point, j, next[0] - prev[0], next[1] - prev[1]));
+        onBand?.(j);
+        over.push(creased ? ring(point, j, outR, outY) : ring(point, j, next[0] - prev[0], next[1] - prev[1]));
       } else {
         const shared = ring(point, j, next[0] - prev[0], next[1] - prev[1]);
         under.push(shared);

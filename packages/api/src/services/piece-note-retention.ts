@@ -205,9 +205,11 @@ export async function removeLapsedPieceNotes(
   let totals = NO_PIECE_NOTES;
   for (const configurationId of layoutIds) {
     const counts = await db.transaction(async (tx) => {
-      // The layout first (FOR KEY SHARE, which no planner edit waits on), and
-      // every read after it: a writer holding the layout FOR UPDATE (an
-      // approval, an erasure) has committed before anything here is read, so
+      // The layout first (FOR KEY SHARE, which no planner edit waits on but an
+      // undeclared signed-in save of a guest plan, which holds the layout FOR
+      // UPDATE (routes/placed-objects.ts)), and every read after it: a writer
+      // holding the layout FOR UPDATE (an approval, an erasure, and that save)
+      // has committed before anything here is read, so
       // nothing it changed is written back, and its row order never meets
       // this one (people-erasure.ts). A dry run writes nothing back, so it
       // takes no lock and waits on no one.
