@@ -1,7 +1,8 @@
 """Builds a surveyed room's survey files from its config: fetch, depth renders, the walls'
 corners, labels and photographs, ceiling, dome and floor projection, windows, atlas packing, wall
-depth and relief, ceiling, floor, the walls' detail tiles, publish. The steps and their order are
-tools/grand-hall-survey/build.sh's.
+depth and relief, ceiling, floor, the walls' detail tiles, the room's things, publish. The steps
+and their order are tools/grand-hall-survey/build.sh's (the things step is this driver's own, and
+only a room with `things` runs it).
 
     python -X utf8 tools/surveyed-rooms/build-room.py <room.json> <work-dir> [--publish DIR]
         [--from STEP] [--to STEP] [--inputs-from DIR [--reuse-depth]] [--twin URL] [--plan]
@@ -25,9 +26,12 @@ Steps (each runs in <work-dir>, one process per old script invocation, as build.
   overhead  the ceiling and dome WebPs
   floor     the flattened floor and its WebPs
   detail    proj/detail-<wall>.npy and proj/detail/: the walls at survey.detail's texel, in tiles
-  publish   build/survey.json; with --publish, copies survey.outputs (the detail folder, and
-            survey.json for rooms that publish it) to DIR, which must be the config's
-            survey.publish.folder
+  things    for a room whose config has `things`: proj/thing-<id>.bin and .webp for each (what
+            stands in the room, cut from the scan's mesh) and proj/things.json; no sub-command
+            for any other room
+  publish   build/survey.json; with --publish, copies survey.outputs (the things' files, the
+            detail folder, and survey.json for rooms that publish it) to DIR, which must be the
+            config's survey.publish.folder
 
 Inputs and depth maps already in the work directory are kept. --inputs-from links (or copies)
 another work directory's manifest, mesh, mesh dump and this room's panoramas (the inputs step
@@ -79,7 +83,7 @@ from roombuild import relief as relief_step  # noqa: E402
 from roombuild.context import NODE_ENV, Room  # noqa: E402
 
 STEPS = ["check", "inputs", "depth", "surfaces", "corners", "labels", "walls", "project", "windows", "atlas", "relief", "overhead",
-         "floor", "detail", "publish"]
+         "floor", "detail", "things", "publish"]
 REPO = os.path.dirname(os.path.dirname(HERE))
 STEP_PY = os.path.join(HERE, "roombuild", "step.py")
 DEPTH_SIZE = 1024                    # project.py DEPTH_SIZE / DEPTH_DIR
@@ -142,6 +146,8 @@ def commands(room, dest=None, relief="keep"):
         "floor": [py("flatten-floor", "proj/floor.npz", "proj/floor-flat.npz", str(s["floorPhoto"]["ppm"])),
                   py("pack-floor", "proj/floor-flat.npz", "proj")],
         "detail": [py("detail", w["name"]) for w in room.order] + [py("pack-detail")],
+        # Only a room with `things` has this sub-command (gate B28): every other room's list, ids and count stay as they were.
+        "things": [py("things")] if room.things() else [],
     }
     if pinned(room, dest):
         # build.sh against the published survey: the published relief stands unless RELIEF=rebuild,

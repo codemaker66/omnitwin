@@ -5,7 +5,7 @@ import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffPropo
 import type { Space } from "../../../api/spaces.js";
 import type { WrittenDraft } from "./proposal-memory.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
-import { buildProposalCapacityGuidance, CAPACITY_STYLE_LABELS } from "../../../lib/proposal-capacity-note.js";
+import { buildProposalCapacityGuidance, CAPACITY_STYLE_LABELS, roomFloorAreaM2 } from "../../../lib/proposal-capacity-note.js";
 import { GENERIC_ESTIMATE_LABEL, publishedCapacityFor, publishedCapacityNote, publishedFormatForStyle } from "../../../lib/planner-truth.js";
 import { useTradesHallVenueStatus } from "../../../hooks/use-trades-hall-venue.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
@@ -1110,7 +1110,7 @@ function CapacityGuidance({ spaces, disabled, onInsert }: {
   if (spaces.status === "loading" && rooms.length === 0) return <ActivityStatus>Reading the rooms for guidance…</ActivityStatus>;
   // Guidance is a help, never a condition: without rooms the note is written by hand.
   if (space === null) return null;
-  const area = Number(space.widthM) * Number(space.lengthM);
+  const area = roomFloorAreaM2(space);
   const guestCount = /^\d+$/u.test(guests.trim()) ? Number(guests.trim()) : 0;
   const guidance = area > 0 ? buildProposalCapacityGuidance(area, guestCount, style) : null;
   const published = publishedCapacityFor({
