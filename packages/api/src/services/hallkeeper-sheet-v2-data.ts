@@ -15,6 +15,7 @@ import {
 import type { Database } from "../db/client.js";
 import { REAL_METRE_COORDINATE_SPACE, type LayoutCoordinateSpace } from "../db/coordinate-space.js";
 import { generateManifestV2, type ManifestObjectV2, type AccessoryRule } from "./manifest-generator-v2.js";
+import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { buildHallkeeperFloorPlan, type FloorPlanAsset } from "./hallkeeper-floor-plan.js";
 import { resolveTurnaroundRule } from "./calendar-conflicts.js";
@@ -224,7 +225,8 @@ export async function assembleSheetDataV2(
     });
   }
 
-  const roomDims = { widthM: Number(space.widthM), lengthM: Number(space.lengthM) };
+  // The room's frame, the middle of its floor included: the Robert Adam Room's is not centred (T-773).
+  const roomDims = roomFrameOf(space);
   const manifest = generateManifestV2(manifestObjects, roomDims, accessoryMap);
 
   // Both branches take the times from the Diary; an approved sheet keeps its

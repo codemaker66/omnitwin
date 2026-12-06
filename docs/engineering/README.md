@@ -19,10 +19,12 @@ to current code and useful checks; it is not another layer of instructions.
 | Supplier arrivals on the Day Board | [Note](supplier-arrivals.md), `routes/supplier-arrivals.ts`, `services/supplier-arrivals.ts`, `pages/hallkeeper/DayBoardSuppliers.tsx` | Venue-scoped with a composite key to the booking's venue; a booking off the Diary takes its suppliers off the board except anyone still in; adds and changes hold the booking FOR SHARE; first tap wins; contact and note cleared a year after the booking, door-mark names kept |
 | Deposits and contract signatures (Plan 19 L5) | [Note](deposits-and-signatures.md), `routes/deposits.ts`, `routes/contracts.ts`, `routes/stripe-webhook.ts`, `services/payments/` | Stripe test mode only (startup and every payment route refuse a non-`sk_test_` key); the accepted version (`sent_version` and its hash), never `current_version`; webhooks applied once, in any order, as facts; contract versions and signatures immutable; no IP address kept |
 | Deploy ordering and readiness | [Deploy ordering](deploy-ordering.md), [Current deploy flow](../operations/deploy-flow-current.md), `packages/api/src/db/migration-readiness.ts` | The pre-deploy command migrates before Railway promotes (PR #63); `/health/ready` refuses while the image's migration journal is ahead of the database (T-653), the second layer |
+| Venue team and offboarding (invitations, removal from the Team tab, a deleted Clerk account) | [Access notes](live-coediting.md#operating-limits), `routes/venue-team.ts`, `services/workspace-invitations.ts`, `services/venue-team-removal.ts`, `services/offboarding.ts`, `routes/webhooks.ts`, `middleware/auth.ts` | The email's lock before any users row; a removal takes its venue's lock first and judges the remover again from the row; a removal never takes a venue's last administrator (a Clerk account deletion still can); a removal gives the venue only that venue's layouts and enquiries |
 | Reconstruction | `packages/reconstruction-foundry/`, `tools/reconstruction-foundry/`, `tools/capture-factory/` | Source provenance, calibration, evaluation separation and current spend gates |
 | Splat training environment | [D-016a](../architecture/adr/D-016a.md) (accepted for the environment), [RunPod runbook](../../infra/runpod/RUNBOOK.md), `infra/runpod/Dockerfile` | RunPod only (D-016). Since 16 October 2026 (T-655, validated): PyTorch 2.14.1+cu132, torchvision 0.29.1+cu132, gsplat `main` @ `512d366b` (built with `BUILD_3DGUT=0`; 3DGUT needs a separate build) and PPISP v1.3.0 as an opt-in flag (its trial was inconclusive at one seed), every CUDA extension compiled by nvcc 13.2.86 (CUDA 13.2 Update 2), because nvcc 12.8 to 13.2 Update 1 can miscompile nested divergence. No trainer image exists for it yet: use the runbook's plain-image path, while the image pins wait in draft [#94](https://github.com/codemaker66/omnitwin/pull/94) until the image is built and smoke-tested. `infra/runpod/Dockerfile` still builds `omnitwin/trainer:1.5.3-cu124` (gsplat 1.5.3, PyTorch 2.4.1, CUDA 12.4) for old recipes |
 | Runtime assets | `tools/xgrids-lcc2/`, `tools/xgrids-xbag/`, `packages/web/src/components/scene/` | Frames/units, manifests, resource disposal, streaming and measured delivery |
 | Grand Hall model | [Note](grand-hall-model.md), `packages/web/src/components/grand-hall/`, [survey build](../../tools/grand-hall-survey/README.md) | Survey files are rebuilt from the scan, not hand-edited; one frame for relief and photographs; public splat hold |
+| Room floors (the stored outline, Trades Hall's shaped rooms, the save check, reversing a data migration) | [Note](room-floors.md), `packages/types/src/trades-hall-room-floors.ts`, `packages/types/src/placement-containment.ts`, `packages/api/drizzle/reverse/` | The row is the room; a shaped room's floor has one source record and reaches its row by a guarded migration keyed by venue and room slug; a piece is judged only when new or moved; never assume a room is centred on the origin; reverse a release's data before reverting the rule it relies on |
 | Surveyed rooms (any room drawn from its `survey.json`) | [Note](surveyed-rooms.md), `packages/web/src/components/surveyed-room/`, `/dev/surveyed-room` | The record is the contract and is checked whole; a room loads whole or fails by name, never half; every triangle faces the room; nothing of a room in a shader; the Grand Hall keeps its own code |
 | Live co-editing | [Note](live-coediting.md), `packages/web/src/lib/layout-live/`, `packages/api/src/ws/layout-live.ts` | The batch save's revision compare-and-swap is the only writer; live ops are never stored; owner and venue floor only; one API replica |
 | Planner saving (autosave, the device copy, leaving the page or the layout) | [Note](planner-saving.md), `components/editor/EditorBridge.tsx`, `stores/editor-store.ts` (`saveDocument`, `saveBeforeLayoutChange`), `lib/anonymous-planner-draft.ts` | Hiding or closing sends unsaved work (keepalive when small); the device copy is the guarantee for a close; another layout waits up to 2 s for the open one's work; a restored copy is one undo step, and one the server already holds is no conflict |
@@ -67,7 +69,18 @@ dependency. Keep version-specific patches reproducible and covered by behavior
 tests; prefer a compatible upstream release when it actually contains the fix.
 An API integration test must explicitly point to an isolated local database;
 inspect its configuration before running it. An environment file is not evidence
-that the target is safe for destructive fixtures.
+that the target is safe for destructive fixtures. The end-to-end suite
+(`packages/api/src/__tests__/integration.test.ts`) never reads `DATABASE_URL`:
+`pnpm --filter @omnitwin/api test:integration` runs it through
+`vitest.integration.config.ts` (the ordinary config excludes it), with
+`VENVIEWER_INTEGRATION_TEST_DATABASE_URL` naming a migrated and seeded
+`venviewer_integration_test` database on 127.0.0.1:55477, the only target its
+guard accepts. Unset, it skips; any other value fails the run.
+`pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
+CI's Test job on a fresh database: it migrates that database to the checkout's
+journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
+it has no Trades Hall venue), runs the suite and fails unless the report shows
+every test ran and passed. Its receipts are in `.test-results/integration-db/`.
 
 ### Database concurrency regressions
 

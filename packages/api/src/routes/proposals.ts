@@ -1277,6 +1277,10 @@ export async function proposalRoutes(
     let payload: ProposalVersionPayload = { ...content, configurationId: proposal.configurationId, layoutRevision: null };
     if (taken.layoutSnapshot !== undefined) payload = { ...payload, layoutSnapshot: taken.layoutSnapshot };
     payload = { ...payload, facts: taken.facts };
+    // A room whose size is withheld (the Trades Hall Reception Room; Blake's
+    // decision of 5 December 2026) gets no room line, whatever was sent: an
+    // editor tab from before a deploy, or any other client, cannot state it.
+    if (taken.roomSizeWithheld === true) payload = { ...payload, roomSummary: null };
     // Checked before it was sent, it takes only what the check saw.
     if (checked !== undefined && checked !== nextVersionBasis(proposal.currentVersion, proposal, taken)) {
       return reply.status(409).send(TAKEN_CHANGED);
