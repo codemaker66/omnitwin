@@ -23,7 +23,9 @@ import { requestUrlOf, scrubBreadcrumb, scrubErrorEvent, scrubTransaction, type 
 //   4. One capture path for a request's errors: the error normaliser's 5xx
 //      hook. The SDK's own Fastify integration keeps tracing and captures
 //      nothing. Work no request owns (the escalation sweep) reports through
-//      captureBackgroundError, on its own scope and trace.
+//      captureBackgroundError, on its own scope and trace. So does the one
+//      request error answered below 500 that only a bug can cause, which the
+//      5xx hook never sees: Event Architect's off-floor candidate (T-773).
 // ---------------------------------------------------------------------------
 
 /** The page-speed reports' route: API tracing leaves it out (buildSentryOptions). */
@@ -219,10 +221,12 @@ export function inOwnScope<T>(work: () => T): T {
  * escalation pass), tagged with what failed, on the scope current where it
  * is called: inside `inOwnScope`, the work's own scope and trace. The
  * request path's one capture stays the error normaliser's 5xx hook; this is
- * the other, for work no request owns (T-766). It goes through the same
- * scrubbers as a request's error (beforeSend: query parameters, credentials,
- * health notes). With SENTRY_DSN unset it does nothing; the caller logs the
- * error either way.
+ * the other, for work no request owns (T-766), and for a request error that
+ * answers below 500 yet only a bug can cause, which that hook never sees
+ * (Event Architect's off-floor candidate, T-773: on the request's own scope,
+ * so never twice). It goes through the same scrubbers as a request's error
+ * (beforeSend: query parameters, credentials, health notes). With SENTRY_DSN
+ * unset it does nothing; the caller logs the error either way.
  */
 export function captureBackgroundError(error: unknown, tags: Readonly<Record<string, string>>): void {
   started?.captureException(error, { tags: { ...tags } });
