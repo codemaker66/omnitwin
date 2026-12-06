@@ -8,6 +8,7 @@ import {
   type VenueTeam,
   type VenueTeamEmailDelivery,
   type VenueTeamInvitation,
+  type VenueTeamRemovalRefusal,
 } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { TeamView } from "../TeamView.js";
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   getVenueTeam: vi.fn(),
   inviteVenueTeamMember: vi.fn(),
   cancelVenueTeamInvitation: vi.fn(),
+  removeVenueTeamMember: vi.fn(),
   authState: {
     user: {
       id: "00000000-0000-4000-8000-000000007002",
@@ -38,6 +40,7 @@ vi.mock("../../../api/venue-team.js", () => ({
   getVenueTeam: mocks.getVenueTeam,
   inviteVenueTeamMember: mocks.inviteVenueTeamMember,
   cancelVenueTeamInvitation: mocks.cancelVenueTeamInvitation,
+  removeVenueTeamMember: mocks.removeVenueTeamMember,
 }));
 
 vi.mock("../../../stores/auth-store.js", () => ({
@@ -108,7 +111,8 @@ beforeEach(() => {
   mocks.getVenueTeam.mockReset();
   mocks.inviteVenueTeamMember.mockReset();
   mocks.cancelVenueTeamInvitation.mockReset();
-  mocks.authState.user = { ...mocks.authState.user, platformRole: "none", venueId: VENUE_ID };
+  mocks.removeVenueTeamMember.mockReset();
+  mocks.authState.user = { ...mocks.authState.user, id: ADMIN_ID, role: "admin", platformRole: "none", venueId: VENUE_ID };
   mocks.getVenueTeam.mockResolvedValue(team());
 });
 
@@ -376,6 +380,154 @@ describe("TeamView: cancelling an invitation", () => {
     fireEvent.click(within(screen.getByRole("group", ANNA_CONFIRM)).getByRole("button", { name: "Cancel invitation" }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(refusal);
+    await waitFor(() => { expect(mocks.getVenueTeam).toHaveBeenCalledTimes(2); });
+  });
+});
+
+describe("TeamView: removing someone from the team", () => {
+  const RORY_REMOVE = { name: "Remove Rory Douglas from the team" } as const;
+  const RORY_CONFIRM = { name: "Remove Rory Douglas from the team?" } as const;
+  const SECOND_ADMIN_ID = "00000000-0000-4000-8000-000000007006";
+  const PLATFORM_ADMIN_ID = "00000000-0000-4000-8000-000000007009";
+  /** A synthetic address on the fixture domain. */
+  const address = (name: string): string => `${name}@tradeshall.test`;
+
+  it("offers Remove on everyone but the person looking", async () => {
+    render(<TeamView />);
+    const access = await screen.findByRole("region", { name: "Has access" });
+    expect(within(access).getByRole("button", RORY_REMOVE)).toBeTruthy();
+    expect(within(access).queryByRole("button", { name: "Remove Elaine Campbell from the team" })).toBeNull();
+  });
+
+  it("asks inline first, keeps them on Keep them or Escape, and removes only on confirm", async () => {
+    mocks.getVenueTeam.mockReset()
+      .mockResolvedValueOnce(team())
+      .mockResolvedValueOnce(team({ members: team().members.filter((member) => member.id !== HALLKEEPER_ID) }));
+    mocks.removeVenueTeamMember.mockResolvedValue(undefined);
+    render(<TeamView />);
+
+    const trigger = await screen.findByRole("button", RORY_REMOVE);
+    fireEvent.click(trigger);
+    const question = screen.getByRole("group", RORY_CONFIRM);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    // It says plainly what happens.
+    expect(within(question).getByText(
+      "They lose access to this venue. Their layouts and enquiries stay with the venue, and you can invite them back at any time.",
+    )).toBeTruthy();
+    // It opens on the safe answer.
+    expect(document.activeElement).toBe(within(question).getByRole("button", { name: "Keep them" }));
+
+    fireEvent.click(within(question).getByRole("button", { name: "Keep them" }));
+    expect(screen.queryByRole("group", RORY_CONFIRM)).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+    fireEvent.keyDown(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Keep them" }), { key: "Escape" });
+    expect(screen.queryByRole("group", RORY_CONFIRM)).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(mocks.removeVenueTeamMember).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+    await waitFor(() => { expect(mocks.removeVenueTeamMember).toHaveBeenCalledWith(VENUE_ID, HALLKEEPER_ID); });
+
+    expect(await screen.findByText("Rory Douglas no longer has access to this venue. Their layouts and enquiries stay with it.")).toBeTruthy();
+    const access = screen.getByRole("region", { name: "Has access" });
+    expect(within(access).queryByText("Rory Douglas")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Has access" }));
+    // The list is read again: the removal also revoked this venue's invitations for their email.
+    await waitFor(() => { expect(mocks.getVenueTeam).toHaveBeenCalledTimes(2); });
+  });
+
+  it("shows the working state while removing, and removes once however often it is pressed", async () => {
+    const pending = deferred<undefined>();
+    mocks.removeVenueTeamMember.mockReturnValueOnce(pending.promise);
+    render(<TeamView />);
+    fireEvent.click(await screen.findByRole("button", RORY_REMOVE));
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+
+    const working = await screen.findByRole("button", { name: "Removing…" });
+    expect(working.getAttribute("aria-busy")).toBe("true");
+    expect(working.querySelector("[data-activity-indicator]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Keep them" })).toHaveProperty("disabled", true);
+    fireEvent.click(working);
+    expect(mocks.removeVenueTeamMember).toHaveBeenCalledTimes(1);
+
+    await act(async () => { pending.resolve(undefined); await pending.promise; });
+    expect(screen.queryByRole("button", { name: "Removing…" })).toBeNull();
+  });
+
+  it("rests Remove for the venue's only administrator, and says why", async () => {
+    // A platform administrator looking after the venue, not on its team: Elaine is its only administrator.
+    mocks.authState.user = { ...mocks.authState.user, id: PLATFORM_ADMIN_ID, role: "staff", platformRole: "admin" };
+    render(<TeamView />);
+
+    const held = await screen.findByRole("button", { name: "Remove Elaine Campbell from the team" });
+    expect(held.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(held.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toBe("The venue’s only administrator. Invite another before removing them.");
+    fireEvent.click(held);
+    expect(screen.queryByRole("group", { name: "Remove Elaine Campbell from the team?" })).toBeNull();
+    // Everyone else can still be removed.
+    expect(screen.getByRole("button", RORY_REMOVE).getAttribute("aria-disabled")).toBe("false");
+  });
+
+  it("lets either of two administrators be removed", async () => {
+    mocks.authState.user = { ...mocks.authState.user, id: PLATFORM_ADMIN_ID, role: "staff", platformRole: "admin" };
+    mocks.getVenueTeam.mockResolvedValue(team({ members: [...team().members,
+      { id: SECOND_ADMIN_ID, name: "Morag Reid", email: address("morag"), role: "admin", joinedAt: "2025-04-01T12:00:00.000Z" }] }));
+    render(<TeamView />);
+
+    for (const name of ["Elaine Campbell", "Morag Reid"]) {
+      const button = await screen.findByRole("button", { name: `Remove ${name} from the team` });
+      expect(button.getAttribute("aria-disabled"), name).toBe("false");
+      expect(button.getAttribute("aria-describedby"), name).toBeNull();
+    }
+  });
+
+  it.each([
+    ["FORBIDDEN", 403, "Only the venue's administrators can remove someone from the team. Nothing has changed.", false],
+    ["CANNOT_REMOVE_SELF", 409, "You cannot remove yourself from the team; another administrator can. Nothing has changed.", false],
+    ["NOT_FOUND", 404, "Rory Douglas is no longer on the team, so the list has been read again.", true],
+    ["PLATFORM_ROLE_HOLDER", 403,
+      "Rory Douglas also has Venviewer platform access, so only a Venviewer administrator can remove them. Nothing has changed.", false],
+    ["LAST_ADMIN", 409,
+      "Rory Douglas is the venue's only administrator. Invite another administrator before removing them. Nothing has changed.", true],
+    ["ACCOUNT_CHANGED", 409, "Rory Douglas's account changed while they were being removed. Nothing has changed; try again.", false],
+  ] as const satisfies readonly (readonly [VenueTeamRemovalRefusal, number, string, boolean])[])(
+    "says a %s refusal plainly, keeps them listed and returns focus",
+    async (code, status, words, readsAgain) => {
+      mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(status, "The API's own words", code));
+      render(<TeamView />);
+      const trigger = await screen.findByRole("button", RORY_REMOVE);
+      fireEvent.click(trigger);
+      fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+
+      expect((await screen.findByRole("alert")).textContent).toBe(words);
+      expect(screen.queryByRole("group", RORY_CONFIRM)).toBeNull();
+      expect(within(screen.getByRole("region", { name: "Has access" })).getByText("Rory Douglas")).toBeTruthy();
+      expect(document.activeElement).toBe(trigger);
+      if (readsAgain) await waitFor(() => { expect(mocks.getVenueTeam).toHaveBeenCalledTimes(2); });
+      else expect(mocks.getVenueTeam).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("shows any other refusal in the API's own words", async () => {
+    mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(429, "Too many requests. Wait a minute and try again.", "RATE_LIMITED"));
+    render(<TeamView />);
+    fireEvent.click(await screen.findByRole("button", RORY_REMOVE));
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many requests. Wait a minute and try again.");
+  });
+
+  it("says when a removal could not be confirmed, and reads the list again", async () => {
+    mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    render(<TeamView />);
+    fireEvent.click(await screen.findByRole("button", RORY_REMOVE));
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Removing Rory Douglas could not be confirmed. It may have gone through, so the list has been read again.");
     await waitFor(() => { expect(mocks.getVenueTeam).toHaveBeenCalledTimes(2); });
   });
 });
