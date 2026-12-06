@@ -570,6 +570,18 @@ function MemberList({ venueId, members, viewerId, onRemoved, onStale }: MemberLi
     if (confirming !== null) keepRef.current?.focus();
   }, [confirming]);
 
+  // After a refusal that reads the list again, focus follows the person: while
+  // they are still listed it stays on their Remove; once the list no longer
+  // has them (they had already gone, or a removal that could not be confirmed
+  // went through), it moves to the list's heading instead of falling to the page.
+  const refocusAfterRead = useRef<string | null>(null);
+  useEffect(() => {
+    const memberId = refocusAfterRead.current;
+    if (memberId === null) return;
+    refocusAfterRead.current = null;
+    if (!members.some((member) => member.id === memberId)) headingRef.current?.focus();
+  }, [members]);
+
   const keep = (memberId: string): void => {
     setConfirming(null);
     triggers.current.get(memberId)?.focus();
@@ -579,6 +591,7 @@ function MemberList({ venueId, members, viewerId, onRemoved, onStale }: MemberLi
     if (removing !== null) return;
     setRemoving(member.id);
     setNotice(null);
+    refocusAfterRead.current = null;
     try {
       await removeVenueTeamMember(venueId, member.id);
       setConfirming(null);
@@ -591,7 +604,10 @@ function MemberList({ venueId, members, viewerId, onRemoved, onStale }: MemberLi
       setNotice({ tone: "alert", text: message });
       const trigger = triggers.current.get(member.id);
       if (trigger === undefined) headingRef.current?.focus(); else trigger.focus();
-      if (stale) onStale();
+      if (stale) {
+        refocusAfterRead.current = member.id;
+        onStale();
+      }
     } finally {
       setRemoving(null);
     }

@@ -512,6 +512,41 @@ describe("TeamView: removing someone from the team", () => {
     },
   );
 
+  it.each([
+    ["they had already gone", new ApiError(404, "This person is not on the venue's team.", "NOT_FOUND")],
+    ["a removal that could not be confirmed went through", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")],
+  ] as const)("moves focus to the list's heading when the list read again no longer has them (%s)", async (_case, refusal) => {
+    const withoutRory = team({ members: team().members.filter((member) => member.id !== HALLKEEPER_ID) });
+    const reread = deferred<VenueTeam>();
+    mocks.getVenueTeam.mockReset().mockResolvedValueOnce(team()).mockReturnValueOnce(reread.promise);
+    mocks.removeVenueTeamMember.mockRejectedValue(refusal);
+    render(<TeamView />);
+    const trigger = await screen.findByRole("button", RORY_REMOVE);
+    fireEvent.click(trigger);
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+
+    await screen.findByRole("alert");
+    // Until the list is read again, focus stays where the person can still be seen.
+    expect(document.activeElement).toBe(trigger);
+    await act(async () => { reread.resolve(withoutRory); await reread.promise; });
+
+    expect(within(screen.getByRole("region", { name: "Has access" })).queryByText("Rory Douglas")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Has access" }));
+  });
+
+  it("keeps focus on their Remove when the list read again still has them", async () => {
+    mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(409, "The venue's only administrator.", "LAST_ADMIN"));
+    render(<TeamView />);
+    const trigger = await screen.findByRole("button", RORY_REMOVE);
+    fireEvent.click(trigger);
+    fireEvent.click(within(screen.getByRole("group", RORY_CONFIRM)).getByRole("button", { name: "Remove from team" }));
+
+    await screen.findByRole("alert");
+    await waitFor(() => { expect(mocks.getVenueTeam).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.queryByText("Updating the list…")).toBeNull(); });
+    expect(document.activeElement).toBe(screen.getByRole("button", RORY_REMOVE));
+  });
+
   it("shows any other refusal in the API's own words", async () => {
     mocks.removeVenueTeamMember.mockRejectedValue(new ApiError(429, "Too many requests. Wait a minute and try again.", "RATE_LIMITED"));
     render(<TeamView />);
