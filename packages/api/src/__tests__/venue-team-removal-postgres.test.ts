@@ -8,6 +8,7 @@ import { LAYOUT_STYLES, canJoinLayoutLive, type VenueTeam } from "@omnitwin/type
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { clerkAccountDeleted, getUserByClerkId, type JwtUser } from "../middleware/auth.js";
+import { notificationRoutes } from "../routes/event-plan-lifecycle.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { venueTeamRoutes } from "../routes/venue-team.js";
 import { loadClientEventSchedule } from "../services/client-event-schedule.js";
@@ -77,6 +78,7 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     db = drizzle(pool, { schema });
     server = Fastify();
     await server.register(venueTeamRoutes, { db, prefix: "/venues/:venueId/team" });
+    await server.register(notificationRoutes, { db, prefix: "/notifications" });
     await server.ready();
   }, 60_000);
 
@@ -403,6 +405,53 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
       if (listed === undefined) delete process.env["TWIN_PUBLIC_VENUE_SLUGS"];
       else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = listed;
     }
+  });
+
+  it("stops notices addressed to the removed person about the venue, and nobody else's", async () => {
+    const venue = await venueWithEvent();
+    const leaving = await person(venue.venueId, "staff");
+    const colleague = await person(venue.venueId, "staff");
+    const platformAdmin = await person(null, "admin", "admin");
+    const notice = async (values: Partial<typeof schema.eventPlanNotifications.$inferInsert>): Promise<string> => {
+      const [row] = await db.insert(schema.eventPlanNotifications).values({ eventId: null, venueId: venue.venueId,
+        audienceRole: "staff", recipientUserId: null, title: "TEST ONLY hold moved", body: "TEST ONLY", severity: "attention",
+        ...values }).returning({ id: schema.eventPlanNotifications.id });
+      if (row === undefined) throw new Error("The notice was not written");
+      return row.id;
+    };
+    // As hold promotion, the rota and an escalated request write them: no event, the venue, addressed to one person.
+    const theirs = await notice({ recipientUserId: leaving.id });
+    const colleagues = await notice({ recipientUserId: colleague.id });
+    // Addressed to them with no venue, and a notice for the venue's administrators: neither changes.
+    const unvenued = await notice({ venueId: null, recipientUserId: leaving.id });
+    const forAdministrators = await notice({ audienceRole: "admin" });
+    const listed = async (actor: JwtUser): Promise<string[]> => {
+      const response = await server.inject({ method: "GET", url: "/notifications?status=all&limit=100", headers: as(actor) });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<{ data: { id: string }[] }>().data.map((row) => row.id);
+    };
+    const unread = async (actor: JwtUser): Promise<number> => {
+      const response = await server.inject({ method: "GET", url: "/notifications/unread-count", headers: as(actor) });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<{ data: { unread: number } }>().data.unread;
+    };
+    expect((await listed(leaving.actor)).sort()).toEqual([theirs, unvenued].sort());
+
+    expect((await remove(venue.admin.actor, venue.venueId, leaving.id)).status).toBe(204);
+
+    // Signed in again on the same account, as the customer they now are.
+    const back = await getUserByClerkId(db, leaving.clerkId, leaving.email);
+    if (back === null) throw new Error("The removed person was refused a sign-in");
+    expect(await listed(back)).toEqual([unvenued]);
+    expect(await unread(back)).toBe(1);
+    const read = await server.inject({ method: "PATCH", url: `/notifications/${theirs}/read`, headers: as(back) });
+    expect(read.statusCode).toBe(404);
+    // A colleague still at the venue reads theirs; the venue's administrator and a platform administrator keep theirs.
+    expect(await listed(colleague.actor)).toEqual([colleagues]);
+    expect((await server.inject({ method: "PATCH", url: `/notifications/${colleagues}/read`, headers: as(colleague.actor) })).statusCode)
+      .toBe(200);
+    expect(await listed(venue.admin.actor)).toEqual([forAdministrators]);
+    expect(await listed(platformAdmin.actor)).toContain(forAdministrators);
   });
 
   it("refuses an administrator removing themselves, even with another administrator beside them", async () => {
