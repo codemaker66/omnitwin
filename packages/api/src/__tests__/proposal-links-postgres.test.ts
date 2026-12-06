@@ -336,4 +336,46 @@ describe.skipIf(target === undefined)("proposal links through real routes and Po
       expect(payload.roomSummary, `${venueSlug} ${roomSlug}`).toBe(SIZED);
     }
   });
+
+  // The same rule for a proposal with no layout: the version's facts take the
+  // room the guest chose on the enquiry, and that room decides the line.
+  it("withholds the room size of a version with no layout whose enquiry chose Trades Hall's Reception Room", async () => {
+    const SIZED = "13.4 m × 11.2 m floor · 150 m²";
+    async function enquiryVersionIn(roomSlug: string) {
+      const venueId = randomUUID(), spaceId = randomUUID(), actorId = randomUUID();
+      await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY room size venue", slug: "trades-hall-glasgow", address: "Disposable fixture" });
+      try {
+        await db.insert(schema.spaces).values({ id: spaceId, venueId, name: "TEST ONLY room", slug: roomSlug,
+          widthM: "13.4", lengthM: "11.2", heightM: "4", floorPlanOutline: [{ x: -6.7, y: -5.6 }, { x: 6.7, y: -5.6 }, { x: 6.7, y: 5.6 }, { x: -6.7, y: 5.6 }] });
+        const actor = { id: actorId, email: `${actorId}@links.invalid`, role: "staff", venueId, platformRole: "none" };
+        await db.insert(schema.users).values({ ...actor, name: "Fixture staff" });
+        const [enquiry] = await db.insert(schema.enquiries).values({ venueId, spaceId, roomChosen: true,
+          name: "Morag Sinclair", email: `${actorId}@guests.invalid` }).returning();
+        if (enquiry === undefined) throw new Error("Missing enquiry");
+        const headers = { authorization: `Bearer ${JSON.stringify(actor)}` };
+        const made = await server.inject({ method: "POST", url: "/proposals", headers, payload: { venueId, title: "Dinner proposal", enquiryId: enquiry.id } });
+        expect(made.statusCode, made.body).toBe(201);
+        const id = made.json<{ data: { id: string } }>().data.id;
+        const saved = await server.inject({ method: "POST", url: `/proposals/${id}/versions`, headers, payload: { ...baseVersion, roomSummary: SIZED } });
+        expect(saved.statusCode, saved.body).toBe(201);
+        const [stored] = await db.select().from(schema.proposalVersions).where(eq(schema.proposalVersions.proposalId, id));
+        if (stored === undefined) throw new Error("Missing version");
+        return stored.payload;
+      } finally {
+        // Venue slugs are unique: give this one back for the next case and the next run.
+        await db.update(schema.venues).set({ slug: venueId }).where(eq(schema.venues.id, venueId));
+      }
+    }
+
+    const reception = await enquiryVersionIn("reception-room");
+    expect(reception.configurationId).toBeNull();
+    expect("layoutSnapshot" in reception).toBe(false);
+    expect(reception.facts?.roomSlug).toBe("reception-room");
+    expect(reception.roomSummary).toBeNull();
+
+    const saloon = await enquiryVersionIn("saloon");
+    expect(saloon.configurationId).toBeNull();
+    expect(saloon.facts?.roomSlug).toBe("saloon");
+    expect(saloon.roomSummary).toBe(SIZED);
+  });
 });
