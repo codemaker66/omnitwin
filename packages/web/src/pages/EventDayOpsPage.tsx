@@ -222,12 +222,17 @@ function isRetriableError(err: unknown): boolean {
 }
 
 /** Whether a queued change keeps its row after this failure: always, unless
- *  it was refused for a reason that can never change. An expired session
- *  (401) is no such reason: the client asks for a fresh token for every
- *  request, so the same change, sent once the hallkeeper is signed in again,
- *  may land. A change pressed live that meets a 401 is not queued; the page
- *  says at once that it was not saved. */
+ *  the server refused it for a reason that can never change. An expired
+ *  session (401) is no such reason: the client asks for a fresh token for
+ *  every request, so the same change may land once someone is signed in
+ *  again, under whoever signs in next. Nor is this page's own schema
+ *  refusing the row before it is sent (a ZodError): the row may have been
+ *  written by another version of the page (both input schemas are strict,
+ *  so one field more is refused), or be allowed once the wording rule for
+ *  staff's own reports changes. A change pressed live that meets either is
+ *  not queued; the page says at once that it was not saved. */
 function keepsQueuedRow(err: unknown): boolean {
+  if (err instanceof ZodError) return true;
   return isRetriableError(err) || (err instanceof ApiError && err.status === 401);
 }
 

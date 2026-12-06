@@ -15,7 +15,8 @@ import type {
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import { getVenue } from "../api/spaces.js";
-import { memoryBackend, withBackend } from "../lib/idb-cache.js";
+import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.js";
+import { ZodError } from "zod";
 import type { QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
 
 // These pages now wear the app shell (DashboardLayout), which renders a Clerk
@@ -2639,20 +2640,32 @@ describe("EventDayOpsPage", () => {
     expect(await screen.findByText("Issue logged. Staff and hallkeepers are notified.")).toBeTruthy();
   });
 
-  // What the hallkeeper queued stays on the device until it is sent, or is
-  // refused for a reason that can never change. An expired session is no such
-  // reason; wording the issue rules refuse is.
+  // What the hallkeeper queued stays on the device until it is sent, or the
+  // server refuses it for a reason that can never change. An expired session
+  // is no such reason, nor is this page's own schema refusing a row that
+  // another version of the page (or a later wording rule) may send. Pressed
+  // live, wording the rules refuse is said at once and never queued.
   describe("a queued change is dropped only by a refusal that can never change", () => {
-    /** The device's real queue behind the module's mocks. */
-    async function deviceQueue(): Promise<ReturnType<typeof createEventDayQueue>> {
+    /** The device's real queue behind the module's mocks, and the store it
+     *  keeps its rows in (for a row only another version of the page writes). */
+    async function deviceQueueWithStore(): Promise<{
+      readonly queue: ReturnType<typeof createEventDayQueue>;
+      readonly handle: CacheHandle<QueuedEventDayOp>;
+    }> {
       const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
-      const queue = actual.createEventDayQueue(withBackend<QueuedEventDayOp>(memoryBackend()));
+      const handle = withBackend<QueuedEventDayOp>(memoryBackend());
+      const queue = actual.createEventDayQueue(handle);
       mockEnqueueEventDayIssueCreate.mockImplementation((eventId: string, input: CreateEventDayIssueInput) => queue.enqueueIssueCreate(eventId, input));
       mockEnqueueEventDayTaskStatus.mockImplementation((opsTaskId: string, input: UpdateOpsTaskStatusInput) => queue.enqueueTaskStatus(opsTaskId, input));
       mockListPendingEventDayOps.mockImplementation(queue.list);
       mockAckEventDayOp.mockImplementation(queue.ack);
       mockAckEventDayOpIf.mockImplementation(queue.ackIf);
-      return queue;
+      return { queue, handle };
+    }
+
+    /** The device's real queue behind the module's mocks. */
+    async function deviceQueue(): Promise<ReturnType<typeof createEventDayQueue>> {
+      return (await deviceQueueWithStore()).queue;
     }
 
     /** Comes back online, and waits for the drain to finish (it reads the board last). */
@@ -2720,9 +2733,11 @@ describe("EventDayOpsPage", () => {
       expect(screen.getByText("Synced")).toBeTruthy();
     });
 
-    it("drops a queued issue whose wording the rules refuse, as it drops one the server refuses", async () => {
-      // Queued by a page that took the browser's refusal for no signal: no
-      // sync can ever send it, and it would wait as "1 pending sync" for good.
+    it("keeps a queued issue this page's schema refuses on replay, and sends nothing", async () => {
+      // Queued by a page that took the browser's refusal for no signal. The
+      // wording rule is to change for staff's own reports, so the row waits
+      // for a page that can send it rather than vanish while the board says
+      // Synced.
       const queue = await deviceQueue();
       await queue.enqueueIssueCreate(EVENT_ID, refusedIssue);
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
@@ -2733,8 +2748,32 @@ describe("EventDayOpsPage", () => {
 
       await comeBackOnline();
       expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-      expect(await queue.list()).toEqual([]);
-      await waitFor(() => { expect(screen.getByText("Synced")).toBeTruthy(); });
+      // Refused by the schema in the browser, before any request.
+      await expect(mockCreateEventDayIssue.mock.results[0]?.value).rejects.toBeInstanceOf(ZodError);
+      expect((await queue.list()).map((op) => op.kind)).toEqual(["issue_create"]);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
+    });
+
+    it("keeps a queued task status this page's schema refuses on replay (a newer page's field), and sends nothing", async () => {
+      // Written by a newer version of the page with one more field: this
+      // version's strict schema refuses it, a newer tab or a later sync of
+      // this one may send it.
+      const { queue, handle } = await deviceQueueWithStore();
+      const fromNewerPage = { status: "done" as const, idempotencyKey: "pressed-on-a-newer-page", handedOverAt: NOW };
+      await handle.put(`task:${TASK_ID}`, {
+        kind: "task_status", queueKey: `task:${TASK_ID}`, opsTaskId: TASK_ID, input: fromNewerPage, queuedAt: NOW,
+      });
+      const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
+      mockUpdateOpsTaskStatus.mockImplementation(actual.updateOpsTaskStatus);
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+
+      await comeBackOnline();
+      expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
+      await expect(mockUpdateOpsTaskStatus.mock.results[0]?.value).rejects.toBeInstanceOf(ZodError);
+      expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
     });
   });
 
