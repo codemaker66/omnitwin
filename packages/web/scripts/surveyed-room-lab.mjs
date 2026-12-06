@@ -14,7 +14,8 @@
 //     [--poses overview,plan,eye,ceiling,floor,0,3] [--photos full|half] [--exposure 1] [--glow 1]
 //
 // A revision left out (`--r`) is left to the page: the registry's where the
-// folder is a listed room's, else 1.
+// folder is a listed room's, else 1. The summary says which the page asked
+// the record at (`recordAskedAt`).
 //
 // A pose is a wall's id, one of the lab's names (overview, plan, eye, ceiling,
 // floor) or a wall's index in the record (0 is the first wall), tried in that
@@ -82,7 +83,7 @@ const browser = await chromium.launch({
   headless: true,
   args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"],
 });
-const summary = { base: BASE, ...checkout(), room: ROOM, revision: REVISION === "" ? null : REVISION, profile: PROFILE, exposure: EXPOSURE, glow: GLOW, drawnBy: null, status: null, captures: [], pageErrors: [], console: [] };
+const summary = { base: BASE, ...checkout(), room: ROOM, revision: REVISION === "" ? null : REVISION, recordAskedAt: null, profile: PROFILE, exposure: EXPOSURE, glow: GLOW, drawnBy: null, status: null, captures: [], pageErrors: [], console: [] };
 console.log(`checkout: ${summary.commit ?? "unknown (git could not say)"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : ""}`);
 let failed = false;
 try {
@@ -96,6 +97,12 @@ try {
   page.on("console", (message) => {
     const type = message.type();
     if (type === "error" || type === "warning") summary.console.push({ type, text: message.text() });
+  });
+  // The revision the page asks the record at: the one given here, or its own choice where none was (the
+  // registry's for a listed room's folder, else 1). Read from the request, so the summary says what was drawn.
+  page.on("request", (request) => {
+    const asked = new URL(request.url());
+    if (asked.pathname.endsWith("/survey.json")) summary.recordAskedAt = asked.searchParams.get("r");
   });
   await page.goto(`${BASE}/dev/surveyed-room?${query.toString()}`, { waitUntil: "domcontentloaded" });
   // Ready, or failed: a room that cannot be loaded says so at once instead of timing out.
