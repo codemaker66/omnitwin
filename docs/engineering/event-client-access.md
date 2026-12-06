@@ -4,7 +4,7 @@ Implementation decision for Goal15/F03, 15 September 2026. This narrows an inter
 
 ## Current authority
 
-The production authentication bridge resolves the verified Clerk identity to the current `users` row on each HTTP request. Its `role`, `venueId` and `platformRole` are the current v1 authority. Workspace membership records remain an onboarding shell; cancelling a pending invitation does not revoke an accepted account. This change does not claim to implement an accepted-membership removal interface.
+The production authentication bridge resolves the verified Clerk identity to the current `users` row on each HTTP request. Its `role`, `venueId` and `platformRole` are the current v1 authority. Workspace membership records remain an onboarding shell; cancelling a pending invitation does not revoke an accepted account. Removing someone from a venue's Team tab (T-802) does: the row becomes a customer with no venue, and every layout it owned loses its owner, so no event it linked admits the person as a customer ([live co-editing's access notes](live-coediting.md#operating-limits) give the whole effect).
 
 `client` and `planner` are equivalent customer roles. Neither receives venue-wide Diary, room timelines, internal event plans, operations, mission control or revenue data simply because it created an event. Current venue staff, hallkeepers and admins retain the operational authority already defined by `canManageVenue`; platform administration remains explicit. Configuration ownership continues to govern ordinary saved-layout operations and standalone configuration handoff packs. An event-bound handoff also requires current internal-event authority.
 

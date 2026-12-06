@@ -120,6 +120,27 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
   after the deletion brings a venue role back (a pending domain-wide invitation
   for the email's domain would too; nothing writes one today). The deletion
   record lists every id taken.
+- **Removing someone from a venue's Team tab** (T-802, `DELETE
+  /venues/:venueId/team/members/:userId`, `services/venue-team-removal.ts`)
+  offboards them the same way at that venue, with the same steps
+  (`services/offboarding.ts`), but keeps their account: the row becomes
+  `client` with no venue and keeps its `clerk_id`, email and platform role, so
+  the same Clerk account signs in again as a customer, and no deleted-account
+  record is written. Every layout and enquiry it owned, at any venue, loses its
+  owner; only that venue's pending invitations for the email are revoked, and
+  only memberships in that venue's workspaces removed. One
+  `venue_team.member_removed` record names the remover and lists every id
+  taken. The remover is judged again from the database, never themselves,
+  never the venue's last administrator, and a platform role holder only by a
+  platform administrator. Removals at one venue take that venue's lock first,
+  then the email's and the row, so two administrators removing each other
+  cannot leave the venue without one. When access ends: HTTP reads the row on
+  every request (no cache), so the next request is refused; one already past
+  sign-in finishes with what it read. On an open socket, a Diary command and a
+  layout flush re-read the row first and are refused at once; the heartbeat
+  revokes the Diary connection and the live room within one 20 s beat, so for
+  up to that long the person can still receive the board's broadcasts and
+  peers' live ops. The removed person is not emailed.
 - **Public-preview guests** keep single-person planning; the client never opens
   the live room for a public draft.
 - The hub drops a client frame silently when it is malformed, over 128 KB or over
