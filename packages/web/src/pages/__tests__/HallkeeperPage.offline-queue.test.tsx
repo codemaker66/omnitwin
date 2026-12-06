@@ -34,6 +34,7 @@ const CONFIG_B = "00000000-0000-4000-8000-00000000000b";
 const ROW_KEY = "furniture|Centre|Round table|0";
 const OTHER_ROW_KEY = "furniture|Centre|Lectern|0";
 const ONE_PENDING = "1 offline edit pending sync";
+const SIGN_IN_AGAIN = "Sign in again to send these.";
 
 function sheet(configId: string, name: string): HallkeeperSheetV2 {
   return HallkeeperSheetV2Schema.parse({
@@ -564,12 +565,49 @@ describe("a queued tick outlasts a session that has ended", () => {
       expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true }),
     ]);
     expect((await row(true)).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+    // Beside the count, the one thing that will send it.
+    const badge = screen.getByRole("status", { name: `${ONE_PENDING}. ${SIGN_IN_AGAIN}` });
+    expect(badge.textContent).toContain(SIGN_IN_AGAIN);
 
     signedIn = true;
     act(() => { window.dispatchEvent(new Event("online")); });
     await queueIsEmpty();
     expect(server.ticked(CONFIG_A)).toBe(true);
+    await waitFor(() => { expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull(); });
+  });
+
+  it("asks for a sign-in only while the last sync was refused for an ended session", async () => {
+    // A tick waits behind a server that is down: the badge says it will go
+    // when the connection returns, and asks nobody to sign in.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    let ended = false;
+    let down = true;
+    const server = serve({
+      onRead: () => (ended ? expired() : "take"),
+      onWrite: () => (ended ? expired() : down ? unavailable() : "take"),
+    });
+    mount();
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    await settle();
+    expect(screen.getByRole("status", { name: ONE_PENDING }).textContent).toContain("will sync when the connection returns");
+    expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+
+    // The session ends: the next sync's read of the shared checks is answered 401.
+    ended = true;
+    const readsBefore = server.reads();
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
+    expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
+    expect(screen.queryByText("will sync when the connection returns")).toBeNull();
+    expect(await listPendingProgress()).toHaveLength(1);
+
+    // Someone signs in and the server is back: the tick goes and the line with it.
+    ended = false;
+    down = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await queueIsEmpty();
+    expect(server.ticked(CONFIG_A)).toBe(true);
+    await waitFor(() => { expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull(); });
   });
 
   it("asks for a fresh token for each queued tick, so one that lapses part-way through a sync costs nothing", async () => {

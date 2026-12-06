@@ -237,6 +237,19 @@ function keepsQueuedRow(err: unknown): boolean {
   return isRetriableError(err) || (err instanceof ApiError && err.status === 401);
 }
 
+/** What a failed send's answer says of the session: true when the server
+ *  refused it because the session has ended (401), false for any other
+ *  answer of the server's, null when there was no answer (no connection, or
+ *  this page's own schema refused it before sending). */
+function sessionEndedBy(err: unknown): boolean | null {
+  if (!(err instanceof ApiError) || err.status === 0) return null;
+  return err.status === 401;
+}
+
+/** Said beside the count while changes wait and the last send was refused
+ *  because the session has ended (the owner's wording, 6 December 2026). */
+const SIGN_IN_TO_SEND = "Sign in again to send these.";
+
 function makeIdempotencyKey(taskId: string, status: OpsTaskStatus): string {
   const suffix = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -452,8 +465,13 @@ async function sendQueuedStatus(opsTaskId: string, input: UpdateOpsTaskStatusInp
  *  refuses it (409), and the row is acked with nothing sent again. A row
  *  queued before replays carried that status is sent without one, as
  *  before. Every ack compares: a row a later press has written over in the
- *  meantime stays queued. */
-async function replayQueuedTaskStatus(presses: TaskPresses, op: QueuedTaskStatus): Promise<OpsTask | undefined> {
+ *  meantime stays queued. What the server's answer said of the session goes
+ *  to `heard` (sessionEndedBy). */
+async function replayQueuedTaskStatus(
+  presses: TaskPresses,
+  op: QueuedTaskStatus,
+  heard: (sessionEnded: boolean | null) => void,
+): Promise<OpsTask | undefined> {
   const key = op.input.idempotencyKey;
   const ack = (): Promise<unknown> => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key));
   const own = presses.get(op.opsTaskId) ?? [];
@@ -476,7 +494,9 @@ async function replayQueuedTaskStatus(presses: TaskPresses, op: QueuedTaskStatus
   let answer: OpsTask;
   try {
     answer = await sendQueuedStatus(op.opsTaskId, input);
+    heard(false);
   } catch (err) {
+    heard(sessionEndedBy(err));
     if (keepsQueuedRow(err)) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
@@ -555,6 +575,14 @@ export function EventDayOpsPage(): ReactElement {
   const { eventId } = useParams<{ eventId: string }>();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [pendingCount, setPendingCount] = useState(0);
+  // Whether the server's last answer to a send (a press, an issue, or a
+  // replay of either) refused it because the session has ended. While
+  // changes wait, the sync line then asks for a sign-in; any other answer
+  // clears it, and no answer at all changes nothing.
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const heard = useCallback((ended: boolean | null): void => {
+    if (ended !== null) setSessionEnded(ended);
+  }, []);
   const [syncing, setSyncing] = useState(false);
   const [pendingWrites, setPendingWrites] = useState(0);
   const [pendingIssues, setPendingIssues] = useState(0);
@@ -806,7 +834,7 @@ export function EventDayOpsPage(): ReactElement {
             replaying.current.add(op.opsTaskId);
             let answered: OpsTask | undefined;
             try {
-              answered = await replayQueuedTaskStatus(taskPresses.current, op);
+              answered = await replayQueuedTaskStatus(taskPresses.current, op, heard);
             } finally {
               replaying.current.delete(op.opsTaskId);
             }
@@ -822,8 +850,10 @@ export function EventDayOpsPage(): ReactElement {
             continue;
           }
           await createEventDayIssue(op.eventId, op.input);
+          heard(false);
           await ackEventDayOp(op.queueKey);
         } catch (err) {
+          heard(sessionEndedBy(err));
           if (!keepsQueuedRow(err)) {
             await ackEventDayOp(op.queueKey);
           }
@@ -842,7 +872,7 @@ export function EventDayOpsPage(): ReactElement {
       refreshPendingCount();
       drained();
     });
-  }, [eventId, landRead, readAcknowledgements, refreshPendingCount]);
+  }, [eventId, landRead, readAcknowledgements, refreshPendingCount, heard]);
   flushQueueRef.current = flushQueue;
 
   /** A press here has settled, landed or not: a later press of this page
@@ -1023,6 +1053,7 @@ export function EventDayOpsPage(): ReactElement {
     setPendingWrites((count) => count + 1);
     void updateOpsTaskStatus(task.id, input)
       .then((updated) => {
+        heard(false);
         pressLanded(press, updated);
         // Drawn only when it is the latest write this page knows of, as a
         // replay's answer is (review R5Q2).
@@ -1036,6 +1067,7 @@ export function EventDayOpsPage(): ReactElement {
         void ackOlderQueuedPresses(presses, task.id, press).catch(() => undefined).then(refreshPendingCount);
       })
       .catch((err: unknown) => {
+        heard(sessionEndedBy(err));
         if (isRetriableError(err)) {
           press.outcome = "unsent";
           // A status pressed since has the last word, unless the server
@@ -1059,7 +1091,7 @@ export function EventDayOpsPage(): ReactElement {
         setPendingWrites((count) => count - 1);
         releaseHeldBack(task.id, press);
       });
-  }, [refreshBoard, refreshPendingCount, releaseHeldBack]);
+  }, [refreshBoard, refreshPendingCount, releaseHeldBack, heard]);
 
   const submitIssue = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1073,6 +1105,7 @@ export function EventDayOpsPage(): ReactElement {
     setPendingIssues((count) => count + 1);
     void createEventDayIssue(eventId, input)
       .then((issue) => {
+        heard(false);
         setIssueDraft(EMPTY_ISSUE_DRAFT);
         // The API records the issue as a plan change addressed to staff and
         // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
@@ -1085,6 +1118,7 @@ export function EventDayOpsPage(): ReactElement {
         void refreshBoard();
       })
       .catch((err: unknown) => {
+        heard(sessionEndedBy(err));
         if (isRetriableError(err)) {
           return enqueueEventDayIssueCreate(eventId, input, author)
             .then(() => {
@@ -1098,7 +1132,7 @@ export function EventDayOpsPage(): ReactElement {
       })
       .catch(() => { setNotice("Issue could not be saved on this device. Please try again."); })
       .finally(() => { setPendingIssues((count) => count - 1); });
-  }, [eventId, issueDraft, refreshBoard, refreshPendingCount]);
+  }, [eventId, issueDraft, refreshBoard, refreshPendingCount, heard]);
 
   const acknowledgeChange = useCallback((change: ChangeFeedItem) => {
     if (eventId === undefined || ackBusyId !== null) return;
@@ -1233,6 +1267,7 @@ export function EventDayOpsPage(): ReactElement {
         </div>
         <div className="event-day-sync">
           <span data-pending={pendingCount > 0}>{syncLabel}</span>
+          {pendingCount > 0 && sessionEnded && <span data-pending="true" role="status">{SIGN_IN_TO_SEND}</span>}
           <span className="event-day-live">{lastSyncedAt === null ? "Checking for changes…" : `Updated ${formatTime(lastSyncedAt, timeZone)}`}</span>
           <button type="button" className="event-day-icon-button" onClick={flushQueue} aria-label="Sync pending event-day changes" aria-busy={syncing}>
             {syncing ? <ActivityIndicator /> : <RefreshCw aria-hidden="true" />}

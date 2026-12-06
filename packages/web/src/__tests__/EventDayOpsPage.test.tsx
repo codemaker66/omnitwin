@@ -119,6 +119,7 @@ vi.mock("../components/supplier-passes/SupplierPassesSection.js", () => ({
 }));
 
 const NOW = "2026-06-12T09:00:00.000Z";
+const SIGN_IN_AGAIN = "Sign in again to send these.";
 const HASH = "b".repeat(64);
 const EVENT_ID = "00000000-0000-4000-8000-000000003001";
 const TASK_ID = "00000000-0000-4000-8000-000000003002";
@@ -2729,12 +2730,15 @@ describe("EventDayOpsPage", () => {
       mockUpdateOpsTaskStatus.mockRejectedValue(expired);
       renderPage();
       await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
 
       await comeBackOnline();
       expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
       expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
       expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
       expect(screen.getByText("2 pending sync")).toBeTruthy();
+      // Beside the count, the one thing that will send them.
+      expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
 
       // Signed in again: the next sync sends both, and only then are they acked.
       mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
@@ -2747,6 +2751,21 @@ describe("EventDayOpsPage", () => {
       );
       expect(await queue.list()).toEqual([]);
       await waitFor(() => { expect(screen.getByText("Synced")).toBeTruthy(); });
+      expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+    });
+
+    it("asks nobody to sign in when a sync fails for want of a connection", async () => {
+      const queue = await deviceQueue();
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
+      expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
     });
 
     it("says at once that an issue's wording was refused, keeps what was typed, and queues nothing", async () => {
