@@ -11,36 +11,32 @@
 -- 13.40 x 11.20, 9.70 x 5.60), height untouched: the mirror of 0110, with the
 -- same literals (a test pins both files to the same frozen copy).
 --
--- Order. Reverse this data first, before any rollback of T-773's code:
---   - never revert T-773's first release (the API rule that judges only a new
---     or moved piece) once any layout has been saved while this data was live:
---     this reverse moves no piece, so a piece saved on the drawn floor beyond
---     the seed rectangle stays there, and without that rule its layout would
---     stop saving whole;
---   - never roll the API's image back past 0110 while this data is live: the
---     readers 0110's release carries (public discovery's kept sizes, the sheet
---     zones' frame) would be gone, and an image whose journal lacks 0110 is
---     refused by every deploy once the ledger holds it.
--- Then (room-floors.md, Rolling R2 back): merge a revert that drops only
--- 0110's file and journal entry, which the deploy gates refuse while the ledger
--- holds 0110; remove 0110's ledger row, on Blake's explicit yes; redeploy the
--- revert. Master must never carry 0110 while the ledger lacks its row: any
--- deploy of a master that carries 0110 runs it again, including the Deploy
--- workflow on a docs-only push. The withheld Reception Room size stays in any
--- revert.
+-- Order (room-floors.md, Rolling R2 back). This reverse, run in the serving
+-- image (any image built since 0110 merged), is how T-773's data release is
+-- undone; an image rollback past 0110 is not available, since the tail gate
+-- refuses an image whose journal lacks it. If code must go too, roll forward a
+-- revert that keeps 0110's file and journal entry, this file, the runner and
+-- the withheld Reception Room size, after this reverse. Never revert T-773's
+-- first release (the API rule that judges only a new or moved piece) once any
+-- layout has been saved while this data was live: this reverse moves no piece,
+-- so a piece saved anywhere on the drawn floor outside the seed rectangle stays
+-- there, and without that rule its layout would stop saving whole.
 --
 -- Guarded as 0110 is. A row is found by its venue's slug and its own slug. A
 -- row at the drawn floor and its bounds is put back; a row already at the seed
 -- rectangle and its size is left as it is, so running it twice is inert; a
 -- database without the row is left alone. A row in any other shape stops the
--- run and names the row, and nothing is written.
+-- run and names the row, and nothing is written: this reverse holds only while
+-- the rows hold 0110's exact output, and after a later change to a row (a later
+-- migration, or an admin) a person decides what comes first.
 --
--- It leaves 0110's row in drizzle.__drizzle_migrations, deliberately: the
--- migrator compares the journal with that ledger, so a deploy that still
--- carries 0110 does not run it again and undo this reversal. The row is removed
--- only after master stops carrying 0110, as above. To store the drawn floors
--- again later, ship a new guarded migration from the record, numbered and
--- timed after every ledger row; never put 0110 back.
+-- It leaves 0110's row in drizzle.__drizzle_migrations, and nothing removes
+-- it: every deployment and commit that carries 0110 then finds nothing pending,
+-- so a redeploy or a CI or Deploy re-run never runs it again and undoes this
+-- reversal. The session log records each applied reverse, and that the ledger
+-- keeps 0110's row. To store the drawn floors again later, ship a new guarded
+-- migration from the record, numbered and timed after every ledger row; it is
+-- never a re-run of 0110.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 DO $reverse_floors$

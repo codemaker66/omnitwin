@@ -7,8 +7,10 @@
    promotes the new container once `/health/ready` is green, about two and a
    half minutes after the push.
 2. The Deploy workflow (`.github/workflows/deploy.yml`) waits for master's CI to
-   pass (about fourteen minutes), runs the read-only migration tail gate, then
-   `drizzle-kit migrate` against the production database.
+   pass (about fourteen minutes), then for the Production environment's required
+   reviewer, and only then runs the read-only migration tail gate and
+   `drizzle-kit migrate` against the production database, for the commit that CI
+   run tested if master contains it.
 
 Until this change the API therefore served new code against the old schema in
 the gap. On 9 October 2026 the requests routes selected migration 0087's columns
@@ -58,28 +60,18 @@ the dry run needs none**, though it is a write that is rolled back and briefly
 locks the rows it would change. The reverse leaves the forward migration's
 ledger row in place.
 
-Once a migration is in production's ledger, never roll the API back to an image
-whose journal lacks it: the tail gate, which this pre-deploy script runs first,
-refuses a ledger longer than the journal, so every such deploy is refused.
-
-Master must never carry a migration's journal entry while production's ledger
-lacks its row. CI runs on every push to master with no path filter, the Deploy
-workflow runs `drizzle-kit migrate` after every green master CI (Railway's watch
-patterns skip only the API build), and drizzle runs every journal entry later
-than the ledger's newest `created_at`: any deploy of a master that carries the
-migration runs it again, including the Deploy workflow on a docs-only push. So a
-rollback past a data migration goes, in order: reverse the data while the
-current image serves (`--apply` on Blake's explicit yes); merge a revert that
-drops only that migration's file and journal entry, which both gates refuse
-while the ledger still holds it, so the current image keeps serving; remove its
-ledger row, a production write on Blake's explicit yes, after which the serving
-image answers `/health/ready` 503 until the next step; redeploy the revert. A
-revert that keeps the migration and the removal of its row exclude each other.
-With later migrations applied, drop only that migration's file and entry, and
-never redeploy an image older than the newest applied migration. An older image
-is redeployed only with the Deploy workflow and Railway's auto-deploy disabled
-until master no longer carries the migration. T-773's procedure, with what
-fails in each window, is in [Room floors](room-floors.md).
+Once a migration is in production's ledger, an image whose journal lacks it is
+refused: the tail gate, which this pre-deploy script runs first, refuses a
+ledger longer than the journal. A rollback past a data migration is therefore
+not an image rollback. Reverse the data while the serving image stays
+(`--apply` on Blake's explicit yes), and if code must go too, roll forward a
+revert that keeps the migration's file and journal entry. Never remove its
+ledger row: every deployment and commit that carries the migration then finds
+nothing pending, so Railway redeploys and CI or Deploy re-runs apply nothing,
+while without the row any of them would apply it again (the gate passes a
+ledger that is a prefix of their journal, and drizzle runs every entry later
+than the ledger's newest `created_at`). Bringing the data back later is a new
+migration. T-773's procedure is in [Room floors](room-floors.md).
 
 ## Evidence
 

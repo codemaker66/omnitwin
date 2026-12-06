@@ -84,11 +84,10 @@ most 5 s to take them), runs the reverse, and rolls back, and its notices say
 what it would do to each row. `--host` must name the host `DATABASE_URL`
 connects to, and a URL that names another host in its query is refused. It runs
 only where the forward migration is in its build's journal and recorded in the
-ledger, and it leaves that ledger row in place, so a deploy that still carries
-the forward file does not run it again. The row is removed only as a rollback's
-last write, once master no longer carries the forward file (Rolling R2 back,
-below). To store the forward data again, ship a new guarded migration; never
-delete a migration's ledger row to make the migrator run it again.
+ledger, and it leaves that ledger row in place, for good: every deployment that
+carries the forward file then finds nothing pending, so no redeploy or re-run
+applies it again (Rolling R2 back, below). To store the forward data again,
+ship a new guarded migration; never delete a migration's ledger row.
 
 An applied migration is never edited: its hash is in the ledger and the deploy
 gate refuses a changed one. Its test pins it to a frozen copy of its own
@@ -111,93 +110,87 @@ supersedes.
 ## Rolling R2 back
 
 **Never revert R1 once any layout has been saved while R2's data was live, and
-never roll the API's image back past R2 while its data is live. Reverse R2's
-data first, by its reverse guarded migration. Master must never carry 0110's
-journal entry while production's ledger lacks its row.**
+never roll the API's image back past R2. To undo R2, reverse its data by its
+reverse guarded migration, and roll forward. 0110's ledger row is never
+removed.**
+
+The procedure:
+
+1. **Reverse R2's data** with the runner, in the serving image (any image built
+   since R2 merged: it carries 0110 in its journal, which the runner needs, and
+   the reverse file): the dry run, then `--apply` with Blake's explicit yes.
+   The ask carries a count of saved pieces outside the seed rectangles (below),
+   a read-only census of production run only with his approval. When the
+   reverse is applied, the session log records it, and that the ledger keeps
+   0110's row while the data is reversed.
+2. **If R2's readers must go too, roll forward a revert that keeps 0110's file
+   and journal entry**, its reverse file and the runner, and the withheld
+   Reception Room size. Reverting the readers is safe only after step 1.
+
+What follows from keeping the row:
+
+- **Redeploys and re-runs are harmless.** Every deployment whose journal carries
+  0110 finds nothing pending, so a Railway redeploy of one, or a CI or Deploy
+  re-run for a commit that carries 0110, applies nothing: the tail gate passes
+  with nothing pending, and drizzle runs only entries whose `when` is later
+  than the ledger's newest `created_at`, which 0110's row is or precedes.
+  Removing the row would undo that: any deployment or Deploy run carrying 0110
+  would then apply it again with no one's yes.
+- **An image rollback past R2 is not available; roll forward.** An image whose
+  journal lacks 0110 (one built before R2 merged) is refused by the tail gate,
+  as after any applied migration: the ledger is longer than its journal. The
+  gate runs in Railway's pre-deploy and in the Deploy workflow. Whether
+  Railway's Rollback reruns the pre-deploy is not recorded here, so it is never
+  used to go past R2.
+- **Bringing the drawn floors back later is a new migration**, guarded from the
+  seed rectangles the reverse restored, numbered and timed after every ledger
+  row. It is never a re-run of 0110, which the ledger already holds.
+- **With later migrations.** Once others follow 0110 in the ledger, every image
+  that lacks one of them is refused, an image carrying 0110 among them included,
+  and the procedure is the same: the runner still finds 0110 in any later
+  image's journal and in the ledger.
+- **The reverse holds only while the three rows hold 0110's exact output.** If
+  a later migration (T-662's surveyed floors, for one) or an admin has changed a
+  row, its guard stops with `TRADES_HALL_FLOOR_CONFLICT`, names the row and
+  writes nothing. A person then decides: that later change's own reverse first,
+  or reconciling the row, before this reverse runs.
+
+Why the order and the rule:
 
 - **R1 and the layouts saved under R2.** While R2's data is live, a layout can
-  save a piece the drawn floor admits and the seed rectangle does not: in the
-  Robert Adam Room's lower section (y 2.8 to 9.0), the Saloon's alcoves (|x| 6.0
-  to 6.55) or the Reception Room's ends (|y| 5.6 to 6.0). The reverse moves no
+  save a piece anywhere on the drawn floor outside the seed rectangle: for
+  example in the Robert Adam Room's lower section (y 2.8 to 9.0) or its upper
+  margins (|x| 4.85 to 5.7, y -3.7 to -2.8), the Saloon's alcoves (|x| 6.0 to
+  6.55) or the Reception Room's ends (|y| 5.6 to 6.0). The reverse moves no
   piece. Such a piece stays where it was saved: its layout keeps saving while it
   stands there, since R1 judges only a new or moved piece; moving it to another
   point outside the rectangle is refused, as is a new piece there; and its sheet
   and visitor plan draw it beyond the stored walls. Without R1 every piece would
   be judged again, and each such layout would stop saving whole. Census B found
-  no saved piece in the three rooms before R2 (4 December 2026). The ask for
-  Blake's yes to `--apply` carries a count of saved pieces outside the seed
-  rectangles, a read-only census of production run only with his approval.
+  no saved piece in the three rooms before R2 (4 December 2026).
 - **The readers.** R2's code carries readers its data depends on: public
   discovery's kept sizes (`PUBLISHED_ROOM_SIZES`) and the sheet zones' frame
   (`roomFrameOf`). Code without them over R2's data would tell AI assistants the
   drawn floors' sizes, against Blake's choice (T-793), and put the Robert Adam
-  Room's sheet zones 2.65 m off its frame.
+  Room's sheet zones 2.65 m off its frame. Over the reversed rows they state
+  what the rows say.
 - **The withheld Reception Room size stays in any revert.** It keys on the
   venue's and the room's slugs, not on R2's data: the snapshot's
   `roomSizeWithheld`, the API's `roomSizeWithheldFor` and the room line it
   stores as null, `ProposalLayoutVisual`'s reader and the Share lens's guard.
-- **The gates.** Once production's ledger holds 0110, an image whose journal
-  lacks it is refused on every API deploy: the migration tail gate refuses a
-  ledger longer than the journal (`verify-migration-tail-readiness.ts`, which
-  compares the two position by position), and the pre-deploy runs that gate
-  (`migrate-before-deploy.ts`).
-- **Any deploy of a master that carries 0110 runs it again once its ledger row
-  is gone, including the Deploy workflow on a docs-only push.** CI runs on every
-  push to master, with no path filter; the Deploy workflow runs `drizzle-kit
-  migrate` against production after every green master CI; and drizzle runs
-  every journal entry whose `when` is later than the ledger's newest
-  `created_at`. Railway's watch patterns skip only the API's build, not that
-  migration. 0110's guard then finds the seed rectangles the reverse restored and
-  writes the drawn floors back, with no one's yes.
 
-The procedure, in order:
+How the machinery runs migrations (each claim read in the source):
 
-1. **Reverse R2's data** with the runner, while R2's image serves (only it
-   carries the reverse file and the runner, which needs 0110 in its journal):
-   the dry run, then `--apply` with Blake's explicit yes.
-2. **Merge a revert that drops only 0110's file and its journal entry**, with
-   the tests that read them. Nothing else of the journal changes, and the
-   readers and the withheld size stay. While the ledger still holds 0110, the
-   Deploy workflow's tail gate and Railway's pre-deploy refuse this master, so
-   R2's image keeps serving.
-3. **Remove 0110's row** from `drizzle.__drizzle_migrations`: a production
-   write, run only with Blake's explicit yes. The ledger then matches master's
-   journal.
-4. **Redeploy the revert** (Railway's Redeploy, or the next push to a watched
-   path): its pre-deploy passes with nothing to apply, and its `/health/ready`
-   answers 200.
-
-What fails meanwhile, and for how long; keep each window to minutes:
-
-- **Between steps 2 and 3:** every master push's Deploy workflow fails at the
-  tail gate, and every API build is refused at its pre-deploy, so no fix can
-  deploy. R2's image keeps serving and its `/health/ready` stays 200.
-- **Between steps 3 and 4:** R2's image keeps serving, but its `/health/ready`
-  answers 503 `MIGRATIONS_PENDING`, since its journal holds 0110 and the ledger
-  does not, and uptime checks alert. Never redeploy R2's own deployment then:
-  its pre-deploy would apply 0110 again.
-
-A revert that keeps 0110's file and journal entry and the removal of 0110's
-ledger row exclude each other: with the row gone and the entry still on master,
-the next deploy of any kind applies 0110 again.
-
-**With later migrations.** Once others follow 0110 in the ledger, the procedure
-is the same. The revert drops only 0110's file and entry, closing the journal's
-`idx` without changing any later entry's tag, `when` or file. After step 3 the
-ledger and the journal still match position by position, and drizzle runs
-nothing earlier than the ledger's newest row. Never redeploy an image older than
-the newest applied migration: its journal lacks that row, and the gates refuse
-it.
-
-**A pre-R2 image.** If one must ever be redeployed: do step 1, disable the
-Deploy workflow and Railway's auto-deploy, remove 0110's row (Blake's yes),
-redeploy the image, merge step 2's revert, and re-enable both only once master
-no longer carries 0110. Until R2's API returns, new proposal versions state the
-Reception Room's size (the reversed row's, 13.4 by 11.2 m), and versions saved
-under R2 state theirs too: a pre-R2 API drops the flag when it reads them.
-
-To store the drawn floors again, ship a new guarded migration from the record,
-numbered and timed after every ledger row. Never put 0110 back.
+- **Railway's pre-deploy migrates every API build it deploys.** A push to a
+  watched path (`.railway/watch-patterns.json`) builds the image; before traffic
+  moves, Railway runs `migrate-before-deploy.js` (`.railway/railway.ts`,
+  `preDeploy`), which runs the tail gate and then drizzle's migrator, and
+  refuses the deployment if the ledger does not then match the journal.
+- **The Deploy workflow is the audited second pass.** It runs after each
+  successful master CI, for that run's commit if master contains it, and waits
+  for the Production environment's required reviewer before its job runs the
+  tail gate and `drizzle-kit migrate` (`.github/workflows/deploy.yml`). CI runs
+  on every push to master, with no path filter.
 
 Splitting a release like this one into readers first and data second is a sound
 alternative: rolling the data release back then keeps the readers.
