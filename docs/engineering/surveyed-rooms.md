@@ -134,10 +134,14 @@ under that number and is sent what the folder now holds. The record is then refu
 revision, and a relief, a mesh, a photograph or a thing's picture that is not the size the page's
 own record lists is refused by that (`use-surveyed-room.ts`; for the pictures `photo-loader.ts`,
 added with revision 2, the first change in place of a picture already served). So a tab that kept
-the older record and the older counter mesh cannot draw that mesh in the newer picture, whose
-texture pages lie elsewhere: the picture is refused as one that failed, the counter stays in the
-plain tone and the caption says so, until the page is loaded again. Sizes are held, not hashes: a
-changed file of exactly the older one's size would pass.
+an older record and an older mesh cannot draw that mesh in a newer picture, whose texture pages
+may lie elsewhere: the picture is refused as one that failed, the thing stays in the plain tone
+and the caption says so, until the page is loaded again. That holds for a page whose own code has
+the loader, so from the raise after revision 2 on. A tab opened before revision 2 was deployed
+runs the code from before it, which held a picture to nothing: for that one raise it could still
+draw the older counter mesh in the newer picture (surveyed rooms asked for on that device, the
+tab left open across the deploy, and a cache that kept the older record and mesh but not the
+picture). Sizes are held, not hashes: a changed file of exactly the older one's size would pass.
 To see it, open the planner on the Saloon with `?rooms=surveyed` added to the address: the device
 remembers the choice. To go back to the plain room, open it once with `?rooms=plain`.
 `room-registry-files.test.ts` holds every listed entry to its files: the folder is under
