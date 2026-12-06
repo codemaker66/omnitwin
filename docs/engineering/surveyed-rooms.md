@@ -33,6 +33,7 @@ in the planner; every other visitor sees the plain room as before.
 | `room-geometry.ts` | Walls, ceiling and floor as plain typed arrays | no |
 | `use-surveyed-room.ts` | Loads record, reliefs and things' meshes, builds the surfaces, one typed state | no |
 | `room-lab.ts` | The development page's query and camera poses | no |
+| `photo-loader.ts` | One photograph: fetched, held to the size its record lists, decoded off the main thread | no |
 | `room-buffers.ts` | The arrays as geometries (three surfaces, one a thing), and which walls are drawn | yes |
 | `room-sight.ts` | Keeps what is drawn in step with the camera's side | yes |
 | `room-photos.ts` | The photographs and the things' pictures: placeholders, off-thread decode, swap, disposal | yes |
@@ -128,6 +129,15 @@ same, and the load refuses a record whose slug is not the entry's). Its entry is
 The revision was 1 until the counter's legs were rebuilt: the record and the counter's two files
 changed in place, and the revision goes up with any file that does, so that every file is asked
 for under the new number and no browser pairs the new record with a file it kept.
+A page that still lists the older number (a tab left open across the deploy) asks for every file
+under that number and is sent what the folder now holds. The record is then refused by its
+revision, and a relief, a mesh, a photograph or a thing's picture that is not the size the page's
+own record lists is refused by that (`use-surveyed-room.ts`; for the pictures `photo-loader.ts`,
+added with revision 2, the first change in place of a picture already served). So a tab that kept
+the older record and the older counter mesh cannot draw that mesh in the newer picture, whose
+texture pages lie elsewhere: the picture is refused as one that failed, the counter stays in the
+plain tone and the caption says so, until the page is loaded again. Sizes are held, not hashes: a
+changed file of exactly the older one's size would pass.
 To see it, open the planner on the Saloon with `?rooms=surveyed` added to the address: the device
 remembers the choice. To go back to the plain room, open it once with `?rooms=plain`.
 `room-registry-files.test.ts` holds every listed entry to its files: the folder is under
@@ -157,10 +167,15 @@ checkout holds each of its files as the record lists it.
   on, as the scan has it. Of the loudspeaker under the counter the scan has the front, the room's
   half of each side and the top; it has no back and no underside, and none is made up. Of the
   counter's thin legs the scan has two sides of each inner front leg and ragged ends at the front
-  feet, so below half a metre its six legs are not the scan's: each is rebuilt there as a plain
-  square taper to the floor, every face of it wearing the scan's own picture of one leg's front
+  feet, so from the floor to 0.52 m its six legs are not the scan's: each is rebuilt there as a
+  plain square taper, every face of it wearing the scan's own picture of one leg's front, and the
+  scan's own pieces of each leg are cut away up to that height
   (the record's `repair.legs`; [the things](#things-what-stands-in-a-room), below). The turned cuff
-  and the spade foot of the real legs are not drawn. From the front, obliquely and from across the
+  and the spade foot of the real legs are not drawn. Where the body's own foot dips under 0.50 m
+  beside a leg it is cut at 0.52 m with the leg: beside each outer front leg the body ends up to
+  2.6 cm above where the scan has it, and the end panel's lower edge steps there, a few
+  centimetres behind the leg. At each back leg two triangles of the underside reach 1.2 cm into
+  the rebuilt leg. From the front, obliquely and from across the
   room all three read as what they are. From below knee height the piano and the loudspeaker are
   open or rough, and so is the counter's underside.
 
@@ -345,8 +360,11 @@ behind its switch):
 
 `?roomsBase=<public folder>&roomsRev=<revision>` (with `?rooms=surveyed`) stands in for the
 registry's entry for whichever room is open, so a staged survey can be seen in the planner without
-listing it. The folder's record must be that room's own. Production builds ignore both parameters
-(`plannerSurveyedRoomAsk` is handed `import.meta.env.DEV`). A staged survey stands in for the whole
+listing it. The folder's record must be that room's own. A revision left out is the registry's
+where the folder is a listed room's, and 1 for any other; the two capture scripts
+(`scripts/planner-lab.mjs`, `scripts/surveyed-room-lab.mjs`) send one only when they are given one,
+so neither an address nor a script goes stale when a listed set is built again. Production builds
+ignore both parameters (`plannerSurveyedRoomAsk` is handed `import.meta.env.DEV`). A staged survey stands in for the whole
 entry, the opening view included: it names none, so a staged room opens on the planner's own
 composition from further back, even where the room is listed with a view of its own.
 
@@ -357,7 +375,7 @@ that space Trades Hall's Saloon (`pages/planner-lab-rooms.ts`), so:
 
 is the planner's scene with the listed Saloon, opening on its own view, and
 
-    /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=1
+    /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=2
 
 the same folder staged, opening on the planner's own composition.
 `window.__plannerLab.ready()` is true once the survey is drawn with every photograph in or failed,
@@ -462,8 +480,8 @@ with the rest of the set, by size and SHA-256; no test decodes one.
 
 A thing's entry may carry `repair`: the tools' own account of what the step did to the scan's cut.
 For the Saloon's counter that is a half mirrored, small holes closed and `legs`: how many thin legs
-were rebuilt below its body, how many of the cut's triangles were cleared for them, and how many
-triangles and corners were added. The web reads none of it and drops it with the record's other
+were rebuilt below its body, how many of the cut's triangles were taken for them (and how many of
+those were cut at the legs' top and kept above it), and how many triangles and corners were added. The web reads none of it and drops it with the record's other
 tool keys. A thing is drawn from its mesh and its picture, whatever made them. `repair` is in the
 record so that anyone holding the set can tell what in a thing is the scan's and what is drawn.
 
@@ -494,13 +512,14 @@ in the room's group, never culled and never selected (`SELECTION_PICK_IGNORED`),
 ray meets them, from either side. The camera's side takes nothing of a thing away
 (`room-visibility.ts` is the walls' and the ceiling's rule): a thing stands inside the room.
 
-**Its picture is one more photograph** (`room-photos.ts`): decoded and uploaded with the
-photographs' own settings by the same loader, on a placeholder of its own until it arrives, and
+**Its picture is one more photograph** (`room-photos.ts`): held to the size its record lists,
+then decoded and uploaded with the photographs' own settings by the same loader
+(`photo-loader.ts`), on a placeholder of its own until it arrives, and
 published at one size, so a device that takes the smaller photographs takes the same picture. It
 is counted in `SurveyedRoomModel`'s photograph progress. Whatever waits for a room's photographs
 (the planner's caption, `window.__plannerLab.ready()`, `window.__roomLab.ready()`) therefore
-waits for its things' pictures too. A picture that fails leaves its thing in the plain tone and
-is named among the failed photographs.
+waits for its things' pictures too. A picture that fails, or is not the size its record lists,
+leaves its thing in the plain tone and is named among the failed photographs.
 
 **Its files are its own.** A thing's `mesh` and `picture` are each a file no other part of the
 record names: not an image of the atlas, the ceiling or the floor, not a relief, not another
@@ -558,7 +577,9 @@ to the record's `bounds` last, once it has parsed
 A file's SHA-256 is recorded but not verified in the browser. The photographs, and the things'
 pictures with them, are loaded by the
 component, not the hook: the room has its shape at once in a plain mid-grey (the record carries no
-average colours) and takes each photograph as it arrives. `SurveyedRoomModel` reports photographs
+average colours) and takes each photograph as it arrives. Each is fetched and held to the size
+its record lists before it is decoded (`photo-loader.ts`): one of another size is not the picture
+that record was published with, and fails as a missing one does. `SurveyedRoomModel` reports photographs
 settled of photographs expected, and names the ones that failed; a failed photograph leaves its
 surface, or its thing, in the plain tone and is never counted as loaded. Photographs still in flight when the room
 or the size changes are stopped, not left to download and decode for nothing. A device takes the first image of each
@@ -618,7 +639,8 @@ planner's own pipeline for the device:
 
     /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=2
 
-- `base` is the survey's folder under `packages/web/public`, `r` its revision (1 when left out).
+- `base` is the survey's folder under `packages/web/public`, `r` its revision (left out: the
+  registry's where the folder is a listed room's, else 1).
   The room the folder should hold is `slug`, or where that is left out the room a folder under
   `/rooms/<room>/` is filed under; a folder holding another room's survey is refused.
 - `photos=half` or `photos=full` takes that size of the photographs whatever the device.
@@ -695,7 +717,8 @@ not of it, and the scripts cannot tell.
   bounds 0.1 mm and 0.9 mm off loading; a missing mesh failing the load whole and stopping the
   files still on their way; and the hook holding the room back until the last mesh has come.
 - `__tests__/room-photos.test.ts`, `__tests__/SurveyedRoomModel.test.tsx`: the size a device takes,
-  the decode's options, the swap, progress, the selection marker, and that every geometry,
+  the size each photograph is held to (the record's own, or none where it lists none), the
+  decode's options, the swap, progress, the selection marker, and that every geometry,
   material, texture and bitmap is freed once when the room changes or the component unmounts.
   For things: their pictures named after the surfaces' photographs at their one size, loaded by
   the same loader with the same options and texture settings, each on a placeholder of its own
@@ -708,6 +731,13 @@ not of it, and the scripts cannot tell.
   and tint and never by the glow, everything of it freed once on unmount and when the room
   changes (down to a room with no things), and the compile asked for again when the materials
   are made again.
+- `__tests__/photo-loader.test.ts`: the loader itself, its fetch and its decode stood in for: a
+  picture of the listed size fetched from its own address, stoppably, and decoded with the
+  caller's options and no colour conversion; one larger or smaller refused and never decoded, the
+  counter's newer picture sent to a page that holds revision 1's record among them; no size held
+  where the record lists none, and a picture listed as empty taken only when it is; what a server
+  sends in place of a picture it does not have refused; a fetch or a decode that fails said so;
+  and the requests in flight stopped by `abort`, with a new one taken afterwards.
 - `__tests__/room-materials.test.ts`: three r186's own WGSL builder run on each material without a
   device, for the canvas, the planner's scene pass (colour, normal with weight 1, motion), a
   tablet's pass and a snapshot's unnamed target; the same text for two rooms; the same text before
@@ -755,6 +785,18 @@ the floor, where the scan's own had read as ragged shells from the oblique view;
 little lighter and flatter than the body above them. From 35 cm above the floor the counter's
 underside is open and rough, as before.
 
+Seen rendered, 6 December 2026, from the set built again for the legs' review push and through
+the photograph loader, the same way: under WebGPU at 1536 by 704 the opening view and eleven poses
+of the counter; under WebGL2, and on a phone's portrait screen, the opening view, the counter
+straight on and the piano from near. Each time the room reached ready with 6 of 6 photographs,
+the three things were in the scene (2,129, 1,268 and 222 triangles), and no load gave a console
+or page error. Against the frames of 3 December the counter is the same from across the room and
+from standing height. From near the floor it differs at the tops of its legs, where the scan's
+own pieces no longer stand beside the rebuilt ones, and along the end panel's foot beside each
+outer front leg ([In the planner](#in-the-planner), above). The refusal was seen too: served the
+counter's picture at another size than its record lists, the page counted 1 of 6 photographs
+failed and drew the counter in the plain tone, the rest of the room as it is.
+
 - `__tests__/room-visibility.test.ts`: the rule as plain logic, on a box, an L, a stepped side and
   the Saloon's outline: each side from outside, a corner, a camera on a plane and a millimetre
   behind it, a bay's returns with and without their neighbours, inside a bay, the ceiling, and the
@@ -767,8 +809,9 @@ underside is open and rough, as before.
   drawn at all (its mesh is not visible, its draw range stays empty so a ray still passes, and a
   room that takes another's place does not inherit a hidden ceiling).
 - `__tests__/use-planner-surveyed-room.test.ts`: the seam and, through its loader, the room's
-  code. The switch, the registry's injectable table, the staged folder and that a production build
-  ignores it. Where no survey is asked for, nothing is: the code's import is not called, no venue
+  code. The switch, the registry's injectable table, the staged folder (its revision, where left
+  out, the registry's for a listed room's own folder and 1 for any other) and that a production
+  build ignores it. Where no survey is asked for, nothing is: the code's import is not called, no venue
   is read, nothing is fetched or said. Where one is: the room is said to be arriving in the pass
   that asks; a download of the code that comes late (nothing is read, fetched or drawn until it
   has, then the room loads), one that is rejected and one that comes back with nothing (both end
@@ -778,6 +821,10 @@ underside is open and rough, as before.
   when they change; a room handed back for an earlier request never drawn; and the caption's words.
   Also the room's own chosen view, handed over as a pose for each window where its entry names one,
   and the listed Saloon loaded from the registry where the switch is on.
+- `__tests__/room-registry.test.ts`, `__tests__/room-lab.test.ts`: the table and the switch, with
+  the revision a folder is listed at (the registry's for a listed room's own folder, none for one
+  beside or under it); and the development page's query, where a revision left out is that one,
+  and 1 for a folder the registry does not list, and its poses.
 - `__tests__/room-opening-view.test.ts`: the opening view against three's own camera: the
   planner's own opening does not hold the Saloon as surveyed; the fitted one keeps the planner's
   target and line of sight and holds every corner of the room's drawn box inside the margin at
