@@ -262,6 +262,13 @@ describe("Keep mine keeps every object of mine (finding 2)", () => {
     // (audit editor-save-5). A piece never renamed keeps its own id.
     expect(currentPieceId(T3)).toBe(T5);
     expect(currentPieceId(T1)).toBe(T1);
+
+    // The record belongs to this opening of the layout: once it is opened
+    // again, the old id no longer leads to the new one.
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(4, [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T5, 3, "Table 3")]));
+    await store().loadConfiguration(CONFIG, true);
+    expect(store().objects.map((object) => object.id)).toEqual([T1, T2, T5]);
+    expect(currentPieceId(T3)).toBe(T3);
   });
 
   it("re-reads their version when it does not hold it, and saves nothing it cannot account for", async () => {

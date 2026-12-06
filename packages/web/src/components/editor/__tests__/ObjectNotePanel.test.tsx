@@ -373,7 +373,8 @@ describe("a new table given its server id by the autosave", () => {
     useEditorStore.setState({ configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false });
     const write = vi.spyOn(useEditorStore.getState(), "setObjectNotes");
     const { container } = render(<DockFixture />);
-    fireEvent.change(field(container), { target: { value: "Speakers' table" } });
+    // Mid-sentence: the space before the next word is typed already.
+    fireEvent.change(field(container), { target: { value: "Speakers' table " } });
     fireEvent.change(chairField(container), { target: { value: "Gold ballroom" } });
 
     const [first, second] = bothTables();
@@ -384,7 +385,9 @@ describe("a new table given its server id by the autosave", () => {
     await act(async () => { await useEditorStore.getState().saveToServer(true); });
     expect(useSelectionStore.getState().selectedIds.has(SERVER_FIRST)).toBe(true);
 
-    expect(field(container).value).toBe("Speakers' table");
+    // The field is the same table's, not a new one seeded from the stored
+    // (trimmed) note, so the space stays and the next word does not join on.
+    expect(field(container).value).toBe("Speakers' table ");
     expect(chairField(container).value).toBe("Gold ballroom");
     act(() => { vi.advanceTimersByTime(NOTE_SAVE_DELAY_MS); });
     expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
