@@ -28,8 +28,11 @@ import { readCurrentSocketUser } from "../ws/socket-identity.js";
 // /venues/:venueId/team/members/:userId):
 //   - the row becomes a customer with no venue, keeping its Clerk account,
 //     email and platform role, so the person still signs in, as a customer;
-//   - every layout and enquiry it owned, at any venue, loses its owner, so no
-//     event it was linked to admits the person as a customer;
+//   - every layout and enquiry it owned at this venue loses its owner, so no
+//     event of this venue that it was linked to admits the person as a
+//     customer; what it owns at another venue, and the access that brings,
+//     stays;
+//   - notices addressed to it about this venue stop reaching it;
 //   - this venue's pending invitations for the email are revoked and the
 //     row's memberships in this venue's workspaces removed; another venue's
 //     stay, and so does a colleague's;
@@ -452,6 +455,16 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
       .toBe(200);
     expect(await listed(venue.admin.actor)).toEqual([forAdministrators]);
     expect(await listed(platformAdmin.actor)).toContain(forAdministrators);
+
+    // Someone who belongs to another venue now holds a notice addressed to them about this one (sent while they
+    // were here): a reader with a venue reads it only while that venue is the notice's.
+    const elsewhere = await venueWithEvent();
+    const movedOn = await person(elsewhere.venueId, "staff");
+    const leftBehind = await notice({ recipientUserId: movedOn.id });
+    expect(await listed(movedOn.actor)).toEqual([]);
+    expect(await unread(movedOn.actor)).toBe(0);
+    expect((await server.inject({ method: "PATCH", url: `/notifications/${leftBehind}/read`, headers: as(movedOn.actor) })).statusCode)
+      .toBe(404);
   });
 
   it("refuses an administrator removing themselves, even with another administrator beside them", async () => {

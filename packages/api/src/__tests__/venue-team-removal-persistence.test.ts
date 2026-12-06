@@ -208,6 +208,8 @@ describe("removing someone from a venue's team, as sent to PostgreSQL", () => {
   it.each([
     ["moved to another venue", { ...LEAVING, venueId: "venue-2" }],
     ["moved to another venue under a new email", { ...LEAVING, venueId: "venue-2", email: address("renamed") }],
+    // Under the locks too, the tenancy answer comes before the platform-role one.
+    ["moved to another venue and given a platform role", { ...LEAVING, venueId: "venue-2", platformRole: "operator" }],
     ["gone", null],
   ] as const satisfies readonly (readonly [string, Row | null])[])(
     "refuses someone %s between the unlocked read and the lock as NOT_FOUND, without trying again",
