@@ -98,3 +98,21 @@ export const InviteVenueTeamMemberResultSchema = z.object({
   emailDelivery: VenueTeamEmailDeliverySchema,
 }).strict();
 export type InviteVenueTeamMemberResult = z.infer<typeof InviteVenueTeamMemberResultSchema>;
+
+/**
+ * Why a removal from the team was refused (T-802: DELETE
+ * /venues/:venueId/team/members/:userId), one code per reason, so the Team
+ * tab can say each in its own words. Nothing changes in any of them.
+ *   FORBIDDEN: the remover does not, or no longer, manage the venue's team.
+ *   CANNOT_REMOVE_SELF: the remover asked to remove themselves.
+ *   NOT_FOUND: nobody on this venue's team has that id (the same answer
+ *     whether the person exists elsewhere or not).
+ *   PLATFORM_ROLE_HOLDER: the person holds a Venviewer platform role, which
+ *     only a platform administrator may take off a venue's team.
+ *   LAST_ADMIN: the person is the venue's only administrator.
+ *   ACCOUNT_CHANGED: their account's email changed during every try.
+ */
+export const VENUE_TEAM_REMOVAL_REFUSALS = [
+  "FORBIDDEN", "CANNOT_REMOVE_SELF", "NOT_FOUND", "PLATFORM_ROLE_HOLDER", "LAST_ADMIN", "ACCOUNT_CHANGED",
+] as const;
+export type VenueTeamRemovalRefusal = typeof VENUE_TEAM_REMOVAL_REFUSALS[number];

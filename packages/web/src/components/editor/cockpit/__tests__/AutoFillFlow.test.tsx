@@ -14,6 +14,9 @@ const venue = vi.hoisted(() => ({ status: "trades-hall" as TradesHallVenueStatus
 vi.mock("../../../../hooks/use-trades-hall-venue.js", () => ({
   useTradesHallVenueStatus: () => venue.status,
   useTradesHallVenue: () => venue.status === "trades-hall",
+  // The Share lens reads the venue's database slug; the same venue, told that way.
+  useVenueSlug: () => (venue.status === "trades-hall" ? { status: "read", slug: "trades-hall-glasgow" }
+    : venue.status === "other" ? { status: "read", slug: "another-venue" } : { status: venue.status }),
 }));
 
 const { GuestsLensPanel } = await import("../GuestsLensPanel.js");

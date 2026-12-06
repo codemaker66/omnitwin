@@ -27,6 +27,8 @@ import {
 import { AIBudgetReachedError, venueAllowanceMeter, type AIUsageMeter } from "../services/ai-usage.js";
 import { loadEventBriefRoom, readEventBrief } from "../services/event-brief-draft.js";
 import { canAccessInternalEvent } from "../utils/query.js";
+import { PLACEMENT_OUT_OF_BOUNDS_CODE } from "../lib/placement-validation.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import {
   EventArchitectCandidateNotFoundError,
   EventArchitectCatalogueNotReadyError,
@@ -36,6 +38,7 @@ import {
   EventArchitectOpsReviewEvidenceIntegrityError,
   EventArchitectOpsReviewIdempotencyConflictError,
   EventArchitectOpsReviewValidityError,
+  EventArchitectPlacementOutOfBoundsError,
   EventArchitectRequestDigestConflictError,
   EventArchitectSelectionConflictError,
   EventArchitectSourceNotFoundError,
@@ -115,6 +118,28 @@ function architectError(reply: FastifyReply, error: unknown): FastifyReply | nul
       error: "The canonical furniture catalogue is not ready for this generated plan",
       code: "ASSET_CATALOGUE_NOT_READY",
       details: { missingAssetIds: error.missingAssetIds },
+    });
+  }
+  if (error instanceof EventArchitectPlacementOutOfBoundsError) {
+    // Only a planner bug can cause this, so it is loud: logged at error level
+    // and reported to Sentry as a 500 would be, though it answers 422 (the
+    // error normaliser captures 5xx only). Ids and the room's slug name it;
+    // nothing about the person who asked. Answered with the layout routes'
+    // code so a client reads it as it reads theirs.
+    const where = { runId: error.runId, candidateId: error.candidateId, spaceId: error.spaceId, spaceSlug: error.spaceSlug };
+    reply.log.error({ ...where, invalid: error.invalid }, "Event Architect planned a piece off its room's floor");
+    captureBackgroundError(error, {
+      "route.method": reply.request.method,
+      "route.url": reply.request.routeOptions.url ?? reply.request.url,
+      "event_architect.run": where.runId,
+      "event_architect.candidate": where.candidateId,
+      "event_architect.space": where.spaceId,
+      "event_architect.room": where.spaceSlug,
+    });
+    return reply.status(422).send({
+      error: "Event Architect planned a piece outside the room's floor plan, so nothing was saved.",
+      code: PLACEMENT_OUT_OF_BOUNDS_CODE,
+      details: { candidateId: error.candidateId, invalid: error.invalid },
     });
   }
   if (error instanceof EventArchitectSelectionConflictError) {
