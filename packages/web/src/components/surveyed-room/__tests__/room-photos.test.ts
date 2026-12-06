@@ -12,7 +12,7 @@ import { recordWithThings } from "./fixtures/thing-file.js";
 const recorded = vi.hoisted(() => ({
   options: [] as unknown[],
   aborts: 0,
-  loads: [] as { url: string; bytes: number | null; onLoad: (bitmap: ImageBitmap) => void; onError: () => void }[],
+  loads: [] as { url: string; bytes: number | null; sha256: string | null; onLoad: (bitmap: ImageBitmap) => void; onError: () => void }[],
 }));
 
 vi.mock("../photo-loader.js", () => {
@@ -20,8 +20,8 @@ vi.mock("../photo-loader.js", () => {
     constructor(options: unknown) {
       recorded.options.push(options);
     }
-    load(request: { readonly url: string; readonly bytes: number | null }, onLoad: (bitmap: ImageBitmap) => void, onError: () => void): void {
-      recorded.loads.push({ url: request.url, bytes: request.bytes, onLoad, onError });
+    load(request: { readonly url: string; readonly bytes: number | null; readonly sha256: string | null }, onLoad: (bitmap: ImageBitmap) => void, onError: () => void): void {
+      recorded.loads.push({ url: request.url, bytes: request.bytes, sha256: request.sha256, onLoad, onError });
     }
     abort(): void {
       recorded.aborts += 1;
@@ -39,14 +39,14 @@ const SALOON = parseSurveyRecord(JSON.parse(SALOON_TEXT));
 const FURNISHED = parseSurveyRecord(recordWithThings(SALOON_TEXT));
 const ENTRY = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 3 };
 const NO_HASH = "0".repeat(64);
-/** The furnished Saloon with three of its pictures listed at sizes of their own, as a published record lists them. */
+/** The furnished Saloon with three of its pictures listed at a size and a SHA-256 of their own, as a published record lists them. */
 const SIZED = {
   ...FURNISHED,
   files: {
     ...FURNISHED.files,
-    "walls-4096.webp": { bytes: 941344, sha256: NO_HASH },
-    "walls-2048.webp": { bytes: 296508, sha256: NO_HASH },
-    "thing-counter.webp": { bytes: 41070, sha256: NO_HASH },
+    "walls-4096.webp": { bytes: 941344, sha256: "a".repeat(64) },
+    "walls-2048.webp": { bytes: 296508, sha256: "b".repeat(64) },
+    "thing-counter.webp": { bytes: 40992, sha256: "c".repeat(64) },
   },
 };
 
@@ -85,9 +85,9 @@ describe("which size of a photograph a device takes", () => {
 
   it("names the Saloon's three photographs at the entry's revision, per device", () => {
     expect(roomPhotoSources(SALOON, ENTRY, 1)).toEqual([
-      { kind: "walls", file: "walls-4096.webp", url: "/rooms/saloon/survey-2026-07-11/walls-4096.webp?r=3", bytes: 0 },
-      { kind: "ceiling", file: "ceiling-1829.webp", url: "/rooms/saloon/survey-2026-07-11/ceiling-1829.webp?r=3", bytes: 0 },
-      { kind: "floor", file: "floor-1463.webp", url: "/rooms/saloon/survey-2026-07-11/floor-1463.webp?r=3", bytes: 0 },
+      { kind: "walls", file: "walls-4096.webp", url: "/rooms/saloon/survey-2026-07-11/walls-4096.webp?r=3", bytes: 0, sha256: NO_HASH },
+      { kind: "ceiling", file: "ceiling-1829.webp", url: "/rooms/saloon/survey-2026-07-11/ceiling-1829.webp?r=3", bytes: 0, sha256: NO_HASH },
+      { kind: "floor", file: "floor-1463.webp", url: "/rooms/saloon/survey-2026-07-11/floor-1463.webp?r=3", bytes: 0, sha256: NO_HASH },
     ]);
     expect(roomPhotoSources(SALOON, ENTRY, 0.5).map((source) => source.file)).toEqual(["walls-2048.webp", "ceiling-915.webp", "floor-732.webp"]);
   });
@@ -101,8 +101,8 @@ describe("which size of a photograph a device takes", () => {
     const full = roomPhotoSources(FURNISHED, ENTRY, 1);
     expect(full.slice(0, 3)).toEqual(roomPhotoSources(SALOON, ENTRY, 1));
     expect(full.slice(3)).toEqual([
-      { kind: "thing", thing: "piano", file: "thing-piano.webp", url: "/rooms/saloon/survey-2026-07-11/thing-piano.webp?r=3", bytes: 0 },
-      { kind: "thing", thing: "counter", file: "thing-counter.webp", url: "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=3", bytes: 0 },
+      { kind: "thing", thing: "piano", file: "thing-piano.webp", url: "/rooms/saloon/survey-2026-07-11/thing-piano.webp?r=3", bytes: 0, sha256: NO_HASH },
+      { kind: "thing", thing: "counter", file: "thing-counter.webp", url: "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=3", bytes: 0, sha256: NO_HASH },
     ]);
     // A thing's picture is published once: a device that takes the smaller photographs takes the same picture.
     expect(roomPhotoSources(FURNISHED, ENTRY, 0.5).map((source) => source.file)).toEqual([
@@ -110,17 +110,22 @@ describe("which size of a photograph a device takes", () => {
     ]);
   });
 
-  it("gives each photograph the size its record lists for it, and none where the record lists none", () => {
-    // The fixture lists every file at 0 bytes; two are given sizes here, as a published record has them.
+  it("gives each photograph the size and the SHA-256 its record lists for it, and neither where the record lists none", () => {
+    // The fixture lists every file at 0 bytes and one hash; three are given their own here, as a published record has them.
     const sources = roomPhotoSources(SIZED, ENTRY, 1);
-    expect(sources.map((source) => [source.file, source.bytes])).toEqual([
-      ["walls-4096.webp", 941344], ["ceiling-1829.webp", 0], ["floor-1463.webp", 0], ["thing-piano.webp", 0], ["thing-counter.webp", 41070],
+    expect(sources.map((source) => [source.file, source.bytes, source.sha256])).toEqual([
+      ["walls-4096.webp", 941344, "a".repeat(64)], ["ceiling-1829.webp", 0, NO_HASH], ["floor-1463.webp", 0, NO_HASH],
+      ["thing-piano.webp", 0, NO_HASH], ["thing-counter.webp", 40992, "c".repeat(64)],
     ]);
-    // The smaller size of a photograph has its own entry, and its own size.
-    expect(roomPhotoSources(SIZED, ENTRY, 0.5).map((source) => source.bytes)).toEqual([296508, 0, 0, 0, 41070]);
-    // A parsed record lists every file it names; one handed over without an entry is held to no size.
+    // The smaller size of a photograph has its own entry: its own size and its own hash.
+    const half = roomPhotoSources(SIZED, ENTRY, 0.5);
+    expect(half.map((source) => source.bytes)).toEqual([296508, 0, 0, 0, 40992]);
+    expect(half[0]?.sha256).toBe("b".repeat(64));
+    // A parsed record lists every file it names; one handed over without an entry is held to no size and no hash.
     const unlisted = { ...SIZED, files: Object.fromEntries(Object.entries(SIZED.files).filter(([name]) => name !== "floor-1463.webp")) };
-    expect(roomPhotoSources(unlisted, ENTRY, 1).map((source) => source.bytes)).toEqual([941344, 0, null, 0, 41070]);
+    expect(roomPhotoSources(unlisted, ENTRY, 1).map((source) => [source.bytes, source.sha256])).toEqual([
+      [941344, "a".repeat(64)], [0, NO_HASH], [null, null], [0, NO_HASH], [40992, "c".repeat(64)],
+    ]);
   });
 });
 
@@ -183,11 +188,12 @@ describe("RoomPhotos", () => {
     photos.dispose();
   });
 
-  it("hands the loader each photograph with the size its record lists, for the loader to hold it to", () => {
+  it("hands the loader each photograph with the size and the SHA-256 its record lists, for the loader to hold it to", () => {
     const photos = new RoomPhotos();
     photos.load(roomPhotoSources(SIZED, ENTRY, 1), () => undefined);
-    expect(recorded.loads.map((load) => [load.url.split("/").pop(), load.bytes])).toEqual([
-      ["walls-4096.webp?r=3", 941344], ["ceiling-1829.webp?r=3", 0], ["floor-1463.webp?r=3", 0], ["thing-piano.webp?r=3", 0], ["thing-counter.webp?r=3", 41070],
+    expect(recorded.loads.map((load) => [load.url.split("/").pop(), load.bytes, load.sha256])).toEqual([
+      ["walls-4096.webp?r=3", 941344, "a".repeat(64)], ["ceiling-1829.webp?r=3", 0, NO_HASH], ["floor-1463.webp?r=3", 0, NO_HASH],
+      ["thing-piano.webp?r=3", 0, NO_HASH], ["thing-counter.webp?r=3", 40992, "c".repeat(64)],
     ]);
     photos.dispose();
   });
@@ -334,8 +340,8 @@ describe("RoomPhotos, for the things that stand in a room", () => {
     const thing = photos.sampleThing("walls", uv());
     expect(thing.value).not.toBe(surface.value);
     const sources: RoomPhotoSource[] = [
-      { kind: "walls", file: "walls-4096.webp", url: "/rooms/saloon/staged/walls-4096.webp?r=1", bytes: null },
-      { kind: "thing", thing: "walls", file: "thing-walls.webp", url: "/rooms/saloon/staged/thing-walls.webp?r=1", bytes: null },
+      { kind: "walls", file: "walls-4096.webp", url: "/rooms/saloon/staged/walls-4096.webp?r=1", bytes: null, sha256: null },
+      { kind: "thing", thing: "walls", file: "thing-walls.webp", url: "/rooms/saloon/staged/thing-walls.webp?r=1", bytes: null, sha256: null },
     ];
     photos.load(sources, () => undefined);
     const atlas = bitmap();

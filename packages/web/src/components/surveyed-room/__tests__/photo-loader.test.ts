@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PhotographLoader, type PhotographRequest } from "../photo-loader.js";
 
@@ -7,8 +8,8 @@ type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respons
 type DecodeFn = (image: ImageBitmapSource, options?: ImageBitmapOptions) => Promise<ImageBitmap>;
 
 const OPTIONS: ImageBitmapOptions = { imageOrientation: "flipY", premultiplyAlpha: "none" };
-/** The Saloon counter's picture as a record lists it: five bytes here. */
-const PICTURE: PhotographRequest = { file: "thing-counter.webp", url: "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=2", bytes: 5 };
+/** The Saloon counter's picture as a record lists it: five bytes here, and a hash only in the hash's own tests. */
+const PICTURE: PhotographRequest = { file: "thing-counter.webp", url: "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=2", bytes: 5, sha256: null };
 
 function image(): ImageBitmap {
   return { width: 2, height: 2, close: vi.fn() };
@@ -16,6 +17,11 @@ function image(): ImageBitmap {
 
 function bytes(count: number): Uint8Array<ArrayBuffer> {
   return new Uint8Array(count).fill(7);
+}
+
+/** The SHA-256 of some bytes in lower-case hex, as a record lists one. */
+function hashOf(content: Uint8Array): string {
+  return createHash("sha256").update(content).digest("hex");
 }
 
 /** A server that answers every request with this body. */
@@ -84,7 +90,7 @@ describe("PhotographLoader", () => {
     // The Saloon counter's picture was 47,244 bytes at revision 1 and is 40,992 at revision 2, its legs rebuilt.
     const decoder = decode();
     serve(() => bytes(40_992));
-    const older: PhotographRequest = { file: "thing-counter.webp", url: "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=1", bytes: 47_244 };
+    const older: PhotographRequest = { file: "thing-counter.webp", url: "/rooms/saloon/survey-2026-07-11/thing-counter.webp?r=1", bytes: 47_244, sha256: null };
     const result = await settled(new PhotographLoader(OPTIONS), older);
     expect(messageOf(result.error)).toContain("thing-counter.webp is 40992 bytes but the record lists 47244");
     expect(decoder).not.toHaveBeenCalled();
@@ -128,6 +134,68 @@ describe("PhotographLoader", () => {
     const broken = await settled(new PhotographLoader(OPTIONS), PICTURE);
     expect(broken.image).toBeNull();
     expect(messageOf(broken.error)).toBe("The source image could not be decoded.");
+  });
+
+  it("holds a picture to the SHA-256 its record lists, and refuses other bytes of the listed size undecoded", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const listed: PhotographRequest = { ...PICTURE, sha256: hashOf(bytes(5)) };
+    serve(() => bytes(5));
+    const made = image();
+    const decoder = decode(made);
+    expect(await settled(new PhotographLoader(OPTIONS), listed)).toEqual({ image: made, error: null });
+    expect(decoder).toHaveBeenCalledTimes(1);
+    // Five other bytes. A file can change in place and keep its size: a mesh does whenever only its corners move.
+    const other = new Uint8Array(5).fill(8);
+    serve(() => other);
+    const result = await settled(new PhotographLoader(OPTIONS), listed);
+    expect(result.image).toBeNull();
+    expect(messageOf(result.error)).toContain(`thing-counter.webp has the SHA-256 ${hashOf(other)} but the record lists ${hashOf(bytes(5))}`);
+    expect(messageOf(result.error)).toContain("it is not the picture this record was published with");
+    expect(decoder).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds a picture to its hash where its record lists no size, and works out no hash where it lists none", async () => {
+    const digest = vi.fn((algorithm: "SHA-256", data: ArrayBuffer) => webcrypto.subtle.digest(algorithm, data));
+    vi.stubGlobal("crypto", { subtle: { digest } });
+    serve(() => bytes(9));
+    const made = image();
+    decode(made);
+    const unsized: PhotographRequest = { ...PICTURE, bytes: null };
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), { ...unsized, sha256: hashOf(bytes(5)) })).error)).toContain("but the record lists");
+    expect(await settled(new PhotographLoader(OPTIONS), { ...unsized, sha256: hashOf(bytes(9)) })).toEqual({ image: made, error: null });
+    expect(digest).toHaveBeenCalledTimes(2);
+    expect(await settled(new PhotographLoader(OPTIONS), unsized)).toEqual({ image: made, error: null });
+    expect(digest).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds a picture to its size alone on a page that cannot hash, as a page outside a secure context cannot", async () => {
+    // No SubtleCrypto: a development server reached by a name other than localhost, over plain http.
+    vi.stubGlobal("crypto", {});
+    const made = image();
+    decode(made);
+    serve(() => bytes(5));
+    expect(await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(6)) })).toEqual({ image: made, error: null });
+    // The size is held all the same.
+    serve(() => bytes(6));
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(6)) })).error)).toContain("is 6 bytes but the record lists 5");
+  });
+
+  it("does not decode a picture whose load is stopped while its hash is worked out", async () => {
+    let finish: (digest: ArrayBuffer) => void = () => undefined;
+    const digest = vi.fn(() => new Promise<ArrayBuffer>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("crypto", { subtle: { digest } });
+    serve(() => bytes(5));
+    const decoder = decode();
+    const loader = new PhotographLoader(OPTIONS);
+    const pending = settled(loader, { ...PICTURE, sha256: hashOf(bytes(5)) });
+    await vi.waitFor(() => { expect(digest).toHaveBeenCalledTimes(1); });
+    loader.abort();
+    // The hash comes out right, so only the stop can end this load.
+    finish(new Uint8Array(createHash("sha256").update(bytes(5)).digest()).buffer);
+    const result = await pending;
+    expect(result.image).toBeNull();
+    expect(result.error instanceof DOMException ? result.error.name : "").toBe("AbortError");
+    expect(decoder).not.toHaveBeenCalled();
   });
 
   it("stops the requests still in flight when it is aborted, and takes a new one afterwards", async () => {

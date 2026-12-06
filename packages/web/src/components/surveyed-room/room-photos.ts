@@ -18,8 +18,9 @@
 // The record carries no average colours, so every placeholder is the same
 // tone; a photograph that fails to load leaves its surface in it, and the
 // caller is told (SurveyedRoomModel counts it as failed, never as loaded).
-// So does one that is not the size its record lists (photo-loader.ts): it is
-// not the picture that record was published with, and is never decoded.
+// So does one that is not the size, or has not the SHA-256, its record lists
+// (photo-loader.ts): it is not the picture that record was published with,
+// and is never decoded.
 //
 // A thing that stands in the room (survey-record.ts `things`) wears one
 // picture, published at one size. It is one more photograph here: named by
@@ -55,6 +56,8 @@ export interface RoomSurfacePhotoSource {
   readonly url: string;
   /** The size the record lists for the file, in bytes (null where it lists none): the image fetched is held to it. */
   readonly bytes: number | null;
+  /** The SHA-256 the record lists for the file (null where it lists none): the image fetched is held to it too. */
+  readonly sha256: string | null;
 }
 
 /** The picture a thing that stands in the room wears. */
@@ -66,6 +69,8 @@ export interface RoomThingPhotoSource {
   readonly url: string;
   /** The size the record lists for the file, in bytes (null where it lists none): the image fetched is held to it. */
   readonly bytes: number | null;
+  /** The SHA-256 the record lists for the file (null where it lists none): the image fetched is held to it too. */
+  readonly sha256: string | null;
 }
 
 /** One photograph to load for a room on this device. */
@@ -87,9 +92,9 @@ export function roomPhotoFile(files: readonly string[], quality: number): string
 
 /**
  * The photographs a room loads on a device, each at the entry's revision and
- * with the size the record lists for it: its surfaces' at the size the device
- * takes, then the picture of each thing that stands in it, which is published
- * at one size.
+ * with the size and the SHA-256 the record lists for it: its surfaces' at the
+ * size the device takes, then the picture of each thing that stands in it,
+ * which is published at one size.
  */
 export function roomPhotoSources(
   record: Pick<SurveyRecord, "atlas" | "ceiling" | "floor" | "things" | "files">, entry: SurveyedRoomEntry, quality: number,
@@ -97,13 +102,16 @@ export function roomPhotoSources(
   const lists: Readonly<Record<RoomPhotoKind, readonly string[]>> = {
     walls: record.atlas.files, ceiling: record.ceiling.files, floor: record.floor.files,
   };
-  const listed = (file: string): number | null => record.files[file]?.bytes ?? null;
+  const listed = (file: string): { readonly bytes: number | null; readonly sha256: string | null } => {
+    const entry = record.files[file];
+    return { bytes: entry?.bytes ?? null, sha256: entry?.sha256 ?? null };
+  };
   const surfaces = ROOM_PHOTO_KINDS.flatMap((kind): RoomPhotoSource[] => {
     const file = roomPhotoFile(lists[kind], quality);
-    return file === null ? [] : [{ kind, file, url: surveyFileUrl(entry, file), bytes: listed(file) }];
+    return file === null ? [] : [{ kind, file, url: surveyFileUrl(entry, file), ...listed(file) }];
   });
   const things = (record.things ?? []).map((thing): RoomPhotoSource => (
-    { kind: "thing", thing: thing.id, file: thing.picture, url: surveyFileUrl(entry, thing.picture), bytes: listed(thing.picture) }
+    { kind: "thing", thing: thing.id, file: thing.picture, url: surveyFileUrl(entry, thing.picture), ...listed(thing.picture) }
   ));
   return [...surfaces, ...things];
 }
@@ -196,8 +204,8 @@ export class RoomPhotos {
     this.release();
     const generation = this.generation;
     const wanted = (): boolean => this.generation === generation;
-    // Held to the size its record lists, then decoded off the main thread
-    // (photo-loader.ts): an image element is decoded on it at its first
+    // Held to the size and the SHA-256 its record lists, then decoded off the
+    // main thread (photo-loader.ts): an image element is decoded on it at its first
     // upload, hundreds of milliseconds for a 4096 px atlas. The bitmap is
     // flipped as it decodes, so either backend uploads it unflipped and sees
     // the same orientation; its alpha is kept as stored, since the wall

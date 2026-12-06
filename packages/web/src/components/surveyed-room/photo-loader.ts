@@ -2,19 +2,25 @@
 // One photograph of a surveyed room: fetched, held to its record, decoded
 //
 // A room's photographs, and the pictures its things wear, are published beside
-// its record, which lists every file's size. The record's revision and the
-// sizes of the reliefs and the meshes are held when the room loads
-// (use-surveyed-room.ts). A picture is held here, before it is decoded.
+// its record, which lists every file's size and SHA-256. The record's revision
+// and the sizes of the reliefs and the meshes are held when the room loads
+// (use-surveyed-room.ts). A picture is held here, before it is decoded: to its
+// size, and then to its SHA-256.
 //
 // Why it matters: a set's files change in place when the set is built again,
 // and every file is asked for under the registry's revision. A page that still
 // lists the older revision (a tab left open across a deploy) can hold the
 // older record and an older mesh in its cache and be sent the newer picture,
 // whose texture pages may lie elsewhere: the mesh would be drawn in the wrong
-// colours. A picture that is not the size its record lists is therefore
+// colours. A picture that is not the one its record lists is therefore
 // refused, as one that could not be fetched is: its surface, or its thing,
 // stays in the plain tone, and the planner says so until the page is loaded
 // again.
+//
+// The size is always held. The SHA-256 is held wherever the page can work one
+// out: SubtleCrypto exists only in a secure context (https, or localhost), so
+// a development server reached by another name over plain http holds a
+// picture to its size alone. Production is served over https.
 //
 // It decodes as three's ImageBitmapLoader does, which it stands in for (that
 // loader hands the bytes it fetches to nobody): the body as a blob, through
@@ -29,6 +35,19 @@ export interface PhotographRequest {
   readonly url: string;
   /** The size the record lists for the file, in bytes; null where it lists none. */
   readonly bytes: number | null;
+  /** The SHA-256 the record lists for the file, in lower-case hex; null where it lists none. */
+  readonly sha256: string | null;
+}
+
+/**
+ * A file's SHA-256 in lower-case hex, or null where this page cannot work one
+ * out: it has no SubtleCrypto, which only a secure context is given.
+ */
+async function sha256Of(blob: Blob): Promise<string | null> {
+  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: SubtleCrypto } }).crypto?.subtle;
+  if (subtle === undefined) return null;
+  const digest = new Uint8Array(await subtle.digest("SHA-256", await blob.arrayBuffer()));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export class PhotographLoader {
@@ -41,10 +60,10 @@ export class PhotographLoader {
   }
 
   /**
-   * Fetches one photograph, holds it to its listed size and decodes it. One of
-   * the two callbacks runs, later: `onLoad` with the decoded image, or
-   * `onError` where it could not be fetched, is not the size its record lists,
-   * could not be decoded, or was stopped by `abort`.
+   * Fetches one photograph, holds it to its listed size and SHA-256, and
+   * decodes it. One of the two callbacks runs, later: `onLoad` with the
+   * decoded image, or `onError` where it could not be fetched, is not the
+   * file its record lists, could not be decoded, or was stopped by `abort`.
    */
   load(request: PhotographRequest, onLoad: (bitmap: ImageBitmap) => void, onError: (error: unknown) => void): void {
     void this.fetched(request, this.controller.signal).then(onLoad, onError);
@@ -58,6 +77,16 @@ export class PhotographLoader {
       throw new Error(
         `${request.file} is ${String(blob.size)} bytes but the record lists ${String(request.bytes)}: it is not the picture this record was published with`,
       );
+    }
+    if (request.sha256 !== null) {
+      const found = await sha256Of(blob);
+      if (found !== null && found !== request.sha256) {
+        throw new Error(
+          `${request.file} has the SHA-256 ${found} but the record lists ${request.sha256}: it is not the picture this record was published with`,
+        );
+      }
+      // Nothing stops a hash once it is being worked out: a load stopped meanwhile ends here, not in a decode.
+      if (signal.aborted) throw new DOMException(`${request.file}: the load was stopped`, "AbortError");
     }
     return createImageBitmap(blob, { ...this.options, colorSpaceConversion: "none" });
   }
