@@ -1,13 +1,14 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Webhook } from "svix";
 import { z } from "zod";
-import { configurations, enquiries, generalAuditLog, userInvitations, users, workspaceMemberships } from "../db/schema.js";
+import { generalAuditLog, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import {
   CLERK_ACCOUNT_DELETED, clerkAccountDeleted, getUserByClerkId, lockAuthEmail, lockClerkAccount, normalizeAuthEmail,
 } from "../middleware/auth.js";
 import { evictClerkEmailCacheEntry } from "../middleware/clerk-email.js";
+import { emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations } from "../services/offboarding.js";
 import { isClientSideRole } from "../utils/query.js";
 
 const ClerkEmailAddressSchema = z.object({
@@ -199,58 +200,25 @@ interface TakenAway {
 
 const NOTHING_TAKEN: TakenAway = { layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] };
 
-/** The key invitations, memberships and the email's lock use: users.email
- *  is written normalised, and this keeps any older row to the same key. */
-function emailKey(email: string): string {
-  return normalizeAuthEmail(email) ?? email.trim().toLowerCase();
-}
-
 /**
  * Takes away everything the row held beyond a customer's access. The row
  * becomes a customer with no venue. A row that held a venue or platform role
- * gives up the layouts it owns: owning a layout linked to an event is what
- * admits a customer to that event (clientHoldsEventLink), so a layout made by
- * a member of staff would otherwise admit the returning customer to the
- * event's schedule, client threads, room's day, window proposals and
- * requests. Owned by nobody, a layout is its venue's: every owner check
- * (canAccessResource, canJoinLayoutLive, the event link) passes only the
- * venue's floor, and the claim and guest paths read only public previews,
- * which no owned layout is. Its updated_at is left: nobody worked on it.
- * The enquiries such a row made (POST /enquiries, from a layout it owned) go
- * the same way, since they hold the details of a customer the venue gave the
- * person: owned by nobody, an enquiry opens only to the venue and platform
- * administrators (canWorkEnquiry, the upload check), is in no customer's
- * list, and stays in the venue's inbox and its recent and upcoming lists,
- * which never read the owner (it has no guest email, so it is on no lead
- * profile).
- * A customer's own layouts and enquiries stay theirs. The email's pending
+ * gives up the layouts and enquiries it owns (releaseOwnedWork says why);
+ * a customer's own layouts and enquiries stay theirs. The email's pending
  * invitations are revoked and the row's active and invited memberships, and
  * the email's invited ones that never connected, removed, so no invitation
  * sent before the deletion is accepted by a new account with the same email.
+ * Removing someone from a venue's team (services/venue-team-removal.ts)
+ * takes the same steps, kept to that venue's invitations and workspaces.
  */
 async function takeAccessAway(tx: WebhookTransaction, row: DeletedAccountRow, updatedAt: Date): Promise<TakenAway> {
   const email = emailKey(row.email);
   await tx.update(users).set({ clerkId: null, ...OFFBOARDED_ACCESS, updatedAt }).where(eq(users.id, row.id));
   const heldAccess = !(isClientSideRole(row.role) && row.platformRole === "none");
-  const layouts = heldAccess ? await tx.update(configurations)
-    .set({ userId: null }).where(eq(configurations.userId, row.id)).returning({ id: configurations.id }) : [];
-  const ownEnquiries = heldAccess ? await tx.update(enquiries)
-    .set({ userId: null }).where(eq(enquiries.userId, row.id)).returning({ id: enquiries.id }) : [];
-  const invitations = await tx.update(userInvitations).set({ status: "revoked", updatedAt })
-    .where(and(eq(userInvitations.email, email), eq(userInvitations.status, "pending"), isNull(userInvitations.acceptedAt)))
-    .returning({ id: userInvitations.id });
-  const memberships = await tx.update(workspaceMemberships).set({ status: "removed", updatedAt })
-    .where(or(
-      and(eq(workspaceMemberships.userId, row.id), inArray(workspaceMemberships.status, ["active", "invited"])),
-      and(isNull(workspaceMemberships.userId), eq(workspaceMemberships.email, email), eq(workspaceMemberships.status, "invited")),
-    ))
-    .returning({ id: workspaceMemberships.id });
-  return {
-    layoutIds: layouts.map((layout) => layout.id),
-    enquiryIds: ownEnquiries.map((enquiry) => enquiry.id),
-    membershipIds: memberships.map((membership) => membership.id),
-    invitationIds: invitations.map((invitation) => invitation.id),
-  };
+  const work = heldAccess ? await releaseOwnedWork(tx, row.id) : { layoutIds: [], enquiryIds: [] };
+  const invitationIds = await revokePendingInvitations(tx, email, updatedAt);
+  const membershipIds = await removeMemberships(tx, row.id, email, updatedAt);
+  return { layoutIds: work.layoutIds, enquiryIds: work.enquiryIds, membershipIds, invitationIds };
 }
 
 /** The record's summary, worded by what the deletion actually took. */
