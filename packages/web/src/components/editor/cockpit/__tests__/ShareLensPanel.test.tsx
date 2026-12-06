@@ -334,6 +334,33 @@ describe("share state belongs to the layout it was made in", () => {
     expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
   });
 
+  it("keeps the link, title and message while the same layout stays open and its other state changes", () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID, configRevision: 1, isPublicPreview: false });
+    render(<ShareLensPanel />);
+    act(() => {
+      useShareStore.getState().setEventTitle("Duncan wedding");
+      useShareStore.getState().setClientMessage("Dear Mrs Duncan, here is your plan.");
+      useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/a", "p-a");
+    });
+
+    // An edit, an autosave landing and a save under way: the layout is the same one.
+    const changes: readonly (readonly [string, () => void])[] = [
+      ["unsaved", () => { useEditorStore.setState({ isDirty: true }); }],
+      ["a new revision", () => { useEditorStore.setState({ configRevision: 2 }); }],
+      ["a piece placed", () => { useEditorStore.getState().addObject("test-chair", 0, 0, 0); }],
+      ["saving", () => { useEditorStore.setState({ isSaving: true }); }],
+    ];
+    for (const [change, apply] of changes) {
+      act(apply);
+      expect(screen.getByTestId<HTMLInputElement>("share-title").value, change).toBe("Duncan wedding");
+      expect(screen.getByTestId<HTMLTextAreaElement>("share-message").value, change).toBe("Dear Mrs Duncan, here is your plan.");
+      expect(screen.queryByTestId("share-url")?.textContent, change).toBe("https://venue.test/proposal-share/a");
+    }
+    expect(useEditorStore.getState()).toMatchObject({ configId: CONFIG_ID, configRevision: 2, isDirty: true, isSaving: true });
+    expect(useEditorStore.getState().objects).toHaveLength(1);
+  });
+
   it("never shows a link that lands after another layout has opened", async () => {
     signInStaff();
     useEditorStore.setState({ configId: CONFIG_ID });
@@ -357,6 +384,28 @@ describe("share state belongs to the layout it was made in", () => {
     expect(screen.queryByTestId("share-url")).toBeNull();
     expect(useShareStore.getState().lastShareUrl).toBeNull();
     expect(useShareStore.getState().lastShareProposalId).toBeNull();
+  });
+
+  it("offers a link that lands once the layout it was made in is open again", async () => {
+    signInStaff();
+    useEditorStore.setState({ configId: CONFIG_ID });
+    chainAnswers("p-a");
+    let landToken: ((token: unknown) => void) | undefined;
+    mocks.createProposalShareToken.mockImplementation(() => new Promise((resolve) => { landToken = resolve; }));
+
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p-a"); });
+    act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
+    act(() => { useEditorStore.setState({ configId: CONFIG_ID }); });
+
+    await act(async () => {
+      landToken?.({ token: "tok-a", shareUrl: "/proposal-share/tok-a", tokenPrefix: "tok", proposal: {} });
+      await Promise.resolve();
+    });
+    // It is this layout's own proposal, offered where it was made.
+    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok-a");
+    expect(useShareStore.getState().lastShareProposalId).toBe("p-a");
   });
 
   it("shows the next layout no error from the last one's request", async () => {
