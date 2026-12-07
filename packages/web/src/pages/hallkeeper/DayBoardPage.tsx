@@ -911,7 +911,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       <LeftTheDayList
         count={leftTheDay.length + formsLeftHere.length}
         focusAfter={focusTheDay}
-        spoken={[...leftTheDay.map((entry) => `${entry.title} ${leftWords(entry.movedOff)}`), ...formsLeftHere.map((entry) => entry.words)]}
+        spoken={[...leftTheDay.map((entry) => ({ key: entry.eventId, sentence: `${entry.title} ${leftWords(entry.movedOff)}` })), ...formsLeftHere.map((entry) => ({ key: `form:${String(entry.id)}`, sentence: entry.words }))]}
       >
         {[
           ...leftTheDay.map((entry) => (

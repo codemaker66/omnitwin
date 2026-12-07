@@ -122,6 +122,9 @@ export function LeftTheDay({ title, movedOff, changes, truncated, timeZone, nowM
   );
 }
 
+/** How long the left-the-day region holds what it said before it is emptied. */
+export const SAID_FOR_MS = 5_000;
+
 /**
  * The notices of functions that have left the day. When one leaves under the
  * keyboard (its Got it went through), the keyboard's place goes to the day's
@@ -130,26 +133,45 @@ export function LeftTheDay({ title, movedOff, changes, truncated, timeZone, nowM
 export function LeftTheDayList({ children, count, focusAfter, spoken }: {
   readonly children: ReactElement[];
   readonly count: number;
-  /** Each notice's one sentence, said by the list's live region as it arrives. */
-  readonly spoken: readonly string[];
+  /** Each notice's one sentence, keyed by its event, said by the list's live region as it arrives. */
+  readonly spoken: readonly { readonly key: string; readonly sentence: string }[];
   /** Where the keyboard goes once a notice it was in has gone. */
   readonly focusAfter: () => void;
 }): ReactElement | null {
   const listRef = useRef<HTMLDivElement>(null);
   const hadFocus = useRef(false);
   const previous = useRef(count);
-  // The region says what has just arrived, and nothing when a notice leaves:
-  // rewritten with every notice's sentence, it would say the others again.
+  // The region says what has just arrived, keyed by event, so a notice that
+  // comes back (a move undone, then made again) or two functions of one name
+  // are each said. It is emptied when a notice leaves and a moment after it
+  // has spoken, so no gone notice's words stay in the reading order; and new
+  // words go in only after an empty region has been committed, so the change
+  // is announced even when they are the words it held before.
   const heard = useRef<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState("");
+  const [next, setNext] = useState<string | null>(null);
   // By value, as the page passes a fresh list on every render.
-  const sentences = JSON.stringify(spoken);
+  const entries = JSON.stringify(spoken.map((entry) => [entry.key, entry.sentence]));
   useEffect(() => {
-    const now = JSON.parse(sentences) as string[];
-    const arrived = now.filter((sentence) => !heard.current.has(sentence));
-    heard.current = new Set(now);
-    if (arrived.length > 0) setSaid(arrived.join(" "));
-  }, [sentences]);
+    const now = JSON.parse(entries) as [string, string][];
+    const keys = new Set(now.map(([key]) => key));
+    const arrived = now.filter(([key]) => !heard.current.has(key)).map(([, sentence]) => sentence);
+    const left = [...heard.current].some((key) => !keys.has(key));
+    heard.current = keys;
+    if (arrived.length > 0 || left) setSaid("");
+    setNext(arrived.length > 0 ? arrived.join(" ") : null);
+  }, [entries]);
+  // The empty region is committed first; the new words follow on the next tick.
+  useEffect(() => {
+    if (next === null) return;
+    const timer = window.setTimeout(() => { setSaid(next); setNext(null); }, 0);
+    return () => { window.clearTimeout(timer); };
+  }, [next]);
+  useEffect(() => {
+    if (said === "") return;
+    const timer = window.setTimeout(() => { setSaid(""); }, SAID_FOR_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [said]);
   useEffect(() => {
     // The notice holding the keyboard has gone: focus fell to the document.
     if (count < previous.current && hadFocus.current && (document.activeElement === null || document.activeElement === document.body)) {
