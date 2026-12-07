@@ -409,7 +409,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // drawn afresh, when the day is read again once the venue's night hours
   // arrive, opens its form as it was left.
   const supplierForms = useSupplierForms();
-  // Who the floor tapped on each board day, kept above the slot's panel too:
+  // Who the floor tapped on each board day (or whose change the office was
+  // refused as stale there), kept above the slot's panel too:
   // a supplier from another day keeps their row, and its Undo, in a panel
   // drawn afresh that day.
   const supplierTaps = useSupplierTaps();

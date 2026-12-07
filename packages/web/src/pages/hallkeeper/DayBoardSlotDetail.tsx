@@ -319,7 +319,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
     readonly actions: SupplierArrivalsApi;
     /** The office's open forms, kept above the panel for each board day and booking. */
     readonly forms: SupplierForms;
-    /** Who the floor tapped on each board day, kept above the panel. */
+    /** Who the floor tapped on each board day, or whose change was refused as stale, kept above the panel. */
     readonly taps: SupplierTaps;
   } | null;
 }): ReactElement {

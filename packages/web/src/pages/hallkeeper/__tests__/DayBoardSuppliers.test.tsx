@@ -605,6 +605,31 @@ describe("SuppliersSection", () => {
     expect(screen.queryByText("Night porter")).toBeNull();
   });
 
+  it("keeps the row of a supplier whose change is refused as stale when only its form was keeping it, with the refusal beside it, that board day", async () => {
+    // Last night's porter, due on Saturday at 03:00 and never marked in, is
+    // late until 06:00; the office opens their Change at 05:59.
+    const porter = arrival({ id: FLOWERS, supplierName: "Night porter", arrivesAt: at("03:00"), leavesBy: null, entrance: null });
+    const answer = deferred<ArrivalOutcome>();
+    const taps: SupplierTaps = new Map();
+    const { props, view } = show({ arrivals: [porter], canPlan: true, nowMs: Date.parse(at("05:59")), taps, api: actions({ change: vi.fn(() => answer.promise) }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Night porter" }));
+    fireEvent.change(within(screen.getByRole("form", { name: "Change Night porter" })).getByLabelText("Note"), { target: { value: "Keys at the desk" } });
+    // 06:02: no longer late; a colleague changed the porter at another desk meanwhile, so Save is refused.
+    view.rerender(<SuppliersSection {...props} nowMs={Date.parse(at("06:02"))} />);
+    fireEvent.click(within(screen.getByRole("form", { name: "Change Night porter" })).getByRole("button", { name: "Save" }));
+    const refusal = "Couldn’t save that: someone else changed it meanwhile, so it now shows as it stands.";
+    await act(async () => { answer.resolve("stale"); await answer.promise; });
+    view.rerender(<SuppliersSection {...props} nowMs={Date.parse(at("06:02"))} actions={{ ...props.actions, failures: new Map([[FLOWERS, refusal]]) }} />);
+    // The row stays, as it now stands, with why beside it, and the keyboard on its Change.
+    expect(screen.queryByRole("form", { name: "Change Night porter" })).toBeNull();
+    expect(within(itemOf("Night porter")).getByRole("status").textContent).toBe(refusal);
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change Night porter" })); });
+    cleanup();
+    // Kept above the panel for the board's day: a panel drawn afresh still holds it.
+    show({ arrivals: [porter], canPlan: true, nowMs: Date.parse(at("06:10")), taps });
+    expect(screen.getByText("Night porter")).toBeTruthy();
+  });
+
   it("puts the keyboard back where it came from: Keep and Cancel on what opened them, a removal and the add form on Add a supplier", async () => {
     show({ arrivals: [arrival()], canPlan: true });
     const changeButton = (): HTMLElement => screen.getByRole("button", { name: "Change The Kelvin Reelers" });

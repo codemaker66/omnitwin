@@ -161,7 +161,10 @@ export function FormLeftTheDay({ words, onDismiss }: { readonly words: string; r
  * taken back), by arrival id, kept above the booking's panel as the open forms
  * are: a supplier from another day keeps their row, and its Undo, for the rest
  * of the board's day, however often the panel is closed and drawn again, so a
- * mistaken tap can still be put right. The next board day starts with none.
+ * mistaken tap can still be put right. So does one whose change the office
+ * was refused there as made from an older copy, so the refusal has its row to
+ * be said beside. The next board day starts with none, and a page loaded
+ * afresh with none: they last as long as the page.
  */
 export type SupplierTaps = Map<string, ReadonlySet<string>>;
 
@@ -392,10 +395,16 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // The control each arrival's tap went from, so its own button shows the work.
   const [working, setWorking] = useState<ReadonlyMap<string, string>>(new Map());
   const [said, setSaid] = useState("");
-  // Anyone tapped on this board's day, from this panel or one drawn before it
-  // that day (kept above the panel), so a supplier from another day keeps
-  // their row, and its Undo, after the tap.
-  const [tappedToday, setTappedToday] = useState<ReadonlySet<string>>(() => taps.get(boardDate) ?? new Set());
+  // Anyone tapped on this board's day, or whose change was refused as stale,
+  // from this panel or one drawn before it that day (kept above the panel),
+  // so a supplier from another day keeps their row, and its Undo or refusal.
+  const [keptToday, setKeptToday] = useState<ReadonlySet<string>>(() => taps.get(boardDate) ?? new Set());
+  /** Keeps a supplier's row for the rest of this board's day, above the panel. */
+  const keepRow = (id: string): void => {
+    const kept = new Set(taps.get(boardDate) ?? []).add(id);
+    taps.set(boardDate, kept);
+    setKeptToday(kept);
+  };
   // The arrival whose change is on its way: its own answer closes the form.
   const [saving, setSaving] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
@@ -426,7 +435,8 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // left on this day, or was tapped on it: a Gone or an Undo made on this
   // board keeps its row, so a mistaken tap can be taken back. And the
   // supplier whose change form is open, while they are read: a row does not
-  // leave from beneath what is being typed into it.
+  // leave from beneath what is being typed into it; nor, refused as stale,
+  // from beneath its refusal.
   const boardDayOfIso = (iso: string): string => boardDayOf(Date.parse(iso), dayBoundaryHour, timeZone);
   const dueDay = (arrival: SupplierArrival): string => boardDayOfIso(arrival.arrivesAt);
   const changing = editing?.kind === "change" ? editing : null;
@@ -434,7 +444,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     || (arrival.arrivedAt !== null && arrival.leftAt === null)
     || (today && isLateAtDoor(arrival, nowMs))
     || (arrival.leftAt !== null && boardDayOfIso(arrival.leftAt) === boardDate)
-    || tappedToday.has(arrival.id)
+    || keptToday.has(arrival.id)
     || changing?.id === arrival.id);
 
   // This booking's suppliers due on a day it does not cover: a change of its
@@ -483,9 +493,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const tap = (arrival: SupplierArrival, act: "step" | "undo", which: SupplierArrivalStep): void => {
     if (inFlight(arrival.id)) return;
     begin(arrival.id, act === "step" ? which : `undo-${which}`);
-    const tapped = new Set(taps.get(boardDate) ?? []).add(arrival.id);
-    taps.set(boardDate, tapped);
-    setTappedToday(tapped);
+    keepRow(arrival.id);
     void (act === "step" ? actions.step : actions.undo)(arrival, which).then((outcome) => {
       end(arrival.id);
       if (outcome === "saved") setSaid(tapSaid(arrival.supplierName, act, which));
@@ -529,6 +537,9 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
               void actions.change(arrival, opened.revision, fields).then((outcome) => {
                 setSaving(null);
                 if (outcome === "failed") return;
+                // Refused as stale: the row stays, as it now stands, for its
+                // refusal to be said beside it, though only the form kept it.
+                if (outcome === "stale") keepRow(arrival.id);
                 setEditing(null);
                 if (outcome === "saved") setSaid(`${fields.supplierName} saved.`);
                 // Gone from the board: why is said against the booking, beside "Add a supplier".
