@@ -366,11 +366,15 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
     expect((await day(f)).lockup).toHaveLength(9);
   });
 
-  /** Until one of this suite's connections waits on a lock: the other writer has reached it. */
+  /**
+   * Until one of this suite's connections waits on a lock: the other writer has
+   * reached it. Given up well inside the case's own time, so a writer that
+   * never waits fails here, by name, rather than as a timed-out case.
+   */
   async function waitingOnLocks(): Promise<void> {
     await expect.poll(async () => Number((await pool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'",
-    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+    )).rows[0]?.count), { timeout: 5_000, message: "no connection waited on a lock" }).toBeGreaterThanOrEqual(1);
   }
 
   it("refuses a tick that waited on a list save retiring its check, rather than ticking a retired check", async () => {
@@ -387,6 +391,8 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
       const ticked = await tick;
       expect([ticked.status, ticked.code]).toEqual([404, "CHECK_NOT_FOUND"]);
     } finally {
+      // A case that fails mid-way returns no client to the pool inside a transaction.
+      await saving.query("ROLLBACK").catch(() => undefined);
       saving.release();
     }
     expect((await pool.query("SELECT count(*)::int AS n FROM venue_building_check_marks WHERE check_id = $1", [alarm?.id])).rows[0]).toEqual({ n: 0 });
@@ -408,6 +414,7 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
       await first.query("COMMIT");
       expect((await office).status).toBe(200);
     } finally {
+      await first.query("ROLLBACK").catch(() => undefined);
       first.release();
     }
     // One tick, taken back once, by the first who did.
