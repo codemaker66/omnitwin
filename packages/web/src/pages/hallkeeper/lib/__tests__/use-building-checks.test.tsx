@@ -67,6 +67,20 @@ describe("useBuildingChecks", () => {
     expect(api.replace).toHaveBeenCalledWith(VENUE, "lockup", { expected: [DOORS, ALARM], items: [{ id: ALARM, label: "Alarm set" }] });
   });
 
+  it("settles a saved list from the save's own answer, keeping today's ticks, though the read after it fails", async () => {
+    api.get.mockResolvedValueOnce(day("2026-11-14", [check(DOORS, "Fire doors shut"), TICKED]));
+    const { result } = renderHook(() => useBuildingChecks(VENUE, "2026-11-14", true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    // The save lands; the read after it does not.
+    api.replace.mockResolvedValue([check(ALARM, "Alarm set"), check(KEYS, "Keys in the safe")]);
+    api.get.mockRejectedValue(new Error("offline"));
+    let outcome: CheckOutcome = "failed";
+    await act(async () => { outcome = await result.current.replace("lockup", [{ id: ALARM, label: "Alarm set" }, { label: "Keys in the safe" }], [DOORS, ALARM]); });
+    expect(outcome).toBe("saved");
+    // The list is the one saved, so the next editor opens on it; the alarm's tick stays.
+    expect(result.current.day?.lockup.map((item) => [item.id, item.mark?.doneByName ?? null])).toEqual([[ALARM, "Jamie"], [KEYS, null]]);
+  });
+
   it("calls a refusal from a colleague's newer list stale, says so in the board's words, and reads again", async () => {
     api.get.mockResolvedValue(day("2026-11-14", [check(DOORS, "Fire doors shut")]));
     api.replace.mockRejectedValue(new ApiError(409, "Someone changed this list since you opened it.", "STALE_CHECKS"));

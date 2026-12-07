@@ -144,10 +144,24 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
     kind: BuildingCheckKind,
     items: readonly { readonly id?: string; readonly label: string }[],
     expected: readonly string[],
-  ) => run(listKey(kind), "save the list", async () => {
-    await replaceBuildingChecks(place, kind, {
+  ) => run(listKey(kind), "save the list", async (forKey) => {
+    const saved = await replaceBuildingChecks(place, kind, {
       expected: [...expected],
       items: items.map((item) => (item.id === undefined ? { label: item.label } : { id: item.id, label: item.label })),
+    });
+    // The save's own answer is the list now, kept even if the read after it
+    // fails, so the next editor opens on it. A check that stands keeps today's
+    // tick; a retired one ticked today stays shown, as a day's read shows it.
+    setHeld((current) => {
+      if (current?.key !== forKey || current.day === null) return current;
+      const before = current.day[kind];
+      const marks = new Map(before.map((item) => [item.id, item.mark]));
+      const standing = new Set(saved.map((item) => item.id));
+      const list = [
+        ...saved.map((item) => ({ ...item, mark: marks.get(item.id) ?? null })),
+        ...before.filter((item) => !standing.has(item.id) && item.mark !== null).map((item) => ({ ...item, retired: true })),
+      ];
+      return { ...current, day: { ...current.day, [kind]: list } };
     });
     refresh();
   }), [run, place, refresh]);

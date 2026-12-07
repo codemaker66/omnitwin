@@ -110,10 +110,12 @@ function editorName(label: string, index: number): string {
   return label.trim().length > 0 ? `“${label}”` : `new check ${String(index + 1)}`;
 }
 
-function ListEditor({ kind, checks, busy, onSave, onCancel }: {
+function ListEditor({ kind, checks, busy, stale, onSave, onCancel }: {
   readonly kind: BuildingCheckKind;
   readonly checks: readonly BuildingCheck[];
   readonly busy: boolean;
+  /** A save was refused because a colleague changed the list meanwhile. */
+  readonly stale: boolean;
   /** The list as it should be, and the ids it was opened on, in order. */
   readonly onSave: (items: readonly { readonly id?: string; readonly label: string }[], expected: readonly string[]) => void;
   readonly onCancel: () => void;
@@ -181,9 +183,20 @@ function ListEditor({ kind, checks, busy, onSave, onCancel }: {
           return;
         }
         setProblem(null);
-        onSave(items.map((item) => (item.id === undefined ? { label: item.label.trim() } : { id: item.id, label: item.label.trim() })), expected);
+        // After a refusal the draft is saved over the list as it now stands, shown
+        // beside it; a check of the draft the colleague took off goes in as new.
+        const standing = onList(checks).map((check) => check.id);
+        const kept = new Set(standing);
+        onSave(items.map((item) => (item.id === undefined || (stale && !kept.has(item.id)) ? { label: item.label.trim() } : { id: item.id, label: item.label.trim() })), stale ? standing : expected);
       }}
     >
+      {stale && (
+        <div className="dayboard-checks-stale">
+          <p>Someone else changed this list meanwhile. It now reads:</p>
+          <ol>{onList(checks).map((check) => <li key={check.id}>{check.label}</li>)}</ol>
+          <p>Your changes are kept below. Save again to put them in its place.</p>
+        </div>
+      )}
       <ol ref={listRef}>
         {items.map((item, index) => {
           const name = editorName(item.label, index);
@@ -249,6 +262,7 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
 }): ReactElement {
   const id = useId();
   const [editing, setEditing] = useState(false);
+  const [stale, setStale] = useState(false);
   const changeRef = useRef<HTMLButtonElement>(null);
   const [backToChange, setBackToChange] = useState(0);
   useEffect(() => { if (backToChange > 0) changeRef.current?.focus(); }, [backToChange]);
@@ -258,7 +272,7 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
   const heading = title ?? words.title;
   // The list is written on today's board or a later one, never from a past day's list.
   const canChange = canPlan && current && title === undefined;
-  const closeEditor = (): void => { setEditing(false); setBackToChange((count) => count + 1); };
+  const closeEditor = (): void => { setEditing(false); setStale(false); setBackToChange((count) => count + 1); };
   const none = !current
     ? `No ${words.short} checks were set up for this day.`
     : canPlan ? `No ${words.short} checks yet. Write the building’s own.` : `No ${words.short} checks are set up. The office can write the building’s own.`;
@@ -273,8 +287,13 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
           kind={kind}
           checks={checks}
           busy={api.busy.has(listKey(kind))}
+          stale={stale}
           onSave={(items, expected) => {
-            void api.replace(kind, items, expected).then((outcome) => { if (outcome !== "failed") closeEditor(); });
+            // Saved, it closes; refused as stale, it stays with the typing kept.
+            void api.replace(kind, items, expected).then((outcome) => {
+              if (outcome === "saved") closeEditor();
+              else if (outcome === "stale") setStale(true);
+            });
           }}
           onCancel={closeEditor}
         />

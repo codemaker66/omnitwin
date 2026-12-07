@@ -322,13 +322,26 @@ describe("BuildingSection", () => {
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Change the lock-up checks" })).toBeNull(); });
   });
 
-  it("closes the editor when someone changed the list first, and keeps it when the save did not go", async () => {
-    const stale = vi.fn(() => Promise.resolve<CheckOutcome>("stale"));
-    show({ canPlan: true, api: api({ replace: stale }) });
-    fireEvent.click(screen.getByRole("button", { name: "Change the opening checks" }));
-    fireEvent.click(within(screen.getByRole("form", { name: "Change the opening checks" })).getByRole("button", { name: "Save the list" }));
-    await waitFor(() => { expect(screen.queryByRole("form", { name: "Change the opening checks" })).toBeNull(); });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change the opening checks" }));
+  it("keeps the editor and its typing when someone changed the list first, beside the list as it stands, and saves over that; keeps it when the save did not go", async () => {
+    const replace = vi.fn<BuildingChecksApi["replace"]>(() => Promise.resolve<CheckOutcome>("stale"));
+    const { props, view } = show({ canPlan: true, api: api({ replace }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change the lock-up checks" }));
+    const form = screen.getByRole("form", { name: "Change the lock-up checks" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Lock-up checks, 1" }), { target: { value: "Fire doors shut and wedged" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save the list" }));
+    await waitFor(() => { expect(replace).toHaveBeenCalledTimes(1); });
+    // A colleague had added a check; the read after the refusal brings it.
+    view.rerender(<BuildingSection {...props} api={api({ day: { ...DAY, lockup: [...DAY.lockup, check("7", "lockup", "Keys back in the safe")] }, replace })} />);
+    expect(await within(form).findByText("Someone else changed this list meanwhile. It now reads:")).toBeTruthy();
+    expect(within(form).getByText("Keys back in the safe")).toBeTruthy();
+    expect(within(form).getByRole<HTMLInputElement>("textbox", { name: "Lock-up checks, 1" }).value).toBe("Fire doors shut and wedged");
+    // Saved again, it goes in over the list as it now stands.
+    replace.mockResolvedValueOnce("saved");
+    fireEvent.click(within(form).getByRole("button", { name: "Save the list" }));
+    await waitFor(() => { expect(replace).toHaveBeenCalledTimes(2); });
+    expect(replace.mock.calls[1]?.[2]).toEqual([check("3", "lockup", "").id, check("4", "lockup", "").id, check("7", "lockup", "").id]);
+    await waitFor(() => { expect(screen.queryByRole("form", { name: "Change the lock-up checks" })).toBeNull(); });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change the lock-up checks" }));
     cleanup();
     const failed = vi.fn(() => Promise.resolve<CheckOutcome>("failed"));
     show({ canPlan: true, api: api({ replace: failed }) });
