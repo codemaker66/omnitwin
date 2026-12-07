@@ -245,7 +245,7 @@ describe("useSupplierArrivals", () => {
     const overnight = arrival({ id: "00000000-0000-4000-8000-0000000005a9", supplierName: "Clyde Staging", arrivesAt: "2026-11-13T20:00:00.000Z", leavesBy: null,
       arrivedAt: "2026-11-13T20:05:00.000Z", arrivedByName: "Ngozi" });
     api.list.mockResolvedValue([overnight, arrival()]);
-    api.listBooking.mockResolvedValue([overnight, arrival()]);
+    api.listBooking.mockResolvedValue(ofIt([overnight, arrival()]));
     const { result, rerender } = renderHook(({ range }) => useSupplierArrivals(VENUE, range, true, { lookBackMs: lookBack, bookingId: BOOKING }), { initialProps: { range: SAT } });
     await waitFor(() => { expect([result.current.status, result.current.ofBooking?.status]).toEqual(["ready", "ready"]); });
     expect(api.list).toHaveBeenCalledWith(VENUE, SAT.fromMs - lookBack, SAT.toMs);
@@ -262,7 +262,7 @@ describe("useSupplierArrivals", () => {
     // A refresh reads both again.
     const reads = [api.list.mock.calls.length, api.listBooking.mock.calls.length];
     api.list.mockResolvedValue([gone, arrival()]);
-    api.listBooking.mockResolvedValue([gone, arrival()]);
+    api.listBooking.mockResolvedValue(ofIt([gone, arrival()]));
     act(() => { result.current.refresh(); });
     await waitFor(() => { expect([api.list.mock.calls.length > (reads[0] ?? 0), api.listBooking.mock.calls.length > (reads[1] ?? 0)]).toEqual([true, true]); });
     // Another day is read with its own look-back; the booking's read, by its id, does not follow the day.
