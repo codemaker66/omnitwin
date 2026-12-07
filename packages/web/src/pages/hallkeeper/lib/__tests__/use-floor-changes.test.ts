@@ -33,11 +33,22 @@ function waiting(...changes: FloorChange[]): ReadonlyMap<string, EventAwaitingAc
   return new Map([[WEDDING, { eventId: WEDDING, changes, lastAcknowledgement: null }]]);
 }
 
+interface Phase { readonly id: string; readonly startsAt: string; readonly endsAt: string }
+
+/** A slot of the board, its hours on Friday 13 November (UTC) as the board reads them. */
+function slot(bookingId: string, eventId: string | null, title: string, hours: readonly [string, string], phases: readonly Phase[] = []) {
+  return { bookingId, eventId, title, startsAtMs: Date.parse(`2026-11-13T${hours[0]}:00Z`), endsAtMs: Date.parse(`2026-11-13T${hours[1]}:00Z`), phases };
+}
+
+function phase(id: string, from: string, to: string): Phase {
+  return { id, startsAt: `2026-11-13T${from}:00.000Z`, endsAt: `2026-11-13T${to}:00.000Z` };
+}
+
 const friday = [
-  { slots: [{ bookingId: CEREMONY, eventId: WEDDING, title: "Wedding ceremony", phases: [] }] },
+  { slots: [slot(CEREMONY, WEDDING, "Wedding ceremony", ["14:00", "15:00"])] },
   { slots: [
-    { bookingId: DINNER, eventId: WEDDING, title: "Wedding dinner", phases: [{ id: SPEECHES }] },
-    { bookingId: "00000000-0000-4000-8000-0000000000b3", eventId: null, title: "House block", phases: [] },
+    slot(DINNER, WEDDING, "Wedding dinner", ["18:00", "23:00"], [phase(SPEECHES, "20:00", "20:20")]),
+    slot("00000000-0000-4000-8000-0000000000b3", null, "House block", ["09:00", "12:00"]),
   ] },
 ];
 
@@ -56,7 +67,7 @@ describe("floorChangesBySlot", () => {
     expect(bySlot.get(CEREMONY)).toEqual([]);
     expect(bySlot.get(DINNER)).toEqual([]);
     // Saturday's board, which shows that booking, carries it on its slot.
-    const saturday = [{ slots: [{ bookingId: SATURDAY, eventId: WEDDING, title: "Conference day two", phases: [] }] }];
+    const saturday = [{ slots: [{ ...slot(SATURDAY, WEDDING, "Conference day two", ["10:00", "17:00"]), startsAtMs: Date.parse("2026-11-14T10:00:00Z"), endsAtMs: Date.parse("2026-11-14T17:00:00Z") }] }];
     expect(floorChangesBySlot(saturday, moved, seenWith(undefined, saturday)).get(SATURDAY)?.map((item) => item.id)).toEqual(["c4"]);
   });
 
@@ -81,9 +92,27 @@ describe("floorChangesBySlot", () => {
     expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c11"]);
   });
 
+  it("puts a phase's change on the slots of its room its hours overlap, and on each of them when it falls between them", () => {
+    const LUNCH = "00000000-0000-4000-8000-0000000000b4";
+    const SETUP = "00000000-0000-4000-8000-0000000000f2";
+    const RECEPTION = "00000000-0000-4000-8000-0000000000f3";
+    // One room, one event, two bookings: every phase of the event in the room is on both slots.
+    const hall = [phase(SETUP, "16:00", "17:30"), phase(RECEPTION, "14:30", "18:30"), phase(SPEECHES, "20:00", "20:20")];
+    const lunchAndDinner = [{ slots: [
+      slot(LUNCH, WEDDING, "Wedding lunch", ["12:00", "15:00"], hall),
+      slot(DINNER, WEDDING, "Wedding dinner", ["18:00", "23:00"], hall),
+    ] }];
+    const bySlot = floorChangesBySlot(lunchAndDinner,
+      waiting(change("c13", SPEECHES), change("c14", SETUP), change("c15", RECEPTION)), seenWith(undefined, lunchAndDinner));
+    // The dinner's speeches are the dinner's alone; a phase across both is both's.
+    expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c13", "c14", "c15"]);
+    // The setup between them could be either's, so neither loses it.
+    expect(bySlot.get(LUNCH)?.map((item) => item.id)).toEqual(["c14", "c15"]);
+  });
+
   it("tells the slots that remain of a booking seen on this day that has moved away", () => {
     const seen = seenWith(undefined, friday);
-    const afterwards = [{ slots: [{ bookingId: CEREMONY, eventId: WEDDING, title: "Wedding ceremony", phases: [] }] }];
+    const afterwards = [{ slots: [slot(CEREMONY, WEDDING, "Wedding ceremony", ["14:00", "15:00"])] }];
     const bySlot = floorChangesBySlot(afterwards, waiting(change("c6", DINNER)), seenWith(seen, afterwards));
     expect(bySlot.get(CEREMONY)?.map((item) => item.id)).toEqual(["c6"]);
   });

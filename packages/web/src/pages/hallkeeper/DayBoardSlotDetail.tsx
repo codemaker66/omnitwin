@@ -20,7 +20,7 @@ import { describeSlotSheet, sheetProgressLine, type SlotSheetState } from "./lib
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import type { SlotRequestsComponent } from "./lib/slot-requests-contract.js";
 import { StateIcon } from "./DayBoardRooms.js";
-import { ChangeList, MORE_WAITING, changeWhen, gotItLabel } from "./DayBoardChanges.js";
+import { ChangeList, MORE_WAITING, MORE_WAITING_ELSEWHERE, changeWhen, gotItLabel } from "./DayBoardChanges.js";
 
 // ---------------------------------------------------------------------------
 // The open slot, on the forest decision panel the desks use: the room's
@@ -261,7 +261,10 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
   // Second in both arrangements below, so it stays the one element, and the
   // one live region, as changes come and go.
   const status = <p className="dayboard-changes-status" aria-live="polite">{note ?? ""}</p>;
-  const more = changes.truncated === true ? <p className="dayboard-changes-more">{MORE_WAITING}</p> : null;
+  // A slot that lists none of the event's changes says where they are.
+  const more = changes.truncated === true
+    ? <p className="dayboard-changes-more">{waiting.length === 0 ? MORE_WAITING_ELSEWHERE : MORE_WAITING}</p>
+    : null;
   const unreadLine = unread
     ? <p className="dayboard-changes-unread">What changed could not be read just now; this is as last read.</p>
     : null;

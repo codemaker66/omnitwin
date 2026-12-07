@@ -284,6 +284,15 @@ const boardBooking = alias(bookings, BOARD_BOOKING);
 const SHOWN_MOVE = "shown_move";
 const shownMove = alias(eventPlanChanges, SHOWN_MOVE);
 
+/**
+ * A change's source as a uuid, where its text is one in the form a uuid is
+ * written back as text (a source is named as text; its kind says what it
+ * is). So each join finds its booking or phase by primary key, where joining
+ * on id::text read every row; text in any other form joins nothing, as it
+ * matched nothing as text. The cast stays behind its test inside the case.
+ */
+const sourceAsUuid = sql`(case when ${eventPlanChanges.sourceId} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ${eventPlanChanges.sourceId}::uuid end)`;
+
 interface BoardDay { readonly from: Date; readonly to: Date }
 
 /** A place [startsAt, endsAt) on the board's day, as the calendar finds one. */
@@ -390,9 +399,8 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
       waitingOnEvent: sql<number>`(count(*) over (partition by ${eventPlanChanges.eventId}))::int`.as("waiting_on_event"),
     })
       .from(eventPlanChanges)
-      // A source is named as text (its kind says what it is): matched as text.
-      .leftJoin(movedBooking, and(isNotNull(eventPlanChanges.moveChainId), eq(sql`${movedBooking.id}::text`, eventPlanChanges.sourceId)))
-      .leftJoin(changedPhase, and(isNull(eventPlanChanges.moveChainId), eq(sql`${changedPhase.id}::text`, eventPlanChanges.sourceId)))
+      .leftJoin(movedBooking, and(isNotNull(eventPlanChanges.moveChainId), eq(movedBooking.id, sourceAsUuid)))
+      .leftJoin(changedPhase, and(isNull(eventPlanChanges.moveChainId), eq(changedPhase.id, sourceAsUuid)))
       .where(and(
         inArray(eventPlanChanges.eventId, readable),
         eq(eventPlanChanges.sourceKind, "event"),

@@ -2279,6 +2279,24 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(within(section).getByText("More changes to this event are waiting than the board shows at once. The rest appear once the floor has these.")).toBeTruthy();
   });
 
+  it("says where an event's other changes wait on a slot that lists none of them", async () => {
+    const saloon = "00000000-0000-4000-8000-0000000000b2";
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      bookingWithEvent(),
+      { ...bookingWithEvent(), id: saloon, spaceId: SALOON, title: "Chamber dinner · Saloon" } as CalendarResponse["entries"][number],
+    ]));
+    // The read's newest are all the Saloon's: any of the Grand Hall's are among the rest.
+    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [
+      timesMoved(10, "00000000-0000-4000-8000-0000000000d4", saloon),
+    ], truncated: true, lastAcknowledgement: null }]);
+    renderBoard();
+    await screen.findByRole("button", { name: /^Chamber dinner · Saloon,.*a change to read/u });
+    await openSlot("Chamber dinner");
+    expect(await screen.findByText("More changes to this event are waiting than the board shows at once. Any for this booking appear once the floor has read those on the event's other bookings.")).toBeTruthy();
+    expect(screen.queryByText(/The rest appear once the floor has these/u)).toBeNull();
+    expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
+  });
+
   it("reads an answer from an API without the newer fields as it read one before", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     const unseenPhase = { ...timesMoved(15, "00000000-0000-4000-8000-0000000000db", "00000000-0000-4000-8000-0000000000f9", null),
