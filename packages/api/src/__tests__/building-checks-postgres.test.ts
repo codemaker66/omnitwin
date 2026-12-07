@@ -366,6 +366,54 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
     expect((await day(f)).lockup).toHaveLength(9);
   });
 
+  /** Until one of this suite's connections waits on a lock: the other writer has reached it. */
+  async function waitingOnLocks(): Promise<void> {
+    await expect.poll(async () => Number((await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'",
+    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  }
+
+  it("refuses a tick that waited on a list save retiring its check, rather than ticking a retired check", async () => {
+    const f = await fixture();
+    const [alarm] = (await call(f, "admin", "PUT", `/venues/${f.venueId}/building-checks/lockup`, { expected: [], items: [{ label: "Alarm set" }] })).data as BuildingCheck[];
+    const saving = await pool.connect();
+    try {
+      // The office's save takes the check off the list, and has not committed yet.
+      await saving.query("BEGIN");
+      await saving.query("UPDATE venue_building_checks SET retired_at = clock_timestamp(), retired_by_user_id = $2 WHERE id = $1", [alarm?.id, f.people.admin]);
+      const tick = call(f, "hallkeeper", "POST", `/venues/${f.venueId}/building-checks/${alarm?.id ?? ""}/marks`, { day: TODAY });
+      await waitingOnLocks();
+      await saving.query("COMMIT");
+      const ticked = await tick;
+      expect([ticked.status, ticked.code]).toEqual([404, "CHECK_NOT_FOUND"]);
+    } finally {
+      saving.release();
+    }
+    expect((await pool.query("SELECT count(*)::int AS n FROM venue_building_check_marks WHERE check_id = $1", [alarm?.id])).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("takes a tick back once when two take it back at once, keeping the first who did", async () => {
+    const f = await fixture();
+    const [alarm] = (await call(f, "admin", "PUT", `/venues/${f.venueId}/building-checks/lockup`, { expected: [], items: [{ label: "Alarm set" }] })).data as BuildingCheck[];
+    const url = `/venues/${f.venueId}/building-checks/${alarm?.id ?? ""}/marks`;
+    expect((await call(f, "hallkeeper", "POST", url, { day: TODAY })).status).toBe(200);
+    const first = await pool.connect();
+    try {
+      // Jamie takes the tick back, as the service does, and has not committed yet.
+      await first.query("BEGIN");
+      await first.query("SELECT id FROM venue_building_check_marks WHERE check_id = $1 AND undone_at IS NULL FOR UPDATE", [alarm?.id]);
+      await first.query("UPDATE venue_building_check_marks SET undone_at = clock_timestamp(), undone_by_user_id = $2, undone_by_name = 'Jamie' WHERE check_id = $1 AND undone_at IS NULL", [alarm?.id, f.people.hallkeeper]);
+      const office = call(f, "admin", "DELETE", `${url}?day=${TODAY}`);
+      await waitingOnLocks();
+      await first.query("COMMIT");
+      expect((await office).status).toBe(200);
+    } finally {
+      first.release();
+    }
+    // One tick, taken back once, by the first who did.
+    expect((await pool.query("SELECT undone_by_name FROM venue_building_check_marks WHERE check_id = $1", [alarm?.id])).rows).toEqual([{ undone_by_name: "Jamie" }]);
+  });
+
   it("refuses a day that is not a date, and records a long name at the box", async () => {
     const f = await fixture();
     expect((await call(f, "hallkeeper", "GET", `/venues/${f.venueId}/building-checks?day=2026-02-30`)).status).toBe(400);
