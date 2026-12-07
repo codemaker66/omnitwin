@@ -138,13 +138,39 @@ describe("buildingDay", () => {
       }
     });
 
-    it("ends the day after a breakdown on the night the booking ends, though its clear-down runs past the night hour", () => {
-      // The fair ends Sunday 23:00 and clears by Monday 07:00; its breakdown runs to 04:00.
-      const base = slot("fair", "Print fair", "09:00", "10:00", "23:00", "23:30", { setup: "12", end: "15" });
-      const breakdown = phase("event-fair", "Print fair", "Breakdown", ms("23:00", "15"), ms("04:00", "16"));
-      const late = { ...base, segments: { ...base.segments, clearDownEndsAtMs: ms("07:00", "16") }, phases: [breakdown] };
-      const sunday = buildingDay(lanes(late), [], { ...SATURDAY, date: "2026-11-15", dayBoundaryHour: 0 }, [breakdown]);
-      expect([sunday.lockUpAfter, sunday.lockUpNotBefore]).toEqual([{ atMs: ms("04:00", "16"), why: "Print fair breakdown ends" }, null]);
+    describe("its last clear-down, on a board that turns at midnight, holds the building as an ordinary booking's does", () => {
+      const sunday = { ...SATURDAY, date: "2026-11-15", dayBoundaryHour: 0 };
+      const monday = { ...sunday, date: "2026-11-16" };
+      /** A conference from Thursday, ending and clearing when given; its phases are the day's. */
+      const conference = (end: number, clear: number, phases: readonly CalendarPhaseEntry[] = []): DayBoardSlot => {
+        const base = slot("conf", "Trades conference", "09:00", "10:00", "17:00", "17:45", { setup: "12", end: "15" });
+        return { ...base, endsAtMs: end, phases, segments: { ...base.segments, endsAtMs: end, clearDownEndsAtMs: clear } };
+      };
+
+      it("ending at 23:00 and clearing by 00:30, with no phase on the Diary: Sunday locks up after its clear-down", () => {
+        const day = buildingDay(lanes(conference(ms("23:00", "15"), ms("00:30", "16"))), [], sunday);
+        expect([day.lockUpAfter, day.lockUpNotBefore, day.heldUntil]).toEqual([{ atMs: ms("00:30", "16"), why: "Trades conference clears" }, null, null]);
+        expect(day.longHolds).toEqual([expect.objectContaining({ endsToday: true })]);
+      });
+
+      it("ending at 00:30 and clearing by 02:00: Sunday night's lock-up, said as last night's on Monday, not as Monday's own", () => {
+        const late = conference(ms("00:30", "16"), ms("02:00", "16"));
+        const day = buildingDay(lanes(late), [], sunday);
+        expect(day.lockUpAfter).toEqual({ atMs: ms("02:00", "16"), why: "Trades conference clears" });
+        expect(day.longHolds).toEqual([expect.objectContaining({ endsToday: true })]);
+        const next = buildingDay(lanes(late), [], monday);
+        expect([next.openBy, next.lockUpAfter, next.lockUpNotBefore, next.longHolds]).toEqual([null, null, null, []]);
+        expect(next.lastNightLockUpAfter).toEqual({ atMs: ms("02:00", "16"), why: "Trades conference clears", untilMs: ms("06:00", "16") });
+      });
+
+      it("ending at 23:00 with a breakdown to 04:00 and its clear-down to 07:00: no lock-up tonight", () => {
+        const breakdown = phase("event-conf", "Trades conference", "Breakdown", ms("23:00", "15"), ms("04:00", "16"));
+        const day = buildingDay(lanes(conference(ms("23:00", "15"), ms("07:00", "16"), [breakdown])), [], sunday, [breakdown]);
+        expect([day.lockUpAfter, day.lockUpNotBefore]).toEqual([null, null]);
+        expect(day.heldUntil).toMatchObject({ title: "Trades conference", setsUp: false });
+        // It ends tonight: the line says "ends today", not "runs all day".
+        expect(day.longHolds).toEqual([expect.objectContaining({ endsToday: true })]);
+      });
     });
 
     it("on a board that turns at midnight, a late opening that crosses it is last night's, and not a phase of the next day", () => {

@@ -24,8 +24,10 @@ import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 // setup through the night) holds the building from before, and one that
 // runs on past the night holds it after: each is named instead of a time.
 // A booking running for days (an exhibition) has no daily hours on the
-// Diary. Its first setup and its last clear-down count, and so does each
-// phase of its own on the day, which opens the building as any phase does.
+// Diary. Its first setup counts, and so does its last clear-down, which runs
+// from its end as an ordinary booking's tail does and belongs to the night
+// that end falls in (an end in the small hours is the night before's), and
+// each phase of its own on the day, which opens the building as any phase does.
 // Its setup ends the day only when its doors come after that night (a setup
 // the night before that ends in the small hours); one the same day never
 // does, since the booking runs on after it. Until the night the booking
@@ -67,6 +69,7 @@ export interface BuildingHold {
 /** A booking running for days, and where this day falls in it. */
 export interface LongHold extends BuildingHold {
   readonly startsToday: boolean;
+  /** Its own end (not its clear-down's) falls by the end of tonight, as its phases' "after" does. */
   readonly endsToday: boolean;
 }
 
@@ -108,6 +111,12 @@ interface Need {
   readonly closes: string | null;
   /** For a phase of a booking running for days, that booking's doors and its own end, which lockUpOf reads; null for anything else. */
   readonly long: { readonly doorsAtMs: number; readonly endsAtMs: number } | null;
+  /**
+   * It starts at a booking's end (a long booking's last clear-down), so it
+   * belongs to the night that end falls in: starting in the small hours, it is
+   * the night before's, as the end is.
+   */
+  readonly atEnd: boolean;
   readonly hold: BuildingHold;
 }
 
@@ -140,13 +149,13 @@ function phaseNeed(phase: CalendarPhaseEntry, title: string, provisional: boolea
   const suffix = provisional ? " (provisional)" : "";
   if (doorsAtMs !== null && fromMs < doorsAtMs) {
     return {
-      fromMs, toMs, opens: `${title} sets up${suffix}`, closes: `${title} setup ends${suffix}`, long: null,
+      fromMs, toMs, opens: `${title} sets up${suffix}`, closes: `${title} setup ends${suffix}`, long: null, atEnd: false,
       hold: { title, fromMs, toMs, setsUp: true, days: false, provisional },
     };
   }
   const what = `${title} ${phaseWords(phase.name)}`;
   return {
-    fromMs, toMs, opens: `${what} begins${suffix}`, closes: `${what} ends${suffix}`, long: null,
+    fromMs, toMs, opens: `${what} begins${suffix}`, closes: `${what} ends${suffix}`, long: null, atEnd: false,
     hold: { title: what, fromMs, toMs, setsUp: false, days: false, provisional },
   };
 }
@@ -162,8 +171,9 @@ function inLongBooking(need: Need, slot: DayBoardSlot): Need {
 
 /**
  * A function's spans: its own hours to its clear-down, and each of its phases.
- * A booking running for days gives its known edges, its first setup and its
- * last clear-down, and each of its phases on the day (inLongBooking).
+ * A booking running for days gives what is known of it: its first setup, as
+ * an instant; its last clear-down, from its end; and each of its phases on
+ * the day (inLongBooking).
  */
 function slotNeeds(slot: DayBoardSlot): readonly Need[] {
   if (slot.kind === "internal_block" || slot.kind === "prospect") return [];
@@ -174,8 +184,9 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
     const opens = `${slot.title} ${hold.setsUp ? "sets up" : "begins"}${suffix}`;
     const closes = `${slot.title} ${hold.toMs > slot.endsAtMs ? "clears" : "ends"}${suffix}`;
     return [
-      { fromMs: hold.fromMs, toMs: hold.fromMs, opens, closes: null, long: null, hold },
-      { fromMs: hold.toMs, toMs: hold.toMs, opens: null, closes, long: null, hold },
+      { fromMs: hold.fromMs, toMs: hold.fromMs, opens, closes: null, long: null, atEnd: false, hold },
+      // Its last clear-down runs from its end, as an ordinary booking's tail does.
+      { fromMs: slot.endsAtMs, toMs: hold.toMs, opens: null, closes, long: null, atEnd: true, hold: { ...hold, fromMs: slot.endsAtMs, setsUp: false } },
       ...slot.phases.map((phase) => inLongBooking(phaseNeed(phase, slot.title, provisional, slot.startsAtMs), slot)),
     ];
   }
@@ -185,6 +196,7 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
     opens: `${slot.title} begins${suffix}`,
     closes: `${slot.title} ${hold.toMs > slot.endsAtMs ? "clears" : "ends"}${suffix}`,
     long: null,
+    atEnd: false,
     hold: { ...hold, fromMs: slot.startsAtMs, setsUp: false },
   };
   return [own, ...slot.phases.map((phase) => phaseNeed(phase, slot.title, provisional, slot.startsAtMs))];
@@ -231,27 +243,29 @@ function arrivalNeed(arrival: SupplierArrival): Need {
   // With no leaving time, nobody knows when they go: the building is open for
   // them, and not locked up before they are due, which the line says.
   if (arrival.leavesBy === null) {
-    return { fromMs, toMs: fromMs, opens, closes: `${arrival.supplierName} due, no leaving time given`, long: null, hold: { title: arrival.supplierName, fromMs, toMs: fromMs, setsUp: false, days: false, provisional: false } };
+    return { fromMs, toMs: fromMs, opens, closes: `${arrival.supplierName} due, no leaving time given`, long: null, atEnd: false, hold: { title: arrival.supplierName, fromMs, toMs: fromMs, setsUp: false, days: false, provisional: false } };
   }
   const toMs = Date.parse(arrival.leavesBy);
-  return { fromMs, toMs, opens, closes: `${arrival.supplierName} out`, long: null, hold: { title: arrival.supplierName, fromMs, toMs, setsUp: false, days: false, provisional: false } };
+  return { fromMs, toMs, opens, closes: `${arrival.supplierName} out`, long: null, atEnd: false, hold: { title: arrival.supplierName, fromMs, toMs, setsUp: false, days: false, provisional: false } };
 }
 
 interface Stretch {
   readonly fromMs: number;
   readonly toMs: number;
+  /** The instant that says which board day it is: its start, or the night before's for one that starts at a booking's end. */
+  readonly dayMs: number;
   readonly needs: readonly Need[];
 }
 
-/** Spans that overlap or touch, as stretches of use, earliest first. */
-function stretchesOf(needs: readonly Need[]): Stretch[] {
+/** Spans that overlap or touch, as stretches of use, earliest first, each placed by its earliest need's day. */
+function stretchesOf(needs: readonly Need[], dayOf: (need: Need) => number): Stretch[] {
   const stretches: Stretch[] = [];
   for (const need of [...needs].sort((a, b) => a.fromMs - b.fromMs || a.toMs - b.toMs)) {
     const last = stretches[stretches.length - 1];
     if (last !== undefined && need.fromMs <= last.toMs) {
-      stretches[stretches.length - 1] = { fromMs: last.fromMs, toMs: Math.max(last.toMs, need.toMs), needs: [...last.needs, need] };
+      stretches[stretches.length - 1] = { fromMs: last.fromMs, toMs: Math.max(last.toMs, need.toMs), dayMs: Math.min(last.dayMs, dayOf(need)), needs: [...last.needs, need] };
     } else {
-      stretches.push({ fromMs: need.fromMs, toMs: need.toMs, needs: [need] });
+      stretches.push({ fromMs: need.fromMs, toMs: need.toMs, dayMs: dayOf(need), needs: [need] });
     }
   }
   return stretches;
@@ -341,14 +355,16 @@ export function buildingDay(
   const lastNightEndsMs = at(day.date, nightHour);
   const tonightEndsMs = at(nextDate(day.date, 1), nightHour);
 
+  // A booking's end in the small hours is the night before's: the board day that night began.
+  const nightOf = (ms: number): number => (ms >= startMs && ms < lastNightEndsMs ? startMs - 1 : ms >= endMs && ms < tonightEndsMs ? endMs - 1 : ms);
   const slots = lanes.flatMap((lane) => lane.slots);
   const needs = [...slots.flatMap(slotNeeds), ...loosePhaseNeeds(slots, phases), ...arrivals.map(arrivalNeed)];
-  const stretches = stretchesOf(needs);
+  const stretches = stretchesOf(needs, (need) => (need.atEnd ? nightOf(need.fromMs) : need.fromMs));
   // A stretch running as the day begins, past last night's lock-up, holds the building from before.
-  const carried = stretches.find((stretch) => stretch.fromMs < startMs && stretch.toMs > lastNightEndsMs);
-  const own = stretches.filter((stretch) => stretch.fromMs >= startMs && stretch.fromMs < endMs);
+  const carried = stretches.find((stretch) => stretch.dayMs < startMs && stretch.toMs > lastNightEndsMs);
+  const own = stretches.filter((stretch) => stretch.dayMs >= startMs && stretch.dayMs < endMs);
   // One running as the day begins that ends before the night is out: last night's lock-up.
-  const ranAcross = stretches.find((stretch) => stretch.fromMs < startMs && stretch.toMs > startMs && stretch.toMs <= lastNightEndsMs);
+  const ranAcross = stretches.find((stretch) => stretch.dayMs < startMs && stretch.toMs > startMs && stretch.toMs <= lastNightEndsMs);
   const lastNight = lockUpOf(ranAcross?.needs ?? [], lastNightEndsMs);
   const opener = carried === undefined ? earliest(own.flatMap((stretch) => stretch.needs)) : undefined;
   const mine = [...(carried === undefined ? [] : [carried]), ...own];
@@ -360,12 +376,14 @@ export function buildingDay(
   const heldUntil = runsOn
     ? longest(last.needs.filter((need) => need.fromMs <= tonightEndsMs && need.toMs > tonightEndsMs)) ?? longest(last.needs)
     : undefined;
-  // Bookings running for days that run during this board day.
+  // Bookings running for days that run during this board day: begun by its
+  // end, and ending after last night. Each ends on the night its own end falls
+  // in, as closing() reads it; its clear-down after that is a span of its own.
   const longHolds = slots
     .filter((slot) => slot.kind !== "internal_block" && slot.kind !== "prospect")
-    .map(holdOf)
-    .filter((hold) => hold.days && hold.fromMs < endMs && hold.toMs > startMs)
-    .map((hold) => ({ ...hold, startsToday: hold.fromMs >= startMs, endsToday: hold.toMs <= tonightEndsMs }));
+    .map((slot) => ({ hold: holdOf(slot), endsAtMs: slot.endsAtMs }))
+    .filter(({ hold, endsAtMs }) => hold.days && hold.fromMs < endMs && endsAtMs > lastNightEndsMs)
+    .map(({ hold, endsAtMs }) => ({ ...hold, startsToday: hold.fromMs >= startMs, endsToday: endsAtMs <= tonightEndsMs }));
 
   return {
     openBy: opener === undefined ? null : { atMs: opener.fromMs, why: opener.opens },
