@@ -1,7 +1,7 @@
 -- Supplier arrivals on the Day Board (T-692, 11 November 2026).
--- 0112 at journal idx 109, after #361's floor_change_move_places (a Diary
--- move's places on the floor's changes); the release queue confirms the
--- number at the merge slot.
+-- 0113 at journal idx 110, after #361's floor_change_move_places (a Diary
+-- move's places on the floor's changes), which follows master's 0111 (the
+-- job list).
 -- A renumber changes this file's name, this line, and the journal entry's
 -- tag, idx and `when`. Its `when` must be strictly later than the entry
 -- before it: drizzle applies a migration only when its `when` is later than
