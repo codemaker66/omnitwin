@@ -53,6 +53,12 @@ const BUILDING: BuildingDay = {
 
 const saved = (): Promise<CheckOutcome> => Promise.resolve("saved");
 
+function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 function api(overrides: Partial<BuildingChecksApi> = {}): BuildingChecksApi {
   return {
     status: "ready", reading: false, day: DAY, busy: new Set(), failures: new Map(), rereading: new Map(), refresh: vi.fn(),
@@ -200,6 +206,61 @@ describe("BuildingSection", () => {
     const group = screen.getByRole("group", { name: "Lock-up checks" });
     await waitFor(() => { expect(document.activeElement).toBe(group); });
     expect(within(group).getByText("Couldn't tick that: it is no longer on the list.")).toBeTruthy();
+  });
+
+  it("lets a vanished check's failure go at the next change made in the list, and carries none the office's own save took off", async () => {
+    const failure = "Couldn't tick that: it is no longer on the list.";
+    const alarm = check("4", "lockup", "").id;
+    const { props, view } = show({ canPlan: true });
+    // A colleague took the alarm check off; the tick sent meanwhile was refused, and its failure went to the list's line.
+    view.rerender(<BuildingSection {...props} api={api({ day: { ...DAY, lockup: DAY.lockup.slice(0, 1) }, failures: new Map([[alarm, failure]]) })} />);
+    const group = screen.getByRole("group", { name: "Lock-up checks" });
+    expect(within(group).getByText(failure)).toBeTruthy();
+    // The next tick in the list lets it go.
+    fireEvent.click(within(group).getByRole("checkbox", { name: "Fire doors shut" }));
+    expect(within(group).queryByText(failure)).toBeNull();
+    cleanup();
+    // The office's tick on the alarm check was refused; the office then takes the check off and saves.
+    const save = deferred<CheckOutcome>();
+    const replace = vi.fn<BuildingChecksApi["replace"]>(() => save.promise);
+    const failures = new Map([[alarm, failure]]);
+    const office = show({ canPlan: true, api: api({ failures, replace }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change the lock-up checks" }));
+    const form = screen.getByRole("form", { name: "Change the lock-up checks" });
+    fireEvent.click(within(form).getByRole("button", { name: "Take “Alarm set” off" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Save the list" }));
+    await waitFor(() => { expect(replace).toHaveBeenCalled(); });
+    // As the hook does, the save's answer settles the list before the save says it landed.
+    office.view.rerender(<BuildingSection {...office.props} api={api({ day: { ...DAY, lockup: DAY.lockup.slice(0, 1) }, failures, replace })} />);
+    await act(async () => { save.resolve("saved"); await save.promise; });
+    const lockup = screen.getByRole("group", { name: "Lock-up checks" });
+    expect(within(lockup).queryByText(failure)).toBeNull();
+  });
+
+  it("hands the keyboard to the still-in list, and a refused Gone to its line, when a read takes away the row it was on", async () => {
+    const clyde = inside("Clyde Staging", "2026-11-13T20:05:00.000Z");
+    const flowers = inside("Thistle & Fern Flowers", "2026-11-14T11:31:00.000Z");
+    const { props, view } = show({ building: { ...BUILDING, stillIn: [clyde, flowers] }, canMark: true });
+    act(() => { screen.getByRole("button", { name: "Mark Clyde Staging gone" }).focus(); });
+    // A colleague marked Clyde Staging gone at the other door; the Gone sent here meanwhile was refused.
+    const refused = "Couldn't mark that: someone else changed it meanwhile.";
+    view.rerender(<BuildingSection {...props} building={{ ...BUILDING, stillIn: [flowers] }} suppliers={suppliersApi({ failures: new Map([[clyde.id, refused]]) })} />);
+    const group = screen.getByRole("group", { name: "Marked in, not out" });
+    await waitFor(() => { expect(document.activeElement).toBe(group); });
+    expect(within(group).getByText(refused)).toBeTruthy();
+    // The next tap in the list lets it go.
+    fireEvent.click(within(group).getByRole("button", { name: "Mark Thistle & Fern Flowers gone" }));
+    expect(within(group).queryByText(refused)).toBeNull();
+    await act(async () => { await Promise.resolve(); });
+    cleanup();
+    // When that read leaves nobody in, the list goes: the keyboard goes on to the lock-up checks, and the refusal is said.
+    const alone = show({ building: { ...BUILDING, stillIn: [clyde] }, canMark: true });
+    act(() => { screen.getByRole("button", { name: "Mark Clyde Staging gone" }).focus(); });
+    alone.view.rerender(<BuildingSection {...alone.props} building={{ ...BUILDING, stillIn: [] }} suppliers={suppliersApi({ failures: new Map([[clyde.id, refused]]) })} />);
+    expect(screen.queryByRole("group", { name: "Marked in, not out" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("group", { name: "Lock-up checks" })); });
+    const section = screen.getByRole("region", { name: "The building" });
+    expect(within(section).getAllByRole("status").map((status) => status.textContent)).toContain(refused);
   });
 
   it("lets the floor tick a check, and says who ticked one and when", () => {

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   BUILDING_CHECK_LABEL_MAX,
   BUILDING_CHECKS_MAX,
@@ -291,18 +291,22 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
   const checks = day[kind];
   const onNow = onList(checks);
   // A row a refresh takes away while the keyboard is on it hands the keyboard
-  // to the list, and its failure, if any, to the list's own line.
+  // to the list, and its failure, if any, to the list's own line, until the
+  // next change made in the list. Rows count as shown only while the list is,
+  // so a check the office's own save takes off carries nothing.
   const groupRef = useRef<HTMLDivElement>(null);
   const focusedRow = useRef<string | null>(null);
   const shown = useRef(new Set<string>());
-  for (const check of checks) shown.current.add(check.id);
+  if (!editing) for (const check of checks) shown.current.add(check.id);
+  const [letGo, setLetGo] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     const row = focusedRow.current;
     if (row === null || checks.some((check) => check.id === row)) return;
     focusedRow.current = null;
     if (document.activeElement === null || document.activeElement === document.body) groupRef.current?.focus();
   }, [checks]);
-  const gone = [...shown.current].filter((checkId) => !checks.some((check) => check.id === checkId))
+  const vanished = [...shown.current].filter((checkId) => !checks.some((check) => check.id === checkId));
+  const gone = vanished.filter((checkId) => !letGo.has(checkId))
     .map((checkId) => api.failures.get(checkId)).filter((words) => words !== undefined);
   const heading = title ?? words.title;
   // The list is written on today's board or a later one, never from a past day's list.
@@ -362,7 +366,11 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
                         disabled={!enabled}
                         aria-busy={busy}
                         aria-describedby={described === "" ? undefined : described}
-                        onChange={(event) => { if (!busy) void api.tick(check, event.target.checked); }}
+                        onChange={(event) => {
+                          if (busy) return;
+                          setLetGo(new Set(vanished));
+                          void api.tick(check, event.target.checked);
+                        }}
                       />
                       <span className="dayboard-checks-label">{check.label}{check.retired ? " (since taken off the list)" : ""}</span>
                     </label>
@@ -376,7 +384,12 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
             </ul>
           )}
           {canChange && (
-            <button ref={changeRef} type="button" className="dayboard-checks-change" onClick={() => { setEditing(true); }}>
+            <button ref={changeRef} type="button" className="dayboard-checks-change"
+              onClick={() => {
+                // Opening the editor is a change made in the list: rows already gone carry nothing after it.
+                shown.current.clear();
+                setEditing(true);
+              }}>
               {checks.length === 0 ? `Write the ${words.short} checks` : `Change the ${words.short} checks`}
             </button>
           )}
@@ -396,8 +409,12 @@ function byIn(a: SupplierArrival, b: SupplierArrival): number {
  * Who is marked in and not out, with Gone for the floor. One marked gone
  * here stays named, with Undo, so a tap on the wrong row is put right where
  * it was made: for someone in since another day, nowhere else on the board.
+ * A row a read takes away while the keyboard is on it hands the keyboard to
+ * the list, and its failure, if any, to the list's own line, until the next
+ * tap in the list; when the read leaves nobody in, the list goes and hands
+ * both on (`onEmptied`).
  */
-function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGone, onBack }: {
+function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGone, onBack, onEmptied }: {
   readonly rows: readonly SupplierArrival[];
   readonly boardDate: string;
   readonly clock: Clock;
@@ -408,10 +425,13 @@ function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGon
   /** Marked gone here: the supplier as tapped. */
   readonly onGone: (arrival: SupplierArrival) => void;
   readonly onBack: (id: string) => void;
-}): ReactElement {
+  /** A read left nobody in while the keyboard was on a row: the keyboard goes elsewhere, and that row's failure, if any, is said. */
+  readonly onEmptied: (failure: string | null) => void;
+}): ReactElement | null {
   const [said, setSaid] = useState("");
   // One tap at a time per supplier, from this list's own record as well as the hook's.
   const [working, setWorking] = useState<ReadonlySet<string>>(new Set());
+  const groupRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   // A tapped button leaves with its step; if that dropped the keyboard's place
   // to the document, it goes to the same supplier's other button.
@@ -424,10 +444,26 @@ function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGon
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
     const item = [...(listRef.current?.querySelectorAll<HTMLElement>("li") ?? [])].find((row) => row.dataset["arrival"] === target);
-    (item?.querySelector<HTMLButtonElement>("button") ?? listRef.current?.closest<HTMLElement>("[role=group]"))?.focus();
+    (item?.querySelector<HTMLButtonElement>("button") ?? groupRef.current)?.focus();
   }, [focusAsked]);
+  const focusedRow = useRef<string | null>(null);
+  const shown = useRef(new Set<string>());
+  for (const arrival of rows) shown.current.add(arrival.id);
+  const [letGo, setLetGo] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const row = focusedRow.current;
+    if (row === null || rows.some((arrival) => arrival.id === row)) return;
+    focusedRow.current = null;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    if (groupRef.current !== null) groupRef.current.focus();
+    else onEmptied(suppliers?.failures.get(row) ?? null);
+  }, [rows, suppliers, onEmptied]);
+  const vanished = [...shown.current].filter((id) => !rows.some((arrival) => arrival.id === id));
+  const gone = vanished.filter((id) => !letGo.has(id))
+    .map((id) => suppliers?.failures.get(id)).filter((words) => words !== undefined);
   const tap = (arrival: SupplierArrival, act: "gone" | "undo"): void => {
     if (suppliers === null || working.has(arrival.id) || suppliers.busy.has(arrival.id)) return;
+    setLetGo(new Set(vanished));
     setWorking((current) => new Set([...current, arrival.id]));
     void (act === "gone" ? suppliers.step(arrival, "left") : suppliers.undo(arrival, "left")).then((outcome) => {
       setWorking((current) => new Set([...current].filter((id) => id !== arrival.id)));
@@ -441,22 +477,25 @@ function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGon
     });
   };
   const heading = asLastRead ? "Marked in, not out, as last read" : "Marked in, not out";
+  if (rows.length === 0) return null;
   return (
-    <div className="dayboard-still-in" role="group" aria-label={heading} tabIndex={-1}>
+    <div ref={groupRef} className="dayboard-still-in" role="group" aria-label={heading} tabIndex={-1}>
       <h3 className="dayboard-checks-title">{heading}</h3>
       <ul ref={listRef} className="dayboard-checks-list">
         {rows.map((arrival) => {
           const inMs = Date.parse(arrival.arrivedAt ?? arrival.arrivesAt);
           const elsewhere = buildingBoardDay(inMs, clock.dayBoundaryHour, clock.timeZone) !== boardDate;
           const busy = working.has(arrival.id) || (suppliers?.busy.has(arrival.id) ?? false);
-          const gone = arrival.leftAt === null ? null : formatWallTime(Date.parse(arrival.leftAt), clock.timeZone);
+          const left = arrival.leftAt === null ? null : formatWallTime(Date.parse(arrival.leftAt), clock.timeZone);
           return (
-            <li key={arrival.id} data-arrival={arrival.id} className={gone === null ? undefined : "is-gone"}>
+            <li key={arrival.id} data-arrival={arrival.id} className={left === null ? undefined : "is-gone"}
+              onFocus={() => { focusedRow.current = arrival.id; }}
+              onBlur={(event) => { if (event.relatedTarget !== null) focusedRow.current = null; }}>
               <span className="dayboard-checks-label">
                 {arrival.supplierName} · in at {formatWallTime(inMs, clock.timeZone)}{elsewhere ? ` on ${formatInlineDay(inMs, clock.nowMs, clock.timeZone)}` : ""}
-                {gone === null ? "" : `, gone at ${gone}`}
+                {left === null ? "" : `, gone at ${left}`}
               </span>
-              {canMark && suppliers !== null && (gone === null ? (
+              {canMark && suppliers !== null && (left === null ? (
                 <button type="button" className="dayboard-button" aria-busy={busy} aria-disabled={busy} aria-label={`Mark ${arrival.supplierName} gone`}
                   onClick={() => { tap(arrival, "gone"); }}>
                   {busy && <ActivityIndicator size={14} />}Gone
@@ -472,6 +511,7 @@ function StillIn({ rows, boardDate, clock, suppliers, canMark, asLastRead, onGon
           );
         })}
       </ul>
+      <p className="dayboard-checks-problem" role="status">{gone.join(" ")}</p>
       <p className="dayboard-sr" role="status">{said}</p>
     </div>
   );
@@ -566,6 +606,13 @@ export function BuildingSection({
   }, [lastNightOpen, lastNightDay]);
 
   const suppliersState = suppliers === null || suppliers.status === "idle" ? "ready" : suppliers.status;
+  // A read left nobody marked in while the keyboard was on a row: it goes on
+  // to the lock-up checks, or the section's heading, and the row's failure is said.
+  const stillInEmptied = useCallback((failure: string | null): void => {
+    const section = sectionRef.current;
+    (section?.querySelector<HTMLElement>("[data-checks=\"lockup\"]") ?? section?.querySelector<HTMLElement>("summary"))?.focus();
+    if (failure !== null) setSaid(failure);
+  }, []);
   // Drawn from the latest read that carries them, else from the copy kept.
   const goneRows = [...goneKept.values()].flatMap((kept) => {
     const now = known.find((arrival) => arrival.id === kept.id) ?? kept;
@@ -658,31 +705,32 @@ export function BuildingSection({
               </button>
             </div>
           )}
-          {stillRows.length > 0 && (
-            <StillIn
-              rows={stillRows}
-              boardDate={boardDate}
-              clock={clock}
-              suppliers={suppliers}
-              canMark={canMark}
-              asLastRead={suppliersState === "failed"}
-              onGone={(arrival) => {
-                setGoneHere((now) => {
-                  const byId = now.day === boardDate ? now.byId : NO_GONE;
-                  // Once each: a second Gone here keeps the one row.
-                  return byId.has(arrival.id) ? now : { day: boardDate, byId: new Map([...byId, [arrival.id, arrival]]) };
-                });
-              }}
-              onBack={(id) => {
-                setGoneHere((now) => {
-                  if (now.day !== boardDate || !now.byId.has(id)) return now;
-                  const byId = new Map(now.byId);
-                  byId.delete(id);
-                  return { day: boardDate, byId };
-                });
-              }}
-            />
-          )}
+          {/* Mounted while the section is, so a read that leaves nobody in can hand on the keyboard. */}
+          <StillIn
+            key={boardDate}
+            rows={stillRows}
+            boardDate={boardDate}
+            clock={clock}
+            suppliers={suppliers}
+            canMark={canMark}
+            asLastRead={suppliersState === "failed"}
+            onGone={(arrival) => {
+              setGoneHere((now) => {
+                const byId = now.day === boardDate ? now.byId : NO_GONE;
+                // Once each: a second Gone here keeps the one row.
+                return byId.has(arrival.id) ? now : { day: boardDate, byId: new Map([...byId, [arrival.id, arrival]]) };
+              });
+            }}
+            onBack={(id) => {
+              setGoneHere((now) => {
+                if (now.day !== boardDate || !now.byId.has(id)) return now;
+                const byId = new Map(now.byId);
+                byId.delete(id);
+                return { day: boardDate, byId };
+              });
+            }}
+            onEmptied={stillInEmptied}
+          />
           {lastNight !== null && lastNightDay !== null && lastNightOpen && (
             <div className="dayboard-checks-pair">
               <ChecksList kind="lockup" title={lastNightTitle} day={lastNightDay} api={lastNight.api} clock={clock} userId={userId}
