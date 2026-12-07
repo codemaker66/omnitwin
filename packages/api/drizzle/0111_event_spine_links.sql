@@ -54,7 +54,8 @@
 --
 -- Re-running the file changes nothing: every step skips what is already in
 -- place, a review row is copied once, and the join finds nothing left to do,
--- or, with more than its bound to consider, leaves it all to the nightly again.
+-- or, over either of its two bounds (the records to consider, the quotes to
+-- read), leaves it all to the nightly again.
 -- ---------------------------------------------------------------------------
 
 SET LOCAL lock_timeout = '5s';
@@ -379,30 +380,70 @@ ON CONFLICT DO NOTHING;
 -- or it may become one, has none, is not listed, and is open (it can be made)
 -- or has a proposal under another's deal (it can be joined). Whether it can
 -- does not turn on what the same round has read or made before it. When that
--- round too joins and makes nothing, what still waits waits on each other's
--- deals: a cycle round decides it, reading what it has itself made, so the
--- enquiry read first is made an event and the others then join it. After a
--- round that joined or made anything, rounds only join again. So an enquiry
--- whose deals or proposals were joined in one round is settled from all of
--- them together in the next, no event is made while something of the
--- record's can still join an existing event in the run (but in a cycle round,
--- for what waits on the cycle), and nothing waits on another's deal from one
--- run to the next. And what a run leaves does not depend on the order records
--- are read in, but where a rule picks the older of two (by created_at, then
--- id): of two open deals for one event the older joins it, and of enquiries
--- that wait on each other's deal the older is made an event and the others
--- join it.
+-- round too joins and makes nothing, a cycle round follows. It waits only for
+-- a deal whose enquiry is in a live event by then, reading what it has itself
+-- made: it is what decides a ring of enquiries that wait on each other's
+-- deals, and whatever waits on one of them. As each step comes to a waiting
+-- record, oldest first, it makes an event for the record's enquiry (step 1
+-- for an open enquiry, step 2 through its open deal, step 3 through a
+-- proposal of it that must have an event) unless a deal that enquiry waits
+-- on has its own enquiry in an event by then: that one waits, and joins
+-- there, where it can, in the rounds after. After a round that joined or
+-- made anything, rounds only join again. So an enquiry whose deals or
+-- proposals were joined in one round is settled from all of them together in
+-- the next, and no event is made while something of the record's can still
+-- join an existing event in the run (but in a cycle round, for what waits on
+-- a ring). What waits on another's deal is decided within the run, or by a
+-- later one when its ten rounds were not enough or a writer held a row; what
+-- waits with a listed record (above) waits for a person.
+--
+-- Order and age. Run alone, a run leaves a fixed function of what the
+-- database holds when it starts (the records, their created_at and id, and
+-- what earlier runs settled), never of the order rows happen to be read in:
+-- every loop reads oldest first, by created_at and then id. Ages decide two
+-- picks: of two open deals for one event the older joins it and the other is
+-- listed; of two enquiries that wait on each other's deal, the one a cycle
+-- round comes to first (of two open enquiries, the older) is made an event
+-- and the other joins it. In a ring of three or more, or for an enquiry that
+-- waits on a ring, which enquiries are made events, how many (from a ring of
+-- four, or with an enquiry waiting on the ring) and what is listed turn on
+-- the records' ages. And the same records written in two parts with a run
+-- between can end otherwise than written at once: where that run settled a
+-- record otherwise, and in a ring, where it gave one member an event before
+-- the ring closed, which the others then join where they can. In every
+-- ring the migration's suite writes, whole or in two parts, once runs change
+-- nothing more: no proposal and its deal are on two events (below), and
+-- every proposal, deal and enquiry with no event that the rules owe one is
+-- listed, or waits with a listed record (a proposal under a listed deal, or
+-- under a deal whose enquiry is listed; a deal or a proposal whose enquiry
+-- is listed).
+--
+-- A proposal and its deal. The count reads as a disagreeing link an
+-- undeleted proposal and its undeleted deal, of one venue, on two events
+-- (and a deposit request in force on another event than its proposal). A
+-- run alone completes none. A proposal joins its deal's live event, or is
+-- listed where another path disagrees. A deal that would join an event, or
+-- be given a new one, while an undeleted proposal under it is already in
+-- another event is listed instead (step 2), and so is a proposal that would
+-- be joined, or given an event, while its undeleted deal's link names an
+-- event that has been deleted (step 3). A deposit request with no event
+-- takes its proposal's, and a proposal whose request names another event,
+-- or a deleted one, is listed. This holds for a run alone: no lock is taken
+-- on a deal's proposals (a proposal is never locked after its deal), so
+-- beside writers the count remains the check.
 --
 -- Enquiries. After a run no enquiry that may become an event is left without
 -- one while an undeleted booking, deal or proposal of it has a live event,
--- unless it is listed or a writer held one of its rows. Step 1 joins an
+-- unless it is listed, a writer held one of its rows, or the run's ten rounds
+-- ended first (a later run joins it). Step 1 joins an
 -- enquiry to the one live event its bookings, deals and proposals sit in, or
 -- lists it when they sit in several, or when its floor plan, or a proposal of
 -- it with no event, reaches another. With none, it joins the one live event
 -- its floor plan and its proposals with no event reach, or lists it when they
 -- reach several. With none of those either, it joins the one live event the
 -- deals of its proposals under another's deal are in, or lists it when they
--- are in several; while one of those deals has no event yet, it waits.
+-- are in several; while one of those deals has no event yet and may still
+-- get one in the run (Rounds, above), it waits.
 -- An event is made for an enquiry, by step 1, 2 or 3, only when nothing of
 -- its own (held dates, deals, proposals, floor plan, what its proposals with
 -- no event reach, and the deals of its proposals under another's deal)
@@ -418,7 +459,9 @@ ON CONFLICT DO NOTHING;
 -- listed when they reach several, and an event is made for it only when they
 -- reach none. An open deal is listed, not joined, where an open deal already
 -- is. A closed deal whose enquiry has no live event is left, whatever its
--- proposals reach.
+-- proposals reach. A deal that would join an event, or be given one, is
+-- listed instead (paths_disagree) while an undeleted proposal under it, of
+-- its venue, is already in another event.
 --
 -- Proposals. Step 3 joins a proposal to its deal's live event, else its
 -- enquiry's, else the one its deposit request in force names, and lists it
@@ -429,8 +472,11 @@ ON CONFLICT DO NOTHING;
 -- or has an event made; one that need not joins its plan's one live event as
 -- history when it is over, and is otherwise left. A deal of another venue
 -- counts as none. A proposal under another's deal (its enquiry, of its venue,
--- is not its deal's) waits while that deal has no event, and is listed when
--- that deal and its enquiry are in different live events.
+-- is not its deal's) waits while that deal has no event, until a last round
+-- decides it without the deal (under an open deal it waits on, with the
+-- deal); it is listed when that deal and its enquiry are in different live
+-- events. And a proposal that would be joined, or given an event, while its
+-- undeleted deal's link names an event that has been deleted is listed.
 CREATE OR REPLACE FUNCTION "spine_join_old_records"("at_most" integer DEFAULT NULL)
   RETURNS TABLE ("joined" integer, "events_made" integer, "listed" integer, "deals_skipped" integer)
   LANGUAGE plpgsql
@@ -1230,8 +1276,9 @@ BEGIN
         END IF;
       ELSIF this_proposal."status" <> 'draft' AND cardinality(v_b) = 1 THEN
         -- One that need not have an event (it is over) joins its plan's one
-        -- live event as history. It is never listed nor given an event, and a
-        -- draft made from a plan alone waits until it is sent.
+        -- live event as history. It is never given an event, nor listed (but
+        -- under a deal whose link names a deleted event, below), and a draft
+        -- made from a plan alone waits until it is sent.
         v_target := v_b[1];
         v_path := 'plan_link';
       ELSE
@@ -1707,12 +1754,17 @@ $undo$;
 -- the join at the slowest rate seen on mixed records, 3.8 ms a record (6.2 s
 -- for 1,650), so 0.95 s at 250: about 1.05 s in all; the worst shape found at
 -- exactly 250 records and 1,000 quotes (a chain that needs all ten rounds
--- beside 215 unanswered enquiries) held the tables 0.76 s. The bounds do not
--- bound the server's speed, nor a shape that needs more than ten rounds
--- (that is finished by a later run). Over either bound, the call joins
--- nothing and the hold is the rest of the file and the counts (0.10 s to
--- 0.18 s measured); the nightly's run does the first join, holding rows, not
--- tables. Either way a NOTICE says which, with the count.
+-- beside 215 unanswered enquiries) held the tables between 0.76 s and 0.9 s
+-- over four runs. The bounds do not bound the server's speed. Nor do they
+-- bound the size of the tables: the
+-- counts, and each round's three loops, read past the rows the counts leave
+-- out (draft enquiries, enquiries that ask to book nothing, soft-deleted
+-- deals and proposals) where no index spares them; a scan of quotes reads
+-- its dead row versions as well as the rows counted; and the rest of the
+-- file (its keys, indexes and checks) reads whole tables. Over either bound,
+-- the call joins nothing and the hold is the rest of the file and the counts
+-- (0.10 s to 0.18 s measured); the nightly's run does the first join, holding
+-- rows, not tables. Either way a NOTICE says which, with the count.
 SELECT * FROM spine_join_old_records(250);
 --> statement-breakpoint
 
