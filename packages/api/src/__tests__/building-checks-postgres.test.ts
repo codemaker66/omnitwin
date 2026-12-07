@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { addRotaDays, rotaLocalDate, type BuildingCheck, type BuildingChecksDay } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { buildingCheckRoutes } from "../routes/building-checks.js";
@@ -32,7 +32,11 @@ if (target !== undefined) {
   }
 }
 
-const TODAY = rotaLocalDate(Date.now(), "Europe/London");
+// The venue's day as each case begins, read afresh per case: fixed when the
+// file loaded, a run that crossed midnight would tick a day the server no
+// longer calls today.
+let TODAY = rotaLocalDate(Date.now(), "Europe/London");
+beforeEach(() => { TODAY = rotaLocalDate(Date.now(), "Europe/London"); });
 
 describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreSQL", () => {
   let pool: Pool;
