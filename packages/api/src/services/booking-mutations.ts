@@ -15,7 +15,7 @@ import {
   type TransitionBookingInput,
   type UpdateBookingInput,
 } from "@omnitwin/types";
-import { bookings, bookingStatusHistory, spaces, users } from "../db/schema.js";
+import { bookings, bookingStatusHistory, events, spaces, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canReadDiary } from "../utils/query.js";
@@ -538,6 +538,17 @@ async function updateBookingLocked(
         "A live hold keeps its hygiene: decision date, owner, and a dated next action are required.",
       details: hygieneMissing,
     };
+  }
+
+  // A booking moved to another event touches both: the fold takes the one it
+  // lands on and the status sync takes both. Both are taken here, the lower id
+  // first, as syncEventStatuses orders them, before either's changes are read:
+  // otherwise a move into the higher event, holding it, waits for the lower one
+  // that a plain re-bind between the same two holds while it waits for the
+  // higher (a deadlock, answered 500).
+  if (next.eventId !== row.eventId) {
+    const touched = [row.eventId, next.eventId].filter((id): id is string => id !== null);
+    await conn.select({ id: events.id }).from(events).where(inArray(events.id, touched)).orderBy(asc(events.id)).for("no key update");
   }
 
   const [updated] = await conn
