@@ -26,11 +26,14 @@ import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 // A booking running for days (an exhibition) has no daily hours on the
 // Diary. Its first setup and its last clear-down count, and so does each
 // phase of its own on the day, which opens the building as any phase does.
-// Its setup before its doors never ends the day, since it runs on after it.
-// On a day it runs on past, no phase of its own ends the day either: the
-// latest says only that the building is not locked up before it ends, and
-// only when nothing else on the day keeps it later. On its last day its
-// phases hold the lock-up as any other does. It is named on each day it
+// Its setup ends the day only when its doors come after that night (a setup
+// the night before that ends in the small hours); one the same day never
+// does, since the booking runs on after it. Until the night the booking
+// ends, no phase of its own ends the day either: the latest says only that
+// the building is not locked up before it ends, and only when nothing else
+// on the day keeps it later. On the night it ends its phases hold the
+// lock-up as any other does. A phase of its event in another room counts
+// as its own do. It is named on each day it
 // runs, with its daily hours said to be off the Diary, unless the day is its
 // last and a phase of its own starts in it. A house block is a room taken
 // out of use, not a reason to open the building, so it sets nothing.
@@ -104,12 +107,8 @@ interface Need {
   /** Why the building opens for it, and why it can lock up after it; null where it does neither. */
   readonly opens: string | null;
   readonly closes: string | null;
-  /**
-   * For a phase of a booking running for days, when that booking ends: until
-   * the night it ends, the phase does not end the day, and gives the lock-up
-   * only a time it is not before. Null for anything else.
-   */
-  readonly runsUntilMs: number | null;
+  /** For a phase of a booking running for days, that booking's doors and its own end, which lockUpOf reads; null for anything else. */
+  readonly long: { readonly doorsAtMs: number; readonly endsAtMs: number } | null;
   readonly hold: BuildingHold;
 }
 
@@ -142,13 +141,13 @@ function phaseNeed(phase: CalendarPhaseEntry, title: string, provisional: boolea
   const suffix = provisional ? " (provisional)" : "";
   if (doorsAtMs !== null && fromMs < doorsAtMs) {
     return {
-      fromMs, toMs, opens: `${title} sets up${suffix}`, closes: `${title} setup ends${suffix}`, runsUntilMs: null,
+      fromMs, toMs, opens: `${title} sets up${suffix}`, closes: `${title} setup ends${suffix}`, long: null,
       hold: { title, fromMs, toMs, setsUp: true, days: false, provisional },
     };
   }
   const what = `${title} ${phaseWords(phase.name)}`;
   return {
-    fromMs, toMs, opens: `${what} begins${suffix}`, closes: `${what} ends${suffix}`, runsUntilMs: null,
+    fromMs, toMs, opens: `${what} begins${suffix}`, closes: `${what} ends${suffix}`, long: null,
     hold: { title: what, fromMs, toMs, setsUp: false, days: false, provisional },
   };
 }
@@ -156,14 +155,10 @@ function phaseNeed(phase: CalendarPhaseEntry, title: string, provisional: boolea
 /**
  * A phase of a booking running for days. It opens the building as any phase
  * does: the Diary holds the building from then at least, whatever the
- * booking's own hours. Its setup before the doors never closes it, since the
- * booking is under way after it. Any other phase closes it only on the night
- * the booking ends; before that it is under way again after the phase, at
- * hours the Diary does not hold, so the phase only says when the building is
- * not locked up before.
+ * booking's own hours. Whether it closes it is for lockUpOf, night by night.
  */
-function inLongBooking(need: Need, hold: BuildingHold, doorsAtMs: number): Need {
-  return need.fromMs < doorsAtMs ? { ...need, closes: null } : { ...need, runsUntilMs: hold.toMs };
+function inLongBooking(need: Need, slot: DayBoardSlot): Need {
+  return { ...need, long: { doorsAtMs: slot.startsAtMs, endsAtMs: slot.endsAtMs } };
 }
 
 /**
@@ -180,9 +175,9 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
     const opens = `${slot.title} ${hold.setsUp ? "sets up" : "begins"}${suffix}`;
     const closes = `${slot.title} ${hold.toMs > slot.endsAtMs ? "clears" : "ends"}${suffix}`;
     return [
-      { fromMs: hold.fromMs, toMs: hold.fromMs, opens, closes: null, runsUntilMs: null, hold },
-      { fromMs: hold.toMs, toMs: hold.toMs, opens: null, closes, runsUntilMs: null, hold },
-      ...slot.phases.map((phase) => inLongBooking(phaseNeed(phase, slot.title, provisional, slot.startsAtMs), hold, slot.startsAtMs)),
+      { fromMs: hold.fromMs, toMs: hold.fromMs, opens, closes: null, long: null, hold },
+      { fromMs: hold.toMs, toMs: hold.toMs, opens: null, closes, long: null, hold },
+      ...slot.phases.map((phase) => inLongBooking(phaseNeed(phase, slot.title, provisional, slot.startsAtMs), slot)),
     ];
   }
   const own: Need = {
@@ -190,7 +185,7 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
     toMs: hold.toMs,
     opens: `${slot.title} begins${suffix}`,
     closes: `${slot.title} ${hold.toMs > slot.endsAtMs ? "clears" : "ends"}${suffix}`,
-    runsUntilMs: null,
+    long: null,
     hold: { ...hold, fromMs: slot.startsAtMs, setsUp: false },
   };
   return [own, ...slot.phases.map((phase) => phaseNeed(phase, slot.title, provisional, slot.startsAtMs))];
@@ -205,12 +200,20 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
  * booking nor a provisional option live (interest only, or nothing booked) is
  * the sales pipeline's, so its phases set nothing, and one only held is
  * provisional. A phase from an older server, which does not say, counts as
- * before: provisional when its event's booking on the board is. A phase of a
- * booking on the board that runs for days counts as that booking's own do.
+ * before: provisional when its event's booking on the board is. A phase of an
+ * event with a booking on the board that runs for days counts as that
+ * booking's own do, and under its title, whichever room comes first.
  */
 function loosePhaseNeeds(slots: readonly DayBoardSlot[], phases: readonly CalendarPhaseEntry[]): readonly Need[] {
   const held = new Set(slots.flatMap((slot) => slot.phases.map((phase) => phase.id)));
-  const byEvent = new Map(slots.flatMap((slot) => (slot.eventId === null ? [] : [[slot.eventId, slot] as const])));
+  // Each event's booking: one running for days (the latest-ending) over any
+  // other, else the last read, as before.
+  const byEvent = new Map<string, DayBoardSlot>();
+  for (const slot of slots) {
+    if (slot.eventId === null) continue;
+    const kept = byEvent.get(slot.eventId);
+    if (kept === undefined || !holdOf(kept).days || (holdOf(slot).days && slot.endsAtMs >= kept.endsAtMs)) byEvent.set(slot.eventId, slot);
+  }
   const seen = new Set<string>();
   return phases.flatMap((phase) => {
     if (held.has(phase.id) || seen.has(phase.id)) return [];
@@ -219,9 +222,7 @@ function loosePhaseNeeds(slots: readonly DayBoardSlot[], phases: readonly Calend
     const slot = byEvent.get(phase.eventId);
     const provisional = phase.eventBooking === undefined ? slot?.kind === "hold" : phase.eventBooking === "hold";
     const need = phaseNeed(phase, slot?.title ?? phase.eventName, provisional, null);
-    if (slot === undefined) return [need];
-    const hold = holdOf(slot);
-    return [hold.days ? inLongBooking(need, hold, slot.startsAtMs) : need];
+    return [slot !== undefined && holdOf(slot).days ? inLongBooking(need, slot) : need];
   });
 }
 
@@ -231,10 +232,10 @@ function arrivalNeed(arrival: SupplierArrival): Need {
   // With no leaving time, nobody knows when they go: the building is open for
   // them, and not locked up before they are due, which the line says.
   if (arrival.leavesBy === null) {
-    return { fromMs, toMs: fromMs, opens, closes: `${arrival.supplierName} due, no leaving time given`, runsUntilMs: null, hold: { title: arrival.supplierName, fromMs, toMs: fromMs, setsUp: false, days: false, provisional: false } };
+    return { fromMs, toMs: fromMs, opens, closes: `${arrival.supplierName} due, no leaving time given`, long: null, hold: { title: arrival.supplierName, fromMs, toMs: fromMs, setsUp: false, days: false, provisional: false } };
   }
   const toMs = Date.parse(arrival.leavesBy);
-  return { fromMs, toMs, opens, closes: `${arrival.supplierName} out`, runsUntilMs: null, hold: { title: arrival.supplierName, fromMs, toMs, setsUp: false, days: false, provisional: false } };
+  return { fromMs, toMs, opens, closes: `${arrival.supplierName} out`, long: null, hold: { title: arrival.supplierName, fromMs, toMs, setsUp: false, days: false, provisional: false } };
 }
 
 interface Stretch {
@@ -280,14 +281,27 @@ function latest(needs: readonly Need[]): Closing | undefined {
 }
 
 /**
+ * How a need closes the building on the night ending at `nightEndsMs`: as
+ * it says; only as a time the building is not locked up before; or not at
+ * all. A phase of a booking running for days: its setup before the doors
+ * closes it only on a night the doors come after, since by the doors the
+ * booking is under way at hours the Diary does not hold; any other phase
+ * only on the night the booking itself ends, and before that only bounds it.
+ */
+function closing(need: Need, nightEndsMs: number): "after" | "notBefore" | "none" {
+  if (need.long === null) return "after";
+  if (need.fromMs < need.long.doorsAtMs) return need.long.doorsAtMs > nightEndsMs ? "after" : "none";
+  return need.long.endsAtMs > nightEndsMs ? "notBefore" : "after";
+}
+
+/**
  * When needs whose night ends at `nightEndsMs` let the building lock up:
  * after the last that closes it; or, when a phase of a booking running on
  * past that night ends later, only not before that phase ends.
  */
 function lockUpOf(needs: readonly Need[], nightEndsMs: number): { readonly after: Closing | undefined; readonly notBefore: Closing | undefined } {
-  const runsOn = (need: Need): boolean => need.runsUntilMs !== null && need.runsUntilMs > nightEndsMs;
-  const after = latest(needs.filter((need) => !runsOn(need)));
-  const notBefore = latest(needs.filter(runsOn));
+  const after = latest(needs.filter((need) => closing(need, nightEndsMs) === "after"));
+  const notBefore = latest(needs.filter((need) => closing(need, nightEndsMs) === "notBefore"));
   return notBefore !== undefined && (after === undefined || notBefore.toMs > after.toMs)
     ? { after: undefined, notBefore }
     : { after, notBefore: undefined };
