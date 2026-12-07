@@ -312,6 +312,72 @@ describe("the Reception Room, opened as the planner opens it", () => {
   });
 });
 
+// T-773's third release: the planner draws every room from its stored row. A
+// Trades Hall room keeps its pier runs only while its row is its record's
+// outline; another venue's room is its own row, whatever its name or slug.
+describe("rooms drawn from their stored rows", () => {
+  afterEach(() => { venue.tradesHall = true; });
+
+  it("gives an edited Reception Room outline no pier runs", () => {
+    const space = spaceNamed("Reception Room");
+    const edited = space.floorPlanOutline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point));
+    useEditorStore.setState({ space: { ...space, id: "s-reception-edited", floorPlanOutline: edited } });
+    renderHook(() => usePlannerRoomDimensions());
+    const dims = useRoomDimensionsStore.getState().dimensions;
+    expect(dims.floor).toBeDefined();
+    expect(dims.floor?.pierEdges).toBeUndefined();
+    // The floor is the edited outline: its first corner moved 1 cm, the bounds unchanged.
+    expect(toRealWorld(dims.floor?.outline[0]?.[0] ?? 0)).toBeCloseTo(-4.79, 9);
+    expect(toRealWorld(dims.floor?.minX ?? 0)).toBeCloseTo(-4.8, 9);
+  });
+
+  it("draws another venue's Saloon from its own rectangle, with its own height and no pier runs", () => {
+    venue.tradesHall = false;
+    useEditorStore.setState({ space: {
+      id: "s-elsewhere-saloon", venueId: "v-elsewhere", name: "Saloon", slug: "saloon",
+      widthM: "4.00", lengthM: "4.00", heightM: "2.80",
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }],
+    } });
+    renderHook(() => usePlannerRoomDimensions());
+    const dims = useRoomDimensionsStore.getState().dimensions;
+    expect({ width: toRealWorld(dims.width), length: toRealWorld(dims.length), height: dims.height }).toEqual({ width: 4, length: 4, height: 2.8 });
+    expect(dims.floor).toMatchObject({ minX: 0, maxX: toRenderSpace(4), minZ: 0, maxZ: toRenderSpace(4) });
+    expect(dims.floor?.pierEdges).toBeUndefined();
+  });
+
+  it("gives another venue's Reception Room no pier runs even on Trades Hall's exact outline, and its own height", () => {
+    venue.tradesHall = false;
+    useEditorStore.setState({ space: { ...spaceNamed("Reception Room"), id: "s-elsewhere-reception", venueId: "v-elsewhere", heightM: "2.60" } });
+    renderHook(() => usePlannerRoomDimensions());
+    const dims = useRoomDimensionsStore.getState().dimensions;
+    expect(dims.floor).toBeDefined();
+    expect(dims.floor?.pierEdges).toBeUndefined();
+    expect(dims.height).toBe(2.6);
+  });
+
+  it("draws another venue's Grand Hall from its own row, not Trades Hall's measured walls", () => {
+    venue.tradesHall = false;
+    useEditorStore.setState({ space: {
+      id: "s-elsewhere-hall", venueId: "v-elsewhere", name: "Grand Hall", slug: "grand-hall",
+      widthM: "30.00", lengthM: "12.00", heightM: "5.00",
+      floorPlanOutline: [{ x: -15, y: -6 }, { x: 15, y: -6 }, { x: 15, y: 6 }, { x: -15, y: 6 }],
+    } });
+    renderHook(() => usePlannerRoomDimensions());
+    expect(useRoomDimensionsStore.getState().dimensions).toStrictEqual({ width: toRenderSpace(30), length: toRenderSpace(12), height: 5 });
+  });
+
+  it("hands the room store the same floor when the room's row is read again", () => {
+    useEditorStore.setState({ space: spaceNamed("Reception Room") });
+    const { rerender } = renderHook(() => usePlannerRoomDimensions());
+    const floor = useRoomDimensionsStore.getState().dimensions.floor;
+    expect(floor?.pierEdges).toEqual([2, 3, 5, 6]);
+    // The same room, read again: a new object with new arrays and the same values.
+    useEditorStore.setState({ space: spaceNamed("Reception Room") });
+    rerender();
+    expect(useRoomDimensionsStore.getState().dimensions.floor).toBe(floor);
+  });
+});
+
 describe.each(SHAPED_ROOMS)("what the planner sets by itself in the %s", (name) => {
   const walls = wallsOf(name);
 
