@@ -202,6 +202,38 @@ describe("useSupplierArrivals", () => {
     expect(result.current.ofBooking?.arrivals.map((item) => item.id)).toEqual([BAND]);
   });
 
+  it("reads the look-back and the open booking together: an overnight arrival is in both, a Gone settles both, and a refresh reads both", async () => {
+    const lookBack = 36 * 3_600_000;
+    const overnight = arrival({ id: "00000000-0000-4000-8000-0000000005a9", supplierName: "Clyde Staging", arrivesAt: "2026-11-13T20:00:00.000Z", leavesBy: null,
+      arrivedAt: "2026-11-13T20:05:00.000Z", arrivedByName: "Ngozi" });
+    api.list.mockResolvedValue([overnight, arrival()]);
+    api.listBooking.mockResolvedValue([overnight, arrival()]);
+    const { result, rerender } = renderHook(({ range }) => useSupplierArrivals(VENUE, range, true, { lookBackMs: lookBack, bookingId: BOOKING }), { initialProps: { range: SAT } });
+    await waitFor(() => { expect([result.current.status, result.current.ofBooking?.status]).toEqual(["ready", "ready"]); });
+    expect(api.list).toHaveBeenCalledWith(VENUE, SAT.fromMs - lookBack, SAT.toMs);
+    expect(api.listBooking).toHaveBeenCalledWith(VENUE, BOOKING);
+    // In since Friday evening, for the open booking: still in on the building, and on its panel.
+    expect(result.current.earlier.map((item) => item.id)).toEqual([overnight.id]);
+    expect(result.current.ofBooking?.arrivals.map((item) => item.id)).toEqual([overnight.id, BAND]);
+    // Marked gone: settled into the look-back and the booking's read at once.
+    const gone = { ...overnight, leftAt: "2026-11-14T09:00:00.000Z", leftByName: "Jamie", revision: 2 };
+    api.step.mockResolvedValueOnce(gone);
+    await act(async () => { await result.current.step(overnight, "left"); });
+    expect(result.current.earlier.map((item) => [item.id, item.leftAt])).toEqual([[overnight.id, gone.leftAt]]);
+    expect(result.current.ofBooking?.arrivals.find((item) => item.id === overnight.id)?.leftAt).toBe(gone.leftAt);
+    // A refresh reads both again.
+    const reads = [api.list.mock.calls.length, api.listBooking.mock.calls.length];
+    api.list.mockResolvedValue([gone, arrival()]);
+    api.listBooking.mockResolvedValue([gone, arrival()]);
+    act(() => { result.current.refresh(); });
+    await waitFor(() => { expect([api.list.mock.calls.length > (reads[0] ?? 0), api.listBooking.mock.calls.length > (reads[1] ?? 0)]).toEqual([true, true]); });
+    // Another day is read with its own look-back; the booking's read, by its id, does not follow the day.
+    const bookingReads = api.listBooking.mock.calls.length;
+    rerender({ range: SUN });
+    await waitFor(() => { expect(api.list).toHaveBeenCalledWith(VENUE, SUN.fromMs - lookBack, SUN.toMs); });
+    expect(api.listBooking.mock.calls.length).toBe(bookingReads);
+  });
+
   it("keeps what a booking's read last knew while its panel is closed and opened again, and waits for another booking's", async () => {
     const crew = arrival({ id: "00000000-0000-4000-8000-0000000005c1", supplierName: "Clyde Staging", arrivesAt: "2026-11-13T07:00:00.000Z", leavesBy: null });
     const OTHER = "00000000-0000-4000-8000-0000000000b9";
