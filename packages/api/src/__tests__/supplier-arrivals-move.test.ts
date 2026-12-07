@@ -191,31 +191,49 @@ describe("plannedAfterMove across a change of the clocks", () => {
 
   it("puts every supplier back exactly when edits around both changes of the clocks are undone, newest first", () => {
     // A fixed sequence of pseudo-random edits, so a failure can be replayed.
+    // Multiplied in 32 bits (a plain product passes 2^53 and loses its low
+    // bits), and read from the high bits, which a power-of-two modulus leaves
+    // well mixed.
     let seed = 20261207;
     const next = (count: number): number => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed % count;
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) & 0x7fffffff;
+      return (seed >>> 16) % count;
     };
     // Edge changes that meet the clocks: an hour, a day, a week and a week
     // an hour either way, each way, or none.
     const steps = [0, HOUR, -HOUR, DAY, -DAY, 167 * HOUR, -167 * HOUR, 168 * HOUR, -168 * HOUR, 169 * HOUR, -169 * HOUR];
+    // What the runs covered, so a generator that stops exploring fails here.
+    const runLengths = new Map<number, number>();
+    const offsets = new Set<number>();
+    let hourApart = 0;
     for (const booking of [AUTUMN, SPRING]) {
       for (let run = 0; run < 2_000; run += 1) {
         const edits: BookingTimes[] = [booking];
-        for (let count = 1 + next(8); edits.length <= count;) {
+        const count = 1 + next(8);
+        while (edits.length <= count) {
           const last = edits[edits.length - 1] ?? booking;
-          const changed = {
-            startsAt: new Date(last.startsAt.getTime() + (steps[next(steps.length)] ?? 0)),
-            endsAt: new Date(last.endsAt.getTime() + (steps[next(steps.length)] ?? 0)),
-          };
-          if (changed.endsAt.getTime() > changed.startsAt.getTime()) edits.push(changed);
+          const startStep = steps[next(steps.length)] ?? 0;
+          const endStep = steps[next(steps.length)] ?? 0;
+          const changed = { startsAt: new Date(last.startsAt.getTime() + startStep), endsAt: new Date(last.endsAt.getTime() + endStep) };
+          if (changed.endsAt.getTime() <= changed.startsAt.getTime()) continue;
+          edits.push(changed);
+          // The edits the clock rule reads: both edges the same way, an hour apart.
+          if (Math.sign(startStep) === Math.sign(endStep) && Math.abs(startStep - endStep) === HOUR) hourApart += 1;
         }
-        const planned = visit(new Date(booking.startsAt.getTime() - 3 * HOUR + next(16) * HOUR));
+        runLengths.set(count, (runLengths.get(count) ?? 0) + 1);
+        const offset = next(16);
+        offsets.add(offset);
+        const planned = visit(new Date(booking.startsAt.getTime() - 3 * HOUR + offset * HOUR));
         let moved = planned;
         for (let index = 1; index < edits.length; index += 1) moved = plannedAfterMove(edits[index - 1] ?? booking, edits[index] ?? booking, moved, TZ);
         for (let index = edits.length - 1; index > 0; index -= 1) moved = plannedAfterMove(edits[index] ?? booking, edits[index - 1] ?? booking, moved, TZ);
         expect(iso(moved.arrivesAt)).toBe(iso(planned.arrivesAt));
       }
     }
+    // Every run length from one edit to eight, each in at least a twentieth
+    // of its share; arrivals at every offset; and many edits an hour apart.
+    for (let length = 1; length <= 8; length += 1) expect(runLengths.get(length) ?? 0, `runs of ${String(length)}`).toBeGreaterThan(4_000 / 8 / 20);
+    expect(offsets.size).toBe(16);
+    expect(hourApart).toBeGreaterThan(500);
   });
 });
