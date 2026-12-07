@@ -760,7 +760,9 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
       });
       expect(moved.ok).toBe(true);
     }
-    // The mark stands, and the plan with it, holding both moves.
+    // The mark stands, and the plan with it, holding both moves, which the
+    // floor's read says, so the board can ask before an Undo applies them.
+    expect((await call(f, "porter", "POST", `${url}/arrived`)).data).toMatchObject({ arrivedByName: "Jamie", heldMoveMs: HOUR + DAY });
     expect(await stored(made.id)).toMatchObject({
       arrivedAt: new Date(tapped.arrivedAt ?? ""), arrivedByName: "Jamie", arrivesAt: new Date(made.arrivesAt), revision: 1, heldMoveMs: HOUR + DAY,
     });

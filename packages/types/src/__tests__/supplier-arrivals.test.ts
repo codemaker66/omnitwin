@@ -51,6 +51,11 @@ describe("the supplier arrival read", () => {
     expect(parsed.success).toBe(true);
   });
 
+  it("reads how far an Arrived taken back would move a supplier, and an arrival from a server that does not say", () => {
+    expect(SupplierArrivalSchema.parse({ ...ROW, heldMoveMs: -86_400_000 }).heldMoveMs).toBe(-86_400_000);
+    expect(SupplierArrivalSchema.parse(ROW).heldMoveMs).toBeUndefined();
+  });
+
   it("drops a field a newer server adds, rather than refusing the arrival", () => {
     const parsed = SupplierArrivalSchema.parse({ ...ROW, passId: "00000000-0000-4000-8000-0000000000aa" });
     expect(parsed).toEqual(ROW);

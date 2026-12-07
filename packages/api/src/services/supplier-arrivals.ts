@@ -103,6 +103,7 @@ export function serializeArrival(row: ArrivalRow): SupplierArrival {
     leftByName: row.leftByName,
     revision: row.revision,
     updatedAt: row.updatedAt.toISOString(),
+    heldMoveMs: row.heldMoveMs,
   };
 }
 

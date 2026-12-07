@@ -47,7 +47,7 @@ const added = (body: { readonly supplierName: string }): Promise<AddOutcome> =>
 
 function actions(overrides: Partial<SupplierArrivalsApi> = {}): SupplierArrivalsApi {
   return {
-    status: "ready", reading: false, arrivals: [], byBooking: new Map(), ofBooking: null, busy: new Set(), failures: new Map(), refresh: vi.fn(),
+    status: "ready", reading: false, arrivals: [], byBooking: new Map(), ofBooking: null, answered: new Map(), busy: new Set(), failures: new Map(), refresh: vi.fn(),
     step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), noteUnsaved: vi.fn(), ...overrides,
   };
 }
@@ -244,6 +244,33 @@ describe("SuppliersSection", () => {
     // The next board's day lists them no more.
     show({ arrivals: [gone], boardDate: "2026-11-15", nowMs: Date.parse(at("09:00", "15")), canMark: true });
     expect(screen.queryByText("Overnight security")).toBeNull();
+  });
+
+  it("asks before taking back an arrival that would move the supplier with their booking, and keeps their row where the answer put them, that board day", async () => {
+    // The crew came in on Friday at 08:05; the exhibition was then brought forward a day, so they hold a day's move back.
+    const inside = arrival({ id: FLOWERS, supplierName: "Clyde Staging", category: null, arrivesAt: at("08:00"), leavesBy: null, entrance: null, contact: null, note: null,
+      arrivedAt: at("08:05"), arrivedByName: "Elaine", heldMoveMs: -24 * 3_600_000 });
+    const moved = { ...inside, arrivesAt: at("08:00", "13"), arrivedAt: null, arrivedByName: null, heldMoveMs: 0, revision: 2 };
+    const taps: SupplierTaps = new Map();
+    const { api, props, view } = show({ arrivals: [inside], nowMs: Date.parse(at("12:00")), canMark: true, taps });
+    fireEvent.click(screen.getByRole("button", { name: "Undo: Clyde Staging marked in" }));
+    // Asked first, with where they would go; Keep leaves them in.
+    const asked = screen.getByRole("group", { name: "Take back Clyde Staging’s arrival?" });
+    expect(asked.textContent).toContain("They would then be due Fri 13 Nov at 08:00, with the booking.");
+    expect(document.activeElement).toBe(within(asked).getByRole("button", { name: "Keep" }));
+    fireEvent.click(within(asked).getByRole("button", { name: "Keep" }));
+    expect(api.undo).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo: Clyde Staging marked in" }));
+    // Taken back: the answer is due on Friday, off the day, and its row stays, saying where they went.
+    fireEvent.click(screen.getByRole("button", { name: "Undo: Clyde Staging marked in" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Take back Clyde Staging’s arrival?" })).getByRole("button", { name: "Take back" }));
+    await waitFor(() => { expect(api.undo).toHaveBeenCalledWith(expect.objectContaining({ id: FLOWERS }), "arrived"); });
+    view.rerender(<SuppliersSection {...props} arrivals={[]} actions={{ ...props.actions, answered: new Map([[FLOWERS, moved]]) }} />);
+    expect(within(itemOf("Clyde Staging")).getByText("Not marked in · now due Fri 13 Nov at 08:00, with the booking")).toBeTruthy();
+    cleanup();
+    // A panel drawn afresh that day keeps it too.
+    show({ arrivals: [], nowMs: Date.parse(at("12:10")), canMark: true, taps, api: actions({ answered: new Map([[FLOWERS, moved]]) }) });
+    expect(screen.getByText("Clyde Staging")).toBeTruthy();
   });
 
   it("keeps someone from last night whose arrival this board took back listed in a panel drawn afresh that day, to be marked in again", async () => {

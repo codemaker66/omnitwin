@@ -118,7 +118,13 @@ arrival is the floor's record of the door.
   read until it commits, so a second tap waits and reads the first back. A tap
   that writes an arrival time must fall between twelve hours before the
   supplier is due and a day after they were due to leave. Gone for someone
-  already in is never refused for lateness.
+  already in is never refused for lateness. The floor's read says the move a
+  supplier marked in holds (`heldMoveMs`), and the board asks before an Undo
+  of their Arrived would apply it: "Take back Clyde Staging’s arrival? They
+  would then be due Thu 12 Nov at 08:00, with the booking." Taken back, their
+  row stays on that board day as the answer left them ("Not marked in · now
+  due Thu 12 Nov at 08:00, with the booking"), so the tap is not lost from
+  sight; a tap made again there that the day rule refuses says so beside it.
 - **The office's changes.** An arrival's times are held to its booking (two
   days before it to a day after it ends) when they change; a new door, note
   or contact is not, sent with the times as they stand, as the board's form

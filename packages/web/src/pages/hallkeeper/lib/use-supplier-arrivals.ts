@@ -33,7 +33,9 @@ import {
 // That read keeps the day's rhythm and its rules: read again with the day, a
 // change answered into it at once, a read from before a change never painted,
 // and what it last knew kept through a failed read, or while its booking's
-// panel is closed and opened again.
+// panel is closed and opened again. The answer to each of the floor's taps
+// is kept for the day it was made on (answered), so a tap that took its
+// supplier off the day still has its row.
 // ---------------------------------------------------------------------------
 
 export const SUPPLIER_ARRIVALS_INTERVAL_MS = 60_000;
@@ -78,6 +80,10 @@ export interface SupplierArrivalsApi {
   readonly busy: ReadonlySet<string>;
   /** Why the last change to an arrival (or add form) could not be made, on this day. */
   readonly failures: ReadonlyMap<string, string>;
+  /** The floor's taps answered on this day, as the server answered them: one
+   *  that took a supplier off the day (an Arrived taken back applying the move
+   *  they held) keeps their row by this for the rest of the day. */
+  readonly answered: ReadonlyMap<string, SupplierArrival>;
   readonly refresh: () => void;
   readonly step: (arrival: SupplierArrival, step: SupplierArrivalStep) => Promise<ArrivalOutcome>;
   readonly undo: (arrival: SupplierArrival, step: SupplierArrivalStep) => Promise<ArrivalOutcome>;
@@ -93,6 +99,7 @@ export interface SupplierArrivalsApi {
 
 const NONE: readonly SupplierArrival[] = [];
 const NO_FAILURES: ReadonlyMap<string, string> = new Map();
+const NO_ANSWERS: ReadonlyMap<string, SupplierArrival> = new Map();
 
 /** Why it failed, in the board's words, without a closing full stop the sentence adds back. */
 function reason(error: unknown): string {
@@ -136,6 +143,7 @@ export function useSupplierArrivals(
   const [ofBookingHeld, setOfBookingHeld] = useState<(BookingArrivals & { readonly key: string }) | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [failures, setFailures] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, string> }>({ key: "", byId: NO_FAILURES });
+  const [answered, setAnswered] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, SupplierArrival> }>({ key: "", byId: NO_ANSWERS });
   const [attempt, setAttempt] = useState(0);
   const refresh = useCallback(() => { setAttempt((count) => count + 1); }, []);
   /** Counts the changes that have landed, so a read that set out before one is not painted. */
@@ -226,7 +234,8 @@ export function useSupplierArrivals(
     verb: string,
     action: () => Promise<SupplierArrival | null>,
     about: { readonly bookingId: string; readonly name: string } | null,
-    goneId?: string,
+    /** A removal's arrival, gone once done; or a door tap, whose answer is kept for the day. */
+    after: { readonly goneId?: string; readonly keepAnswer?: boolean } = {},
   ): Promise<ArrivalOutcome> => {
     if (venueId === null) return "failed";
     const forKey = key;
@@ -236,7 +245,10 @@ export function useSupplierArrivals(
     try {
       const now = await action();
       landed.current += 1;
-      settle(forKey, now, goneId);
+      settle(forKey, now, after.goneId);
+      if (after.keepAnswer === true && now !== null) {
+        setAnswered((current) => ({ key: forKey, byId: new Map(current.key === forKey ? current.byId : NO_ANSWERS).set(now.id, now) }));
+      }
       return "saved";
     } catch (error) {
       refresh();
@@ -258,9 +270,9 @@ export function useSupplierArrivals(
 
   const place = venueId ?? "";
   const step = useCallback((arrival: SupplierArrival, which: SupplierArrivalStep) =>
-    run(arrival.id, "mark that", () => recordSupplierArrivalStep(place, arrival.id, which), aboutOf(arrival)), [run, place]);
+    run(arrival.id, "mark that", () => recordSupplierArrivalStep(place, arrival.id, which), aboutOf(arrival), { keepAnswer: true }), [run, place]);
   const undo = useCallback((arrival: SupplierArrival, which: SupplierArrivalStep) =>
-    run(arrival.id, "take that back", () => undoSupplierArrivalStep(place, arrival.id, which), aboutOf(arrival)), [run, place]);
+    run(arrival.id, "take that back", () => undoSupplierArrivalStep(place, arrival.id, which), aboutOf(arrival), { keepAnswer: true }), [run, place]);
   const add = useCallback(async (body: CreateSupplierArrival, idempotencyKey: string): Promise<AddOutcome> => {
     // What the server answers with, which a Save sent again finds is the first add.
     const made: { arrival: SupplierArrival | null } = { arrival: null };
@@ -273,7 +285,7 @@ export function useSupplierArrivals(
   const change = useCallback((arrival: SupplierArrival, openedRevision: number, body: Omit<UpdateSupplierArrival, "expectedRevision">) =>
     run(arrival.id, "save that", () => updateSupplierArrival(place, arrival.id, { ...body, expectedRevision: openedRevision }), aboutOf(arrival)), [run, place]);
   const remove = useCallback((arrival: SupplierArrival) =>
-    run(arrival.id, "remove that", async () => { await removeSupplierArrival(place, arrival); return null; }, aboutOf(arrival), arrival.id), [run, place]);
+    run(arrival.id, "remove that", async () => { await removeSupplierArrival(place, arrival); return null; }, aboutOf(arrival), { goneId: arrival.id }), [run, place]);
 
   const mine = key !== "" && held?.key === key ? held : null;
   const arrivals = mine?.arrivals ?? NONE;
@@ -295,6 +307,7 @@ export function useSupplierArrivals(
     ofBooking,
     busy,
     failures: failures.key === key ? failures.byId : NO_FAILURES,
+    answered: answered.key === key ? answered.byId : NO_ANSWERS,
     refresh,
     step,
     undo,

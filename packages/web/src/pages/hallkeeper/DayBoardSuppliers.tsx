@@ -37,7 +37,7 @@ import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arri
 // ---------------------------------------------------------------------------
 
 type ArrivalsActions = Pick<SupplierArrivalsApi,
-  "status" | "reading" | "ofBooking" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved">;
+  "status" | "reading" | "ofBooking" | "answered" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved">;
 
 interface Draft {
   readonly supplierName: string;
@@ -399,6 +399,9 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   /** What was typed in a form before the panel was drawn afresh, if anything. */
   const typed = (form: OpenForm): Draft | null => (kept?.form === form ? kept.draft : null);
   const [removing, setRemoving] = useState<string | null>(null);
+  // The supplier whose arrival the floor is asked about taking back, when the
+  // Undo would move them with their booking (the move they held).
+  const [undoing, setUndoing] = useState<string | null>(null);
   // The control each arrival's tap went from, so its own button shows the work.
   const [working, setWorking] = useState<ReadonlyMap<string, string>>(new Map());
   const [said, setSaid] = useState("");
@@ -473,6 +476,15 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const elsewhere = ofBooking === null || boundary !== "known" ? [] : ofBooking.arrivals.filter((arrival) => arrival.arrivedAt === null
     && !shown.some((item) => item.id === arrival.id)
     && !bookingOnBoardDay(bookingSpan, dueDay(arrival), dayBoundaryHour, timeZone));
+  // A supplier this board tapped whose answer took them off the day (an
+  // Arrived taken back that applied the move they held): kept, as answered,
+  // for the rest of the board's day, saying where they went, so the tap is
+  // not lost from the floor's sight with them.
+  const movedAway = [...keptToday].flatMap((id) => {
+    if (arrivals.some((item) => item.id === id) || elsewhere.some((item) => item.id === id)) return [];
+    const answer = actions.answered.get(id);
+    return answer === undefined || answer.bookingId !== slot.bookingId ? [] : [answer];
+  });
 
   // A change form open on a supplier that reads which stand no longer hold
   // (a colleague removed them, a move took them off the day while the booking
@@ -500,7 +512,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
 
   const bookingKey = newArrivalKey(slot.bookingId);
   // Nothing for the floor to see, unless the booking has a refusal to say.
-  if (shown.length === 0 && elsewhere.length === 0 && !canPlan && (actions.status === "ready" || actions.status === "idle")
+  if (shown.length === 0 && elsewhere.length === 0 && movedAway.length === 0 && !canPlan && (actions.status === "ready" || actions.status === "idle")
     && actions.failures.get(bookingKey) === undefined) return null;
   const time = (iso: string): string => formatWallTime(Date.parse(iso), timeZone);
   const shows = (id: string, what: string): boolean => actions.busy.has(id) && working.get(id) === what;
@@ -523,9 +535,15 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   };
 
   /** One supplier's row: due on the board's day, or kept on it; or, `elsewhereDue`, due on a day the booking does not cover. */
-  const row = (arrival: SupplierArrival, elsewhereDue: boolean): ReactElement => {
+  const row = (arrival: SupplierArrival, elsewhereDue: boolean, moved = false): ReactElement => {
     const busy = inFlight(arrival.id);
-    const door = doorWords(arrival, { nowMs, today, current, dayBoundaryHour, timeZone });
+    // Where the supplier is due, at a time on its day or another.
+    const dueAt = (ms: number): string => `${formatInlineDay(ms, nowMs, timeZone)} at ${formatWallTime(ms, timeZone)}`;
+    const door = moved && arrival.arrivedAt === null
+      ? { words: `Not marked in · now due ${dueAt(Date.parse(arrival.arrivesAt))}, with the booking`, late: false }
+      : doorWords(arrival, { nowMs, today, current, dayBoundaryHour, timeZone });
+    // Taking back their arrival would move them by the move they held.
+    const heldMs = arrival.heldMoveMs ?? 0;
     const opened = editing?.kind === "change" && editing.id === arrival.id ? editing : null;
     // Due on another day than the board's: the line says which, after the
     // time it is about. A stay that runs into a later night names that too.
@@ -616,11 +634,29 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
                       onClick={() => { tap(arrival, "step", "left"); }}>
                       {shows(arrival.id, "left") && <ActivityIndicator size={14} />}Gone
                     </button>
-                    <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "undo-arrived")} aria-disabled={busy}
-                      aria-label={`Undo: ${arrival.supplierName} marked in`}
-                      onClick={() => { tap(arrival, "undo", "arrived"); }}>
-                      {shows(arrival.id, "undo-arrived") && <ActivityIndicator size={14} />}Undo
-                    </button>
+                    {undoing !== arrival.id && (
+                      <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "undo-arrived")} aria-disabled={busy}
+                        aria-label={`Undo: ${arrival.supplierName} marked in`} data-focus={`undo-in:${arrival.id}`}
+                        onClick={() => {
+                          // An Undo that would move them with the booking is asked about first.
+                          if (heldMs === 0) { tap(arrival, "undo", "arrived"); return; }
+                          setUndoing(arrival.id);
+                          keepFocus(`keep-in:${arrival.id}`);
+                        }}>
+                        {shows(arrival.id, "undo-arrived") && <ActivityIndicator size={14} />}Undo
+                      </button>
+                    )}
+                    {undoing === arrival.id && (
+                      <span className="dayboard-supplier-confirm" role="group" aria-label={`Take back ${arrival.supplierName}’s arrival?`}>
+                        Take back {arrival.supplierName}’s arrival? They would then be due {dueAt(Date.parse(arrival.arrivesAt) + heldMs)}, with the booking.
+                        <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "undo-arrived")} aria-disabled={busy}
+                          onClick={() => { setUndoing(null); tap(arrival, "undo", "arrived"); }}>
+                          {shows(arrival.id, "undo-arrived") && <ActivityIndicator size={14} />}Take back
+                        </button>
+                        <button type="button" className="dayboard-text-button" data-focus={`keep-in:${arrival.id}`}
+                          onClick={() => { setUndoing(null); keepFocus(`undo-in:${arrival.id}`); }}>Keep</button>
+                      </span>
+                    )}
                   </>
                 )}
                 {marks && arrival.leftAt !== null && (
@@ -674,7 +710,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   return (
     <section ref={sectionRef} className="dayboard-suppliers dayboard-detail-section" aria-label="Suppliers" tabIndex={-1}>
       <h3 className="dayboard-detail-heading">Suppliers</h3>
-      {actions.status === "loading" && shown.length === 0 && <ActivityStatus>Reading the suppliers…</ActivityStatus>}
+      {actions.status === "loading" && shown.length === 0 && movedAway.length === 0 && <ActivityStatus>Reading the suppliers…</ActivityStatus>}
       {actions.status === "failed" && (
         <div className="dayboard-changeover-failed">
           <p className="dayboard-changeover-note">
@@ -686,12 +722,16 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
           </button>
         </div>
       )}
-      {actions.status === "ready" && shown.length === 0 && adding === null && (
+      {actions.status === "ready" && shown.length === 0 && movedAway.length === 0 && adding === null && (
         <p className="dayboard-changeover-note">
           {today ? "No suppliers are due today for this booking." : `No suppliers are due for this booking on ${boardDay}.`}
         </p>
       )}
-      {shown.length > 0 && <ul className="dayboard-supplier-list">{shown.map((arrival) => row(arrival, false))}</ul>}
+      {shown.length + movedAway.length > 0 && (
+        <ul className="dayboard-supplier-list">
+          {[...shown.map((arrival) => row(arrival, false)), ...movedAway.map((arrival) => row(arrival, false, true))]}
+        </ul>
+      )}
       {elsewhere.length > 0 && (
         <ul className="dayboard-supplier-list" aria-label="Due on days this booking does not cover">
           {elsewhere.map((arrival) => row(arrival, true))}

@@ -152,6 +152,23 @@ describe("useSupplierArrivals", () => {
     await waitFor(() => { expect(result.current.arrivals).toEqual([]); });
   });
 
+  it("keeps the answer to a door tap for the day it was made on, even once it is due on another day", async () => {
+    api.list.mockResolvedValue([MARKED]);
+    const moved = arrival({ arrivesAt: "2026-11-13T20:30:00.000Z", leavesBy: null, revision: 2 });
+    api.undo.mockResolvedValue(moved);
+    const { result, rerender } = renderHook(({ range }) => useSupplierArrivals(VENUE, range, true), { initialProps: { range: SAT } });
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    await act(async () => { await result.current.undo(MARKED, "arrived"); });
+    // Off Saturday's read, and still answered there.
+    expect(result.current.arrivals).toEqual([]);
+    expect(result.current.answered.get(BAND)).toEqual(moved);
+    // Another day keeps no answer of Saturday's.
+    api.list.mockResolvedValue([]);
+    rerender({ range: SUN });
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.answered.size).toBe(0);
+  });
+
   it("takes a mistaken tap back through the floor's own call", async () => {
     api.list.mockResolvedValue([MARKED]);
     api.undo.mockResolvedValue(arrival({ revision: 1 }));

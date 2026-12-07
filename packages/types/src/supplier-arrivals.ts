@@ -63,6 +63,13 @@ export const SupplierArrivalSchema = z.object({
   leftByName: z.string().nullable(),
   revision: z.number().int(),
   updatedAt: IsoInstantSchema,
+  /**
+   * How far an Arrived taken back would move them, in milliseconds: the
+   * booking's moves while they were marked in, which their plan sat out. The
+   * board asks before an Undo that would apply it. Absent from a server that
+   * does not say, read as none.
+   */
+  heldMoveMs: z.number().int().optional(),
 });
 export type SupplierArrival = z.infer<typeof SupplierArrivalSchema>;
 
