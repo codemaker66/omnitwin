@@ -244,6 +244,12 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     expect(await stored(made.slot.bookingId)).toMatchObject({ kind: "ink", startsAt: new Date(at("18:00")) });
   });
 
+  /** Until `count` of this suite's connections wait on a lock: the racing writer has reached it. */
+  async function waitingOnLocks(count = 1): Promise<void> {
+    await expect.poll(async () => Number((await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'",
+    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(count);
+  }
   it("refuses a proposal whose hold the office moved to another event while it was being made, and moves nothing", async () => {
     const f = await fixture();
     const made = granted(await propose(f, f.client, "18:00", "23:00"));
@@ -263,7 +269,7 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     });
     await inside;
     const proposing = propose(f, f.client, "19:00", "23:30");
-    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    await waitingOnLocks();
     release();
     const [rebound, proposal] = await Promise.all([rebinding, proposing]);
     expect(rebound).toMatchObject({ ok: true });
