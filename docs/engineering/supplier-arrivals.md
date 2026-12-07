@@ -167,3 +167,11 @@ lock-up does not learn of these two from the board.
   is no erasure path for them by design; the privacy policy says so, and
   gives the lawful basis for both: Article 6(1)(f), legitimate interests
   ("Receiving suppliers at the door").
+- Within the year, erasure: when a person is erased (`POST
+  /people/:personId/erase`, and the 24-month pass, both
+  `services/people-erasure.ts`), their full name and addresses are taken out
+  of the contact and note of every arrival on their bookings, and the
+  revision moves with them; the supplier's name, the times, the door and the
+  staff names on the door's marks stay, as above. A phone number in that text,
+  and a supplier's own contact who asks, are by hand
+  ([erasure requests](../operations/erasure-requests.md) lists the store).
