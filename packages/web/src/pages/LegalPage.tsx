@@ -323,7 +323,7 @@ const PRIVACY: LegalDocument = {
               term: "Suppliers coming to an event",
               detail:
                 "When the venue expects a supplier for an event, such as a florist, a band or a caterer, its office records the supplier's name, what they do, when they are due and by which door, and, where the office adds them, a contact for the day and a short note. "
-                + "The venue's staff record when each supplier arrives and leaves, with the name of the person who marked it, and keep a history of those marks, of any mark taken back, and of who removed a supplier from the list. These are seen by the venue's staff.",
+                + "The venue's staff record when each supplier arrives and leaves, with the name of the person who marked it, and keep a history of those marks, of any mark taken back, and of who removed a supplier from the list. These are seen by the venue's staff and by the people at Venviewer who run the service.",
             },
             {
               term: "Your signature on a contract",
