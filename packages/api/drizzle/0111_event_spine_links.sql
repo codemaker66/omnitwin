@@ -372,65 +372,120 @@ ON CONFLICT DO NOTHING;
 -- apart (other_deals).
 --
 -- Rounds. Steps 1 to 3 run in rounds, at most ten (what needs more is
--- finished by a later run). Rounds only join and list until one joins
+-- finished by a later run). The rounds are the whole run's, over every
+-- venue: which kind of round comes next turns on whether anything joined
+-- anywhere in the database. Rounds only join and list until one joins
 -- nothing anywhere; the next may also make events. When a round that may make
 -- joins and makes nothing (a listing does not count) while something waits on
 -- another's deal (below), a last round decides that, waiting there only for a
 -- deal whose enquiry can still get an event in the run: it is in a live event,
 -- or it may become one, has none, is not listed, and is open (it can be made)
 -- or has a proposal under another's deal (it can be joined). Whether it can
--- does not turn on what the same round has read or made before it. When that
--- round too joins and makes nothing, a cycle round follows. It waits only for
--- a deal whose enquiry is in a live event by then, reading what it has itself
--- made: it is what decides a ring of enquiries that wait on each other's
--- deals, and whatever waits on one of them. As each step comes to a waiting
--- record, oldest first, it makes an event for the record's enquiry (step 1
--- for an open enquiry, step 2 through its open deal, step 3 through a
--- proposal of it that must have an event) unless a deal that enquiry waits
+-- does not turn on what the same round has made or joined before it. It can
+-- turn on what that round has listed: step 1 lists as it reads, oldest
+-- first, and an enquiry it has listed is no longer waited for, so an enquiry
+-- that waits on a listed enquiry's deal is decided without that deal when it
+-- is read after the listing, and waits when it is read before (Order and
+-- age, below). When that round too joins and makes nothing, a cycle round
+-- follows. It waits only for a deal whose enquiry is in a live event by
+-- then, reading what it has itself made: it is what decides a ring of
+-- enquiries that wait on each other's deals, whatever waits on one of them,
+-- and whatever else a last round left waiting. As each step comes to a
+-- waiting record, oldest first, it makes an event for the record's enquiry
+-- (step 1 for an open enquiry, step 2 through its open deal, step 3 through
+-- a proposal of it that must have an event) unless a deal that enquiry waits
 -- on has its own enquiry in an event by then: that one waits, and joins
 -- there, where it can, in the rounds after. After a round that joined or
 -- made anything, rounds only join again. So an enquiry whose deals or
 -- proposals were joined in one round is settled from all of them together in
 -- the next, and no event is made while something of the record's can still
--- join an existing event in the run (but in a cycle round, for what waits on
--- a ring). What waits on another's deal is decided within the run, or by a
--- later one when its ten rounds were not enough or a writer held a row; what
--- waits with a listed record (above) waits for a person.
+-- join an existing event in the run, but in two places: in a cycle round,
+-- for what still waits on another's deal; and in step 2 of a last round or a
+-- cycle round, which decides each open deal of an enquiry by that deal's own
+-- proposals and does not count another deal of the same enquiry that joined
+-- a live event earlier in that same pass (Enquiries, below). What waits on
+-- another's deal is decided within the run, or by a later one when its ten
+-- rounds were not enough or a writer held a row; what waits with a listed
+-- record (above) waits for a person.
 --
--- Order and age. Run alone, a run leaves a fixed function of what the
--- database holds when it starts (the records, their created_at and id, and
--- what earlier runs settled), never of the order rows happen to be read in:
--- every loop reads oldest first, by created_at and then id. Ages decide two
--- picks: of two open deals for one event the older joins it and the other is
--- listed; of two enquiries that wait on each other's deal, the one a cycle
--- round comes to first (of two open enquiries, the older) is made an event
--- and the other joins it. In a ring of three or more, or for an enquiry that
--- waits on a ring, which enquiries are made events, how many (from a ring of
--- four, or with an enquiry waiting on the ring) and what is listed turn on
--- the records' ages. And the same records written in two parts with a run
--- between can end otherwise than written at once: where that run settled a
--- record otherwise, and in a ring, where it gave one member an event before
--- the ring closed, which the others then join where they can. In every
--- ring the migration's suite writes, whole or in two parts, once runs change
--- nothing more: no proposal and its deal are on two events (below), and
--- every proposal, deal and enquiry with no event that the rules owe one is
--- listed, or waits with a listed record (a proposal under a listed deal, or
--- under a deal whose enquiry is listed; a deal or a proposal whose enquiry
--- is listed).
+-- Order and age. Three things hold for every shape. Run alone, a run leaves
+-- a fixed function of what the database holds when it starts (the records of
+-- every venue, their created_at and id, and what earlier runs settled),
+-- never of the order rows happen to be read in: every loop reads oldest
+-- first, by created_at and then id. A run alone never completes a
+-- disagreeing link (A proposal and its deal, below). And every proposal,
+-- deal and enquiry with no event that the rules owe one is listed, or waits
+-- with a listed record (a proposal under an open deal that is itself
+-- listed or whose enquiry is listed; a deal or a proposal whose enquiry is
+-- listed).
+-- The migration's suite checks the last two on every row it pins, and all
+-- three on a seeded sample of shapes nobody chose, each written three times
+-- into one database and settled together: the copies of a shape, which
+-- differ only in their ids, end the same. That sample is small; a larger
+-- one was run once, outside the suite.
+--
+-- Ages are part of what a run is a function of: where two records compete,
+-- the older is decided first, and the same records with other ages can end
+-- otherwise. The families found so far, each pinned in the suite in every
+-- order of age. This is the list of what has been found and pinned, not a
+-- proof that there are no others.
+-- (1) Of two open deals for one event the older joins it and the other is
+--     listed.
+-- (2) Of two enquiries that wait on each other's deal, the one a cycle round
+--     comes to first (of two open enquiries, the older) is made an event and
+--     the other joins it.
+-- (3) In a ring of three or more, or for an enquiry that waits on a ring,
+--     which enquiries are made events, how many (from a ring of four, or
+--     with an enquiry waiting on the ring) and what is listed turn on the
+--     records' ages.
+-- (4) An enquiry R waits on the deal of an enquiry Q, which waits on the
+--     deal of an enquiry M that a last round lists (no ring). Q read after M
+--     is listed: Q is made an event in that round, and R joins it. Q read
+--     before: Q and R still wait when the round ends, and when it joined
+--     nothing anywhere a cycle round follows and makes the older of the two
+--     an event first: Q, and R joins it; or R, and then Q as well, and R's
+--     proposal, under a deal in another event than its enquiry's, is listed.
+-- (5) A closed enquiry's two open deals waited for it until a last round,
+--     and a proposal of one deal's own reaches a live event. That deal the
+--     older: it joins the live event, and an event is then made for the
+--     enquiry through the other deal; the two deals sit in two events and
+--     nothing is listed. The other the older: the event is made through it,
+--     and the first follows the enquiry there and is listed as a second open
+--     deal.
+-- (6) An event made for an enquiry that names no occasion takes the
+--     occasion of the deal it is made through: the older of its open deals
+--     (step 2), or the deal of the older of its proposals that must have an
+--     event (step 3).
+-- A run is a function of the whole database, not of a venue. The rounds are
+-- the whole run's, so which kind of round comes next turns on whether
+-- anything joined anywhere; in these families, then, what one venue's
+-- records end as can turn on what another venue's records do in the same
+-- run. Pinned for (4): beside another venue's record that joins or is made
+-- in that last round, a join round follows, not a cycle round, and R joins
+-- Q's event whatever their ages; beside one that is only listed in it, they
+-- end as alone. Only the kind of round crosses: no record, name, link or
+-- question of one venue names a row of another, and the three things above
+-- hold whatever the company.
+-- And the same records written in two parts with a run between can end
+-- otherwise than written at once: where that run settled a record
+-- otherwise, and in a ring, where it gave one or more members an event
+-- before the ring closed, which the others then join where they can.
 --
 -- A proposal and its deal. The count reads as a disagreeing link an
 -- undeleted proposal and its undeleted deal, of one venue, on two events
 -- (and a deposit request in force on another event than its proposal). A
--- run alone completes none. A proposal joins its deal's live event, or is
--- listed where another path disagrees. A deal that would join an event, or
--- be given a new one, while an undeleted proposal under it is already in
--- another event is listed instead (step 2), and so is a proposal that would
--- be joined, or given an event, while its undeleted deal's link names an
--- event that has been deleted (step 3). A deposit request with no event
--- takes its proposal's, and a proposal whose request names another event,
--- or a deleted one, is listed. This holds for a run alone: no lock is taken
--- on a deal's proposals (a proposal is never locked after its deal), so
--- beside writers the count remains the check.
+-- run alone completes none. A proposal joins its deal's live event, is
+-- listed where another path disagrees, or waits with its listed enquiry. A
+-- deal that would join an event, or be given a new one, while an undeleted
+-- proposal under it is already in another event is listed instead (step 2),
+-- and so is a proposal that would be joined, or given an event, while its
+-- undeleted deal's link names an event that has been deleted (step 3). A
+-- deposit request in force with no event takes its proposal's in the step
+-- that joins the proposal or gives it an event (one whose proposal already
+-- has an event, or is deleted, is given none), and a proposal whose request
+-- names another event, or a deleted one, is listed. This holds for a run
+-- alone: no lock is taken on a deal's proposals (a proposal is never locked
+-- after its deal), so beside writers the count remains the check.
 --
 -- Enquiries. After a run no enquiry that may become an event is left without
 -- one while an undeleted booking, deal or proposal of it has a live event,
@@ -448,7 +503,12 @@ ON CONFLICT DO NOTHING;
 -- its own (held dates, deals, proposals, floor plan, what its proposals with
 -- no event reach, and the deals of its proposals under another's deal)
 -- reaches a live event, and in step 3 only after every proposal that reaches
--- an existing event has been joined.
+-- an existing event has been joined. One thing is not counted: in step 2 of
+-- a last round or a cycle round, where each open deal of an enquiry is
+-- decided by that deal's own proposals, another deal of the enquiry's that
+-- joined a live event earlier in that same pass. So an event can be made
+-- for a closed enquiry through one of its open deals in the pass in which
+-- another of them joined a live event (Order and age, above).
 --
 -- Deals. Step 2 joins a deal to its enquiry's live event. With none, an open
 -- deal waits for its enquiry when the enquiry may become an event, has none,
@@ -563,8 +623,11 @@ DECLARE
   -- become an event ($5, $6: the rule of step 1), has none, is not listed, and
   -- is open ($7: the closed states), so it can be made, or has a proposal
   -- under another's deal, so it can be joined. Whether an enquiry can still
-  -- get an event does not turn on whether another enquiry was read before it
-  -- in the same round; only a cycle round reads what that round has made.
+  -- get an event does not turn on what the same round has made or joined
+  -- (only a cycle round reads what that round has made). It does turn on
+  -- what the round has listed: an enquiry listed earlier in the round can
+  -- no longer get one, so the order in which a last round reads two
+  -- enquiries can decide whether a third waits (Order and age, above).
   other_deals CONSTANT text := $other$
     SELECT coalesce(array_agg(DISTINCT e."id" ORDER BY e."id") FILTER (WHERE e."id" IS NOT NULL), '{}'),
       coalesce(bool_or(o."event_id" IS NULL AND o."deleted_at" IS NULL AND (NOT $3 OR (
@@ -918,7 +981,9 @@ BEGIN
         -- The rule of step 1, but for its deals: what of an enquiry's own
         -- reaches an event. Its deals are left out: one joined in this same
         -- step joined by its own paths, and the enquiry follows its deals the
-        -- next round, so no deal waits on another.
+        -- next round, so no deal waits on another. (In a pass that may make,
+        -- the next open deal of the enquiry, with nothing of its own, then
+        -- has an event made for the enquiry: Order and age, above.)
         (EXISTS (SELECT 1 FROM "bookings" b JOIN "events" e ON e."id" = b."event_id"
             WHERE b."enquiry_id" = q."id" AND b."deleted_at" IS NULL AND e."venue_id" = q."venue_id" AND e."deleted_at" IS NULL)
           OR EXISTS (SELECT 1 FROM "proposals" p JOIN "events" e ON e."id" = p."event_id"
@@ -1754,8 +1819,8 @@ $undo$;
 -- the join at the slowest rate seen on mixed records, 3.8 ms a record (6.2 s
 -- for 1,650), so 0.95 s at 250: about 1.05 s in all; the worst shape found at
 -- exactly 250 records and 1,000 quotes (a chain that needs all ten rounds
--- beside 215 unanswered enquiries) held the tables between 0.76 s and 0.9 s
--- over four runs. The bounds do not bound the server's speed. Nor do they
+-- beside 215 unanswered enquiries) held the tables between 0.76 s and 0.91 s
+-- over seven runs. The bounds do not bound the server's speed. Nor do they
 -- bound the size of the tables: the
 -- counts, and each round's three loops, read past the rows the counts leave
 -- out (draft enquiries, enquiries that ask to book nothing, soft-deleted
