@@ -185,10 +185,13 @@ export interface GuestListState {
    * goes over a change that only waits there. That stands only while the
    * device is not keeping the list, and only until the next ordinary change
    * (a print's record is not one: it changes nothing the file holds). It
-   * ends as soon as the page learns that the device answers for the list
-   * after all: a save lands or gives way to another tab's list, a read
-   * works, a delete is refused. Where the device is keeping the list,
-   * nothing changes.
+   * ends where the page finds the device keeping a list after all: a save
+   * of its own lands, it takes up a list another tab has kept (as a save
+   * gives way to it, or on a later read), the list is found removed, a
+   * later read finds nothing stored on a device that could not be read, or
+   * a delete is refused. A read alone does not end it: a device can answer
+   * reads and refuse this tab's writes. Where the device is keeping the
+   * list, nothing changes.
    */
   listDownloaded(): void;
   /**
@@ -263,8 +266,9 @@ export interface GuestListState {
    * printed. With the planner's own change waiting after a busy answer, no
    * print's record waiting with it and no save on its way: the busy words in
    * the form that says both (`printHeld`). With a save on its way, nothing is
-   * said here, and the busy words that save's answer sets stand: a print's
-   * record may be in it. When the browser's own Print command printed during the
+   * said here: a print's record may be in it. The word already showing
+   * stands until that save is answered, and its answer decides what is said
+   * then. When the browser's own Print command printed during the
    * press, or an earlier print's word of an older copy is showing, no word
    * is changed. A press the planner left says nothing of the print. Either
    * way, when the press's own word of an older copy is put away while
@@ -351,12 +355,14 @@ interface Session {
    * is not asked over a change that only waits. The file holds the guests'
    * names, their parties, table numbers and seats; it does not hold the
    * event's name, its date or the tables' own names. It stands in only while
-   * this device is not keeping the list: this is cleared wherever the page
-   * learns that the device answers for the list after all (a save that lands
-   * or gives way to another tab's list, a list found removed, a read that
-   * works, a delete the device refuses, a new list started), and what waits
-   * afterwards is to be kept there. An ordinary change ends it too; a print's
-   * record does not (it changes nothing the file holds).
+   * this device is not keeping the list: this is cleared where the page finds
+   * the device keeping a list after all (a save of its own that lands, a list
+   * another tab has kept that the page takes up, a list found removed, a
+   * later read that finds nothing stored on a device that could not be read,
+   * a delete the device refuses, a new list started), and what waits
+   * afterwards is to be kept there. A read alone does not clear it: a device
+   * can answer reads and refuse this tab's writes. An ordinary change ends
+   * it too; a print's record does not (it changes nothing the file holds).
    */
   downloaded: boolean;
   /**
@@ -674,11 +680,10 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           if (answer.kind === "other-kept") {
             const theirs = answer.list;
             const onTheirs = since.ifOther ?? givesWay;
-            // The device holds a list, another tab's: it is keeping the list, and a file downloaded
-            // while it was not no longer stands in for it. What still waits is asked about again.
-            session.downloaded = false;
             // An ordinary change was made here while this save ran (or the answer was not asked for):
-            // this tab's list is kept after all, by an ordinary save that says so.
+            // this tab's list is kept after all, by an ordinary save that says so. A download's mark
+            // is left as it is: the list is still the one that file was made from, and the
+            // ordinary save ends the mark if it lands.
             if (since.ordinary || onTheirs === null) {
               session.unsaved = true;
               session.ordinary = true;
@@ -700,6 +705,10 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             session.undo = [];
             session.erasedHere = false;
             session.sweptHere = false;
+            // Their list is taken up, which the device holds: a file downloaded before was made from
+            // another list, and no longer stands in for this one. What still
+            // waits is asked about again.
+            session.downloaded = false;
             session.unsaved = true;
             session.ordinary = false;
             session.ifOther = onTheirs;
@@ -1209,7 +1218,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             // The planner's own change waits on a busy tab: no print's record waits with it, and no save
             // is on its way. One sentence says both. Not while a save is on its way: a try takes what
             // waits as it starts, so `ifOther` reads null from then though a print's record may be in
-            // that save. Nothing is said here then, and the busy word that save's answer sets stands.
+            // that save. Nothing is said here then: the word already showing stands until that save
+            // is answered.
             else if (busy && session.running === null && session.ifOther === null) set({ notice: { kind: "other-tab-busy", printHeld: true } });
             else if (ownOlderCopy) set({ notice: inItsPlace });
           } else if (ownOlderCopy) {

@@ -2488,8 +2488,9 @@ describe("guest list page state: the browser is asked before the tab goes while 
   });
 
   // A downloaded file stops the question only while this device is not keeping the list. Wherever
-  // the page learns, without a save of its own landing, that the device answers for the list after
-  // all, the browser is asked again about whatever then waits.
+  // the page finds, without a save of its own landing, that the device is keeping a list after all,
+  // the browser is asked again about whatever then waits. A read alone is not that: a device can
+  // answer reads and refuse this tab's writes.
 
   /** A device that answers its saves as told: it refuses them, another tab is busy with the list, or they are tried for real. */
   function toldDevice(store: GuestListStore): {
@@ -2567,6 +2568,64 @@ describe("guest list page state: the browser is asked before the tab goes while 
     expect(listeners()).toBe(0);
     const stored = await reopened(backend, PLAN_A);
     expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion] : null).toEqual(["Theirs", 1]);
+  });
+
+  it("does not ask again, after a download, when a save meets another tab's list without giving way to it and is then refused: the file still holds what the page shows, and the device keeps none of it", async () => {
+    const { backend, store } = device();
+    await keptList(store, PLAN_A);
+    const listeners = leaveListeners();
+    const lockWait = aLockWait();
+    let lock: Promise<undefined> | null = null;
+    let anotherTabHasSaved = false;
+    // The device answers reads and refuses this tab's writes. A save that gives way to another tab's copy
+    // writes nothing, so it is answered as the device answers; a save made while `lock` is set waits for it first.
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        const waiting = lock;
+        lock = null;
+        if (waiting !== null) await waiting;
+        if (anotherTabHasSaved && opts?.yieldToOther === true) return store.save(list, loaded, opts);
+        return { kind: "not-kept" };
+      },
+    };
+    await state().open(PLAN_A, waits, clock());
+
+    // The browser's own Print command sends out version 1; the device refuses its record.
+    recordsAPrint("2026-11-14T10:00:00.000Z");
+    expect(await state().flush()).toEqual({ busy: false });
+    expect(state().kept).toBe(false);
+    expect(asked()).toBe(true);
+
+    // Another tab saves. The next try of the record waits, as for the lock.
+    const other = otherTabOn(backend);
+    const held = await loadedBy(other, PLAN_A);
+    expect((await other.save({ ...held.list, title: "Theirs", updatedAt: "2026-11-14T11:00:00.000Z" }, held.stamp)).kind).toBe("saved");
+    anotherTabHasSaved = true;
+    lock = lockWait.promise;
+    const trying = state().flush();
+    await vi.advanceTimersByTimeAsync(0);
+
+    // While it waits, the planner changes the list, and then downloads it, as the page asks. A try is running: the browser is asked.
+    state().apply(titled("Dinner, with a change"));
+    state().listDownloaded();
+    expect(asked()).toBe(true);
+
+    // The try meets the other tab's list. A change was made here while it ran, so it does not give way,
+    // and the ordinary save that follows is refused: the device keeps nothing of this tab's.
+    lockWait.resolve(undefined);
+    expect(await trying).toEqual({ busy: false });
+    expect([state().kept, state().list?.title, state().list?.paperVersion]).toEqual([false, "Dinner, with a change", 1]);
+    expect(state().changeWaiting()).toBe(true);
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Theirs");
+    // Nothing has changed since the file was made: the question would be a dead end again.
+    expect(asked()).toBe(false);
+    expect(listeners()).toBe(0);
+
+    // The next change is asked about, as ever.
+    state().apply(titled("Supper"));
+    expect(asked()).toBe(true);
+    expect(listeners()).toBe(1);
   });
 
   it("asks again, after a download on a device that could not be read, once a later read takes up the list kept there", async () => {
