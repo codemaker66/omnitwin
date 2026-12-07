@@ -18,9 +18,12 @@ runs (which travel with the outline, because they name its runs by index),
 where the outline came from, and the stored shapes it may replace
 (`supersedes`). Everything else takes it from there:
 
-- the planner's drawn walls (`packages/web/src/data/room-geometries.ts`, one
-  array per room, so `PIER_RUNS` in `lib/room-floor.ts` still attaches by
-  identity);
+- the planner's pier runs (`pierRunsFor` in `packages/web/src/lib/room-floor.ts`),
+  which apply to a room only while its stored outline is its record's, point for
+  point (below); the planner draws the walls themselves from the stored row;
+- the named entries in `packages/web/src/data/room-geometries.ts`, which keep
+  each room's presentation for the planner and its polygon for the pages that
+  show Trades Hall's own rooms;
 - `TRADES_HALL_ROOMS`, which lives beside the records (moved from `space.ts`, so the enquiry forms' bundles, which carry `space.ts`, do not carry the floors), and the API's seed;
 - migration `0110_trades_hall_drawn_floors`, written from the records; a test
   pins its literals to a frozen copy and checks the records still hold or
@@ -101,11 +104,41 @@ supersedes.
    2c7eb8b6 and live (4 December 2026).
 2. **R2, the data**: the registry, the seed, migration 0110 and its reverse, the
    readers that assumed a centred room, public discovery's kept sizes, and no
-   Reception Room size in a new proposal. Merges after R1 is live and census A
-   (both done, 4 December 2026). After its deploy, census C: the public rooms
+   Reception Room size in a new proposal. Merged as dc151e8a and live (6
+   December 2026). Census C passed at 2026-12-06T15:26:29Z: the public rooms
    read gives each room 0110's outline exactly, with width and length its
    bounds.
-3. **R3, the planner reads the row**, after census C.
+3. **R3, the planner reads the row** (below), after census C.
+
+## The planner reads the row (R3)
+
+The planner draws every room from its stored outline (`resolveRoomGeometry` in
+`packages/web/src/data/room-geometries.ts`), so it places, snaps and bounds
+furniture on the floor the API judges, and an admin's edit of an outline or a
+new venue's room draws as stored. A room's name never chooses its walls:
+
+- **Named presentation.** A named Trades Hall room keeps its ceiling height,
+  dome and features from its entry, and only while the venue read
+  (`useTradesHallVenue`) is not false. Another venue's "Saloon" is its own row
+  and its own height.
+- **The Grand Hall** is the one named entry that keeps its walls, on the same
+  venue rule: its row is the measured hall rounded up to the centimetre so that
+  it contains those walls (`packages/api/src/db/grand-hall-e57.ts`), and the
+  planner draws the hall where the scan measured it.
+- **Pier runs** (`pierRunsFor` in `lib/room-floor.ts`) come from the room's
+  record, by its slug, only while its stored outline equals the record's point
+  for point (to 1e-9) and the venue is not known to be another. An edited
+  outline, or another venue's room of the same slug, has none, and every run
+  keeps the band beyond its corners' stretch.
+- **One floor per room.** The converted walls are kept by the space's id and
+  its outline's exact text, and the floor built from them by those walls and
+  their pier runs, so a room read again hands the room store the same floor
+  object and nothing downstream recomputes.
+
+The blueprint plan frames the same walls (`lib/blueprint/adapt.ts`). Each
+reader passes the venue read where it has one (the room hook, `PlannerScene`,
+the blueprint page); a caller without one is treated as Trades Hall, the
+same optimistic rule as the modelled Grand Hall.
 
 ## Rolling R2 back
 
