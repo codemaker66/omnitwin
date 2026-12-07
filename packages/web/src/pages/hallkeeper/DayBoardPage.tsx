@@ -27,7 +27,7 @@ import { useSlotRequests } from "../../components/requests/requests-context.js";
 import { listensForFloorRequests } from "../../lib/requests-live.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
-import { LeftTheDay, LeftTheDayList } from "./DayBoardChanges.js";
+import { LeftTheDay, LeftTheDayList, leftWords } from "./DayBoardChanges.js";
 import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRounds, UNSTAFFED_HORIZON_MS } from "./lib/turn-round-crew.js";
 import { useRotaDay } from "./lib/use-rota-day.js";
 import { arrivalNotices, arrivalParts } from "./lib/supplier-notices.js";
@@ -65,7 +65,7 @@ import { useWakeLock } from "./lib/use-wake-lock.js";
 import { driftOffset } from "./lib/burn-in-drift.js";
 import { RoomRow, Scale, StateIcon } from "./DayBoardRooms.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
-import { useSupplierForms } from "./DayBoardSuppliers.js";
+import { useSupplierForms, useSupplierTaps } from "./DayBoardSuppliers.js";
 import {
   DayBoardSlotRequestsContext,
   type SlotRequestsComponent,
@@ -414,6 +414,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // drawn afresh, when the day is read again once the venue's night hours
   // arrive, opens its form as it was left.
   const supplierForms = useSupplierForms();
+  // Who the floor tapped on each board day, kept above the slot's panel too:
+  // a supplier from another day keeps their row, and its Undo, in a panel
+  // drawn afresh that day.
+  const supplierTaps = useSupplierTaps();
   // The wall shows today, whatever day this screen had stepped to before it
   // became the wall: it has no day controls to come back with.
   const selectedDate = wall ? null : chosenDate;
@@ -798,6 +802,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           canMark: marksDoor,
           actions: suppliers,
           forms: supplierForms,
+          taps: supplierTaps,
         }}
       />
     </div>
@@ -904,7 +909,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what
           concerns the day stays here until the floor has it. */}
-      <LeftTheDayList count={leftTheDay.length} focusAfter={focusTheDay}>
+      <LeftTheDayList count={leftTheDay.length} focusAfter={focusTheDay} spoken={leftTheDay.map((entry) => `${entry.title} ${leftWords(entry.movedOff)}`)}>
         {leftTheDay.map((entry) => (
           <LeftTheDay
             key={entry.eventId}

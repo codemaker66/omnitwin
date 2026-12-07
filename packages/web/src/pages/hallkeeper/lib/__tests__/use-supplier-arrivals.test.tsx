@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, UpdateSupplierArrival } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
-import { SuppliersSection, useSupplierForms } from "../../DayBoardSuppliers.js";
+import { SuppliersSection, useSupplierForms, type SupplierTaps } from "../../DayBoardSuppliers.js";
 import type { DayBoardSlot } from "../day-board-state.js";
 import { newArrivalKey, useSupplierArrivals, type AddOutcome, type ArrivalOutcome } from "../use-supplier-arrivals.js";
 
@@ -194,9 +194,10 @@ describe("useSupplierArrivals with the panel", () => {
   function Panel(): ReactElement {
     const arrivals = useSupplierArrivals(VENUE, SAT, true);
     const forms = useSupplierForms();
+    const [taps] = useState<SupplierTaps>(() => new Map());
     return (
       <SuppliersSection slot={SLOT} arrivals={arrivals.byBooking.get(BOOKING) ?? []} boardDate="2026-11-14" dayBoundaryHour={4} boundary="known"
-        timeZone="Europe/London" nowMs={Date.parse("2026-11-14T12:00:00.000Z")} today canPlan canMark={false} actions={arrivals} forms={forms} />
+        timeZone="Europe/London" nowMs={Date.parse("2026-11-14T12:00:00.000Z")} today canPlan canMark={false} actions={arrivals} forms={forms} taps={taps} />
     );
   }
 
@@ -218,5 +219,21 @@ describe("useSupplierArrivals with the panel", () => {
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Change The Kelvin Reelers" })).toBeNull(); });
     expect(await screen.findByText("20:30–00:45 · the Hutcheson Street door")).toBeTruthy();
     expect(screen.getByText("Couldn’t save that: someone else changed it meanwhile, so it now shows as it stands.")).toBeTruthy();
+  });
+
+  it("says against the booking that a change was not saved when its supplier leaves the board while the form is open", async () => {
+    api.list.mockResolvedValueOnce([arrival({ supplierName: "Govan Hire" })]);
+    api.list.mockResolvedValue([]);
+    render(<Panel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change Govan Hire" }));
+    const note = within(screen.getByRole("form", { name: "Change Govan Hire" })).getByLabelText("Note");
+    note.focus();
+    fireEvent.change(note, { target: { value: "Two vans" } });
+    // A colleague removes them at another desk; the board reads the day again.
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(screen.queryByRole("form", { name: "Change Govan Hire" })).toBeNull(); });
+    expect(screen.getByText("Govan Hire is no longer on the board, so the change was not saved.").getAttribute("role")).toBe("status");
+    expect(api.update).not.toHaveBeenCalled();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a supplier" })); });
   });
 });

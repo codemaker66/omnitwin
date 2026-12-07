@@ -53,8 +53,9 @@ import type { RequestActor } from "./requests.js";
 //
 // Everyone on the floor reads the day's arrivals; nobody outside the venue
 // reads anything, and another venue's arrival reads as absent. When the
-// Diary moves a booking, its arrivals not yet marked move with it, in the
-// move's own transaction.
+// Diary or a proposer changes a booking's times, its arrivals' planned times
+// follow by plannedAfterMove's rule, in the change's own transaction; the
+// door's marks stay as recorded.
 // ---------------------------------------------------------------------------
 
 export interface ArrivalDeny {
@@ -502,20 +503,82 @@ export async function undoArrivalStep(
   });
 }
 
+/** A booking's times, before or after the Diary or a proposer changes them. */
+export interface BookingTimes {
+  readonly startsAt: Date;
+  readonly endsAt: Date;
+}
+
+/** What the office agreed with a supplier: when they come, and when they leave if it said. */
+export interface PlannedVisit {
+  readonly arrivesAt: Date;
+  readonly leavesBy: Date | null;
+}
+
 /**
- * When the Diary moves a booking, its arrivals not yet marked move by the
- * same time, so they stay on the day and near the booking they serve. A
- * supplier already marked in or gone is a fact and stays where it was.
+ * Where a supplier's planned times go when their booking's times change from
+ * `from` to `to`. A supplier's time is an appointment the office agreed with
+ * them, not a phase of the booking (ruled 7 December 2026): a booking moved
+ * carries its suppliers with it, and a change of its length moves none of them.
+ *
+ * The move is however far the start and the end both move the same way: the
+ * lesser of the two, and nothing when they move in opposite directions or one
+ * of them stays. A booking moved whole, start and end by the same time and
+ * whatever its room, so carries each arrival with it, keeping its place beside
+ * the booking. A move and a change of length made together carry each arrival
+ * by the move alone (a week later and an hour longer: the week).
+ *
+ * What an edge does beyond the move moves no one, so a change of length undone
+ * puts every arrival back exactly where it was. An arrival the new times now
+ * cover (a collection inside a later end), or leave on a day the booking no
+ * longer reaches, keeps the time agreed with them: one that should change is
+ * the office's to change, through the arrival's own Change.
+ *
+ * A leaving time moves by as much as the arrival, so a stay keeps its length.
  */
-export async function moveArrivalsWithBooking(conn: ArrivalConn, bookingId: string, deltaMs: number): Promise<void> {
-  if (deltaMs === 0) return;
-  const shift = sql`make_interval(secs => ${deltaMs / 1000}::double precision)`;
-  await conn.update(bookingSupplierArrivals)
-    .set({
-      arrivesAt: sql`${bookingSupplierArrivals.arrivesAt} + ${shift}`,
-      leavesBy: sql`${bookingSupplierArrivals.leavesBy} + ${shift}`,
-      revision: sql`${bookingSupplierArrivals.revision} + 1`,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(bookingSupplierArrivals.bookingId, bookingId), isNull(bookingSupplierArrivals.arrivedAt)));
+export function plannedAfterMove(from: BookingTimes, to: BookingTimes, planned: PlannedVisit): PlannedVisit {
+  const startChange = to.startsAt.getTime() - from.startsAt.getTime();
+  const endChange = to.endsAt.getTime() - from.endsAt.getTime();
+  const move = startChange > 0 && endChange > 0 ? Math.min(startChange, endChange)
+    : startChange < 0 && endChange < 0 ? Math.max(startChange, endChange)
+      : 0;
+  return {
+    arrivesAt: new Date(planned.arrivesAt.getTime() + move),
+    leavesBy: planned.leavesBy === null ? null : new Date(planned.leavesBy.getTime() + move),
+  };
+}
+
+/**
+ * When the Diary, or a proposer, changes a booking's times, every arrival of
+ * the booking takes the planned times plannedAfterMove gives it, in the
+ * change's own transaction (the caller holds the booking FOR UPDATE, so the
+ * arrivals are taken after it, in the order every writer takes them). Marked
+ * in or not: the door's marks are their own columns, facts that stay as they
+ * were recorded, while the plan follows the booking, so a mistaken Arrived
+ * taken back after a move leaves the supplier where the move put them. Only
+ * an arrival whose times change moves its revision, so an office form open on
+ * one the change leaves alone is not made stale.
+ */
+export async function moveArrivalsWithBooking(conn: ArrivalConn, bookingId: string, from: BookingTimes, to: BookingTimes): Promise<void> {
+  if (from.startsAt.getTime() === to.startsAt.getTime() && from.endsAt.getTime() === to.endsAt.getTime()) return;
+  const planned = await conn
+    .select({ id: bookingSupplierArrivals.id, arrivesAt: bookingSupplierArrivals.arrivesAt, leavesBy: bookingSupplierArrivals.leavesBy })
+    .from(bookingSupplierArrivals)
+    .where(eq(bookingSupplierArrivals.bookingId, bookingId))
+    .orderBy(asc(bookingSupplierArrivals.id))
+    .for("update");
+  for (const row of planned) {
+    const shiftMs = plannedAfterMove(from, to, row).arrivesAt.getTime() - row.arrivesAt.getTime();
+    if (shiftMs === 0) continue;
+    // Shifted in the database, so the stored instants keep their precision.
+    const shift = sql`make_interval(secs => ${shiftMs / 1000}::double precision)`;
+    await conn.update(bookingSupplierArrivals)
+      .set({
+        arrivesAt: sql`${bookingSupplierArrivals.arrivesAt} + ${shift}`,
+        leavesBy: sql`${bookingSupplierArrivals.leavesBy} + ${shift}`,
+        revision: sql`${bookingSupplierArrivals.revision} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(bookingSupplierArrivals.id, row.id));
+  }
 }

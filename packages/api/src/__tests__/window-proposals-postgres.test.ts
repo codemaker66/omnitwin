@@ -269,8 +269,12 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     });
     await inside;
     const proposing = propose(f, f.client, "19:00", "23:30");
-    await waitingOnLocks();
-    release();
+    try {
+      await waitingOnLocks();
+    } finally {
+      // A poll that fails still lets the held transaction go.
+      release();
+    }
     const [rebound, proposal] = await Promise.all([rebinding, proposing]);
     expect(rebound).toMatchObject({ ok: true });
     expect(refused(proposal)).toMatchObject({ status: 409, code: "WINDOW_DECIDED" });

@@ -403,6 +403,8 @@ describe("the privacy policy", () => {
     const text = textOf("privacy");
     expect(text).toContain("Suppliers coming to an event");
     expect(text).toContain("a contact for the day and a short note");
+    // Who sees them: the venue's staff, and Venviewer's operators, whom the API admits too.
+    expect(text).toContain("These are seen by the venue's staff and by the people at Venviewer who run the service.");
     // The period comes from the one definition the nightly pass runs on (Blake, 12 November 2026).
     expect(text).toContain(`removed ${String(SUPPLIER_ARRIVAL_RETENTION.daysAfterBooking)} days after the booking ends`);
     // The names on the door marks are kept, and the page says so.

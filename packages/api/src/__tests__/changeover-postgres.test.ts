@@ -108,7 +108,7 @@ describe.skipIf(target === undefined)("what moves at a changeover, on migrated P
     const ownedA = await layout(hall, "TEST ONLY client A's layout", [{ asset: round, x: 4, z: 4 }], clientA);
     const ownedB = await layout(hall, "TEST ONLY client B's layout", [{ asset: round, x: 10, z: 4 }], clientB);
     return {
-      venueId, otherVenueId, hallkeeper, elsewhere, clientA, clientB, hall, round, lectern, layout,
+      venueId, otherVenueId, hallkeeper, elsewhere, clientA, clientB, hall, saloon, round, lectern, layout,
       wedding, conference, tasting, fours, threes, ownedA, ownedB,
     };
   }
@@ -187,6 +187,15 @@ describe.skipIf(target === undefined)("what moves at a changeover, on migrated P
       // Nothing of the other client's layout comes back: not its name, not its pieces.
       expect(theirs.body).not.toContain("client B");
       expect(theirs.body).not.toContain("TEST ONLY stage deck");
+    }
+  });
+
+  it("checks access before rooms: another client's layout in another room is refused by name, not told apart by room", async () => {
+    const f = await fixture();
+    const theirs = await f.layout(f.saloon, "TEST ONLY client B's saloon layout", [{ asset: f.round, x: 4, z: 4 }], f.clientB);
+    for (const [from, to] of [[f.ownedA, theirs], [theirs, f.ownedA]] as const) {
+      const refused = await ask(f, "clientA", from, to);
+      expect([refused.statusCode, configIdsOf(refused.body)]).toEqual([403, [theirs]]);
     }
   });
 

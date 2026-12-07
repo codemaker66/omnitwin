@@ -22,10 +22,10 @@ import type { SlotRequestsComponent } from "./lib/slot-requests-contract.js";
 import type { CrewOnPanel } from "./lib/turn-round-crew.js";
 import { StateIcon } from "./DayBoardRooms.js";
 import { ChangeoverSection } from "./DayBoardChangeover.js";
-import { SuppliersSection, type SupplierForms } from "./DayBoardSuppliers.js";
+import { SuppliersSection, type SupplierForms, type SupplierTaps } from "./DayBoardSuppliers.js";
 import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 import type { DayBoundary } from "./lib/board-day.js";
-import { ChangeList, MORE_WAITING, changeWhen, gotItLabel } from "./DayBoardChanges.js";
+import { ChangeList, MORE_WAITING, MORE_WAITING_ELSEWHERE, changeWhen, gotItLabel } from "./DayBoardChanges.js";
 
 // ---------------------------------------------------------------------------
 // The open slot, on the forest decision panel the desks use: the room's
@@ -199,24 +199,34 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
 }): ReactElement {
   const waiting = changes.changes;
   const seenRef = useRef<HTMLParagraphElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const wasSending = useRef(false);
-  // The button leaves with the changes it acknowledged; the keyboard's place
+  const focusInside = useRef(false);
+  const hadWaiting = useRef(waiting.length > 0);
+  // When the changes leave with the keyboard among them, whatever took them
+  // (this Got it, another device's, a quick Undo, a fold), the keyboard's place
   // goes to the line that says who has them, or to the panel's next step,
   // never to the document.
   useEffect(() => {
-    if (wasSending.current && !sending && waiting.length === 0) {
-      const active = document.activeElement;
-      if (active === null || active === document.body) {
-        if (seenRef.current !== null) seenRef.current.focus();
-        else focusAfter();
-      }
-    }
+    const left = hadWaiting.current && waiting.length === 0;
+    hadWaiting.current = waiting.length > 0;
+    const handOver = left && (focusInside.current || (wasSending.current && !sending));
     wasSending.current = sending;
+    if (!handOver) return;
+    focusInside.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      if (seenRef.current !== null) seenRef.current.focus();
+      else focusAfter();
+    }
   }, [sending, waiting.length, focusAfter]);
   // Second in both arrangements below, so it stays the one element, and the
   // one live region, as changes come and go.
   const status = <p className="dayboard-changes-status" aria-live="polite">{note ?? ""}</p>;
-  const more = changes.truncated === true ? <p className="dayboard-changes-more">{MORE_WAITING}</p> : null;
+  // A slot that lists none of the event's changes says where they are.
+  const more = changes.truncated === true
+    ? <p className="dayboard-changes-more">{waiting.length === 0 ? MORE_WAITING_ELSEWHERE : MORE_WAITING}</p>
+    : null;
   const unreadLine = unread
     ? <p className="dayboard-changes-unread">What changed could not be read just now; this is as last read.</p>
     : null;
@@ -231,7 +241,14 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
   }
   return (
     <>
-      <section className="dayboard-changes dayboard-detail-section" aria-label="What changed">
+      <section
+        ref={sectionRef}
+        className="dayboard-changes dayboard-detail-section"
+        aria-label="What changed"
+        onFocus={() => { focusInside.current = true; }}
+        // Removed with its section, the button's blur names no next element: still inside.
+        onBlur={(event) => { if (event.relatedTarget !== null) focusInside.current = sectionRef.current?.contains(event.relatedTarget) === true; }}
+      >
         <h3 className="dayboard-detail-heading">What changed</h3>
         <ChangeList changes={waiting} timeZone={timeZone} nowMs={nowMs} />
         {more}
@@ -302,6 +319,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
     readonly actions: SupplierArrivalsApi;
     /** The office's open forms, kept above the panel for each board day and booking. */
     readonly forms: SupplierForms;
+    /** Who the floor tapped on each board day, kept above the panel. */
+    readonly taps: SupplierTaps;
   } | null;
 }): ReactElement {
   const occasion = occasionLabel(slot.eventType);
@@ -424,6 +443,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           canMark={suppliers.canMark}
           actions={suppliers.actions}
           forms={suppliers.forms}
+          taps={suppliers.taps}
         />
       )}
       {/* What the room was seen doing (S5): the latest fact, and the next

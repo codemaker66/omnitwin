@@ -76,3 +76,7 @@ ALTER TABLE "event_plan_changes"
 -- them or an acknowledgement asks what replaced one.
 CREATE INDEX "event_plan_changes_booking_move_idx" ON "event_plan_changes" ("source_id", "created_at")
   WHERE "move_chain_id" IS NOT NULL;
+--> statement-breakpoint
+-- The five-second limit was for this file alone; anything after it in the
+-- same migration run waits as the migrator itself allows.
+SET LOCAL lock_timeout TO DEFAULT;

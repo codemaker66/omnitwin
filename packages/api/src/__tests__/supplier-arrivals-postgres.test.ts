@@ -165,17 +165,22 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
 
   /**
    * A Diary move of a booking in the order updateBookingCore makes it: the
-   * booking FOR UPDATE, then its arrivals not yet marked moved by `deltaMs`
-   * (the service's own moveArrivalsWithBooking), then the commit. It holds the
-   * booking until `moveOn` is called, so a test decides what meets it there.
+   * booking FOR UPDATE, then its arrivals moved with the whole booking by
+   * `deltaMs` (the service's own moveArrivalsWithBooking), then the commit. It
+   * holds the booking until `moveOn` is called, so a test decides what meets
+   * it there.
    */
   async function diaryMoveHolding(bookingId: string, deltaMs: number): Promise<{ readonly moveOn: () => void; readonly done: Promise<void> }> {
     const held = gate();
     const done = db.transaction(async (tx) => {
-      await tx.select({ id: schema.bookings.id }).from(schema.bookings).where(eq(schema.bookings.id, bookingId)).for("update");
+      const [from] = await tx.select({ startsAt: schema.bookings.startsAt, endsAt: schema.bookings.endsAt })
+        .from(schema.bookings).where(eq(schema.bookings.id, bookingId)).for("update");
+      if (from === undefined) throw new Error("booking not found");
       held.enter();
       await held.open;
-      await moveArrivalsWithBooking(tx, bookingId, deltaMs);
+      await moveArrivalsWithBooking(tx, bookingId, from, {
+        startsAt: new Date(from.startsAt.getTime() + deltaMs), endsAt: new Date(from.endsAt.getTime() + deltaMs),
+      });
     });
     // Its outcome is read with allSettled; this only keeps a failure from going unhandled meanwhile.
     done.catch(() => undefined);
@@ -406,22 +411,57 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect((await stored(made.id)).entrance).toBe("the Saloon's side door");
   });
 
-  it("takes no supplier for a booking of interest only, which no board shows", async () => {
+  it("takes no supplier for a booking of interest only, which no board shows, except one already in the building", async () => {
     const f = await fixture();
     const { tonight, made } = await dueTonight(f);
     const read = (): Promise<Called> => call(f, "hallkeeper", "GET", `/venues/${f.venueId}/supplier-arrivals?${around(tonight.startsAt)}`);
+    // Clyde Staging is marked in before the booking is turned back to interest only.
+    const inside = (await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
+      bookingId: tonight.id, supplierName: "Clyde Staging", arrivesAt: new Date(tonight.startsAt.getTime() - HOUR).toISOString(), leavesBy: null,
+    }))).data as SupplierArrival;
+    expect((await call(f, "hallkeeper", "POST", `/venues/${f.venueId}/supplier-arrivals/${inside.id}/arrived`)).status).toBe(200);
     await db.update(schema.bookings).set({ kind: "prospect" }).where(eq(schema.bookings.id, tonight.id));
-    // The floor reads none and marks none, as it reads no such booking on the board.
-    expect((await read()).data).toEqual([]);
+    // The floor reads none and marks none, as it reads no such booking on the
+    // board; but someone in the building stays read, to be marked gone.
+    expect(ids(await read())).toEqual([inside.id]);
     expect((await call(f, "hallkeeper", "POST", `/venues/${f.venueId}/supplier-arrivals/${made.id}/arrived`)).status).toBe(404);
-    // The office adds none, and is told why.
+    // The office adds none and changes none, and is told why.
     const added = await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
       bookingId: tonight.id, arrivesAt: new Date(tonight.startsAt.getTime() - HOUR).toISOString(), leavesBy: null,
     }));
     expect([added.status, added.code]).toEqual([409, "BOOKING_INTEREST_ONLY"]);
+    const changed = await call(f, "admin", "PATCH", `/venues/${f.venueId}/supplier-arrivals/${made.id}`, { expectedRevision: 1, entrance: "the front door" });
+    expect([changed.status, changed.code]).toEqual([409, "BOOKING_INTEREST_ONLY"]);
+    expect((await stored(made.id)).entrance).toBe("the Saloon's side door");
+    const gone = await call(f, "porter", "POST", `/venues/${f.venueId}/supplier-arrivals/${inside.id}/left`);
+    expect([gone.status, (gone.data as SupplierArrival).leftByName]).toEqual([200, "Ngozi"]);
+    expect((await read()).data).toEqual([]);
   });
 
-  it("keeps a supplier marked in on the board whatever becomes of the booking, to be marked gone, and that taken back", async () => {
+  it("waits for a Diary move of its booking before changing an arrival, and refuses the change as stale once the move has moved the supplier", async () => {
+    const f = await fixture();
+    const made = (await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f))).data as SupplierArrival;
+    const pending: { change?: Promise<Called> } = {};
+    await db.transaction(async (tx) => {
+      // The wedding moves a day later; the move holds the booking until it commits.
+      const moved = await updateBookingCore(tx, office(f), f.dinner.id, {
+        startsAt: new Date(f.start.getTime() + DAY).toISOString(), endsAt: new Date(f.start.getTime() + DAY + 6 * HOUR).toISOString(),
+      });
+      expect(moved.ok).toBe(true);
+      // Meanwhile a colleague changes the florist's door from the copy they opened.
+      pending.change = call(f, "admin", "PATCH", `/venues/${f.venueId}/supplier-arrivals/${made.id}`, { expectedRevision: 1, entrance: "the kitchen lift" });
+      expect(await settlesWithin(pending.change, 300)).toBe(false);
+    });
+    if (pending.change === undefined) throw new Error("the change was not sent");
+    const changed = await pending.change;
+    // The move went first and moved the florist: the change was made from an older copy.
+    expect([changed.status, changed.code]).toEqual([409, "STALE_ARRIVAL"]);
+    expect(await stored(made.id)).toMatchObject({ entrance: "the Saloon's side door", revision: 2, arrivesAt: new Date(Date.parse(made.arrivesAt) + DAY) });
+  });
+
+  // The API's read only: in this release the board shows them only while
+  // their booking has a slot on the shown day (docs/engineering/supplier-arrivals.md).
+  it("keeps a supplier marked in in the floor's read whatever becomes of the booking, to be marked gone, and that taken back", async () => {
     const f = await fixture();
     const { tonight, made } = await dueTonight(f, "Clyde Staging");
     const url = `/venues/${f.venueId}/supplier-arrivals/${made.id}`;
@@ -529,11 +569,12 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect([late.status, late.code]).toEqual([400, "ARRIVAL_OUTSIDE_BOOKING"]);
   });
 
-  it("moves the arrivals not yet marked with their booking when the Diary moves it", async () => {
+  it("moves every arrival's planned times with their booking when the Diary moves it, and leaves the door's marks as recorded", async () => {
     const f = await fixture();
     const due = (await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f))).data as SupplierArrival;
     const inAlready = (await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, { supplierName: "Already in" }))).data as SupplierArrival;
-    await db.update(schema.bookingSupplierArrivals).set({ arrivedAt: new Date(), arrivedByName: "Jamie" })
+    const markedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await db.update(schema.bookingSupplierArrivals).set({ arrivedAt: markedAt, arrivedByName: "Jamie" })
       .where(eq(schema.bookingSupplierArrivals.id, inAlready.id));
     const moved = await updateBookingCore(db, office(f), f.dinner.id, {
       startsAt: new Date(f.start.getTime() - DAY).toISOString(), endsAt: new Date(f.start.getTime() - DAY + 6 * HOUR).toISOString(),
@@ -543,11 +584,127 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect(after.arrivesAt.toISOString()).toBe(new Date(Date.parse(due.arrivesAt) - DAY).toISOString());
     expect(after.leavesBy?.toISOString()).toBe(new Date(Date.parse(due.leavesBy ?? "") - DAY).toISOString());
     expect(after.revision).toBe(2);
-    expect((await stored(inAlready.id)).arrivesAt.toISOString()).toBe(inAlready.arrivesAt);
+    // Marked in or not, the plan moves; the mark is a fact and stays.
+    const marked = await stored(inAlready.id);
+    expect(marked.arrivesAt.toISOString()).toBe(new Date(Date.parse(inAlready.arrivesAt) - DAY).toISOString());
+    expect(marked).toMatchObject({ arrivedAt: markedAt, arrivedByName: "Jamie", revision: 2 });
     // The day before now reads the moved arrival, and a door change is not re-judged on its times.
     const dayBefore = await call(f, "hallkeeper", "GET", `/venues/${f.venueId}/supplier-arrivals?${window(f, -2 * DAY, 0)}`);
     expect(ids(dayBefore)).toContain(due.id);
     expect((await call(f, "admin", "PATCH", `/venues/${f.venueId}/supplier-arrivals/${due.id}`, { expectedRevision: 2, entrance: "the kitchen lift" })).status).toBe(200);
+  });
+
+  it("keeps every supplier at the time agreed with them when the Diary changes only the booking's start or only its end, and when it changes them back", async () => {
+    const f = await fixture();
+    // A wedding from 14:00 to 01:00.
+    const start = new Date(evening(5).getTime() - 4 * HOUR);
+    const [wedding] = await insertBoundBookings(db, [{
+      venueId: f.venueId, spaceId: f.dinner.spaceId, kind: "ink", title: "TEST ONLY wedding", eventType: "wedding", createdBy: f.people.admin,
+      startsAt: start, endsAt: new Date(start.getTime() + 11 * HOUR),
+    }]);
+    if (wedding === undefined) throw new Error("booking not made");
+    const add = async (supplierName: string, arrivesIn: number, leavesIn: number | null): Promise<SupplierArrival> => {
+      const made = await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
+        bookingId: wedding.id, supplierName,
+        arrivesAt: new Date(start.getTime() + arrivesIn).toISOString(),
+        leavesBy: leavesIn === null ? null : new Date(start.getTime() + leavesIn).toISOString(),
+      }));
+      expect(made.status, supplierName).toBe(201);
+      return made.data as SupplierArrival;
+    };
+    const chairs = await add("Govan Hire (delivery)", -6 * HOUR, -5 * HOUR); // 08:00 to 09:00
+    const florist = await add("Thistle & Fern Flowers", -3 * HOUR, -HOUR); // 11:00 to 13:00
+    const band = await add("The Kelvin Reelers", 5 * HOUR, 10.5 * HOUR); // 19:00 to 00:30
+    const collection = await add("Govan Hire (collection)", 11.5 * HOUR, null); // 01:30
+    const where = async (made: SupplierArrival) => {
+      const row = await stored(made.id);
+      return [row.arrivesAt.toISOString(), row.leavesBy?.toISOString() ?? null, row.revision];
+    };
+    const everyone = [chairs, florist, band, collection];
+    // As agreed with them: their own times, and no change to them (an office
+    // form open on one is not made stale).
+    const asAgreed = everyone.map((made) => [made.arrivesAt, made.leavesBy, 1]);
+    const agreed = async (): Promise<unknown[]> => Promise.all(everyone.map(where));
+    const change = async (times: { startsAt?: string; endsAt?: string }): Promise<void> => {
+      expect((await updateBookingCore(db, office(f), wedding.id, times)).ok).toBe(true);
+    };
+
+    // The couple ask for the room from 10:00; the office changes the start alone.
+    await change({ startsAt: new Date(start.getTime() - 4 * HOUR).toISOString() });
+    expect(await agreed()).toEqual(asAgreed);
+    // Then the evening is to finish at midnight; the office changes the end alone.
+    await change({ endsAt: new Date(start.getTime() + 10 * HOUR).toISOString() });
+    expect(await agreed()).toEqual(asAgreed);
+    // And thinks better of each, one at a time: everyone is where they were.
+    await change({ endsAt: new Date(start.getTime() + 11 * HOUR).toISOString() });
+    await change({ startsAt: start.toISOString() });
+    expect(await agreed()).toEqual(asAgreed);
+  });
+
+  it("keeps every supplier at the time agreed with them when a proposer changes only their proposal's start or only its end, and when they change them back", async () => {
+    const f = await fixture();
+    const eventId = randomUUID();
+    await db.insert(schema.events).values({ id: eventId, venueId: f.venueId, name: "TEST ONLY proposed reception", eventType: "dinner", createdBy: f.people.admin, guestCount: 90 });
+    const proposer = { id: f.people.admin, name: "Elaine", role: "admin", venueId: f.venueId, platformRole: "none" as const };
+    const start = evening(6);
+    const propose = (startOffset: number, endOffset: number) => proposeWindowCore(db, proposer, eventId, {
+      spaceId: f.dinner.spaceId, idempotencyKey: randomUUID(),
+      startsAt: new Date(start.getTime() + startOffset).toISOString(), endsAt: new Date(start.getTime() + endOffset).toISOString(),
+    });
+    const proposed = await propose(0, 4 * HOUR); // 18:00 to 22:00
+    if (!proposed.ok) throw new Error(`proposal refused: ${proposed.code}`);
+    const bookingId = proposed.slot.bookingId;
+    const add = async (supplierName: string, arrivesIn: number, leavesIn: number | null): Promise<SupplierArrival> => {
+      const made = await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
+        bookingId, supplierName,
+        arrivesAt: new Date(start.getTime() + arrivesIn).toISOString(),
+        leavesBy: leavesIn === null ? null : new Date(start.getTime() + leavesIn).toISOString(),
+      }));
+      expect(made.status, supplierName).toBe(201);
+      return made.data as SupplierArrival;
+    };
+    const setUp = await add("Clydeside Kitchen Co.", -3 * HOUR, -2 * HOUR); // 15:00 to 16:00
+    const band = await add("The Kelvin Reelers", HOUR, null); // 19:00
+    const collection = await add("Govan Hire (collection)", 5 * HOUR, null); // 23:00
+    const where = async (made: SupplierArrival) => {
+      const row = await stored(made.id);
+      return [row.arrivesAt.toISOString(), row.leavesBy?.toISOString() ?? null, row.revision];
+    };
+    const everyone = [setUp, band, collection];
+    const asAgreed = everyone.map((made) => [made.arrivesAt, made.leavesBy, 1]);
+    const agreed = async (): Promise<unknown[]> => Promise.all(everyone.map(where));
+
+    // The proposer asks for the room from 17:00, the end unchanged.
+    expect((await propose(-HOUR, 4 * HOUR)).ok).toBe(true);
+    expect(await agreed()).toEqual(asAgreed);
+    // Then to finish at 21:00, the start unchanged.
+    expect((await propose(-HOUR, 3 * HOUR)).ok).toBe(true);
+    expect(await agreed()).toEqual(asAgreed);
+    // Then back, one edge at a time.
+    expect((await propose(-HOUR, 4 * HOUR)).ok).toBe(true);
+    expect((await propose(0, 4 * HOUR)).ok).toBe(true);
+    expect(await agreed()).toEqual(asAgreed);
+  });
+
+  it("moves the planned time of a supplier marked in with their booking, so a mistaken Arrived taken back after a move leaves them where the move put them", async () => {
+    const f = await fixture();
+    const { tonight, made } = await dueTonight(f);
+    const url = `/venues/${f.venueId}/supplier-arrivals/${made.id}`;
+    // Marked in by mistake, before anyone came.
+    const tapped = (await call(f, "hallkeeper", "POST", `${url}/arrived`)).data as SupplierArrival;
+    expect(tapped.arrivedByName).toBe("Jamie");
+    // The office moves the whole booking an hour later.
+    const moved = await updateBookingCore(db, office(f), tonight.id, {
+      startsAt: new Date(tonight.startsAt.getTime() + HOUR).toISOString(), endsAt: new Date(tonight.endsAt.getTime() + HOUR).toISOString(),
+    });
+    expect(moved.ok).toBe(true);
+    const later = new Date(Date.parse(made.arrivesAt) + HOUR).toISOString();
+    // The plan moves; the door's mark stays as it was recorded.
+    expect(await stored(made.id)).toMatchObject({ arrivedAt: new Date(tapped.arrivedAt ?? ""), arrivedByName: "Jamie", revision: 2 });
+    expect((await stored(made.id)).arrivesAt.toISOString()).toBe(later);
+    // Taken back: not marked in, and due where the move put them.
+    const undone = await call(f, "hallkeeper", "DELETE", `${url}/arrived`);
+    expect(undone.data).toMatchObject({ arrivedAt: null, arrivedByName: null, arrivesAt: later });
   });
 
   it("moves an arrival as far as its booking across the night the clocks go back, keeping its place beside it", async () => {
@@ -575,7 +732,7 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect(row.leavesBy?.toISOString()).toBe("2030-11-02T13:00:00.000Z");
   });
 
-  it("moves the arrivals not yet marked with a proposal its proposer moves", async () => {
+  it("moves every arrival's planned times with a proposal its proposer moves", async () => {
     const f = await fixture();
     const eventId = randomUUID();
     await db.insert(schema.events).values({ id: eventId, venueId: f.venueId, name: "TEST ONLY proposed dinner", eventType: "dinner", createdBy: f.people.admin, guestCount: 80 });
@@ -600,7 +757,9 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect(after.arrivesAt.toISOString()).toBe(new Date(Date.parse(due.arrivesAt) + DAY).toISOString());
     expect(after.leavesBy?.toISOString()).toBe(new Date(Date.parse(due.leavesBy ?? "") + DAY).toISOString());
     expect(after.revision).toBe(2);
-    expect((await stored(inAlready.id)).arrivesAt.toISOString()).toBe(inAlready.arrivesAt);
+    const marked = await stored(inAlready.id);
+    expect(marked.arrivesAt.toISOString()).toBe(new Date(Date.parse(inAlready.arrivesAt) + DAY).toISOString());
+    expect(marked.arrivedByName).toBe("Jamie");
   });
 
   it("moves a proposal's suppliers from where the hold stands under its lock, when a Diary move lands between the proposal's read and that lock", async () => {
@@ -746,6 +905,11 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
       "INSERT INTO booking_supplier_arrival_events (venue_id, booking_id, arrival_id, supplier_name, action, actor_name) VALUES ($1, $2, $3, 'x', 'removed', 'Elaine')",
       [f.venueId, tonight.id, removable.id],
     ))).toBe("23514");
+    // And holds only the door's own actions.
+    expect(await sqlState(pool.query(
+      "INSERT INTO booking_supplier_arrival_events (venue_id, booking_id, arrival_id, supplier_name, action, actor_name) VALUES ($1, $2, $3, 'x', 'opened', 'Elaine')",
+      [f.venueId, tonight.id, removable.id],
+    ))).toBe("23514");
 
     // Gone for someone nobody marked in marks them in too, by the same hand at
     // the same moment, and the history holds that arrival as well as the Gone.
@@ -804,6 +968,16 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     // stays as the record of who was in the building (Blake, 12 November 2026).
     await pool.query("DELETE FROM users WHERE id = $1", [f.people.hallkeeper]);
     expect(await stored(id)).toMatchObject({ arrivedByUserId: null, arrivedByName: "Jamie", leftByUserId: f.people.porter, leftByName: "Ngozi" });
+
+    // And from the door's history of a booking the venue keeps: the account
+    // goes, the name stays.
+    const kept = await dueTonight(f, "The Kelvin Reelers");
+    expect((await call(f, "porter", "POST", `/venues/${f.venueId}/supplier-arrivals/${kept.made.id}/arrived`)).status).toBe(200);
+    await pool.query("DELETE FROM users WHERE id = $1", [f.people.porter]);
+    const history = await db.select().from(schema.bookingSupplierArrivalEvents).where(eq(schema.bookingSupplierArrivalEvents.arrivalId, kept.made.id));
+    expect(history.map((row) => [row.action, row.actorUserId, row.actorName])).toEqual([["arrived", null, "Ngozi"]]);
+    expect(await stored(kept.made.id)).toMatchObject({ arrivedByUserId: null, arrivedByName: "Ngozi" });
+    expect(await stored(id)).toMatchObject({ leftByUserId: null, leftByName: "Ngozi" });
   });
 
   it("clears a supplier's contact and note a year after the booking ends, keeps the rest and the door marks, and runs twice without harm", async () => {
@@ -829,11 +1003,18 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     }).returning();
     if (old === undefined || recent === undefined) throw new Error("arrivals not made");
 
-    // The rehearsal says what would go and changes nothing.
-    expect(await clearLapsedSupplierContacts(db, { now: passAt, dryRun: true })).toEqual({ dryRun: true, arrivals: 1 });
+    // The rehearsal says what would go and changes nothing. The pass reads
+    // the whole database, so a run on a database reused from days before
+    // also counts that run's arrivals: the counts are at least this case's
+    // own, and the rows themselves say what happened to them.
+    const rehearsed = await clearLapsedSupplierContacts(db, { now: passAt, dryRun: true });
+    expect(rehearsed.dryRun).toBe(true);
+    expect(rehearsed.arrivals).toBeGreaterThanOrEqual(1);
     expect(await stored(old.id)).toMatchObject({ contact: "Siobhan 07700 900123", note: "Five players", revision: 1 });
 
-    expect(await clearLapsedSupplierContacts(db, { now: passAt })).toEqual({ dryRun: false, arrivals: 1 });
+    const cleared = await clearLapsedSupplierContacts(db, { now: passAt });
+    expect(cleared.dryRun).toBe(false);
+    expect(cleared.arrivals).toBeGreaterThanOrEqual(1);
     expect(await stored(old.id)).toMatchObject({
       contact: null, note: null, revision: 2,
       // The venue's record stays: who, when, which door, and who marked them in and out.

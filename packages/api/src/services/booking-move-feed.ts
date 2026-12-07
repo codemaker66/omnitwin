@@ -12,6 +12,7 @@ import {
   eventPlanChanges,
   eventPlanNotificationReads,
   eventPlanNotifications,
+  events,
   spaces,
 } from "../db/schema.js";
 import { recordEventPlanChange } from "./event-plan-lifecycle.js";
@@ -442,6 +443,11 @@ async function untoldRun(db: Connection, input: BookingMoveInput): Promise<Untol
  */
 export async function recordBookingMove(db: Connection, input: BookingMoveInput): Promise<boolean> {
   if (samePlace(input.before, input.after)) return false;
+
+  // The event first, whatever moved: Got it takes it FOR KEY SHARE before its
+  // change, and an erasure FOR UPDATE, so every writer takes the event before
+  // its changes and none waits on the other in the opposite order.
+  await db.select({ id: events.id }).from(events).where(eq(events.id, input.eventId)).for("no key update");
 
   // This booking's moves still waiting for the floor, oldest first, held: a
   // Got it racing this move either commits first (and is seen just below) or

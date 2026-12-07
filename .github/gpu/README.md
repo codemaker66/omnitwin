@@ -231,6 +231,12 @@ to 432 and the CPU partition from 422 to 427. On 22 November 2026 the spec reads
 the new chrome's line in its receipt and its Keep mine case goes on to a reload
 that puts a table back; no identity changed, and the admission's source commit
 and hashes were taken again from that spec.
+The next, on 7 December 2026, adds one ordinary case to the Day Board's spec for
+what changed (the release lead's re-review of #361): a Diary move's waiting
+change marks its slot, the panel says its Was and Now, and Got it pressed from
+the keyboard stays pressable and keeps the keyboard while it sends, then hands it
+to the line saying who has the changes (`day-board.spec.ts`); this changes the
+inventory from 432 to 433 and the CPU partition from 427 to 428.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

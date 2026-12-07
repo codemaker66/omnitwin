@@ -9,6 +9,10 @@ import { countWord, listed, type SummaryPart } from "./day-board-rooms.js";
 // they were due, and stops being said once they would have left (three hours
 // on, when no leaving time was given): by then it is the office's call, not
 // the floor's. The panel's door line uses the same rule, so the two agree.
+// It reads only the board's day as read, which ends at the next boundary
+// hour: in the hour before the board turns, a supplier due just after it
+// (the next board day's first hour) is not yet said to be due within the
+// hour, and is from the turn.
 // ---------------------------------------------------------------------------
 
 export const ARRIVAL_LATE_AFTER_MS = 10 * 60_000;

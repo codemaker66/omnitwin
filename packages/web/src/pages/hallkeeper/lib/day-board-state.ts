@@ -776,9 +776,11 @@ export function deriveDayBoard(
       // ended is the short turn-round the board exists to show.
       let previous: (typeof entries)[number] | undefined;
       const earlier = entries.slice(0, index).filter((candidate) => entry.kind === "viewing" || candidate.kind !== "viewing");
+      // On equal ends the earlier-starting booking holds the room: a closing
+      // talk that ends with its exhibition leaves the exhibition's room.
       for (const candidate of earlier) {
         if (Date.parse(candidate.endsAt) > startsAtMs) continue;
-        if (previous === undefined || Date.parse(candidate.endsAt) >= Date.parse(previous.endsAt)) previous = candidate;
+        if (previous === undefined || Date.parse(candidate.endsAt) > Date.parse(previous.endsAt)) previous = candidate;
       }
       // A booking that took the room after that one left and runs on past this
       // one (an exhibition that opened after the breakfast, with a talk inside
@@ -786,10 +788,16 @@ export function deriveDayBoard(
       // changeover of its own. A 1st and 2nd option for the same hours are
       // alternatives, neither inside the other, so each still runs from the
       // booking before both.
+      // Every booking under way by this one's doors counts, not only those the
+      // read happens to list before it.
       if (previous !== undefined) {
         const left = Date.parse(previous.endsAt);
         const endsMs = Date.parse(entry.endsAt);
-        if (earlier.some((candidate) => Date.parse(candidate.startsAt) >= left && Date.parse(candidate.endsAt) > endsMs)) previous = undefined;
+        const holds = entries.some((candidate) => candidate !== entry
+          && (entry.kind === "viewing" || candidate.kind !== "viewing")
+          && Date.parse(candidate.startsAt) >= left && Date.parse(candidate.startsAt) <= startsAtMs
+          && Date.parse(candidate.endsAt) > endsMs);
+        if (holds) previous = undefined;
       }
       let gapBefore: LaneGap | null = null;
       let changeover: string | null = null;
