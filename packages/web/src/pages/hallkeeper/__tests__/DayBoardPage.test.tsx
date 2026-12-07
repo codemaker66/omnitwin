@@ -2650,6 +2650,12 @@ describe("DayBoardPage: who comes to the building", () => {
     moved = true;
     act(() => { liveUpdate.current?.(); });
     await waitFor(() => { expect(screen.queryByRole("region", { name: "Suppliers" })).toBeNull(); });
+    // With no panel open for it, the dinner's own suppliers are read no more as the day is.
+    const bookingReads = arrivalsApi.listBooking.mock.calls.length;
+    const dayReads = arrivalsApi.list.mock.calls.length;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(arrivalsApi.list.mock.calls.length).toBeGreaterThan(dayReads); });
+    expect(arrivalsApi.listBooking.mock.calls.length).toBe(bookingReads);
     const words = "Dinner is no longer on this day, so the change to Govan Hire was not saved.";
     const said = await screen.findByText((_, element) => element?.tagName === "P" && element.textContent === words);
     // Announced by the notices' live region; the keyboard is on its OK, which the words describe.

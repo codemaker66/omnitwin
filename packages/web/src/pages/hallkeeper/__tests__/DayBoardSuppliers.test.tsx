@@ -793,6 +793,40 @@ describe("SuppliersSection: a supplier due on a day the booking does not cover",
     expect(screen.queryByText("Clyde Staging")).toBeNull();
   });
 
+  it("keeps a change open while the day's read and the booking's, landing apart, disagree about whether the supplier is on the day shown", () => {
+    const noteUnsaved = vi.fn();
+    // A colleague puts the crew on Saturday: the booking's read has it first.
+    const moved = { ...crew, arrivesAt: at("10:00"), leavesBy: at("13:00"), revision: 2 };
+    const first = show({ slot: FAIR, canPlan: true, api: actions({ noteUnsaved, ofBooking: ofBooking([crew]) }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Clyde Staging" }));
+    first.view.rerender(<SuppliersSection {...first.props} actions={{ ...first.props.actions, ofBooking: ofBooking([moved]) }} />);
+    expect(noteUnsaved).not.toHaveBeenCalled();
+    first.view.rerender(<SuppliersSection {...first.props} arrivals={[moved]} actions={{ ...first.props.actions, ofBooking: ofBooking([moved]) }} />);
+    expect(screen.getByRole("form", { name: "Change Clyde Staging" })).toBeTruthy();
+    cleanup();
+    // A colleague puts the band on Friday, a day the booking does not cover: the day's read has it first.
+    const band = arrival();
+    const friday = { ...band, arrivesAt: at("20:30", "13"), leavesBy: at("23:00", "13"), revision: 2 };
+    const second = show({ slot: FAIR, canPlan: true, arrivals: [band], api: actions({ noteUnsaved, ofBooking: ofBooking([band]) }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change The Kelvin Reelers" }));
+    second.view.rerender(<SuppliersSection {...second.props} arrivals={[]} />);
+    expect(noteUnsaved).not.toHaveBeenCalled();
+    second.view.rerender(<SuppliersSection {...second.props} arrivals={[]} actions={{ ...second.props.actions, ofBooking: ofBooking([friday]) }} />);
+    expect(within(screen.getByRole("list", { name: "Due on days this booking does not cover" })).getByRole("form", { name: "Change The Kelvin Reelers" })).toBeTruthy();
+    expect(noteUnsaved).not.toHaveBeenCalled();
+  });
+
+  it("keeps a change open while the day's bookings are read again, as its booking may be leaving the day, which the page says", () => {
+    const noteUnsaved = vi.fn();
+    const { props, view } = show({ arrivals: [arrival({ supplierName: "Govan Hire" })], canPlan: true, api: actions({ noteUnsaved }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Govan Hire" }));
+    view.rerender(<SuppliersSection {...props} arrivals={[]} dayReading />);
+    expect(noteUnsaved).not.toHaveBeenCalled();
+    // Read, and the booking still on the day: the supplier left it, and the panel says so.
+    view.rerender(<SuppliersSection {...props} arrivals={[]} dayReading={false} />);
+    expect(noteUnsaved).toHaveBeenCalledWith(SLOT.bookingId, "Govan Hire");
+  });
+
   it("keeps a change on them while their booking's read is read afresh, and closes it with words once a read no longer holds them", () => {
     const noteUnsaved = vi.fn();
     const { props, view } = show({ slot: FAIR, canPlan: true, api: actions({ noteUnsaved, ofBooking: ofBooking([crew]) }) });

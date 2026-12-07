@@ -321,6 +321,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
     readonly forms: SupplierForms;
     /** Who the floor tapped on each board day, or whose change was refused as stale, kept above the panel. */
     readonly taps: SupplierTaps;
+    /** The day's bookings are being read again. */
+    readonly dayReading?: boolean;
   } | null;
 }): ReactElement {
   const occasion = occasionLabel(slot.eventType);
@@ -444,6 +446,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           actions={suppliers.actions}
           forms={suppliers.forms}
           taps={suppliers.taps}
+          dayReading={suppliers.dayReading}
         />
       )}
       {/* What the room was seen doing (S5): the latest fact, and the next

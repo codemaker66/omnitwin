@@ -147,36 +147,39 @@ arrival is the floor's record of the door.
   boundary hour is read (`useDayBoundary`).
 - **Due on a day the booking does not cover.** A change of the booking's
   length leaves a supplier at the time agreed with them (above), which may be
-  a day the booking is no longer on, where no day's read finds them beside
-  it. So the open booking's arrivals are read by its id as well
-  (`GET ?bookingId=`: the floor's access, the venue's scope and the day
-  read's rules: a booking off the Diary or of interest only reads none but
-  anyone still in, and another venue's booking reads as having none). On each
-  of the booking's days its panel names every supplier nobody has marked in
-  whose board day the booking is not on, as the board reads a day (its date's
-  midnight to the next boundary hour, any booking overlapping it): "Due Thu
-  12 Nov at 07:00, a day this booking does not cover". The office's Change
-  types their times for the day shown, as its form says back, and Remove
-  takes them off; the floor sees them, with no door to mark. Anyone marked
-  in is a fact of the day they came and is not named there.
+  a day the booking is no longer on, where no day's read finds them beside it.
+  So the arrivals of the booking whose slot is open on the day shown are read
+  by its id as well (`GET ?bookingId=`: the floor's access, the venue's scope
+  and the day read's rules: a booking off the Diary or of interest only reads
+  none but anyone still in, and another venue's booking reads as having none).
+  On each of the booking's days its panel names every supplier nobody has
+  marked in whose board day the booking is not on, as the board reads a day
+  (its date's midnight to the next boundary hour, any booking overlapping it):
+  "Due Thu 12 Nov at 07:00, a day this booking does not cover". The office's
+  Change types their times for the day shown, as its form says back, and
+  Remove takes them off; the floor sees them, with no door to mark. Anyone
+  marked in is a fact of the day they came and is not named there.
 - **Open forms.** The office's open add or change form, with what is typed in
   it and an add's key, is kept above the panel for its board day and booking
   (`useSupplierForms`, held by the page). A panel drawn afresh, as when the
   day is read again once a late boundary hour arrives, opens it as it was
   left; Cancel, or a change made, lets it go. A supplier whose change form is
-  open stays listed while the day's read holds them, even past the rules
-  above (a late window that ends meanwhile). Once a read that stands no
-  longer holds them (a colleague removed them, a move took them off the day
-  while the booking stays on it), the form closes, the booking's line says
-  the change was not saved, and the keyboard goes to "Add a supplier"; a
-  Save already out is left to its own answer. When the booking itself leaves
-  the day (moved in the Diary, cancelled), its panel closes with its slot:
-  once the day's read stands, the page lets every form kept for it that day
-  go and says so among the left-the-day notices ("Dinner is no longer on
-  this day, so the change to Govan Hire was not saved", or for an add with
-  anything typed, "... was not added"), until its OK puts it away; the
-  keyboard comes to that OK if the closing panel dropped it. The forms and
-  these notices last as long as the page.
+  open stays listed while the day's read holds them, even past the rules above
+  (a late window that ends meanwhile). Once a read that stands no longer holds
+  them (a colleague removed them, a move took them off the day while the
+  booking stays on it), the form closes, the booking's line says the change
+  was not saved, and the keyboard goes to "Add a supplier"; a Save already out
+  is left to its own answer. It waits while the day's bookings are being read
+  again, as the booking may be leaving the day, and while the day's read and
+  the booking's, landing apart, disagree (the booking's holding the supplier
+  within the day's read, which does not). When the booking itself leaves the
+  day (moved in the Diary, cancelled), its panel closes with its slot: once
+  the day's read stands, the page lets every form kept for it that day go and
+  says so among the left-the-day notices ("Dinner is no longer on this day, so
+  the change to Govan Hire was not saved", or for an add with anything typed,
+  "... was not added"), until its OK puts it away; the keyboard comes to that
+  OK if the closing panel dropped it. The forms and these notices last as long
+  as the page.
 
 ## Limits in this release
 

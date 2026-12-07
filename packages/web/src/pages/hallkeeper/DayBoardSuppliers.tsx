@@ -3,7 +3,7 @@ import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep } from
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { mintRequestKey } from "../../components/requests/requests-context.js";
 import { formatInlineDay, formatWallTime, msToWallInput, wallInputToMs } from "../diary/lib/board-time.js";
-import type { DayBoundary } from "./lib/board-day.js";
+import { boardDayRange, type DayBoundary } from "./lib/board-day.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import { ARRIVAL_LATE_AFTER_MS, isLateAtDoor } from "./lib/supplier-notices.js";
 import { boardDayOf, bookingOnBoardDay, supplierTimes, type SupplierTimes } from "./lib/supplier-times.js";
@@ -351,7 +351,7 @@ function tapSaid(name: string, act: "step" | "undo", which: SupplierArrivalStep)
 /** What the panel has open: the add form, a change form, or neither. */
 type Editing = OpenForm | null;
 
-export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, boundary, timeZone, nowMs, today, canPlan, canMark, actions, forms, taps }: {
+export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, boundary, timeZone, nowMs, today, canPlan, canMark, actions, forms, taps, dayReading = false }: {
   readonly slot: DayBoardSlot;
   readonly arrivals: readonly SupplierArrival[];
   /** The board's day, YYYY-MM-DD on the venue's clock: new times are typed for it. */
@@ -373,6 +373,8 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   readonly forms: SupplierForms;
   /** Who was tapped on each board day, kept above the panel: one drawn afresh keeps their rows. */
   readonly taps: SupplierTaps;
+  /** The day's bookings are being read again: a supplier no read holds may be leaving with their booking. */
+  readonly dayReading?: boolean;
 }): ReactElement | null {
   // The form open here is this board day's and booking's, kept above the
   // panel, so a panel drawn afresh opens it again with what was typed.
@@ -463,13 +465,19 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // (a colleague removed them, a move took them off the day while the booking
   // stays on it) closes; the booking's line says the change was not saved,
   // and the keyboard goes to "Add a supplier". Not while its own Save is out,
-  // whose answer closes it, nor from a read that failed or is not in yet, the
-  // booking's included. A booking that leaves the day takes this panel with
-  // its slot; the page says so instead (formsOffTheDay).
+  // whose answer closes it; nor while the day's read has failed or is not in,
+  // or the booking's first read is not in. Not while the day's bookings are
+  // read again (`dayReading`) either: a booking leaving the day takes this
+  // panel with its slot, and the page says so instead (formsOffTheDay). And
+  // not while the two reads, landing apart, disagree: the booking's holding
+  // the supplier due within the day's read, which does not hold them.
+  const dayRead = boardDayRange(wallInputToMs(`${boardDate}T12:00`, timeZone) ?? nowMs, dayBoundaryHour, timeZone);
+  const heldByDay = changing !== null && arrivals.some((arrival) => arrival.id === changing.id);
+  const readsDisagree = changing !== null && !heldByDay && ofBooking !== null && ofBooking.arrivals.some((arrival) => arrival.id === changing.id
+    && Date.parse(arrival.arrivesAt) >= dayRead.fromMs && Date.parse(arrival.arrivesAt) < dayRead.toMs);
   const bookingReadPending = actions.ofBooking !== null && (ofBooking === null || ofBooking.status === "loading");
-  const lost = changing !== null && actions.status === "ready" && !bookingReadPending && saving !== changing.id
-    && !arrivals.some((arrival) => arrival.id === changing.id)
-    && !elsewhere.some((arrival) => arrival.id === changing.id) ? changing : null;
+  const lost = changing !== null && actions.status === "ready" && !dayReading && !bookingReadPending && !readsDisagree
+    && saving !== changing.id && !heldByDay && !elsewhere.some((arrival) => arrival.id === changing.id) ? changing : null;
   useEffect(() => {
     if (lost === null) return;
     setEditing(null);
