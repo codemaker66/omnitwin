@@ -104,6 +104,7 @@ const arrivalsApi = vi.hoisted(() => ({
   list: vi.fn<(venueId: string, fromMs: number, toMs: number) => Promise<unknown[]>>(() => Promise.resolve([])),
   listBooking: vi.fn<(venueId: string, bookingId: string) => Promise<unknown[]>>(() => Promise.resolve([])),
   step: vi.fn<(venueId: string, id: string, step: string) => Promise<unknown>>(),
+  undo: vi.fn<(venueId: string, id: string, step: string) => Promise<unknown>>(),
   create: vi.fn<(venueId: string, body: Record<string, unknown>, idempotencyKey: string) => Promise<unknown>>(),
 }));
 vi.mock("../../../api/supplier-arrivals.js", () => ({
@@ -113,7 +114,7 @@ vi.mock("../../../api/supplier-arrivals.js", () => ({
   createSupplierArrival: (venueId: string, body: Record<string, unknown>, idempotencyKey: string) => arrivalsApi.create(venueId, body, idempotencyKey),
   updateSupplierArrival: () => Promise.reject(new Error("not in this test")),
   removeSupplierArrival: () => Promise.reject(new Error("not in this test")),
-  undoSupplierArrivalStep: () => Promise.reject(new Error("not in this test")),
+  undoSupplierArrivalStep: (venueId: string, id: string, step: string) => arrivalsApi.undo(venueId, id, step),
 }));
 // Who is on setup for each turn-round, from the published rota: a week with
 // no setup planned unless a case feeds one.
@@ -323,6 +324,8 @@ beforeEach(() => {
   arrivalsApi.listBooking.mockReset();
   arrivalsApi.listBooking.mockResolvedValue([]);
   arrivalsApi.step.mockReset();
+  arrivalsApi.undo.mockReset();
+  arrivalsApi.undo.mockRejectedValue(new Error("not in this test"));
   arrivalsApi.create.mockReset();
   arrivalsApi.create.mockRejectedValue(new Error("not in this test"));
   rotaMock.mockReset();
@@ -2666,6 +2669,34 @@ describe("DayBoardPage: who comes to the building", () => {
     const again = await screen.findByRole("region", { name: "Suppliers" });
     expect(within(again).queryByRole("form", { name: "Change Govan Hire" })).toBeNull();
     expect(within(again).getByRole("button", { name: "Change Govan Hire" })).toBeTruthy();
+  });
+
+  it("keeps last night's supplier whose arrival was taken back by mistake listed when the slot is closed and opened again, for as long as the page", async () => {
+    settingsMock.get.mockResolvedValue({ dayBoundaryHour: 4 });
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // Overnight security, due at 00:30 (last night's board day) and marked in then.
+    const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+    const halfPast = wallInputToMs(`${today}T00:30`, "Europe/London");
+    if (halfPast === null) throw new Error("No 00:30 today");
+    const inside = { ...arrival(FLOWERS, "Overnight security", 0), arrivesAt: new Date(halfPast).toISOString(), arrivedAt: new Date(halfPast + 60_000).toISOString(), arrivedByName: "Elaine" };
+    const undone = { ...inside, arrivedAt: null, arrivedByName: null };
+    arrivalsApi.list.mockResolvedValue([inside]);
+    arrivalsApi.undo.mockImplementation(() => {
+      arrivalsApi.list.mockResolvedValue([undone]);
+      return Promise.resolve(undone);
+    });
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
+    const section = await screen.findByRole("region", { name: "Suppliers" });
+    // The floor takes their arrival back by mistake: not in, not late, not gone today, and still listed.
+    fireEvent.click(await within(section).findByRole("button", { name: "Undo: Overnight security marked in" }));
+    expect(await within(section).findByRole("button", { name: "Mark Overnight security arrived" })).toBeTruthy();
+    // The slot is closed and opened again: the row, and its Arrived, are there still.
+    fireEvent.click(screen.getByRole("button", { name: /^Close, back to the/u }));
+    await waitFor(() => { expect(screen.queryByRole("region", { name: "Suppliers" })).toBeNull(); });
+    fireEvent.click(screen.getByRole("button", { name: /^Dinner,/u }));
+    const again = await screen.findByRole("region", { name: "Suppliers" });
+    expect(await within(again).findByRole("button", { name: "Mark Overnight security arrived" })).toBeTruthy();
   });
 
   it("offers the door only on today's board", async () => {

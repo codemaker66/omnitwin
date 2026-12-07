@@ -40,13 +40,13 @@ arrival is the floor's record of the door.
 - **Serialised with the Diary.** An add or change holds the booking `FOR
   SHARE` while it is judged and written. A Diary move or exit (`FOR UPDATE`)
   goes wholly before or after it, so an add that waited is judged against
-  where the move left the booking, and a change that waited is refused as
-  made from an older copy when the move moved its supplier. A change of the
-  booking's times by the Diary or by a proposer moves the planned times of
-  the arrivals nobody has marked in, in its own transaction (below). Every write takes the booking before
-  the arrival, as a move does: the floor's taps and the office's removal hold
-  it `FOR KEY SHARE` first (`holdBookingOf`), so one made during a move waits
-  for it rather than deadlocking with it.
+  where the move left the booking, and a change that waited is refused as made
+  from an older copy when the move moved its supplier. A change of the
+  booking's times by the Diary or by a proposer moves the planned times of the
+  arrivals nobody has marked in, in its own transaction (below). Every write
+  takes the booking before the arrival, as a move does: the floor's taps and
+  the office's removal hold it `FOR KEY SHARE` first (`holdBookingOf`), so one
+  made during a move waits for it rather than deadlocking with it.
 - **When the booking's times change** (`plannedAfterMove`; Blake, 7 December
   2026). A supplier's time is an appointment the office agreed with them, not
   a phase of the booking: a booking moved carries its suppliers with it, and
@@ -96,18 +96,22 @@ arrival is the floor's record of the door.
     them in, on their day, still holding it.
 
   An edit undone by its own reverse puts every supplier back exactly where
-  they were. Two edits undone together are read as one edit: had the office
-  opened the room from 10:00 and then closed it at midnight, each moving no
-  one, then put both back in a single edit (the start four hours later, the
-  end one hour later), the hour both edges share reads as a move, and every
-  supplier moves an hour later. An arrival the new times now cover (a
-  collection inside a later end), or leave further off than a new one may be
-  (more than two days before the new start, or more than a day after the new
-  end), keeps the time agreed with them; the office changes it (one left on a
-  day the booking no longer covers is named in the booking's panel: below),
-  and a change of its times is refused (`ARRIVAL_OUTSIDE_BOOKING`) until they
-  are back within those bounds (a change of its door or note is not). The
-  floor is told of every move of the booking (`booking-move-feed.ts`).
+  they were. Each save is one edit: a booking moved a day later in two saves,
+  the end and then the start, is two changes of length and carries no one; a
+  move carries its suppliers when it is made in one save (a drag on the Diary
+  board, or both times changed in the drawer together). Two edits undone
+  together are read as one edit: had the office opened the room from 10:00 and
+  then closed it at midnight, each moving no one, then put both back in a
+  single edit (the start four hours later, the end one hour later), the hour
+  both edges share reads as a move, and every supplier moves an hour later. An
+  arrival the new times now cover (a collection inside a later end), or leave
+  further off than a new one may be (more than two days before the new start,
+  or more than a day after the new end), keeps the time agreed with them; the
+  office changes it (one left on a day the booking no longer covers is named
+  in the booking's panel: below), and a change of its times is refused
+  (`ARRIVAL_OUTSIDE_BOOKING`) until they are back within those bounds (a
+  change of its door or note is not). The floor is told of every move of the
+  booking (`booking-move-feed.ts`).
 - **Facts at the door.** First tap wins: the arrival is held from the tap's
   read until it commits, so a second tap waits and reads the first back. A tap
   that writes an arrival time must fall between twelve hours before the
@@ -132,11 +136,13 @@ arrival is the floor's record of the door.
   day in that read shows, with that day named, only while they are still
   marked in and not out, or late at the door on today's board, or once they
   were marked gone on the board's day, or were tapped (marked, or a mark taken
-  back) on this board's day. Who was tapped is kept above the panel for the
-  board's day (`useSupplierTaps`, held by the page), so a mistaken tap on last
-  night's supplier can still be put right in a panel drawn afresh that day;
-  the next board day starts with none. Typed times are placed on the board's
-  night only once the venue's boundary hour is read (`useDayBoundary`).
+  back) on this board's day, or had a change the office made there refused as
+  made from an older copy (the refusal is said beside the row). Who was so
+  kept is held above the panel for the board's day (`useSupplierTaps`, held
+  by the page), so a mistaken tap on last night's supplier can still be put
+  right in a panel drawn afresh that day; the next board day starts with
+  none. Typed times are placed on the board's night only once the venue's
+  boundary hour is read (`useDayBoundary`).
 - **Due on a day the booking does not cover.** A change of the booking's
   length leaves a supplier at the time agreed with them (above), which may be
   a day the booking is no longer on, where no day's read finds them beside
@@ -199,6 +205,13 @@ gone. The building's "Marked in, not out" list, which reads a day and a half
 back by the planned time and across every booking, is #365's: it holds all
 of these, as a mark keeps the plan on the day the supplier came. Until it is
 live, the floor's lock-up does not learn of them from the board.
+
+What the board keeps above a panel (the office's open forms and what is typed
+in them, who was tapped or refused on a board day, and the notices of forms
+whose booking left the day) lasts as long as the page: a reload, or the board
+drawn afresh as the screen becomes the wall or stops being it, starts with
+none, so a supplier from another day that only a tap kept listed leaves the
+panel again.
 
 ## Retention (Blake, 12 November 2026)
 
