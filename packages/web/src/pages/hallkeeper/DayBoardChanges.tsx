@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { FloorChange } from "@omnitwin/types";
 import { formatWallDay, formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator } from "../../components/shared/Activity.js";
@@ -138,6 +138,18 @@ export function LeftTheDayList({ children, count, focusAfter, spoken }: {
   const listRef = useRef<HTMLDivElement>(null);
   const hadFocus = useRef(false);
   const previous = useRef(count);
+  // The region says what has just arrived, and nothing when a notice leaves:
+  // rewritten with every notice's sentence, it would say the others again.
+  const heard = useRef<ReadonlySet<string>>(new Set());
+  const [said, setSaid] = useState("");
+  // By value, as the page passes a fresh list on every render.
+  const sentences = JSON.stringify(spoken);
+  useEffect(() => {
+    const now = JSON.parse(sentences) as string[];
+    const arrived = now.filter((sentence) => !heard.current.has(sentence));
+    heard.current = new Set(now);
+    if (arrived.length > 0) setSaid(arrived.join(" "));
+  }, [sentences]);
   useEffect(() => {
     // The notice holding the keyboard has gone: focus fell to the document.
     if (count < previous.current && hadFocus.current && (document.activeElement === null || document.activeElement === document.body)) {
@@ -146,7 +158,7 @@ export function LeftTheDayList({ children, count, focusAfter, spoken }: {
     previous.current = count;
   }, [count, focusAfter]);
   // Mounted whatever the count, so what it says is announced.
-  const live = <span className="dayboard-sr" role="status">{spoken.join(" ")}</span>;
+  const live = <span className="dayboard-sr" role="status">{said}</span>;
   if (count === 0) return live;
   return (
     <>
