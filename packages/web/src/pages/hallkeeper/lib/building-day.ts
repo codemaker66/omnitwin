@@ -67,6 +67,13 @@ export interface BuildingDay {
   readonly heldFrom: BuildingHold | null;
   /** Still in use after the night; then there is no "lock up after". */
   readonly heldUntil: BuildingHold | null;
+  /**
+   * Last night's lock-up, said on this board until the night is out: what ran
+   * across the day's start and ends before the night hour. The board before
+   * could not read it whole when part of it starts after its boundary (a
+   * get-in after midnight on a board that turns at midnight).
+   */
+  readonly lastNightLockUpAfter: (BuildingMoment & { readonly untilMs: number }) | null;
   /** Bookings running for days that run on this day, with no daily hours on the Diary. */
   readonly longHolds: readonly LongHold[];
   /** Suppliers marked in and not out, earliest in first. */
@@ -259,6 +266,9 @@ export function buildingDay(
   // A stretch running as the day begins, past last night's lock-up, holds the building from before.
   const carried = stretches.find((stretch) => stretch.fromMs < startMs && stretch.toMs > lastNightEndsMs);
   const own = stretches.filter((stretch) => stretch.fromMs >= startMs && stretch.fromMs < endMs);
+  // One running as the day begins that ends before the night is out: last night's lock-up.
+  const ranAcross = stretches.find((stretch) => stretch.fromMs < startMs && stretch.toMs > startMs && stretch.toMs <= lastNightEndsMs);
+  const lastNightCloser = ranAcross === undefined ? undefined : latest(ranAcross.needs);
   const opener = carried === undefined ? earliest(own.flatMap((stretch) => stretch.needs)) : undefined;
   const mine = [...(carried === undefined ? [] : [carried]), ...own];
   const last = mine.reduce<Stretch | undefined>((end, stretch) => (end === undefined || stretch.toMs > end.toMs ? stretch : end), undefined);
@@ -281,6 +291,7 @@ export function buildingDay(
     lockUpAfter: closer === undefined || runsOn ? null : { atMs: closer.toMs, why: closer.closes },
     heldFrom: heldFrom?.hold ?? null,
     heldUntil: heldUntil?.hold ?? null,
+    lastNightLockUpAfter: lastNightCloser === undefined ? null : { atMs: lastNightCloser.toMs, why: lastNightCloser.closes, untilMs: lastNightEndsMs },
     longHolds,
     stillIn: arrivals
       .filter((arrival) => arrival.arrivedAt !== null && arrival.leftAt === null)

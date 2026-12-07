@@ -60,6 +60,25 @@ const iso = (time: string, day = "14"): string => new Date(ms(time, day)).toISOS
 const EXHIBITION = slot("ex", "Glasgow Trades in Print", "09:00", "10:00", "17:00", "17:45", { setup: "12", end: "16" });
 
 describe("buildingDay", () => {
+  it("says last night's lock-up on the new board when what ran across midnight ends before the night is out", () => {
+    // A venue whose board day turns at midnight. Friday's supper runs to 00:30
+    // and clears by 01:00; an exhibition's get-in, in a room its event has no
+    // booking in, runs 00:15 to 02:00 on Saturday. Friday's board cannot read
+    // the get-in; Saturday's says the building locks up after it.
+    const midnight = { ...SATURDAY, dayBoundaryHour: 0 };
+    const day = buildingDay(lanes(
+      slot("supper", "Friday supper", "17:00", "18:00", "00:30", "01:00", { setup: "13", end: "14" }),
+      slot("conference", "Print conference", "08:00", "09:00", "17:00", "17:30"),
+    ), [], midnight, [phase("event-print-fair", "Print fair", "Get-in", ms("00:15"), ms("02:00"), "00000000-0000-4000-8000-0000000000a2")]);
+    expect(day.lastNightLockUpAfter).toEqual({ atMs: ms("02:00"), why: "Print fair get-in ends", untilMs: ms("06:00") });
+    expect(day.openBy).toEqual({ atMs: ms("08:00"), why: "Print conference sets up" });
+    expect(day.lockUpAfter).toEqual({ atMs: ms("17:30"), why: "Print conference clears" });
+    // A night that ran on past the night hour is held from last night instead, as before.
+    const allNight = buildingDay(lanes(slot("ball", "Hogmanay ball", "17:00", "19:00", "07:00", "07:30", { setup: "13", end: "14" })), [], midnight);
+    expect(allNight.lastNightLockUpAfter).toBeNull();
+    expect(allNight.heldFrom).not.toBeNull();
+  });
+
   it("opens for the first setup and locks up after the last clear-down, past midnight", () => {
     const day = buildingDay(lanes(
       slot("breakfast", "Merchants' Breakfast", "07:00", "08:00", "10:00", "11:00"),

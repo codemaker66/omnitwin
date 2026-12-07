@@ -514,8 +514,11 @@ export function BuildingSection({
   });
   const stillRows = [...building.stillIn, ...goneRows.filter((gone) => !building.stillIn.some((still) => still.id === gone.id))].sort(byIn);
 
+  // Last night's lock-up, while the night it closes is not yet out.
+  const lastNightLock = building.lastNightLockUpAfter !== null && nowMs < building.lastNightLockUpAfter.untilMs ? building.lastNightLockUpAfter : null;
+  const lastNightLockWords = lastNightLock === null ? null : `Last night: lock up after ${momentTime(lastNightLock, boardDate, timeZone)}`;
   const hasTimes = building.openBy !== null || building.lockUpAfter !== null || building.heldFrom !== null || building.heldUntil !== null
-    || building.longHolds.length > 0;
+    || building.longHolds.length > 0 || lastNightLock !== null;
   const hasChecks = day !== null && (day.opening.length > 0 || day.lockup.length > 0);
   if (!hasTimes && !hasChecks && stillRows.length === 0 && api.status !== "failed" && suppliersState !== "failed" && !lastNightOpen && !canPlan) {
     return null;
@@ -540,7 +543,7 @@ export function BuildingSection({
     ? { words: "reading the suppliers…", working: true }
     : suppliersState === "failed" ? { words: "suppliers could not be read" } : null;
   const line: LinePart[] = [
-    ...[openWords, lockWords, ...building.longHolds.map((hold) => longWords(hold, clock)), lastNightWords, ...counts, stillInWords]
+    ...[lastNightLockWords, openWords, lockWords, ...building.longHolds.map((hold) => longWords(hold, clock)), lastNightWords, ...counts, stillInWords]
       .filter((words): words is string => words !== null)
       .map((words) => ({ words })),
     ...(suppliersPart === null ? [] : [suppliersPart]),
@@ -572,8 +575,9 @@ export function BuildingSection({
           )}
         </summary>
         <div className="dayboard-building-body">
-          {(building.openBy !== null || building.lockUpAfter !== null || holdLines.length > 0) && (
+          {(building.openBy !== null || building.lockUpAfter !== null || holdLines.length > 0 || lastNightLock !== null) && (
             <div className="dayboard-building-moments">
+              {lastNightLock !== null && lastNightLockWords !== null && <p><strong>{lastNightLockWords}</strong> · {lastNightLock.why}</p>}
               {building.openBy !== null && openWords !== null && <p><strong>{openWords}</strong> · {building.openBy.why}</p>}
               {holdLines.map((words) => <p key={words}>{words}</p>)}
               {building.lockUpAfter !== null && <p><strong>{`Lock up after ${momentTime(building.lockUpAfter, boardDate, timeZone)}`}</strong> · {building.lockUpAfter.why}</p>}

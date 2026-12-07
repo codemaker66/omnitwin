@@ -44,6 +44,7 @@ const BUILDING: BuildingDay = {
   lockUpAfter: { atMs: ms("01:00", "15"), why: "Morrison–Adeyemi wedding clears" },
   heldFrom: null,
   heldUntil: null,
+  lastNightLockUpAfter: null,
   longHolds: [],
   stillIn: [],
 };
@@ -84,6 +85,7 @@ interface Shown {
   readonly canMark?: boolean;
   readonly userId?: string | null;
   readonly suppliers?: BuildingSuppliers;
+  readonly nowMs?: number;
 }
 
 function show(shown: Shown, open = true) {
@@ -94,7 +96,7 @@ function show(shown: Shown, open = true) {
     boardDate: "2026-11-14",
     dayBoundaryHour: 4,
     timeZone: TZ,
-    nowMs: NOW,
+    nowMs: shown.nowMs ?? NOW,
     userId: shown.userId === undefined ? JAMIE : shown.userId,
     canTick: shown.canTick ?? true,
     tickNote: "Checks are ticked on the day itself, and last night’s the morning after.",
@@ -155,6 +157,20 @@ describe("BuildingSection", () => {
     const section = screen.getByRole("region", { name: "The building" });
     expect(within(section).getByText("Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
     expect(within(section).getByText("· Merchants' Breakfast Briefing sets up", { exact: false })).toBeTruthy();
+  });
+
+  it("says last night's lock-up first until the night is out, with why", () => {
+    // Saturday's board on a venue whose day turns at midnight: an exhibition's
+    // get-in ran on from Friday's supper to 02:00, which Friday's board could not read.
+    const building = { ...BUILDING, lastNightLockUpAfter: { atMs: ms("02:00"), why: "Print fair get-in ends", untilMs: ms("06:00") } };
+    show({ building, nowMs: ms("00:30") });
+    const section = screen.getByRole("region", { name: "The building" });
+    expect(within(section).getByText("Last night: lock up after 02:00 · Open by 07:00 · Lock up after 01:00, after midnight · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
+    expect(within(section).getByText("· Print fair get-in ends", { exact: false })).toBeTruthy();
+    cleanup();
+    // Once the night is out, it is no longer said.
+    show({ building, nowMs: ms("06:00") });
+    expect(screen.queryByText(/Last night: lock up/u)).toBeNull();
   });
 
   it("lets the floor tick a check, and says who ticked one and when", () => {
