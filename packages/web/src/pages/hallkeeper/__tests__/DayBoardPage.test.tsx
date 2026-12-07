@@ -2578,6 +2578,20 @@ describe("DayBoardPage: the building", () => {
     expect(screen.getByText("· Trades conference setup ends", { exact: false })).toBeTruthy();
   });
 
+  it("holds the lock-up for a long booking's breakdown on its last day, read as the calendar gives it", async () => {
+    const FAIR_EVENT = "00000000-0000-4000-8000-0000000000eb";
+    serveToday(calendarFixture([
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000ba", title: "Print fair", eventId: FAIR_EVENT, startsAt: tonight(-38), endsAt: tonight(17) },
+      { entryType: "phase", id: "00000000-0000-4000-8000-0000000007a2", spaceId: GRAND_HALL, eventId: FAIR_EVENT, eventName: "Print fair",
+        name: "Breakdown", startsAt: tonight(17), endsAt: tonight(21), sortOrder: 0, eventBooking: "ink" },
+    ] as CalendarResponse["entries"]));
+    renderBoard();
+    const section = await screen.findByRole("region", { name: "The building" });
+    await waitFor(() => { expect(section.querySelector(".dayboard-building-line")?.textContent ?? "").toContain(`Lock up after ${at(tonight(21))}`); });
+    fireEvent.click(within(section).getByText("The building"));
+    expect(within(section).getByText("· Print fair breakdown ends", { exact: false })).toBeTruthy();
+  });
+
   it("says tomorrow's setup is provisional when its event is only held, and leaves out one booked nowhere", async () => {
     serveToday(calendarFixture(lunchAndSetup(22, 33, "hold")));
     renderBoard();

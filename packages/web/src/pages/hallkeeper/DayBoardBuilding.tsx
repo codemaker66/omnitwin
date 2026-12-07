@@ -87,7 +87,8 @@ function holdSentence(hold: BuildingHold, edge: "from" | "until"): string {
 /** A booking running for days, in a sentence. */
 function longSentence(hold: LongHold, clock: Clock): string {
   const day = (ms: number): string => formatInlineDay(ms, clock.nowMs, clock.timeZone);
-  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}; its daily hours are not on the Diary.`;
+  // A phase of its own on the day sets the day's times; without one, the Diary holds no daily hours.
+  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}${hold.phasesToday ? "." : "; its daily hours are not on the Diary."}`;
 }
 
 /** The same, for the one-line summary. */

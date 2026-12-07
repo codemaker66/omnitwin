@@ -234,10 +234,14 @@ describe("BuildingSection", () => {
   });
 
   it("names a booking running for days beside the day's own times, and its hours as not on the Diary", () => {
-    const exhibition = { title: "Glasgow Trades in Print", fromMs: ms("09:00", "12"), toMs: ms("17:45", "16"), setsUp: true, days: true, provisional: false, startsToday: false, endsToday: false };
+    const exhibition = { title: "Glasgow Trades in Print", fromMs: ms("09:00", "12"), toMs: ms("17:45", "16"), setsUp: true, days: true, provisional: false, startsToday: false, endsToday: false, phasesToday: false };
     show({ building: { ...BUILDING, longHolds: [exhibition] } });
     expect(screen.getByText("Open by 07:00 · Lock up after 01:00, after midnight · Glasgow Trades in Print runs all day · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
     expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its daily hours are not on the Diary.")).toBeTruthy();
+    cleanup();
+    // A phase of its own on the day sets the day's times, so nothing is said of hours the Diary lacks.
+    show({ building: { ...BUILDING, longHolds: [{ ...exhibition, phasesToday: true }] } });
+    expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov.")).toBeTruthy();
     cleanup();
     show({ building: { ...BUILDING, openBy: null, lockUpAfter: null, longHolds: [{ ...exhibition, startsToday: true }] } });
     expect(screen.getByText("Glasgow Trades in Print runs on to Mon 16 Nov · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();

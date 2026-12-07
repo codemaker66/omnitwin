@@ -60,6 +60,30 @@ const iso = (time: string, day = "14"): string => new Date(ms(time, day)).toISOS
 const EXHIBITION = slot("ex", "Glasgow Trades in Print", "09:00", "10:00", "17:00", "17:45", { setup: "12", end: "16" });
 
 describe("buildingDay", () => {
+  it("holds the lock-up for a long booking's own phases on the day: a last day's breakdown, a middle day's late opening", () => {
+    const fair = (phases: readonly CalendarPhaseEntry[]): DayBoardSlot => ({ ...slot("fair", "Print fair", "09:00", "10:00", "17:00", "17:45", { setup: "12", end: "16" }), phases });
+    const lastDay = { ...SATURDAY, date: "2026-11-16" };
+    const breakdown = buildingDay(lanes(fair([phase("event-fair", "Print fair", "Breakdown", ms("17:00", "16"), ms("21:00", "16"))])), [], lastDay);
+    expect(breakdown.lockUpAfter).toEqual({ atMs: ms("21:00", "16"), why: "Print fair breakdown ends" });
+    // Under way since before the day, at hours the Diary does not hold: its phase sets no "open by".
+    expect(breakdown.openBy).toBeNull();
+    expect(breakdown.longHolds.map((hold) => hold.phasesToday)).toEqual([true]);
+    const middle = buildingDay(lanes(
+      fair([phase("event-fair", "Print fair", "Late opening", ms("18:00"), ms("22:00"))]),
+      slot("lunch", "Merchants' lunch", "11:00", "12:00", "14:30", "15:30"),
+    ), [], SATURDAY);
+    expect(middle.lockUpAfter).toEqual({ atMs: ms("22:00"), why: "Print fair late opening ends" });
+    // With no phase of its own on the day, its hours are not on the Diary.
+    expect(buildingDay(lanes(fair([])), [], SATURDAY).longHolds.map((hold) => hold.phasesToday)).toEqual([false]);
+  });
+
+  it("holds the lock-up for a supplier due after the last function with no leaving time, and says why", () => {
+    const day = buildingDay(lanes(slot("dinner", "Wedding dinner", "16:30", "18:30", "22:30", "23:00")), [
+      arrival("dinner", "Govan Hire", iso("23:30"), null),
+    ], SATURDAY);
+    expect(day.lockUpAfter).toEqual({ atMs: ms("23:30"), why: "Govan Hire due, no leaving time given" });
+  });
+
   it("says last night's lock-up on the new board when what ran across midnight ends before the night is out", () => {
     // A venue whose board day turns at midnight. Friday's supper runs to 00:30
     // and clears by 01:00; an exhibition's get-in, in a room its event has no

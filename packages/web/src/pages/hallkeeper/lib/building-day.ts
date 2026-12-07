@@ -58,6 +58,8 @@ export interface BuildingHold {
 export interface LongHold extends BuildingHold {
   readonly startsToday: boolean;
   readonly endsToday: boolean;
+  /** It has a phase of its own on the day, which sets the day's times; else its daily hours are not on the Diary. */
+  readonly phasesToday: boolean;
 }
 
 export interface BuildingDay {
@@ -129,7 +131,13 @@ function phaseNeed(phase: CalendarPhaseEntry, title: string, provisional: boolea
   };
 }
 
-/** A function's spans: its own hours to its clear-down, and each of its phases; a booking running for days gives only its known edges. */
+/**
+ * A function's spans: its own hours to its clear-down, and each of its phases.
+ * A booking running for days gives its known edges, and each of its phases on
+ * the day (a breakdown on its last day, a late opening in the middle): under
+ * way since before them, at hours the Diary does not hold, it opens the
+ * building for none of them, but each holds the lock-up.
+ */
 function slotNeeds(slot: DayBoardSlot): readonly Need[] {
   if (slot.kind === "internal_block" || slot.kind === "prospect") return [];
   const provisional = slot.kind === "hold";
@@ -138,9 +146,14 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
   if (hold.days) {
     const opens = `${slot.title} ${hold.setsUp ? "sets up" : "begins"}${suffix}`;
     const closes = `${slot.title} ${hold.toMs > slot.endsAtMs ? "clears" : "ends"}${suffix}`;
+    const phases = slot.phases.map((phase) => {
+      const need = phaseNeed(phase, slot.title, provisional, slot.startsAtMs);
+      return Date.parse(phase.startsAt) >= slot.startsAtMs ? { ...need, opens: null } : need;
+    });
     return [
       { fromMs: hold.fromMs, toMs: hold.fromMs, opens, closes: null, hold },
       { fromMs: hold.toMs, toMs: hold.toMs, opens: null, closes, hold },
+      ...phases,
     ];
   }
   const own: Need = {
@@ -181,9 +194,10 @@ function loosePhaseNeeds(slots: readonly DayBoardSlot[], phases: readonly Calend
 function arrivalNeed(arrival: SupplierArrival): Need {
   const fromMs = Date.parse(arrival.arrivesAt);
   const opens = `${arrival.supplierName} due`;
-  // With no leaving time, nobody knows when they go: they open the building, never close it.
+  // With no leaving time, nobody knows when they go: the building is open for
+  // them, and not locked up before they are due, which the line says.
   if (arrival.leavesBy === null) {
-    return { fromMs, toMs: fromMs, opens, closes: null, hold: { title: arrival.supplierName, fromMs, toMs: fromMs, setsUp: false, days: false, provisional: false } };
+    return { fromMs, toMs: fromMs, opens, closes: `${arrival.supplierName} due, no leaving time given`, hold: { title: arrival.supplierName, fromMs, toMs: fromMs, setsUp: false, days: false, provisional: false } };
   }
   const toMs = Date.parse(arrival.leavesBy);
   return { fromMs, toMs, opens, closes: `${arrival.supplierName} out`, hold: { title: arrival.supplierName, fromMs, toMs, setsUp: false, days: false, provisional: false } };
@@ -282,9 +296,14 @@ export function buildingDay(
   // Bookings running for days that run during this board day.
   const longHolds = slots
     .filter((slot) => slot.kind !== "internal_block" && slot.kind !== "prospect")
-    .map(holdOf)
-    .filter((hold) => hold.days && hold.fromMs < endMs && hold.toMs > startMs)
-    .map((hold) => ({ ...hold, startsToday: hold.fromMs >= startMs, endsToday: hold.toMs <= tonightEndsMs }));
+    .map((slot) => ({ hold: holdOf(slot), phases: slot.phases }))
+    .filter(({ hold }) => hold.days && hold.fromMs < endMs && hold.toMs > startMs)
+    .map(({ hold, phases }) => ({
+      ...hold,
+      startsToday: hold.fromMs >= startMs,
+      endsToday: hold.toMs <= tonightEndsMs,
+      phasesToday: phases.some((phase) => Date.parse(phase.startsAt) < endMs && Date.parse(phase.endsAt) > startMs),
+    }));
 
   return {
     openBy: opener === undefined ? null : { atMs: opener.fromMs, why: opener.opens },
