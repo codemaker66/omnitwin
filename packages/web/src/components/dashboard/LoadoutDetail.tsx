@@ -102,6 +102,9 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const urlRefresh = useRef<"idle" | "refreshing" | "spent">("idle");
   const waitingPhotoUrls = useRef<Map<string, string>>(new Map());
   const loadGeneration = useRef(0);
+  // The loadout the grid shows, for judging a late image error against the
+  // photo's current URL before React has committed the new one.
+  const shownLoadout = useRef<LoadoutDetailData | null>(null);
 
   const refresh = useCallback((): void => {
     loadGeneration.current += 1;
@@ -114,11 +117,13 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     setActionError(null);
     void loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then((data) => {
       if (generation !== loadGeneration.current) return;
+      shownLoadout.current = data;
       setLoadout(data);
       setNameValue(data.name);
       setLoadState("loaded");
     }).catch((error: unknown) => {
       if (generation !== loadGeneration.current) return;
+      shownLoadout.current = null;
       setLoadout(null);
       setLoadState("error");
       setLoadErrorMessage(error instanceof Error ? error.message : "Loadout unavailable.");
@@ -134,6 +139,9 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   // final and shows the filename.
   const handlePreviewError = (photoId: string, failedUrl: string): void => {
     if (urlRefresh.current === "spent") {
+      // A late error from an older URL says nothing of the photo's current one.
+      const current = shownLoadout.current?.photos.find((photo) => photo.id === photoId)?.readUrl;
+      if (current !== failedUrl) return;
       setBrokenPhotoIds((prev) => new Set(prev).add(photoId));
       return;
     }
@@ -149,6 +157,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       }).map((photo) => photo.id);
       urlRefresh.current = "spent";
       waitingPhotoUrls.current = new Map();
+      shownLoadout.current = data;
       setLoadout(data);
       if (stillBroken.length > 0) setBrokenPhotoIds((prev) => new Set([...prev, ...stillBroken]));
     }).catch(() => {

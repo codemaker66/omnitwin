@@ -579,4 +579,126 @@ describe("LoadoutDetail preview URLs that expire", () => {
     expect(screen.getAllByText("main.jpg").length).toBeGreaterThan(0);
     expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
   });
+
+  it("ignores a late error from an old URL once the photo has a fresh one", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture());
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ photos: [detailPhotoFixture({ readUrl: FRESH_URL })] }));
+    renderDetail();
+    fireEvent.error(await screen.findByRole("img", { name: "Main entrance" }));
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: "Main entrance" }).getAttribute("src")).toBe(FRESH_URL);
+    });
+
+    // An error event from the expired URL, delivered after the re-read.
+    const preview = screen.getByRole("img", { name: "Main entrance" });
+    preview.setAttribute("src", SIGNED_READ_URL);
+    fireEvent.error(preview);
+    expect(screen.getByRole("img", { name: "Main entrance" })).toBe(preview);
+
+    // An error for the current URL is final.
+    preview.setAttribute("src", FRESH_URL);
+    fireEvent.error(preview);
+    await waitFor(() => { expect(screen.queryByRole("img")).toBeNull(); });
+    expect(screen.getAllByText("main.jpg").length).toBeGreaterThan(0);
+  });
+
+  it("keeps a write's fresh loadout when a slower quiet re-read answers after it", async () => {
+    const OLD_PHOTO_URL = `${SIGNED_READ_URL}&older=1`;
+    let answerStale: (detail: LoadoutDetailData) => void = () => undefined;
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ photos: [detailPhotoFixture({ readUrl: OLD_PHOTO_URL })] }));
+    mocks.getLoadout.mockReturnValueOnce(new Promise<LoadoutDetailData>((resolve) => { answerStale = resolve; }));
+    mocks.getLoadout.mockResolvedValueOnce(
+      detailFixture({ photos: [detailPhotoFixture({ caption: "New caption", readUrl: FRESH_URL })] }),
+    );
+    renderDetail();
+
+    // An image error starts a quiet re-read that stays pending.
+    fireEvent.error(await screen.findByRole("img", { name: "Main entrance" }));
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+
+    // A caption save runs its own full refresh, which answers first.
+    fireEvent.click(screen.getByRole("button", { name: "Main entrance" }));
+    fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "New caption" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: "New caption" }).getAttribute("src")).toBe(FRESH_URL);
+    });
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(3);
+
+    // The stale quiet re-read answers with the old caption and an older URL.
+    answerStale(detailFixture({ photos: [detailPhotoFixture({ caption: "Main entrance", readUrl: OLD_PHOTO_URL })] }));
+    await Promise.resolve();
+    await Promise.resolve();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+
+    expect(screen.getByRole("img", { name: "New caption" }).getAttribute("src")).toBe(FRESH_URL);
+    expect(screen.queryByRole("img", { name: "Main entrance" })).toBeNull();
+  });
+
+  it("does not show an older loadout when a newer detail load has already answered", async () => {
+    const OTHER_ID = "00000000-0000-4000-8000-000000008020";
+    let answerOlder: (detail: LoadoutDetailData) => void = () => undefined;
+    mocks.getLoadout.mockReturnValueOnce(new Promise<LoadoutDetailData>((resolve) => { answerOlder = resolve; }));
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ id: OTHER_ID, name: "Newer loadout" }));
+    const view = render(
+      <LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={() => undefined} />,
+    );
+    view.rerender(
+      <LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={OTHER_ID} onBack={() => undefined} onDeleted={() => undefined} />,
+    );
+    await screen.findByRole("heading", { name: "Newer loadout" });
+
+    answerOlder(detailFixture({ name: "Older loadout" }));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+
+    expect(screen.getByRole("heading", { name: "Newer loadout" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Older loadout" })).toBeNull();
+  });
+
+  it("does not show an error when an older detail load fails after a newer one answered", async () => {
+    const OTHER_ID = "00000000-0000-4000-8000-000000008020";
+    let failOlder: (error: Error) => void = () => undefined;
+    mocks.getLoadout.mockReturnValueOnce(new Promise<LoadoutDetailData>((_resolve, reject) => { failOlder = reject; }));
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ id: OTHER_ID, name: "Newer loadout" }));
+    const view = render(
+      <LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={() => undefined} />,
+    );
+    view.rerender(
+      <LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={OTHER_ID} onBack={() => undefined} onDeleted={() => undefined} />,
+    );
+    await screen.findByRole("heading", { name: "Newer loadout" });
+
+    failOlder(new Error("older load failed"));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+
+    expect(screen.getByRole("heading", { name: "Newer loadout" })).toBeTruthy();
+    expect(screen.queryByTestId("loadout-detail-error")).toBeNull();
+  });
+
+  it("keeps the one re-read for the new detail load when an overtaken quiet re-read fails", async () => {
+    let failStale: (error: Error) => void = () => undefined;
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture());
+    mocks.getLoadout.mockReturnValueOnce(new Promise<LoadoutDetailData>((_resolve, reject) => { failStale = reject; }));
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ photos: [detailPhotoFixture({ caption: "New caption", readUrl: FRESH_URL })] }));
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ photos: [detailPhotoFixture({ caption: "New caption", readUrl: SECOND_FRESH_URL })] }));
+    renderDetail();
+    fireEvent.error(await screen.findByRole("img", { name: "Main entrance" }));
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+    fireEvent.click(screen.getByRole("button", { name: "Main entrance" }));
+    fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "New caption" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: "New caption" }).getAttribute("src")).toBe(FRESH_URL);
+    });
+
+    failStale(new Error("stale re-read failed"));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+
+    // The new detail load still has its one re-read.
+    fireEvent.error(screen.getByRole("img", { name: "New caption" }));
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: "New caption" }).getAttribute("src")).toBe(SECOND_FRESH_URL);
+    });
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(4);
+  });
 });
