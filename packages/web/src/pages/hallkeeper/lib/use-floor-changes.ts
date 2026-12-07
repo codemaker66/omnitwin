@@ -199,7 +199,9 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       } catch (err) {
         const elsewhere = settledElsewhere(err);
         if (elsewhere === null) {
-          failure = err instanceof Error && err.message.trim() !== "" ? err.message : "the server did not take it";
+          // Without its own closing full stop: the sentence around it adds one.
+          const words = err instanceof Error ? err.message.trim().replace(/[.\s]+$/u, "") : "";
+          failure = words !== "" ? words : "the server did not take it";
           break;
         }
         // Replaced by a newer change, no longer needing it, or gone: settled

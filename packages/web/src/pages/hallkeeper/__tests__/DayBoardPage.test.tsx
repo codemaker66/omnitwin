@@ -1984,7 +1984,8 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
   it("keeps the change waiting when the acknowledgement does not go through, says so, and reads again", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
-    floor.acknowledge.mockRejectedValue(new Error("the connection dropped"));
+    // The server's own full stop is not doubled by the sentence around it.
+    floor.acknowledge.mockRejectedValue(new Error("the connection dropped."));
     renderBoard();
     fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
     const gotIt = await screen.findByRole("button", { name: "Got it" });
@@ -2121,13 +2122,13 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [
       timesMoved(10, "00000000-0000-4000-8000-0000000000d9", "00000000-0000-4000-8000-0000000000b9", placeFrom(24.5)),
+      // And, as a control, a move of this day's own dinner within the day.
+      timesMoved(5, "00000000-0000-4000-8000-0000000000da", DINNER_BOOKING, placeFrom(1)),
     ], lastAcknowledgement: null }]);
     renderBoard();
-    await screen.findByText("Chamber dinner");
-    await waitFor(() => { expect(floor.awaiting).toHaveBeenCalled(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByText("Changed")).toBeNull();
-    expect(screen.queryByText(/a change to read/u)).toBeNull();
+    // The dinner carries its own move, and only that one: the other day's stays on its own board.
+    expect(await screen.findByRole("button", { name: /^Chamber dinner,.*changed, a change to read/u })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /changes to read/u })).toBeNull();
   });
 
   it("reads again after Got it, and clears a failure once the waiting changes are different", async () => {
