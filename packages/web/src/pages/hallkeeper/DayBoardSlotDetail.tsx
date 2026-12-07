@@ -284,8 +284,10 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
         className="dayboard-changes dayboard-detail-section"
         aria-label="What changed"
         onFocus={() => { focusInside.current = true; }}
-        // Removed with its section, the button's blur names no next element: still inside.
-        onBlur={(event) => { if (event.relatedTarget !== null) focusInside.current = sectionRef.current?.contains(event.relatedTarget) === true; }}
+        // Gone to another element: inside or not. Gone to nowhere: still on the page,
+        // it left (a tap on the page, another window); taken off with its section, it
+        // did not, and the section's leaving hands the keyboard on.
+        onBlur={(event) => { focusInside.current = event.relatedTarget !== null ? sectionRef.current?.contains(event.relatedTarget) === true : !event.target.isConnected; }}
       >
         <h3 className="dayboard-detail-heading">What changed</h3>
         <ChangeList changes={waiting} timeZone={timeZone} nowMs={nowMs} />
