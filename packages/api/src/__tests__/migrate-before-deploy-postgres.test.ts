@@ -21,6 +21,25 @@ function withDatabase(url: string, database: string): string {
   return parsed.toString();
 }
 
+/**
+ * The address is the request tests' own disposable database on this machine, and nothing else. A client takes its
+ * host from a query string over the address's own, so that and a fragment are refused too. The suite makes and
+ * drops databases of its own beside that one, and opens a socket to the same server: this is its port.
+ */
+function requestsClusterPort(url: string): number {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "postgresql:"
+    || parsed.hostname !== "127.0.0.1"
+    || parsed.pathname !== "/venviewer_lane9_test"
+    || parsed.search !== ""
+    || parsed.hash !== "") {
+    throw new Error("The migrate-before-deploy tests require the explicit disposable database venviewer_lane9_test on 127.0.0.1");
+  }
+  return Number(parsed.port === "" ? "5432" : parsed.port);
+}
+
+const clusterPort = sourceUrl === undefined ? null : requestsClusterPort(sourceUrl);
+
 /** What Neon's driver reads from the WebSocket it is given: a binary message, or an open, close or error. */
 type SocketEvent = { readonly data: Buffer } | Error | null;
 
@@ -29,12 +48,12 @@ type SocketEvent = { readonly data: Buffer } | Error | null;
  * in process: the same bytes over a plain TCP connection to the test cluster, so the driver's own pool, client and
  * notice handling run against a real server, and only the transport differs from production's.
  */
-function clusterWebSockets(cluster: URL): { readonly WebSocket: new () => object; readonly opened: () => number } {
+function clusterWebSockets(port: number): { readonly WebSocket: new () => object; readonly opened: () => number } {
   let opened = 0;
   class ClusterWebSocket {
     binaryType = "arraybuffer";
     private readonly listeners = new Map<string, ((event: SocketEvent) => void)[]>();
-    private readonly socket = connect({ host: cluster.hostname, port: Number(cluster.port) });
+    private readonly socket = connect({ host: "127.0.0.1", port });
     constructor() {
       opened += 1;
       this.socket.on("connect", () => { this.dispatch("open", null); });
@@ -151,12 +170,13 @@ describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated Post
   }, 300_000);
 
   it("through Neon's driver, the one a production URL takes, the join's notice reaches the deployment log and no other does", async () => {
-    if (admin === null || sourceUrl === undefined) throw new Error("no admin database");
+    if (admin === null || sourceUrl === undefined || clusterPort === null) throw new Error("no admin database");
     const database = `${TEST_DATABASE}_neon`;
     // Any host but this machine's takes the script's Neon branch; the stand-in socket goes to the test cluster.
-    const neonUrl = new URL(withDatabase(sourceUrl, database));
-    neonUrl.hostname = "neon-driver.invalid";
-    const sockets = clusterWebSockets(new URL(sourceUrl));
+    const local = withDatabase(sourceUrl, database);
+    const neonUrl = local.split("@127.0.0.1").join("@neon-driver.invalid");
+    if (neonUrl === local) throw new Error("the test address names no host to stand in for");
+    const sockets = clusterWebSockets(clusterPort);
     const socketBefore: unknown = neonConfig.webSocketConstructor;
     const pipelineBefore = neonConfig.pipelineConnect;
     const setup = new Pool({ connectionString: admin });
@@ -172,7 +192,7 @@ describe.skipIf(sourceUrl === undefined)("migrate-before-deploy on isolated Post
       neonConfig.pipelineConnect = false;
       const notices: string[] = [];
       const printed: string[] = [];
-      const outcome = await migratePending(neonUrl.toString(), (message) => {
+      const outcome = await migratePending(neonUrl, (message) => {
         notices.push(message);
         deployLogNotice(message, (line) => { printed.push(line); });
       });
