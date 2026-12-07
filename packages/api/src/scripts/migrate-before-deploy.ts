@@ -70,7 +70,7 @@ async function appliedCount(pool: Queryable): Promise<number> {
  *  left it to the nightly run (a count, never a record's text). */
 export type NoticeReader = (message: string) => void;
 
-/** The fixed start of the two NOTICE lines the spine's join of old records raises in its migration. */
+/** The fixed start of the three NOTICE lines the spine's join of old records raises in its migration. */
 const JOIN_NOTICE_PREFIX = "spine_join_old_records: ";
 
 /** What of a migration's NOTICEs reaches the deployment log: the spine's join's lines only, recognised by

@@ -252,14 +252,16 @@ through the same links their step reads and, as the step reads them, through the
 events only, so such people do not hold the queue up night after night. The step then
 checks everything of theirs, the records merged into them included: it can still keep a few the reading took up
 (what keeps them is on a merged record, or the reading counts as another person's an event the step counts as
-theirs), and the reading never passes over someone the step would take.
+theirs).
 A night acts on at most 100 people and 200 lone enquiries, looks at no more than 500 of each, oldest first, starts
 no step after two and a half minutes (the job stops at five, and the passes after this one need their time), and
 leaves the rest for the next night (the People Book's backfill falls due together in 2028, so expect a few nights of
 catching up then). One person or enquiry failing is rolled back, counted with its SQLSTATE only, and tried again
 the next night; the job then fails, after every pass has run. The log carries counts and SQLSTATEs only.
 A record of theirs, or a lone enquiry, edited while its step runs is such a failure: the step answers RETRY
-(SQLSTATE 40001) rather than erase what it read before the edit, and the next night reads what the edit wrote. A
+(SQLSTATE 40001) rather than erase what it read before the edit, and the next night reads what the edit wrote: an
+edit that stamps an enquiry, deal, proposal or booking of theirs as changed (an edit of an enquiry's details
+through the API does) is itself contact, so that person, or that enquiry, is then not due for another 24 months. A
 night whose only failures are 40001 needs nothing done.
 
 `POST /admin/retention/people` (platform admins) runs every step in one transaction and rolls it back, so its counts
