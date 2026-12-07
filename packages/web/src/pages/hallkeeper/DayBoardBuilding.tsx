@@ -18,7 +18,9 @@ import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 // The building (T-693): when it must be open and when it can be locked up,
 // from everything that needs it that day, and the venue's own checks for
 // each, ticked by the floor with who and when. A booking that holds the
-// building across the day's edge is named instead of a time. While the
+// building across the day's edge is named instead of a time; where a booking
+// running on past the night leaves only a time the building is not locked
+// up before, the line says "not before". While the
 // suppliers are being read, or could not be read, the line says so, since
 // its times and its count of who is in may then leave someone out. Whoever
 // is marked in and not out is named, with Gone for the floor, whether or not
@@ -87,8 +89,11 @@ function holdSentence(hold: BuildingHold, edge: "from" | "until"): string {
 /** A booking running for days, in a sentence. */
 function longSentence(hold: LongHold, clock: Clock): string {
   const day = (ms: number): string => formatInlineDay(ms, clock.nowMs, clock.timeZone);
-  // A phase of its own on the day sets the day's times; without one, the Diary holds no daily hours.
-  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}${hold.phasesToday ? "." : "; its daily hours are not on the Diary."}`;
+  // On a day it runs on past, the Diary holds none of its daily hours, whatever
+  // its phases that day; on its last day, a phase of its own that starts in
+  // the day sets the day's times.
+  const timesSet = hold.endsToday && hold.phasesToday;
+  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}${timesSet ? "." : "; its daily hours are not on the Diary."}`;
 }
 
 /** The same, for the one-line summary. */
@@ -550,10 +555,15 @@ export function BuildingSection({
   });
   const stillRows = [...building.stillIn, ...goneRows.filter((gone) => !building.stillIn.some((still) => still.id === gone.id))].sort(byIn);
 
-  // Last night's lock-up, while the night it closes is not yet out.
-  const lastNightLock = building.lastNightLockUpAfter !== null && nowMs < building.lastNightLockUpAfter.untilMs ? building.lastNightLockUpAfter : null;
-  const lastNightLockWords = lastNightLock === null ? null : `Last night: lock up after ${momentTime(lastNightLock, boardDate, timeZone)}`;
-  const hasTimes = building.openBy !== null || building.lockUpAfter !== null || building.heldFrom !== null || building.heldUntil !== null
+  // Last night's lock-up, while the night it closes is not yet out: after a
+  // time, or only not before one, as tonight's.
+  const lastNightMoment = building.lastNightLockUpAfter ?? building.lastNightLockUpNotBefore;
+  const lastNightLock = lastNightMoment !== null && nowMs < lastNightMoment.untilMs ? lastNightMoment : null;
+  const lastNightLockWords = lastNightLock === null
+    ? null
+    : `Last night: lock up ${building.lastNightLockUpAfter === null ? "not before" : "after"} ${momentTime(lastNightLock, boardDate, timeZone)}`;
+  const lockUp = building.lockUpAfter ?? building.lockUpNotBefore;
+  const hasTimes = building.openBy !== null || lockUp !== null || building.heldFrom !== null || building.heldUntil !== null
     || building.longHolds.length > 0 || lastNightLock !== null;
   const hasChecks = day !== null && (day.opening.length > 0 || day.lockup.length > 0);
   if (!hasTimes && !hasChecks && stillRows.length === 0 && api.status !== "failed" && suppliersState !== "failed" && !lastNightOpen && !canPlan) {
@@ -565,7 +575,9 @@ export function BuildingSection({
     : building.heldFrom === null ? null : "Open since last night";
   const lockWords = building.lockUpAfter !== null
     ? `Lock up after ${momentTime(building.lockUpAfter, boardDate, timeZone)}`
-    : building.heldUntil === null ? null : "No lock-up tonight";
+    : building.lockUpNotBefore !== null
+      ? `Lock up not before ${momentTime(building.lockUpNotBefore, boardDate, timeZone)}`
+      : building.heldUntil === null ? null : "No lock-up tonight";
   const counts = day === null ? [] : (["opening", "lockup"] as const)
     .map((kind) => ({ kind, onNow: onList(day[kind]) }))
     .filter((entry) => entry.onNow.length > 0)
@@ -611,12 +623,12 @@ export function BuildingSection({
           )}
         </summary>
         <div className="dayboard-building-body">
-          {(building.openBy !== null || building.lockUpAfter !== null || holdLines.length > 0 || lastNightLock !== null) && (
+          {(building.openBy !== null || lockUp !== null || holdLines.length > 0 || lastNightLock !== null) && (
             <div className="dayboard-building-moments">
               {lastNightLock !== null && lastNightLockWords !== null && <p><strong>{lastNightLockWords}</strong> · {lastNightLock.why}</p>}
               {building.openBy !== null && openWords !== null && <p><strong>{openWords}</strong> · {building.openBy.why}</p>}
               {holdLines.map((words) => <p key={words}>{words}</p>)}
-              {building.lockUpAfter !== null && <p><strong>{`Lock up after ${momentTime(building.lockUpAfter, boardDate, timeZone)}`}</strong> · {building.lockUpAfter.why}</p>}
+              {lockUp !== null && lockWords !== null && <p><strong>{lockWords}</strong> · {lockUp.why}</p>}
             </div>
           )}
           {suppliers !== null && suppliersState === "failed" && (

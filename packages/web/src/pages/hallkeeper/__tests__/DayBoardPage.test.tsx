@@ -2635,6 +2635,40 @@ describe("DayBoardPage: the building", () => {
     expect(within(section).getByText("· Print fair breakdown ends", { exact: false })).toBeTruthy();
   });
 
+  it("sets no lock-up from a long booking's phases on a day it runs on past, and opens for them, read as the calendar gives it", async () => {
+    const FAIR_EVENT = "00000000-0000-4000-8000-0000000000eb";
+    const fair = (startsAt: string, endsAt: string): CalendarResponse["entries"][number] =>
+      ({ ...liveBooking(), id: "00000000-0000-4000-8000-0000000000ba", title: "Print fair", eventId: FAIR_EVENT, startsAt, endsAt }) as CalendarResponse["entries"][number];
+    const fairPhase = (name: string, from: number, to: number): CalendarResponse["entries"][number] =>
+      ({ entryType: "phase", id: "00000000-0000-4000-8000-0000000007a3", spaceId: GRAND_HALL, eventId: FAIR_EVENT, eventName: "Print fair",
+        name, startsAt: tonight(from), endsAt: tonight(to), sortOrder: 0, eventBooking: "ink" }) as CalendarResponse["entries"][number];
+    /** The building's line and body, opened, once the line has read the open-by. */
+    const opened = async (openBy: string): Promise<HTMLElement> => {
+      const section = await screen.findByRole("region", { name: "The building" });
+      await waitFor(() => { expect(section.querySelector(".dayboard-building-line")?.textContent ?? "").toContain(`Open by ${openBy}`); });
+      fireEvent.click(within(section).getByText("The building"));
+      return section;
+    };
+    // Its first day: a setup this morning before its doors, and nothing else on.
+    serveToday(calendarFixture([fair(tonight(10), tonight(24 * 3 + 17)), fairPhase("Setup", 8, 10)]));
+    renderBoard();
+    const first = await opened(at(tonight(8)));
+    expect(first.querySelector(".dayboard-building-line")?.textContent ?? "").not.toMatch(/Lock up/u);
+    expect(within(first).getByText("· Print fair sets up", { exact: false })).toBeTruthy();
+    expect(within(first).getByText(/^Print fair runs from .*; its daily hours are not on the Diary\.$/u)).toBeTruthy();
+    cleanup();
+    // A day in between: a trade preview this morning, and a dinner this evening.
+    serveToday(calendarFixture([
+      fair(tonight(-38), tonight(24 + 17)), fairPhase("Trade preview", 8, 10),
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b8", title: "Dinner", eventId: "00000000-0000-4000-8000-0000000000e8", startsAt: tonight(18), endsAt: tonight(22) },
+    ] as CalendarResponse["entries"]));
+    renderBoard();
+    const between = await opened(at(tonight(8)));
+    expect(between.querySelector(".dayboard-building-line")?.textContent ?? "").toContain(`Open by ${at(tonight(8))} · Lock up after ${at(tonight(22))} · Print fair runs all day`);
+    expect(within(between).getByText("· Print fair trade preview begins", { exact: false })).toBeTruthy();
+    expect(within(between).getByText(/^Print fair runs from .*; its daily hours are not on the Diary\.$/u)).toBeTruthy();
+  });
+
   it("says tomorrow's setup is provisional when its event is only held, and leaves out one booked nowhere", async () => {
     serveToday(calendarFixture(lunchAndSetup(22, 33, "hold")));
     renderBoard();

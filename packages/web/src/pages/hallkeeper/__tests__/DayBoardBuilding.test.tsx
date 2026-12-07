@@ -42,9 +42,11 @@ const DAY: BuildingChecksDay = {
 const BUILDING: BuildingDay = {
   openBy: { atMs: ms("07:00"), why: "Merchants' Breakfast Briefing sets up" },
   lockUpAfter: { atMs: ms("01:00", "15"), why: "Morrison–Adeyemi wedding clears" },
+  lockUpNotBefore: null,
   heldFrom: null,
   heldUntil: null,
   lastNightLockUpAfter: null,
+  lastNightLockUpNotBefore: null,
   longHolds: [],
   stillIn: [],
 };
@@ -173,6 +175,22 @@ describe("BuildingSection", () => {
     expect(screen.queryByText(/Last night: lock up/u)).toBeNull();
   });
 
+  it("says only that the building is not locked up before a time, tonight or last night, when that is all the Diary holds", () => {
+    // A late opening of an exhibition running on past tonight: its own hours after it are not on the Diary.
+    const exhibition = { title: "Glasgow Trades in Print", fromMs: ms("09:00", "12"), toMs: ms("17:45", "16"), setsUp: true, days: true, provisional: false, startsToday: false, endsToday: false, phasesToday: true };
+    const building = {
+      ...BUILDING, lockUpAfter: null, lockUpNotBefore: { atMs: ms("22:00"), why: "Glasgow Trades in Print late opening ends" }, longHolds: [exhibition],
+      lastNightLockUpNotBefore: { atMs: ms("01:00"), why: "Glasgow Trades in Print late opening ends", untilMs: ms("06:00") },
+    };
+    show({ building, nowMs: ms("00:30") });
+    const section = screen.getByRole("region", { name: "The building" });
+    expect(within(section).getByText("Last night: lock up not before 01:00 · Open by 07:00 · Lock up not before 22:00 · Glasgow Trades in Print runs all day · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
+    expect(within(section).getByText("Lock up not before 22:00").closest("p")?.textContent).toBe("Lock up not before 22:00 · Glasgow Trades in Print late opening ends");
+    expect(within(section).getByText("Last night: lock up not before 01:00").closest("p")?.textContent).toBe("Last night: lock up not before 01:00 · Glasgow Trades in Print late opening ends");
+    expect(within(section).getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its daily hours are not on the Diary.")).toBeTruthy();
+    expect(within(section).queryByText(/Lock up after/u)).toBeNull();
+  });
+
   it("hands the keyboard to the list, and a failure to its line, when a read takes away the row it was on", async () => {
     const { props, view } = show({});
     act(() => { screen.getByRole("checkbox", { name: "Alarm set" }).focus(); });
@@ -250,8 +268,12 @@ describe("BuildingSection", () => {
     expect(screen.getByText("Open by 07:00 · Lock up after 01:00, after midnight · Glasgow Trades in Print runs all day · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
     expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its daily hours are not on the Diary.")).toBeTruthy();
     cleanup();
-    // A phase of its own on the day sets the day's times, so nothing is said of hours the Diary lacks.
+    // On a day it runs on past, its hours are not on the Diary whatever its phases that day.
     show({ building: { ...BUILDING, longHolds: [{ ...exhibition, phasesToday: true }] } });
+    expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its daily hours are not on the Diary.")).toBeTruthy();
+    cleanup();
+    // On its last day, a phase of its own that starts in the day sets the day's times.
+    show({ building: { ...BUILDING, longHolds: [{ ...exhibition, endsToday: true, phasesToday: true }] } });
     expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov.")).toBeTruthy();
     cleanup();
     show({ building: { ...BUILDING, openBy: null, lockUpAfter: null, longHolds: [{ ...exhibition, startsToday: true }] } });
