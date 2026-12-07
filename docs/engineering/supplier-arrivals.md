@@ -12,7 +12,7 @@ arrival is the floor's record of the door.
 | Part | Code |
 | --- | --- |
 | Contracts, limits and retention | `packages/types/src/supplier-arrivals.ts` (`SupplierArrivalSchema`, the strict create and update schemas, `SUPPLIER_ARRIVAL_RETENTION`) |
-| Tables | the migration tagged `booking_supplier_arrivals` in `packages/api/drizzle/`, which follows #361's `floor_change_move_places` (the release queue sets both numbers at merge) (`booking_supplier_arrivals`, `booking_supplier_arrival_events`) |
+| Tables | the migration tagged `booking_supplier_arrivals` in `packages/api/drizzle/`, which follows #361's `floor_change_move_places` (both numbered at their slot on 7 December: 0112, then this one 0113) (`booking_supplier_arrivals`, `booking_supplier_arrival_events`) |
 | Routes | `packages/api/src/routes/supplier-arrivals.ts` (`/venues/:venueId/supplier-arrivals`) |
 | Rules | `packages/api/src/services/supplier-arrivals.ts` (the move rule: `plannedAfterMove`) |
 | Retention pass | `packages/api/src/services/supplier-arrival-retention.ts`, run by `scripts/run-cleanup.ts` and `POST /admin/cleanup`; dry run at `POST /admin/retention/supplier-contacts` |
