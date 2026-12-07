@@ -19,27 +19,41 @@
 // Before listing anything, dry run included, it checks that the private bucket
 // answers to the PRIVATE_UPLOADS_R2_* token (a bucket made with a jurisdiction,
 // or a token not scoped to it, fails every write), and says whether the public
-// R2_* token opens it too. After the moves it lists `private/` in the public bucket
-// again: an upload link signed by the previous release stays valid for ten
-// minutes, so an object can land after the first listing. If any remain, an
-// --apply run exits 1: wait out the ten minutes and run it again.
+// R2_* token opens it too; if it does, or that cannot be told, it says how to
+// replace that token after the move. After the moves it lists `private/` in
+// the public bucket again: an upload link signed by the previous release stays
+// valid for ten minutes, so an object can land after the first listing. If any
+// remain, an --apply run exits 1 and says how many failed and how many arrived
+// during the run. Arrivals need another run once fifteen minutes have passed
+// after the previous release has stopped serving (the ten-minute links, plus
+// margin for a large upload on a slow line); failures need their cause fixed.
 //
 // It never prints a full key, because a key still in the public bucket is a
 // working public link and this output may be pasted into the public repo. A
 // key that failed prints as a fingerprint: its path words and file extension,
 // every other segment as `*`, and the first 8 hex digits of the key's SHA-256,
-// e.g. `private/venues/*/enquiries/*/*.pdf #1a2b3c4d`. It never prints a
-// setting's value either. Settings come from the process environment, as on
-// Railway, so the values are never typed or stored:
+// e.g. `private/venues/*/enquiries/*/*.pdf #1a2b3c4d`. Its reason is either the
+// script's own fixed text or the error's name, system code (such as ENOTFOUND)
+// and HTTP status, never an error message, which can carry a key or the
+// account's host. It never prints a setting's value either. Settings come from
+// the process environment, as on Railway, so the values are never typed or
+// stored:
 //
 //   railway run --service @omnitwin/api --environment production -- \
 //     pnpm --filter @omnitwin/api exec tsx src/scripts/move-private-uploads.ts [--apply]
 //
 // Without --apply it writes nothing and reports what it would do.
 //
-// Exit codes: 0 = done (a dry run: nothing failed; --apply: nothing left under
-// `private/`), 1 = bad settings, an unreachable private bucket, a failed key,
-// or, with --apply, objects still under `private/` in the public bucket
+// Exit codes:
+//   0 = a dry run in which nothing failed, or an --apply run that left nothing
+//       under `private/` in the public bucket
+//   1 = any of: a setting missing or invalid (the same bucket named as public
+//       and private included); the private bucket not reachable with its
+//       token; a key that failed, in a dry run or with --apply; the closing
+//       listing failed, so what is left is not known; with --apply, objects
+//       still under `private/` (failed or arrived during the run); any other
+//       error, printed as "Move failed"
+// The public-token line never changes the exit code.
 // ---------------------------------------------------------------------------
 
 import { createHash } from "node:crypto";
@@ -55,6 +69,11 @@ import {
 import { z } from "zod";
 
 export const PRIVATE_KEY_PREFIX = "private/";
+
+/** A failure the script found itself. Its message is fixed text, safe to print. */
+class MoveError extends Error {
+  override name = "MoveError";
+}
 
 /** One object in a listing. `size` is null when the listing gave no length. */
 export interface ListedObject {
@@ -88,7 +107,8 @@ export interface MoveReport {
   readonly alreadyMoved: number;
   /** Originals deleted from the public bucket (none without --apply). */
   readonly removed: number;
-  /** Keys left in the public bucket because a step failed, and why. */
+  /** Keys left in the public bucket because a step failed, and why: the
+   *  script's own fixed text, or the error's name, code and HTTP status. */
   readonly failed: readonly { readonly key: string; readonly reason: string }[];
   /** Objects under `private/` in the public bucket when the run ended: the
    *  failed keys and any that landed during the run. Null when that closing
@@ -124,9 +144,9 @@ export async function movePrivateUploads(
       } else {
         if (options.apply) {
           const { body, contentType } = await source.read(key);
-          if (body.byteLength !== size) throw new Error("read a different size than listed");
+          if (body.byteLength !== size) throw new MoveError("read a different size than listed");
           await destination.write(key, body, contentType);
-          if ((await destination.size(key)) !== size) throw new Error("the copy is not the original's size");
+          if ((await destination.size(key)) !== size) throw new MoveError("the copy is not the original's size");
         }
         copied += 1;
       }
@@ -135,7 +155,7 @@ export async function movePrivateUploads(
         removed += 1;
       }
     } catch (error: unknown) {
-      failed.push({ key, reason: error instanceof Error ? `${error.name}: ${error.message}` : "unknown error" });
+      failed.push({ key, reason: describeFailure(error) });
     }
   }
 
@@ -177,13 +197,6 @@ export function keyFingerprint(key: string): string {
   return `${shape} #${digest}`;
 }
 
-/** The reason with the key, raw or URL-encoded, taken out of it. */
-function withoutKey(reason: string, key: string): string {
-  const encoded = key.split("/").map(encodeURIComponent).join("/");
-  // split/join, not replace(): a key could hold `$` patterns.
-  return reason.split(key).join("<key>").split(encoded).join("<key>");
-}
-
 /** The HTTP status an S3 client error carries, if any. */
 function httpStatusOf(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null || !("$metadata" in error)) return undefined;
@@ -192,12 +205,27 @@ function httpStatusOf(error: unknown): number | undefined {
   return typeof metadata.httpStatusCode === "number" ? metadata.httpStatusCode : undefined;
 }
 
-/** An error's name and HTTP status: never its message, which can carry an
- *  endpoint or a key. */
+/** A Node system error code such as ENOTFOUND or ECONNRESET: a fixed
+ *  identifier, so safe to print where the message (with the host) is not. */
+const SYSTEM_ERROR_CODE = /^E[A-Z0-9_]{1,31}$/u;
+
+function systemErrorCodeOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
+  return typeof error.code === "string" && SYSTEM_ERROR_CODE.test(error.code) ? error.code : undefined;
+}
+
+/** What went wrong, safe to print: the script's own fixed text, or a storage
+ *  error's name with its system code and HTTP status. Never a storage error's
+ *  message, which can carry a key or the account's host. */
 function describeFailure(error: unknown): string {
+  if (error instanceof MoveError) return error.message;
   const name = error instanceof Error ? error.name : "unknown error";
+  const details: string[] = [];
+  const code = systemErrorCodeOf(error);
+  if (code !== undefined) details.push(code);
   const status = httpStatusOf(error);
-  return status === undefined ? name : `${name} (HTTP ${String(status)})`;
+  if (status !== undefined) details.push(`HTTP ${String(status)}`);
+  return details.length === 0 ? name : `${name} (${details.join(", ")})`;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +267,7 @@ export function r2Store(client: R2Client, bucket: string): MoveObjectStore {
         }
         if (page.IsTruncated === true) {
           // Stopping here would undercount, and the closing check relies on the count.
-          if (page.NextContinuationToken === undefined) throw new Error("a truncated listing gave no continuation token");
+          if (page.NextContinuationToken === undefined) throw new MoveError("a truncated listing gave no continuation token");
           token = page.NextContinuationToken;
         } else {
           token = undefined;
@@ -255,12 +283,12 @@ export function r2Store(client: R2Client, bucket: string): MoveObjectStore {
         if (httpStatusOf(error) === 404) return null;
         throw error;
       }
-      if (head.ContentLength === undefined) throw new Error("the object answered without a length");
+      if (head.ContentLength === undefined) throw new MoveError("the object answered without a length");
       return head.ContentLength;
     },
     async read(key) {
       const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-      if (object.Body === undefined) throw new Error("empty response");
+      if (object.Body === undefined) throw new MoveError("the object answered without a body");
       return { body: await object.Body.transformToByteArray(), contentType: object.ContentType };
     },
     async write(key, body, contentType) {
@@ -322,6 +350,16 @@ const SettingsSchema = z.object({
   message: "R2_BUCKET_NAME and PRIVATE_UPLOADS_R2_BUCKET name the same bucket",
 });
 
+const REPLACE_PUBLIC_TOKEN = "After the move, replace R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY with an Object Read & Write " +
+  "token scoped to the public bucket only (update developer .env files and any CI secret that holds it), " +
+  "then run this dry run again until it says no.";
+
+const FIX_FAILURES = "Each failed key is still in the public bucket: fix the cause its line above names, " +
+  "then run this again with --apply.";
+
+const WAIT_FOR_ARRIVALS = "Objects arrive during a run through upload links the previous release signed, valid for ten " +
+  "minutes: run this again with --apply once fifteen minutes have passed after the previous release has stopped serving.";
+
 export interface MoveRunOptions {
   /** The arguments after the script's path. */
   readonly argv: readonly string[];
@@ -371,6 +409,7 @@ export async function runMove({ argv, env, openStore, log, error }: MoveRunOptio
       return 1;
     }
 
+    // Informational only: it never changes the exit code.
     let publicTokenOpens: string;
     try {
       publicTokenOpens = (await privateThroughPublicToken.reach()) === "ok" ? "yes" : "no";
@@ -378,27 +417,34 @@ export async function runMove({ argv, env, openStore, log, error }: MoveRunOptio
       publicTokenOpens = `could not tell (${describeFailure(probeError)})`;
     }
     log(`Public token opens the private bucket: ${publicTokenOpens}`);
+    if (publicTokenOpens !== "no") error(REPLACE_PUBLIC_TOKEN);
 
     const report = await movePrivateUploads(source, destination, { apply });
+    const failedCount = report.failed.length;
     const mode = apply ? "Moved" : "Dry run (nothing written; add --apply to move)";
     log(`${mode}: ${String(report.found)} private objects in the public bucket; ` +
       `${String(report.copied)} ${apply ? "copied" : "to copy"}, ${String(report.alreadyMoved)} already in the private bucket, ` +
-      `${String(report.removed)} removed from the public bucket, ${String(report.failed.length)} failed.`);
+      `${String(report.removed)} removed from the public bucket, ${String(failedCount)} failed.`);
     for (const { key, reason } of report.failed) {
-      error(`Kept in the public bucket: ${keyFingerprint(key)} (${withoutKey(reason, key)})`);
+      error(`Kept in the public bucket: ${keyFingerprint(key)} (${reason})`);
     }
 
     if (report.remaining === null) {
-      error("Could not list private/ in the public bucket again, so what is left there is not known: run this again.");
+      error(`Left under private/ in the public bucket: not known, because the closing listing failed; ` +
+        `${String(failedCount)} failed (see the lines above). Run this again${apply ? " with --apply" : ""}.`);
       return 1;
     }
     log(`Left under private/ in the public bucket: ${String(report.remaining)}.`);
     if (apply && report.remaining > 0) {
-      error("Private objects are still in the public bucket. Upload links signed by the previous release stay valid " +
-        "for ten minutes, so some may have landed during this run: wait out those ten minutes, then run this again with --apply.");
+      // Failed keys stay in the public bucket, so the rest arrived during the run.
+      const arrived = Math.max(0, report.remaining - failedCount);
+      error(`Still in the public bucket: ${String(failedCount)} failed (see the lines above), ` +
+        `${String(arrived)} arrived during the run.`);
+      if (failedCount > 0) error(FIX_FAILURES);
+      if (arrived > 0) error(WAIT_FOR_ARRIVALS);
       return 1;
     }
-    return report.failed.length === 0 ? 0 : 1;
+    return failedCount === 0 ? 0 : 1;
   } catch (thrown: unknown) {
     error(`Move failed: ${describeFailure(thrown)}`);
     return 1;

@@ -38,11 +38,19 @@ const SPLAT = "splats/trades-hall/grand-hall/0_0.sog";
 const EVERY_KEY = [ENQUIRY_FILE, LOADOUT_PHOTO, MARKETING, SPLAT].sort();
 const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
 
+/** The account's storage host, which a storage error's message can carry. */
+const HOST = "fake-account.r2.cloudflarestorage.com";
+
 function sha8(key: string): string {
   return createHash("sha256").update(key).digest("hex").slice(0, 8);
 }
 
-type Step = "read" | "write" | "remove";
+/** An error shaped as the S3 client throws them, with a name and an HTTP status. */
+function s3Error(name: string, status: number, message = name): Error {
+  return Object.assign(new Error(message), { name, $metadata: { httpStatusCode: status } });
+}
+
+type Step = "size" | "read" | "write" | "remove";
 
 class FakeBucket implements MoveObjectStore {
   readonly objects = new Map<string, { body: Uint8Array; contentType: string | undefined }>();
@@ -55,7 +63,13 @@ class FakeBucket implements MoveObjectStore {
   /** The listing (counted from 0) from which list() rejects with listError. */
   failListFrom = Number.POSITIVE_INFINITY;
   listError: Error = new Error("R2 answered 500 on list");
+  /** What a failing step throws. Its message names the key and the host, as a
+   *  storage error's can, so printing a message would print both. */
+  stepError = (key: string, step: Step): Error =>
+    s3Error("InternalError", 500, `We encountered an internal error on ${step} at https://${HOST}/bucket/${key}`);
   reachable: BucketReach = "ok";
+  /** When set, reach() rejects with it instead of answering. */
+  reachError: Error | null = null;
   writes = 0;
   listings = 0;
 
@@ -66,9 +80,7 @@ class FakeBucket implements MoveObjectStore {
   }
 
   private check(key: string, step: Step): void {
-    // The message names the key, as a storage error can, so printing a reason
-    // unredacted would print the key.
-    if (this.failing.get(key) === step) throw new Error(`R2 answered 500 on ${step} of ${key}`);
+    if (this.failing.get(key) === step) throw this.stepError(key, step);
   }
 
   list(prefix: string): Promise<readonly ListedObject[]> {
@@ -84,6 +96,7 @@ class FakeBucket implements MoveObjectStore {
   }
 
   size(key: string): Promise<number | null> {
+    this.check(key, "size");
     return Promise.resolve(this.objects.get(key)?.body.byteLength ?? null);
   }
 
@@ -108,7 +121,7 @@ class FakeBucket implements MoveObjectStore {
   }
 
   reach(): Promise<BucketReach> {
-    return Promise.resolve(this.reachable);
+    return this.reachError === null ? Promise.resolve(this.reachable) : Promise.reject(this.reachError);
   }
 
   text(key: string): string | undefined {
@@ -153,10 +166,10 @@ describe("moving private uploads out of the public bucket", () => {
   });
 
   it("keeps the original when its copy fails, is short, or cannot be read, and moves the rest", async () => {
-    for (const [fault, expectReason] of [
-      ["write", /500 on write/u],
-      ["truncate", /not the original's size/u],
-      ["read", /500 on read/u],
+    for (const [fault, reason] of [
+      ["write", "InternalError (HTTP 500)"],
+      ["truncate", "the copy is not the original's size"],
+      ["read", "InternalError (HTTP 500)"],
     ] as const) {
       const source = publicBucket();
       const destination = new FakeBucket();
@@ -168,7 +181,7 @@ describe("moving private uploads out of the public bucket", () => {
 
       expect(report.found).toBe(2);
       expect(report.removed).toBe(1);
-      expect(report.failed).toEqual([{ key: ENQUIRY_FILE, reason: expect.stringMatching(expectReason) as unknown }]);
+      expect(report.failed).toEqual([{ key: ENQUIRY_FILE, reason }]);
       expect(report.remaining).toBe(1);
       expect(source.text(ENQUIRY_FILE)).toBe("the client's floor plan");
       expect(source.objects.has(LOADOUT_PHOTO)).toBe(false);
@@ -243,10 +256,6 @@ describe("a key that stays public prints as a fingerprint", () => {
 // ---------------------------------------------------------------------------
 // The R2 store, on a fake S3 client
 // ---------------------------------------------------------------------------
-
-function s3Error(name: string, status: number): Error {
-  return Object.assign(new Error(name), { name, $metadata: { httpStatusCode: status } });
-}
 
 class FakeR2 implements R2Client {
   readonly objects = new Map<string, { body: Uint8Array; contentType: string | undefined }>();
@@ -372,7 +381,7 @@ describe("the R2 store", () => {
     const report = await movePrivateUploads(r2Store(publicR2, "public"), r2Store(privateR2, "private"), { apply: true });
 
     expect(report.alreadyMoved).toBe(0);
-    expect(report.failed).toEqual([{ key: ENQUIRY_FILE, reason: expect.stringMatching(/without a length/u) as unknown }]);
+    expect(report.failed).toEqual([{ key: ENQUIRY_FILE, reason: "the object answered without a length" }]);
     expect(publicR2.objects.has(ENQUIRY_FILE)).toBe(true);
     expect(publicR2.sentOf("DeleteObjectCommand")).toEqual([]);
   });
@@ -385,7 +394,7 @@ describe("the R2 store", () => {
     const report = await movePrivateUploads(r2Store(publicR2, "public"), r2Store(privateR2, "private"), { apply: true });
 
     expect(privateR2.sentOf("PutObjectCommand")).toHaveLength(1);
-    expect(report.failed).toEqual([{ key: ENQUIRY_FILE, reason: expect.stringMatching(/without a length/u) as unknown }]);
+    expect(report.failed).toEqual([{ key: ENQUIRY_FILE, reason: "the object answered without a length" }]);
     expect(publicR2.objects.has(ENQUIRY_FILE)).toBe(true);
     expect(publicR2.sentOf("DeleteObjectCommand")).toEqual([]);
   });
@@ -425,6 +434,14 @@ const SETTINGS = {
 } as const;
 
 const UNREACHABLE_HINT = "check the bucket name, that its Location is Automatic with no jurisdiction, and the token's scope.";
+const REPLACE_PUBLIC_TOKEN = "After the move, replace R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY with an Object Read & Write " +
+  "token scoped to the public bucket only (update developer .env files and any CI secret that holds it), " +
+  "then run this dry run again until it says no.";
+const FIX_FAILURES = "Each failed key is still in the public bucket: fix the cause its line above names, " +
+  "then run this again with --apply.";
+const WAIT_FOR_ARRIVALS = "Objects arrive during a run through upload links the previous release signed, valid for ten " +
+  "minutes: run this again with --apply once fifteen minutes have passed after the previous release has stopped serving.";
+const ENQUIRY_FINGERPRINT = `private/venues/*/enquiries/*/*.pdf #${sha8(ENQUIRY_FILE)}`;
 
 interface Cli {
   readonly source: FakeBucket;
@@ -516,6 +533,23 @@ describe("running the move from the command line", () => {
       },
     ]);
     expect(run.out[0]).toBe("Public token opens the private bucket: yes");
+    expect(run.err).toEqual([REPLACE_PUBLIC_TOKEN]);
+  });
+
+  it("says it could not tell, with the error's name and status, and how to replace the token, without changing the exit code", async () => {
+    const run = cli();
+    run.probe.reachError = s3Error("InternalError", 500, `We encountered an internal error at https://${HOST}/`);
+
+    expect(await run.run()).toBe(0);
+
+    expect(run.out[0]).toBe("Public token opens the private bucket: could not tell (InternalError (HTTP 500))");
+    expect(run.out.slice(1)).toEqual([
+      "Dry run (nothing written; add --apply to move): 2 private objects in the public bucket; 2 to copy, " +
+        "0 already in the private bucket, 0 removed from the public bucket, 0 failed.",
+      "Left under private/ in the public bucket: 2.",
+    ]);
+    expect(run.err).toEqual([REPLACE_PUBLIC_TOKEN]);
+    expect(run.printed()).not.toContain(HOST);
   });
 
   it("refuses missing or empty settings by name, never printing a value", async () => {
@@ -567,7 +601,10 @@ describe("running the move from the command line", () => {
     expect(await first.run(["--apply"])).toBe(1);
 
     expect(first.out).toContain("Left under private/ in the public bucket: 1.");
-    expect(first.err).toEqual([expect.stringMatching(/wait out those ten minutes, then run this again with --apply\.$/u)]);
+    expect(first.err).toEqual([
+      "Still in the public bucket: 0 failed (see the lines above), 1 arrived during the run.",
+      WAIT_FOR_ARRIVALS,
+    ]);
     expect(source.objects.has(LATE_UPLOAD)).toBe(true);
     expect(first.printed()).not.toMatch(ANY_UUID);
 
@@ -577,22 +614,78 @@ describe("running the move from the command line", () => {
     expect(destination.text(LATE_UPLOAD)).toBe("a late floor plan");
   });
 
-  it("prints a key that stays in the public bucket only as a fingerprint", async () => {
+  it("prints a key that stays in the public bucket only as a fingerprint, and points at its line rather than the wait", async () => {
     const run = cli();
     run.destination.failing.set(ENQUIRY_FILE, "write");
 
     expect(await run.run(["--apply"])).toBe(1);
 
     expect(run.err).toEqual([
-      `Kept in the public bucket: private/venues/*/enquiries/*/*.pdf #${sha8(ENQUIRY_FILE)} (Error: R2 answered 500 on write of <key>)`,
-      expect.stringMatching(/wait out those ten minutes/u),
+      `Kept in the public bucket: ${ENQUIRY_FINGERPRINT} (InternalError (HTTP 500))`,
+      "Still in the public bucket: 1 failed (see the lines above), 0 arrived during the run.",
+      FIX_FAILURES,
     ]);
     expect(run.printed()).not.toContain(ENQUIRY_FILE);
     expect(run.printed()).not.toMatch(ANY_UUID);
+    expect(run.printed()).not.toContain(HOST);
     expect(run.source.text(ENQUIRY_FILE)).toBe("the client's floor plan");
   });
 
-  it("exits 1 when it cannot list the public bucket again to see what is left", async () => {
+  it("splits what remains into failed keys and arrivals, and advises each", async () => {
+    const source = publicBucket();
+    source.arrivals.push([LATE_UPLOAD, "a late floor plan"]);
+    const run = cli(source);
+    run.destination.failing.set(ENQUIRY_FILE, "write");
+
+    expect(await run.run(["--apply"])).toBe(1);
+
+    expect(run.out.slice(1)).toEqual([
+      "Moved: 2 private objects in the public bucket; 1 copied, 0 already in the private bucket, " +
+        "1 removed from the public bucket, 1 failed.",
+      "Left under private/ in the public bucket: 2.",
+    ]);
+    expect(run.err).toEqual([
+      `Kept in the public bucket: ${ENQUIRY_FINGERPRINT} (InternalError (HTTP 500))`,
+      "Still in the public bucket: 1 failed (see the lines above), 1 arrived during the run.",
+      FIX_FAILURES,
+      WAIT_FOR_ARRIVALS,
+    ]);
+  });
+
+  it("exits 1 from a dry run in which a key fails, printing only its fingerprint", async () => {
+    const run = cli();
+    run.destination.failing.set(ENQUIRY_FILE, "size");
+
+    expect(await run.run()).toBe(1);
+
+    expect(run.out).toEqual([
+      "Public token opens the private bucket: no",
+      "Dry run (nothing written; add --apply to move): 2 private objects in the public bucket; 1 to copy, " +
+        "0 already in the private bucket, 0 removed from the public bucket, 1 failed.",
+      "Left under private/ in the public bucket: 2.",
+    ]);
+    expect(run.err).toEqual([`Kept in the public bucket: ${ENQUIRY_FINGERPRINT} (InternalError (HTTP 500))`]);
+    expect(run.printed()).not.toContain(ENQUIRY_FILE);
+    expect(run.printed()).not.toMatch(ANY_UUID);
+    expect(run.printed()).not.toContain(HOST);
+    expect(run.destination.writes).toBe(0);
+  });
+
+  it("prints a storage error by name and code, never its message with the host and key", async () => {
+    const run = cli();
+    run.destination.failing.set(ENQUIRY_FILE, "write");
+    run.destination.stepError = (key) =>
+      Object.assign(new Error(`getaddrinfo ENOTFOUND ${HOST} writing ${key}`), { code: "ENOTFOUND" });
+
+    expect(await run.run(["--apply"])).toBe(1);
+
+    expect(run.err[0]).toBe(`Kept in the public bucket: ${ENQUIRY_FINGERPRINT} (Error (ENOTFOUND))`);
+    expect(run.printed()).not.toContain(HOST);
+    expect(run.printed()).not.toContain(ENQUIRY_FILE);
+    expect(run.printed()).not.toMatch(ANY_UUID);
+  });
+
+  it("exits 1 when the closing listing fails, saying what is left is not known", async () => {
     const source = publicBucket();
     source.failListFrom = 1;
     const run = cli(source);
@@ -600,7 +693,8 @@ describe("running the move from the command line", () => {
     expect(await run.run(["--apply"])).toBe(1);
 
     expect(run.err).toEqual([
-      "Could not list private/ in the public bucket again, so what is left there is not known: run this again.",
+      "Left under private/ in the public bucket: not known, because the closing listing failed; " +
+        "0 failed (see the lines above). Run this again with --apply.",
     ]);
   });
 
