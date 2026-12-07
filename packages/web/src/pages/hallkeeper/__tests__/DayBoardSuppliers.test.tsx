@@ -752,7 +752,7 @@ describe("SuppliersSection: a supplier due on a day the booking does not cover",
   const FAIR = { bookingId: SLOT.bookingId, startsAtMs: Date.parse(at("09:00")), endsAtMs: Date.parse(at("23:30")) } as DayBoardSlot;
   const CREW = "00000000-0000-4000-8000-0000000005c1";
   const crew = arrival({ id: CREW, supplierName: "Clyde Staging", category: "staging", arrivesAt: at("10:00", "13"), leavesBy: at("13:00", "13"), entrance: null, contact: null, note: null });
-  const ofBooking = (arrivals: readonly SupplierArrival[], bookingId = SLOT.bookingId): SupplierArrivalsApi["ofBooking"] => ({ bookingId, status: "ready", arrivals });
+  const ofBooking = (arrivals: readonly SupplierArrival[], bookingId = SLOT.bookingId): SupplierArrivalsApi["ofBooking"] => ({ bookingId, status: "ready", arrivals, booking: null });
 
   it("names them on the booking's panel, and lets the office put them on the day shown", async () => {
     const { api } = show({ slot: FAIR, arrivals: [arrival()], canPlan: true, api: actions({ ofBooking: ofBooking([crew, arrival()]) }) });
@@ -779,6 +779,20 @@ describe("SuppliersSection: a supplier due on a day the booking does not cover",
     show({ slot: exhibition, canPlan: true, api: actions({ ofBooking: ofBooking([overnight, after]) }) });
     expect(within(itemOf("Clyde Staging")).getByText("Due 01:00–05:00 on Sat 14 Nov (Friday night’s board), before this booking’s first day")).toBeTruthy();
     expect(within(itemOf("Govan Hire (collection)")).getByText("Due Mon 16 Nov at 10:00, after this booking’s last day")).toBeTruthy();
+  });
+
+  it("judges the booking's days by the hours its own read found, and offers no Change onto a day the board still shows but the booking has left", () => {
+    // The board still has the fair on Saturday (its socket is down); the booking's read has it moved whole to Sunday, the florist with it.
+    const sunday = { startsAtMs: Date.parse(at("09:00", "15")), endsAtMs: Date.parse(at("23:30", "15")) };
+    const florist = arrival({ id: FLOWERS, supplierName: "Thistle & Fern Flowers", category: null, arrivesAt: at("11:00", "15"), leavesBy: null, entrance: null, contact: null, note: null });
+    show({ slot: FAIR, canPlan: true, api: actions({ ofBooking: { bookingId: SLOT.bookingId, status: "ready", arrivals: [crew, florist], booking: sunday } }) });
+    // The florist is due on Sunday, which the booking covers as read: not listed as on a day it does not cover.
+    expect(screen.queryByText("Thistle & Fern Flowers")).toBeNull();
+    // The crew is, before its first day; but Change would put them on Saturday, which it has left.
+    const item = itemOf("Clyde Staging");
+    expect(within(item).getByText("Due Fri 13 Nov at 10:00–13:00, before this booking’s first day")).toBeTruthy();
+    expect(within(item).queryByRole("button", { name: "Change Clyde Staging" })).toBeNull();
+    expect(within(item).getByRole("button", { name: "Remove Clyde Staging" })).toBeTruthy();
   });
 
   it("lets the office remove them", async () => {
@@ -844,7 +858,7 @@ describe("SuppliersSection: a supplier due on a day the booking does not cover",
     fireEvent.click(screen.getByRole("button", { name: "Change Clyde Staging" }));
     // Read afresh (another booking's panel was open between): until it is in,
     // nothing is said, and the form is there again once it is.
-    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, ofBooking: { bookingId: SLOT.bookingId, status: "loading", arrivals: [] } }} />);
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, ofBooking: { bookingId: SLOT.bookingId, status: "loading", arrivals: [], booking: null } }} />);
     expect(noteUnsaved).not.toHaveBeenCalled();
     view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, ofBooking: ofBooking([crew]) }} />);
     expect(screen.getByRole("form", { name: "Change Clyde Staging" })).toBeTruthy();

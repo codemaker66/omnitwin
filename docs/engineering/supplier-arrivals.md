@@ -151,7 +151,11 @@ arrival is the floor's record of the door.
   So the arrivals of the booking whose slot is open on the day shown are read
   by its id as well (`GET ?bookingId=`: the floor's access, the venue's scope
   and the day read's rules: a booking off the Diary or of interest only reads
-  none but anyone still in, and another venue's booking reads as having none).
+  none but anyone still in, and another venue's booking reads as having none),
+  with the booking's hours from the same read: the days it covers are judged
+  by those, not by the calendar's slot, which may be older (its socket down,
+  or its read again not in yet), and while the booking as read is not on the
+  day shown, its suppliers listed here offer no Change onto that day.
   On each of the booking's days its panel names every supplier nobody has
   marked in whose board day the booking is not on, as the board reads a day
   (its date's midnight to the next boundary hour, any booking overlapping it),

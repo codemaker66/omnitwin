@@ -137,6 +137,18 @@ export const SupplierArrivalBookingQuerySchema = z.object({
 }).strict();
 export type SupplierArrivalBookingQuery = z.infer<typeof SupplierArrivalBookingQuerySchema>;
 
+/**
+ * What a booking's read answers: its arrivals, and the booking's own hours as
+ * the same read found them, so the board judges which days the booking covers
+ * from the same moment as its suppliers, not from a calendar read that may be
+ * older. The booking is null when the venue has no such booking.
+ */
+export const SupplierArrivalsOfBookingSchema = z.object({
+  booking: z.object({ startsAt: IsoInstantSchema, endsAt: IsoInstantSchema }).nullable(),
+  arrivals: z.array(SupplierArrivalSchema),
+});
+export type SupplierArrivalsOfBooking = z.infer<typeof SupplierArrivalsOfBookingSchema>;
+
 /** What the floor records at the door. */
 export const SUPPLIER_ARRIVAL_STEPS = ["arrived", "left"] as const;
 export const SupplierArrivalStepSchema = z.enum(SUPPLIER_ARRIVAL_STEPS);

@@ -103,7 +103,7 @@ vi.mock("../../../api/changeover.js", async (importOriginal) => ({
 // Who comes to the building for each booking: none unless a case feeds them.
 const arrivalsApi = vi.hoisted(() => ({
   list: vi.fn<(venueId: string, fromMs: number, toMs: number) => Promise<unknown[]>>(() => Promise.resolve([])),
-  listBooking: vi.fn<(venueId: string, bookingId: string) => Promise<unknown[]>>(() => Promise.resolve([])),
+  listBooking: vi.fn<(venueId: string, bookingId: string) => Promise<unknown>>(() => Promise.resolve({ booking: null, arrivals: [] })),
   step: vi.fn<(venueId: string, id: string, step: string) => Promise<unknown>>(),
   undo: vi.fn<(venueId: string, id: string, step: string) => Promise<unknown>>(),
   create: vi.fn<(venueId: string, body: Record<string, unknown>, idempotencyKey: string) => Promise<unknown>>(),
@@ -323,7 +323,7 @@ beforeEach(() => {
   arrivalsApi.list.mockReset();
   arrivalsApi.list.mockResolvedValue([]);
   arrivalsApi.listBooking.mockReset();
-  arrivalsApi.listBooking.mockResolvedValue([]);
+  arrivalsApi.listBooking.mockResolvedValue({ booking: null, arrivals: [] });
   arrivalsApi.step.mockReset();
   arrivalsApi.undo.mockReset();
   arrivalsApi.undo.mockRejectedValue(new Error("not in this test"));
@@ -2663,7 +2663,7 @@ describe("DayBoardPage: who comes to the building", () => {
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
     // The dinner's start was moved to today alone; its crew kept yesterday morning.
     const yesterday = Date.now() - 26 * 3_600_000;
-    arrivalsApi.listBooking.mockResolvedValue([{ ...arrival(KITCHEN, "Clyde Staging", 0), arrivesAt: new Date(yesterday).toISOString() }]);
+    arrivalsApi.listBooking.mockResolvedValue({ booking: { startsAt: at(60), endsAt: at(300) }, arrivals: [{ ...arrival(KITCHEN, "Clyde Staging", 0), arrivesAt: new Date(yesterday).toISOString() }] });
     renderBoard();
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const section = await screen.findByRole("region", { name: "Suppliers" });

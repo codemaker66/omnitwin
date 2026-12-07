@@ -9,6 +9,7 @@ import {
   type SupplierArrival,
   type SupplierArrivalListQuery,
   type SupplierArrivalStep,
+  type SupplierArrivalsOfBooking,
   type UpdateSupplierArrivalData,
 } from "@omnitwin/types";
 import { bookingSupplierArrivalEvents, bookingSupplierArrivals, bookings, venues, type SupplierArrivalEventAction } from "../db/schema.js";
@@ -221,27 +222,37 @@ export async function listArrivals(
  * arrivals as the day's read, by the same rules: everyone on the floor reads,
  * nobody outside the venue does, a booking off the Diary or of interest only
  * reads none but anyone still in the building, and another venue's booking
- * reads as having none.
+ * reads as having none. With the booking's own hours, read in the same
+ * snapshot, so the board judges the days it covers as of its suppliers.
  */
 export async function listBookingArrivals(
   db: Database,
   actor: RequestActor,
   venueId: string,
   bookingId: string,
-): Promise<readonly SupplierArrival[] | ArrivalDeny> {
+): Promise<SupplierArrivalsOfBooking | ArrivalDeny> {
   if (!canManageVenue(actor, venueId)) return deny(403, "FORBIDDEN", "Forbidden");
-  const rows = await db
-    .select({ arrival: bookingSupplierArrivals })
-    .from(bookingSupplierArrivals)
-    .innerJoin(bookings, eq(bookings.id, bookingSupplierArrivals.bookingId))
-    .where(and(
-      eq(bookingSupplierArrivals.venueId, venueId),
-      eq(bookings.venueId, venueId),
-      eq(bookingSupplierArrivals.bookingId, bookingId),
-      or(BOOKING_LIVE, STILL_IN),
-    ))
-    .orderBy(asc(bookingSupplierArrivals.arrivesAt), asc(bookingSupplierArrivals.supplierName), asc(bookingSupplierArrivals.id));
-  return rows.map((row) => serializeArrival(row.arrival));
+  return db.transaction(async (tx): Promise<SupplierArrivalsOfBooking> => {
+    const [booking] = await tx.select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt }).from(bookings)
+      .where(and(eq(bookings.id, bookingId), eq(bookings.venueId, venueId)))
+      .limit(1);
+    if (booking === undefined) return { booking: null, arrivals: [] };
+    const rows = await tx
+      .select({ arrival: bookingSupplierArrivals })
+      .from(bookingSupplierArrivals)
+      .innerJoin(bookings, eq(bookings.id, bookingSupplierArrivals.bookingId))
+      .where(and(
+        eq(bookingSupplierArrivals.venueId, venueId),
+        eq(bookings.venueId, venueId),
+        eq(bookingSupplierArrivals.bookingId, bookingId),
+        or(BOOKING_LIVE, STILL_IN),
+      ))
+      .orderBy(asc(bookingSupplierArrivals.arrivesAt), asc(bookingSupplierArrivals.supplierName), asc(bookingSupplierArrivals.id));
+    return {
+      booking: { startsAt: booking.startsAt.toISOString(), endsAt: booking.endsAt.toISOString() },
+      arrivals: rows.map((row) => serializeArrival(row.arrival)),
+    };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 /** The arrival an earlier add with this key made, or null when none did. */

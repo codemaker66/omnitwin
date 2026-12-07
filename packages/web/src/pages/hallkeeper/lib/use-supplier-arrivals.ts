@@ -61,6 +61,8 @@ export interface BookingArrivals {
   readonly bookingId: string;
   readonly status: "loading" | "ready" | "failed";
   readonly arrivals: readonly SupplierArrival[];
+  /** The booking's hours as the same read found them; null before a read, or for a booking the venue has not. */
+  readonly booking: { readonly startsAtMs: number; readonly endsAtMs: number } | null;
 }
 
 export interface SupplierArrivalsApi {
@@ -163,16 +165,17 @@ export function useSupplierArrivals(
     if (venueId === null || bookingId === null || bookingKey === "") return;
     const reading = new AbortController();
     const landedBefore = landed.current;
-    setOfBookingHeld((current) => (current?.key === bookingKey ? current : { key: bookingKey, bookingId, status: "loading", arrivals: NONE }));
+    setOfBookingHeld((current) => (current?.key === bookingKey ? current : { key: bookingKey, bookingId, status: "loading", arrivals: NONE, booking: null }));
     listBookingSupplierArrivals(venueId, bookingId, reading.signal)
-      .then((arrivals) => {
+      .then((read) => {
         if (reading.signal.aborted) return;
         if (landed.current !== landedBefore) { refresh(); return; }
-        setOfBookingHeld({ key: bookingKey, bookingId, status: "ready", arrivals: [...arrivals].sort(byStart) });
+        const booking = read.booking === null ? null : { startsAtMs: Date.parse(read.booking.startsAt), endsAtMs: Date.parse(read.booking.endsAt) };
+        setOfBookingHeld({ key: bookingKey, bookingId, status: "ready", arrivals: [...read.arrivals].sort(byStart), booking });
       })
       .catch(() => {
         if (reading.signal.aborted) return;
-        setOfBookingHeld((current) => (current?.key === bookingKey ? { ...current, status: "failed" } : { key: bookingKey, bookingId, status: "failed", arrivals: NONE }));
+        setOfBookingHeld((current) => (current?.key === bookingKey ? { ...current, status: "failed" } : { key: bookingKey, bookingId, status: "failed", arrivals: NONE, booking: null }));
       });
     return () => { reading.abort(); };
   }, [venueId, bookingId, bookingKey, attempt, refresh]);
@@ -281,8 +284,8 @@ export function useSupplierArrivals(
   }, [arrivals]);
   const ofBooking = useMemo((): BookingArrivals | null => {
     if (bookingKey === "" || bookingId === null) return null;
-    if (ofBookingHeld?.key !== bookingKey) return { bookingId, status: "loading", arrivals: NONE };
-    return { bookingId: ofBookingHeld.bookingId, status: ofBookingHeld.status, arrivals: ofBookingHeld.arrivals };
+    if (ofBookingHeld?.key !== bookingKey) return { bookingId, status: "loading", arrivals: NONE, booking: null };
+    return { bookingId: ofBookingHeld.bookingId, status: ofBookingHeld.status, arrivals: ofBookingHeld.arrivals, booking: ofBookingHeld.booking };
   }, [bookingKey, bookingId, ofBookingHeld]);
   return {
     status: key === "" ? "idle" : mine?.status ?? "loading",

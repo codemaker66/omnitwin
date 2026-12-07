@@ -668,13 +668,18 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     const url = `/venues/${f.venueId}/supplier-arrivals`;
     const byBooking = (who: Who, venueId = f.venueId, bookingId: string = fair.id): Promise<Called> =>
       call(f, who, "GET", `/venues/${venueId}/supplier-arrivals?bookingId=${bookingId}`);
+    /** The booking read: its suppliers, and the booking's hours as the same read found them. */
+    const ofIt = (called: Called) => called.data as { readonly booking: { readonly startsAt: string; readonly endsAt: string } | null; readonly arrivals: SupplierArrival[] };
+    const named = (called: Called): readonly string[] => ofIt(called).arrivals.map((item) => item.id);
     // Friday's board, read from its midnight, holds the florist and not the crew;
     // the booking's own read holds both, as they stand.
     const friday = `from=${encodeURIComponent(new Date(start.getTime() + DAY - 9 * HOUR).toISOString())}&to=${encodeURIComponent(new Date(start.getTime() + 2 * DAY - 5 * HOUR).toISOString())}`;
     expect(ids(await call(f, "hallkeeper", "GET", `${url}?${friday}`))).toEqual([florist.id]);
     const read = await byBooking("hallkeeper");
-    expect([read.status, ids(read)]).toEqual([200, [crew.id, florist.id]]);
-    expect((read.data as SupplierArrival[])[0]).toMatchObject({ arrivesAt: crew.arrivesAt, revision: 1 });
+    expect([read.status, named(read)]).toEqual([200, [crew.id, florist.id]]);
+    expect(ofIt(read).arrivals[0]).toMatchObject({ arrivesAt: crew.arrivesAt, revision: 1 });
+    // With the booking's hours as they now stand, for the board to judge its days by.
+    expect(ofIt(read).booking).toEqual({ startsAt: new Date(start.getTime() + DAY).toISOString(), endsAt: new Date(start.getTime() + 2 * DAY + 14.5 * HOUR).toISOString() });
     // Found, the office puts the crew on Friday.
     const moved = await call(f, "admin", "PATCH", `${url}/${crew.id}`, {
       expectedRevision: 1, arrivesAt: new Date(start.getTime() + DAY + HOUR).toISOString(), leavesBy: new Date(start.getTime() + DAY + 4 * HOUR).toISOString(),
@@ -684,11 +689,11 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     // Another venue reads none of ours: refused on our path, and absent on its own.
     expect((await byBooking("other")).status).toBe(403);
     const theirs = await byBooking("otherAdmin", f.otherVenueId);
-    expect([theirs.status, theirs.data]).toEqual([200, []]);
+    expect([theirs.status, theirs.data]).toEqual([200, { booking: null, arrivals: [] }]);
     // Off the Diary, the booking reads none of its suppliers but one still in the building.
     await db.update(schema.bookingSupplierArrivals).set({ arrivedAt: new Date(), arrivedByName: "Jamie" }).where(eq(schema.bookingSupplierArrivals.id, florist.id));
     expect((await transitionBookingCore(db, office(f), fair.id, { toState: "cancelled" })).ok).toBe(true);
-    expect(ids(await byBooking("hallkeeper"))).toEqual([florist.id]);
+    expect(named(await byBooking("hallkeeper"))).toEqual([florist.id]);
     // A booking is named by its id, and the read is a booking's or a day's, never both.
     expect((await call(f, "hallkeeper", "GET", `${url}?bookingId=fair`)).status).toBe(400);
     expect((await call(f, "hallkeeper", "GET", `${url}?bookingId=${fair.id}&${window(f)}`)).status).toBe(400);

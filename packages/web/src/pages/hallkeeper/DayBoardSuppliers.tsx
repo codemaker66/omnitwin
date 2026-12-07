@@ -462,8 +462,14 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // day a time falls on. Anyone marked in is a fact of the day they came, and
   // is not named here.
   const ofBooking = actions.ofBooking?.bookingId === slot.bookingId ? actions.ofBooking : null;
-  // The booking's hours, as the board has them.
-  const bookingSpan = { startsAtMs: slot.startsAtMs, endsAtMs: slot.endsAtMs };
+  // The booking's hours as its own read found them, with its suppliers, rather
+  // than as the calendar last had them, which may be older (its socket down,
+  // or its read again not in yet); the calendar's until that read is in.
+  const bookingSpan = ofBooking?.booking ?? { startsAtMs: slot.startsAtMs, endsAtMs: slot.endsAtMs };
+  // Whether the booking, as read, covers the day shown: if not, the board is
+  // behind, and a Change typed for this day would put a supplier on a day the
+  // booking has left.
+  const coversShownDay = bookingOnBoardDay(bookingSpan, boardDate, dayBoundaryHour, timeZone);
   const elsewhere = ofBooking === null || boundary !== "known" ? [] : ofBooking.arrivals.filter((arrival) => arrival.arrivedAt === null
     && !shown.some((item) => item.id === arrival.id)
     && !bookingOnBoardDay(bookingSpan, dueDay(arrival), dayBoundaryHour, timeZone));
@@ -626,8 +632,11 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
                 )}
                 {canPlan && removing !== arrival.id && (
                   <>
-                    <button type="button" className="dayboard-text-button" aria-label={`Change ${arrival.supplierName}`} data-focus={`change:${arrival.id}`}
-                      onClick={() => { setEditing({ kind: "change", id: arrival.id, revision: arrival.revision, name: arrival.supplierName }); }}>Change</button>
+                    {/* Onto the day shown only while the booking, as read, is on it. */}
+                    {(!elsewhereDue || coversShownDay) && (
+                      <button type="button" className="dayboard-text-button" aria-label={`Change ${arrival.supplierName}`} data-focus={`change:${arrival.id}`}
+                        onClick={() => { setEditing({ kind: "change", id: arrival.id, revision: arrival.revision, name: arrival.supplierName }); }}>Change</button>
+                    )}
                     <button type="button" className="dayboard-text-button" aria-label={`Remove ${arrival.supplierName}`} data-focus={`remove:${arrival.id}`}
                       onClick={() => { setRemoving(arrival.id); keepFocus(`keep:${arrival.id}`); }}>Remove</button>
                   </>

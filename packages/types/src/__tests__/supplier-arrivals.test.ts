@@ -5,6 +5,7 @@ import {
   SupplierArrivalBookingQuerySchema,
   SupplierArrivalListQuerySchema,
   SupplierArrivalSchema,
+  SupplierArrivalsOfBookingSchema,
   UpdateSupplierArrivalSchema,
 } from "../supplier-arrivals.js";
 
@@ -66,6 +67,13 @@ describe("the floor's reads", () => {
     expect(SupplierArrivalBookingQuerySchema.safeParse({ bookingId: "b1" }).success).toBe(false);
     expect(SupplierArrivalBookingQuerySchema.safeParse({ ...booking, ...day }).success).toBe(false);
     expect(SupplierArrivalListQuerySchema.safeParse({ ...day, ...booking }).success).toBe(false);
+  });
+
+  it("answer a booking's read with its hours as the same read found them, or none for a booking the venue has not", () => {
+    const hours = { startsAt: "2026-11-14T09:00:00.000Z", endsAt: "2026-11-14T23:30:00.000Z" };
+    expect(SupplierArrivalsOfBookingSchema.parse({ booking: hours, arrivals: [ROW] })).toEqual({ booking: hours, arrivals: [ROW] });
+    expect(SupplierArrivalsOfBookingSchema.parse({ booking: null, arrivals: [] })).toEqual({ booking: null, arrivals: [] });
+    expect(SupplierArrivalsOfBookingSchema.safeParse({ booking: { startsAt: "Saturday", endsAt: hours.endsAt }, arrivals: [] }).success).toBe(false);
   });
 });
 
