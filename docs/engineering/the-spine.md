@@ -67,7 +67,11 @@ calls it once, bounded (below); the nightly run, and a run by hand asked to join
 it again, unbounded. Run twice, the second run changes nothing, unless the records
 needed more than the ten rounds one run makes (below): a later run finishes them. It
 is the only writer of `event_link_joins`, the record of every
-join it made (what makes it undoable).
+join it made (what makes it undoable). One row is in force for a record at a time, and
+none stays in force behind an emptied link: a link cannot be emptied (the trigger), an
+event row that a joined enquiry, deal or proposal names cannot be deleted (their keys
+restrict it), and the undo, the one place an event row is deleted, stamps each join
+undone as it empties its link; a case in the migration suite pins this.
 
 **The release's own run is bounded.** From the migration's two LOCK statements to its
 COMMIT, which ends the migrator's whole run (every pending migration in one

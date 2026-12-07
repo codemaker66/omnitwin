@@ -2457,6 +2457,54 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect(await openReviews(mixed)).toEqual(listed);
     expect([await eventOf("enquiries", b.enquiry), await eventOf("enquiries", f.enquiry)]).toEqual([b.event, f.event]);
   }, 180_000);
+  it("keeps a record's link while a join of it stands: an event row a joined enquiry, deal or proposal names cannot be deleted, their links cannot be emptied, and the undo, the one place an event row is deleted, leaves no join in force for a record it emptied, a deposit request's included", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    // The join records each join once (event_link_joins, one row in force for a record) and would fail on a second
+    // row in force for a record whose link had been emptied behind it. Nothing empties one: here, why.
+    const p = await place("a link stands while its join does");
+    // Four records, each given an event of its own that nothing else names: a worked enquiry, an open deal of no
+    // enquiry, a sent proposal, and an accepted proposal whose deposit request in force names no event.
+    const worked = await enquiry(p, { replied: true });
+    const open = await deal(p, { stage: "qualified" });
+    const sent = await proposal(p, { status: "sent" });
+    const accepted = await proposal(p, { status: "accepted" });
+    const request = await depositRequest(p, accepted, null);
+    await before.migrateToHead();
+    /** Joins in force for a record whose own link is empty (or that is gone). */
+    const inForceWithNoLink = (): Promise<number> => count(`SELECT count(*)::int AS count FROM event_link_joins j
+      WHERE j.undone_at IS NULL AND (CASE j.subject_kind
+        WHEN 'enquiry' THEN (SELECT x.event_id FROM enquiries x WHERE x.id = j.subject_id)
+        WHEN 'opportunity' THEN (SELECT x.event_id FROM opportunities x WHERE x.id = j.subject_id)
+        WHEN 'proposal' THEN (SELECT x.event_id FROM proposals x WHERE x.id = j.subject_id)
+        ELSE (SELECT x.event_id FROM proposal_deposit_requests x WHERE x.id = j.subject_id) END) IS NULL`);
+    const records = [["enquiries", worked], ["opportunities", open], ["proposals", sent], ["proposals", accepted]] as const;
+    const links = async (): Promise<Array<string | null>> => {
+      const read: Array<string | null> = [];
+      for (const [table, recordId] of records) read.push(await eventOf(table, recordId));
+      return [...read, await depositEvent(request)];
+    };
+    const joined = await links();
+    expect(joined.every((eventId) => eventId !== null)).toBe(true);
+    expect([new Set(joined).size, joined[3] === joined[4]]).toEqual([4, true]);
+    // The event row a joined record names cannot be deleted (each link's key restricts it), and the link cannot be
+    // emptied (the link rule). The deposit request's own key would empty its link with the event; its event is its
+    // proposal's, whose key refuses first, and the refused statement changes nothing.
+    for (const [table, recordId] of records) {
+      await expect(q("DELETE FROM events WHERE id = $1", [await eventOf(table, recordId)])).rejects.toThrow(new RegExp(`${table}_event_venue_fk`, "u"));
+      await expect(q(`UPDATE ${table} SET event_id = NULL WHERE id = $1`, [recordId])).rejects.toThrow(/cannot be removed/u);
+    }
+    expect(await links()).toEqual(joined);
+    expect(await inForceWithNoLink()).toBe(0);
+    // The undo empties each link and stamps its join undone together; then, alone in the code, it deletes event rows.
+    expect((await q("SELECT * FROM spine_undo_joins()")).rows[0]).toEqual({ emptied: 5, events_removed: 4, left_alone: 0 });
+    expect(await links()).toEqual([null, null, null, null, null]);
+    expect(await inForceWithNoLink()).toBe(0);
+    // So the join runs again cleanly and records each join again: one row in force for the deposit request, one undone.
+    expect(await runJoin()).toEqual({ joined: 5, events_made: 4, listed: 0, deals_skipped: 0 });
+    expect((await q(`SELECT count(*) FILTER (WHERE undone_at IS NULL)::int AS in_force, count(*) FILTER (WHERE undone_at IS NOT NULL)::int AS undone
+      FROM event_link_joins WHERE subject_kind = 'deposit_request' AND subject_id = $1`, [request])).rows[0]).toEqual({ in_force: 1, undone: 1 });
+    expect(await inForceWithNoLink()).toBe(0);
+  }, 180_000);
 });
 
 describe.skipIf(target === undefined)("the spine: the join beside a live writer", () => {
