@@ -103,7 +103,7 @@ vi.mock("../../../api/changeover.js", async (importOriginal) => ({
 // Who comes to the building for each booking: none unless a case feeds them.
 const arrivalsApi = vi.hoisted(() => ({
   list: vi.fn<(venueId: string, fromMs: number, toMs: number) => Promise<unknown[]>>(() => Promise.resolve([])),
-  listBooking: vi.fn<(venueId: string, bookingId: string) => Promise<unknown[]>>(() => Promise.resolve([])),
+  listBooking: vi.fn<(venueId: string, bookingId: string) => Promise<unknown>>(() => Promise.resolve({ booking: null, arrivals: [] })),
   step: vi.fn<(venueId: string, id: string, step: string) => Promise<unknown>>(),
   undo: vi.fn<(venueId: string, id: string, step: string) => Promise<unknown>>(),
   create: vi.fn<(venueId: string, body: Record<string, unknown>, idempotencyKey: string) => Promise<unknown>>(),
@@ -337,7 +337,7 @@ beforeEach(() => {
   arrivalsApi.list.mockReset();
   arrivalsApi.list.mockResolvedValue([]);
   arrivalsApi.listBooking.mockReset();
-  arrivalsApi.listBooking.mockResolvedValue([]);
+  arrivalsApi.listBooking.mockResolvedValue({ booking: null, arrivals: [] });
   arrivalsApi.step.mockReset();
   arrivalsApi.undo.mockReset();
   arrivalsApi.undo.mockRejectedValue(new Error("not in this test"));
@@ -2065,6 +2065,27 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("leaves the keyboard where it went when it left during this device's own slow send", async () => {
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([bookingWithEvent()])));
+    serve([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
+    const sent = deferred<unknown>();
+    floor.acknowledge.mockReturnValue(sent.promise);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
+    const section = await screen.findByRole("region", { name: "What changed" });
+    const gotIt = within(section).getByRole("button", { name: "Got it" });
+    act(() => { gotIt.focus(); });
+    fireEvent.click(gotIt);
+    // While it sends, a tap on the page takes the keyboard out of What changed.
+    act(() => { gotIt.blur(); });
+    expect(document.activeElement).toBe(document.body);
+    serve([{ eventId: EVENT_ID, changes: [], lastAcknowledgement: { at: new Date().toISOString(), by: "Elaine", byUserId: "00000000-0000-4000-8000-0000000000ab" } }]);
+    await act(async () => { sent.resolve({}); await sent.promise; });
+    await waitFor(() => { expect(screen.queryByRole("region", { name: "What changed" })).toBeNull(); });
+    // The send landed with the keyboard elsewhere: it stays there.
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("acknowledges several changes oldest first with one button", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     const older = timesMoved(50, "00000000-0000-4000-8000-0000000000d2");
@@ -2179,7 +2200,8 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     // is no live region, and its Got it is described by that sentence.
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toBe(region);
-    expect(region?.textContent).toBe("Chamber dinner has moved off this day.");
+    // Said on the tick after the region was emptied, so the words are announced.
+    await waitFor(() => { expect(region?.textContent).toBe("Chamber dinner has moved off this day."); });
     expect(spoken()).toContain("Chamber dinner has moved off this day.");
     expect(box.getAttribute("role")).toBeNull();
     expect(within(box).getByRole("button", { name: "Got it" }).getAttribute("aria-describedby")).toBe(head.id);
@@ -2909,12 +2931,12 @@ describe("DayBoardPage: who comes to the building", () => {
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
     // The dinner's start was moved to today alone; its crew kept yesterday morning.
     const yesterday = Date.now() - 26 * 3_600_000;
-    arrivalsApi.listBooking.mockResolvedValue([{ ...arrival(KITCHEN, "Clyde Staging", 0), arrivesAt: new Date(yesterday).toISOString() }]);
+    arrivalsApi.listBooking.mockResolvedValue({ booking: { startsAt: at(60), endsAt: at(300) }, arrivals: [{ ...arrival(KITCHEN, "Clyde Staging", 0), arrivesAt: new Date(yesterday).toISOString() }] });
     renderBoard();
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const section = await screen.findByRole("region", { name: "Suppliers" });
     const elsewhere = await within(section).findByRole("list", { name: "Due on days this booking does not cover" });
-    const due = `Due ${formatInlineDay(yesterday, Date.now(), "Europe/London")} at ${msToWallInput(yesterday, "Europe/London").slice(11, 16)}, a day this booking does not cover`;
+    const due = `Due ${formatInlineDay(yesterday, Date.now(), "Europe/London")} at ${msToWallInput(yesterday, "Europe/London").slice(11, 16)}, before this booking’s first day`;
     expect(within(elsewhere).getByText(due)).toBeTruthy();
     expect(within(elsewhere).getByRole("button", { name: "Change Clyde Staging" })).toBeTruthy();
     expect(within(elsewhere).getByRole("button", { name: "Remove Clyde Staging" })).toBeTruthy();
@@ -2969,6 +2991,10 @@ describe("DayBoardPage: who comes to the building", () => {
   it("keeps last night's supplier whose arrival was taken back by mistake listed when the slot is closed and opened again, for as long as the page", async () => {
     settingsMock.get.mockResolvedValue({ dayBoundaryHour: 4 });
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // The case runs at 14:00 on the venue's clock (atMidday, for every case here):
+    // the security below is then neither on the board's day nor late, so only
+    // the store above the panel keeps their row.
+    expect(msToWallInput(Date.now(), "Europe/London").slice(11, 16)).toBe("14:00");
     // Overnight security, due at 00:30 (last night's board day) and marked in then.
     const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
     const halfPast = wallInputToMs(`${today}T00:30`, "Europe/London");

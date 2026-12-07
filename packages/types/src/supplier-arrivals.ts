@@ -63,6 +63,13 @@ export const SupplierArrivalSchema = z.object({
   leftByName: z.string().nullable(),
   revision: z.number().int(),
   updatedAt: IsoInstantSchema,
+  /**
+   * How far an Arrived taken back would move them, in milliseconds: the
+   * booking's moves while they were marked in, which their plan sat out. The
+   * board asks before an Undo that would apply it. Absent from a server that
+   * does not say, read as none.
+   */
+  heldMoveMs: z.number().int().optional(),
 });
 export type SupplierArrival = z.infer<typeof SupplierArrivalSchema>;
 
@@ -136,6 +143,18 @@ export const SupplierArrivalBookingQuerySchema = z.object({
   bookingId: z.uuid(),
 }).strict();
 export type SupplierArrivalBookingQuery = z.infer<typeof SupplierArrivalBookingQuerySchema>;
+
+/**
+ * What a booking's read answers: its arrivals, and the booking's own hours as
+ * the same read found them, so the board judges which days the booking covers
+ * from the same moment as its suppliers, not from a calendar read that may be
+ * older. The booking is null when the venue has no such booking.
+ */
+export const SupplierArrivalsOfBookingSchema = z.object({
+  booking: z.object({ startsAt: IsoInstantSchema, endsAt: IsoInstantSchema }).nullable(),
+  arrivals: z.array(SupplierArrivalSchema),
+});
+export type SupplierArrivalsOfBooking = z.infer<typeof SupplierArrivalsOfBookingSchema>;
 
 /** What the floor records at the door. */
 export const SUPPLIER_ARRIVAL_STEPS = ["arrived", "left"] as const;

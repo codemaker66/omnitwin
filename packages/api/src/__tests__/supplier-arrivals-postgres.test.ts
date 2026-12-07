@@ -668,13 +668,18 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     const url = `/venues/${f.venueId}/supplier-arrivals`;
     const byBooking = (who: Who, venueId = f.venueId, bookingId: string = fair.id): Promise<Called> =>
       call(f, who, "GET", `/venues/${venueId}/supplier-arrivals?bookingId=${bookingId}`);
+    /** The booking read: its suppliers, and the booking's hours as the same read found them. */
+    const ofIt = (called: Called) => called.data as { readonly booking: { readonly startsAt: string; readonly endsAt: string } | null; readonly arrivals: SupplierArrival[] };
+    const named = (called: Called): readonly string[] => ofIt(called).arrivals.map((item) => item.id);
     // Friday's board, read from its midnight, holds the florist and not the crew;
     // the booking's own read holds both, as they stand.
     const friday = `from=${encodeURIComponent(new Date(start.getTime() + DAY - 9 * HOUR).toISOString())}&to=${encodeURIComponent(new Date(start.getTime() + 2 * DAY - 5 * HOUR).toISOString())}`;
     expect(ids(await call(f, "hallkeeper", "GET", `${url}?${friday}`))).toEqual([florist.id]);
     const read = await byBooking("hallkeeper");
-    expect([read.status, ids(read)]).toEqual([200, [crew.id, florist.id]]);
-    expect((read.data as SupplierArrival[])[0]).toMatchObject({ arrivesAt: crew.arrivesAt, revision: 1 });
+    expect([read.status, named(read)]).toEqual([200, [crew.id, florist.id]]);
+    expect(ofIt(read).arrivals[0]).toMatchObject({ arrivesAt: crew.arrivesAt, revision: 1 });
+    // With the booking's hours as they now stand, for the board to judge its days by.
+    expect(ofIt(read).booking).toEqual({ startsAt: new Date(start.getTime() + DAY).toISOString(), endsAt: new Date(start.getTime() + 2 * DAY + 14.5 * HOUR).toISOString() });
     // Found, the office puts the crew on Friday.
     const moved = await call(f, "admin", "PATCH", `${url}/${crew.id}`, {
       expectedRevision: 1, arrivesAt: new Date(start.getTime() + DAY + HOUR).toISOString(), leavesBy: new Date(start.getTime() + DAY + 4 * HOUR).toISOString(),
@@ -684,11 +689,11 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     // Another venue reads none of ours: refused on our path, and absent on its own.
     expect((await byBooking("other")).status).toBe(403);
     const theirs = await byBooking("otherAdmin", f.otherVenueId);
-    expect([theirs.status, theirs.data]).toEqual([200, []]);
+    expect([theirs.status, theirs.data]).toEqual([200, { booking: null, arrivals: [] }]);
     // Off the Diary, the booking reads none of its suppliers but one still in the building.
     await db.update(schema.bookingSupplierArrivals).set({ arrivedAt: new Date(), arrivedByName: "Jamie" }).where(eq(schema.bookingSupplierArrivals.id, florist.id));
     expect((await transitionBookingCore(db, office(f), fair.id, { toState: "cancelled" })).ok).toBe(true);
-    expect(ids(await byBooking("hallkeeper"))).toEqual([florist.id]);
+    expect(named(await byBooking("hallkeeper"))).toEqual([florist.id]);
     // A booking is named by its id, and the read is a booking's or a day's, never both.
     expect((await call(f, "hallkeeper", "GET", `${url}?bookingId=fair`)).status).toBe(400);
     expect((await call(f, "hallkeeper", "GET", `${url}?bookingId=${fair.id}&${window(f)}`)).status).toBe(400);
@@ -755,7 +760,9 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
       });
       expect(moved.ok).toBe(true);
     }
-    // The mark stands, and the plan with it, holding both moves.
+    // The mark stands, and the plan with it, holding both moves, which the
+    // floor's read says, so the board can ask before an Undo applies them.
+    expect((await call(f, "porter", "POST", `${url}/arrived`)).data).toMatchObject({ arrivedByName: "Jamie", heldMoveMs: HOUR + DAY });
     expect(await stored(made.id)).toMatchObject({
       arrivedAt: new Date(tapped.arrivedAt ?? ""), arrivedByName: "Jamie", arrivesAt: new Date(made.arrivesAt), revision: 1, heldMoveMs: HOUR + DAY,
     });
@@ -827,6 +834,30 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     // Taken back, the Arrived puts them a week on, with the booking.
     expect((await call(f, "hallkeeper", "DELETE", `${url}/arrived`)).data)
       .toMatchObject({ arrivedAt: null, arrivesAt: new Date(Date.parse(made.arrivesAt) + 7 * DAY).toISOString(), entrance: "the kitchen lift", revision: 3 });
+  });
+
+  it("keeps a supplier's time as stored when the board sends it back as it shows it, the first of the night's two 01:30s included, and the move they hold with it", async () => {
+    const f = await fixture();
+    // Saturday 26 October 2030, 18:00 BST, to Sunday 27, 03:00 GMT: the clocks go back at 01:00 UTC.
+    const [booking] = await insertBoundBookings(db, [{
+      venueId: f.venueId, spaceId: f.dinner.spaceId, kind: "ink", title: "TEST ONLY autumn ball", eventType: "dinner", createdBy: f.people.admin,
+      startsAt: new Date("2030-10-26T17:00:00.000Z"), endsAt: new Date("2030-10-27T03:00:00.000Z"),
+    }]);
+    if (booking === undefined) throw new Error("booking not made");
+    // The DJ at the first 01:30 (BST), marked in; then the ball moves an hour later, which they hold.
+    const dj = (await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
+      bookingId: booking.id, supplierName: "Night DJ", arrivesAt: "2030-10-27T00:30:00.000Z", leavesBy: null,
+    }))).data as SupplierArrival;
+    await db.update(schema.bookingSupplierArrivals).set({ arrivedAt: new Date("2030-10-27T00:31:00.000Z"), arrivedByName: "Jamie" }).where(eq(schema.bookingSupplierArrivals.id, dj.id));
+    expect((await updateBookingCore(db, office(f), booking.id, { startsAt: "2030-10-26T18:00:00.000Z", endsAt: "2030-10-27T04:00:00.000Z" })).ok).toBe(true);
+    // The board shows 01:30 and sends it back as the second 01:30 (GMT), with a new door.
+    const url = `/venues/${f.venueId}/supplier-arrivals/${dj.id}`;
+    expect((await call(f, "admin", "PATCH", url, { expectedRevision: 1, entrance: "the Saloon's side door", arrivesAt: "2030-10-27T01:30:00.000Z", leavesBy: null })).status).toBe(200);
+    // The same time on the venue's clock: the stored one stands, and so does the move they hold.
+    expect(await stored(dj.id)).toMatchObject({ entrance: "the Saloon's side door", arrivesAt: new Date("2030-10-27T00:30:00.000Z"), heldMoveMs: HOUR, revision: 2 });
+    // A time sent to the second, as the API may, reads to the minute as the board shows it.
+    expect((await call(f, "admin", "PATCH", url, { expectedRevision: 2, note: "Decks by 01:15", arrivesAt: "2030-10-27T00:30:40.000Z", leavesBy: null })).status).toBe(200);
+    expect(await stored(dj.id)).toMatchObject({ arrivesAt: new Date("2030-10-27T00:30:00.000Z"), heldMoveMs: HOUR, revision: 3 });
   });
 
   it("takes new times the office gives a supplier marked in as their plan, letting the move they held go, so an Arrived taken back leaves them there", async () => {

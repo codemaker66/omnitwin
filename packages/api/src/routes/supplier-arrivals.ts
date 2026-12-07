@@ -7,8 +7,8 @@ import {
   SupplierArrivalListQuerySchema,
   SupplierArrivalSchema,
   SupplierArrivalStepSchema,
+  SupplierArrivalsOfBookingSchema,
   UpdateSupplierArrivalSchema,
-  type SupplierArrival,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -31,6 +31,7 @@ import type { RequestActor } from "../services/requests.js";
 //
 //   GET    ?from=&to=            the floor reads the arrivals due in a window
 //   GET    ?bookingId=           or one booking's, whatever day each is due,
+//                                with the booking's hours from the same read,
 //                                so its panel names those on a day it does
 //                                not cover; never both at once
 //   POST   /                     the office adds one to a booking; with the
@@ -81,18 +82,19 @@ export async function supplierArrivalRoutes(server: FastifyInstance, opts: { db:
     const params = VenueParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
     const raw: unknown = request.query ?? {};
-    // A booking's read names it; anything else is a day's. Each schema is
-    // strict, so a booking named beside a window is refused, not half read.
-    let result: readonly SupplierArrival[] | ArrivalDeny;
+    // A booking's read names it, and answers with the booking's hours too;
+    // anything else is a day's. Each schema is strict, so a booking named
+    // beside a window is refused, not half read.
     if (typeof raw === "object" && raw !== null && Object.hasOwn(raw, "bookingId")) {
       const query = SupplierArrivalBookingQuerySchema.safeParse(raw);
       if (!query.success) return validationError(reply, query.error.issues);
-      result = await listBookingArrivals(db, actorOf(request), params.data.venueId, query.data.bookingId);
-    } else {
-      const query = SupplierArrivalListQuerySchema.safeParse(raw);
-      if (!query.success) return validationError(reply, query.error.issues);
-      result = await listArrivals(db, actorOf(request), params.data.venueId, query.data);
+      const ofBooking = await listBookingArrivals(db, actorOf(request), params.data.venueId, query.data.bookingId);
+      if (isArrivalDeny(ofBooking)) return sendDeny(reply, ofBooking);
+      return { data: SupplierArrivalsOfBookingSchema.parse(ofBooking) };
     }
+    const query = SupplierArrivalListQuerySchema.safeParse(raw);
+    if (!query.success) return validationError(reply, query.error.issues);
+    const result = await listArrivals(db, actorOf(request), params.data.venueId, query.data);
     if (isArrivalDeny(result)) return sendDeny(reply, result);
     return { data: z.array(SupplierArrivalSchema).parse(result) };
   });

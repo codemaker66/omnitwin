@@ -482,6 +482,32 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     expect((await feedOf(high)).waiting.map((row) => row.sourceId)).toEqual([mover]);
   });
 
+  it("takes none of its booking's acknowledged changes when a move folds, so a writer holding them never meets it the other way round", async () => {
+    const start = evening(16);
+    const f = await venue(start, new Date(start.getTime() + 5 * HOUR));
+    expect((await updateBookingCore(db, f.actor, f.ink.id, shifted(start, 1))).ok).toBe(true);
+    const [first] = (await feedOf(f.eventId)).waiting;
+    if (first === undefined) throw new Error("The first move was not recorded");
+    const ack = await server.inject({ method: "POST", url: `/events/${f.eventId}/change-acknowledgements`,
+      headers: headers(f, "hallkeeper"), payload: { changeId: first.id } });
+    expect(ack.statusCode, ack.body).toBe(201);
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      // An erasure of the event's client holds its change rows, the acknowledged one among them.
+      await holder.query("SELECT id FROM event_plan_changes WHERE id = $1 FOR UPDATE", [first.id]);
+      // The next move folds without waiting on it: it holds no acknowledged change.
+      const moving = updateBookingCore(db, f.actor, f.ink.id, shifted(start, 2));
+      const settled = await Promise.race([moving, new Promise<"still waiting">((resolve) => { setTimeout(() => { resolve("still waiting"); }, 3_000); })]);
+      expect(settled).toMatchObject({ ok: true });
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+    expect((await feedOf(f.eventId)).waiting).toHaveLength(1);
+  });
+
   it("answers an acknowledgement that waited for a fold of its change with the newer change, and never acknowledges both", async () => {
     const start = evening(11);
     const f = await venue(start, new Date(start.getTime() + 5 * HOUR));

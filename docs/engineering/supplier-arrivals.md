@@ -118,12 +118,22 @@ arrival is the floor's record of the door.
   read until it commits, so a second tap waits and reads the first back. A tap
   that writes an arrival time must fall between twelve hours before the
   supplier is due and a day after they were due to leave. Gone for someone
-  already in is never refused for lateness.
+  already in is never refused for lateness. The floor's read says the move a
+  supplier marked in holds (`heldMoveMs`), and the board asks before an Undo
+  of their Arrived would apply it: "Take back Clyde Staging’s arrival? They
+  would then be due Thu 12 Nov at 08:00, with the booking." Taken back, their
+  row stays on that board day as the answer left them ("Not marked in · now
+  due Thu 12 Nov at 08:00, with the booking"), so the tap is not lost from
+  sight; a tap made again there that the day rule refuses says so beside it.
 - **The office's changes.** An arrival's times are held to its booking (two
   days before it to a day after it ends) when they change; a new door, note
   or contact is not, sent with the times as they stand, as the board's form
   sends every field. So a supplier marked in whose booking has moved away
-  from the day they came can still have their door or note changed.
+  from the day they came can still have their door or note changed. A time
+  sent back as the board shows it, to the minute on the venue's clock, is the
+  time it was, and the stored instant stands: the form cannot say which of
+  the night's two 01:30s it is, nor its seconds, so a door or note change
+  never moves a supplier an hour or lets go of the move they hold.
 - **Once per Save.** An add may carry the house `Idempotency-Key`: a resend
   answers with the first add (200, `idempotency-replay: true`), two at once
   make one, and the key with another booking is refused.
@@ -138,27 +148,37 @@ arrival is the floor's record of the door.
   day in that read shows, with that day named, only while they are still
   marked in and not out, or late at the door on today's board, or once they
   were marked gone on the board's day, or were tapped (marked, or a mark taken
-  back) on this board's day, or had a change the office made there refused as
-  made from an older copy (the refusal is said beside the row). Who was so
-  kept is held above the panel for the board's day (`useSupplierTaps`, held
-  by the page), so a mistaken tap on last night's supplier can still be put
-  right in a panel drawn afresh that day; the next board day starts with
-  none. Typed times are placed on the board's night only once the venue's
-  boundary hour is read (`useDayBoundary`).
+  back) on this board's day, or had a change or removal the office made there
+  refused (the refusal is said beside the row; for a supplier the panel no
+  longer draws, as one moved meanwhile to another of the booking's days, it is
+  said beside the booking, naming them). Who was so kept is held above the
+  panel for the board's day (`useSupplierTaps`, held by the page), so a
+  mistaken tap on last night's supplier can still be put right in a panel
+  drawn afresh that day; the next board day starts with none. Typed times are
+  placed on the board's night only once the venue's boundary hour is read
+  (`useDayBoundary`).
 - **Due on a day the booking does not cover.** A change of the booking's
   length leaves a supplier at the time agreed with them (above), which may be
   a day the booking is no longer on, where no day's read finds them beside it.
   So the arrivals of the booking whose slot is open on the day shown are read
   by its id as well (`GET ?bookingId=`: the floor's access, the venue's scope
   and the day read's rules: a booking off the Diary or of interest only reads
-  none but anyone still in, and another venue's booking reads as having none).
+  none but anyone still in, and another venue's booking reads as having none),
+  with the booking's hours from the same read: the days it covers are judged
+  by those, not by the calendar's slot, which may be older (its socket down,
+  or its read again not in yet), and while the booking as read is not on the
+  day shown, its suppliers listed here offer no Change onto that day.
   On each of the booking's days its panel names every supplier nobody has
   marked in whose board day the booking is not on, as the board reads a day
-  (its date's midnight to the next boundary hour, any booking overlapping it):
-  "Due Thu 12 Nov at 07:00, a day this booking does not cover". The office's
-  Change types their times for the day shown, as its form says back, and
-  Remove takes them off; the floor sees them, with no door to mark. Anyone
-  marked in is a fact of the day they came and is not named there.
+  (its date's midnight to the next boundary hour, any booking overlapping it),
+  by that day and the side of the booking it falls on: "Due Thu 12 Nov at
+  07:00, before this booking’s first day". A time in the small hours names the
+  night before's board it belongs to, as the calendar dates it a day later:
+  "Due 01:00–05:00 on Sat 14 Nov (Friday night’s board), before this
+  booking’s first day". The office's Change types their times for the day
+  shown, as its form says back, and Remove takes them off; the floor sees
+  them, with no door to mark. Anyone marked in is a fact of the day they came
+  and is not named there.
 - **Open forms.** The office's open add or change form, with what is typed in
   it and an add's key, is kept above the panel for its board day and booking
   (`useSupplierForms`, held by the page). A panel drawn afresh, as when the
