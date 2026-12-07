@@ -75,6 +75,10 @@ export const CASES = {
   joinTie: { suite: MIGRATION_SUITE, title: "breaks a tie of age by id: of two open deals made at the same moment for one event, and of two enquiries made at the same moment waiting on each other's deal, the one with the smaller id goes first" },
   joinAtBound: { suite: MIGRATION_SUITE, title: "joins in the migration's own run when it has at most 250 records to consider" },
   joinCount: { suite: MIGRATION_SUITE, title: "counts exactly what its three loops read: the same predicates in its text, and as many records as a run then joins" },
+  joinRings: { suite: MIGRATION_SUITE, title: "ends every ring of enquiries that wait on each other's deals, in every order of age, as written here: no disagreeing link, and every record with no event accounted for" },
+  joinOneEvent: { suite: MIGRATION_SUITE, title: "never puts a proposal and its deal on two events: a deal that would join an event, or be given one, beside a proposal under it in another, and a proposal under a deal whose link names a deleted event, are listed instead" },
+  joinOverBound: { suite: MIGRATION_SUITE, title: "joins nothing in the migration's own run when it has 251 records to consider, says so, and the next run joins them all" },
+  joinQuotes: { suite: MIGRATION_SUITE, title: "joins nothing in the migration's own run when it would read more than 1,000 quotes, says so, and joins at 1,000" },
   depositLock: { suite: DEPOSIT_SUITE, title: "is the event the proposal holds once its lock is had, not the one read before it" },
   spareOtherVenue: { suite: LINKS, title: "the 24-month pass reads as spare an enquiry tied to an event that keeps something only by a row of another venue, as its step reads it, and its step removes it" },
   reAddresses: { suite: LINKS, title: "an address of their enquiry written between the erasure's read of their addresses and its read of their enquiries answers RETRY, and the retry takes the address off a comment signed from it" },
@@ -523,7 +527,7 @@ export const MUTANTS: readonly Mutant[] = [
   },
   {
     name: "the release run joins nothing at exactly its bound", file: MIGRATION,
-    swaps: [{ from: "    IF v_considered > \"at_most\" THEN\n", to: "    IF v_considered >= \"at_most\" THEN\n" }],
+    swaps: [{ from: "    IF v_considered > \"at_most\" OR v_quotes > release_quotes_at_most THEN\n", to: "    IF v_considered >= \"at_most\" OR v_quotes > release_quotes_at_most THEN\n" }],
     rule: "The release run joins when it has at most its bound to consider.",
     cases: ["joinAtBound"],
   },
@@ -532,6 +536,114 @@ export const MUTANTS: readonly Mutant[] = [
     swaps: [{ from: "    v_considered := (SELECT count(*) FROM \"enquiries\" q\n        WHERE q.\"event_id\" IS NULL AND q.\"state\" <> 'draft'\n", to: "    v_considered := (SELECT count(*) FROM \"enquiries\" q\n        WHERE q.\"event_id\" IS NULL\n" }],
     rule: "The count reads what step 1's loop reads.",
     cases: ["joinCount"],
+  },
+  {
+    name: "the release run joins whatever the quotes it would read", file: MIGRATION,
+    swaps: [{ from: "    IF v_considered > \"at_most\" OR v_quotes > release_quotes_at_most THEN\n", to: "    IF v_considered > \"at_most\" THEN\n" }],
+    rule: "The release run joins nothing when it would read more than 1,000 quotes.",
+    cases: ["joinQuotes"],
+  },
+  {
+    name: "the release run closes answered questions before it counts", file: MIGRATION,
+    swaps: [{ from: "  -- 0. An open question whose record has its event by now (a writer gave it\n  --    one) is closed: joined, to that event, by nobody. A question a person\n  --    is answering at this moment is left to them.\n  WITH \"answered\" AS (\n    SELECT v.\"id\", s.\"event_id\"\n    FROM \"event_link_reviews\" v\n    CROSS JOIN LATERAL (SELECT CASE v.\"subject_kind\"\n        WHEN 'enquiry' THEN (SELECT q.\"event_id\" FROM \"enquiries\" q WHERE q.\"id\" = v.\"subject_id\")\n        WHEN 'opportunity' THEN (SELECT o.\"event_id\" FROM \"opportunities\" o WHERE o.\"id\" = v.\"subject_id\")\n        WHEN 'proposal' THEN (SELECT p.\"event_id\" FROM \"proposals\" p WHERE p.\"id\" = v.\"subject_id\")\n      END AS \"event_id\") s\n    WHERE v.\"resolved_at\" IS NULL AND v.\"binding_review_id\" IS NULL AND s.\"event_id\" IS NOT NULL\n    FOR NO KEY UPDATE OF v SKIP LOCKED\n  )\n  UPDATE \"event_link_reviews\" v\n  SET \"resolution\" = 'joined', \"resolved_event_id\" = a.\"event_id\", \"resolved_at\" = now(), \"resolved_by\" = NULL\n  FROM \"answered\" a\n  WHERE v.\"id\" = a.\"id\";\n\n", to: "" }, { from: "  -- Given at_most (the release's own call passes it)", to: "  -- 0. An open question whose record has its event by now (a writer gave it\n  --    one) is closed: joined, to that event, by nobody. A question a person\n  --    is answering at this moment is left to them.\n  WITH \"answered\" AS (\n    SELECT v.\"id\", s.\"event_id\"\n    FROM \"event_link_reviews\" v\n    CROSS JOIN LATERAL (SELECT CASE v.\"subject_kind\"\n        WHEN 'enquiry' THEN (SELECT q.\"event_id\" FROM \"enquiries\" q WHERE q.\"id\" = v.\"subject_id\")\n        WHEN 'opportunity' THEN (SELECT o.\"event_id\" FROM \"opportunities\" o WHERE o.\"id\" = v.\"subject_id\")\n        WHEN 'proposal' THEN (SELECT p.\"event_id\" FROM \"proposals\" p WHERE p.\"id\" = v.\"subject_id\")\n      END AS \"event_id\") s\n    WHERE v.\"resolved_at\" IS NULL AND v.\"binding_review_id\" IS NULL AND s.\"event_id\" IS NOT NULL\n    FOR NO KEY UPDATE OF v SKIP LOCKED\n  )\n  UPDATE \"event_link_reviews\" v\n  SET \"resolution\" = 'joined', \"resolved_event_id\" = a.\"event_id\", \"resolved_at\" = now(), \"resolved_by\" = NULL\n  FROM \"answered\" a\n  WHERE v.\"id\" = a.\"id\";\n\n  -- Given at_most (the release's own call passes it)" }],
+    rule: "Over its bound the release run changes nothing at all: an open question that has been answered is left for the nightly run to close.",
+    cases: ["joinOverBound"],
+  },
+  {
+    name: "the round that settles a ring reads enquiries youngest first", file: MIGRATION,
+    swaps: [{ from: "    ORDER BY q.\"created_at\", q.\"id\"\n", to: "    ORDER BY CASE WHEN v_cycle THEN NULL ELSE q.\"created_at\" END, CASE WHEN v_cycle THEN NULL ELSE q.\"id\" END,\n      q.\"created_at\" DESC, q.\"id\" DESC\n" }],
+    rule: "Every round reads enquiries oldest first, the round that settles a ring of enquiries waiting on each other's deals too: which of them is made an event is as written for every order of age.",
+    cases: ["joinRings"],
+  },
+  {
+    name: "no round settles a ring of enquiries waiting on each other's deals", file: MIGRATION,
+    swaps: [{ from: "    ELSIF v_held AND NOT v_cycle THEN\n      v_cycle := true;\n", to: "" }],
+    rule: "After a last round that changed nothing, one more round settles the enquiries that wait on each other's deals: no record of a ring is left with no event and unaccounted for.",
+    cases: ["joinRings"],
+  },
+  {
+    name: "the last round stops waiting for a deal whose enquiry can still get an event", file: MIGRATION,
+    swaps: [{ from: "OR (NOT $4 AND q.\"event_id\" IS NULL", to: "OR (false AND q.\"event_id\" IS NULL" }],
+    rule: "In the last round before the one that settles rings, an enquiry still waits for a deal of another's whose own enquiry can still get an event.",
+    cases: ["joinRings"],
+  },
+  {
+    name: "step 2 joins a deal whatever events its proposals are in", file: MIGRATION,
+    swaps: [{ from: "        IF cardinality(v_elsewhere) > 0 THEN\n", to: "        IF false THEN\n" }],
+    rule: "A proposal and its deal are never put on two events: a deal that would join an event, or be given one, while a proposal under it is in another is listed instead.",
+    cases: ["joinRings", "joinOneEvent", "joinReach", "joinOrder"],
+  },
+  {
+    name: "step 2's check of a deal's proposals counts a proposal of another venue", file: MIGRATION,
+    swaps: [{ from: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND s.\"venue_id\" = this_deal.\"venue_id\" AND s.\"deleted_at\" IS NULL\n            AND s.\"event_id\" IS NOT NULL AND s.\"event_id\" IS DISTINCT FROM v_target);\n", to: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND true AND s.\"deleted_at\" IS NULL\n            AND s.\"event_id\" IS NOT NULL AND s.\"event_id\" IS DISTINCT FROM v_target);\n" }],
+    rule: "Only a proposal of the deal's own venue, in another event, has the deal listed.",
+    cases: ["joinOneEvent"],
+  },
+  {
+    name: "step 2's check of a deal's proposals counts a deleted proposal", file: MIGRATION,
+    swaps: [{ from: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND s.\"venue_id\" = this_deal.\"venue_id\" AND s.\"deleted_at\" IS NULL\n            AND s.\"event_id\" IS NOT NULL AND s.\"event_id\" IS DISTINCT FROM v_target);\n", to: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND s.\"venue_id\" = this_deal.\"venue_id\" AND true\n            AND s.\"event_id\" IS NOT NULL AND s.\"event_id\" IS DISTINCT FROM v_target);\n" }],
+    rule: "A deleted proposal in another event does not have its deal listed: the deal joins.",
+    cases: ["joinOneEvent"],
+  },
+  {
+    name: "step 2's check of a deal's proposals counts a proposal with no event", file: MIGRATION,
+    swaps: [{ from: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND s.\"venue_id\" = this_deal.\"venue_id\" AND s.\"deleted_at\" IS NULL\n            AND s.\"event_id\" IS NOT NULL AND s.\"event_id\" IS DISTINCT FROM v_target);\n", to: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND s.\"venue_id\" = this_deal.\"venue_id\" AND s.\"deleted_at\" IS NULL\n            AND true AND s.\"event_id\" IS DISTINCT FROM v_target);\n" }],
+    rule: "A proposal with no event yet does not have its deal listed.",
+    cases: ["joinReach"],
+  },
+  {
+    name: "step 2's check of a deal's proposals counts a proposal already in the event the deal joins", file: MIGRATION,
+    swaps: [{ from: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND s.\"venue_id\" = this_deal.\"venue_id\" AND s.\"deleted_at\" IS NULL\n            AND s.\"event_id\" IS NOT NULL AND s.\"event_id\" IS DISTINCT FROM v_target);\n", to: "          WHERE s.\"opportunity_id\" = this_deal.\"id\" AND s.\"venue_id\" = this_deal.\"venue_id\" AND s.\"deleted_at\" IS NULL\n            AND s.\"event_id\" IS NOT NULL AND true);\n" }],
+    rule: "A proposal already in the event its deal would join does not have the deal listed: the deal joins it.",
+    cases: ["joinOneEvent"],
+  },
+  {
+    name: "step 2's check of a deal's proposals replaces the reason a deal is already listed for", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND NOT v_second THEN\n", to: "      IF true AND NOT v_second THEN\n" }],
+    rule: "A deal already listed for another reason stays listed for that reason, with that reason's candidates.",
+    cases: ["joinOneEvent"],
+  },
+  {
+    name: "step 2's check of a deal's proposals is made for a second open deal too", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND NOT v_second THEN\n", to: "      IF v_reason IS NULL AND true THEN\n" }],
+    rule: "A deal that would be a second open deal of its event is listed for that, not for the events its proposals are in.",
+    cases: ["joinOneEvent"],
+  },
+  {
+    name: "step 2 offers a deleted event among the events of a deal and its proposals", file: MIGRATION,
+    swaps: [{ from: "            WHERE e.\"id\" = ANY (v_elsewhere || v_target) AND e.\"deleted_at\" IS NULL ORDER BY e.\"id\");\n", to: "            WHERE e.\"id\" = ANY (v_elsewhere || v_target) AND true ORDER BY e.\"id\");\n" }],
+    rule: "A deal listed because a proposal under it is in another event is listed with the live events of the two only.",
+    cases: ["joinOneEvent"],
+  },
+  {
+    name: "step 3 joins a proposal whatever event its deal's link names", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n", to: "      IF false THEN\n" }],
+    rule: "A proposal and its deal are never put on two events: a proposal that would be joined, or given an event, while its deal's link names an event that has been deleted is listed instead.",
+    cases: ["joinOneEvent"],
+  },
+  {
+    name: "step 3's check of a proposal's deal replaces the reason a proposal is already listed for", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n", to: "      IF true AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n" }],
+    rule: "A proposal already listed for another reason stays listed for that reason, with that reason's candidates.",
+    cases: ["joinOneEvent", "joinReach"],
+  },
+  {
+    name: "step 3's check of a proposal's deal counts a deal with no link", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n", to: "      IF v_reason IS NULL AND true AND v_deal_event IS DISTINCT FROM v_target THEN\n" }],
+    rule: "A proposal whose deal has no link, or that has no deal of its venue, is not listed for a deal's link.",
+    cases: ["joinReach", "joinOneEvent"],
+  },
+  {
+    name: "step 3's check of a proposal's deal counts a deal in the very event the proposal joins", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n", to: "      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND true THEN\n" }],
+    rule: "A proposal that would join the event its deal is in is joined, not listed.",
+    cases: ["joinReach"],
+  },
+  {
+    name: "step 3 counts the link of a deleted deal", file: MIGRATION,
+    swaps: [{ from: "        CASE WHEN o.\"deleted_at\" IS NULL THEN o.\"event_id\" END\n", to: "        o.\"event_id\"\n" }],
+    rule: "A deleted deal's link does not have its proposal listed.",
+    cases: ["joinOneEvent"],
   },
   {
     name: "the deposit request's event taken from the unlocked read", file: DEPOSITS,
@@ -637,8 +749,9 @@ export const MUTANTS: readonly Mutant[] = [
   },
 ];
 
-/** Rules proven elsewhere, not by a change here: said under the table. */
+/** Said under the table: rules proven elsewhere, and changes that are not run, each with why. */
 export const PROVEN_ELSEWHERE: readonly string[] = [
   "The edit runs in one transaction: writeEnquiryEdit takes only a transaction, so a call outside db.transaction fails the typecheck.",
   "The join's hold of a deal's enquiry without the re-check of its event in the same statement is equivalent, not run: the decision is made again under the lock by a later read in the same call, so no case can tell the two apart without a writer committing between two statements of one call.",
+  "The inner test of the release run's bound read as at least, not more than, is not killed by any case, and is not run: it only picks which of the run's two lines is said, and changes the words said only at exactly the bound of records beside more than 1,000 quotes, which no case writes. That the release run joins at exactly its bound is the change of the outer test, above.",
 ];
