@@ -2083,7 +2083,8 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     // The notices' one live region is there before any notice, so what it says is announced.
     const spoken = (): string[] => screen.getAllByRole("status").map((element) => element.textContent ?? "");
     expect(spoken()).not.toContain("Chamber dinner has moved off this day.");
-    const notices = (): HTMLElement[] => screen.getAllByRole("status").filter((element) => element.classList.contains("dayboard-sr"));
+    // Its own region: other sections keep visually hidden status lines of their own.
+    const notices = (): HTMLElement[] => screen.getAllByRole("status").filter((element) => element.classList.contains("dayboard-left-said"));
     const [region] = notices();
     expect(notices()).toHaveLength(1);
     expect(region?.isConnected).toBe(true);
