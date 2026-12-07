@@ -2723,6 +2723,10 @@ describe("DayBoardPage: who comes to the building", () => {
   it("keeps last night's supplier whose arrival was taken back by mistake listed when the slot is closed and opened again, for as long as the page", async () => {
     settingsMock.get.mockResolvedValue({ dayBoundaryHour: 4 });
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // The case runs at 14:00 on the venue's clock (atMidday, for every case here):
+    // the security below is then neither on the board's day nor late, so only
+    // the store above the panel keeps their row.
+    expect(msToWallInput(Date.now(), "Europe/London").slice(11, 16)).toBe("14:00");
     // Overnight security, due at 00:30 (last night's board day) and marked in then.
     const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
     const halfPast = wallInputToMs(`${today}T00:30`, "Europe/London");
