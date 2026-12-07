@@ -158,11 +158,12 @@ Tick each box when done. After each one, **paste the credential(s) into chat wit
    R2_PUBLIC_URL=https://uploads.your-domain.com
    ```
 6. **The private uploads bucket (required; the API will not start without it).** Everything in the bucket above is public, so venue files, loadout photos and enquiry attachments live in a second bucket that only signed URLs can read (T-668, [upload access policy](operations/upload-access-policy.md)).
-   - **Create bucket** `omnitwin-private-uploads`. Leave **Public Development URL** off and connect **no** custom domain, now or later.
+   - **Create bucket** `omnitwin-private-uploads`, with Location **Automatic and no jurisdiction**: a jurisdiction bucket answers on another endpoint, which the API does not use. Leave **Public Development URL** off and connect **no** custom domain, now or later.
    - **Settings** → **CORS Policy** → JSON: allow `PUT`, `GET`, `HEAD` from `https://venviewer.com` and `https://www.venviewer.com` with header `Content-Type`, exposing `ETag`.
    - **Manage R2 API tokens** → **Create API token**: `Object Read & Write`, scoped to `omnitwin-private-uploads` only. Not an Admin token, and not the token above or any token kept in a developer `.env`.
    - In Railway `@omnitwin/api` production, enter `PRIVATE_UPLOADS_R2_ACCESS_KEY_ID` and `PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY` yourself. Claude sets `PRIVATE_UPLOADS_R2_ACCOUNT_ID` and `PRIVATE_UPLOADS_R2_BUCKET`.
-   - Right after the first deploy with this bucket, move the private uploads that reached the public bucket before it (from 11 November 2026) with `src/scripts/move-private-uploads.ts`: a dry run, then `--apply` ([how](operations/upload-access-policy.md#moving-what-reached-the-public-bucket-before-this-split)).
+   - All four `PRIVATE_UPLOADS_R2_*` variables must exist before the change that requires them is deployed. If it merges without them, the new image fails its health check, so production stays on the previous image while later merges' migrations still run. To recover, add the variables and redeploy.
+   - After the first deploy with this bucket, move any private uploads the API wrote to the public bucket (the one `R2_BUCKET_NAME` names) with `src/scripts/move-private-uploads.ts`. Wait at least ten minutes after the deploy for the old release's upload links to expire. Then run a dry run, `--apply`, and a final dry run that must find nothing ([how](operations/upload-access-policy.md#moving-private-uploads-out-of-the-public-bucket)).
 
 
 ### 1.8 🧑 Neon production branch — `[BLAKE]` or 🤖 I can do this
