@@ -37,6 +37,7 @@ describe("migration floor_change_move_places", () => {
   it("changes no row and waits a bounded time for its locks", async () => {
     const statements = sqlWithoutComments(await migrationText(MIGRATION));
     expect(statements).toContain("SET LOCAL lock_timeout = '5s';");
+    expect(statements.trimEnd().endsWith("SET LOCAL lock_timeout TO DEFAULT;")).toBe(true);
     expect(statements).not.toMatch(/\b(DROP|DELETE|UPDATE|INSERT|TRUNCATE|RENAME|CONCURRENTLY)\b/iu);
   });
 });
