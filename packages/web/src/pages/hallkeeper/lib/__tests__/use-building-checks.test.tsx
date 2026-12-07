@@ -90,7 +90,8 @@ describe("useBuildingChecks", () => {
     let outcome: CheckOutcome | null = null;
     await act(async () => { outcome = await result.current.replace("lockup", [], [DOORS]); });
     expect(outcome).toBe("stale");
-    expect(result.current.failures.get(listKey("lockup"))).toBe("Couldn’t save the list: someone else changed this list meanwhile, so it now shows as it stands.");
+    // Plain words: the editor's own box says what is known of the list since.
+    expect(result.current.failures.get(listKey("lockup"))).toBe("Couldn’t save the list: someone else changed this list meanwhile.");
     await waitFor(() => { expect(api.get).toHaveBeenCalledTimes(2); });
   });
 
@@ -109,11 +110,17 @@ describe("useBuildingChecks", () => {
     expect([...result.current.rereading]).toEqual([[listKey("lockup"), "reading"]]);
     await act(async () => { after.reject(new Error("offline")); await after.promise.catch(() => undefined); });
     expect([...result.current.rereading]).toEqual([[listKey("lockup"), "failed"]]);
-    // Read again, on the way and then landed: the list stands as read.
+    // Read again, Try again's read or the minute's alike: after a failure it is a retry, until it lands.
+    const retry = deferred<BuildingChecksDay>();
+    api.get.mockReturnValueOnce(retry.promise);
+    act(() => { result.current.refresh(); });
+    await waitFor(() => { expect([...result.current.rereading]).toEqual([[listKey("lockup"), "retrying"]]); });
+    await act(async () => { retry.reject(new Error("offline")); await retry.promise.catch(() => undefined); });
+    expect([...result.current.rereading]).toEqual([[listKey("lockup"), "failed"]]);
     const again = deferred<BuildingChecksDay>();
     api.get.mockReturnValueOnce(again.promise);
     act(() => { result.current.refresh(); });
-    await waitFor(() => { expect([...result.current.rereading]).toEqual([[listKey("lockup"), "reading"]]); });
+    await waitFor(() => { expect([...result.current.rereading]).toEqual([[listKey("lockup"), "retrying"]]); });
     await act(async () => { again.resolve(day("2026-11-14", [check(DOORS, "Fire doors shut"), check(KEYS, "Keys back in the safe")])); await again.promise; });
     expect(result.current.rereading.size).toBe(0);
     expect(result.current.day?.lockup.map((item) => item.label)).toEqual(["Fire doors shut", "Keys back in the safe"]);

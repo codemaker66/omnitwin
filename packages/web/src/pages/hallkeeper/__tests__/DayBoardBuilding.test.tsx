@@ -443,39 +443,59 @@ describe("BuildingSection", () => {
     expect(screen.getByRole("form", { name: "Change the opening checks" })).toBeTruthy();
   });
 
-  it("after a refusal, says the list is being read and holds Save until a read lands, and says when that read failed", async () => {
+  it("after a refusal, says the list is being read and holds Save until a read lands, and says when that read failed, in one status", async () => {
     const replace = vi.fn<BuildingChecksApi["replace"]>(() => Promise.resolve<CheckOutcome>("stale"));
     const refresh = vi.fn();
+    // The hook's words for the refusal, on the list's own line throughout.
+    const failures = new Map([[listKey("lockup"), "Couldn’t save the list: someone else changed this list meanwhile."]]);
     const { props, view } = show({ canPlan: true, api: api({ replace, refresh }) });
     fireEvent.click(screen.getByRole("button", { name: "Change the lock-up checks" }));
     const form = screen.getByRole("form", { name: "Change the lock-up checks" });
+    const mounted = within(form).getAllByRole("status");
     const save = within(form).getByRole("button", { name: "Save the list" });
     fireEvent.click(save);
+    const answered = (rereading?: "reading" | "failed" | "retrying", day = DAY): void => {
+      view.rerender(<BuildingSection {...props} api={api({ replace, refresh, failures, day, rereading: new Map(rereading === undefined ? [] : [[listKey("lockup"), rereading]]) })} />);
+    };
     // Refused: the read after the refusal is on its way, and the day held is still the list as opened.
-    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, rereading: new Map([[listKey("lockup"), "reading"]]) })} />);
+    answered("reading");
     const reading = await within(form).findByText("Someone else changed this list meanwhile. Reading it as it now stands…");
-    expect(reading.closest("[role=status]")?.querySelector("[data-activity-indicator]")).not.toBeNull();
+    // One status, mounted with the editor, says each step in turn.
+    const status = reading.closest("[role=status]");
+    expect(status !== null && mounted.includes(status as HTMLElement)).toBe(true);
+    expect(status?.querySelector("[data-activity-indicator]")).not.toBeNull();
     expect(within(form).queryByText(/It now reads/u)).toBeNull();
     expect(save.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(save);
     expect(replace).toHaveBeenCalledTimes(1);
-    // That read failed: the box says so, offers the read again, and Save still waits.
-    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, rereading: new Map([[listKey("lockup"), "failed"]]) })} />);
-    expect(within(form).getByText("Someone else changed this list meanwhile, and it could not be read just now.").getAttribute("role")).toBe("status");
+    // The list's line agrees with the box.
+    const group = screen.getByRole("group", { name: "Lock-up checks" });
+    expect(within(group).getByText("Couldn’t save the list: someone else changed this list meanwhile.")).toBeTruthy();
+    expect(screen.queryByText(/so it now shows as it stands/u)).toBeNull();
+    // That read failed: the same status says so, Try again is offered, and Save still waits.
+    answered("failed");
+    expect(within(form).getByText("Someone else changed this list meanwhile, and it could not be read just now.")).toBe(status);
     expect(within(form).queryByText(/It now reads/u)).toBeNull();
     const again = within(form).getByRole("button", { name: "Try again" });
     again.focus();
+    // A read the board makes by itself (the minute's read) keeps Try again, and the keyboard, at work.
+    answered("retrying");
+    expect(document.activeElement).toBe(again);
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    expect(status?.textContent).toBe("Someone else changed this list meanwhile, and it could not be read just now.");
+    answered("failed");
+    expect(document.activeElement).toBe(again);
     fireEvent.click(again);
     expect(refresh).toHaveBeenCalledTimes(1);
     fireEvent.click(save);
     expect(replace).toHaveBeenCalledTimes(1);
-    // Read again: Try again keeps the keyboard, at work, while the read is on its way.
-    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, rereading: new Map([[listKey("lockup"), "reading"]]) })} />);
+    // Read again, at Try again\x27s asking: it keeps the keyboard, at work.
+    answered("retrying");
     expect(document.activeElement).toBe(again);
     expect(again.getAttribute("aria-busy")).toBe("true");
-    // A read landed: the list as it now stands, and the keyboard on Save, to save again.
-    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, day: { ...DAY, lockup: [...DAY.lockup, check("7", "lockup", "Keys back in the safe")] } })} />);
-    expect(within(form).getByText("Someone else changed this list meanwhile. It now reads:")).toBeTruthy();
+    // A read landed: the list as it now stands, in the same status, and the keyboard on Save, to save again.
+    answered(undefined, { ...DAY, lockup: [...DAY.lockup, check("7", "lockup", "Keys back in the safe")] });
+    expect(within(form).getByText("Someone else changed this list meanwhile. It now reads:")).toBe(status);
     expect(within(form).getByText("Keys back in the safe")).toBeTruthy();
     expect(save.getAttribute("aria-disabled")).toBe("false");
     await waitFor(() => { expect(document.activeElement).toBe(save); });

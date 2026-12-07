@@ -39,9 +39,10 @@ export interface BuildingChecksApi {
   readonly failures: ReadonlyMap<string, string>;
   /**
    * Changes refused as stale, by their check's id or their list's `listKey`,
-   * until a read made after the refusal lands: "reading" while one is on its
-   * way, "failed" when the last could not be made. Until then the day held is
-   * the one the refusal was made against.
+   * until a read made after the refusal lands: "reading" while the first is on
+   * its way, "failed" when the last could not be made, and "retrying" while
+   * another is on its way after that. Until then the day held is the one the
+   * refusal was made against.
    */
   readonly rereading: ReadonlyMap<string, Rereading>;
   readonly refresh: () => void;
@@ -54,15 +55,19 @@ export interface BuildingChecksApi {
   ) => Promise<CheckOutcome>;
 }
 
-/** A read after a stale refusal: on its way, or failed. */
-export type Rereading = "reading" | "failed";
+/**
+ * The read after a stale refusal: the first on its way; failed; or, after a
+ * failure, another on its way, whether Try again or the board asked for it.
+ */
+export type Rereading = "reading" | "failed" | "retrying";
 
 const NO_FAILURES: ReadonlyMap<string, string> = new Map();
 const NO_REREADS: ReadonlyMap<string, Rereading> = new Map();
 
 /** Why it failed, in the board's words, without a closing full stop the sentence adds back. */
 function reason(error: unknown): string {
-  if (error instanceof ApiError && error.code === "STALE_CHECKS") return "someone else changed this list meanwhile, so it now shows as it stands";
+  // Only what is known: the editor's own box says how the list stands since.
+  if (error instanceof ApiError && error.code === "STALE_CHECKS") return "someone else changed this list meanwhile";
   const words = error instanceof Error ? error.message.trim().replace(/[.\s]+$/u, "") : "";
   return words.length > 0 ? words : "the server refused it";
 }
@@ -88,13 +93,17 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
   const awaiting = useRef<{ readonly key: string; readonly refusals: Map<string, number> }>({ key: "", refusals: new Map() });
   const refusals = useRef(0);
   const [rereads, setRereads] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, Rereading> }>({ key: "", byId: NO_REREADS });
-  const reread = useCallback((forKey: string, ids: readonly string[], state: Rereading | null) => {
+  /** Refused afresh; a read set out; that read failed; or one landed. */
+  const reread = useCallback((forKey: string, ids: readonly string[], step: "refused" | "setOut" | "failed" | "landed") => {
     if (ids.length === 0) return;
     setRereads((current) => {
       const byId = new Map(current.key === forKey ? current.byId : NO_REREADS);
       for (const id of ids) {
-        if (state === null) byId.delete(id);
-        else byId.set(id, state);
+        const was = byId.get(id);
+        if (step === "landed") byId.delete(id);
+        else if (step === "failed") byId.set(id, "failed");
+        else if (step === "setOut") byId.set(id, was === "failed" || was === "retrying" ? "retrying" : "reading");
+        else byId.set(id, "reading");
       }
       return { key: forKey, byId };
     });
@@ -109,7 +118,7 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
     const answering = awaiting.current.key === key ? [...awaiting.current.refusals] : [];
     const unanswered = (): string[] => answering.filter(([id, refusal]) => awaiting.current.refusals.get(id) === refusal).map(([id]) => id);
     setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", day: null, reading: true }));
-    reread(key, answering.map(([id]) => id), "reading");
+    reread(key, answering.map(([id]) => id), "setOut");
     getBuildingChecks(venueId, day, reading.signal)
       .then((read) => {
         if (reading.signal.aborted) return;
@@ -117,7 +126,7 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
         setHeld({ key, status: "ready", day: read, reading: false });
         const answered = unanswered();
         for (const id of answered) awaiting.current.refusals.delete(id);
-        reread(key, answered, null);
+        reread(key, answered, "landed");
       })
       .catch(() => {
         if (reading.signal.aborted) return;
@@ -173,7 +182,7 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
         if (awaiting.current.key !== forKey) awaiting.current = { key: forKey, refusals: new Map() };
         refusals.current += 1;
         awaiting.current.refusals.set(id, refusals.current);
-        reread(forKey, [id], "reading");
+        reread(forKey, [id], "refused");
       }
       refresh();
       return stale ? "stale" : "failed";

@@ -120,7 +120,7 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
   readonly busy: boolean;
   /** A save was refused because a colleague changed the list meanwhile. */
   readonly stale: boolean;
-  /** Since that refusal, the list as it now stands is being read, or could not be: `checks` is still the list refused. */
+  /** Since that refusal, the list as it now stands is being read, could not be, or is being read again: `checks` is still the list refused. */
   readonly rereading: Rereading | undefined;
   readonly onReread: () => void;
   /** The list as it should be, and the ids it was opened on, in order. */
@@ -177,9 +177,9 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
   const blank = (label: string): boolean => label.trim().length === 0;
   // Saved over the list as it now stands, so not before that has been read.
   const waiting = stale && rereading !== undefined;
-  // Try again stays, at work, while the read it asked for is on its way; once
-  // the list has been read, the keyboard it held goes to Save.
-  const [retried, setRetried] = useState(false);
+  // Once a read has failed, Try again stays, at work while any read is on its
+  // way, until one lands; then the keyboard it held goes to Save.
+  const retrying = rereading === "retrying";
   const submitRef = useRef<HTMLButtonElement>(null);
   const wasWaiting = useRef(waiting);
   useEffect(() => {
@@ -203,7 +203,6 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
           return;
         }
         setProblem(null);
-        setRetried(false);
         // After a refusal the draft is saved over the list as it now stands, shown
         // beside it; a check of the draft the colleague took off goes in as new.
         const standing = onList(checks).map((check) => check.id);
@@ -211,29 +210,24 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
         onSave(items.map((item) => (item.id === undefined || (stale && !kept.has(item.id)) ? { label: item.label.trim() } : { id: item.id, label: item.label.trim() })), stale ? standing : expected);
       }}
     >
-      {stale && (
-        <div className="dayboard-checks-stale">
-          {rereading === "reading" && <ActivityStatus>Someone else changed this list meanwhile. Reading it as it now stands…</ActivityStatus>}
-          {rereading === "failed" && <p role="status">Someone else changed this list meanwhile, and it could not be read just now.</p>}
-          {(rereading === "failed" || (rereading === "reading" && retried)) && (
-            <button type="button" className="dayboard-button" aria-busy={rereading === "reading"} aria-disabled={rereading === "reading"}
-              onClick={() => {
-                if (rereading === "reading") return;
-                setRetried(true);
-                onReread();
-              }}>
-              {rereading === "reading" && <ActivityIndicator size={14} />}Try again
-            </button>
-          )}
-          {rereading === undefined && (
-            <>
-              <p>Someone else changed this list meanwhile. It now reads:</p>
-              <ol>{onList(checks).map((check) => <li key={check.id}>{check.label}</li>)}</ol>
-            </>
-          )}
-          <p>{waiting ? "Your changes are kept below. Save waits until the list has been read." : "Your changes are kept below. Save again to put them in its place."}</p>
-        </div>
-      )}
+      {/* The box's one status, mounted with the editor, so each change of its words is heard. */}
+      <div className={stale ? "dayboard-checks-stale" : "dayboard-sr"}>
+        <p role="status">
+          {stale && rereading === "reading" && <ActivityIndicator size={14} />}
+          {!stale ? ""
+            : rereading === "reading" ? "Someone else changed this list meanwhile. Reading it as it now stands…"
+              : rereading === undefined ? "Someone else changed this list meanwhile. It now reads:"
+                : "Someone else changed this list meanwhile, and it could not be read just now."}
+        </p>
+        {stale && (rereading === "failed" || retrying) && (
+          <button type="button" className="dayboard-button" aria-busy={retrying} aria-disabled={retrying}
+            onClick={() => { if (!retrying) onReread(); }}>
+            {retrying && <ActivityIndicator size={14} />}Try again
+          </button>
+        )}
+        {stale && rereading === undefined && <ol>{onList(checks).map((check) => <li key={check.id}>{check.label}</li>)}</ol>}
+        {stale && <p>{waiting ? "Your changes are kept below. Save waits until the list has been read." : "Your changes are kept below. Save again to put them in its place."}</p>}
+      </div>
       <ol ref={listRef}>
         {items.map((item, index) => {
           const name = editorName(item.label, index);
