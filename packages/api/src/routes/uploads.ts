@@ -441,10 +441,12 @@ export async function uploadRoutes(
       return reply.status(500).send({ error: "Failed to record upload", code: "UPLOAD_RECORD_FAILED" });
     }
 
+    // No fileKey: a private key is a read capability wherever the bucket is
+    // ever served, and logs travel further than the files table. fileId
+    // finds the row.
     request.log.info({
       userId: request.user.id,
       fileId: file.id,
-      fileKey,
       bucket: storage.bucket,
       context: parsed.data.context,
       contextId: parsed.data.contextId,

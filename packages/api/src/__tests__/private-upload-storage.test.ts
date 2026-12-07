@@ -11,7 +11,8 @@ import type { JwtUser } from "../middleware/auth.js";
 //
 // The R2_* bucket is published through its r2.dev URL, which serves every
 // object to anyone holding the key, signed or not. Private uploads (venue
-// files, spaces, loadouts, enquiry attachments, the asset catalogue) must
+// files, spaces, loadouts, enquiry attachments, competitor-watch captures,
+// the asset catalogue) must
 // therefore live in the PRIVATE_UPLOADS_R2_* bucket, which has no public URL,
 // so a signed URL is the only way to read them. These tests pin:
 //
@@ -341,6 +342,25 @@ describe("GET /uploads/:context/:contextId", () => {
     expect(response.body).not.toContain(PUBLIC_URL);
   });
 
+  it("signs no private file through the public bucket when only the public bucket is configured", async () => {
+    const fileKey = `private/venues/${VENUE_ID}/venue-files/${FILE_ID}.pdf`;
+    const row = {
+      id: FILE_ID, fileKey, filename: "floor-plan.pdf", contentType: "application/pdf",
+      contentLengthBytes: 2048, sha256: null, context: "venue", contextId: VENUE_ID,
+      visibility: "private", uploadedBy: "staff-user", uploadedAt: "2026-10-18T12:00:00.000Z",
+    };
+    const server = await uploadsServer(PUBLIC_ONLY, fakeDb([[row]]).db);
+    const response = await server.inject({ method: "GET", url: `/uploads/venue/${VENUE_ID}`, headers: STAFF });
+    await server.close();
+
+    expect(response.statusCode).toBe(200);
+    const [file] = response.json<{ data: { publicUrl: string | null; readUrl: string | null }[] }>().data;
+    expect(file).toMatchObject({ publicUrl: null, readUrl: null });
+    for (const publicDetail of [PUBLIC_URL, PUBLIC_BUCKET, PUBLIC_R2.R2_ACCESS_KEY_ID]) {
+      expect(response.body).not.toContain(publicDetail);
+    }
+  });
+
   it("builds no public URL for a row marked public whose key is private", async () => {
     const fileKey = `private/venues/${VENUE_ID}/venue-files/${FILE_ID}.pdf`;
     const row = {
@@ -363,9 +383,9 @@ describe("GET /uploads/:context/:contextId", () => {
 // Loadout photos
 // ---------------------------------------------------------------------------
 
-async function loadoutServer(db: Database): Promise<FastifyInstance> {
+async function loadoutServer(db: Database, env: Env = BOTH_BUCKETS): Promise<FastifyInstance> {
   const server = Fastify();
-  await server.register(referenceLoadoutRoutes, { db, env: BOTH_BUCKETS, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
+  await server.register(referenceLoadoutRoutes, { db, env, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
   await server.ready();
   return server;
 }
@@ -425,5 +445,32 @@ describe("loadout reads", () => {
     expect(query.sql).toContain(`"files"."context" = $`);
     expect(query.sql).toContain(`"files"."context_id" = $`);
     expect(query.params).toEqual(expect.arrayContaining(["loadout", LOADOUT_ID]));
+  });
+
+  it("gives a photo no URL when only the public bucket is configured", async () => {
+    const fileKey = `private/venues/${VENUE_ID}/loadouts/${LOADOUT_ID}/${FILE_ID}.jpg`;
+    const fake = fakeDb([
+      [{ id: VENUE_ID }],
+      [{ id: SPACE_ID }],
+      [{
+        id: LOADOUT_ID, venueId: VENUE_ID, spaceId: SPACE_ID, name: "Masonic dinner",
+        description: null, createdBy: "staff-user", createdAt: "2026-10-18T12:00:00.000Z",
+        updatedAt: "2026-10-18T12:00:00.000Z", deletedAt: null,
+      }],
+      [{
+        id: PHOTO_ID, fileId: FILE_ID, caption: "Top table", sortOrder: 0,
+        fileKey, filename: "top-table.jpg", contentType: "image/jpeg", visibility: "private",
+      }],
+    ]);
+    const server = await loadoutServer(fake.db, PUBLIC_ONLY);
+    const response = await server.inject({ method: "GET", url: `${LOADOUT_URL}/${LOADOUT_ID}`, headers: STAFF });
+    await server.close();
+
+    expect(response.statusCode).toBe(200);
+    const { photos } = response.json<{ data: { photos: { readUrl: string | null }[] } }>().data;
+    expect(photos.map((photo) => photo.readUrl)).toEqual([null]);
+    for (const publicDetail of [PUBLIC_URL, PUBLIC_BUCKET, PUBLIC_R2.R2_ACCESS_KEY_ID]) {
+      expect(response.body).not.toContain(publicDetail);
+    }
   });
 });

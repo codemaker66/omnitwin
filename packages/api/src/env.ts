@@ -65,8 +65,8 @@ const EnvSchema = z.object({
   RUNTIME_PROFILE_R2_ACCESS_KEY_ID: z.string().min(1).optional(),
   RUNTIME_PROFILE_R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   RUNTIME_PROFILE_R2_PRIVATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optional(),
-  // Private uploads (venue files, spaces, loadouts, enquiry attachments, the
-  // asset catalogue). The R2_* bucket above is served to anyone through its
+  // Private uploads (venue files, spaces, loadouts, enquiry attachments,
+  // competitor-watch captures, the asset catalogue). The R2_* bucket above is served to anyone through its
   // r2.dev URL, so private keys must never land in it. This bucket has no
   // public URL and no custom domain: its objects are readable only through a
   // signed URL, and its credentials must be scoped to this one bucket.

@@ -231,17 +231,19 @@ describe("production environment validation", () => {
     }
   });
 
-  it("REJECTS production without the private-upload R2 connection", () => {
-    const {
-      PRIVATE_UPLOADS_R2_ACCOUNT_ID: _account,
-      PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: _accessKey,
-      PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY: _secretKey,
-      PRIVATE_UPLOADS_R2_BUCKET: _bucket,
-      ...withoutPrivateUploads
-    } = validProdBase;
+  it("REJECTS production without any one of the private-upload R2 settings, naming it", () => {
+    for (const field of [
+      "PRIVATE_UPLOADS_R2_ACCOUNT_ID",
+      "PRIVATE_UPLOADS_R2_ACCESS_KEY_ID",
+      "PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY",
+      "PRIVATE_UPLOADS_R2_BUCKET",
+    ] as const) {
+      const withoutOne: Record<string, string> = { ...validProdBase };
+      delete withoutOne[field];
 
-    expect(() => withoutVitest(() => validateEnv(withoutPrivateUploads)))
-      .toThrow("PRIVATE_UPLOADS_R2_BUCKET is required in production (private uploads must never share the publicly served bucket)");
+      expect(() => withoutVitest(() => validateEnv(withoutOne)), field)
+        .toThrow(`${field} is required in production (private uploads must never share the publicly served bucket)`);
+    }
   });
 
   it("REJECTS partial private-upload R2 configuration", () => {
