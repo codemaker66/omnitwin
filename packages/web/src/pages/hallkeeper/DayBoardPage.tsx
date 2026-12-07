@@ -731,7 +731,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what
           concerns the day stays here until the floor has it. */}
-      <LeftTheDayList count={leftTheDay.length} focusAfter={focusTheDay} spoken={leftTheDay.map((entry) => `${entry.title} ${leftWords(entry.movedOff)}`)}>
+      <LeftTheDayList count={leftTheDay.length} focusAfter={focusTheDay} spoken={leftTheDay.map((entry) => ({ key: entry.eventId, sentence: `${entry.title} ${leftWords(entry.movedOff)}` }))}>
         {leftTheDay.map((entry) => (
           <LeftTheDay
             key={entry.eventId}
