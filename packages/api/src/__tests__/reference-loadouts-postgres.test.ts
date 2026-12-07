@@ -66,6 +66,10 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     return { venueId, spaceId, otherSpaceId, userId };
   }
 
+  function staffHeaders(userId: string, venueId: string): { authorization: string } {
+    return { authorization: `Bearer ${JSON.stringify({ id: userId, email: `${userId}@loadouts.invalid`, name: "Fixture", role: "staff", venueId })}` };
+  }
+
   async function addPhoto(loadoutId: string, userId: string, sortOrder: number): Promise<string> {
     const fileKey = `reference-photos/${randomUUID()}.jpg`;
     const [file] = await db.insert(schema.files).values({
@@ -104,7 +108,13 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     const cover = await addPhoto(dinner.id, userId, 0);
     await addPhoto(elsewhere.id, userId, 0);
 
-    const response = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts` });
+    const url = `/venues/${venueId}/spaces/${spaceId}/loadouts`;
+    // Loadout photos are private venue uploads: an anonymous read gets no key.
+    const anonymous = await server.inject({ method: "GET", url });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.body).not.toContain(cover);
+
+    const response = await server.inject({ method: "GET", url, headers: staffHeaders(userId, venueId) });
 
     expect(response.statusCode).toBe(200);
     const listed = response.json<{ data: ListedLoadout[] }>().data
@@ -162,7 +172,7 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     ]);
 
     // Exactly what opening the loadout then reads.
-    const detail = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${loadoutId}` });
+    const detail = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${loadoutId}`, headers });
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.json<{ data: { photos: unknown[] } }>().data.photos).toEqual(inOrder);
   });
