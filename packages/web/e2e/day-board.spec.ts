@@ -324,7 +324,8 @@ test.describe("Day Board", () => {
     const seenBy = page.locator(".dayboard-changes-seen");
     await expect(seenBy).toContainText("last acknowledged a change to this event");
     await expect(seenBy).toBeFocused();
-    await expect(slab).not.toContainText("Changed");
+    // The mark leaves the slot, whose spoken name no longer says it has a change to read.
+    await expect(page.locator(".dayboard-slab").filter({ hasText: "Chamber dinner" })).not.toContainText("Changed");
     expect(await unreadableText(page, ".dayboard", "what changed, acknowledged")).toEqual([]);
   });
 
