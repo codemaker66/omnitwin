@@ -35,11 +35,12 @@ import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 // the building is not locked up before it ends, and only when nothing else
 // on the day keeps it later. On the night it ends its phases hold the
 // lock-up as any other does. A phase of its event in another room counts
-// as its own do. It is named on each day it
-// runs, with its daily hours said to be off the Diary: no phase of its own
-// says when it opens or closes on a day, so the day's times may not cover
-// it, its last day included. A house block is a room taken
-// out of use, not a reason to open the building, so it sets nothing.
+// as its own do. It is named on each day it runs, with what of its hours
+// the Diary lacks that day: no phase of its own says when it opens or
+// closes, so on its first day its closing hour is missing, on its last its
+// opening hour, and in between both (startsToday, endsToday). A house block
+// is a room taken out of use, not a reason to open the building, so it sets
+// nothing.
 // ---------------------------------------------------------------------------
 
 const HOUR_MS = 3_600_000;

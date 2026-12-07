@@ -329,13 +329,18 @@ describe("BuildingSection", () => {
     expect(screen.getByText("Open by 07:00 · Lock up after 01:00, after midnight · Glasgow Trades in Print runs all day · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
     expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its daily hours are not on the Diary.")).toBeTruthy();
     cleanup();
-    // Its hours are not on the Diary whatever its phases that day.
-    // On its last day too: a breakdown that opens the building at 17:00 says nothing of the fair's own morning.
+    // On its last day its lock-up is the Diary's, but not its opening: a breakdown that opens the building at 17:00 says nothing of the fair's own morning.
     show({ building: { ...BUILDING, openBy: { atMs: ms("17:00", "16"), why: "Glasgow Trades in Print breakdown begins" }, longHolds: [{ ...exhibition, endsToday: true }] } });
-    expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its daily hours are not on the Diary.")).toBeTruthy();
+    expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its opening hour today is not on the Diary.")).toBeTruthy();
     cleanup();
+    // On its first day its opening is the Diary's, but not its closing.
     show({ building: { ...BUILDING, openBy: null, lockUpAfter: null, longHolds: [{ ...exhibition, startsToday: true }] } });
     expect(screen.getByText("Glasgow Trades in Print runs on to Mon 16 Nov · opening 1 of 2 · lock-up 0 of 2")).toBeTruthy();
+    expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov; its closing hour today is not on the Diary.")).toBeTruthy();
+    cleanup();
+    // Begun and ended within the one board day, both are.
+    show({ building: { ...BUILDING, longHolds: [{ ...exhibition, startsToday: true, endsToday: true }] } });
+    expect(screen.getByText("Glasgow Trades in Print runs from Thu 12 Nov to Mon 16 Nov.")).toBeTruthy();
     cleanup();
     show({ building: { ...BUILDING, openBy: null, longHolds: [{ ...exhibition, endsToday: true }] } });
     expect(screen.getByText(/^Lock up after 01:00, after midnight · Glasgow Trades in Print ends today/u)).toBeTruthy();

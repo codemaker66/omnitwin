@@ -89,10 +89,15 @@ function holdSentence(hold: BuildingHold, edge: "from" | "until"): string {
 /** A booking running for days, in a sentence. */
 function longSentence(hold: LongHold, clock: Clock): string {
   const day = (ms: number): string => formatInlineDay(ms, clock.nowMs, clock.timeZone);
-  // The Diary holds none of its daily hours, whatever its phases that day: a
-  // phase says the building is open then, not when the booking opens or
-  // closes, on its last day as on any other.
-  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}; its daily hours are not on the Diary.`;
+  // Whatever its phases that day, a phase says the building is open then, not
+  // when the booking opens or closes. The Diary holds its first opening (its
+  // setup or doors) and its last close (its end and clear-down), and no hour
+  // in between: on its first day the closing hour is missing, on its last the
+  // opening hour, and on a day in between both.
+  const missing = hold.startsToday
+    ? hold.endsToday ? null : "its closing hour today is"
+    : hold.endsToday ? "its opening hour today is" : "its daily hours are";
+  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}${missing === null ? "." : `; ${missing} not on the Diary.`}`;
 }
 
 /** The same, for the one-line summary. */
