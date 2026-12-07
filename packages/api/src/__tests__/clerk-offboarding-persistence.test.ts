@@ -95,6 +95,8 @@ const address = (name: string): string => `${name}@offboarding.invalid`;
 
 const STAFF: Row = { id: "user-row-1", email: address("leaving"), role: "staff", venueId: "venue-1", platformRole: "none" };
 const WHEN = new Date("2026-12-05T09:00:00.000Z");
+const INVITATIONS_STATEMENT = 'update "user_invitations" set "status" = $1, "updated_at" = $2 where ("user_invitations"."email" = $3 and '
+  + '"user_invitations"."status" = $4 and "user_invitations"."accepted_at" is null) returning "id"';
 const MEMBERSHIPS_STATEMENT = 'update "workspace_memberships" set "status" = $1, "updated_at" = $2 where '
   + '(("workspace_memberships"."user_id" = $3 and "workspace_memberships"."status" in ($4, $5)) or '
   + '("workspace_memberships"."user_id" is null and "workspace_memberships"."email" = $6 and '
@@ -134,6 +136,9 @@ describe("the user.deleted persistence", () => {
     expect(only(sent, "enquiries").text).toBe('update "enquiries" set "user_id" = $1 where "enquiries"."user_id" = $2 returning "id"');
     expect(only(sent, "enquiries").params).toEqual([null, STAFF.id]);
     expect(only(sent, "invitations").params).toEqual(expect.arrayContaining(["revoked", STAFF.email, "pending"]));
+    // Every pending invitation for the email, at any venue: the account is gone.
+    expect(only(sent, "invitations").text).toBe(INVITATIONS_STATEMENT);
+    expect(only(sent, "invitations").params).toEqual(["revoked", WHEN.toISOString(), STAFF.email, "pending"]);
     // The row's active and invited memberships by its id; by email, only invited ones no user ever connected.
     expect(only(sent, "memberships").text).toBe(MEMBERSHIPS_STATEMENT);
     expect(only(sent, "memberships").params).toEqual(["removed", WHEN.toISOString(), STAFF.id, "active", "invited",
