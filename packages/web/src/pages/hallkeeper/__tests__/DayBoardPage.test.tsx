@@ -3035,6 +3035,10 @@ describe("DayBoardPage: who is on setup for a turn-round", () => {
     expect(retry.querySelector(".vv-activity-indicator")).not.toBeNull();
     // Never disabled: the keyboard keeps its place while the rota is read.
     expect(document.activeElement).toBe(retry);
+    // A second press while it reads asks for nothing more.
+    const during = rotaMock.mock.calls.length;
+    fireEvent.click(retry);
+    expect(rotaMock.mock.calls.length).toBe(during);
     await act(async () => { read.resolve(rotaWeek(rotaMock.mock.calls.at(-1)?.[1] ?? "", [{ startsAt: at(-60), endsAt: at(90) }])); await Promise.resolve(); });
     await waitFor(() => { expect(screen.queryByText(/the rota could not be read/u)).toBeNull(); });
     await waitFor(() => { expect(document.activeElement?.classList.contains("dayboard-summary") === true || document.activeElement?.id === "dayboard-title").toBe(true); });

@@ -6617,15 +6617,15 @@ export const bookingObservations = pgTable("booking_observations", {
 ]);
 
 // ---------------------------------------------------------------------------
-// Supplier arrivals (T-692, migration 0111) — who comes to the building for a
-// booking, when, and at which door. The office enters them; the floor marks
-// each one arrived and gone. Arrival and leaving are first-tap-wins facts and
-// never move the revision, which guards the office's own edits. An arrival
-// belongs to its booking's own venue (the composite key), its text is never
-// blank, and an office add may carry its Idempotency-Key. The nightly clean-up
-// clears contact and note a year after the booking ends; the names of the
-// staff who marked the door are kept as the venue's record of who was in the
-// building (Blake, 12 November 2026; SUPPLIER_ARRIVAL_RETENTION).
+// Supplier arrivals (T-692, migration booking_supplier_arrivals) — who comes to
+// the building for a booking, when, and at which door. The office enters them;
+// the floor marks each one arrived and gone. Arrival and leaving are
+// first-tap-wins facts and never move the revision, which guards the office's
+// own edits. An arrival belongs to its booking's own venue (the composite key),
+// its text is never blank, and an office add may carry its Idempotency-Key. The
+// nightly clean-up clears contact and note a year after the booking ends; the
+// names of the staff who marked the door are kept as the venue's record of who
+// was in the building (Blake, 12 November 2026; SUPPLIER_ARRIVAL_RETENTION).
 // ---------------------------------------------------------------------------
 
 export const bookingSupplierArrivals = pgTable("booking_supplier_arrivals", {
@@ -6673,7 +6673,7 @@ export const bookingSupplierArrivals = pgTable("booking_supplier_arrivals", {
 export const SUPPLIER_ARRIVAL_EVENT_ACTIONS = ["arrived", "left", "arrived-undone", "left-undone", "removed"] as const;
 export type SupplierArrivalEventAction = (typeof SUPPLIER_ARRIVAL_EVENT_ACTIONS)[number];
 
-// The door's history (migration 0111): one row per mark, mark taken back and
+// The door's history (migration booking_supplier_arrivals): one row per mark, mark taken back and
 // removal, in the same transaction as the change. It outlives a removed
 // arrival, so it has no key onto it. A mark names the person; a removal keeps
 // only the account (booking_supplier_arrival_events_named_at_the_door).

@@ -15,7 +15,7 @@ import {
   type SetupPhase,
   type Zone,
 } from "@omnitwin/types";
-import { classifyZoneV2, type RoomDimensions } from "../services/spatial-classifier-v2.js";
+import { classifyZoneV2, roomFrameOf, type RoomDimensions } from "../services/spatial-classifier-v2.js";
 
 // ---------------------------------------------------------------------------
 // What moves at a changeover (pure): from the layout one booking leaves in a
@@ -130,8 +130,13 @@ function readingOf(before: HallkeeperSheetV2, after: HallkeeperSheetV2): Reading
   for (const piece of [...was.objects, ...now.objects]) {
     kinds.set(piece.assetDefinitionId, { name: piece.name, category: piece.category });
   }
+  // The next layout's room size, around the middle of its floor as its outline
+  // bounds it: the frame its own sheet places its rows in (roomFrameOf; the
+  // Robert Adam Room's floor is not centred on the origin, T-773).
   const { widthM, lengthM } = after.space;
-  const frame = widthM > 0 && lengthM > 0 ? { widthM, lengthM } : null;
+  const frame = widthM > 0 && lengthM > 0
+    ? roomFrameOf({ widthM: String(widthM), lengthM: String(lengthM), floorPlanOutline: now.outline.map(({ x, z }) => ({ x, y: z })) })
+    : null;
   return { chairsByName: true, kinds, frame };
 }
 

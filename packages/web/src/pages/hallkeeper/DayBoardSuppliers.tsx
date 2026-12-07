@@ -296,6 +296,9 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // The control each arrival's tap went from, so its own button shows the work.
   const [working, setWorking] = useState<ReadonlyMap<string, string>>(new Map());
   const [said, setSaid] = useState("");
+  // Anyone this panel marked or took back on this board's day, so a supplier
+  // from another day keeps their row, and its Undo, after the tap.
+  const [tappedHere, setTappedHere] = useState<{ readonly day: string; readonly ids: ReadonlySet<string> }>(() => ({ day: boardDate, ids: new Set() }));
   const [retried, setRetried] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   // A tapped button leaves with its step; if that dropped the keyboard's place
@@ -320,11 +323,16 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const begin = (id: string, what: string): void => { setWorking((current) => new Map(current).set(id, what)); };
   const end = (id: string): void => { setWorking((current) => { const next = new Map(current); next.delete(id); return next; }); };
 
-  // The board's own day, and anyone from another day who still needs the door.
-  const dueDay = (arrival: SupplierArrival): string => boardDayOf(Date.parse(arrival.arrivesAt), dayBoundaryHour, timeZone);
-  const shown = arrivals.filter((arrival) => dueDay(arrival) === boardDate
+  // The board's own day, and anyone from another day who still needs the door,
+  // left on this day, or was tapped here today: a Gone or an Undo made on this
+  // board keeps its row, so a mistaken tap can be taken back.
+  const boardDayOfIso = (iso: string): string => boardDayOf(Date.parse(iso), dayBoundaryHour, timeZone);
+  const dueDay = (arrival: SupplierArrival): string => boardDayOfIso(arrival.arrivesAt);
+  const shown = arrivals.filter((arrival) => boardDayOfIso(arrival.arrivesAt) === boardDate
     || (arrival.arrivedAt !== null && arrival.leftAt === null)
-    || (today && isLateAtDoor(arrival, nowMs)));
+    || (today && isLateAtDoor(arrival, nowMs))
+    || (arrival.leftAt !== null && boardDayOfIso(arrival.leftAt) === boardDate)
+    || (tappedHere.day === boardDate && tappedHere.ids.has(arrival.id)));
 
   const bookingKey = newArrivalKey(slot.bookingId);
   // Nothing for the floor to see, unless the booking has a refusal to say.
@@ -342,6 +350,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const tap = (arrival: SupplierArrival, act: "step" | "undo", which: SupplierArrivalStep): void => {
     if (inFlight(arrival.id)) return;
     begin(arrival.id, act === "step" ? which : `undo-${which}`);
+    setTappedHere((current) => ({ day: boardDate, ids: new Set(current.day === boardDate ? current.ids : []).add(arrival.id) }));
     void (act === "step" ? actions.step : actions.undo)(arrival, which).then((outcome) => {
       end(arrival.id);
       if (outcome === "saved") setSaid(tapSaid(arrival.supplierName, act, which));
@@ -375,8 +384,11 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
             const busy = inFlight(arrival.id);
             const door = doorWords(arrival, { nowMs, today, current, dayBoundaryHour, timeZone });
             const opened = editing?.kind === "change" && editing.id === arrival.id ? editing : null;
-            // Due on another day than the board's: the line says which.
+            // Due on another day than the board's: the line says which, after the
+            // time it is about. A stay that runs into a later night names that too.
             const otherDay = dueDay(arrival) === boardDate ? "" : ` on ${formatInlineDay(Date.parse(arrival.arrivesAt), nowMs, timeZone)}`;
+            const leaveDay = arrival.leavesBy === null || boardDayOfIso(arrival.leavesBy) === dueDay(arrival)
+              ? "" : ` on ${formatInlineDay(Date.parse(arrival.leavesBy), nowMs, timeZone)}`;
             return (
               <li key={arrival.id} className={opened === null ? "dayboard-supplier" : undefined} data-arrival={arrival.id} tabIndex={-1}>
                 {opened !== null ? (
@@ -411,8 +423,9 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
                       {arrival.category !== null && <span className="dayboard-supplier-kind"> · {arrival.category}</span>}
                     </p>
                     <p className="dayboard-supplier-when">
-                      {arrival.leavesBy === null ? `From ${time(arrival.arrivesAt)}` : `${time(arrival.arrivesAt)}–${time(arrival.leavesBy)}`}
-                      {otherDay}
+                      {arrival.leavesBy === null
+                        ? `From ${time(arrival.arrivesAt)}${otherDay}`
+                        : `${time(arrival.arrivesAt)}${otherDay}–${time(arrival.leavesBy)}${leaveDay}`}
                       {arrival.entrance !== null && ` · ${arrival.entrance}`}
                     </p>
                     {(arrival.contact !== null || arrival.note !== null) && (
