@@ -2500,8 +2500,13 @@ describe("DayBoardPage: what moves at a changeover", () => {
     // Only the changeover needed the lunch's layouts: the dinner's sheet link stands.
     expect(await screen.findByRole("link", { name: /Layout c8/u })).toBeTruthy();
     expect(changeoverMock).not.toHaveBeenCalled();
+    const said = within(section).getByRole("status");
+    expect(said.textContent).toBe("");
     fireEvent.click(within(section).getByRole("button", { name: "Try again to work out what moves" }));
     expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
+    // The list replaces the note; the outcome is said, from a region that was there all along.
+    expect(within(section).getByRole("status")).toBe(said);
+    expect(said.textContent).toBe("What moves is worked out.");
   });
 
   it("asks again after the changeover itself failed, and keeps focus on its heading while it reads", async () => {
@@ -2626,6 +2631,75 @@ describe("DayBoardPage: what moves at a changeover", () => {
       expect(within(section).getByText("10 × Trestle")).toBeTruthy();
       expect(within(section).queryByRole("button")).toBeNull();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("works the changeover out each minute from the layouts as linked now, and lets a lasting refusal replace the list", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const flush = async (): Promise<void> => {
+      for (let round = 0; round < 6; round += 1) {
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+      }
+    };
+    const RELINKED = "00000000-0000-4000-8000-0000000000c9";
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture(day()));
+      const linked: Record<string, readonly string[]> = { [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] };
+      resolveLayoutsMock.mockImplementation((input: { eventId: string }) => Promise.resolve({
+        eventName: "", roomName: "Grand Hall", unavailableCount: 0,
+        layouts: (linked[input.eventId] ?? []).map((configurationId) => ({ configurationId, name: `Layout ${configurationId.slice(-2)}`, spaceName: "Grand Hall" })),
+      }));
+      changeoverMock.mockImplementation((pair) => Promise.resolve(pair.to === RELINKED ? trestles(10) : trestles(8)));
+      renderBoard();
+      await flush();
+      const section = await openDinner();
+      await flush();
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+
+      // The office links the dinner to another layout while the panel is open.
+      linked[DINNER_EVENT] = [RELINKED];
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS); });
+      await flush();
+      expect(changeoverMock).toHaveBeenLastCalledWith({ from: LUNCH_LAYOUT, to: RELINKED });
+      expect(within(section).getByText("10 × Trestle")).toBeTruthy();
+
+      // That layout is then removed: a lasting refusal replaces the list, which no longer holds.
+      changeoverMock.mockRejectedValue(new ApiError(404, "Configuration not found", "NOT_FOUND", { configIds: [RELINKED] }));
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS); });
+      await flush();
+      expect(within(section).getByText("The layout for Dinner has been removed, so what moves can’t be worked out. Ask the office which layout it uses now.")).toBeTruthy();
+      expect(within(section).queryByText("10 × Trestle")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads nothing while the board is hidden, once it has an answer", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const flush = async (): Promise<void> => {
+      for (let round = 0; round < 6; round += 1) {
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+      }
+    };
+    const hidden = vi.spyOn(document, "hidden", "get");
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture(day()));
+      layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+      changeoverMock.mockResolvedValue(trestles(8));
+      renderBoard();
+      await flush();
+      const section = await openDinner();
+      await flush();
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+      const reads = [changeoverMock.mock.calls.length, resolveLayoutsMock.mock.calls.length];
+      hidden.mockReturnValue(true);
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS * 3); });
+      await flush();
+      expect([changeoverMock.mock.calls.length, resolveLayoutsMock.mock.calls.length]).toEqual(reads);
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+    } finally {
+      hidden.mockRestore();
       vi.useRealTimers();
     }
   });

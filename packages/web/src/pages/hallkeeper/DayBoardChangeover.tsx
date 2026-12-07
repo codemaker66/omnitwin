@@ -299,7 +299,11 @@ export function ChangeoverSection({ previous, slot, room, after }: {
   const failed = sheetsFailed || failure !== null;
   // Try again leaves the page while it reads; focus waits on the heading.
   const heading = useRef<HTMLHeadingElement>(null);
+  // After a Try again its outcome is said: the list or a note replaces the
+  // status without a word otherwise.
+  const [retried, setRetried] = useState(false);
   const retry = (): void => {
+    setRetried(true);
     heading.current?.focus();
     if (before.status === "error") before.retry();
     if (after.status === "error") after.retry();
@@ -307,13 +311,17 @@ export function ChangeoverSection({ previous, slot, room, after }: {
   };
 
   let body: ReactElement;
+  let said = "";
   if (before.status === "loading" || after.status === "loading" || changeover?.status === "loading") {
     body = <ActivityStatus>Working out what moves…</ActivityStatus>;
   } else if (!failed && missing !== null) {
+    said = missing;
     body = <p className="dayboard-changeover-note">{missing}</p>;
   } else if (!failed && unchanged) {
+    said = `The same layout as ${previous.title}: nothing moves.`;
     body = <p className="dayboard-changeover-note">The same layout as {previous.title}: nothing moves.</p>;
   } else if (!failed && changeover?.status === "ready") {
+    said = "What moves is worked out.";
     body = <ChangeoverList changeover={changeover.changeover} fromTitle={previous.title} toTitle={slot.title} sameLayoutAs={from === to ? previous.title : null} />;
   } else if (!sheetsFailed && failure?.lasting === true) {
     // Each layout once: a layout both bookings share is named as this one's.
@@ -321,8 +329,10 @@ export function ChangeoverSection({ previous, slot, room, after }: {
       ...(from === null || from === to ? [] : [{ configId: from, title: previous.title }]),
       ...(to === null ? [] : [{ configId: to, title: slot.title }]),
     ];
-    body = <p className="dayboard-changeover-note">{refusalWords(failure, sides)}</p>;
+    said = refusalWords(failure, sides);
+    body = <p className="dayboard-changeover-note">{said}</p>;
   } else {
+    said = "What moves still could not be worked out.";
     body = (
       <div className="dayboard-changeover-failed">
         <p className="dayboard-changeover-note">What moves could not be worked out just now.</p>
@@ -335,6 +345,7 @@ export function ChangeoverSection({ previous, slot, room, after }: {
       <h3 className="dayboard-detail-heading" ref={heading} tabIndex={-1}>Changeover</h3>
       <p className="dayboard-changeover-from">From {previous.title}</p>
       {body}
+      <p className="dayboard-sr" role="status">{retried ? said : ""}</p>
     </section>
   );
 }
