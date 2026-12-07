@@ -1954,7 +1954,8 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
   });
 
   it("hands the keyboard to who has the changes when another device's Got it takes them from under it", async () => {
-    getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
+    // A fresh read each time, as the live calendar brings one: the board reads what changed with it.
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([bookingWithEvent()])));
     serve([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
     renderBoard();
     fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
