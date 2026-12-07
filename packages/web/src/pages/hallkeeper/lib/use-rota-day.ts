@@ -6,14 +6,15 @@ import { getRotaFloorWeek } from "../../../api/rota.js";
 // The published rota for the day the board shows: the week holding it, or
 // both weeks when the day's late hours run into a Monday. It is the floor's
 // view (`view=floor`) whatever the reader's role: published and cancelled
-// shifts with their notes, and each person's name, employment type and
-// skills; never the records, leave, warnings, drafts or accounts an
+// shifts with their notes and who last changed them, and each person's name,
+// employment type, skills, whether they are active and whether they have an
+// account; never the records, leave, warnings, drafts or accounts an
 // administrator's rota carries. The board uses the published setup shifts
 // and the names on them. Read when the day changes, and again each time the
 // board asks: as its clock ticks, at most every five minutes, since a rota
 // changes far less often than a room; at once when someone presses Refresh;
-// within a minute after a failure. A failed read keeps what it last knew and
-// says when that was. Only the whole floor's rota counts: someone who may
+// within a minute after a failure. A read unanswered after 25 seconds has
+// failed. A failed read keeps what it last knew and says when that was. Only the whole floor's rota counts: someone who may
 // read only their own shifts would see a crew of one, so they see none.
 // ---------------------------------------------------------------------------
 
@@ -31,6 +32,8 @@ export interface RotaDay {
 }
 
 export const ROTA_REREAD_MS = 5 * 60_000;
+/** How long a read may go unanswered before it counts as failed: a half-open connection never answers. */
+export const ROTA_READ_TIMEOUT_MS = 25_000;
 
 const NOTHING: { readonly shifts: readonly RotaShift[]; readonly people: readonly RotaPerson[]; readonly readAtMs: null } = { shifts: [], people: [], readAtMs: null };
 
@@ -65,7 +68,7 @@ export function useRotaDay(
     setAttempt((count) => count + 1);
   }, []);
 
-  // A sick call or a cancelled shift reaches the board within five minutes
+  // A sick call or a cancelled shift reaches the board within about six minutes
   // even when nothing else on it changes: the rota sends no live word.
   useEffect(() => {
     if (key === "") return;
@@ -77,11 +80,21 @@ export function useRotaDay(
     if (venueId === null || key === "") return;
     const reading = new AbortController();
     readAtMs.current = Date.now();
+    const failed = (): void => {
+      // A failure is read again at the next refresh, not five minutes on.
+      readAtMs.current = null;
+      setHeld((current) => (current?.key === key ? { ...current, status: "error", reading: false } : { key, status: "error", ...NOTHING, reading: false }));
+    };
+    // A read that never answers fails once its time is up, so the board says
+    // the rota could not be read, and when it last was, instead of asserting
+    // the last crew in silence.
+    const bound = setTimeout(() => { reading.abort(); failed(); }, ROTA_READ_TIMEOUT_MS);
     setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", ...NOTHING, reading: true }));
     const startedAtMs = Date.now();
     Promise.all(weeks.split(",").map((start) => getRotaFloorWeek(venueId, start, reading.signal)))
       .then((read) => {
         if (reading.signal.aborted) return;
+        clearTimeout(bound);
         if (read.some((week) => week.access === "own")) {
           setHeld({ key, status: "ready", ...NOTHING, readAtMs: startedAtMs, reading: false });
           return;
@@ -96,11 +109,10 @@ export function useRotaDay(
       })
       .catch(() => {
         if (reading.signal.aborted) return;
-        // A failure is read again at the next refresh, not five minutes on.
-        readAtMs.current = null;
-        setHeld((current) => (current?.key === key ? { ...current, status: "error", reading: false } : { key, status: "error", ...NOTHING, reading: false }));
+        clearTimeout(bound);
+        failed();
       });
-    return () => { reading.abort(); };
+    return () => { clearTimeout(bound); reading.abort(); };
   }, [venueId, key, weeks, attempt]);
 
   if (key === "") return { status: "idle", ...NOTHING, reading: false, refresh };

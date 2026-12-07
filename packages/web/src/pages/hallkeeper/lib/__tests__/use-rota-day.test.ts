@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { RotaShift, RotaWeek } from "@omnitwin/types";
-import { ROTA_REREAD_MS, useRotaDay } from "../use-rota-day.js";
+import { ROTA_READ_TIMEOUT_MS, ROTA_REREAD_MS, useRotaDay } from "../use-rota-day.js";
 
 // ---------------------------------------------------------------------------
 // The board's read of the rota: the weeks its day touches, merged; again as
@@ -44,6 +44,24 @@ beforeEach(() => { getRotaWeekMock.mockReset(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("useRotaDay", () => {
+  it("takes a read that never answers as failed once its time is up, and reads again at the next tick", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-11-14T10:00:00Z"));
+    const signals: AbortSignal[] = [];
+    getRotaWeekMock.mockImplementation((_venue, _start, signal) => { if (signal !== undefined) signals.push(signal); return new Promise<RotaWeek>(() => undefined); });
+    const { result } = renderHook(() => useRotaDay(VENUE, SATURDAY, TZ, true));
+    expect(result.current.status).toBe("loading");
+    await act(async () => { await vi.advanceTimersByTimeAsync(ROTA_READ_TIMEOUT_MS - 1); });
+    expect([result.current.status, result.current.reading]).toEqual(["loading", true]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    // Failed, so the board says the rota could not be read, and the stalled read is let go.
+    expect([result.current.status, result.current.reading]).toEqual(["error", false]);
+    expect(signals[0]?.aborted).toBe(true);
+    const reads = getRotaWeekMock.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(getRotaWeekMock.mock.calls.length).toBeGreaterThan(reads);
+  });
+
   it("reads both weeks a Sunday's late hours touch, and merges them once each", async () => {
     getRotaWeekMock.mockImplementation((_venue, start) => Promise.resolve(start === "2026-11-09" ? week(start, [shift(A)]) : week(start ?? "", [shift(A), shift(B)])));
     const { result } = renderHook(() => useRotaDay(VENUE, SUNDAY, TZ, true));
