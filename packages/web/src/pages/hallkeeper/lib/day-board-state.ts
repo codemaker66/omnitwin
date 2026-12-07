@@ -775,10 +775,18 @@ export function deriveDayBoard(
       // mark the cut: a setup that starts before the booking ahead of it has
       // ended is the short turn-round the board exists to show.
       let previous: (typeof entries)[number] | undefined;
-      for (const candidate of entries.slice(0, index)) {
-        if (entry.kind !== "viewing" && candidate.kind === "viewing") continue;
+      const earlier = entries.slice(0, index).filter((candidate) => entry.kind === "viewing" || candidate.kind !== "viewing");
+      for (const candidate of earlier) {
         if (Date.parse(candidate.endsAt) > startsAtMs) continue;
         if (previous === undefined || Date.parse(candidate.endsAt) >= Date.parse(previous.endsAt)) previous = candidate;
+      }
+      // A booking that took the room after that one left and is still in it
+      // when this one opens (an exhibition that opened after the breakfast,
+      // with a talk inside it) is what this slot finds: it sits inside that
+      // booking, with no changeover of its own.
+      if (previous !== undefined) {
+        const left = Date.parse(previous.endsAt);
+        if (earlier.some((candidate) => Date.parse(candidate.endsAt) > startsAtMs && Date.parse(candidate.startsAt) >= left)) previous = undefined;
       }
       let gapBefore: LaneGap | null = null;
       let changeover: string | null = null;

@@ -168,6 +168,19 @@ describe("a room's day", () => {
     expect([view?.stateLabel, view?.exceptionDetail]).toEqual(["Changeover at risk", "Talk not yet cleared · 30 min until setup, 1 h needed"]);
   });
 
+  it("runs no turn-round for a function inside a booking that took the room after the one before it", () => {
+    // Breakfast leaves the room, an exhibition opens in it for the week, and a
+    // talk runs inside the exhibition at noon: the room the talk finds is the
+    // exhibition's, not the breakfast's, so the talk has no turn-round to
+    // dimension and no breakfast to warn about.
+    const seen: DayBoardSlotObservation[] = [{ bookingId: "breakfast", spaceId: GRAND_HALL, kind: "done", observedAt: new Date(NOW - 3 * HOUR).toISOString() }];
+    const board = deriveDayBoard(response([
+      booking("breakfast", -5 * 60, -3 * 60), booking("exhibition", -2 * 60, 52 * 60), booking("talk", 60, 120),
+    ]), NOW, TZ, [], seen);
+    const talk = board.lanes[0]?.slots.find((slot) => slot.bookingId === "talk");
+    expect([talk?.previousBookingId, talk?.gapBefore, talk?.exception ?? null]).toEqual([null, null, null]);
+  });
+
   it("runs a turn-round from the booking still in the room when setup starts, not an earlier one", () => {
     // The dinner's setup starts at 13:30, half an hour before the lunch
     // ends: the turn-round runs from the lunch (none to spare), not from the
