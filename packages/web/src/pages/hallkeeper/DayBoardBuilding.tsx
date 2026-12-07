@@ -178,6 +178,17 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
   const blank = (label: string): boolean => label.trim().length === 0;
   // Saved over the list as it now stands, so not before that has been read.
   const waiting = stale && rereading !== undefined;
+  // Try again stays, at work, while the read it asked for is on its way; once
+  // the list has been read, the keyboard it held goes to Save.
+  const [retried, setRetried] = useState(false);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const wasWaiting = useRef(waiting);
+  useEffect(() => {
+    const was = wasWaiting.current;
+    wasWaiting.current = waiting;
+    if (!was || waiting) return;
+    if (document.activeElement === null || document.activeElement === document.body) submitRef.current?.focus();
+  }, [waiting]);
   return (
     <form
       className="dayboard-checks-editor"
@@ -193,6 +204,7 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
           return;
         }
         setProblem(null);
+        setRetried(false);
         // After a refusal the draft is saved over the list as it now stands, shown
         // beside it; a check of the draft the colleague took off goes in as new.
         const standing = onList(checks).map((check) => check.id);
@@ -202,14 +214,19 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
     >
       {stale && (
         <div className="dayboard-checks-stale">
-          {rereading === "reading" ? (
-            <ActivityStatus>Someone else changed this list meanwhile. Reading it as it now stands…</ActivityStatus>
-          ) : rereading === "failed" ? (
-            <>
-              <p>Someone else changed this list meanwhile, and it could not be read just now.</p>
-              <button type="button" className="dayboard-button" onClick={onReread}>Try again</button>
-            </>
-          ) : (
+          {rereading === "reading" && <ActivityStatus>Someone else changed this list meanwhile. Reading it as it now stands…</ActivityStatus>}
+          {rereading === "failed" && <p role="status">Someone else changed this list meanwhile, and it could not be read just now.</p>}
+          {(rereading === "failed" || (rereading === "reading" && retried)) && (
+            <button type="button" className="dayboard-button" aria-busy={rereading === "reading"} aria-disabled={rereading === "reading"}
+              onClick={() => {
+                if (rereading === "reading") return;
+                setRetried(true);
+                onReread();
+              }}>
+              {rereading === "reading" && <ActivityIndicator size={14} />}Try again
+            </button>
+          )}
+          {rereading === undefined && (
             <>
               <p>Someone else changed this list meanwhile. It now reads:</p>
               <ol>{onList(checks).map((check) => <li key={check.id}>{check.label}</li>)}</ol>
@@ -255,7 +272,7 @@ function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, on
       <p id={problemId} className="dayboard-checks-problem" role="status">{problem ?? ""}</p>
       <p className="dayboard-sr" role="status">{said}</p>
       <div className="dayboard-checks-editor-actions">
-        <button type="submit" className="dayboard-button is-primary" aria-busy={busy} aria-disabled={busy || waiting}>
+        <button ref={submitRef} type="submit" className="dayboard-button is-primary" aria-busy={busy} aria-disabled={busy || waiting}>
           {busy && <ActivityIndicator size={14} />}Save the list
         </button>
         <button type="button" className="dayboard-button" onClick={onCancel}>Cancel</button>

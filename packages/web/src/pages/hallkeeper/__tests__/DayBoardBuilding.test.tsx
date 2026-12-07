@@ -464,17 +464,24 @@ describe("BuildingSection", () => {
     expect(replace).toHaveBeenCalledTimes(1);
     // That read failed: the box says so, offers the read again, and Save still waits.
     view.rerender(<BuildingSection {...props} api={api({ replace, refresh, rereading: new Map([[listKey("lockup"), "failed"]]) })} />);
-    expect(within(form).getByText("Someone else changed this list meanwhile, and it could not be read just now.")).toBeTruthy();
+    expect(within(form).getByText("Someone else changed this list meanwhile, and it could not be read just now.").getAttribute("role")).toBe("status");
     expect(within(form).queryByText(/It now reads/u)).toBeNull();
-    fireEvent.click(within(form).getByRole("button", { name: "Try again" }));
+    const again = within(form).getByRole("button", { name: "Try again" });
+    again.focus();
+    fireEvent.click(again);
     expect(refresh).toHaveBeenCalledTimes(1);
     fireEvent.click(save);
     expect(replace).toHaveBeenCalledTimes(1);
-    // A read landed: the list as it now stands, and Save again.
+    // Read again: Try again keeps the keyboard, at work, while the read is on its way.
+    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, rereading: new Map([[listKey("lockup"), "reading"]]) })} />);
+    expect(document.activeElement).toBe(again);
+    expect(again.getAttribute("aria-busy")).toBe("true");
+    // A read landed: the list as it now stands, and the keyboard on Save, to save again.
     view.rerender(<BuildingSection {...props} api={api({ replace, refresh, day: { ...DAY, lockup: [...DAY.lockup, check("7", "lockup", "Keys back in the safe")] } })} />);
     expect(within(form).getByText("Someone else changed this list meanwhile. It now reads:")).toBeTruthy();
     expect(within(form).getByText("Keys back in the safe")).toBeTruthy();
     expect(save.getAttribute("aria-disabled")).toBe("false");
+    await waitFor(() => { expect(document.activeElement).toBe(save); });
   });
 
   it("holds a list to forty checks, and asks for each check's words before it saves", () => {
