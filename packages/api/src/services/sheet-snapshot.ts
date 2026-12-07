@@ -19,6 +19,7 @@ import {
   spaces,
 } from "../db/schema.js";
 import { extractEventSheet, type ExtractionInput } from "./event-sheet-extractor.js";
+import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { assembleSheetDataV2 } from "./hallkeeper-sheet-v2-data.js";
 import type {
   AccessoryRule,
@@ -139,7 +140,8 @@ function hydrateSnapshotRow(row: SnapshotRow): ConfigurationSheetSnapshot {
 // Noted as cleanup candidate for Phase 2 review.
 // ---------------------------------------------------------------------------
 
-async function loadExtractionInputs(
+/** The extraction's inputs for a layout, its room's frame included; exported for its test. */
+export async function loadExtractionInputs(
   db: Database,
   configId: string,
 ): Promise<ExtractionInput | null> {
@@ -240,10 +242,8 @@ async function loadExtractionInputs(
     placements,
     accessoryMap,
     metadata,
-    room: {
-      widthM: Number(space.widthM),
-      lengthM: Number(space.lengthM),
-    },
+    // The room's frame, the middle of its floor included; the source hash keeps only its width and length.
+    room: roomFrameOf(space),
   };
 }
 

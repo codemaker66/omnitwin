@@ -162,7 +162,17 @@ when they replaced the stand-in.
 
 `FurnitureContactShadows` draws one instanced soft shadow under every piece, a
 rounded-rectangle distance field sized by category, beneath the screen-space
-occlusion (phones rely on it alone). `TableCandles` sets three candles on each
+occlusion (phones rely on it alone). Its soft shade goes with the piece's
+height: none under 0.3 m (a dance floor's panels, a microphone), all of it, out
+to 0.62 m, from 0.7 m (chairs, tables). A piece standing on another (its y over
+the floor: a chair on a staging deck, a laptop on a table) keeps its contact
+line alone, out to 0.28 m, so no shade hangs in the air past its support's
+edge. Each piece's plane is as wide as its own reach, and the shader reads the
+same reach (`shadowReach`). The shade writes as the floor's marks do
+(`floor-light-output.ts`): what lies behind keeps its own normal and motion in
+the pipeline's targets, so the occlusion never reads a shade's plane as a
+surface (written at full weight, a plane reaching past a table's edge darkened
+the cloth behind it evenly to the plane's edge). `TableCandles` sets three candles on each
 dining table, with light pools on the linen and the floor, lit only in the
 Evening and Candlelight moods. It is presentation: nothing is saved, and Blake
 has not yet accepted it as a design addition.
