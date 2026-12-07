@@ -335,8 +335,19 @@ export async function updateArrival(
     if (current.revision !== input.expectedRevision) return STALE();
     const booking = await plannableBooking(tx, venueId, current.bookingId);
     if (isArrivalDeny(booking)) return booking.code === "BOOKING_NOT_FOUND" ? NOT_FOUND() : booking;
-    const arrivesAt = input.arrivesAt === undefined ? current.arrivesAt : new Date(input.arrivesAt);
-    const leavesBy = input.leavesBy === undefined ? current.leavesBy : input.leavesBy === null ? null : new Date(input.leavesBy);
+    let arrivesAt = input.arrivesAt === undefined ? current.arrivesAt : new Date(input.arrivesAt);
+    let leavesBy = input.leavesBy === undefined ? current.leavesBy : input.leavesBy === null ? null : new Date(input.leavesBy);
+    // A time sent back as the board shows it, to the minute on the venue's
+    // clock, is the time it was: the stored instant stands, though the form
+    // cannot say which of the night's two 01:30s it is, nor its seconds, so a
+    // door or note change never moves a supplier an hour or lets go of the
+    // move they hold.
+    if (arrivesAt.getTime() !== current.arrivesAt.getTime()
+      || (leavesBy !== null && current.leavesBy !== null && leavesBy.getTime() !== current.leavesBy.getTime())) {
+      const timeZone = await venueTimeZone(tx, current.bookingId);
+      if (sameOnTheClock(arrivesAt, current.arrivesAt, timeZone)) arrivesAt = current.arrivesAt;
+      if (leavesBy !== null && current.leavesBy !== null && sameOnTheClock(leavesBy, current.leavesBy, timeZone)) leavesBy = current.leavesBy;
+    }
     // The times are held to the booking when they change; a new door or note
     // is not, sent with the times as they stand (the board's form sends every
     // field), so a supplier the booking has moved away from (one marked in,
@@ -665,7 +676,14 @@ export function bookingMove(from: BookingTimes, to: BookingTimes, timeZone: stri
       : 0;
 }
 
-/** The venue's clock, for reading a move on it. */
+/** Whether two instants read the same on the venue's clock, to the minute. */
+function sameOnTheClock(left: Date, right: Date, timeZone: string): boolean {
+  const a = wallClockAt(left.getTime(), timeZone);
+  const b = wallClockAt(right.getTime(), timeZone);
+  return a.year === b.year && a.month === b.month && a.day === b.day && a.minuteOfDay === b.minuteOfDay;
+}
+
+/** The venue's clock, for reading a move on it, or a time sent back. */
 async function venueTimeZone(conn: ArrivalConn, bookingId: string): Promise<string> {
   const [found] = await conn.select({ timeZone: venues.timezone }).from(bookings)
     .innerJoin(venues, eq(venues.id, bookings.venueId))

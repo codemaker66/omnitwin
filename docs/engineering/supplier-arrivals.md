@@ -129,7 +129,11 @@ arrival is the floor's record of the door.
   days before it to a day after it ends) when they change; a new door, note
   or contact is not, sent with the times as they stand, as the board's form
   sends every field. So a supplier marked in whose booking has moved away
-  from the day they came can still have their door or note changed.
+  from the day they came can still have their door or note changed. A time
+  sent back as the board shows it, to the minute on the venue's clock, is the
+  time it was, and the stored instant stands: the form cannot say which of
+  the night's two 01:30s it is, nor its seconds, so a door or note change
+  never moves a supplier an hour or lets go of the move they hold.
 - **Once per Save.** An add may carry the house `Idempotency-Key`: a resend
   answers with the first add (200, `idempotency-replay: true`), two at once
   make one, and the key with another booking is refused.
