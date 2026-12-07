@@ -47,6 +47,7 @@ import type { PlacedItem } from "../../../../lib/placement.js";
 import { rememberVenueSlug, resetTradesHallVenueReads } from "../../../../hooks/use-trades-hall-venue.js";
 import { roomGeometries } from "../../../../data/room-geometries.js";
 import { plannerRoomOf } from "../../../../lib/room-floor.js";
+import { drawnPierRuns } from "../../../../lib/__tests__/drawn-pier-runs.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -295,7 +296,7 @@ describe("ShareLensPanel", () => {
     shareRoom(slug);
     const geometry = roomGeometries[name];
     if (geometry === undefined) throw new Error(`No drawn walls for ${name}`);
-    useRoomDimensionsStore.setState({ dimensions: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight) });
+    useRoomDimensionsStore.setState({ dimensions: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, drawnPierRuns(name)) });
     render(<ShareLensPanel />);
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByText(roomSummary)).toBeTruthy();

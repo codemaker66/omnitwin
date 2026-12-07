@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { SpaceDimensions } from "@omnitwin/types";
+import { TRADES_HALL_ROOM_FLOORS, isTradesHallShapedRoomSlug, type SpaceDimensions } from "@omnitwin/types";
 import { PerspectiveCamera, Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -205,7 +205,10 @@ describe("what holds an entry to its files", () => {
 
 /** The size the planner works from for a room, as PlannerScene's own hook reads it from the room's data. */
 function plannerDimensions(name: string): SpaceDimensions {
-  const geometry = resolveRoomGeometry({ name, heightM: "5.4", floorPlanOutline: [] });
+  // The room's stored row, as production holds it since T-773's data release: its record's outline.
+  const slug = name.toLowerCase().replaceAll(" ", "-");
+  const outline = isTradesHallShapedRoomSlug(slug) ? TRADES_HALL_ROOM_FLOORS[slug].outline : [];
+  const geometry = resolveRoomGeometry({ name, heightM: "5.4", floorPlanOutline: outline });
   if (geometry === null) throw new Error(`the planner has no ${name}`);
   const bounds = computeBoundingBox(geometry.wallPolygon);
   return scaleForRendering({ width: bounds.width, length: bounds.depth, height: geometry.ceilingHeight });

@@ -89,6 +89,7 @@ import { HallContext } from "../grand-hall/HallContext.js";
 import { HallOpeningHour } from "../grand-hall/HallOpeningHour.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useModelledGrandHall } from "../grand-hall/hall-space.js";
+import { useTradesHallVenue } from "../../hooks/use-trades-hall-venue.js";
 import { usePlannerSurveyedRoom } from "../surveyed-room/use-planner-surveyed-room.js";
 import { assemblyMode } from "../../floor/assembly/flag.js";
 import { hasSeenLayout, useAssemblyRecall } from "../../floor/assembly/recall.js";
@@ -256,9 +257,10 @@ function PlannerScenePrecompiler({
 
 function useRoomDimensions(): SpaceDimensions {
   const space = useEditorStore((s) => s.space);
+  const tradesHallVenue = useTradesHallVenue(space?.venueId ?? null);
   return useMemo(() => {
     if (space === null) return GRAND_HALL_RENDER_DIMENSIONS;
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, tradesHallVenue);
     if (geom !== null) {
       const bbox = computeBoundingBox(geom.wallPolygon);
       return scaleForRendering({ width: bbox.width, length: bbox.depth, height: geom.ceilingHeight });
@@ -268,7 +270,7 @@ function useRoomDimensions(): SpaceDimensions {
       length: parseFloat(space.lengthM),
       height: parseFloat(space.heightM),
     });
-  }, [space]);
+  }, [space, tradesHallVenue]);
 }
 
 /** How long after the last wheel tick the camera counts as still driving —
@@ -329,9 +331,10 @@ export function PlannerScene({ inCanvas }: {
   // allocates a fresh wallPolygon per call, and this component re-renders on
   // every chunk arrival — an unmemoized call would thrash the ink layer's
   // geometry memo during the develop window (reviewer MEDIUM finding).
+  const tradesHallVenue = useTradesHallVenue(space?.venueId ?? null);
   const roomGeometry = useMemo(
-    () => (space !== null ? resolveRoomGeometry(space) : null),
-    [space],
+    () => (space !== null ? resolveRoomGeometry(space, tradesHallVenue) : null),
+    [space, tradesHallVenue],
   );
   const roomVariant = space?.name === "Grand Hall" ? "grand-hall" : "generic";
   // The Grand Hall is drawn as the real room: generated architecture with its

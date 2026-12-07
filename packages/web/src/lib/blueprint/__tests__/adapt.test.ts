@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CANONICAL_ASSETS } from "@omnitwin/types";
+import { CANONICAL_ASSETS, TRADES_HALL_ROOM_FLOORS } from "@omnitwin/types";
 import {
   adaptEditorStateToBlueprintScene,
   blueprintPointToEditorPosition,
@@ -9,7 +9,7 @@ import {
 } from "../adapt.js";
 import type { EditorObject } from "../../../stores/editor-store.js";
 import { resolveRoomGeometry } from "../../../data/room-geometries.js";
-import { plannerRoomOf } from "../../room-floor.js";
+import { NO_PIER_RUNS, plannerRoomOf } from "../../room-floor.js";
 import { clampCenterToRoom } from "../reducer.js";
 import { computeStatusMetrics } from "../geometry.js";
 import { seatingCountsFromPlacedItems } from "../../seating-counts.js";
@@ -188,7 +188,8 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
   // The Robert Adam Room's walls run from z = −3.7 to z = +9.0 in the editor's scene: its plan is the
   // bounds of those walls, where they stand, not a box of that size centred on the origin (audit editor-save-4).
   describe("the Robert Adam Room's plan", () => {
-    const ROBERT_ADAM = { name: "Robert Adam Room", widthM: "9.70", lengthM: "5.60" } as const;
+    // As production stores it since T-773's data release: its drawn floor, and that floor's bounds.
+    const ROBERT_ADAM = { name: "Robert Adam Room", widthM: "11.40", lengthM: "12.70", floorPlanOutline: TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline.map((point) => ({ x: point.x, y: point.y })) };
     const sceneWith = (objects: readonly EditorObject[]): ReturnType<typeof adaptEditorStateToBlueprintScene> =>
       adaptEditorStateToBlueprintScene({ space: ROBERT_ADAM, objects, lastSavedAt: null });
 
@@ -261,7 +262,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       const hired = { name: "Hired Hall", widthM: "12.00", lengthM: "8.00", heightM: "4.00", floorPlanOutline: corners(0, 0, 12, 8) };
       const geometry = resolveRoomGeometry(hired);
       if (geometry === null) throw new Error("no geometry");
-      const floor = plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight).floor;
+      const floor = plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, NO_PIER_RUNS).floor;
       const scene = adaptEditorStateToBlueprintScene({ space: hired, objects: [makeObj("round", ROUND_TABLE.id, 9, 6)], lastSavedAt: null });
       expect(scene.room).toEqual({ widthM: 12, lengthM: 8, originM: { x: 0, z: 0 } });
       expect(scene.room.originM).toEqual({ x: floor?.minX, z: floor?.minZ });
@@ -278,16 +279,20 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       expect(editorPositionToBlueprintPoint(0, 0, room)).toEqual({ x: 4, y: 2 });
     });
 
-    it("leaves a named room to its own drawing, whatever outline is stored for it", () => {
-      // Production stores the Robert Adam Room as a 9.7 m by 5.6 m rectangle; the planner draws its own walls, 11.4 m by 12.7 m.
+    it("draws a named room from its stored outline, and only Trades Hall's Grand Hall from its measured walls (T-773)", () => {
+      // The plan frames the stored row, as the 3D planner draws it: a Robert Adam Room stored as a rectangle is that rectangle.
       const stored = { name: "Robert Adam Room", widthM: "9.70", lengthM: "5.60", floorPlanOutline: corners(-4.85, -2.8, 4.85, 2.8) };
-      const { room } = adaptEditorStateToBlueprintScene({ space: stored, objects: [], lastSavedAt: null });
+      expect(adaptEditorStateToBlueprintScene({ space: stored, objects: [], lastSavedAt: null }).room).toEqual({ widthM: 9.7, lengthM: 5.6 });
+      // Stored at its drawn floor, the plan stands where its walls do.
+      const drawn = { name: "Robert Adam Room", widthM: "11.40", lengthM: "12.70", floorPlanOutline: corners(-5.7, -3.7, 5.7, 9) };
+      const { room } = adaptEditorStateToBlueprintScene({ space: drawn, objects: [], lastSavedAt: null });
       expect(room.widthM).toBeCloseTo(11.4, 9);
       expect(room.lengthM).toBeCloseTo(12.7, 9);
       expect(room.originM).toEqual({ x: -5.7, z: -3.7 });
-      // And the Grand Hall, stored as 21 m by 10 m, keeps its drawn walls, the scan's 21.135 m by 10.59 m (#391), centred.
+      // The Grand Hall keeps the scan's 21.135 m by 10.59 m (#391), centred, unless the venue is known to be another.
       const hall = { name: "Grand Hall", widthM: "21.00", lengthM: "10.00", floorPlanOutline: corners(-10.5, -5, 10.5, 5) };
       expect(adaptEditorStateToBlueprintScene({ space: hall, objects: [], lastSavedAt: null }).room).toEqual({ widthM: 21.135, lengthM: 10.59 });
+      expect(adaptEditorStateToBlueprintScene({ space: hall, objects: [], lastSavedAt: null, tradesHallVenue: false }).room).toEqual({ widthM: 21, lengthM: 10 });
     });
 
     it("falls back to the stored size, centred, with no outline to draw from", () => {

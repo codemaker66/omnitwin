@@ -7,7 +7,7 @@ import {
   pointInPolygon,
   type FloorPlanPoint,
 } from "@omnitwin/types";
-import { PIER_RUNS, roomFloorOf } from "../../lib/room-floor.js";
+import { pierRunsFor, roomFloorOf } from "../../lib/room-floor.js";
 import { isPointInPolygon, roomGeometries } from "../room-geometries.js";
 
 // ---------------------------------------------------------------------------
@@ -56,9 +56,10 @@ describe("the planner's floor and the API's containment agree over every shaped 
       const drawn = roomGeometries[record.name]?.wallPolygon;
       if (drawn === undefined) throw new Error(`${record.name} is not drawn`);
       expect(drawn.map(([x, z]) => ({ x, y: z }))).toEqual(record.outline);
-      expect(PIER_RUNS[record.name] ?? []).toEqual(record.planner.pierRuns);
-      // The planner's own floor carries them, by the drawn array's identity.
-      expect(roomFloorOf(drawn)?.pierEdges ?? []).toEqual(record.planner.pierRuns);
+      expect(pierRunsFor(slug, drawn, true)).toEqual(record.planner.pierRuns);
+      // The planner's floor of the room as stored carries them: the stored row's JSON gives the record's outline back.
+      const stored = (JSON.parse(JSON.stringify(record.outline)) as FloorPlanPoint[]).map((point) => [point.x, point.y] as const);
+      expect(roomFloorOf(stored, pierRunsFor(slug, stored, true))?.pierEdges ?? []).toEqual(record.planner.pierRuns);
     });
 
     it(`${slug}: both point tests give the same answer at every point a millimetre or more from a wall`, () => {

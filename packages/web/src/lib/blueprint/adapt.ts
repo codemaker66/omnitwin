@@ -266,16 +266,19 @@ function parseM(value: string): number {
   return Number.isFinite(n) && n > 0 ? n : 10;
 }
 
-/** The space as the plan reads it: its name and stored size and, where the caller holds them, its stored outline and height. */
-type PlanSpace = Pick<Space, "name" | "widthM" | "lengthM"> & Partial<Pick<Space, "heightM" | "floorPlanOutline">>;
+/** The space as the plan reads it: its name and stored size and, where the caller holds them, its id, stored outline and height. */
+type PlanSpace = Pick<Space, "name" | "widthM" | "lengthM"> & Partial<Pick<Space, "id" | "heightM" | "floorPlanOutline">>;
 
-function resolveBlueprintRoom(space: PlanSpace | null): PlanFrame {
+function resolveBlueprintRoom(space: PlanSpace | null, tradesHallVenue: boolean | null): PlanFrame {
   if (space === null) return { widthM: 10, lengthM: 10 };
 
   // The walls the 3D planner draws the room from, by the one rule it uses (resolveRoomGeometry, which
-  // hooks/use-planner-room-dimensions hands to lib/room-floor plannerRoomOf): a named room's own drawing,
-  // else the space's stored outline. The ceiling's height is not the plan's concern.
-  const walls = resolveRoomGeometry({ name: space.name, heightM: space.heightM ?? "", floorPlanOutline: space.floorPlanOutline ?? [] })?.wallPolygon;
+  // hooks/use-planner-room-dimensions hands to lib/room-floor plannerRoomOf): the space's stored outline,
+  // and Trades Hall's Grand Hall at its measured walls. The ceiling's height is not the plan's concern.
+  const walls = resolveRoomGeometry({
+    ...(space.id === undefined ? {} : { id: space.id }),
+    name: space.name, heightM: space.heightM ?? "", floorPlanOutline: space.floorPlanOutline ?? [],
+  }, tradesHallVenue)?.wallPolygon;
   const bounds = walls === undefined ? null : computeBoundingBox(walls);
   // An outline that encloses no floor says nothing: the stored size below.
   if (bounds !== null && bounds.width > 0 && bounds.depth > 0) {
@@ -309,10 +312,12 @@ export interface AdaptInput {
   readonly layoutName?: string;
   /** Review status for the header chip. */
   readonly status?: "draft" | "submitted" | "approved";
+  /** The venue read (useTradesHallVenue): false keeps another venue's room from Trades Hall's named walls. */
+  readonly tradesHallVenue?: boolean | null;
 }
 
 export function adaptEditorStateToBlueprintScene(input: AdaptInput): BlueprintScene {
-  const room = resolveBlueprintRoom(input.space);
+  const room = resolveBlueprintRoom(input.space, input.tradesHallVenue ?? null);
 
   // Pre-pass: collect chair positions per groupId so each round table can
   // receive its actual chairs on the `chairs` field. Chairs are otherwise

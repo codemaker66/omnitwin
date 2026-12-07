@@ -1,4 +1,12 @@
-import { GangwayReviewItemSchema, gangwayLocationCentre, gangwayReviewId } from "@omnitwin/types";
+import {
+  GangwayReviewItemSchema,
+  TRADES_HALL_ROOM_FLOORS,
+  gangwayLocationCentre,
+  gangwayReviewId,
+  isTradesHallShapedRoomSlug,
+  polygonBoundingBox,
+  type FloorPlanPoint,
+} from "@omnitwin/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, renderHook } from "@testing-library/react";
 import type { Space } from "../../api/spaces.js";
@@ -20,8 +28,9 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 import { usePlannerRoomDimensions } from "../use-planner-room-dimensions.js";
 
-// The modelled Grand Hall is Trades Hall's; the venue read is answered here.
-vi.mock("../use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
+// The venue read is answered here: Trades Hall unless a case says another venue.
+const venue = vi.hoisted(() => ({ tradesHall: true as boolean | null }));
+vi.mock("../use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => venue.tradesHall }));
 
 // ---------------------------------------------------------------------------
 // Audit editor-save-4. The planner used to know a room only as a box of its
@@ -43,12 +52,18 @@ function wallsOf(name: string): Polygon {
   return geometry.wallPolygon.map(([x, z]) => [toRenderSpace(x), toRenderSpace(z)] as const);
 }
 
+/** A room as production stores it: a shaped room's row is its record's outline as the row's JSON gives it back
+ *  (T-773's data release); the Grand Hall's is the measured hall rounded up to the centimetre. */
 function spaceNamed(name: string): Space {
+  const slug = name.toLowerCase().replaceAll(" ", "-");
+  const outline = isTradesHallShapedRoomSlug(slug)
+    ? JSON.parse(JSON.stringify(TRADES_HALL_ROOM_FLOORS[slug].outline)) as FloorPlanPoint[]
+    : [{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }];
+  const box = polygonBoundingBox(outline);
   return {
-    id: `s-${name}`, venueId: "v-th", name, slug: name.toLowerCase().replaceAll(" ", "-"),
-    // The stored figures are not what the planner draws a named room from.
-    widthM: "1", lengthM: "1", heightM: "3",
-    floorPlanOutline: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
+    id: `s-${name}`, venueId: "v-th", name, slug,
+    widthM: box.widthM.toFixed(2), lengthM: box.lengthM.toFixed(2), heightM: "3",
+    floorPlanOutline: outline,
   };
 }
 
@@ -283,10 +298,10 @@ const ROUND = piece("round-table-6ft-white");
 const TURINI = piece("burgess-turini-18-3");
 
 // T-760, Blake's decision of 28 November 2026: the Reception Room's step walls
-// count as piers (lib/room-floor PIER_RUNS), matched to the room's drawn outline
-// itself. Opened as the planner opens it, its floor carries them and Lay out
-// seats the 60 they make room for; a copy of the outline carries none, and the
-// same Lay out seats 50.
+// count as piers (lib/room-floor pierRunsFor), matched by its slug to its
+// record's outline. Opened as the planner opens its stored row, whose JSON gives
+// that outline back, its floor carries them and Lay out seats the 60 they make
+// room for; without them the same Lay out seats 50.
 describe("the Reception Room, opened as the planner opens it", () => {
   it("has its step walls as piers, and Lay out for 80 seats 60", () => {
     const dims = openRoom("Reception Room");

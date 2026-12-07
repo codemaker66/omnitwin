@@ -73,9 +73,10 @@ const grandHallFeatures: readonly RoomFeature[] = [];
 //
 // Each floor is its record in @omnitwin/types (trades-hall-room-floors.ts):
 // the one source text the API's stored row, its seed and this planner all take
-// it from, so the planner draws the floor the save check judges. Each room's
-// polygon is built once here: the planner's pier runs (lib/room-floor.ts
-// PIER_RUNS) attach to this array by identity.
+// it from. Since T-773's third release the planner draws every room from its
+// stored row (resolveRoomGeometry, below), so these polygons are the records
+// for the pages that show Trades Hall's own rooms, and the planner keeps only
+// the entries' presentation.
 // ---------------------------------------------------------------------------
 
 /** A shaped room's floor as [x, z] pairs, from its record's {x, y}. */
@@ -123,19 +124,27 @@ export const roomGeometries: Readonly<Record<string, RoomGeometry>> = {
 };
 
 // ---------------------------------------------------------------------------
-// Per-space geometry resolution — prefers the hand-authored Trades Hall
-// geometry (balconies, dome, alcoves), falls back to the space's own
-// floorPlanOutline, and null only as a last resort.
+// Per-space geometry resolution (T-773's third release): the room's stored
+// row is its floor. Every room's walls come from its own floorPlanOutline,
+// the polygon the API's save check judges, so an admin's edit of an outline,
+// T-662's surveyed floors and another venue's room all draw as stored. A
+// named Trades Hall room keeps only its presentation here (ceiling, dome,
+// features), and only while the venue is not known to be another.
 //
-// Historically the editor looked up geometries by space NAME. That meant any
-// space outside the original four Trades Hall rooms — future venues, custom
-// admin-authored spaces — rendered against the generic GrandHallRoom fallback
-// instead of its own floor plan. This resolver honours the polygon-as-source-
-// of-truth invariant from the backend: if the space has a polygon, we render
-// that polygon.
+// The one named entry that keeps its walls is the Grand Hall's, again only
+// while the venue is not known to be another: its stored row is the measured
+// hall rounded up to the centimetre so that it contains these walls
+// (packages/api/src/db/grand-hall-e57.ts), and the planner draws the hall
+// where the scan measured it.
+//
+// A space's converted walls are kept by its id and its outline's exact text,
+// so a space read again draws with the same arrays and the floor built from
+// them (lib/room-floor) is the same object.
 // ---------------------------------------------------------------------------
 
 export interface SpaceLike {
+  /** Keys the converted walls; a space without one is converted each time. */
+  readonly id?: string;
   readonly name: string;
   readonly heightM: string;
   readonly floorPlanOutline: readonly { readonly x: number; readonly y: number }[];
@@ -143,30 +152,47 @@ export interface SpaceLike {
 
 const MIN_POLYGON_POINTS = 3;
 
-export function resolveRoomGeometry(space: SpaceLike): RoomGeometry | null {
-  // 1. Hand-authored geometry for known Trades Hall rooms.
-  const named = roomGeometries[space.name];
-  if (named !== undefined) return named;
+/** How many converted rooms are kept; a planner opens a handful. */
+const KEPT_ROOMS = 32;
+const keptGeometries = new Map<string, RoomGeometry>();
 
-  // 2. Derive from the space's own polygon. The backend guarantees a
-  //    ≥3-point outline on every space (enforced by routes/spaces.ts +
-  //    the 0007 migration) — this is the polygon-driven runtime path.
-  if (space.floorPlanOutline.length >= MIN_POLYGON_POINTS) {
-    const wallPolygon: readonly (readonly [number, number])[] = space.floorPlanOutline.map(
-      (p) => [p.x, p.y] as const,
-    );
-    const height = parseFloat(space.heightM);
-    return {
-      wallPolygon,
-      ceilingHeight: Number.isFinite(height) && height > 0 ? height : 3,
-      features: [],
-      hasDome: false,
-      domeRadius: 0,
-    };
+/** An outline's exact text: equal outlines give equal text, any change of any point another. */
+export function outlineDigest(outline: readonly { readonly x: number; readonly y: number }[]): string {
+  return outline.map((point) => `${String(point.x)},${String(point.y)}`).join(";");
+}
+
+/**
+ * The room the planner draws for a space. `tradesHallVenue` is the venue
+ * read: true for Trades Hall, false for another venue, null while unread
+ * (named presentation and the Grand Hall's walls apply unless it is false).
+ * Null only when the space has no usable outline.
+ */
+export function resolveRoomGeometry(space: SpaceLike, tradesHallVenue: boolean | null = null): RoomGeometry | null {
+  const named = tradesHallVenue === false ? undefined : roomGeometries[space.name];
+  if (space.name === "Grand Hall" && named !== undefined) return named;
+  if (space.floorPlanOutline.length < MIN_POLYGON_POINTS) return null;
+
+  const height = parseFloat(space.heightM);
+  const key = space.id === undefined ? null
+    : [space.id, named === undefined ? "own" : "named", space.name, space.heightM, outlineDigest(space.floorPlanOutline)].join("|");
+  const kept = key === null ? undefined : keptGeometries.get(key);
+  if (kept !== undefined) return kept;
+
+  const geometry: RoomGeometry = {
+    wallPolygon: space.floorPlanOutline.map((point) => [point.x, point.y] as const),
+    ceilingHeight: named?.ceilingHeight ?? (Number.isFinite(height) && height > 0 ? height : 3),
+    features: named?.features ?? [],
+    hasDome: named?.hasDome ?? false,
+    domeRadius: named?.domeRadius ?? 0,
+  };
+  if (key !== null) {
+    keptGeometries.set(key, geometry);
+    if (keptGeometries.size > KEPT_ROOMS) {
+      const oldest = keptGeometries.keys().next().value;
+      if (oldest !== undefined) keptGeometries.delete(oldest);
+    }
   }
-
-  // 3. No usable polygon — caller falls back to the hard-coded GrandHallRoom.
-  return null;
+  return geometry;
 }
 
 // ---------------------------------------------------------------------------

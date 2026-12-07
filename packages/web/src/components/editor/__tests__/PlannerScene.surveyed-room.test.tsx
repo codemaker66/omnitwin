@@ -182,7 +182,10 @@ describe("PlannerScene with a surveyed room", () => {
     render(<PlannerScene />);
     await settle();
     expect(drawing()).toEqual(PLAIN_SHELL);
-    expect(sceneComponent("RoomMesh")?.props).toEqual({ geometry: resolveRoomGeometry({ name: "Saloon", heightM: "5.4", floorPlanOutline: [] }), variant: "generic", includeLighting: false });
+    // The room as stored, drawn from its own outline (T-773's third release).
+    const stored = useEditorStore.getState().space;
+    if (stored === null) throw new Error("no room chosen");
+    expect(sceneComponent("RoomMesh")?.props).toEqual({ geometry: resolveRoomGeometry(stored, venue.tradesHall), variant: "generic", includeLighting: false });
     expect(String(sceneComponent("PlannerScenePrecompiler")?.props.signature)).toContain(":generic:");
     // And opens on the planner's own view of it: no pose of the room's own.
     expect(sceneComponent("CameraRig")?.props.defaultPose).toBeNull();

@@ -20,6 +20,7 @@ import { placePieceInHand } from "../place-in-hand.js";
 import { createPlacedItem, getPlacementViolations, type PlacedItem } from "../placement.js";
 import { plannerRoomOf, type PlannerRoomDimensions } from "../room-floor.js";
 import { banquetSeatsPerTable } from "../table-group.js";
+import { drawnPierRuns } from "./drawn-pier-runs.js";
 
 const SHAPED_ROOMS = ["Robert Adam Room", "Reception Room", "Saloon"] as const;
 
@@ -33,7 +34,7 @@ function piece(slug: string): CatalogueItem {
 function roomNamed(name: string): PlannerRoomDimensions {
   const geometry = roomGeometries[name];
   if (geometry === undefined) throw new Error(`no geometry for ${name}`);
-  return plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight);
+  return plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, drawnPierRuns(name));
 }
 
 function emptyFloor(snapEnabled: boolean, placedItems: readonly PlacedItem[] = []): void {
