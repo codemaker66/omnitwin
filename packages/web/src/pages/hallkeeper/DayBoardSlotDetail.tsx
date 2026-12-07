@@ -196,7 +196,6 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
   const waiting = changes.changes;
   const seenRef = useRef<HTMLParagraphElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
-  const wasSending = useRef(false);
   const focusInside = useRef(false);
   const hadWaiting = useRef(waiting.length > 0);
   // When the changes leave with the keyboard among them, whatever took them
@@ -206,8 +205,9 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
   useEffect(() => {
     const left = hadWaiting.current && waiting.length === 0;
     hadWaiting.current = waiting.length > 0;
-    const handOver = left && (focusInside.current || (wasSending.current && !sending));
-    wasSending.current = sending;
+    // Only with the keyboard still among them when they leave: one that left
+    // during this device's own send is not pulled back when the send lands.
+    const handOver = left && focusInside.current;
     if (!handOver) return;
     focusInside.current = false;
     const active = document.activeElement;
@@ -215,7 +215,7 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
       if (seenRef.current !== null) seenRef.current.focus();
       else focusAfter();
     }
-  }, [sending, waiting.length, focusAfter]);
+  }, [waiting.length, focusAfter]);
   // Second in both arrangements below, so it stays the one element, and the
   // one live region, as changes come and go.
   const status = <p className="dayboard-changes-status" aria-live="polite">{note ?? ""}</p>;
@@ -242,10 +242,11 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
         className="dayboard-changes dayboard-detail-section"
         aria-label="What changed"
         onFocus={() => { focusInside.current = true; }}
-        // Gone to another element: inside or not. Gone to nowhere: still on the page,
-        // it left (a tap on the page, another window); taken off with its section, it
-        // did not, and the section's leaving hands the keyboard on.
-        onBlur={(event) => { focusInside.current = event.relatedTarget !== null ? sectionRef.current?.contains(event.relatedTarget) === true : !event.target.isConnected; }}
+        // Gone to another element: inside or not. Gone to nowhere: taken off with
+        // its section, or the window itself losing focus, it is still inside (and
+        // comes back with the window); still on the page in a focused window (a tap
+        // on the page), it left.
+        onBlur={(event) => { focusInside.current = event.relatedTarget !== null ? sectionRef.current?.contains(event.relatedTarget) === true : !event.target.isConnected || !document.hasFocus(); }}
       >
         <h3 className="dayboard-detail-heading">What changed</h3>
         <ChangeList changes={waiting} timeZone={timeZone} nowMs={nowMs} />

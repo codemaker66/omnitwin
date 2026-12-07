@@ -508,9 +508,11 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
     const outcome = await db.transaction(async (tx) => {
       // The event first (FOR KEY SHARE), as an erasure takes it
       // (people-erasure.ts), so this waits behind an erasure of the event's
-      // person rather than meeting it; a Diary move's fold takes its event, or
-      // both events of a move to another one, before any change, so every path
-      // takes events before changes.
+      // person rather than meeting it. A Diary move's fold takes the event its
+      // booking is on now (both, lower id first, for a move to another event)
+      // before any change; the one waiting change that a re-bind without a move
+      // left on another event it folds without that event, and as a single row
+      // it meets no writer in the opposite order.
       await tx.select({ id: events.id }).from(events).where(eq(events.id, eventRow.id)).for("key share");
       // Then the change, held until this commits. A Diary move folding it in
       // (services/booking-move-feed.ts) holds it too, so one of the two lands

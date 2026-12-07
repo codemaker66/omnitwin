@@ -444,17 +444,22 @@ async function untoldRun(db: Connection, input: BookingMoveInput): Promise<Untol
 export async function recordBookingMove(db: Connection, input: BookingMoveInput): Promise<boolean> {
   if (samePlace(input.before, input.after)) return false;
 
-  // The event first, whatever moved: Got it takes it FOR KEY SHARE before its
-  // change, and an erasure FOR UPDATE, so every writer takes the event before
-  // its changes and none waits on the other in the opposite order. A booking
-  // moved to another event in the same edit already holds both, taken in id
-  // order by updateBookingLocked, so the changes it folds from the old event
-  // are read under that event too.
+  // The event the booking is on now first, whatever moved: Got it takes an
+  // event FOR KEY SHARE before its change, and an erasure FOR UPDATE, so
+  // neither waits on this in the opposite order. A booking moved to another
+  // event in the same edit already holds both, taken in id order by
+  // updateBookingLocked. The one waiting change that a re-bind without a move
+  // left on another event is folded below without that event: a single row
+  // (only changes nobody has acknowledged are taken), it meets no writer in
+  // the opposite order.
   await db.select({ id: events.id }).from(events).where(eq(events.id, input.eventId)).for("no key update");
 
   // This booking's moves still waiting for the floor, oldest first, held: a
   // Got it racing this move either commits first (and is seen just below) or
-  // waits for this to commit and finds its change replaced.
+  // waits for this to commit and finds its change replaced. Only those nobody
+  // has acknowledged are taken: at most one, so this never holds two change
+  // rows in an order another writer (an erasure) could meet the other way
+  // round, and a booking's acknowledged history is not locked by every move.
   const candidates = await db.select({
     id: eventPlanChanges.id,
     chainId: eventPlanChanges.moveChainId,
@@ -469,6 +474,9 @@ export async function recordBookingMove(db: Connection, input: BookingMoveInput)
       eq(eventPlanChanges.sourceId, input.bookingId),
       isNotNull(eventPlanChanges.moveChainId),
       eq(eventPlanChanges.requiresHallkeeperAcknowledgement, true),
+      notExists(db.select({ id: eventPlanChangeAcknowledgements.id })
+        .from(eventPlanChangeAcknowledgements)
+        .where(eq(eventPlanChangeAcknowledgements.changeId, eventPlanChanges.id))),
     ))
     .orderBy(asc(eventPlanChanges.createdAt), asc(eventPlanChanges.id))
     .for("update");

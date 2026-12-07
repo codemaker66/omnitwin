@@ -2023,6 +2023,27 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("leaves the keyboard where it went when it left during this device's own slow send", async () => {
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([bookingWithEvent()])));
+    serve([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
+    const sent = deferred<unknown>();
+    floor.acknowledge.mockReturnValue(sent.promise);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
+    const section = await screen.findByRole("region", { name: "What changed" });
+    const gotIt = within(section).getByRole("button", { name: "Got it" });
+    act(() => { gotIt.focus(); });
+    fireEvent.click(gotIt);
+    // While it sends, a tap on the page takes the keyboard out of What changed.
+    act(() => { gotIt.blur(); });
+    expect(document.activeElement).toBe(document.body);
+    serve([{ eventId: EVENT_ID, changes: [], lastAcknowledgement: { at: new Date().toISOString(), by: "Elaine", byUserId: "00000000-0000-4000-8000-0000000000ab" } }]);
+    await act(async () => { sent.resolve({}); await sent.promise; });
+    await waitFor(() => { expect(screen.queryByRole("region", { name: "What changed" })).toBeNull(); });
+    // The send landed with the keyboard elsewhere: it stays there.
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("acknowledges several changes oldest first with one button", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     const older = timesMoved(50, "00000000-0000-4000-8000-0000000000d2");
@@ -2137,7 +2158,8 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     // is no live region, and its Got it is described by that sentence.
     expect(notices()).toHaveLength(1);
     expect(notices()[0]).toBe(region);
-    expect(region?.textContent).toBe("Chamber dinner has moved off this day.");
+    // Said on the tick after the region was emptied, so the words are announced.
+    await waitFor(() => { expect(region?.textContent).toBe("Chamber dinner has moved off this day."); });
     expect(spoken()).toContain("Chamber dinner has moved off this day.");
     expect(box.getAttribute("role")).toBeNull();
     expect(within(box).getByRole("button", { name: "Got it" }).getAttribute("aria-describedby")).toBe(head.id);
