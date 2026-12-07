@@ -592,8 +592,10 @@ DECLARE
   v_deal_id uuid;            -- a proposal's deal, when it is of the proposal's venue
   v_deal_enquiry uuid;       -- that deal's enquiry
   v_deal_waits boolean;      -- that deal, undeleted, has no event yet
+  v_deal_event uuid;         -- that deal's link, when the deal is undeleted: the event the count reads for it
   v_cross boolean;           -- the proposal's enquiry, of its venue, is not its deal's
   v_q_live uuid;             -- the live event of a proposal's enquiry
+  v_elsewhere uuid[];        -- the other events a deal's undeleted proposals are already in
   v_base uuid;
   v_asked uuid;
   v_request uuid;
@@ -950,6 +952,26 @@ BEGIN
           WHERE o."event_id" = v_target AND o."id" <> this_deal."id"
             AND o."deleted_at" IS NULL AND o."stage" = ANY (open_deal_stages));
       END IF;
+      -- (Rule: a deal and its proposals are in one event) the count reads an
+      -- undeleted proposal and its undeleted deal, of one venue, on two events
+      -- as a disagreeing link, and the join writes none. A deal that would
+      -- join an event, or be given a new one, while an undeleted proposal
+      -- under it is already in another is listed instead, with the live
+      -- events of the two: a person decides. (One that would be listed as a
+      -- second open deal joins nothing, and is listed for that, below.)
+      IF v_reason IS NULL AND NOT v_second THEN
+        v_elsewhere := ARRAY(SELECT DISTINCT s."event_id" FROM "proposals" s
+          WHERE s."opportunity_id" = this_deal."id" AND s."venue_id" = this_deal."venue_id" AND s."deleted_at" IS NULL
+            AND s."event_id" IS NOT NULL AND s."event_id" IS DISTINCT FROM v_target);
+        IF cardinality(v_elsewhere) > 0 THEN
+          v_reason := 'paths_disagree';
+          v_candidates := ARRAY(SELECT e."id" FROM "events" e
+            WHERE e."id" = ANY (v_elsewhere || v_target) AND e."deleted_at" IS NULL ORDER BY e."id");
+          v_detail := 'A proposal under it is in another event than the one the deal would be given.';
+          v_make := false;
+          v_for_enquiry := false;
+        END IF;
+      END IF;
 
       EXIT WHEN v_locked;
       v_deals_tried := v_deals_tried || this_deal."id";
@@ -1117,8 +1139,9 @@ BEGIN
       -- Its deal, when it is of the proposal's venue (another venue's deal
       -- counts as none), and base: the live event of its deal, else of its
       -- enquiry.
-      SELECT o."id", o."event_type", o."source_enquiry_id", o."event_id" IS NULL AND o."deleted_at" IS NULL, e."id"
-      INTO v_deal_id, v_deal_type, v_deal_enquiry, v_deal_waits, v_base
+      SELECT o."id", o."event_type", o."source_enquiry_id", o."event_id" IS NULL AND o."deleted_at" IS NULL, e."id",
+        CASE WHEN o."deleted_at" IS NULL THEN o."event_id" END
+      INTO v_deal_id, v_deal_type, v_deal_enquiry, v_deal_waits, v_base, v_deal_event
       FROM "opportunities" o
       LEFT JOIN "events" e ON e."id" = o."event_id" AND e."venue_id" = this_proposal."venue_id" AND e."deleted_at" IS NULL
       WHERE o."id" = this_proposal."opportunity_id" AND o."venue_id" = this_proposal."venue_id";
@@ -1239,6 +1262,19 @@ BEGIN
           END IF;
         END IF;
         CONTINUE proposal_loop WHEN v_for_enquiry AND v_q_reaches;
+      END IF;
+      -- (Rule: a deal and its proposals are in one event; as in step 2) the
+      -- proposal would be joined, or given an event, while its undeleted
+      -- deal's link names another event. A live event of the deal's decided
+      -- above (base), so that link names an event that has been deleted: the
+      -- proposal is listed instead, and a person decides.
+      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN
+        v_reason := 'paths_disagree';
+        v_candidates := ARRAY(SELECT y FROM unnest(ARRAY[v_target]) AS y WHERE y IS NOT NULL);
+        v_detail := 'Its deal is linked to an event that has been deleted.';
+        v_target := NULL;
+        v_make := false;
+        v_for_enquiry := false;
       END IF;
 
       EXIT WHEN v_locked;
