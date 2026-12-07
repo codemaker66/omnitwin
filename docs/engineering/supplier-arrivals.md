@@ -42,8 +42,8 @@ arrival is the floor's record of the door.
   goes wholly before or after it, so an add that waited is judged against
   where the move left the booking, and a change that waited is refused as
   made from an older copy when the move moved its supplier. A change of the
-  booking's times by the Diary or by a proposer moves the arrivals' planned
-  times in its own transaction (below). Every write takes the booking before
+  booking's times by the Diary or by a proposer moves the planned times of
+  the arrivals nobody has marked in, in its own transaction (below). Every write takes the booking before
   the arrival, as a move does: the floor's taps and the office's removal hold
   it `FOR KEY SHARE` first (`holdBookingOf`), so one made during a move waits
   for it rather than deadlocking with it.
@@ -68,12 +68,18 @@ arrival is the floor's record of the door.
     collection all keep their times; an end brought forward or put back
     leaves the collection where it was agreed.
   - A leaving time moves by as much as the arrival, so a stay keeps its
-    length. Every arrival of the booking follows a move, marked in or not:
-    the door's marks are their own columns and stay as recorded facts, while
-    the plan follows the booking, so a mistaken Arrived taken back after a
-    move leaves the supplier where the move put them. Only an arrival whose
-    times change moves its revision, so an office form open on one the change
-    leaves alone stays good.
+    length. Only an arrival whose times change moves its revision, so an
+    office form open on one the change leaves alone stays good.
+  - *A supplier marked in*, in the building or come and gone, is a fact of
+    the day they came and stays there, plan and door marks together: that
+    day's read, and lock-up, still hold someone in the building, and the
+    booking's new day never shows an earlier visit as its own. So a gone
+    visit's plan does not move either. Such an arrival holds the move instead
+    (`held_move_ms`, every move summed; nothing the office sees changes, so
+    its revision stays). An Arrived taken back applies it: the tap was a
+    mistake, so the supplier goes where the moves took everyone not marked
+    in, and the revision moves, as the plan did. A Gone taken back leaves
+    them in, on their day, still holding it.
 
   An edit undone by its own reverse puts every supplier back exactly where
   they were. Two edits undone together are read as one edit: had the office
@@ -83,15 +89,20 @@ arrival is the floor's record of the door.
   supplier moves an hour later. An arrival the new times now cover (a
   collection inside a later end), or leave further off than a new one may be
   (more than two days before the new start, or more than a day after the new
-  end), keeps the time agreed with them; the office changes it, and the
-  arrival's next Change is refused (`ARRIVAL_OUTSIDE_BOOKING`) until its
-  time is back within those bounds. The floor is told of every move of the
-  booking (`booking-move-feed.ts`).
+  end), keeps the time agreed with them; the office changes it, and a change
+  of its times is refused (`ARRIVAL_OUTSIDE_BOOKING`) until they are back
+  within those bounds (a change of its door or note is not). The floor is
+  told of every move of the booking (`booking-move-feed.ts`).
 - **Facts at the door.** First tap wins: the arrival is held from the tap's
   read until it commits, so a second tap waits and reads the first back. A tap
   that writes an arrival time must fall between twelve hours before the
   supplier is due and a day after they were due to leave. Gone for someone
   already in is never refused for lateness.
+- **The office's changes.** An arrival's times are held to its booking (two
+  days before it to a day after it ends) when they change; a new door, note
+  or contact is not, sent with the times as they stand, as the board's form
+  sends every field. So a supplier marked in whose booking has moved away
+  from the day they came can still have their door or note changed.
 - **Once per Save.** An add may carry the house `Idempotency-Key`: a resend
   answers with the first add (200, `idempotency-replay: true`), two at once
   make one, and the key with another booking is refused.
@@ -136,8 +147,8 @@ are shown nowhere, and no board can mark them gone:
   Friday and marked in leaves the board when it turns to Saturday at the
   boundary hour: Saturday's read begins at Saturday's midnight, and only
   today's board marks the door. A supplier marked in whose booking the Diary
-  then moves to another day is likewise listed only with that booking, on its
-  new day.
+  then moves to another day stays on the day they came (above), in that
+  day's read, but the booking has no slot there now, so no panel shows them.
 - **Marked in for a booking that has left the board.** A booking cancelled,
   released, lost, expired or deleted, or turned back to interest only, has no
   slot, so a florist marked in for a wedding called off at 15:00 appears
@@ -145,8 +156,9 @@ are shown nowhere, and no board can mark them gone:
 
 The record keeps such a supplier as in the building until a board marks them
 gone. The building's "Marked in, not out" list, which reads a day and a half
-back and across every booking, is #365's; until it is live, the floor's
-lock-up does not learn of these two from the board.
+back by the planned time and across every booking, is #365's: it holds all
+of these, as a mark keeps the plan on the day the supplier came. Until it is
+live, the floor's lock-up does not learn of them from the board.
 
 ## Retention (Blake, 12 November 2026)
 

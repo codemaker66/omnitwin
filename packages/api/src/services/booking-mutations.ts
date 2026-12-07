@@ -561,8 +561,8 @@ async function updateBookingLocked(
     || updated.endsAt.getTime() !== row.endsAt.getTime();
   const roomChanged = updated.spaceId !== row.spaceId;
   // Its suppliers' planned times follow it: moved whole, they move with it;
-  // a change of length moves none of them
-  // (plannedAfterMove, services/supplier-arrivals.ts).
+  // a change of length moves none of them; one marked in stays on the day
+  // they came (plannedAfterMove, services/supplier-arrivals.ts).
   await moveArrivalsWithBooking(conn, row.id, { startsAt: row.startsAt, endsAt: row.endsAt }, { startsAt: updated.startsAt, endsAt: updated.endsAt });
   if (row.eventId !== null && updated.eventId === row.eventId && (timesChanged || roomChanged)) {
     await movePhasesWithBooking(conn, {
