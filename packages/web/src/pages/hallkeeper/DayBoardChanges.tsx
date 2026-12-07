@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useId, useRef, type ReactElement } from "react";
 import type { FloorChange } from "@omnitwin/types";
 import { formatWallDay, formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator } from "../../components/shared/Activity.js";
@@ -61,6 +61,11 @@ export function ChangeList({ changes, timeZone, nowMs }: {
   );
 }
 
+/** How a notice says a function left the day. */
+export function leftWords(movedOff: boolean): string {
+  return movedOff ? "has moved off this day." : "is no longer on this day.";
+}
+
 /**
  * A function seen on this day that has left it, with the changes that
  * concern the day still waiting. Said as a move off the day only when a Diary
@@ -83,10 +88,13 @@ export function LeftTheDay({ title, movedOff, changes, truncated, timeZone, nowM
   /** What the last Got it here came to, when that needs saying. */
   readonly note: string | null;
 }): ReactElement {
+  // The list's one live region says that it left; the notice itself is not
+  // one, so its changes are read, not announced in one breath.
+  const headId = useId();
   return (
-    <div className="dayboard-notice dayboard-moved-off" role="status">
-      <p className="dayboard-moved-off-head">
-        <strong>{title}</strong> {movedOff ? "has moved off this day." : "is no longer on this day."}
+    <div className="dayboard-notice dayboard-moved-off">
+      <p className="dayboard-moved-off-head" id={headId}>
+        <strong>{title}</strong> {leftWords(movedOff)}
       </p>
       <ChangeList changes={changes} timeZone={timeZone} nowMs={nowMs} />
       {truncated && <p className="dayboard-changes-more">{MORE_WAITING}</p>}
@@ -98,6 +106,7 @@ export function LeftTheDay({ title, movedOff, changes, truncated, timeZone, nowM
           className="dayboard-button dayboard-moved-off-ack"
           aria-busy={sending}
           aria-disabled={sending}
+          aria-describedby={headId}
           onClick={() => { if (!sending) onAcknowledge(); }}
         >
           {sending && <ActivityIndicator size={14} />}
@@ -114,9 +123,11 @@ export function LeftTheDay({ title, movedOff, changes, truncated, timeZone, nowM
  * keyboard (its Got it went through), the keyboard's place goes to the day's
  * sentence, a stable place near the top, not to the document.
  */
-export function LeftTheDayList({ children, count, focusAfter }: {
+export function LeftTheDayList({ children, count, focusAfter, spoken }: {
   readonly children: ReactElement[];
   readonly count: number;
+  /** Each notice's one sentence, said by the list's live region as it arrives. */
+  readonly spoken: readonly string[];
   /** Where the keyboard goes once a notice it was in has gone. */
   readonly focusAfter: () => void;
 }): ReactElement | null {
@@ -130,15 +141,20 @@ export function LeftTheDayList({ children, count, focusAfter }: {
     }
     previous.current = count;
   }, [count, focusAfter]);
-  if (count === 0) return null;
+  // Mounted whatever the count, so what it says is announced.
+  const live = <span className="dayboard-sr" role="status">{spoken.join(" ")}</span>;
+  if (count === 0) return live;
   return (
-    <div
-      ref={listRef}
-      className="dayboard-moved-off-list"
-      onFocus={() => { hadFocus.current = true; }}
-      onBlur={(event) => { hadFocus.current = listRef.current?.contains(event.relatedTarget) === true; }}
-    >
-      {children}
-    </div>
+    <>
+      {live}
+      <div
+        ref={listRef}
+        className="dayboard-moved-off-list"
+        onFocus={() => { hadFocus.current = true; }}
+        onBlur={(event) => { hadFocus.current = listRef.current?.contains(event.relatedTarget) === true; }}
+      >
+        {children}
+      </div>
+    </>
   );
 }

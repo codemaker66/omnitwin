@@ -318,8 +318,11 @@ export function movedOffDay(change: FloorChange, day: { readonly fromMs: number;
  * still an enquiry; a phase no slot holds) concerns every slot of the event on
  * the day. So a wedding across three rooms shows its dinner's move only on
  * the dinner. A booking or phase seen on this day and no longer on it (moved
- * away, or gone) speaks on the event's slots that remain; one never seen on
- * this day is left to its own day's board.
+ * away, or gone) speaks on the event's slots that remain, when the server
+ * places its change on this day: a Diary move is placed on every day its run
+ * touched; a phase only by where it stands now, so a phase moved to another
+ * day is told on that day alone (a stated limit). One never seen on this day
+ * is left to its own day's board.
  */
 export function floorChangesBySlot(
   lanes: Lanes,
