@@ -238,8 +238,7 @@ describe("production environment validation", () => {
       "PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY",
       "PRIVATE_UPLOADS_R2_BUCKET",
     ] as const) {
-      const withoutOne: Record<string, string> = { ...validProdBase };
-      delete withoutOne[field];
+      const withoutOne = Object.fromEntries(Object.entries(validProdBase).filter(([name]) => name !== field));
 
       expect(() => withoutVitest(() => validateEnv(withoutOne)), field)
         .toThrow(`${field} is required in production (private uploads must never share the publicly served bucket)`);
