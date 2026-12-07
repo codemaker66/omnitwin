@@ -334,7 +334,7 @@ const PRIVACY: LegalDocument = {
               term: "Opening and lock-up checks",
               detail:
                 "The venue keeps its own lists of checks for opening the building and locking it up. When a member of its staff ticks a check, or takes a tick back, we record their name, their staff account and the time with it. "
-                + "We also keep which staff account wrote each check, took one off the list, or put the list in a new order. These are seen by the venue's staff.",
+                + "We also keep which staff account wrote each check, took one off the list, or put the list in a new order. These are seen by the venue's staff and by the people at Venviewer who run the service.",
             },
             {
               term: "Your signature on a contract",
