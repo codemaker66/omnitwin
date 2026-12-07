@@ -287,7 +287,8 @@ const shownMove = alias(eventPlanChanges, SHOWN_MOVE);
 /**
  * A change's source as a uuid, where its text is one in the form a uuid is
  * written back as text (a source is named as text; its kind says what it
- * is). So each join finds its booking or phase by primary key, where joining
+ * is). So each join finds its booking or phase by an index on its id (the
+ * bookings' (id, venue_id) unique index, the phases' primary key), where joining
  * on id::text read every row; text in any other form joins nothing, as it
  * matched nothing as text. The cast stays behind its test inside the case.
  */
@@ -337,7 +338,9 @@ function changeHasNoPlace(day: BoardDay | null): SQL {
  * the floor last knew its booking, where the move put it, where the booking
  * stands now, or wherever a told move of its run put it, since that day's
  * board showed it there (a move back's Was; a day a fold passed through);
- * a phase by its room's time that day.
+ * a phase by its room's time that day. A run belongs to one booking, so its
+ * told moves are matched on their source as well as the run, and the partial
+ * (source_id, created_at) index of moves finds them.
  */
 function changeIsPlacedOn(day: BoardDay): SQL {
   return sql`(case
@@ -347,7 +350,8 @@ function changeIsPlacedOn(day: BoardDay): SQL {
       or (${movedBooking.deletedAt} is null and ${onDay(movedBooking.startsAt, movedBooking.endsAt, day)})
       or exists (
         select 1 from ${eventPlanChanges} as ${sql.identifier(SHOWN_MOVE)}
-        where ${shownMove.moveChainId} = ${outerColumn(eventPlanChanges.moveChainId)}
+        where ${shownMove.sourceId} = ${outerColumn(eventPlanChanges.sourceId)}
+          and ${shownMove.moveChainId} = ${outerColumn(eventPlanChanges.moveChainId)}
           and ${shownMove.moveTold} = true
           and ${onDay(shownMove.moveToStartsAt, shownMove.moveToEndsAt, day)}
       )
@@ -504,8 +508,9 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
     const outcome = await db.transaction(async (tx) => {
       // The event first (FOR KEY SHARE), as an erasure takes it
       // (people-erasure.ts), so this waits behind an erasure of the event's
-      // person rather than meeting it; a Diary move's fold takes the event
-      // before its changes too, so every path takes the two in one order.
+      // person rather than meeting it; a Diary move's fold takes its event, or
+      // both events of a move to another one, before any change, so every path
+      // takes events before changes.
       await tx.select({ id: events.id }).from(events).where(eq(events.id, eventRow.id)).for("key share");
       // Then the change, held until this commits. A Diary move folding it in
       // (services/booking-move-feed.ts) holds it too, so one of the two lands

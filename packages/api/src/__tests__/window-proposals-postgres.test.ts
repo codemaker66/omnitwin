@@ -244,11 +244,13 @@ describe.skipIf(target === undefined)("window proposals on migrated PostgreSQL",
     expect(await stored(made.slot.bookingId)).toMatchObject({ kind: "ink", startsAt: new Date(at("18:00")) });
   });
 
-  /** Until `count` of this suite's connections wait on a lock: the racing writer has reached it. */
+  /** Until `count` of this suite's connections wait on a lock: the racing writer has reached it.
+   *  Polled for half the test's ten seconds, so a writer that never waits fails
+   *  here, saying so, before the test times out and its finally blocks are cut short. */
   async function waitingOnLocks(count = 1): Promise<void> {
     await expect.poll(async () => Number((await pool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'",
-    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(count);
+    )).rows[0]?.count), { timeout: 5_000 }).toBeGreaterThanOrEqual(count);
   }
   it("refuses a proposal whose hold the office moved to another event while it was being made, and moves nothing", async () => {
     const f = await fixture();
