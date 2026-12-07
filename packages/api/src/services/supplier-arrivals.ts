@@ -518,34 +518,23 @@ export interface PlannedVisit {
 /**
  * Where a supplier's planned times go when their booking's times change from
  * `from` to `to`. A supplier's time is an appointment the office agreed with
- * them, not a phase of the booking, so it moves only as far as the booking's
- * change makes it:
+ * them, not a phase of the booking (ruled 7 December 2026): a booking moved
+ * carries its suppliers with it, and a change of its length moves none of them.
  *
- * - The move. However far the start and the end both move the same way (the
- *   lesser of the two; nothing when they move in opposite directions or one
- *   stays), every arrival moves too. A booking moved whole, start and end by
- *   the same time and whatever its room, so carries each arrival with it,
- *   keeping its place beside the booking.
- * - The change of length, what an edge does beyond that move, is judged
- *   against the booking's new times. An arrival inside them stays where the
- *   move put it. Inside means the visit meets the booking: they arrive no
- *   later than its new end, and are still there at its new start, that is
- *   they leave at or after it, or, with no leaving time, arrive at or after
- *   it (a visit with no leaving time is the instant they arrive). One wholly
- *   before the new start (they leave before it, or arrive before it with no
- *   leaving time) moves on with the start, by the start's change beyond the
- *   move; one that arrives after the new end moves on with the end, by the
- *   end's change beyond the move.
- * - Wherever that puts them, an arrival is then held within the window the
- *   service allows a new one (two days before the new start to a day after
- *   the new end), brought to its nearer edge if it would fall outside.
+ * The move is however far the start and the end both move the same way: the
+ * lesser of the two, and nothing when they move in opposite directions or one
+ * of them stays. A booking moved whole, start and end by the same time and
+ * whatever its room, so carries each arrival with it, keeping its place beside
+ * the booking. A move and a change of length made together carry each arrival
+ * by the move alone (a week later and an hour longer: the week).
+ *
+ * What an edge does beyond the move moves no one, so a change of length undone
+ * puts every arrival back exactly where it was. An arrival the new times now
+ * cover (a collection inside a later end), or leave on a day the booking no
+ * longer reaches, keeps the time agreed with them: one that should change is
+ * the office's to change, through the arrival's own Change.
  *
  * A leaving time moves by as much as the arrival, so a stay keeps its length.
- * So the band and the morning-after collection keep their times when the
- * office opens the room earlier for decorating, and a collection keeps its
- * half hour after an end brought forward. An arrival a longer booking now
- * covers stays where it is, a collection included: one that should come later
- * is the office's to change.
  */
 export function plannedAfterMove(from: BookingTimes, to: BookingTimes, planned: PlannedVisit): PlannedVisit {
   const startChange = to.startsAt.getTime() - from.startsAt.getTime();
@@ -553,14 +542,10 @@ export function plannedAfterMove(from: BookingTimes, to: BookingTimes, planned: 
   const move = startChange > 0 && endChange > 0 ? Math.min(startChange, endChange)
     : startChange < 0 && endChange < 0 ? Math.max(startChange, endChange)
       : 0;
-  const arrives = planned.arrivesAt.getTime() + move;
-  const there = (planned.leavesBy ?? planned.arrivesAt).getTime() + move;
-  const newStart = to.startsAt.getTime();
-  const newEnd = to.endsAt.getTime();
-  const length = there < newStart ? startChange - move : arrives > newEnd ? endChange - move : 0;
-  const lands = Math.min(Math.max(arrives + length, newStart - SUPPLIER_ARRIVAL_LEAD_MS), newEnd + SUPPLIER_ARRIVAL_AFTER_MS);
-  const shift = lands - planned.arrivesAt.getTime();
-  return { arrivesAt: new Date(lands), leavesBy: planned.leavesBy === null ? null : new Date(planned.leavesBy.getTime() + shift) };
+  return {
+    arrivesAt: new Date(planned.arrivesAt.getTime() + move),
+    leavesBy: planned.leavesBy === null ? null : new Date(planned.leavesBy.getTime() + move),
+  };
 }
 
 /**

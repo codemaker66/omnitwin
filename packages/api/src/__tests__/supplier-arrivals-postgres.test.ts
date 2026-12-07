@@ -594,7 +594,7 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect((await call(f, "admin", "PATCH", `/venues/${f.venueId}/supplier-arrivals/${due.id}`, { expectedRevision: 2, entrance: "the kitchen lift" })).status).toBe(200);
   });
 
-  it("keeps each supplier at the time agreed with them when the Diary changes only the booking's start, and moves only those beyond the end when it changes only the end", async () => {
+  it("keeps every supplier at the time agreed with them when the Diary changes only the booking's start or only its end, and when it changes them back", async () => {
     const f = await fixture();
     // A wedding from 14:00 to 01:00.
     const start = new Date(evening(5).getTime() - 4 * HOUR);
@@ -620,31 +620,28 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
       const row = await stored(made.id);
       return [row.arrivesAt.toISOString(), row.leavesBy?.toISOString() ?? null, row.revision];
     };
-    const at = (offset: number | null): string | null => (offset === null ? null : new Date(start.getTime() + offset).toISOString());
+    const everyone = [chairs, florist, band, collection];
+    // As agreed with them: their own times, and no change to them (an office
+    // form open on one is not made stale).
+    const asAgreed = everyone.map((made) => [made.arrivesAt, made.leavesBy, 1]);
+    const agreed = async (): Promise<unknown[]> => Promise.all(everyone.map(where));
+    const change = async (times: { startsAt?: string; endsAt?: string }): Promise<void> => {
+      expect((await updateBookingCore(db, office(f), wedding.id, times)).ok).toBe(true);
+    };
 
     // The couple ask for the room from 10:00; the office changes the start alone.
-    const earlier = await updateBookingCore(db, office(f), wedding.id, { startsAt: new Date(start.getTime() - 4 * HOUR).toISOString() });
-    expect(earlier.ok).toBe(true);
-    // The florist (inside the room's new hours), the band and the collection
-    // keep the times agreed with them; only the delivery wholly before the
-    // new start keeps its lead on it, four hours earlier.
-    expect(await where(florist)).toEqual([florist.arrivesAt, florist.leavesBy, 1]);
-    expect(await where(band)).toEqual([band.arrivesAt, band.leavesBy, 1]);
-    expect(await where(collection)).toEqual([collection.arrivesAt, null, 1]);
-    expect(await where(chairs)).toEqual([at(-10 * HOUR), at(-9 * HOUR), 2]);
-
+    await change({ startsAt: new Date(start.getTime() - 4 * HOUR).toISOString() });
+    expect(await agreed()).toEqual(asAgreed);
     // Then the evening is to finish at midnight; the office changes the end alone.
-    const shorter = await updateBookingCore(db, office(f), wedding.id, { endsAt: new Date(start.getTime() + 10 * HOUR).toISOString() });
-    expect(shorter.ok).toBe(true);
-    // The collection keeps its half hour after the end; the band, still in
-    // the room at midnight, and everyone else stay.
-    expect(await where(collection)).toEqual([at(10.5 * HOUR), null, 2]);
-    expect(await where(band)).toEqual([band.arrivesAt, band.leavesBy, 1]);
-    expect(await where(florist)).toEqual([florist.arrivesAt, florist.leavesBy, 1]);
-    expect(await where(chairs)).toEqual([at(-10 * HOUR), at(-9 * HOUR), 2]);
+    await change({ endsAt: new Date(start.getTime() + 10 * HOUR).toISOString() });
+    expect(await agreed()).toEqual(asAgreed);
+    // And thinks better of each, one at a time: everyone is where they were.
+    await change({ endsAt: new Date(start.getTime() + 11 * HOUR).toISOString() });
+    await change({ startsAt: start.toISOString() });
+    expect(await agreed()).toEqual(asAgreed);
   });
 
-  it("keeps each supplier at the time agreed with them when a proposer changes only their proposal's start, and moves only those beyond the end when they change only its end", async () => {
+  it("keeps every supplier at the time agreed with them when a proposer changes only their proposal's start or only its end, and when they change them back", async () => {
     const f = await fixture();
     const eventId = randomUUID();
     await db.insert(schema.events).values({ id: eventId, venueId: f.venueId, name: "TEST ONLY proposed reception", eventType: "dinner", createdBy: f.people.admin, guestCount: 90 });
@@ -673,19 +670,20 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
       const row = await stored(made.id);
       return [row.arrivesAt.toISOString(), row.leavesBy?.toISOString() ?? null, row.revision];
     };
-    const at = (offset: number | null): string | null => (offset === null ? null : new Date(start.getTime() + offset).toISOString());
+    const everyone = [setUp, band, collection];
+    const asAgreed = everyone.map((made) => [made.arrivesAt, made.leavesBy, 1]);
+    const agreed = async (): Promise<unknown[]> => Promise.all(everyone.map(where));
 
     // The proposer asks for the room from 17:00, the end unchanged.
     expect((await propose(-HOUR, 4 * HOUR)).ok).toBe(true);
-    expect(await where(setUp)).toEqual([at(-4 * HOUR), at(-3 * HOUR), 2]);
-    expect(await where(band)).toEqual([band.arrivesAt, null, 1]);
-    expect(await where(collection)).toEqual([collection.arrivesAt, null, 1]);
-
+    expect(await agreed()).toEqual(asAgreed);
     // Then to finish at 21:00, the start unchanged.
     expect((await propose(-HOUR, 3 * HOUR)).ok).toBe(true);
-    expect(await where(collection)).toEqual([at(4 * HOUR), null, 2]);
-    expect(await where(band)).toEqual([band.arrivesAt, null, 1]);
-    expect(await where(setUp)).toEqual([at(-4 * HOUR), at(-3 * HOUR), 2]);
+    expect(await agreed()).toEqual(asAgreed);
+    // Then back, one edge at a time.
+    expect((await propose(-HOUR, 4 * HOUR)).ok).toBe(true);
+    expect((await propose(0, 4 * HOUR)).ok).toBe(true);
+    expect(await agreed()).toEqual(asAgreed);
   });
 
   it("moves the planned time of a supplier marked in with their booking, so a mistaken Arrived taken back after a move leaves them where the move put them", async () => {

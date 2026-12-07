@@ -47,9 +47,10 @@ arrival is the floor's record of the door.
   the arrival, as a move does: the floor's taps and the office's removal hold
   it `FOR KEY SHARE` first (`holdBookingOf`), so one made during a move waits
   for it rather than deadlocking with it.
-- **When the booking's times change** (`plannedAfterMove`). A supplier's
-  time is an appointment the office agreed with them, not a phase of the
-  booking, so it moves only as far as the change makes it. The Diary's edits
+- **When the booking's times change** (`plannedAfterMove`; Blake, 7 December
+  2026). A supplier's time is an appointment the office agreed with them, not
+  a phase of the booking: a booking moved carries its suppliers with it, and
+  a change of its length moves none of them. The Diary's edits
   (`updateBookingCore`) and a proposer moving their own proposed time
   (`proposeWindowCore`; accepting a proposal changes no times and moves
   nothing) apply one rule:
@@ -57,42 +58,35 @@ arrival is the floor's record of the door.
     (the lesser of the two; nothing when they move in opposite directions or
     one stays), every arrival moves too. A booking moved whole, start and end
     by the same time and whatever its room, carries every supplier with it,
-    keeping their place beside it, across a change of the clocks too.
-  - *The change of length*, what an edge does beyond that move, is judged
-    against the booking's new times. An arrival **inside** them stays where
-    the move put it. Inside means the visit meets the booking: the supplier
-    arrives no later than its new end and is still there at its new start,
-    that is they leave at or after the new start, or, with no leaving time,
-    arrive at or after it (a visit with no leaving time is the instant they
-    arrive; both edges count as inside). One wholly before the new start
-    (leaving before it, or with no leaving time arriving before it) moves on
-    with the start, by the start's change beyond the move; one arriving after
-    the new end moves on with the end, by the end's change beyond the move.
-  - *The bounds.* Wherever that puts them, an arrival is then held within
-    the window the service allows a new one, two days before the new start to
-    a day after the new end, brought to its nearer edge if it would fall
-    outside (only a booking cut by more than a day can do that).
+    keeping their place beside it, across a change of the clocks too. A move
+    and a change of length made together carry each supplier by the move
+    alone: a booking put a week later and starting an hour later still moves
+    everyone the week.
+  - *The change of length*, what an edge does beyond that move, moves no one.
+    So when the office opens the room from 10:00 instead of 14:00 for the
+    decorating, the florist due at 11:00, the band and the morning-after
+    collection all keep their times; an end brought forward or put back
+    leaves the collection where it was agreed.
   - A leaving time moves by as much as the arrival, so a stay keeps its
-    length. Every arrival of the booking follows, marked in or not: the
-    door's marks are their own columns and stay as recorded facts, while the
-    plan follows the booking, so a mistaken Arrived taken back after a move
-    leaves the supplier where the move put them. Only an arrival whose times
-    change moves its revision, so an office form open on one the change
+    length. Every arrival of the booking follows a move, marked in or not:
+    the door's marks are their own columns and stay as recorded facts, while
+    the plan follows the booking, so a mistaken Arrived taken back after a
+    move leaves the supplier where the move put them. Only an arrival whose
+    times change moves its revision, so an office form open on one the change
     leaves alone stays good.
 
-  So when the office opens the room from 10:00 instead of 14:00 for the
-  decorating, the florist due at 11:00, the band and the morning-after
-  collection keep their times, and only a delivery wholly before 10:00 keeps
-  its lead on the new start; an end brought forward takes a collection with
-  it, keeping its half hour after the end. An arrival a longer booking now
-  covers stays where it is, a collection included: one that should come later
-  is the office's to change. A change undone is not always undone for the
-  suppliers, as no rule that reads only the booking's times can know why an
-  arrival stands where it does: had the office opened the room from 10:00 and
-  then gone back to 14:00, the florist at 11:00, inside the longer booking,
-  would on the way back be wholly before the new start and move on with it, to
-  15:00. The floor is told of every move (`booking-move-feed.ts`), and the
-  office changes a time the rule got wrong.
+  An edit undone by its own reverse puts every supplier back exactly where
+  they were. Two edits undone together are read as one edit: had the office
+  opened the room from 10:00 and then closed it at midnight, each moving no
+  one, then put both back in a single edit (the start four hours later, the
+  end one hour later), the hour both edges share reads as a move, and every
+  supplier moves an hour later. An arrival the new times now cover (a
+  collection inside a later end), or leave further off than a new one may be
+  (more than two days before the new start, or more than a day after the new
+  end), keeps the time agreed with them; the office changes it, and the
+  arrival's next Change is refused (`ARRIVAL_OUTSIDE_BOOKING`) until its
+  time is back within those bounds. The floor is told of every move of the
+  booking (`booking-move-feed.ts`).
 - **Facts at the door.** First tap wins: the arrival is held from the tap's
   read until it commits, so a second tap waits and reads the first back. A tap
   that writes an arrival time must fall between twelve hours before the
