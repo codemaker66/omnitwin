@@ -70,3 +70,7 @@ CREATE TABLE venue_building_check_marks (
 CREATE UNIQUE INDEX venue_building_check_marks_check_day_unique ON venue_building_check_marks(check_id, board_day) WHERE undone_at IS NULL;
 --> statement-breakpoint
 CREATE INDEX venue_building_check_marks_venue_day_idx ON venue_building_check_marks(venue_id, board_day);
+--> statement-breakpoint
+-- The ten-second limit was for this file alone; anything after it in the
+-- same migration run waits as the migrator itself allows.
+SET LOCAL lock_timeout TO DEFAULT;
