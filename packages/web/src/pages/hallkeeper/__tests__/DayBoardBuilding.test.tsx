@@ -173,6 +173,17 @@ describe("BuildingSection", () => {
     expect(screen.queryByText(/Last night: lock up/u)).toBeNull();
   });
 
+  it("hands the keyboard to the list, and a failure to its line, when a read takes away the row it was on", async () => {
+    const { props, view } = show({});
+    act(() => { screen.getByRole("checkbox", { name: "Alarm set" }).focus(); });
+    // A colleague took the alarm check off the list; the tick sent meanwhile was refused.
+    const failures = new Map([[check("4", "lockup", "").id, "Couldn't tick that: it is no longer on the list."]]);
+    view.rerender(<BuildingSection {...props} api={api({ day: { ...DAY, lockup: DAY.lockup.slice(0, 1) }, failures })} />);
+    const group = screen.getByRole("group", { name: "Lock-up checks" });
+    await waitFor(() => { expect(document.activeElement).toBe(group); });
+    expect(within(group).getByText("Couldn't tick that: it is no longer on the list.")).toBeTruthy();
+  });
+
   it("lets the floor tick a check, and says who ticked one and when", () => {
     const { props } = show({});
     const opening = screen.getByRole("group", { name: "Opening checks" });

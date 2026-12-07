@@ -269,6 +269,20 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
   const words = KIND_WORDS[kind];
   const checks = day[kind];
   const onNow = onList(checks);
+  // A row a refresh takes away while the keyboard is on it hands the keyboard
+  // to the list, and its failure, if any, to the list's own line.
+  const groupRef = useRef<HTMLDivElement>(null);
+  const focusedRow = useRef<string | null>(null);
+  const shown = useRef(new Set<string>());
+  for (const check of checks) shown.current.add(check.id);
+  useEffect(() => {
+    const row = focusedRow.current;
+    if (row === null || checks.some((check) => check.id === row)) return;
+    focusedRow.current = null;
+    if (document.activeElement === null || document.activeElement === document.body) groupRef.current?.focus();
+  }, [checks]);
+  const gone = [...shown.current].filter((checkId) => !checks.some((check) => check.id === checkId))
+    .map((checkId) => api.failures.get(checkId)).filter((words) => words !== undefined);
   const heading = title ?? words.title;
   // The list is written on today's board or a later one, never from a past day's list.
   const canChange = canPlan && current && title === undefined;
@@ -277,7 +291,7 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
     ? `No ${words.short} checks were set up for this day.`
     : canPlan ? `No ${words.short} checks yet. Write the building’s own.` : `No ${words.short} checks are set up. The office can write the building’s own.`;
   return (
-    <div className="dayboard-checks" role="group" aria-label={heading} data-checks={title === undefined ? kind : undefined} tabIndex={-1}>
+    <div ref={groupRef} className="dayboard-checks" role="group" aria-label={heading} data-checks={title === undefined ? kind : undefined} tabIndex={-1}>
       <h3 className="dayboard-checks-title">
         {heading}
         {onNow.length > 0 && <span className="dayboard-checks-count"> {done(onNow)} of {onNow.length}</span>}
@@ -315,7 +329,9 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
                     : check.mark !== null ? `${check.mark.doneByName} ticked this. Only they, or the office, can take it back.` : null;
                 const described = [check.mark === null ? null : whoId, why === null ? null : whyId].filter((part) => part !== null).join(" ");
                 return (
-                  <li key={check.id} className={check.mark === null ? undefined : "is-done"}>
+                  <li key={check.id} className={check.mark === null ? undefined : "is-done"}
+                    onFocus={() => { focusedRow.current = check.id; }}
+                    onBlur={(event) => { if (event.relatedTarget !== null) focusedRow.current = null; }}>
                     <label>
                       <input
                         type="checkbox"
@@ -343,7 +359,7 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
           )}
         </>
       )}
-      <p className="dayboard-checks-problem" role="status">{api.failures.get(listKey(kind)) ?? ""}</p>
+      <p className="dayboard-checks-problem" role="status">{[api.failures.get(listKey(kind)), ...gone].filter((words) => words !== undefined).join(" ")}</p>
     </div>
   );
 }
