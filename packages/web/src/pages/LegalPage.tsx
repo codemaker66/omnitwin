@@ -329,8 +329,8 @@ const PRIVACY: LegalDocument = {
             },
             {
               // The Day Board's opening and lock-up checks (T-693): @omnitwin/types
-              // building-checks.ts and api migration 0112, the general audit log
-              // for a list put in a new order.
+              // building-checks.ts and api migration venue_building_checks, the general
+              // audit log for a list put in a new order.
               term: "Opening and lock-up checks",
               detail:
                 "The venue keeps its own lists of checks for opening the building and locking it up. When a member of its staff ticks a check, or takes a tick back, we record their name and the time with it. "

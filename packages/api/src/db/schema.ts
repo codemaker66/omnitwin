@@ -6700,14 +6700,14 @@ export const bookingSupplierArrivalEvents = pgTable("booking_supplier_arrival_ev
 ]);
 
 // ---------------------------------------------------------------------------
-// Opening and lock-up (T-693, migration 0112) — the venue's own checks, in its
-// own words, and each day's ticks. A check is never deleted: one taken off the
-// list is retired, and new words make a new check, so a day keeps what was
-// ticked on it in the words it was ticked against. A tick is first-tap-wins
-// per check per board day (the venue's day, to its boundary hour); one taken
-// back stays on record with who took it back. The name on a tick stays as the
-// venue's record of who did the check, after their account is deleted too
-// (Blake, 12 November 2026).
+// Opening and lock-up (T-693, migration venue_building_checks) — the venue's
+// own checks, in its own words, and each day's ticks. A check is never deleted:
+// one taken off the list is retired, and new words make a new check, so a day
+// keeps what was ticked on it in the words it was ticked against. A tick is
+// first-tap-wins per check per board day (the venue's day, to its boundary
+// hour); one taken back stays on record with who took it back. The name on a
+// tick stays as the venue's record of who did the check, after their account is
+// deleted too (Blake, 12 November 2026).
 // ---------------------------------------------------------------------------
 
 export const venueBuildingChecks = pgTable("venue_building_checks", {
