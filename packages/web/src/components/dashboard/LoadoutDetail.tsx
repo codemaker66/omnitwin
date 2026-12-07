@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as loadoutsApi from "../../api/loadouts.js";
 import type { LoadoutDetail as LoadoutDetailData } from "../../api/loadouts.js";
 import { FileUploader } from "../shared/FileUploader.js";
@@ -62,6 +62,15 @@ const linkButtonStyle: React.CSSProperties = {
   fontFamily: "inherit",
 };
 
+// The preview box of a photo with no usable image: its filename, 150px tall.
+function PreviewFallback({ filename }: { readonly filename: string }): React.ReactElement {
+  return (
+    <div style={{ height: 150, background: "#f3f4f6", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#999" }}>
+      {filename}
+    </div>
+  );
+}
+
 // Said in a confirm that is open while another change saves (an upload
 // linking, a reorder, a caption): the confirm waits instead of being dropped.
 const OTHER_CHANGE_SAVING = "Waiting for the other change to save";
@@ -80,17 +89,36 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Photos whose preview failed even with a fresh signed URL: they show the
+  // filename instead.
+  const [brokenPhotoIds, setBrokenPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
   const addToast = useToastStore((s) => s.addToast);
 
+  // The signed read URLs last five minutes and a lazy image can be scrolled
+  // into view long after that, so a failed preview re-reads the loadout once
+  // for fresh URLs. One read per detail load, however many images fail
+  // together: "idle" -> "refreshing" (failures wait) -> "spent" (failures are
+  // final). `loadGeneration` drops a read that a newer detail load overtook.
+  const urlRefresh = useRef<"idle" | "refreshing" | "spent">("idle");
+  const waitingPhotoUrls = useRef<Map<string, string>>(new Map());
+  const loadGeneration = useRef(0);
+
   const refresh = useCallback((): void => {
+    loadGeneration.current += 1;
+    const generation = loadGeneration.current;
+    urlRefresh.current = "idle";
+    waitingPhotoUrls.current = new Map();
+    setBrokenPhotoIds(new Set());
     setLoadState("loading");
     setLoadErrorMessage(null);
     setActionError(null);
     void loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then((data) => {
+      if (generation !== loadGeneration.current) return;
       setLoadout(data);
       setNameValue(data.name);
       setLoadState("loaded");
     }).catch((error: unknown) => {
+      if (generation !== loadGeneration.current) return;
       setLoadout(null);
       setLoadState("error");
       setLoadErrorMessage(error instanceof Error ? error.message : "Loadout unavailable.");
@@ -99,6 +127,38 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   }, [venueId, spaceId, loadoutId, addToast]);
 
   useEffect(refresh, [refresh]);
+
+  // A preview failed to load. The first failure of a detail load re-reads the
+  // loadout quietly (the grid stays mounted) so fresh URLs replace expired
+  // ones; a failure after that, or a photo whose fresh URL is the same, is
+  // final and shows the filename.
+  const handlePreviewError = (photoId: string, failedUrl: string): void => {
+    if (urlRefresh.current === "spent") {
+      setBrokenPhotoIds((prev) => new Set(prev).add(photoId));
+      return;
+    }
+    waitingPhotoUrls.current.set(photoId, failedUrl);
+    if (urlRefresh.current === "refreshing") return;
+    urlRefresh.current = "refreshing";
+    const generation = loadGeneration.current;
+    void loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then((data) => {
+      if (generation !== loadGeneration.current) return;
+      const stillBroken = data.photos.filter((photo) => {
+        const failed = waitingPhotoUrls.current.get(photo.id);
+        return failed !== undefined && photo.readUrl === failed;
+      }).map((photo) => photo.id);
+      urlRefresh.current = "spent";
+      waitingPhotoUrls.current = new Map();
+      setLoadout(data);
+      if (stillBroken.length > 0) setBrokenPhotoIds((prev) => new Set([...prev, ...stillBroken]));
+    }).catch(() => {
+      if (generation !== loadGeneration.current) return;
+      const waiting = [...waitingPhotoUrls.current.keys()];
+      urlRefresh.current = "spent";
+      waitingPhotoUrls.current = new Map();
+      setBrokenPhotoIds((prev) => new Set([...prev, ...waiting]));
+    });
+  };
 
   const saveName = async (): Promise<void> => {
     if (nameValue.trim() === "" || loadout === null || busyAction !== null) return;
@@ -362,29 +422,22 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
               }}>
               {/* Punch list #38: preview through the API's short-lived signed
                   URL (photos are private uploads; their bucket has no public
-                  URL), and fall back to the filename when there is none. */}
+                  URL), and fall back to the filename when there is none or
+                  the preview still fails after one fresh read. */}
               {p.readUrl !== null ? (
-                <img
-                  src={p.readUrl}
-                  alt={p.caption ?? p.filename}
-                  loading="lazy"
-                  style={{ width: "100%", height: 150, objectFit: "cover", display: "block" }}
-                  onError={(e) => {
-                    // If the image fails to load, show the filename as fallback
-                    e.currentTarget.style.display = "none";
-                    const parent = e.currentTarget.parentElement;
-                    if (parent !== null) {
-                      const fallback = document.createElement("div");
-                      fallback.style.cssText = "height:150px;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:12px;color:#999";
-                      fallback.textContent = p.filename;
-                      parent.prepend(fallback);
-                    }
-                  }}
-                />
+                brokenPhotoIds.has(p.id) ? (
+                  <PreviewFallback filename={p.filename} />
+                ) : (
+                  <img
+                    src={p.readUrl}
+                    alt={p.caption ?? p.filename}
+                    loading="lazy"
+                    style={{ width: "100%", height: 150, objectFit: "cover", display: "block" }}
+                    onError={(e) => { handlePreviewError(p.id, e.currentTarget.getAttribute("src") ?? ""); }}
+                  />
+                )
               ) : (
-                <div style={{ height: 150, background: "#f3f4f6", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: "#999" }}>
-                  {p.filename}
-                </div>
+                <PreviewFallback filename={p.filename} />
               )}
               <div style={{ padding: 8 }}>
                 {editingCaption === p.id ? (

@@ -482,3 +482,101 @@ describe("LoadoutDetail keeps what is typed and says what a delete does", () => 
     expect(dialog.textContent).not.toContain("cannot be undone");
   });
 });
+
+// The signed preview URLs last five minutes; a lazy image scrolled into view
+// later fails. One failed preview re-reads the loadout once for fresh URLs.
+describe("LoadoutDetail preview URLs that expire", () => {
+  const SECOND_PHOTO_ID = "00000000-0000-4000-8000-000000008006";
+  const FRESH_URL = `${SIGNED_READ_URL}&fresh=1`;
+  const SECOND_URL = "https://account.r2.cloudflarestorage.com/private-uploads/side.jpg?X-Amz-Signature=old";
+  const SECOND_FRESH_URL = "https://account.r2.cloudflarestorage.com/private-uploads/side.jpg?X-Amz-Signature=fresh";
+
+  function renderDetail(): void {
+    render(
+      <LoadoutDetail
+        venueId={VENUE_ID}
+        spaceId={SPACE_ID}
+        loadoutId={LOADOUT_ID}
+        onBack={() => undefined}
+        onDeleted={() => undefined}
+      />,
+    );
+  }
+
+  function twoPhotos(first: string, second: string): LoadoutDetailData {
+    return detailFixture({
+      photos: [
+        detailPhotoFixture({ readUrl: first }),
+        detailPhotoFixture({ id: SECOND_PHOTO_ID, filename: "side.jpg", caption: "Side door", sortOrder: 1, readUrl: second }),
+      ],
+    });
+  }
+
+  it("re-reads the loadout once when a preview fails and shows the fresh URL", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture());
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ photos: [detailPhotoFixture({ readUrl: FRESH_URL })] }));
+    renderDetail();
+    const preview = await screen.findByRole("img", { name: "Main entrance" });
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(1);
+
+    fireEvent.error(preview);
+
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: "Main entrance" }).getAttribute("src")).toBe(FRESH_URL);
+    });
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("main.jpg")).toBeNull();
+  });
+
+  it("makes a single re-read when two previews fail together, and renews both", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(twoPhotos(SIGNED_READ_URL, SECOND_URL));
+    mocks.getLoadout.mockResolvedValueOnce(twoPhotos(FRESH_URL, SECOND_FRESH_URL));
+    renderDetail();
+    const first = await screen.findByRole("img", { name: "Main entrance" });
+    const second = screen.getByRole("img", { name: "Side door" });
+
+    fireEvent.error(first);
+    fireEvent.error(second);
+
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: "Side door" }).getAttribute("src")).toBe(SECOND_FRESH_URL);
+    });
+    expect(screen.getByRole("img", { name: "Main entrance" }).getAttribute("src")).toBe(FRESH_URL);
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the filename, with no further read, when the fresh URL fails too", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture());
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture({ photos: [detailPhotoFixture({ readUrl: FRESH_URL })] }));
+    renderDetail();
+    fireEvent.error(await screen.findByRole("img", { name: "Main entrance" }));
+    await waitFor(() => {
+      expect(screen.getByRole("img", { name: "Main entrance" }).getAttribute("src")).toBe(FRESH_URL);
+    });
+
+    fireEvent.error(screen.getByRole("img", { name: "Main entrance" }));
+
+    await waitFor(() => { expect(screen.queryByRole("img")).toBeNull(); });
+    expect(screen.getAllByText("main.jpg").length).toBeGreaterThan(0);
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the filename when the re-read returns the same URL", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture());
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture());
+    renderDetail();
+    fireEvent.error(await screen.findByRole("img", { name: "Main entrance" }));
+    await waitFor(() => { expect(screen.queryByRole("img")).toBeNull(); });
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the filename when the re-read itself fails", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture());
+    mocks.getLoadout.mockRejectedValueOnce(new Error("offline"));
+    renderDetail();
+    fireEvent.error(await screen.findByRole("img", { name: "Main entrance" }));
+    await waitFor(() => { expect(screen.queryByRole("img")).toBeNull(); });
+    expect(screen.getAllByText("main.jpg").length).toBeGreaterThan(0);
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
+  });
+});
