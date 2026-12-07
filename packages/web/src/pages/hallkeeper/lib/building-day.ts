@@ -34,8 +34,9 @@ import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 // on the day keeps it later. On the night it ends its phases hold the
 // lock-up as any other does. A phase of its event in another room counts
 // as its own do. It is named on each day it
-// runs, with its daily hours said to be off the Diary, unless the day is its
-// last and a phase of its own starts in it. A house block is a room taken
+// runs, with its daily hours said to be off the Diary: no phase of its own
+// says when it opens or closes on a day, so the day's times may not cover
+// it, its last day included. A house block is a room taken
 // out of use, not a reason to open the building, so it sets nothing.
 // ---------------------------------------------------------------------------
 
@@ -67,8 +68,6 @@ export interface BuildingHold {
 export interface LongHold extends BuildingHold {
   readonly startsToday: boolean;
   readonly endsToday: boolean;
-  /** A phase of its own starts within the board day; one running on into it from last night is not the day's. */
-  readonly phasesToday: boolean;
 }
 
 export interface BuildingDay {
@@ -364,14 +363,9 @@ export function buildingDay(
   // Bookings running for days that run during this board day.
   const longHolds = slots
     .filter((slot) => slot.kind !== "internal_block" && slot.kind !== "prospect")
-    .map((slot) => ({ hold: holdOf(slot), phases: slot.phases }))
-    .filter(({ hold }) => hold.days && hold.fromMs < endMs && hold.toMs > startMs)
-    .map(({ hold, phases }) => ({
-      ...hold,
-      startsToday: hold.fromMs >= startMs,
-      endsToday: hold.toMs <= tonightEndsMs,
-      phasesToday: phases.some((phase) => Date.parse(phase.startsAt) >= startMs && Date.parse(phase.startsAt) < endMs),
-    }));
+    .map(holdOf)
+    .filter((hold) => hold.days && hold.fromMs < endMs && hold.toMs > startMs)
+    .map((hold) => ({ ...hold, startsToday: hold.fromMs >= startMs, endsToday: hold.toMs <= tonightEndsMs }));
 
   return {
     openBy: opener === undefined ? null : { atMs: opener.fromMs, why: opener.opens },

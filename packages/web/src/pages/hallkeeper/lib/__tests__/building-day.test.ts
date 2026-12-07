@@ -70,7 +70,7 @@ describe("buildingDay", () => {
       expect(breakdown.lockUpNotBefore).toBeNull();
       // The Diary holds the building from 17:00 at least, whatever the fair's own hours.
       expect(breakdown.openBy).toEqual({ atMs: ms("17:00", "16"), why: "Print fair breakdown begins" });
-      expect(breakdown.longHolds).toEqual([expect.objectContaining({ endsToday: true, phasesToday: true })]);
+      expect(breakdown.longHolds).toEqual([expect.objectContaining({ endsToday: true })]);
     });
 
     it("on a day it runs on past, a late opening says only that the building is not locked up before it ends", () => {
@@ -78,13 +78,11 @@ describe("buildingDay", () => {
       const middle = buildingDay(lanes(fair([late]), slot("lunch", "Merchants' lunch", "11:00", "12:00", "14:30", "15:30")), [], SATURDAY);
       expect(middle.lockUpAfter).toBeNull();
       expect(middle.lockUpNotBefore).toEqual({ atMs: ms("22:00"), why: "Print fair late opening ends" });
-      expect(middle.longHolds).toEqual([expect.objectContaining({ endsToday: false, phasesToday: true })]);
+      expect(middle.longHolds).toEqual([expect.objectContaining({ endsToday: false })]);
       // A dinner clearing later gives the day's lock-up, as on any day in between.
       const withDinner = buildingDay(lanes(fair([late]), slot("dinner", "Wedding dinner", "16:30", "18:30", "23:00", "23:30")), [], SATURDAY);
       expect(withDinner.lockUpAfter).toEqual({ atMs: ms("23:30"), why: "Wedding dinner clears" });
       expect(withDinner.lockUpNotBefore).toBeNull();
-      // With no phase of its own on the day, it has none.
-      expect(buildingDay(lanes(fair([])), [], SATURDAY).longHolds.map((hold) => hold.phasesToday)).toEqual([false]);
     });
 
     it("on a day in between, a morning phase opens the building, ahead of a later dinner, and never ends the day", () => {
@@ -110,7 +108,7 @@ describe("buildingDay", () => {
       const day = buildingDay(lanes(EXHIBITION), [], first, EXHIBITION.phases);
       expect(day.openBy).toEqual({ atMs: ms("09:00", "12"), why: "Glasgow Trades in Print sets up" });
       expect([day.lockUpAfter, day.lockUpNotBefore, day.heldUntil]).toEqual([null, null, null]);
-      expect(day.longHolds).toEqual([expect.objectContaining({ startsToday: true, endsToday: false, phasesToday: true })]);
+      expect(day.longHolds).toEqual([expect.objectContaining({ startsToday: true, endsToday: false })]);
       // A stand build before its doors in another room sets none either.
       const build = phase(EXHIBITION.eventId ?? "", "Glasgow Trades in Print", "Stand build", ms("08:00", "12"), ms("09:30", "12"), SALOON);
       const built = buildingDay(lanes(EXHIBITION), [], first, [...EXHIBITION.phases, build]);
@@ -158,11 +156,10 @@ describe("buildingDay", () => {
       const sunday = buildingDay(lanes(fair([late])), [], { ...midnight, date: "2026-11-15" }, [late]);
       expect([sunday.openBy, sunday.lockUpAfter, sunday.lockUpNotBefore, sunday.lastNightLockUpAfter]).toEqual([null, null, null, null]);
       expect(sunday.lastNightLockUpNotBefore).toEqual({ atMs: ms("01:00", "15"), why: "Print fair late opening ends", untilMs: ms("06:00", "15") });
-      expect(sunday.longHolds.map((hold) => hold.phasesToday)).toEqual([false]);
-      // On its last day too, a phase crossing in from last night is not one of the day's.
+      // On its last day, a phase crossing in from last night leaves the lock-up to its clear-down.
       const sundayLate = phase("event-fair", "Print fair", "Late opening", ms("20:00", "15"), ms("01:00", "16"));
       const monday = buildingDay(lanes(fair([sundayLate])), [], { ...midnight, date: "2026-11-16" }, [sundayLate]);
-      expect(monday.longHolds).toEqual([expect.objectContaining({ endsToday: true, phasesToday: false })]);
+      expect(monday.longHolds).toEqual([expect.objectContaining({ endsToday: true })]);
       expect(monday.lockUpAfter).toEqual({ atMs: ms("17:45", "16"), why: "Print fair clears" });
     });
   });

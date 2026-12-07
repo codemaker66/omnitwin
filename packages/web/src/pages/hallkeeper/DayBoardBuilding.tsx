@@ -89,11 +89,10 @@ function holdSentence(hold: BuildingHold, edge: "from" | "until"): string {
 /** A booking running for days, in a sentence. */
 function longSentence(hold: LongHold, clock: Clock): string {
   const day = (ms: number): string => formatInlineDay(ms, clock.nowMs, clock.timeZone);
-  // On a day it runs on past, the Diary holds none of its daily hours, whatever
-  // its phases that day; on its last day, a phase of its own that starts in
-  // the day sets the day's times.
-  const timesSet = hold.endsToday && hold.phasesToday;
-  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}${timesSet ? "." : "; its daily hours are not on the Diary."}`;
+  // The Diary holds none of its daily hours, whatever its phases that day: a
+  // phase says the building is open then, not when the booking opens or
+  // closes, on its last day as on any other.
+  return `${named(hold)} runs from ${day(hold.fromMs)} to ${day(hold.toMs)}; its daily hours are not on the Diary.`;
 }
 
 /** The same, for the one-line summary. */

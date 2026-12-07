@@ -2633,6 +2633,8 @@ describe("DayBoardPage: the building", () => {
     await waitFor(() => { expect(section.querySelector(".dayboard-building-line")?.textContent ?? "").toContain(`Lock up after ${at(tonight(21))}`); });
     fireEvent.click(within(section).getByText("The building"));
     expect(within(section).getByText("· Print fair breakdown ends", { exact: false })).toBeTruthy();
+    // Its breakdown opens the building at 17:00, which says nothing of the fair's own hours today.
+    expect(within(section).getByText(/^Print fair runs from .*; its daily hours are not on the Diary\.$/u)).toBeTruthy();
   });
 
   it("sets no lock-up from a long booking's phases on a day it runs on past, and opens for them, read as the calendar gives it", async () => {
