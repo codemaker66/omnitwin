@@ -118,11 +118,12 @@ export const CUT_EYEWARD = 2.5e-4;
  * its holder from 20 m, and past about 48 m, face-on, the far face of the
  * thinnest glass (12 mm), drawing a solid's inside in front of its own
  * outside. The cap holds from 10 m: about ten depth steps at 20 m, five at
- * 30 m and one at 65 m, beyond the farthest the orbit sees the cut from:
- * CameraRig holds every pan's target within the room's bounds and the camera
- * within its distance of it, so in the Grand Hall the camera stays within
- * about 61 m of the hall's centre (T-724).
- * Past that a tie whose depths round equal is still the cut's: it draws
+ * 30 m and one at 65 m. CameraRig holds every pan's target within the room's
+ * bounds and the camera within its distance of it, so in the Grand Hall the
+ * ordinary orbit stays within about 61 m of the hall's centre; while a failed
+ * capture's recovery holds its wider limit, up to about 96 m on a portrait
+ * phone, still short of the 115 m below (T-724).
+ * Past 65 m a tie whose depths round equal is still the cut's: it draws
  * after the outside (HallExterior) and the depth test passes equal depths
  * (three's LessEqualDepth). From about 115-140 m some of the thinnest glass
  * below the cut is drawn in the cut's colour (the street side measured at

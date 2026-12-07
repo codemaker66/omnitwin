@@ -394,7 +394,7 @@ describe("the boundary", () => {
     expect(run, "the coast settles and the loop rests").toBeLessThan(400);
   });
 
-  it("is held before anything hears the controls' change: every listener reads the held target", () => {
+  it("is held when the controls report a change: a listener added after the rig's reads the held target", () => {
     mount(true);
     let heard = 0;
     let worst = 0;
@@ -623,6 +623,22 @@ describe("a view that code places", () => {
     mouseDrag(MIDDLE, 0, -6000);
     framesUntilRest(400);
     expect(controls().target.y, "a pan brings it back down").toBeLessThan(from.y - 1);
+  });
+
+  it("outside the bounds holds an arrow pan from where code left it: the step stands, nothing is pulled in", () => {
+    mount(true);
+    placeWithTheControlsOn(ABOVE.position, ABOVE.target);
+    framesUntilRest(400);
+    const placed = controls().target.clone();
+    const before = offset();
+    let lowest = placed.y;
+    pressArrow("ArrowRight", 30, () => { lowest = Math.min(lowest, controls().target.y); });
+    framesUntilRest(400);
+    const moved = controls().target.clone();
+    expect(Math.hypot(moved.x - placed.x, moved.z - placed.z), "the arrow panned across the room").toBeGreaterThan(0.01);
+    expect(lowest, "on no step was the target pulled down into the room").toBeGreaterThanOrEqual(placed.y - AT_BOUND);
+    expect(moved.y, "it stays as high as code left it").toBeCloseTo(placed.y, 9);
+    expect(offset().distanceTo(before), "the camera moved with each step, keeping the view").toBeLessThan(1e-6);
   });
 });
 

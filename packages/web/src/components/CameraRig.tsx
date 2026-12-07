@@ -490,13 +490,15 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   // nowhere else: each move of a drag or of two fingers, and each step of the
   // coast after release, adds to the target there. So the hold wraps that
   // update and holds just what it adds, against where the target stood as it
-  // began: at "change", which the update sends for each move over a
-  // millimetre, so that whatever hears it reads the held target; and as it
-  // returns, for a smaller move it does not report. Whatever code places
-  // between updates (a glide, a tour, the hall's stage, the opening, a
-  // restore) is never held, so a target code leaves outside the bounds stays
-  // there: a pan may bring it back towards the room but carry it no further
-  // out. The arrow keys move the target themselves and hold their own step.
+  // began: at "change", which the update sends once the camera has moved over
+  // a millimetre from where it last reported, so that the rig's own record of
+  // the view, and any "change" listener added after drei's, read the held
+  // target; and as it returns, for the moves it does not report. Whatever
+  // code places between updates (a glide, a tour, the hall's stage, the
+  // opening, a restore) is never held, so a target code leaves outside the
+  // bounds stays there: a pan may bring it back towards the room but carry it
+  // no further out. The arrow keys move the target themselves and hold their
+  // own step.
   const holdPan = useCallback((controls: OrbitControlsImpl): void => {
     if (panning.current) holdOrbitTarget(controls.target, controls.object.position, boundsRef.current, panFrom.current);
   }, []);
