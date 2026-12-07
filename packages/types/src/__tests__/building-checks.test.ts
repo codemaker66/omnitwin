@@ -54,7 +54,7 @@ describe("BuildingChecksDayQuerySchema", () => {
 });
 
 describe("BuildingCheckSchema", () => {
-  it("reads any label the table holds: characters, as char_length counts them, not UTF-16 units", () => {
+  it("reads any label the table holds: Zod counts code points, as char_length does, not UTF-16 units", () => {
     const check = (label: string) => ({ id: "00000000-0000-4000-8000-000000000001", kind: "lockup", label, retired: false, mark: null });
     // 200 emoji: 200 characters to PostgreSQL, 400 UTF-16 units to JavaScript.
     expect(BuildingCheckSchema.safeParse(check("\u{1F512}".repeat(BUILDING_CHECK_LABEL_MAX))).success).toBe(true);

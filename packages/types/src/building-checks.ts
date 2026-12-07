@@ -51,11 +51,8 @@ export type BuildingCheckMark = z.infer<typeof BuildingCheckMarkSchema>;
 export const BuildingCheckSchema = z.object({
   id: z.uuid(),
   kind: BuildingCheckKindSchema,
-  /**
-   * Read as the database holds it: up to BUILDING_CHECK_LABEL_MAX characters
-   * (char_length), not UTF-16 units, so a row the table accepts always reads.
-   */
-  label: z.string().min(1).refine((label) => Array.from(label).length <= BUILDING_CHECK_LABEL_MAX, "A check is at most 200 characters"),
+  /** Up to BUILDING_CHECK_LABEL_MAX characters: Zod counts code points, as the table's char_length does. */
+  label: z.string().min(1).max(BUILDING_CHECK_LABEL_MAX),
   /** Off the list by the day asked for; still shown on a day it was ticked. */
   retired: z.boolean(),
   /** The tick on the day asked for, or null. */
