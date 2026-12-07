@@ -7,7 +7,6 @@ import { useMeasurementStore } from "../stores/measurement-store.js";
 import { useMarkupStore } from "../stores/markup-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
-import { useCaptionFocusStore } from "../stores/caption-focus-store.js";
 import { useGhostVerdictStore } from "../stores/ghost-verdict-store.js";
 import { postPlacementNotice } from "../stores/placement-notice-store.js";
 import { useRoomDimensionsStore } from "../stores/room-dimensions-store.js";
@@ -493,17 +492,19 @@ export function putDownPieceInHand(): void {
 // ---------------------------------------------------------------------------
 // Walking the room (spec §11; QoL B-X2): ] and [ select the next or previous
 // table by number, or piece of the selected piece's kind; Shift ] and
-// Shift [ any piece (lib/piece-walk). The camera brings it into view, its
-// caption is asked to take focus, and its name is said. v2's keys only: in
-// v1 the timeline dock steps its keyframes on [ and ].
+// Shift [ any piece (lib/piece-walk). The camera brings it into view and its
+// name is said. The keys walk in the HUD and v2 only: in v1 the timeline dock
+// steps its keyframes on [ and ], and neither of the others mounts that dock.
 // ---------------------------------------------------------------------------
 
 export const NO_TABLES_TO_WALK = "No tables in the room yet";
 export const NOTHING_TO_WALK = "Nothing in the room yet";
 
-/** The walk's keys hold in v2, with nothing in hand. */
+/** The walk's keys hold in the HUD and v2, with nothing in hand. */
 function walking(): boolean {
-  return typeof window !== "undefined" && plannerChromeRequested(window.location.search) === "v2" && !placing();
+  if (typeof window === "undefined" || placing()) return false;
+  const chrome = plannerChromeRequested(window.location.search);
+  return chrome === "hud" || chrome === "v2";
 }
 
 /** Eases the camera to a stop not well in view (cockpit-store requestFocus, CockpitCameraFocus), unless Walk holds it. */
@@ -515,9 +516,9 @@ function bringIntoView(stop: WalkStop, inView: ((x: number, z: number) => boolea
 
 /**
  * ] and [: the stop `step` along, of the selection's kind or, `anyKind`,
- * of every kind, selected as a click selects it, brought into view, its
- * caption asked to take focus, and its name said ("Table 4, Round of 10,
- * 10 seats"). With nothing to walk it says so, and selects nothing.
+ * of every kind, selected as a click selects it, brought into view, and
+ * its name said ("Table 4, Round of 10, 10 seats"). With nothing to walk it
+ * says so, and selects nothing.
  */
 export function walkSelection(step: 1 | -1, anyKind: boolean, inView?: (x: number, z: number) => boolean): boolean {
   const stops = walkStops(usePlacementStore.getState().placedItems);
@@ -532,7 +533,6 @@ export function walkSelection(step: 1 | -1, anyKind: boolean, inView?: (x: numbe
   walkCursor = { order: order.map((each) => each.pieceId), at: order.indexOf(stop) };
   useSelectionStore.getState().select(stop.pieceId);
   bringIntoView(stop, inView);
-  useCaptionFocusStore.getState().requestCaptionFocus(stop.pieceId);
   announcePolitely(stopWords(stop));
   return true;
 }

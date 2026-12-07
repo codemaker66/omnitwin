@@ -9,7 +9,6 @@ import { registerKeyBindings } from "../planner-keys.js";
 import { createPlacedItem, resetPlacedIdCounter, type PlacedItem } from "../placement.js";
 import { setPlannerFeaturesForTesting } from "../planner-features.js";
 import { cardParamsFor, stampSetup } from "../setup-cards.js";
-import { useCaptionFocusStore } from "../../stores/caption-focus-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -20,7 +19,7 @@ import { useSelectionStore } from "../../stores/selection-store.js";
 // Walking the room by keyboard (approved spec §11; QoL B-X2) over the real
 // stores and keymap, pressed as a browser sends the keys: ] and [ select one
 // table by number, Shift walks every kind, the camera is asked to bring the
-// table into view and the caption to take focus, and the table is named.
+// table into view, and the table is named.
 // ---------------------------------------------------------------------------
 
 const CODES: Readonly<Record<string, string>> = { "]": "BracketRight", "}": "BracketRight", "[": "BracketLeft", "{": "BracketLeft", "+": "Equal" };
@@ -100,7 +99,6 @@ beforeEach(() => {
   useSelectionStore.getState().clearSelection();
   useCatalogueStore.getState().clearSelection();
   useCockpitStore.getState().reset();
-  useCaptionFocusStore.getState().clearCaptionFocus();
   document.getElementById("planner-announcer")?.remove();
   setPlannerFeaturesForTesting({ tableNumbers: true });
 });
@@ -120,7 +118,6 @@ describe("] and [", () => {
     expect(lastAnnouncement()).toBe("Table 1, Round of 10, 10 seats");
     press("]");
     expect(selected()).toEqual([table("Table 2").id]);
-    expect(useCaptionFocusStore.getState().request?.pieceId).toBe(table("Table 2").id);
     expect(lastAnnouncement()).toBe("Table 2, Round of 10, 10 seats");
 
     press("+");
@@ -229,11 +226,16 @@ describe("] and [", () => {
     }
   });
 
-  it("leaves [ and ] to v1's timeline dock, and rests while a card is in hand", () => {
+  it("walks in the HUD as in v2, leaves [ and ] to v1's timeline dock, and rests while a card is in hand", () => {
     threeTables();
     window.localStorage.setItem(PLANNER_CHROME_STORAGE_KEY, "v1");
     press("]");
     expect(selected()).toEqual([]);
+    // The HUD: the walk goes where nothing else holds [ and ].
+    window.localStorage.setItem(PLANNER_CHROME_STORAGE_KEY, "hud");
+    press("]");
+    expect(selected()).toEqual([table("Table 1").id]);
+    useSelectionStore.getState().clearSelection();
     window.localStorage.setItem(PLANNER_CHROME_STORAGE_KEY, "v2");
     useCatalogueStore.getState().armCard("round");
     press("]");
