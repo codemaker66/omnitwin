@@ -195,19 +195,26 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
 }): ReactElement {
   const waiting = changes.changes;
   const seenRef = useRef<HTMLParagraphElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const wasSending = useRef(false);
-  // The button leaves with the changes it acknowledged; the keyboard's place
+  const focusInside = useRef(false);
+  const hadWaiting = useRef(waiting.length > 0);
+  // When the changes leave with the keyboard among them, whatever took them
+  // (this Got it, another device's, a quick Undo, a fold), the keyboard's place
   // goes to the line that says who has them, or to the panel's next step,
   // never to the document.
   useEffect(() => {
-    if (wasSending.current && !sending && waiting.length === 0) {
-      const active = document.activeElement;
-      if (active === null || active === document.body) {
-        if (seenRef.current !== null) seenRef.current.focus();
-        else focusAfter();
-      }
-    }
+    const left = hadWaiting.current && waiting.length === 0;
+    hadWaiting.current = waiting.length > 0;
+    const handOver = left && (focusInside.current || (wasSending.current && !sending));
     wasSending.current = sending;
+    if (!handOver) return;
+    focusInside.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      if (seenRef.current !== null) seenRef.current.focus();
+      else focusAfter();
+    }
   }, [sending, waiting.length, focusAfter]);
   // Second in both arrangements below, so it stays the one element, and the
   // one live region, as changes come and go.
@@ -227,7 +234,14 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
   }
   return (
     <>
-      <section className="dayboard-changes dayboard-detail-section" aria-label="What changed">
+      <section
+        ref={sectionRef}
+        className="dayboard-changes dayboard-detail-section"
+        aria-label="What changed"
+        onFocus={() => { focusInside.current = true; }}
+        // Removed with its section, the button's blur names no next element: still inside.
+        onBlur={(event) => { if (event.relatedTarget !== null) focusInside.current = sectionRef.current?.contains(event.relatedTarget) === true; }}
+      >
         <h3 className="dayboard-detail-heading">What changed</h3>
         <ChangeList changes={waiting} timeZone={timeZone} nowMs={nowMs} />
         {more}
