@@ -1,6 +1,6 @@
 -- Opening and lock-up on the Day Board (T-693, 11 November 2026).
--- 0113 at journal idx 110, after 0112 (supplier arrivals); the release queue
--- confirms the number at the merge slot. A renumber changes this file's name,
+-- 0114 at journal idx 111, after 0113 (supplier arrivals), the last of the
+-- Day Board stack's three after master's 0111. A renumber changes this file's name,
 -- this line, and the journal entry's tag, idx and `when`. Its `when` must be
 -- strictly later than the entry before it: drizzle applies a migration only
 -- when its `when` is later than the last one applied, so an equal value is
