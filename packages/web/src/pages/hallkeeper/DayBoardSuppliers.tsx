@@ -65,15 +65,26 @@ type OpenForm =
   | { readonly kind: "add"; readonly key: string }
   | { readonly kind: "change"; readonly id: string; readonly revision: number; readonly name: string };
 
+/** An open form as it is kept, with the board day and booking it is for. */
+interface KeptForm {
+  readonly form: OpenForm;
+  readonly draft: Draft | null;
+  readonly boardDate: string;
+  readonly bookingId: string;
+  /** The booking's title, to say what left the day if it does. */
+  readonly bookingTitle: string;
+}
+
 /**
  * The office's open forms, kept above the booking's panel by board day and
  * booking (formKey), each with what is typed in it once anything is. A panel
  * drawn afresh, as when the board reads its day again once the venue's night
  * hours arrive, or a slot closed and opened again, opens the same form as it
  * was left, an add with the key it is saved with. A form is let go when it is
- * cancelled or its change is made.
+ * cancelled or its change is made, or once its booking has left the day
+ * (formsOffTheDay).
  */
-export type SupplierForms = Map<string, { readonly form: OpenForm; readonly draft: Draft | null }>;
+export type SupplierForms = Map<string, KeptForm>;
 
 /** One store of open forms for as long as the board is open. */
 export function useSupplierForms(): SupplierForms {
@@ -84,6 +95,65 @@ export function useSupplierForms(): SupplierForms {
 /** Where a booking's open form is kept: one per board day and booking. */
 function formKey(boardDate: string, bookingId: string): string {
   return `${boardDate}|${bookingId}`;
+}
+
+/** Whether anything but space was typed into a form. */
+function anythingTyped(draft: Draft): boolean {
+  return [draft.supplierName, draft.category, draft.arrives, draft.leaves, draft.entrance, draft.contact, draft.note]
+    .some((value) => value.trim().length > 0);
+}
+
+/** What a form let go with its booking leaving the day had not saved, in the board's words. */
+export interface FormOffTheDay {
+  readonly boardDate: string;
+  readonly words: string;
+}
+
+/**
+ * Lets go of the forms kept for a board day whose booking is no longer on it
+ * (moved to another day in the Diary, cancelled, released): the panel that
+ * would have said the change was not saved closed with the booking's slot.
+ * Says what each held, for the page's left-the-day notices: a change form
+ * always, an add form when anything was typed into it. Kept, a change form
+ * would come back from its old copy if the booking came back to the day, and
+ * its Save be refused as stale.
+ */
+export function formsOffTheDay(forms: SupplierForms, boardDate: string, onTheDay: ReadonlySet<string>): readonly FormOffTheDay[] {
+  const left: FormOffTheDay[] = [];
+  for (const [key, kept] of forms) {
+    if (kept.boardDate !== boardDate || onTheDay.has(kept.bookingId)) continue;
+    forms.delete(key);
+    const gone = `${kept.bookingTitle} is no longer on this day`;
+    if (kept.form.kind === "change") {
+      left.push({ boardDate, words: `${gone}, so the change to ${kept.form.name} was not saved.` });
+    } else if (kept.draft !== null && anythingTyped(kept.draft)) {
+      const named = kept.draft.supplierName.trim();
+      left.push({ boardDate, words: `${gone}, so ${named.length > 0 ? named : "the supplier being added"} was not added.` });
+    }
+  }
+  return left;
+}
+
+/**
+ * A form let go when its booking left the day, said among the page's
+ * left-the-day notices until put away. Its words are its OK's description,
+ * and the list's live region says them as the notice arrives. The closing
+ * panel took the keyboard's place with it: it comes here, unless it had gone
+ * elsewhere.
+ */
+export function FormLeftTheDay({ words, onDismiss }: { readonly words: string; readonly onDismiss: () => void }): ReactElement {
+  const id = useId();
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) okRef.current?.focus();
+  }, []);
+  return (
+    <div className="dayboard-notice dayboard-moved-off">
+      <p className="dayboard-moved-off-head" id={id}>{words}</p>
+      <button ref={okRef} type="button" className="dayboard-button dayboard-moved-off-ack" aria-describedby={id} onClick={onDismiss}>OK</button>
+    </div>
+  );
 }
 
 /**
@@ -306,14 +376,15 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const keptAt = formKey(boardDate, slot.bookingId);
   const kept = forms.get(keptAt);
   const [editing, setOpen] = useState<Editing>(() => kept?.form ?? null);
+  const keeping = (form: OpenForm, draft: Draft | null): KeptForm => ({ form, draft, boardDate, bookingId: slot.bookingId, bookingTitle: slot.title });
   const setEditing = (next: Editing): void => {
     if (next === null) forms.delete(keptAt);
-    else forms.set(keptAt, { form: next, draft: null });
+    else forms.set(keptAt, keeping(next, null));
     setOpen(next);
   };
   /** What is typed in the open form, kept with it while it is the one open. */
   const keepDraft = (form: OpenForm) => (draft: Draft): void => {
-    if (forms.get(keptAt)?.form === form) forms.set(keptAt, { form, draft });
+    if (forms.get(keptAt)?.form === form) forms.set(keptAt, keeping(form, draft));
   };
   /** What was typed in a form before the panel was drawn afresh, if anything. */
   const typed = (form: OpenForm): Draft | null => (kept?.form === form ? kept.draft : null);
@@ -379,10 +450,12 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     && !bookingOnBoardDay(slot, dueDay(arrival), dayBoundaryHour, timeZone));
 
   // A change form open on a supplier that reads which stand no longer hold
-  // (a colleague removed them, a move took them off the day) closes; the
-  // booking's line says the change was not saved, and the keyboard goes to
-  // "Add a supplier". Not while its own Save is out, whose answer closes it,
-  // nor from a read that failed or is not in yet, the booking's included.
+  // (a colleague removed them, a move took them off the day while the booking
+  // stays on it) closes; the booking's line says the change was not saved,
+  // and the keyboard goes to "Add a supplier". Not while its own Save is out,
+  // whose answer closes it, nor from a read that failed or is not in yet, the
+  // booking's included. A booking that leaves the day takes this panel with
+  // its slot; the page says so instead (formsOffTheDay).
   const bookingReadPending = actions.ofBooking !== null && (ofBooking === null || ofBooking.status === "loading");
   const lost = changing !== null && actions.status === "ready" && !bookingReadPending && saving !== changing.id
     && !arrivals.some((arrival) => arrival.id === changing.id)

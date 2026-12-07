@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SupplierArrival } from "@omnitwin/types";
-import { SuppliersSection, type SupplierForms, type SupplierTaps } from "../DayBoardSuppliers.js";
+import { SuppliersSection, formsOffTheDay, type SupplierForms, type SupplierTaps } from "../DayBoardSuppliers.js";
 import type { DayBoundary } from "../lib/board-day.js";
 import type { DayBoardSlot } from "../lib/day-board-state.js";
 import { newArrivalKey, type AddOutcome, type ArrivalOutcome, type SupplierArrivalsApi } from "../lib/use-supplier-arrivals.js";
@@ -697,6 +697,27 @@ describe("SuppliersSection", () => {
     expect(api.refresh).toHaveBeenCalled();
     view.rerender(<SuppliersSection {...props} actions={{ ...api, reading: true }} />);
     expect(screen.getByRole("button", { name: "Try again" }).getAttribute("aria-busy")).toBe("true");
+  });
+});
+
+describe("formsOffTheDay", () => {
+  it("lets go of the forms of a booking no longer on the day, saying what a change or a typed add held, and keeps the rest", () => {
+    const empty = { supplierName: "", category: "", arrives: "", leaves: "", entrance: "", contact: "", note: "" };
+    const forms: SupplierForms = new Map([
+      ["2026-11-14|a", { form: { kind: "change", id: BAND, revision: 1, name: "Govan Hire" }, draft: null, boardDate: "2026-11-14", bookingId: "a", bookingTitle: "Wedding" }],
+      ["2026-11-14|b", { form: { kind: "add", key: "k1" }, draft: { ...empty, supplierName: "Ferry Road Cakes" }, boardDate: "2026-11-14", bookingId: "b", bookingTitle: "Lunch" }],
+      ["2026-11-14|c", { form: { kind: "add", key: "k2" }, draft: { ...empty, note: "  " }, boardDate: "2026-11-14", bookingId: "c", bookingTitle: "Supper" }],
+      ["2026-11-14|d", { form: { kind: "add", key: "k3" }, draft: { ...empty, note: "Side door" }, boardDate: "2026-11-14", bookingId: "d", bookingTitle: "Talk" }],
+      ["2026-11-14|e", { form: { kind: "change", id: FLOWERS, revision: 2, name: "Thistle & Fern" }, draft: null, boardDate: "2026-11-14", bookingId: "e", bookingTitle: "Ball" }],
+      ["2026-11-15|a", { form: { kind: "change", id: BAND, revision: 1, name: "Govan Hire" }, draft: null, boardDate: "2026-11-15", bookingId: "a", bookingTitle: "Wedding" }],
+    ]);
+    expect(formsOffTheDay(forms, "2026-11-14", new Set(["e"]))).toEqual([
+      { boardDate: "2026-11-14", words: "Wedding is no longer on this day, so the change to Govan Hire was not saved." },
+      { boardDate: "2026-11-14", words: "Lunch is no longer on this day, so Ferry Road Cakes was not added." },
+      { boardDate: "2026-11-14", words: "Talk is no longer on this day, so the supplier being added was not added." },
+    ]);
+    // Nothing typed was lost with the supper; the ball is still on the day; Sunday's form is Sunday's.
+    expect([...forms.keys()]).toEqual(["2026-11-14|e", "2026-11-15|a"]);
   });
 });
 

@@ -158,10 +158,17 @@ arrival is the floor's record of the door.
   left; Cancel, or a change made, lets it go. A supplier whose change form is
   open stays listed while the day's read holds them, even past the rules
   above (a late window that ends meanwhile). Once a read that stands no
-  longer holds them (a colleague removed them, a move took them off the day,
-  their booking left the board), the form closes, the booking's line says
+  longer holds them (a colleague removed them, a move took them off the day
+  while the booking stays on it), the form closes, the booking's line says
   the change was not saved, and the keyboard goes to "Add a supplier"; a
-  Save already out is left to its own answer.
+  Save already out is left to its own answer. When the booking itself leaves
+  the day (moved in the Diary, cancelled), its panel closes with its slot:
+  once the day's read stands, the page lets every form kept for it that day
+  go and says so among the left-the-day notices ("Dinner is no longer on
+  this day, so the change to Govan Hire was not saved", or for an add with
+  anything typed, "... was not added"), until its OK puts it away; the
+  keyboard comes to that OK if the closing panel dropped it. The forms and
+  these notices last as long as the page.
 
 ## Limits in this release
 

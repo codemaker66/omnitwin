@@ -61,7 +61,7 @@ import { useWakeLock } from "./lib/use-wake-lock.js";
 import { driftOffset } from "./lib/burn-in-drift.js";
 import { RoomRow, Scale, StateIcon } from "./DayBoardRooms.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
-import { useSupplierForms, useSupplierTaps } from "./DayBoardSuppliers.js";
+import { FormLeftTheDay, formsOffTheDay, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
 import {
   DayBoardSlotRequestsContext,
   type SlotRequestsComponent,
@@ -514,6 +514,24 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     const truncated = floor.byEvent.get(eventId)?.truncated === true;
     return [{ eventId, title, changes, movedOff, truncated, surface: `left:${eventId}` }];
   }), [seenToday, onBoard, floor.byEvent, range]);
+  // A supplier form kept for a booking that has left the day closed with the
+  // booking's slot, whose panel can no longer say the change was not saved:
+  // once the day's read stands, the page says it among the left-the-day
+  // notices, until put away, and lets the form go.
+  const [formsLeft, setFormsLeft] = useState<readonly (FormOffTheDay & { readonly id: number })[]>([]);
+  const formsLeftCount = useRef(0);
+  useEffect(() => {
+    if (wall || board === null || data === null) return;
+    const onTheDay = new Set(board.lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId)));
+    const left = formsOffTheDay(supplierForms, shownDate, onTheDay);
+    if (left.length === 0) return;
+    const stamped = left.map((entry) => {
+      formsLeftCount.current += 1;
+      return { ...entry, id: formsLeftCount.current };
+    });
+    setFormsLeft((current) => [...current, ...stamped]);
+  }, [wall, board, data, shownDate, supplierForms]);
+  const formsLeftHere = formsLeft.filter((entry) => entry.boardDate === shownDate);
   // Where the keyboard goes when a notice it was in leaves the page: the
   // day's sentence, or the board's title on a day with none.
   const sentenceRef = useRef<HTMLParagraphElement>(null);
@@ -883,23 +901,37 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what
           concerns the day stays here until the floor has it. */}
-      <LeftTheDayList count={leftTheDay.length} focusAfter={focusTheDay} spoken={leftTheDay.map((entry) => `${entry.title} ${leftWords(entry.movedOff)}`)}>
-        {leftTheDay.map((entry) => (
-          <LeftTheDay
-            key={entry.eventId}
-            title={entry.title}
-            movedOff={entry.movedOff}
-            changes={entry.changes}
-            truncated={entry.truncated}
-            timeZone={timeZone}
-            nowMs={nowMs}
-            onAcknowledge={acknowledgesChanges
-              ? () => { void floor.acknowledge(entry.surface, entry.eventId, entry.changes.map((change) => change.id)); }
-              : null}
-            sending={floor.sending.has(entry.surface)}
-            note={floor.notes.get(entry.surface) ?? null}
-          />
-        ))}
+      <LeftTheDayList
+        count={leftTheDay.length + formsLeftHere.length}
+        focusAfter={focusTheDay}
+        spoken={[...leftTheDay.map((entry) => `${entry.title} ${leftWords(entry.movedOff)}`), ...formsLeftHere.map((entry) => entry.words)]}
+      >
+        {[
+          ...leftTheDay.map((entry) => (
+            <LeftTheDay
+              key={entry.eventId}
+              title={entry.title}
+              movedOff={entry.movedOff}
+              changes={entry.changes}
+              truncated={entry.truncated}
+              timeZone={timeZone}
+              nowMs={nowMs}
+              onAcknowledge={acknowledgesChanges
+                ? () => { void floor.acknowledge(entry.surface, entry.eventId, entry.changes.map((change) => change.id)); }
+                : null}
+              sending={floor.sending.has(entry.surface)}
+              note={floor.notes.get(entry.surface) ?? null}
+            />
+          )),
+          // A supplier form whose booking left the day: said until put away.
+          ...formsLeftHere.map((entry) => (
+            <FormLeftTheDay
+              key={`form:${String(entry.id)}`}
+              words={entry.words}
+              onDismiss={() => { setFormsLeft((current) => current.filter((item) => item.id !== entry.id)); }}
+            />
+          )),
+        ]}
       </LeftTheDayList>
     </>
   );

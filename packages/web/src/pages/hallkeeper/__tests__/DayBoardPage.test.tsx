@@ -2629,6 +2629,45 @@ describe("DayBoardPage: who comes to the building", () => {
     expect(arrivalsApi.listBooking).toHaveBeenCalledWith(VENUE, DINNER);
   });
 
+  it("says among the left-the-day notices that a change open on a supplier was not saved when its booking leaves the day, and brings the keyboard there", async () => {
+    const user = useAuthStore.getState().user;
+    if (user === null) throw new Error("Expected test user");
+    useAuthStore.getState().setUser({ ...user, role: "admin" });
+    let moved = false;
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture(moved ? day().filter((entry) => entry.id !== DINNER) : day())));
+    arrivalsApi.list.mockResolvedValue([arrival(FLOWERS, "Govan Hire", 30)]);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
+    const section = await screen.findByRole("region", { name: "Suppliers" });
+    fireEvent.click(within(section).getByRole("button", { name: "Change Govan Hire" }));
+    const note = within(screen.getByRole("form", { name: "Change Govan Hire" })).getByLabelText("Note");
+    act(() => { note.focus(); });
+    fireEvent.change(note, { target: { value: "Two vans, use the lane" } });
+    // A colleague moves the dinner to tomorrow in the Diary; the board reads the day again.
+    moved = true;
+    act(() => { liveUpdate.current?.(); });
+    await waitFor(() => { expect(screen.queryByRole("region", { name: "Suppliers" })).toBeNull(); });
+    const words = "Dinner is no longer on this day, so the change to Govan Hire was not saved.";
+    const said = await screen.findByText((_, element) => element?.tagName === "P" && element.textContent === words);
+    // Announced by the notices' live region; the keyboard is on its OK, which the words describe.
+    expect(screen.getAllByRole("status").some((element) => element.textContent === words)).toBe(true);
+    const box = said.closest(".dayboard-moved-off");
+    if (!(box instanceof HTMLElement)) throw new Error("expected the notice");
+    const ok = within(box).getByRole("button", { name: "OK" });
+    await waitFor(() => { expect(document.activeElement).toBe(ok); });
+    expect(ok.getAttribute("aria-describedby")).toBe(said.id);
+    // Put away, the keyboard goes to the day's sentence.
+    fireEvent.click(ok);
+    await waitFor(() => { expect(document.querySelector(".dayboard-moved-off")).toBeNull(); });
+    await waitFor(() => { expect(document.activeElement?.classList.contains("dayboard-summary") === true || document.activeElement?.id === "dayboard-title").toBe(true); });
+    // The dinner comes back: its panel opens with no form from before, which would be refused as stale.
+    moved = false;
+    act(() => { liveUpdate.current?.(); });
+    const again = await screen.findByRole("region", { name: "Suppliers" });
+    expect(within(again).queryByRole("form", { name: "Change Govan Hire" })).toBeNull();
+    expect(within(again).getByRole("button", { name: "Change Govan Hire" })).toBeTruthy();
+  });
+
   it("offers the door only on today's board", async () => {
     const tomorrow = dayRange(1);
     const noon = Date.parse(tomorrow.from) + 12 * 3_600_000;
