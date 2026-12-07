@@ -27,7 +27,7 @@ import { useSlotRequests } from "../../components/requests/requests-context.js";
 import { listensForFloorRequests } from "../../lib/requests-live.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
-import { LeftTheDay, LeftTheDayList } from "./DayBoardChanges.js";
+import { LeftTheDay, LeftTheDayList, leftWords } from "./DayBoardChanges.js";
 import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRounds, UNSTAFFED_HORIZON_MS } from "./lib/turn-round-crew.js";
 import { useRotaDay } from "./lib/use-rota-day.js";
 import { arrivalNotices, arrivalParts } from "./lib/supplier-notices.js";
@@ -881,7 +881,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what
           concerns the day stays here until the floor has it. */}
-      <LeftTheDayList count={leftTheDay.length} focusAfter={focusTheDay}>
+      <LeftTheDayList count={leftTheDay.length} focusAfter={focusTheDay} spoken={leftTheDay.map((entry) => `${entry.title} ${leftWords(entry.movedOff)}`)}>
         {leftTheDay.map((entry) => (
           <LeftTheDay
             key={entry.eventId}

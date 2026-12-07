@@ -171,9 +171,19 @@ export function turnRoundCrew(
   };
 }
 
-/** Whether the rota plans setup on the day shown: a published setup shift that touches it. */
+/** A setup shift the rota planned: published, or published and since called off (a sick call). */
+function plannedSetup(shift: RotaShift): boolean {
+  return shift.role === "setup" && (shift.status === "published" || shift.status === "cancelled");
+}
+
+/**
+ * Whether the rota plans setup on the day shown: a setup shift, published or
+ * since called off, that touches it. A day whose only setup shift was called
+ * off still plans setup, with nobody on it, so the board says so rather than
+ * going silent; who counts is still isSetup's, published shifts only.
+ */
 export function rostersSetup(shifts: readonly RotaShift[], range: { readonly fromMs: number; readonly toMs: number }): boolean {
-  return shifts.some((shift) => isSetup(shift)
+  return shifts.some((shift) => plannedSetup(shift)
     && Date.parse(shift.startsAt) < range.toMs
     && Date.parse(shift.endsAt) > range.fromMs);
 }

@@ -199,7 +199,9 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       } catch (err) {
         const elsewhere = settledElsewhere(err);
         if (elsewhere === null) {
-          failure = err instanceof Error && err.message.trim() !== "" ? err.message : "the server did not take it";
+          // Without its own closing full stop: the sentence around it adds one.
+          const words = err instanceof Error ? err.message.trim().replace(/[.\s]+$/u, "") : "";
+          failure = words !== "" ? words : "the server did not take it";
           break;
         }
         // Replaced by a newer change, no longer needing it, or gone: settled
@@ -261,7 +263,9 @@ type Lanes = readonly {
     readonly bookingId: string;
     readonly eventId: string | null;
     readonly title: string;
-    readonly phases: readonly { readonly id: string }[];
+    readonly startsAtMs: number;
+    readonly endsAtMs: number;
+    readonly phases: readonly { readonly id: string; readonly startsAt: string; readonly endsAt: string }[];
   }[];
 }[];
 
@@ -313,13 +317,17 @@ export function movedOffDay(change: FloorChange, day: { readonly fromMs: number;
 /**
  * The changes that concern each slot, by booking. A change names its source:
  * a booking moved in the Diary concerns that booking's slot, a phase edited
- * concerns the slot that holds the phase, and a change with no place of its
+ * concerns the slots of its event in its room whose hours it overlaps (each
+ * such slot, when it falls between them), and a change with no place of its
  * own (an edit to the event itself, its guests, hours or details; a booking
  * still an enquiry; a phase no slot holds) concerns every slot of the event on
  * the day. So a wedding across three rooms shows its dinner's move only on
  * the dinner. A booking or phase seen on this day and no longer on it (moved
- * away, or gone) speaks on the event's slots that remain; one never seen on
- * this day is left to its own day's board.
+ * away, or gone) speaks on the event's slots that remain, when the server
+ * places its change on this day: a Diary move is placed on every day its run
+ * touched; a phase only by where it stands now, so a phase moved to another
+ * day is told on that day alone (a stated limit). One never seen on this day
+ * is left to its own day's board.
  */
 export function floorChangesBySlot(
   lanes: Lanes,
@@ -335,6 +343,19 @@ export function floorChangesBySlot(
     for (const phase of slot.phases) own.add(phase.id);
     owners.set(slot.eventId, own);
   }
+  // Each slot lists every phase of its event in its room that day, so a lunch
+  // and a dinner in one room share them. A phase's change is the slots' whose
+  // hours it overlaps; one that overlaps none of them (a setup before, a
+  // clear-down after) stays on each, since a guess could hide it from its own.
+  const overlapping = new Map<string, Set<string>>();
+  for (const slot of slots) {
+    for (const phase of slot.phases) {
+      if (Date.parse(phase.startsAt) >= slot.endsAtMs || slot.startsAtMs >= Date.parse(phase.endsAt)) continue;
+      const held = overlapping.get(phase.id) ?? new Set<string>();
+      held.add(slot.bookingId);
+      overlapping.set(phase.id, held);
+    }
+  }
   const result = new Map<string, FloorChange[]>();
   for (const slot of slots) {
     if (slot.eventId === null) continue;
@@ -343,7 +364,9 @@ export function floorChangesBySlot(
     if (entry === undefined) continue;
     const day = changesForDay(eventId, entry, seen);
     const named = owners.get(eventId) ?? new Set<string>();
-    const mine = new Set([slot.bookingId, ...slot.phases.map((phase) => phase.id)]);
+    const mine = new Set([slot.bookingId, ...slot.phases
+      .filter((phase) => overlapping.get(phase.id)?.has(slot.bookingId) ?? true)
+      .map((phase) => phase.id)]);
     result.set(slot.bookingId, day.filter((change) => hasNoPlace(eventId, change) || mine.has(change.sourceId) || !named.has(change.sourceId)));
   }
   return result;

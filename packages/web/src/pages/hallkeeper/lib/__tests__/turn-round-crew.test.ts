@@ -169,6 +169,8 @@ describe("turnRoundCrew", () => {
     // A setup shift on the Monday of the same week says nothing of Saturday.
     expect(rostersSetup([shift({ startsAt: "2026-11-09T09:00:00.000Z", endsAt: "2026-11-09T12:00:00.000Z" })], saturday)).toBe(false);
     expect(rostersSetup([shift({ spaceId: SALOON, staffMemberId: JAMIE })], saturday)).toBe(true);
+    // The day's only setup shift called off (a sick call): setup is still planned, with nobody on it.
+    expect(rostersSetup([shift({ staffMemberId: JAMIE, status: "cancelled" })], saturday)).toBe(true);
   });
 });
 

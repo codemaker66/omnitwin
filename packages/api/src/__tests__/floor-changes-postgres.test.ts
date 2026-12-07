@@ -396,6 +396,8 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
       await waitingOnLocks();
       await floorDesk.query("COMMIT");
     } finally {
+      // A case that fails mid-way returns no client to the pool inside a transaction.
+      await floorDesk.query("ROLLBACK").catch(() => undefined);
       floorDesk.release();
     }
     expect(await moving).toMatchObject({ ok: true });
@@ -405,6 +407,37 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     expect(feed.waiting.map((row) => [row.beforeSummary, row.afterSummary])).toEqual([
       [`Grand Hall, ${hoursOf(start, 1)}`, `Grand Hall, ${hoursOf(start, 2)}`],
     ]);
+  });
+
+  it("takes the event before its changes on a move of the end alone, as Got it does", async () => {
+    const start = evening(11);
+    const f = await venue(start, new Date(start.getTime() + 5 * HOUR));
+    expect((await updateBookingCore(db, f.actor, f.ink.id, shifted(start, 1))).ok).toBe(true);
+    const [first] = (await feedOf(f.eventId)).waiting;
+    if (first === undefined) throw new Error("The first move was not recorded");
+    const holder = await pool.connect();
+    let moving: Promise<unknown> = Promise.resolve();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [f.eventId]);
+      moving = updateBookingCore(db, f.actor, f.ink.id, { endsAt: new Date(start.getTime() + 6.5 * HOUR).toISOString() });
+      await waitingOnLocks();
+      // Waiting on the event, the move holds none of its changes: Got it can still take one.
+      const desk = await pool.connect();
+      try {
+        await desk.query("BEGIN");
+        expect((await desk.query("SELECT id FROM event_plan_changes WHERE id = $1 FOR UPDATE NOWAIT", [first.id])).rowCount).toBe(1);
+        await desk.query("ROLLBACK");
+      } finally {
+        await desk.query("ROLLBACK").catch(() => undefined);
+        desk.release();
+      }
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+    expect(await moving).toMatchObject({ ok: true });
   });
 
   it("answers an acknowledgement that waited for a fold of its change with the newer change, and never acknowledges both", async () => {
@@ -424,8 +457,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     await held.entered;
     const acknowledging = server.inject({ method: "POST", url: `/events/${f.eventId}/change-acknowledgements`,
       headers: headers(f, "hallkeeper"), payload: { changeId: first.id } });
-    await waitingOnLocks();
-    held.release();
+    try {
+      await waitingOnLocks();
+    } finally {
+      // A poll that fails still lets the held transaction go.
+      held.release();
+    }
     const [moved, ack] = await Promise.all([moving, acknowledging]);
     expect(moved.ok).toBe(true);
 
@@ -472,8 +509,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     });
     await held.entered;
     const reproposing = proposeWindowCore(db, proposer, eventId, { ...window, idempotencyKey: randomUUID() });
-    await waitingOnLocks();
-    held.release();
+    try {
+      await waitingOnLocks();
+    } finally {
+      // A poll that fails still lets the held transaction go.
+      held.release();
+    }
     const [office, again] = await Promise.all([officeMove, reproposing]);
     expect(office.ok && again.ok).toBe(true);
 
@@ -695,6 +736,30 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     expect(await sourcesOn(new Date(thursday.getTime() + 2 * DAY))).toEqual([]);
   });
 
+  it("places a move on every day the floor was shown in its run: a day it went to and came back from, and a day folded through", async () => {
+    const sourcesOn = async (f: Fixture, at: Date) => ((await awaiting(f, "hallkeeper", [f.eventId], dayOf(at)))[0]?.changes ?? [])
+      .map((change) => change.sourceId);
+    // Friday's dinner goes to Saturday, whose board shows it and whose bell is read, then back to Friday.
+    const friday = evening(28);
+    const back = await venue(friday, new Date(friday.getTime() + 4 * HOUR));
+    expect((await updateBookingCore(db, back.actor, back.ink.id, shifted(friday, 24, 4))).ok).toBe(true);
+    const [away] = (await feedOf(back.eventId)).waiting;
+    if (away === undefined) throw new Error("The move to Saturday was not recorded");
+    await readBell(back, away.id);
+    expect((await updateBookingCore(db, back.actor, back.ink.id, shifted(friday, 0, 4))).ok).toBe(true);
+    // Saturday's board showed it there, so the move back is Saturday's to tell as well as Friday's.
+    expect(await sourcesOn(back, new Date(friday.getTime() + DAY))).toEqual([back.ink.id]);
+    expect(await sourcesOn(back, friday)).toEqual([back.ink.id]);
+
+    // Friday to Saturday, then on to Sunday before anyone acknowledges: one change, from Friday to Sunday.
+    const other = evening(31);
+    const folded = await venue(other, new Date(other.getTime() + 4 * HOUR));
+    expect((await updateBookingCore(db, folded.actor, folded.ink.id, shifted(other, 24, 4))).ok).toBe(true);
+    expect((await updateBookingCore(db, folded.actor, folded.ink.id, shifted(other, 48, 4))).ok).toBe(true);
+    expect(await sourcesOn(folded, new Date(other.getTime() + DAY))).toEqual([folded.ink.id]);
+    expect(await sourcesOn(folded, new Date(other.getTime() + 3 * DAY))).toEqual([]);
+  });
+
   it("answers a board's day that is not a day plainly", async () => {
     const start = evening(27);
     const f = await venue(start, new Date(start.getTime() + 4 * HOUR));
@@ -802,8 +867,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     });
     await held.entered;
     const opening = server.inject({ method: "PATCH", url: `/notifications/${bell?.id ?? ""}/read`, headers: headers(f, "hallkeeper") });
-    await waitingOnLocks();
-    held.release();
+    try {
+      await waitingOnLocks();
+    } finally {
+      // A poll that fails still lets the held transaction go.
+      held.release();
+    }
     const [undone, opened] = await Promise.all([undo, opening]);
     expect(undone.ok).toBe(true);
     expect(opened.statusCode, opened.body).toBe(404);

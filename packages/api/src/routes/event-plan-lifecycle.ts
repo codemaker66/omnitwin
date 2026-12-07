@@ -281,6 +281,17 @@ const movedBooking = alias(bookings, "moved_booking");
 const changedPhase = alias(eventPhases, "changed_phase");
 const BOARD_BOOKING = "board_booking";
 const boardBooking = alias(bookings, BOARD_BOOKING);
+const SHOWN_MOVE = "shown_move";
+const shownMove = alias(eventPlanChanges, SHOWN_MOVE);
+
+/**
+ * A change's source as a uuid, where its text is one in the form a uuid is
+ * written back as text (a source is named as text; its kind says what it
+ * is). So each join finds its booking or phase by primary key, where joining
+ * on id::text read every row; text in any other form joins nothing, as it
+ * matched nothing as text. The cast stays behind its test inside the case.
+ */
+const sourceAsUuid = sql`(case when ${eventPlanChanges.sourceId} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ${eventPlanChanges.sourceId}::uuid end)`;
 
 interface BoardDay { readonly from: Date; readonly to: Date }
 
@@ -323,8 +334,10 @@ function changeHasNoPlace(day: BoardDay | null): SQL {
 
 /**
  * Whether a waiting change is placed on the board's day: a Diary move where
- * the floor last knew its booking, where the move put it, or where the
- * booking stands now; a phase by its room's time that day.
+ * the floor last knew its booking, where the move put it, where the booking
+ * stands now, or wherever a told move of its run put it, since that day's
+ * board showed it there (a move back's Was; a day a fold passed through);
+ * a phase by its room's time that day.
  */
 function changeIsPlacedOn(day: BoardDay): SQL {
   return sql`(case
@@ -332,6 +345,12 @@ function changeIsPlacedOn(day: BoardDay): SQL {
       ${onDay(eventPlanChanges.moveKnownStartsAt, eventPlanChanges.moveKnownEndsAt, day)}
       or ${onDay(eventPlanChanges.moveToStartsAt, eventPlanChanges.moveToEndsAt, day)}
       or (${movedBooking.deletedAt} is null and ${onDay(movedBooking.startsAt, movedBooking.endsAt, day)})
+      or exists (
+        select 1 from ${eventPlanChanges} as ${sql.identifier(SHOWN_MOVE)}
+        where ${shownMove.moveChainId} = ${outerColumn(eventPlanChanges.moveChainId)}
+          and ${shownMove.moveTold} = true
+          and ${onDay(shownMove.moveToStartsAt, shownMove.moveToEndsAt, day)}
+      )
     )
     when ${changedPhase.startsAt} is not null then ${onDay(changedPhase.startsAt, phaseEnds, day)}
     else false
@@ -380,9 +399,8 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
       waitingOnEvent: sql<number>`(count(*) over (partition by ${eventPlanChanges.eventId}))::int`.as("waiting_on_event"),
     })
       .from(eventPlanChanges)
-      // A source is named as text (its kind says what it is): matched as text.
-      .leftJoin(movedBooking, and(isNotNull(eventPlanChanges.moveChainId), eq(sql`${movedBooking.id}::text`, eventPlanChanges.sourceId)))
-      .leftJoin(changedPhase, and(isNull(eventPlanChanges.moveChainId), eq(sql`${changedPhase.id}::text`, eventPlanChanges.sourceId)))
+      .leftJoin(movedBooking, and(isNotNull(eventPlanChanges.moveChainId), eq(movedBooking.id, sourceAsUuid)))
+      .leftJoin(changedPhase, and(isNull(eventPlanChanges.moveChainId), eq(changedPhase.id, sourceAsUuid)))
       .where(and(
         inArray(eventPlanChanges.eventId, readable),
         eq(eventPlanChanges.sourceKind, "event"),

@@ -144,8 +144,9 @@ export async function rotaRoutes(server: FastifyInstance, opts: { db: Database }
   // given. With view=floor an administrator reads only what the floor reads
   // (the Day Board on a shared screen): published and cancelled shifts, with
   // their notes and who last changed them, and each person's name,
-  // employment type and skills (the active team, and anyone else on a shift
-  // that week); never records, leave, warnings, drafts, rooms or accounts.
+  // employment type, skills, whether they are active and whether they have
+  // an account (the active team, and anyone else on a shift that week); never
+  // records, leave, warnings, drafts, rooms or accounts.
   // It never widens what a reader may see.
   server.get("/week", { preHandler: [authenticate] }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");

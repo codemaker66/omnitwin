@@ -399,6 +399,29 @@ describe("changeoverBetween: which parts of the room change", () => {
     ]);
   });
 
+  it("takes the frame's middle from the next layout's outline, not the earlier one's", () => {
+    // The same room drawn two ways: centred on the origin, and as its floor
+    // was surveyed (z from -3.7 to 9.0). The lectern brought from store is
+    // placed in the parts of the room the next sheet uses.
+    const centred = [{ x: -5.7, z: -6.35 }, { x: 5.7, z: -6.35 }, { x: 5.7, z: 6.35 }, { x: -5.7, z: 6.35 }];
+    const drawn = [{ x: -5.7, z: -3.7 }, { x: 5.7, z: -3.7 }, { x: 5.7, z: 9 }, { x: -5.7, z: 9 }];
+    const lectern: Piece = { ...chair(0, -3), assetDefinitionId: LECTERN, name: "Lectern", category: "lectern" };
+    const room = (outline: readonly { x: number; z: number }[], pieces: readonly Piece[]): HallkeeperSheetV2 => {
+      const base = sheet({ rows: [], plan: pieces });
+      return {
+        ...base,
+        space: { ...base.space, name: "Robert Adam Room", widthM: 11.4, lengthM: 12.7 },
+        floorPlan: { coordinateSpace: "real_m_v1", outline: [...outline], objects: [...pieces] },
+      };
+    };
+    expect(zoneChanges(changeoverBetween(FROM, TO, room(centred, []), room(drawn, [lectern])))).toEqual([
+      { name: "Lectern", zone: "North wall", before: 0, after: 1 },
+    ]);
+    expect(zoneChanges(changeoverBetween(FROM, TO, room(drawn, []), room(centred, [lectern])))).toEqual([
+      { name: "Lectern", zone: "Perimeter", before: 0, after: 1 },
+    ]);
+  });
+
   it("gives dressing no parts of the room: each booking clears its own and lays the next's", () => {
     const changeover = changeoverBetween(FROM, TO, generated(rounds(6, 10)), generated(rounds(12, 10)));
     const linen = changeover.items.find((item) => item.isAccessory);
