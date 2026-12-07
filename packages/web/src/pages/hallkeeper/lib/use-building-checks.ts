@@ -12,8 +12,10 @@ import { getBuildingChecks, markBuildingCheck, replaceBuildingChecks, unmarkBuil
 // knew and says so. A tick answers with the check as it now stands; a read
 // that set out before a tick landed is read again rather than painted, so it
 // never unticks the box. A list is saved from the list its editor opened on,
-// so a colleague's newer list is refused ("stale"), never overwritten. Why a
-// change failed is kept against its check (or its list), for that day only.
+// so a colleague's newer list is refused ("stale"), never overwritten; until
+// a read made after the refusal lands, the hook says so, and says if that read
+// fails. Why a change failed is kept against its check (or its list), for
+// that day only.
 // ---------------------------------------------------------------------------
 
 export const BUILDING_CHECKS_INTERVAL_MS = 60_000;
@@ -35,6 +37,13 @@ export interface BuildingChecksApi {
   readonly busy: ReadonlySet<string>;
   /** Why the last change to a check, or a list, could not be made, on this day. */
   readonly failures: ReadonlyMap<string, string>;
+  /**
+   * Changes refused as stale, by their check's id or their list's `listKey`,
+   * until a read made after the refusal lands: "reading" while one is on its
+   * way, "failed" when the last could not be made. Until then the day held is
+   * the one the refusal was made against.
+   */
+  readonly rereading: ReadonlyMap<string, Rereading>;
   readonly refresh: () => void;
   readonly tick: (check: BuildingCheck, done: boolean) => Promise<CheckOutcome>;
   /** A list as it should be, saved from the ids the editor opened on. */
@@ -45,7 +54,11 @@ export interface BuildingChecksApi {
   ) => Promise<CheckOutcome>;
 }
 
+/** A read after a stale refusal: on its way, or failed. */
+export type Rereading = "reading" | "failed";
+
 const NO_FAILURES: ReadonlyMap<string, string> = new Map();
+const NO_REREADS: ReadonlyMap<string, Rereading> = new Map();
 
 /** Why it failed, in the board's words, without a closing full stop the sentence adds back. */
 function reason(error: unknown): string {
@@ -68,24 +81,51 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
   const refresh = useCallback(() => { setAttempt((count) => count + 1); }, []);
   /** Counts the changes that have landed, so a read that set out before one is not painted. */
   const landed = useRef(0);
+  /**
+   * Changes refused as stale on the day keyed, each by the number of its
+   * latest refusal, waiting for a read that sets out after it.
+   */
+  const awaiting = useRef<{ readonly key: string; readonly refusals: Map<string, number> }>({ key: "", refusals: new Map() });
+  const refusals = useRef(0);
+  const [rereads, setRereads] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, Rereading> }>({ key: "", byId: NO_REREADS });
+  const reread = useCallback((forKey: string, ids: readonly string[], state: Rereading | null) => {
+    if (ids.length === 0) return;
+    setRereads((current) => {
+      const byId = new Map(current.key === forKey ? current.byId : NO_REREADS);
+      for (const id of ids) {
+        if (state === null) byId.delete(id);
+        else byId.set(id, state);
+      }
+      return { key: forKey, byId };
+    });
+  }, []);
 
   useEffect(() => {
     if (venueId === null || key === "") return;
     const reading = new AbortController();
     const landedBefore = landed.current;
+    // The refusals this read answers: those made before it set out, and not
+    // made again since (a later one waits for a later read).
+    const answering = awaiting.current.key === key ? [...awaiting.current.refusals] : [];
+    const unanswered = (): string[] => answering.filter(([id, refusal]) => awaiting.current.refusals.get(id) === refusal).map(([id]) => id);
     setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", day: null, reading: true }));
+    reread(key, answering.map(([id]) => id), "reading");
     getBuildingChecks(venueId, day, reading.signal)
       .then((read) => {
         if (reading.signal.aborted) return;
         if (landed.current !== landedBefore) { refresh(); return; }
         setHeld({ key, status: "ready", day: read, reading: false });
+        const answered = unanswered();
+        for (const id of answered) awaiting.current.refusals.delete(id);
+        reread(key, answered, null);
       })
       .catch(() => {
         if (reading.signal.aborted) return;
         setHeld((current) => (current?.key === key ? { ...current, status: "failed", reading: false } : { key, status: "failed", day: null, reading: false }));
+        reread(key, unanswered(), "failed");
       });
     return () => { reading.abort(); };
-  }, [venueId, key, day, attempt, refresh]);
+  }, [venueId, key, day, attempt, refresh, reread]);
 
   useEffect(() => {
     if (key === "") return;
@@ -127,12 +167,20 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
       return "saved";
     } catch (error) {
       note(`Couldn’t ${verb}: ${reason(error)}.`);
+      const stale = error instanceof ApiError && error.status === 409;
+      // Refused as stale: the day held is the one refused, until a read made after this lands.
+      if (stale) {
+        if (awaiting.current.key !== forKey) awaiting.current = { key: forKey, refusals: new Map() };
+        refusals.current += 1;
+        awaiting.current.refusals.set(id, refusals.current);
+        reread(forKey, [id], "reading");
+      }
       refresh();
-      return error instanceof ApiError && error.status === 409 ? "stale" : "failed";
+      return stale ? "stale" : "failed";
     } finally {
       setBusy((current) => new Set([...current].filter((item) => item !== id)));
     }
-  }, [venueId, key, refresh]);
+  }, [venueId, key, refresh, reread]);
 
   const place = venueId ?? "";
   const tick = useCallback((check: BuildingCheck, done: boolean) => run(check.id, done ? "tick that" : "take that tick back", async (forKey) => {
@@ -173,6 +221,7 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
     day: mine?.day ?? null,
     busy,
     failures: failures.key === key ? failures.byId : NO_FAILURES,
+    rereading: rereads.key === key ? rereads.byId : NO_REREADS,
     refresh,
     tick,
     replace,

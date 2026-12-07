@@ -11,7 +11,7 @@ import {
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { formatInlineDay, formatWallTime, msToWallInput, wallInputToMs } from "../diary/lib/board-time.js";
 import type { BuildingDay, BuildingHold, BuildingMoment, LongHold } from "./lib/building-day.js";
-import { listKey, type BuildingChecksApi } from "./lib/use-building-checks.js";
+import { listKey, type BuildingChecksApi, type Rereading } from "./lib/use-building-checks.js";
 import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 
 // ---------------------------------------------------------------------------
@@ -115,12 +115,15 @@ function editorName(label: string, index: number): string {
   return label.trim().length > 0 ? `“${label}”` : `new check ${String(index + 1)}`;
 }
 
-function ListEditor({ kind, checks, busy, stale, onSave, onCancel }: {
+function ListEditor({ kind, checks, busy, stale, rereading, onReread, onSave, onCancel }: {
   readonly kind: BuildingCheckKind;
   readonly checks: readonly BuildingCheck[];
   readonly busy: boolean;
   /** A save was refused because a colleague changed the list meanwhile. */
   readonly stale: boolean;
+  /** Since that refusal, the list as it now stands is being read, or could not be: `checks` is still the list refused. */
+  readonly rereading: Rereading | undefined;
+  readonly onReread: () => void;
   /** The list as it should be, and the ids it was opened on, in order. */
   readonly onSave: (items: readonly { readonly id?: string; readonly label: string }[], expected: readonly string[]) => void;
   readonly onCancel: () => void;
@@ -173,6 +176,8 @@ function ListEditor({ kind, checks, busy, stale, onSave, onCancel }: {
   const words = KIND_WORDS[kind];
   const full = items.length >= BUILDING_CHECKS_MAX;
   const blank = (label: string): boolean => label.trim().length === 0;
+  // Saved over the list as it now stands, so not before that has been read.
+  const waiting = stale && rereading !== undefined;
   return (
     <form
       className="dayboard-checks-editor"
@@ -180,7 +185,7 @@ function ListEditor({ kind, checks, busy, stale, onSave, onCancel }: {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (busy) return;
+        if (busy || waiting) return;
         if (items.some((item) => blank(item.label))) {
           setProblem("Write each check, or take it off.");
           // The keyboard goes to the first check without words.
@@ -197,9 +202,20 @@ function ListEditor({ kind, checks, busy, stale, onSave, onCancel }: {
     >
       {stale && (
         <div className="dayboard-checks-stale">
-          <p>Someone else changed this list meanwhile. It now reads:</p>
-          <ol>{onList(checks).map((check) => <li key={check.id}>{check.label}</li>)}</ol>
-          <p>Your changes are kept below. Save again to put them in its place.</p>
+          {rereading === "reading" ? (
+            <ActivityStatus>Someone else changed this list meanwhile. Reading it as it now stands…</ActivityStatus>
+          ) : rereading === "failed" ? (
+            <>
+              <p>Someone else changed this list meanwhile, and it could not be read just now.</p>
+              <button type="button" className="dayboard-button" onClick={onReread}>Try again</button>
+            </>
+          ) : (
+            <>
+              <p>Someone else changed this list meanwhile. It now reads:</p>
+              <ol>{onList(checks).map((check) => <li key={check.id}>{check.label}</li>)}</ol>
+            </>
+          )}
+          <p>{waiting ? "Your changes are kept below. Save waits until the list has been read." : "Your changes are kept below. Save again to put them in its place."}</p>
         </div>
       )}
       <ol ref={listRef}>
@@ -239,7 +255,7 @@ function ListEditor({ kind, checks, busy, stale, onSave, onCancel }: {
       <p id={problemId} className="dayboard-checks-problem" role="status">{problem ?? ""}</p>
       <p className="dayboard-sr" role="status">{said}</p>
       <div className="dayboard-checks-editor-actions">
-        <button type="submit" className="dayboard-button is-primary" aria-busy={busy} aria-disabled={busy}>
+        <button type="submit" className="dayboard-button is-primary" aria-busy={busy} aria-disabled={busy || waiting}>
           {busy && <ActivityIndicator size={14} />}Save the list
         </button>
         <button type="button" className="dayboard-button" onClick={onCancel}>Cancel</button>
@@ -307,6 +323,8 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
           checks={checks}
           busy={api.busy.has(listKey(kind))}
           stale={stale}
+          rereading={api.rereading.get(listKey(kind))}
+          onReread={api.refresh}
           onSave={(items, expected) => {
             // Saved, it closes; refused as stale, it stays with the typing kept.
             void api.replace(kind, items, expected).then((outcome) => {

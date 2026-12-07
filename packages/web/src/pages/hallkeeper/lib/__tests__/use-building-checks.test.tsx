@@ -38,10 +38,11 @@ function day(date: string, lockup: readonly BuildingCheck[]): BuildingChecksDay 
   return { day: date, opening: [], lockup: [...lockup] };
 }
 
-function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
+function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: Error) => void } {
   let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
+  let reject: (reason: Error) => void = () => undefined;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 const TICKED = check(ALARM, "Alarm set", { doneAt: "2026-11-14T23:40:00.000Z", doneByUserId: null, doneByName: "Jamie" });
@@ -91,6 +92,31 @@ describe("useBuildingChecks", () => {
     expect(outcome).toBe("stale");
     expect(result.current.failures.get(listKey("lockup"))).toBe("Couldn’t save the list: someone else changed this list meanwhile, so it now shows as it stands.");
     await waitFor(() => { expect(api.get).toHaveBeenCalledTimes(2); });
+  });
+
+  it("says a list refused as stale is being read until a read made after the refusal lands, and when that read fails", async () => {
+    api.get.mockResolvedValueOnce(day("2026-11-14", [check(DOORS, "Fire doors shut")]));
+    api.replace.mockRejectedValue(new ApiError(409, "Someone changed this list since you opened it.", "STALE_CHECKS"));
+    const { result } = renderHook(() => useBuildingChecks(VENUE, "2026-11-14", true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.rereading.size).toBe(0);
+    // The read after the refusal is slow, and then fails on poor Wi-Fi.
+    const after = deferred<BuildingChecksDay>();
+    api.get.mockReturnValueOnce(after.promise);
+    let outcome: CheckOutcome | null = null;
+    await act(async () => { outcome = await result.current.replace("lockup", [], [DOORS]); });
+    expect(outcome).toBe("stale");
+    expect([...result.current.rereading]).toEqual([[listKey("lockup"), "reading"]]);
+    await act(async () => { after.reject(new Error("offline")); await after.promise.catch(() => undefined); });
+    expect([...result.current.rereading]).toEqual([[listKey("lockup"), "failed"]]);
+    // Read again, on the way and then landed: the list stands as read.
+    const again = deferred<BuildingChecksDay>();
+    api.get.mockReturnValueOnce(again.promise);
+    act(() => { result.current.refresh(); });
+    await waitFor(() => { expect([...result.current.rereading]).toEqual([[listKey("lockup"), "reading"]]); });
+    await act(async () => { again.resolve(day("2026-11-14", [check(DOORS, "Fire doors shut"), check(KEYS, "Keys back in the safe")])); await again.promise; });
+    expect(result.current.rereading.size).toBe(0);
+    expect(result.current.day?.lockup.map((item) => item.label)).toEqual(["Fire doors shut", "Keys back in the safe"]);
   });
 
   it("keeps why a tick failed against its own check, and forgets it on another day", async () => {

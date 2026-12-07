@@ -4,7 +4,7 @@ import { useState, type ReactElement } from "react";
 import type { BuildingCheck, BuildingChecksDay, SupplierArrival } from "@omnitwin/types";
 import { BuildingSection, type BuildingSuppliers } from "../DayBoardBuilding.js";
 import type { BuildingDay } from "../lib/building-day.js";
-import type { BuildingChecksApi, CheckOutcome } from "../lib/use-building-checks.js";
+import { listKey, type BuildingChecksApi, type CheckOutcome } from "../lib/use-building-checks.js";
 import type { ArrivalOutcome } from "../lib/use-supplier-arrivals.js";
 
 // ---------------------------------------------------------------------------
@@ -55,7 +55,7 @@ const saved = (): Promise<CheckOutcome> => Promise.resolve("saved");
 
 function api(overrides: Partial<BuildingChecksApi> = {}): BuildingChecksApi {
   return {
-    status: "ready", reading: false, day: DAY, busy: new Set(), failures: new Map(), refresh: vi.fn(),
+    status: "ready", reading: false, day: DAY, busy: new Set(), failures: new Map(), rereading: new Map(), refresh: vi.fn(),
     tick: vi.fn(saved), replace: vi.fn(saved), ...overrides,
   };
 }
@@ -383,6 +383,37 @@ describe("BuildingSection", () => {
     await waitFor(() => { expect(failed).toHaveBeenCalled(); });
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByRole("form", { name: "Change the opening checks" })).toBeTruthy();
+  });
+
+  it("after a refusal, says the list is being read and holds Save until a read lands, and says when that read failed", async () => {
+    const replace = vi.fn<BuildingChecksApi["replace"]>(() => Promise.resolve<CheckOutcome>("stale"));
+    const refresh = vi.fn();
+    const { props, view } = show({ canPlan: true, api: api({ replace, refresh }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change the lock-up checks" }));
+    const form = screen.getByRole("form", { name: "Change the lock-up checks" });
+    const save = within(form).getByRole("button", { name: "Save the list" });
+    fireEvent.click(save);
+    // Refused: the read after the refusal is on its way, and the day held is still the list as opened.
+    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, rereading: new Map([[listKey("lockup"), "reading"]]) })} />);
+    const reading = await within(form).findByText("Someone else changed this list meanwhile. Reading it as it now stands…");
+    expect(reading.closest("[role=status]")?.querySelector("[data-activity-indicator]")).not.toBeNull();
+    expect(within(form).queryByText(/It now reads/u)).toBeNull();
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(save);
+    expect(replace).toHaveBeenCalledTimes(1);
+    // That read failed: the box says so, offers the read again, and Save still waits.
+    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, rereading: new Map([[listKey("lockup"), "failed"]]) })} />);
+    expect(within(form).getByText("Someone else changed this list meanwhile, and it could not be read just now.")).toBeTruthy();
+    expect(within(form).queryByText(/It now reads/u)).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Try again" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(save);
+    expect(replace).toHaveBeenCalledTimes(1);
+    // A read landed: the list as it now stands, and Save again.
+    view.rerender(<BuildingSection {...props} api={api({ replace, refresh, day: { ...DAY, lockup: [...DAY.lockup, check("7", "lockup", "Keys back in the safe")] } })} />);
+    expect(within(form).getByText("Someone else changed this list meanwhile. It now reads:")).toBeTruthy();
+    expect(within(form).getByText("Keys back in the safe")).toBeTruthy();
+    expect(save.getAttribute("aria-disabled")).toBe("false");
   });
 
   it("holds a list to forty checks, and asks for each check's words before it saves", () => {
