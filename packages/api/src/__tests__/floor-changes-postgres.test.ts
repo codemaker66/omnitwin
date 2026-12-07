@@ -63,10 +63,6 @@ function septemberEvening(): Date {
   return new Date(found);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms); });
-}
-
 /** A gate a transaction waits at, so a test decides when it commits. */
 function gate(): { readonly entered: Promise<void>; readonly enter: () => void; readonly open: Promise<void>; readonly release: () => void } {
   let enter: () => void = () => undefined;
@@ -204,6 +200,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     expect(await db.select().from(schema.eventPlanNotifications).where(eq(schema.eventPlanNotifications.eventId, old.eventId))).toEqual([]);
   });
 
+  /** Until `count` of this suite's connections wait on a lock: the racing writer has reached it. */
+  async function waitingOnLocks(count = 1): Promise<void> {
+    await expect.poll(async () => Number((await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'",
+    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(count);
+  }
   /** What waits for the floor on the event, and what the feed keeps as history. */
   async function feedOf(eventId: string) {
     const rows = await changesOf(eventId);
@@ -391,7 +393,7 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
         [first.id, f.eventId, f.hallkeeperId],
       );
       moving = updateBookingCore(db, f.actor, f.ink.id, shifted(start, 2));
-      await sleep(400);
+      await waitingOnLocks();
       await floorDesk.query("COMMIT");
     } finally {
       floorDesk.release();
@@ -422,7 +424,7 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     await held.entered;
     const acknowledging = server.inject({ method: "POST", url: `/events/${f.eventId}/change-acknowledgements`,
       headers: headers(f, "hallkeeper"), payload: { changeId: first.id } });
-    await sleep(400);
+    await waitingOnLocks();
     held.release();
     const [moved, ack] = await Promise.all([moving, acknowledging]);
     expect(moved.ok).toBe(true);
@@ -470,7 +472,7 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     });
     await held.entered;
     const reproposing = proposeWindowCore(db, proposer, eventId, { ...window, idempotencyKey: randomUUID() });
-    await sleep(400);
+    await waitingOnLocks();
     held.release();
     const [office, again] = await Promise.all([officeMove, reproposing]);
     expect(office.ok && again.ok).toBe(true);
@@ -800,7 +802,7 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     });
     await held.entered;
     const opening = server.inject({ method: "PATCH", url: `/notifications/${bell?.id ?? ""}/read`, headers: headers(f, "hallkeeper") });
-    await sleep(400);
+    await waitingOnLocks();
     held.release();
     const [undone, opened] = await Promise.all([undo, opening]);
     expect(undone.ok).toBe(true);
