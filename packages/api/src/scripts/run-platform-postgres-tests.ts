@@ -306,7 +306,10 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
       cwd: apiRoot, env, shell: false, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
     });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 5 * 60 * 1000);
+    // A run that hangs is stopped here, inside the ten minutes CI gives this step. The limit
+    // was five minutes when the list above was a fraction of its length; the files now take
+    // about five and a half on CI, one after another.
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
     process.once("SIGINT", interrupt);
