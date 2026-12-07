@@ -1,6 +1,7 @@
 -- Supplier arrivals on the Day Board (T-692, 11 November 2026).
--- 0112 at journal idx 109, after #361's 0111 (a Diary move's places on the
--- floor's changes); the release queue confirms the number at the merge slot.
+-- 0112 at journal idx 109, after #361's floor_change_move_places (a Diary
+-- move's places on the floor's changes); the release queue confirms the
+-- number at the merge slot.
 -- A renumber changes this file's name, this line, and the journal entry's
 -- tag, idx and `when`. Its `when` must be strictly later than the entry
 -- before it: drizzle applies a migration only when its `when` is later than
@@ -18,7 +19,10 @@
 --   - it belongs to its booking's own venue (the composite key onto
 --     bookings(id, venue_id)), so no writer can file one venue's supplier
 --     under another venue's booking;
---   - its text is never blank, so the day's read never meets an empty name;
+--   - its text is never empty or only spaces (the API trims every kind of
+--     whitespace before it writes, so only a direct writer could store a
+--     tab or a no-break space alone), so the day's read never meets an
+--     empty name;
 --   - an office add may carry the client's Idempotency-Key: a Save sent again
 --     after a lost answer finds the first row instead of making a second.
 -- booking_supplier_arrival_events is the door's history, written in the same
