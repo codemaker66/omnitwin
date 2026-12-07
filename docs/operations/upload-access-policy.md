@@ -43,7 +43,11 @@ The code cannot see the bucket's dashboard settings, so these are checked by han
 - The bucket's **Location** is Automatic with **no jurisdiction**. A jurisdiction bucket (EU or FedRAMP) answers only on its own endpoint (`<account>.eu.r2.cloudflarestorage.com`), which the API does not use, so every private upload and read would fail although the API boots. A location hint is fine.
 - Its token is `Object Read & Write`, scoped to this bucket only. An `Admin` R2 token reaches every bucket in the account, so no Admin token belongs in a developer `.env`.
 - CORS admits only the app's two origins (`PUT`, `GET`, `HEAD`, header `Content-Type`).
-- The move script's dry run (below) is the scripted check. Before it lists anything, it requires that the private bucket answers to its own token, and it reports whether the public token can also open it (it must say no). It then counts the `private/` keys in the public bucket, which must be 0 once the move has run.
+- The move script's dry run (below) is the scripted check.
+  - Before it lists anything, it requires that the private bucket answers a listing with its own token. That proves list access only; the token's `Object Read & Write` permission is checked in the dashboard.
+  - It reports whether the public token (`R2_ACCESS_KEY_ID`) can also open the private bucket. The line must say no; see the step after the move.
+  - It then counts the `private/` keys in the public bucket, which must be 0 once the move has run.
+  - The other R2 tokens (runtime profile, Foundry) are checked only by hand, in the dashboard.
 
 The public bucket is whatever `R2_BUCKET_NAME` names on the production API; read it there rather than from an example file.
 
@@ -53,7 +57,7 @@ Before the split, the API wrote private uploads to `R2_BUCKET_NAME` under `priva
 
 Ask for the owner's yes to `--apply` before the deploy, so the window between the deploy and the move stays short. Then, with the production settings injected by Railway so no value is typed or stored:
 
-1. **Wait out the old release's upload links.** A presigned upload link lasts 600 s, so an upload the previous release signed can still arrive in the public bucket up to ten minutes after it stops serving. Start the move no earlier than ten minutes after the new deployment is live and the old one has stopped. Allow longer if a very large upload may still be in flight.
+1. **Wait out the old release's upload links.** A presigned upload link lasts 600 s, so an upload the previous release signed can still arrive in the public bucket up to ten minutes after that release stops serving, and longer while a large PDF (up to 25 MiB) crawls over a slow line. Start the move no earlier than **fifteen minutes after the previous release has stopped serving**: not after the deploy began, and not after the new one went live.
 2. **Dry run**, which writes nothing:
    ```sh
    railway run --service @omnitwin/api --environment production -- \
@@ -65,9 +69,17 @@ Ask for the owner's yes to `--apply` before the deploy, so the window between th
      pnpm --filter @omnitwin/api exec tsx src/scripts/move-private-uploads.ts --apply
    ```
    - Each object is copied under the same key and content type, and its size in the private bucket is checked; only then is the original deleted. An object whose size the provider does not report is kept.
-   - At the end the run lists the public bucket again. It exits 1 if any `private/` key remains there, whether one that failed or one that arrived during the run. In that case wait and run it again: a rerun resumes without copying twice.
+   - At the end the run lists the public bucket again, and exits 1 if any `private/` key remains there. It says how many of those failed and how many arrived during the run.
+     - A key that **failed** has its own line above, with a fingerprint and a reason. Fix that cause first: rerunning unchanged fails it again.
+     - A key that **arrived during the run** came through an old upload link. Wait and run `--apply` again. A rerun resumes without copying twice.
    - Nothing outside `private/` is touched.
-4. **Finish with a dry run that finds nothing**, and record that count.
+4. **Finish with a dry run that finds nothing**: its last line must read `Left under private/ in the public bucket: 0.` Record that count.
+5. **If the dry run said `Public token opens the private bucket: yes` or `could not tell`**, the move still completes. It is what takes private files out of the publicly served bucket, so it is never held back for this. Afterwards:
+   - replace `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (one token's pair) with an `Object Read & Write` token scoped to the public bucket only;
+   - update the developer `.env` files and any CI secret that holds it;
+   - run the dry run again until the line says no.
+
+   If the token cannot be replaced at once, record the owner's decision and the date in the session log.
 
 The output prints counts, and each failed key only as a fingerprint (its shape with every id as `*`, plus a short hash). A full key in the public bucket is a working public link, so never paste one into a session log, a PR or a chat. Record counts only.
 
