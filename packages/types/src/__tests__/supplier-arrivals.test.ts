@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CreateSupplierArrivalSchema,
   SUPPLIER_ARRIVAL_RETENTION,
+  SupplierArrivalBookingQuerySchema,
+  SupplierArrivalListQuerySchema,
   SupplierArrivalSchema,
   UpdateSupplierArrivalSchema,
 } from "../supplier-arrivals.js";
@@ -51,6 +53,19 @@ describe("the supplier arrival read", () => {
   it("drops a field a newer server adds, rather than refusing the arrival", () => {
     const parsed = SupplierArrivalSchema.parse({ ...ROW, passId: "00000000-0000-4000-8000-0000000000aa" });
     expect(parsed).toEqual(ROW);
+  });
+});
+
+describe("the floor's reads", () => {
+  const day = { from: "2026-11-14T00:00:00.000Z", to: "2026-11-15T04:00:00.000Z" };
+  const booking = { bookingId: "00000000-0000-4000-8000-0000000000b1" };
+
+  it("read a day, or one booking's suppliers by its id, never both at once", () => {
+    expect(SupplierArrivalListQuerySchema.safeParse(day).success).toBe(true);
+    expect(SupplierArrivalBookingQuerySchema.safeParse(booking).success).toBe(true);
+    expect(SupplierArrivalBookingQuerySchema.safeParse({ bookingId: "b1" }).success).toBe(false);
+    expect(SupplierArrivalBookingQuerySchema.safeParse({ ...booking, ...day }).success).toBe(false);
+    expect(SupplierArrivalListQuerySchema.safeParse({ ...day, ...booking }).success).toBe(false);
   });
 });
 

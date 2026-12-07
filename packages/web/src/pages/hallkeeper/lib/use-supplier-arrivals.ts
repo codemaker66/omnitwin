@@ -3,6 +3,7 @@ import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, Updat
 import { ApiError } from "../../../api/client.js";
 import {
   createSupplierArrival,
+  listBookingSupplierArrivals,
   listSupplierArrivals,
   recordSupplierArrivalStep,
   removeSupplierArrival,
@@ -26,6 +27,13 @@ import {
 // board meanwhile (removed by a colleague), why is kept against its booking,
 // so it is still there to read once the arrival has gone. So is a change form
 // the panel had open on an arrival a read no longer holds (noteUnsaved).
+//
+// The open booking's arrivals are read as well, by its id, whatever day each
+// is due, so its panel can name one due on a day the booking does not cover.
+// That read keeps the day's rhythm and its rules: read again with the day, a
+// change answered into it at once, a read from before a change never painted,
+// and what it last knew kept through a failed read, or while its booking's
+// panel is closed and opened again.
 // ---------------------------------------------------------------------------
 
 export const SUPPLIER_ARRIVALS_INTERVAL_MS = 60_000;
@@ -46,6 +54,15 @@ export function newArrivalKey(bookingId: string): string {
   return `new:${bookingId}`;
 }
 
+/** One booking's arrivals, read by its id whatever day each is due, earliest
+ *  first, and how that read stands; what it last knew stays while it is read
+ *  again or a read fails. */
+export interface BookingArrivals {
+  readonly bookingId: string;
+  readonly status: "loading" | "ready" | "failed";
+  readonly arrivals: readonly SupplierArrival[];
+}
+
 export interface SupplierArrivalsApi {
   readonly status: "idle" | "loading" | "ready" | "failed";
   /** A read of the day is on its way. */
@@ -53,6 +70,8 @@ export interface SupplierArrivalsApi {
   readonly arrivals: readonly SupplierArrival[];
   /** Each booking's arrivals, earliest first. */
   readonly byBooking: ReadonlyMap<string, readonly SupplierArrival[]>;
+  /** The open booking's arrivals, whatever day each is due; null while no booking is open. */
+  readonly ofBooking: BookingArrivals | null;
   /** Arrivals (and add forms, by `newArrivalKey`) with a tap or change on its way. */
   readonly busy: ReadonlySet<string>;
   /** Why the last change to an arrival (or add form) could not be made, on this day. */
@@ -98,14 +117,21 @@ export function useSupplierArrivals(
   venueId: string | null,
   range: { readonly fromMs: number; readonly toMs: number },
   enabled: boolean,
+  /** The booking whose panel is open, if any: its arrivals are read too, whatever day each is due. */
+  options: { readonly bookingId?: string | null } = {},
 ): SupplierArrivalsApi {
   const key = venueId === null || !enabled ? "" : `${venueId}|${String(range.fromMs)}|${String(range.toMs)}`;
+  const bookingId = options.bookingId ?? null;
+  const bookingKey = key === "" || bookingId === null ? "" : `${venueId ?? ""}|${bookingId}`;
   const [held, setHeld] = useState<{
     readonly key: string;
     readonly status: "loading" | "ready" | "failed";
     readonly arrivals: readonly SupplierArrival[];
     readonly reading: boolean;
   } | null>(null);
+  // Kept when the booking's panel closes, so the same booking opened again
+  // shows what was last read while it is read again; another booking's waits.
+  const [ofBookingHeld, setOfBookingHeld] = useState<(BookingArrivals & { readonly key: string }) | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [failures, setFailures] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, string> }>({ key: "", byId: NO_FAILURES });
   const [attempt, setAttempt] = useState(0);
@@ -132,6 +158,25 @@ export function useSupplierArrivals(
     return () => { reading.abort(); };
   }, [venueId, key, range.fromMs, range.toMs, attempt, refresh]);
 
+  // The open booking's own read, beside the day's and at its rhythm.
+  useEffect(() => {
+    if (venueId === null || bookingId === null || bookingKey === "") return;
+    const reading = new AbortController();
+    const landedBefore = landed.current;
+    setOfBookingHeld((current) => (current?.key === bookingKey ? current : { key: bookingKey, bookingId, status: "loading", arrivals: NONE }));
+    listBookingSupplierArrivals(venueId, bookingId, reading.signal)
+      .then((arrivals) => {
+        if (reading.signal.aborted) return;
+        if (landed.current !== landedBefore) { refresh(); return; }
+        setOfBookingHeld({ key: bookingKey, bookingId, status: "ready", arrivals: [...arrivals].sort(byStart) });
+      })
+      .catch(() => {
+        if (reading.signal.aborted) return;
+        setOfBookingHeld((current) => (current?.key === bookingKey ? { ...current, status: "failed" } : { key: bookingKey, bookingId, status: "failed", arrivals: NONE }));
+      });
+    return () => { reading.abort(); };
+  }, [venueId, bookingId, bookingKey, attempt, refresh]);
+
   // Every minute in view; at once when shown again or back online.
   useEffect(() => {
     if (key === "") return;
@@ -146,7 +191,7 @@ export function useSupplierArrivals(
     };
   }, [key, refresh]);
 
-  /** Put an arrival as it now stands into the day, or off the day if it is not due on it. */
+  /** Put an arrival as it now stands into the day, or off the day if it is not due on it; and into its booking's read. */
   const settle = useCallback((forKey: string, arrival: SupplierArrival | null, goneId?: string) => {
     setHeld((current) => {
       if (current?.key !== forKey) return current;
@@ -154,6 +199,12 @@ export function useSupplierArrivals(
       const dueMs = arrival === null ? Number.NaN : Date.parse(arrival.arrivesAt);
       const onDay = arrival !== null && dueMs >= range.fromMs && dueMs < range.toMs;
       return { ...current, arrivals: onDay ? [...others, arrival].sort(byStart) : others };
+    });
+    setOfBookingHeld((current) => {
+      if (current === null) return current;
+      const others = current.arrivals.filter((item) => item.id !== (arrival?.id ?? goneId));
+      const mine = arrival !== null && arrival.bookingId === current.bookingId;
+      return { ...current, arrivals: mine ? [...others, arrival].sort(byStart) : others };
     });
   }, [range.fromMs, range.toMs]);
 
@@ -228,11 +279,17 @@ export function useSupplierArrivals(
     for (const arrival of arrivals) grouped.set(arrival.bookingId, [...(grouped.get(arrival.bookingId) ?? []), arrival]);
     return grouped;
   }, [arrivals]);
+  const ofBooking = useMemo((): BookingArrivals | null => {
+    if (bookingKey === "" || bookingId === null) return null;
+    if (ofBookingHeld?.key !== bookingKey) return { bookingId, status: "loading", arrivals: NONE };
+    return { bookingId: ofBookingHeld.bookingId, status: ofBookingHeld.status, arrivals: ofBookingHeld.arrivals };
+  }, [bookingKey, bookingId, ofBookingHeld]);
   return {
     status: key === "" ? "idle" : mine?.status ?? "loading",
     reading: mine?.reading ?? false,
     arrivals,
     byBooking,
+    ofBooking,
     busy,
     failures: failures.key === key ? failures.byId : NO_FAILURES,
     refresh,

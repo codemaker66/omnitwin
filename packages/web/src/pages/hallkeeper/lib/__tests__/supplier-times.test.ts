@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardDayOf, supplierTimes } from "../supplier-times.js";
+import { boardDayOf, bookingOnBoardDay, supplierTimes } from "../supplier-times.js";
 
 // ---------------------------------------------------------------------------
 // A supplier's times on the board's day: the board runs to 04:00 the next
@@ -24,6 +24,23 @@ describe("boardDayOf", () => {
     expect(boardDayOf(ms("2026-06-14T23:30:00.000Z"), 4, TZ)).toBe("2026-06-14");
     // 03:30 UTC is 04:30 BST: the 15th's own day.
     expect(boardDayOf(ms("2026-06-15T03:30:00.000Z"), 4, TZ)).toBe("2026-06-15");
+  });
+});
+
+describe("bookingOnBoardDay", () => {
+  it("puts a booking on each board day whose read it overlaps, its night's small hours included", () => {
+    // Saturday 09:00 to 23:30, once Friday's build day was dropped.
+    const fair = { startsAtMs: ms("2026-11-14T09:00:00.000Z"), endsAtMs: ms("2026-11-14T23:30:00.000Z") };
+    expect(bookingOnBoardDay(fair, "2026-11-14", 4, TZ)).toBe(true);
+    expect(bookingOnBoardDay(fair, "2026-11-13", 4, TZ)).toBe(false);
+    expect(bookingOnBoardDay(fair, "2026-11-15", 4, TZ)).toBe(false);
+    // A wedding to 01:00 is on Sunday's board too, which reads from Sunday's midnight.
+    const wedding = { startsAtMs: ms("2026-11-14T14:00:00.000Z"), endsAtMs: ms("2026-11-15T01:00:00.000Z") };
+    expect(bookingOnBoardDay(wedding, "2026-11-15", 4, TZ)).toBe(true);
+    // One ending at Sunday's midnight is not.
+    expect(bookingOnBoardDay({ ...wedding, endsAtMs: ms("2026-11-15T00:00:00.000Z") }, "2026-11-15", 4, TZ)).toBe(false);
+    // Friday's read runs to 04:00 on Saturday: a booking from Saturday 03:00 is on it.
+    expect(bookingOnBoardDay({ startsAtMs: ms("2026-11-14T03:00:00.000Z"), endsAtMs: ms("2026-11-14T05:00:00.000Z") }, "2026-11-13", 4, TZ)).toBe(true);
   });
 });
 

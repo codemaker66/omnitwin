@@ -26,6 +26,12 @@ export function listSupplierArrivals(venueId: string, fromMs: number, toMs: numb
   return api.get(`${arrivalsPath(venueId)}?from=${from}&to=${to}`, z.array(SupplierArrivalSchema), signal);
 }
 
+/** One booking's arrivals, whatever day each is due, earliest first: its panel
+ *  names those due on a day the booking does not cover. */
+export function listBookingSupplierArrivals(venueId: string, bookingId: string, signal?: AbortSignal): Promise<SupplierArrival[]> {
+  return api.get(`${arrivalsPath(venueId)}?bookingId=${encodeURIComponent(bookingId)}`, z.array(SupplierArrivalSchema), signal);
+}
+
 /** The office adds a supplier. The key names this add: a Save sent again with
  *  it, after an answer was lost, gets the first add back instead of a second. */
 export function createSupplierArrival(venueId: string, body: CreateSupplierArrival, idempotencyKey: string): Promise<SupplierArrival> {

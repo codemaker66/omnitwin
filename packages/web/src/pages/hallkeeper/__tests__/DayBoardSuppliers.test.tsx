@@ -47,7 +47,7 @@ const added = (body: { readonly supplierName: string }): Promise<AddOutcome> =>
 
 function actions(overrides: Partial<SupplierArrivalsApi> = {}): SupplierArrivalsApi {
   return {
-    status: "ready", reading: false, arrivals: [], byBooking: new Map(), busy: new Set(), failures: new Map(), refresh: vi.fn(),
+    status: "ready", reading: false, arrivals: [], byBooking: new Map(), ofBooking: null, busy: new Set(), failures: new Map(), refresh: vi.fn(),
     step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), noteUnsaved: vi.fn(), ...overrides,
   };
 }
@@ -697,5 +697,69 @@ describe("SuppliersSection", () => {
     expect(api.refresh).toHaveBeenCalled();
     view.rerender(<SuppliersSection {...props} actions={{ ...api, reading: true }} />);
     expect(screen.getByRole("button", { name: "Try again" }).getAttribute("aria-busy")).toBe("true");
+  });
+});
+
+describe("SuppliersSection: a supplier due on a day the booking does not cover", () => {
+  // A fair from Friday 09:00 to Saturday 23:30 whose Friday was dropped: the
+  // start alone moved, so the build crew kept Friday (Blake, 7 December 2026).
+  const FAIR = { bookingId: SLOT.bookingId, startsAtMs: Date.parse(at("09:00")), endsAtMs: Date.parse(at("23:30")) } as DayBoardSlot;
+  const CREW = "00000000-0000-4000-8000-0000000005c1";
+  const crew = arrival({ id: CREW, supplierName: "Clyde Staging", category: "staging", arrivesAt: at("10:00", "13"), leavesBy: at("13:00", "13"), entrance: null, contact: null, note: null });
+  const ofBooking = (arrivals: readonly SupplierArrival[], bookingId = SLOT.bookingId): SupplierArrivalsApi["ofBooking"] => ({ bookingId, status: "ready", arrivals });
+
+  it("names them on the booking's panel, and lets the office put them on the day shown", async () => {
+    const { api } = show({ slot: FAIR, arrivals: [arrival()], canPlan: true, api: actions({ ofBooking: ofBooking([crew, arrival()]) }) });
+    const item = itemOf("Clyde Staging");
+    expect(within(item).getByText("Due Fri 13 Nov at 10:00–13:00, a day this booking does not cover")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Due on days this booking does not cover" })).toBeTruthy();
+    // The band, due on the day shown, is named once, in its own place.
+    expect(screen.getAllByText("The Kelvin Reelers")).toHaveLength(1);
+    fireEvent.click(within(item).getByRole("button", { name: "Change Clyde Staging" }));
+    const form = screen.getByRole("form", { name: "Change Clyde Staging" });
+    // Typed for the day shown, and the form says so before it is saved.
+    expect(within(form).getByText("Due Sat 14 Nov at 10:00, leaving by 13:00.")).toBeTruthy();
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(api.change).toHaveBeenCalledTimes(1); });
+    expect(api.change).toHaveBeenCalledWith(expect.objectContaining({ id: CREW }), 1, expect.objectContaining({ arrivesAt: at("10:00"), leavesBy: at("13:00") }));
+  });
+
+  it("lets the office remove them", async () => {
+    const { api } = show({ slot: FAIR, canPlan: true, api: actions({ ofBooking: ofBooking([crew]) }) });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Clyde Staging" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove Clyde Staging?" })).getByRole("button", { name: "Remove" }));
+    await waitFor(() => { expect(api.remove).toHaveBeenCalledWith(expect.objectContaining({ id: CREW })); });
+  });
+
+  it("tells the floor of them without planning, and names nobody marked in, on a day the booking covers, or of another booking", () => {
+    const marked = arrival({ id: FLOWERS, supplierName: "Thistle & Fern Flowers", arrivesAt: at("11:00", "13"), leavesBy: null, arrivedAt: at("11:02", "13"), arrivedByName: "Jamie" });
+    const covered = arrival({ id: "00000000-0000-4000-8000-0000000005c2", supplierName: "Govan Hire", arrivesAt: at("15:00"), leavesBy: null });
+    show({ slot: FAIR, canMark: true, api: actions({ ofBooking: ofBooking([crew, marked, covered]) }) });
+    expect(within(itemOf("Clyde Staging")).queryByRole("button")).toBeNull();
+    expect(screen.queryByText("Thistle & Fern Flowers")).toBeNull();
+    expect(screen.queryByText("Govan Hire")).toBeNull();
+    cleanup();
+    show({ slot: FAIR, canPlan: true, api: actions({ ofBooking: ofBooking([crew], "00000000-0000-4000-8000-0000000000b9") }) });
+    expect(screen.queryByText("Clyde Staging")).toBeNull();
+    cleanup();
+    // Which board day a time falls on waits for the venue's night hours.
+    show({ slot: FAIR, canPlan: true, boundary: "reading", api: actions({ ofBooking: ofBooking([crew]) }) });
+    expect(screen.queryByText("Clyde Staging")).toBeNull();
+  });
+
+  it("keeps a change on them while their booking's read is read afresh, and closes it with words once a read no longer holds them", () => {
+    const noteUnsaved = vi.fn();
+    const { props, view } = show({ slot: FAIR, canPlan: true, api: actions({ noteUnsaved, ofBooking: ofBooking([crew]) }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Clyde Staging" }));
+    // Read afresh (another booking's panel was open between): until it is in,
+    // nothing is said, and the form is there again once it is.
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, ofBooking: { bookingId: SLOT.bookingId, status: "loading", arrivals: [] } }} />);
+    expect(noteUnsaved).not.toHaveBeenCalled();
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, ofBooking: ofBooking([crew]) }} />);
+    expect(screen.getByRole("form", { name: "Change Clyde Staging" })).toBeTruthy();
+    // A colleague removed them: the booking's read no longer holds them.
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, ofBooking: ofBooking([]) }} />);
+    expect(screen.queryByRole("form", { name: "Change Clyde Staging" })).toBeNull();
+    expect(noteUnsaved).toHaveBeenCalledWith(SLOT.bookingId, "Clyde Staging");
   });
 });

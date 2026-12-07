@@ -13,7 +13,7 @@ arrival is the floor's record of the door.
 | --- | --- |
 | Contracts, limits and retention | `packages/types/src/supplier-arrivals.ts` (`SupplierArrivalSchema`, the strict create and update schemas, `SUPPLIER_ARRIVAL_RETENTION`) |
 | Tables | the migration tagged `booking_supplier_arrivals` in `packages/api/drizzle/`, which follows #361's `floor_change_move_places` (both numbered at their slot on 7 December: 0112, then this one 0113) (`booking_supplier_arrivals`, `booking_supplier_arrival_events`) |
-| Routes | `packages/api/src/routes/supplier-arrivals.ts` (`/venues/:venueId/supplier-arrivals`) |
+| Routes | `packages/api/src/routes/supplier-arrivals.ts` (`/venues/:venueId/supplier-arrivals`; the floor's read takes a day, `?from=&to=`, or one booking, `?bookingId=`) |
 | Rules | `packages/api/src/services/supplier-arrivals.ts` (the move rule: `plannedAfterMove`) |
 | Retention pass | `packages/api/src/services/supplier-arrival-retention.ts`, run by `scripts/run-cleanup.ts` and `POST /admin/cleanup`; dry run at `POST /admin/retention/supplier-contacts` |
 | Board | `packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx`, `lib/use-supplier-arrivals.ts`, `lib/supplier-times.ts`, `lib/supplier-notices.ts` |
@@ -103,10 +103,11 @@ arrival is the floor's record of the door.
   supplier moves an hour later. An arrival the new times now cover (a
   collection inside a later end), or leave further off than a new one may be
   (more than two days before the new start, or more than a day after the new
-  end), keeps the time agreed with them; the office changes it, and a change
-  of its times is refused (`ARRIVAL_OUTSIDE_BOOKING`) until they are back
-  within those bounds (a change of its door or note is not). The floor is
-  told of every move of the booking (`booking-move-feed.ts`).
+  end), keeps the time agreed with them; the office changes it (one left on a
+  day the booking no longer covers is named in the booking's panel: below),
+  and a change of its times is refused (`ARRIVAL_OUTSIDE_BOOKING`) until they
+  are back within those bounds (a change of its door or note is not). The
+  floor is told of every move of the booking (`booking-move-feed.ts`).
 - **Facts at the door.** First tap wins: the arrival is held from the tap's
   read until it commits, so a second tap waits and reads the first back. A tap
   that writes an arrival time must fall between twelve hours before the
@@ -136,6 +137,20 @@ arrival is the floor's record of the door.
   night's supplier can still be put right in a panel drawn afresh that day;
   the next board day starts with none. Typed times are placed on the board's
   night only once the venue's boundary hour is read (`useDayBoundary`).
+- **Due on a day the booking does not cover.** A change of the booking's
+  length leaves a supplier at the time agreed with them (above), which may be
+  a day the booking is no longer on, where no day's read finds them beside
+  it. So the open booking's arrivals are read by its id as well
+  (`GET ?bookingId=`: the floor's access, the venue's scope and the day
+  read's rules: a booking off the Diary or of interest only reads none but
+  anyone still in, and another venue's booking reads as having none). On each
+  of the booking's days its panel names every supplier nobody has marked in
+  whose board day the booking is not on, as the board reads a day (its date's
+  midnight to the next boundary hour, any booking overlapping it): "Due Thu
+  12 Nov at 07:00, a day this booking does not cover". The office's Change
+  types their times for the day shown, as its form says back, and Remove
+  takes them off; the floor sees them, with no door to mark. Anyone marked
+  in is a fact of the day they came and is not named there.
 - **Open forms.** The office's open add or change form, with what is typed in
   it and an add's key, is kept above the panel for its board day and booking
   (`useSupplierForms`, held by the page). A panel drawn afresh, as when the
@@ -152,10 +167,14 @@ arrival is the floor's record of the door.
 
 The board shows a supplier only in the panel of a booking that has a slot on
 the shown day, and only from that day's read (the shown date's midnight to the
-next boundary hour). The API keeps everyone marked in and not out in the
-floor's read, but this release has no board view that reads across days or
-across bookings off the board, so two kinds of supplier still in the building
-are shown nowhere, and no board can mark them gone:
+next boundary hour), or, nobody having marked them in, named in that panel as
+due on a day the booking does not cover. Such a supplier has no door on their
+own day, where the booking has no slot: until the office puts them on one of
+the booking's days or removes them, no board marks them in or calls them
+late. The API keeps everyone marked in and not out in the floor's read, but
+this release has no board view that reads across days or across bookings off
+the board, so two kinds of supplier still in the building are shown nowhere,
+and no board can mark them gone:
 
 - **Marked in on an earlier board day.** Overnight security due at 22:00 on
   Friday and marked in leaves the board when it turns to Saturday at the

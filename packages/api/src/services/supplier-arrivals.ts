@@ -212,6 +212,38 @@ export async function listArrivals(
   return rows.map((row) => serializeArrival(row.arrival));
 }
 
+/**
+ * One booking's arrivals, for the floor, whatever day each is due: earliest
+ * first. A change of the booking's length leaves a supplier at the time
+ * agreed with them (plannedAfterMove), which may be a day the booking no
+ * longer covers, so no day's read finds them beside it; the booking's panel
+ * reads them here to name them, for the office to change or remove. The same
+ * arrivals as the day's read, by the same rules: everyone on the floor reads,
+ * nobody outside the venue does, a booking off the Diary or of interest only
+ * reads none but anyone still in the building, and another venue's booking
+ * reads as having none.
+ */
+export async function listBookingArrivals(
+  db: Database,
+  actor: RequestActor,
+  venueId: string,
+  bookingId: string,
+): Promise<readonly SupplierArrival[] | ArrivalDeny> {
+  if (!canManageVenue(actor, venueId)) return deny(403, "FORBIDDEN", "Forbidden");
+  const rows = await db
+    .select({ arrival: bookingSupplierArrivals })
+    .from(bookingSupplierArrivals)
+    .innerJoin(bookings, eq(bookings.id, bookingSupplierArrivals.bookingId))
+    .where(and(
+      eq(bookingSupplierArrivals.venueId, venueId),
+      eq(bookings.venueId, venueId),
+      eq(bookingSupplierArrivals.bookingId, bookingId),
+      or(BOOKING_LIVE, STILL_IN),
+    ))
+    .orderBy(asc(bookingSupplierArrivals.arrivesAt), asc(bookingSupplierArrivals.supplierName), asc(bookingSupplierArrivals.id));
+  return rows.map((row) => serializeArrival(row.arrival));
+}
+
 /** The arrival an earlier add with this key made, or null when none did. */
 async function addedBefore(conn: ArrivalConn, venueId: string, key: string, bookingId: string): Promise<ArrivalAdded | ArrivalDeny | null> {
   const [row] = await conn.select().from(bookingSupplierArrivals)

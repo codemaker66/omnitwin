@@ -102,11 +102,13 @@ vi.mock("../../../api/changeover.js", async (importOriginal) => ({
 // Who comes to the building for each booking: none unless a case feeds them.
 const arrivalsApi = vi.hoisted(() => ({
   list: vi.fn<(venueId: string, fromMs: number, toMs: number) => Promise<unknown[]>>(() => Promise.resolve([])),
+  listBooking: vi.fn<(venueId: string, bookingId: string) => Promise<unknown[]>>(() => Promise.resolve([])),
   step: vi.fn<(venueId: string, id: string, step: string) => Promise<unknown>>(),
   create: vi.fn<(venueId: string, body: Record<string, unknown>, idempotencyKey: string) => Promise<unknown>>(),
 }));
 vi.mock("../../../api/supplier-arrivals.js", () => ({
   listSupplierArrivals: (venueId: string, fromMs: number, toMs: number) => arrivalsApi.list(venueId, fromMs, toMs),
+  listBookingSupplierArrivals: (venueId: string, bookingId: string) => arrivalsApi.listBooking(venueId, bookingId),
   recordSupplierArrivalStep: (venueId: string, id: string, step: string) => arrivalsApi.step(venueId, id, step),
   createSupplierArrival: (venueId: string, body: Record<string, unknown>, idempotencyKey: string) => arrivalsApi.create(venueId, body, idempotencyKey),
   updateSupplierArrival: () => Promise.reject(new Error("not in this test")),
@@ -318,6 +320,8 @@ beforeEach(() => {
   changeoverMock.mockReset();
   arrivalsApi.list.mockReset();
   arrivalsApi.list.mockResolvedValue([]);
+  arrivalsApi.listBooking.mockReset();
+  arrivalsApi.listBooking.mockResolvedValue([]);
   arrivalsApi.step.mockReset();
   arrivalsApi.create.mockReset();
   arrivalsApi.create.mockRejectedValue(new Error("not in this test"));
@@ -2604,6 +2608,25 @@ describe("DayBoardPage: who comes to the building", () => {
     await settle();
     expect(arrivalsApi.create).toHaveBeenCalledTimes(1);
     expect(arrivalsApi.create.mock.calls[0]?.[1]).toMatchObject({ supplierName: "Night porter", arrivesAt: new Date(tonight).toISOString() });
+  });
+
+  it("names on the booking's panel a supplier due on a day the booking does not cover, read by its id, for the office to change or remove", async () => {
+    const user = useAuthStore.getState().user;
+    if (user === null) throw new Error("Expected test user");
+    useAuthStore.getState().setUser({ ...user, role: "admin" });
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // The dinner's start was moved to today alone; its crew kept yesterday morning.
+    const yesterday = Date.now() - 26 * 3_600_000;
+    arrivalsApi.listBooking.mockResolvedValue([{ ...arrival(KITCHEN, "Clyde Staging", 0), arrivesAt: new Date(yesterday).toISOString() }]);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
+    const section = await screen.findByRole("region", { name: "Suppliers" });
+    const elsewhere = await within(section).findByRole("list", { name: "Due on days this booking does not cover" });
+    const due = `Due ${formatInlineDay(yesterday, Date.now(), "Europe/London")} at ${msToWallInput(yesterday, "Europe/London").slice(11, 16)}, a day this booking does not cover`;
+    expect(within(elsewhere).getByText(due)).toBeTruthy();
+    expect(within(elsewhere).getByRole("button", { name: "Change Clyde Staging" })).toBeTruthy();
+    expect(within(elsewhere).getByRole("button", { name: "Remove Clyde Staging" })).toBeTruthy();
+    expect(arrivalsApi.listBooking).toHaveBeenCalledWith(VENUE, DINNER);
   });
 
   it("offers the door only on today's board", async () => {

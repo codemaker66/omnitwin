@@ -543,8 +543,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     [lanes, rotaShifts, rotaPeople, range, nowMs],
   );
   // Who comes to the building for each booking: the office plans them, the
-  // floor marks the door. The wall shows no contacts, so it reads none.
-  const suppliers = useSupplierArrivals(venueId, range, venueId !== null && !wall);
+  // floor marks the door. The wall shows no contacts, so it reads none. The
+  // open booking's are read by its id too, so its panel names any due on a
+  // day it does not cover.
+  const suppliers = useSupplierArrivals(venueId, range, venueId !== null && !wall, { bookingId: wall ? null : selectedId });
   const refreshSuppliers = suppliers.refresh;
   useEffect(() => { if (data !== null) refreshSuppliers(); }, [data, refreshSuppliers]);
   const plansSuppliers = !wall && administersVenue(user, venueId);

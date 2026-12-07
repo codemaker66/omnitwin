@@ -644,6 +644,56 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect(await agreed()).toEqual(asAgreed);
   });
 
+  it("reads one booking's suppliers by its id, so its panel can name one a change of its length left on a day it no longer covers, and keeps each venue to its own", async () => {
+    const f = await fixture();
+    // A fair from Thursday 09:00 to Saturday 23:30 (UTC); its build crew due on Thursday.
+    const start = new Date(evening(5).getTime() - 9 * HOUR);
+    const [fair] = await insertBoundBookings(db, [{
+      venueId: f.venueId, spaceId: f.dinner.spaceId, kind: "ink", title: "TEST ONLY three-day fair", eventType: "dinner", createdBy: f.people.admin,
+      startsAt: start, endsAt: new Date(start.getTime() + 2 * DAY + 14.5 * HOUR),
+    }]);
+    if (fair === undefined) throw new Error("booking not made");
+    const add = async (supplierName: string, arrivesIn: number, leavesIn: number | null): Promise<SupplierArrival> => {
+      const made = await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
+        bookingId: fair.id, supplierName, arrivesAt: new Date(start.getTime() + arrivesIn).toISOString(),
+        leavesBy: leavesIn === null ? null : new Date(start.getTime() + leavesIn).toISOString(),
+      }));
+      expect(made.status, supplierName).toBe(201);
+      return made.data as SupplierArrival;
+    };
+    const crew = await add("Clyde Staging", HOUR, 4 * HOUR); // Thursday 10:00 to 13:00
+    const florist = await add("Thistle & Fern Flowers", DAY + 2 * HOUR, null); // Friday 11:00
+    // The office drops the build day, the start alone: Clyde Staging keeps Thursday (Blake, 7 December 2026).
+    expect((await updateBookingCore(db, office(f), fair.id, { startsAt: new Date(start.getTime() + DAY).toISOString() })).ok).toBe(true);
+    const url = `/venues/${f.venueId}/supplier-arrivals`;
+    const byBooking = (who: Who, venueId = f.venueId, bookingId: string = fair.id): Promise<Called> =>
+      call(f, who, "GET", `/venues/${venueId}/supplier-arrivals?bookingId=${bookingId}`);
+    // Friday's board, read from its midnight, holds the florist and not the crew;
+    // the booking's own read holds both, as they stand.
+    const friday = `from=${encodeURIComponent(new Date(start.getTime() + DAY - 9 * HOUR).toISOString())}&to=${encodeURIComponent(new Date(start.getTime() + 2 * DAY - 5 * HOUR).toISOString())}`;
+    expect(ids(await call(f, "hallkeeper", "GET", `${url}?${friday}`))).toEqual([florist.id]);
+    const read = await byBooking("hallkeeper");
+    expect([read.status, ids(read)]).toEqual([200, [crew.id, florist.id]]);
+    expect((read.data as SupplierArrival[])[0]).toMatchObject({ arrivesAt: crew.arrivesAt, revision: 1 });
+    // Found, the office puts the crew on Friday.
+    const moved = await call(f, "admin", "PATCH", `${url}/${crew.id}`, {
+      expectedRevision: 1, arrivesAt: new Date(start.getTime() + DAY + HOUR).toISOString(), leavesBy: new Date(start.getTime() + DAY + 4 * HOUR).toISOString(),
+    });
+    expect(moved.status).toBe(200);
+    expect(ids(await call(f, "hallkeeper", "GET", `${url}?${friday}`))).toEqual([crew.id, florist.id]);
+    // Another venue reads none of ours: refused on our path, and absent on its own.
+    expect((await byBooking("other")).status).toBe(403);
+    const theirs = await byBooking("otherAdmin", f.otherVenueId);
+    expect([theirs.status, theirs.data]).toEqual([200, []]);
+    // Off the Diary, the booking reads none of its suppliers but one still in the building.
+    await db.update(schema.bookingSupplierArrivals).set({ arrivedAt: new Date(), arrivedByName: "Jamie" }).where(eq(schema.bookingSupplierArrivals.id, florist.id));
+    expect((await transitionBookingCore(db, office(f), fair.id, { toState: "cancelled" })).ok).toBe(true);
+    expect(ids(await byBooking("hallkeeper"))).toEqual([florist.id]);
+    // A booking is named by its id, and the read is a booking's or a day's, never both.
+    expect((await call(f, "hallkeeper", "GET", `${url}?bookingId=fair`)).status).toBe(400);
+    expect((await call(f, "hallkeeper", "GET", `${url}?bookingId=${fair.id}&${window(f)}`)).status).toBe(400);
+  });
+
   it("keeps every supplier at the time agreed with them when a proposer changes only their proposal's start or only its end, and when they change them back", async () => {
     const f = await fixture();
     const eventId = randomUUID();
