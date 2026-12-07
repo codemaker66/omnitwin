@@ -79,7 +79,7 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/floor-changes-postgres.test.ts",
   // What moves at a changeover: two layouts of one room through the real sheet pipeline.
   "src/__tests__/changeover-postgres.test.ts",
-  // Supplier arrivals (migration 0111): the office plans them, the floor marks the door, each venue its own.
+  // Supplier arrivals (migration booking_supplier_arrivals): the office plans them, the floor marks the door, each venue its own.
   "src/__tests__/supplier-arrivals-postgres.test.ts",
   "src/__tests__/ai-usage-postgres.test.ts",
   // A supplier's reply has a limit of its own: twenty an hour from one address, through the whole app.

@@ -318,8 +318,8 @@ const PRIVACY: LegalDocument = {
             },
             {
               // The Day Board's supplier arrivals (T-692): @omnitwin/types
-              // supplier-arrivals.ts and api migration 0111. The wall screen
-              // reads none of them (DayBoardPage).
+              // supplier-arrivals.ts and api migration booking_supplier_arrivals.
+              // The wall screen reads none of them (DayBoardPage).
               term: "Suppliers coming to an event",
               detail:
                 "When the venue expects a supplier for an event, such as a florist, a band or a caterer, its office records the supplier's name, what they do, when they are due and by which door, and, where the office adds them, a contact for the day and a short note. "
