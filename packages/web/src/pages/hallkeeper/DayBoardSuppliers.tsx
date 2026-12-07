@@ -37,7 +37,7 @@ import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arri
 // ---------------------------------------------------------------------------
 
 type ArrivalsActions = Pick<SupplierArrivalsApi,
-  "status" | "reading" | "ofBooking" | "answered" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved">;
+  "status" | "reading" | "ofBooking" | "answered" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved" | "failedAbout" | "sayAgainstBooking">;
 
 interface Draft {
   readonly supplierName: string;
@@ -510,6 +510,19 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     keepFocus(ADD_TARGET);
   }, [lost]);
 
+  // A refusal kept against a supplier this panel no longer draws (a colleague
+  // moved them to another of the booking's days meanwhile, or no rule keeps
+  // their row) is said beside the booking instead, naming them, once the
+  // reads stand, so no refusal goes unsaid.
+  const drawn = new Set([...shown, ...elsewhere, ...movedAway].map((arrival) => arrival.id));
+  const readsStand = actions.status === "ready" && !bookingReadPending && !dayReading;
+  const undrawnRefusal = readsStand
+    ? [...actions.failedAbout].find(([id, bookingId]) => bookingId === slot.bookingId && !drawn.has(id) && saving !== id && !actions.busy.has(id))?.[0] ?? null
+    : null;
+  useEffect(() => {
+    if (undrawnRefusal !== null) actions.sayAgainstBooking(undrawnRefusal);
+  }, [undrawnRefusal]);
+
   const bookingKey = newArrivalKey(slot.bookingId);
   // Nothing for the floor to see, unless the booking has a refusal to say.
   if (shown.length === 0 && elsewhere.length === 0 && movedAway.length === 0 && !canPlan && (actions.status === "ready" || actions.status === "idle")
@@ -686,6 +699,8 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
                         begin(arrival.id, "remove");
                         void actions.remove(arrival).then((outcome) => {
                           end(arrival.id);
+                          // Refused, the row stays for its refusal to be said beside it.
+                          if (outcome === "stale" || outcome === "failed") keepRow(arrival.id);
                           if (outcome === "failed") return;
                           setRemoving(null);
                           if (outcome === "saved") setSaid(`${arrival.supplierName} removed.`);

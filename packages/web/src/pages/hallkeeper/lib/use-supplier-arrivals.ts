@@ -26,7 +26,9 @@ import {
 // add form), for the day it was made on; when the arrival itself has left the
 // board meanwhile (removed by a colleague), why is kept against its booking,
 // so it is still there to read once the arrival has gone. So is a change form
-// the panel had open on an arrival a read no longer holds (noteUnsaved).
+// the panel had open on an arrival a read no longer holds (noteUnsaved), and
+// a refusal kept against an arrival the panel no longer draws, naming the
+// supplier (sayAgainstBooking).
 //
 // The open booking's arrivals are read as well, by its id, whatever day each
 // is due, so its panel can name one due on a day the booking does not cover.
@@ -92,6 +94,10 @@ export interface SupplierArrivalsApi {
   /** A change, from the revision the form was opened on. */
   readonly change: (arrival: SupplierArrival, openedRevision: number, body: Omit<UpdateSupplierArrival, "expectedRevision">) => Promise<ArrivalOutcome>;
   readonly remove: (arrival: SupplierArrival) => Promise<ArrivalOutcome>;
+  /** Each arrival with a refusal kept against it, and its booking. */
+  readonly failedAbout: ReadonlyMap<string, string>;
+  /** The panel no longer draws an arrival with a refusal: said beside its booking instead. */
+  readonly sayAgainstBooking: (arrivalId: string) => void;
   /** A change form was open on a supplier the day's read no longer holds:
    *  that it was not saved is said against their booking, for this day. */
   readonly noteUnsaved: (bookingId: string, supplierName: string) => void;
@@ -100,6 +106,13 @@ export interface SupplierArrivalsApi {
 const NONE: readonly SupplierArrival[] = [];
 const NO_FAILURES: ReadonlyMap<string, string> = new Map();
 const NO_ANSWERS: ReadonlyMap<string, SupplierArrival> = new Map();
+
+/** A refusal as its booking's line would say it: whose booking, and words naming the supplier. */
+interface RefusalAbout {
+  readonly bookingId: string;
+  readonly words: string;
+}
+const NO_ABOUT: ReadonlyMap<string, RefusalAbout> = new Map();
 
 /** Why it failed, in the board's words, without a closing full stop the sentence adds back. */
 function reason(error: unknown): string {
@@ -142,7 +155,13 @@ export function useSupplierArrivals(
   // shows what was last read while it is read again; another booking's waits.
   const [ofBookingHeld, setOfBookingHeld] = useState<(BookingArrivals & { readonly key: string }) | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const [failures, setFailures] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, string> }>({ key: "", byId: NO_FAILURES });
+  // Each arrival's refusal, and the same in words for its booking's line
+  // (naming the supplier), for when the panel no longer draws them.
+  const [failures, setFailures] = useState<{
+    readonly key: string;
+    readonly byId: ReadonlyMap<string, string>;
+    readonly about: ReadonlyMap<string, RefusalAbout>;
+  }>({ key: "", byId: NO_FAILURES, about: NO_ABOUT });
   const [answered, setAnswered] = useState<{ readonly key: string; readonly byId: ReadonlyMap<string, SupplierArrival> }>({ key: "", byId: NO_ANSWERS });
   const [attempt, setAttempt] = useState(0);
   const refresh = useCallback(() => { setAttempt((count) => count + 1); }, []);
@@ -220,12 +239,30 @@ export function useSupplierArrivals(
   }, [range.fromMs, range.toMs]);
 
   /** Keeps why something failed (or, with null, forgets it) against an arrival or a booking's add form, for the day read under `forKey`. */
-  const noteFor = useCallback((forKey: string, at: string, words: string | null): void => {
+  const noteFor = useCallback((forKey: string, at: string, words: string | null, aboutWords?: RefusalAbout): void => {
     setFailures((current) => {
-      const byId = new Map(current.key === forKey ? current.byId : NO_FAILURES);
+      const same = current.key === forKey;
+      const byId = new Map(same ? current.byId : NO_FAILURES);
+      const about = new Map(same ? current.about : NO_ABOUT);
       if (words === null) byId.delete(at);
       else byId.set(at, words);
-      return { key: forKey, byId };
+      if (aboutWords === undefined) about.delete(at);
+      else about.set(at, aboutWords);
+      return { key: forKey, byId, about };
+    });
+  }, []);
+
+  /** Says an arrival's refusal beside its booking instead, naming the supplier. */
+  const sayAgainstBooking = useCallback((arrivalId: string): void => {
+    setFailures((current) => {
+      const moving = current.about.get(arrivalId);
+      if (moving === undefined) return current;
+      const byId = new Map(current.byId);
+      byId.delete(arrivalId);
+      byId.set(newArrivalKey(moving.bookingId), moving.words);
+      const about = new Map(current.about);
+      about.delete(arrivalId);
+      return { ...current, byId, about };
     });
   }, []);
 
@@ -239,7 +276,7 @@ export function useSupplierArrivals(
   ): Promise<ArrivalOutcome> => {
     if (venueId === null) return "failed";
     const forKey = key;
-    const note = (at: string, words: string | null): void => { noteFor(forKey, at, words); };
+    const note = (at: string, words: string | null, aboutWords?: RefusalAbout): void => { noteFor(forKey, at, words, aboutWords); };
     setBusy((current) => new Set([...current, id]));
     note(id, null);
     try {
@@ -257,7 +294,8 @@ export function useSupplierArrivals(
         note(newArrivalKey(about.bookingId), `Couldn’t ${verb}: ${about.name} is no longer on the board.`);
         return "gone";
       }
-      note(id, `Couldn’t ${verb}: ${reason(error)}.`);
+      note(id, `Couldn’t ${verb}: ${reason(error)}.`,
+        about === null ? undefined : { bookingId: about.bookingId, words: `Couldn’t ${verb} for ${about.name}: ${reason(error)}.` });
       return error instanceof ApiError && error.status === 409 ? "stale" : "failed";
     } finally {
       setBusy((current) => new Set([...current].filter((item) => item !== id)));
@@ -294,6 +332,10 @@ export function useSupplierArrivals(
     for (const arrival of arrivals) grouped.set(arrival.bookingId, [...(grouped.get(arrival.bookingId) ?? []), arrival]);
     return grouped;
   }, [arrivals]);
+  const failedAbout = useMemo(
+    () => new Map(failures.key === key ? [...failures.about].map(([id, about]) => [id, about.bookingId] as const) : []),
+    [failures, key],
+  );
   const ofBooking = useMemo((): BookingArrivals | null => {
     if (bookingKey === "" || bookingId === null) return null;
     if (ofBookingHeld?.key !== bookingKey) return { bookingId, status: "loading", arrivals: NONE, booking: null };
@@ -308,6 +350,8 @@ export function useSupplierArrivals(
     busy,
     failures: failures.key === key ? failures.byId : NO_FAILURES,
     answered: answered.key === key ? answered.byId : NO_ANSWERS,
+    failedAbout,
+    sayAgainstBooking,
     refresh,
     step,
     undo,

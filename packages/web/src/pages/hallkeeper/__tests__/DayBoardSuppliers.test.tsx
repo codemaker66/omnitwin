@@ -26,6 +26,7 @@ const TZ = "Europe/London";
 const at = (time: string, day = "14"): string => `2026-11-${day}T${time}:00.000Z`;
 const BAND = "00000000-0000-4000-8000-0000000005a1";
 const FLOWERS = "00000000-0000-4000-8000-0000000005a2";
+const CREW_ID = "00000000-0000-4000-8000-0000000005c9";
 const SLOT = { bookingId: "00000000-0000-4000-8000-0000000000b1", startsAtMs: Date.parse(at("18:00")) } as DayBoardSlot;
 /** The floor's door buttons, by the supplier they mark. */
 const arrivedButton = (name: string): RegExp => new RegExp(`^(Mark )?${name} arrived$`, "u");
@@ -48,7 +49,8 @@ const added = (body: { readonly supplierName: string }): Promise<AddOutcome> =>
 function actions(overrides: Partial<SupplierArrivalsApi> = {}): SupplierArrivalsApi {
   return {
     status: "ready", reading: false, arrivals: [], byBooking: new Map(), ofBooking: null, answered: new Map(), busy: new Set(), failures: new Map(), refresh: vi.fn(),
-    step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), noteUnsaved: vi.fn(), ...overrides,
+    step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), noteUnsaved: vi.fn(),
+    failedAbout: new Map(), sayAgainstBooking: vi.fn(), ...overrides,
   };
 }
 
@@ -655,6 +657,33 @@ describe("SuppliersSection", () => {
     // Kept above the panel for the board's day: a panel drawn afresh still holds it.
     show({ arrivals: [porter], canPlan: true, nowMs: Date.parse(at("06:10")), taps });
     expect(screen.getByText("Night porter")).toBeTruthy();
+  });
+
+  it("keeps the row of a supplier whose removal is refused as stale when only the late window was keeping it", async () => {
+    const porter = arrival({ id: FLOWERS, supplierName: "Night porter", arrivesAt: at("03:00"), leavesBy: null, entrance: null });
+    const answer = deferred<ArrivalOutcome>();
+    const { props, view } = show({ arrivals: [porter], canPlan: true, nowMs: Date.parse(at("05:59")), api: actions({ remove: vi.fn(() => answer.promise) }) });
+    fireEvent.click(screen.getByRole("button", { name: "Remove Night porter" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove Night porter?" })).getByRole("button", { name: "Remove" }));
+    // 06:02: no longer late; a colleague changed the porter meanwhile, so the removal is refused.
+    view.rerender(<SuppliersSection {...props} nowMs={Date.parse(at("06:02"))} />);
+    await act(async () => { answer.resolve("stale"); await answer.promise; });
+    const refusal = "Couldn’t remove that: someone else changed it meanwhile, so it now shows as it stands.";
+    view.rerender(<SuppliersSection {...props} nowMs={Date.parse(at("06:02"))} actions={{ ...props.actions, failures: new Map([[FLOWERS, refusal]]) }} />);
+    expect(within(itemOf("Night porter")).getByRole("status").textContent).toBe(refusal);
+  });
+
+  it("says beside the booking a refusal kept against a supplier this panel no longer draws, once the reads stand", () => {
+    const sayAgainstBooking = vi.fn();
+    const refused = { failures: new Map([[CREW_ID, "Couldn’t save that: someone else changed it meanwhile, so it now shows as it stands."]]), failedAbout: new Map([[CREW_ID, SLOT.bookingId]]) };
+    // While the day is read, nothing moves; nor another booking's refusal.
+    const { props, view } = show({ canPlan: true, api: actions({ ...refused, status: "loading", sayAgainstBooking }) });
+    expect(sayAgainstBooking).not.toHaveBeenCalled();
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, status: "ready", failedAbout: new Map([[CREW_ID, "00000000-0000-4000-8000-0000000000b9"]]) }} />);
+    expect(sayAgainstBooking).not.toHaveBeenCalled();
+    // Read, and the supplier drawn nowhere here: said beside the booking.
+    view.rerender(<SuppliersSection {...props} actions={{ ...props.actions, status: "ready" }} />);
+    expect(sayAgainstBooking).toHaveBeenCalledWith(CREW_ID);
   });
 
   it("puts the keyboard back where it came from: Keep and Cancel on what opened them, a removal and the add form on Add a supplier", async () => {

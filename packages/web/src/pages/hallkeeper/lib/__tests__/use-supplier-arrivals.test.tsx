@@ -169,6 +169,19 @@ describe("useSupplierArrivals", () => {
     expect(result.current.answered.size).toBe(0);
   });
 
+  it("says a refusal beside its booking, naming the supplier, once the panel no longer draws them", async () => {
+    api.list.mockResolvedValue([arrival()]);
+    api.update.mockRejectedValue(new ApiError(409, "Someone changed this arrival since you opened it. Read it again.", "STALE_ARRIVAL"));
+    const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    await act(async () => { await result.current.change(arrival(), 1, { note: "Six players" }); });
+    expect(result.current.failedAbout.get(BAND)).toBe(BOOKING);
+    act(() => { result.current.sayAgainstBooking(BAND); });
+    expect(result.current.failures.get(BAND)).toBeUndefined();
+    expect(result.current.failedAbout.has(BAND)).toBe(false);
+    expect(result.current.failures.get(newArrivalKey(BOOKING))).toBe("Couldn’t save that for The Kelvin Reelers: someone else changed it meanwhile, so it now shows as it stands.");
+  });
+
   it("takes a mistaken tap back through the floor's own call", async () => {
     api.list.mockResolvedValue([MARKED]);
     api.undo.mockResolvedValue(arrival({ revision: 1 }));
