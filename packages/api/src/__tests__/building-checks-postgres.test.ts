@@ -308,10 +308,10 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
     const f = await fixture();
     const [ours] = await db.insert(schema.venueBuildingChecks).values({ venueId: f.venueId, kind: "lockup", label: "Alarm set" }).returning();
     const [theirs] = await db.insert(schema.venueBuildingChecks).values({ venueId: f.otherVenueId, kind: "lockup", label: "Alarm set" }).returning();
-    // A tick names a check of its own venue only.
+    // A tick names a check of its own venue only. Each tick here is for today, as the service's are.
     await expect(pool.query(
-      "INSERT INTO venue_building_check_marks (venue_id, check_id, board_day, done_by_name) VALUES ($1, $2, '2026-11-05', 'Jamie')",
-      [f.venueId, theirs?.id],
+      "INSERT INTO venue_building_check_marks (venue_id, check_id, board_day, done_by_name) VALUES ($1, $2, $3, 'Jamie')",
+      [f.venueId, theirs?.id, TODAY],
     )).rejects.toThrow(/venue_building_check_marks_check/u);
     // Words with no blank ends, and someone's name on every tick.
     for (const label of ["", " Alarm set", "Alarm set "]) {
@@ -319,8 +319,8 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
         .rejects.toThrow(/venue_building_checks_label/u);
     }
     await expect(pool.query(
-      "INSERT INTO venue_building_check_marks (venue_id, check_id, board_day, done_by_name) VALUES ($1, $2, '2026-11-05', '  ')",
-      [f.venueId, ours?.id],
+      "INSERT INTO venue_building_check_marks (venue_id, check_id, board_day, done_by_name) VALUES ($1, $2, $3, '  ')",
+      [f.venueId, ours?.id, TODAY],
     )).rejects.toThrow(/venue_building_check_marks_done_by_name/u);
     await expect(pool.query("UPDATE venue_building_checks SET retired_at = created_at - interval '1 hour' WHERE id = $1", [ours?.id]))
       .rejects.toThrow(/venue_building_checks_retired_after_created/u);
@@ -328,7 +328,7 @@ describe.skipIf(target === undefined)("opening and lock-up, on migrated PostgreS
     const gone = randomUUID();
     await db.insert(schema.venues).values({ id: gone, name: "TEST ONLY closed venue", slug: gone, address: "Disposable fixture", timezone: "Europe/London" });
     const [check] = await db.insert(schema.venueBuildingChecks).values({ venueId: gone, kind: "opening", label: "Alarm unset" }).returning();
-    await db.insert(schema.venueBuildingCheckMarks).values({ venueId: gone, checkId: check?.id ?? "", boardDay: "2026-11-05", doneByName: "Jamie" });
+    await db.insert(schema.venueBuildingCheckMarks).values({ venueId: gone, checkId: check?.id ?? "", boardDay: TODAY, doneByName: "Jamie" });
     await pool.query("DELETE FROM venues WHERE id = $1", [gone]);
     expect((await pool.query("SELECT 1 FROM venue_building_check_marks WHERE venue_id = $1", [gone])).rowCount).toBe(0);
   });
