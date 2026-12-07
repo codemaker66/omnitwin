@@ -33,7 +33,7 @@ in the planner; every other visitor sees the plain room as before.
 | `room-geometry.ts` | Walls, ceiling and floor as plain typed arrays | no |
 | `use-surveyed-room.ts` | Loads record, reliefs and things' meshes, builds the surfaces, one typed state | no |
 | `room-lab.ts` | The development page's query and camera poses | no |
-| `photo-loader.ts` | One photograph: fetched, held to the size its record lists, decoded off the main thread | no |
+| `photo-loader.ts` | One photograph: fetched, held to the size and the SHA-256 its record lists, decoded off the main thread | no |
 | `room-buffers.ts` | The arrays as geometries (three surfaces, one a thing), and which walls are drawn | yes |
 | `room-sight.ts` | Keeps what is drawn in step with the camera's side | yes |
 | `room-photos.ts` | The photographs and the things' pictures: placeholders, off-thread decode, swap, disposal | yes |
@@ -131,17 +131,20 @@ changed in place, and the revision goes up with any file that does, so that ever
 for under the new number and no browser pairs the new record with a file it kept.
 A page that still lists the older number (a tab left open across the deploy) asks for every file
 under that number and is sent what the folder now holds. The record is then refused by its
-revision, and a relief, a mesh, a photograph or a thing's picture that is not the size the page's
-own record lists is refused by that (`use-surveyed-room.ts`; for the pictures `photo-loader.ts`,
-added with revision 2, the first change in place of a picture already served). So a tab that kept
-an older record and an older mesh cannot draw that mesh in a newer picture, whose texture pages
-may lie elsewhere: the picture is refused as one that failed, the thing stays in the plain tone
-and the caption says so, until the page is loaded again. That holds for a page whose own code has
-the loader, so from the raise after revision 2 on. A tab opened before revision 2 was deployed
-runs the code from before it, which held a picture to nothing: for that one raise it could still
-draw the older counter mesh in the newer picture (surveyed rooms asked for on that device, the
-tab left open across the deploy, and a cache that kept the older record and mesh but not the
-picture). Sizes are held, not hashes: a changed file of exactly the older one's size would pass.
+revision, and a relief or a mesh that is not the size the page's own record lists is refused by
+that (`use-surveyed-room.ts`). A photograph, or a thing's picture, is held to that size and then
+to the SHA-256 the record lists (`photo-loader.ts`, added with revision 2, the first change in
+place of a picture already served). So a tab that kept an older record and an older mesh cannot
+draw that mesh in a newer picture, whose texture pages may lie elsewhere: the picture is refused
+as one that failed, the thing stays in the plain tone and the caption says so, until the page is
+loaded again. That holds for a page whose own code has the loader, so from the raise after
+revision 2 on. A tab opened before revision 2 was deployed runs the code from before it, which
+held a picture to nothing: for that one raise it could still draw the older counter mesh in the
+newer picture (surveyed rooms asked for on that device, the tab left open across the deploy, and
+a cache that kept the older record and mesh but not the picture). Two limits remain. A relief
+and a mesh are held to their size alone: one changed in place at exactly its older size would
+pass. And a page can work out a SHA-256 only in a secure context (https, or localhost): a
+development server reached by another name over plain http holds a picture to its size alone.
 To see it, open the planner on the Saloon with `?rooms=surveyed` added to the address: the device
 remembers the choice. To go back to the plain room, open it once with `?rooms=plain`.
 `room-registry-files.test.ts` holds every listed entry to its files: the folder is under
@@ -516,14 +519,15 @@ in the room's group, never culled and never selected (`SELECTION_PICK_IGNORED`),
 ray meets them, from either side. The camera's side takes nothing of a thing away
 (`room-visibility.ts` is the walls' and the ceiling's rule): a thing stands inside the room.
 
-**Its picture is one more photograph** (`room-photos.ts`): held to the size its record lists,
-then decoded and uploaded with the photographs' own settings by the same loader
+**Its picture is one more photograph** (`room-photos.ts`): held to the size and the SHA-256 its
+record lists, then decoded and uploaded with the photographs' own settings by the same loader
 (`photo-loader.ts`), on a placeholder of its own until it arrives, and
 published at one size, so a device that takes the smaller photographs takes the same picture. It
 is counted in `SurveyedRoomModel`'s photograph progress. Whatever waits for a room's photographs
 (the planner's caption, `window.__plannerLab.ready()`, `window.__roomLab.ready()`) therefore
-waits for its things' pictures too. A picture that fails, or is not the size its record lists,
-leaves its thing in the plain tone and is named among the failed photographs.
+waits for its things' pictures too. A picture that fails, or is not the file its record lists
+(by its size, then by its SHA-256), leaves its thing in the plain tone and is named among the
+failed photographs.
 
 **Its files are its own.** A thing's `mesh` and `picture` are each a file no other part of the
 record names: not an image of the atlas, the ceiling or the floor, not a relief, not another
@@ -578,12 +582,14 @@ relief is read first and held to its size after, as it was before things. A thin
 to the record's `bounds` last, once it has parsed
 ([Things](#things-what-stands-in-a-room)).
 
-A file's SHA-256 is recorded but not verified in the browser. The photographs, and the things'
-pictures with them, are loaded by the
+A relief's and a mesh's SHA-256 are recorded but not verified in the browser; a photograph's is
+(below). The photographs, and the things' pictures with them, are loaded by the
 component, not the hook: the room has its shape at once in a plain mid-grey (the record carries no
 average colours) and takes each photograph as it arrives. Each is fetched and held to the size
-its record lists before it is decoded (`photo-loader.ts`): one of another size is not the picture
-that record was published with, and fails as a missing one does. `SurveyedRoomModel` reports photographs
+and then to the SHA-256 its record lists before it is decoded (`photo-loader.ts`): one that is
+not the picture that record was published with fails as a missing one does. Where the page
+cannot work out a SHA-256 (it has no SubtleCrypto, as outside a secure context) the size alone
+is held. `SurveyedRoomModel` reports photographs
 settled of photographs expected, and names the ones that failed; a failed photograph leaves its
 surface, or its thing, in the plain tone and is never counted as loaded. Photographs still in flight when the room
 or the size changes are stopped, not left to download and decode for nothing. A device takes the first image of each
@@ -632,7 +638,7 @@ Rules the room's materials keep for the planner's pipeline:
 ## What version 1 leaves out
 
 On purpose: the walls' 2 mm detail tiles, relighting by baked light channels (so no moods beyond
-the grade), wall bodies and section cut lines, light fittings, doors, the sun and sky and walk mode. Also not done: verifying files' SHA-256, average-colour placeholders
+the grade), wall bodies and section cut lines, light fittings, doors, the sun and sky and walk mode. Also not done: verifying the reliefs' and the meshes' SHA-256 (the photographs' are held, `photo-loader.ts`), average-colour placeholders
 (the record would need to carry them), and removing ambient occlusion from glowing glass (the
 pass's occlusion weight is 1 on every room surface, as on the hall's photographed glazing).
 
@@ -721,8 +727,8 @@ not of it, and the scripts cannot tell.
   bounds 0.1 mm and 0.9 mm off loading; a missing mesh failing the load whole and stopping the
   files still on their way; and the hook holding the room back until the last mesh has come.
 - `__tests__/room-photos.test.ts`, `__tests__/SurveyedRoomModel.test.tsx`: the size a device takes,
-  the size each photograph is held to (the record's own, or none where it lists none), the
-  decode's options, the swap, progress, the selection marker, and that every geometry,
+  the size and the SHA-256 each photograph is held to (the record's own, or none where it lists
+  none), the decode's options, the swap, progress, the selection marker, and that every geometry,
   material, texture and bitmap is freed once when the room changes or the component unmounts.
   For things: their pictures named after the surfaces' photographs at their one size, loaded by
   the same loader with the same options and texture settings, each on a placeholder of its own
@@ -739,7 +745,10 @@ not of it, and the scripts cannot tell.
   picture of the listed size fetched from its own address, stoppably, and decoded with the
   caller's options and no colour conversion; one larger or smaller refused and never decoded, the
   counter's newer picture sent to a page that holds revision 1's record among them; no size held
-  where the record lists none, and a picture listed as empty taken only when it is; what a server
+  where the record lists none, and a picture listed as empty taken only when it is; other bytes
+  of the listed size refused by their SHA-256, undecoded; a hash held where no size is listed and
+  none worked out where none is listed; the size alone held on a page that cannot hash; a load
+  stopped while its hash is worked out never decoded; what a server
   sends in place of a picture it does not have refused; a fetch or a decode that fails said so;
   and the requests in flight stopped by `abort`, with a new one taken afterwards.
 - `__tests__/room-materials.test.ts`: three r186's own WGSL builder run on each material without a
@@ -790,16 +799,21 @@ little lighter and flatter than the body above them. From 35 cm above the floor 
 underside is open and rough, as before.
 
 Seen rendered, 6 December 2026, from the set built again for the legs' review push and through
-the photograph loader, the same way: under WebGPU at 1536 by 704 the opening view and eleven poses
-of the counter; under WebGL2, and on a phone's portrait screen, the opening view, the counter
-straight on and the piano from near. Each time the room reached ready with 6 of 6 photographs,
-the three things were in the scene (2,129, 1,268 and 222 triangles), and no load gave a console
-or page error. Against the frames of 3 December the counter is the same from across the room and
-from standing height. From near the floor it differs at the tops of its legs, where the scan's
-own pieces no longer stand beside the rebuilt ones, and along the end panel's foot beside each
-outer front leg ([In the planner](#in-the-planner), above). The refusal was seen too: served the
+the photograph loader as it stood that day (it held sizes; the SHA-256 was added after), the same
+way: under WebGPU at 1536 by 704 the opening view and eleven poses of the counter; under WebGL2,
+and on a phone's portrait screen, the opening view, the counter straight on and the piano from
+near. Each time the room reached ready with 6 of 6 photographs, the three things were in the
+scene (2,129, 1,268 and 222 triangles), and no load gave a console or page error. Against the
+frames of 3 December, counted in blocks of 24 pixels square in which 40 or more pixels differ by
+more than 24 in 255, the counter is the same from across the room. From standing height one
+block differs straight on and two obliquely, each at the top of an outer front leg, where the
+scan's own stepped piece no longer stands beside the rebuilt leg. From near the floor four to
+fourteen differ, at the tops of the legs and along the end panel's foot beside each outer front
+leg ([In the planner](#in-the-planner), above). The refusal by size was seen too: served the
 counter's picture at another size than its record lists, the page counted 1 of 6 photographs
-failed and drew the counter in the plain tone, the rest of the room as it is.
+failed and drew the counter in the plain tone, the rest of the room as it is. The SHA-256 path
+(other bytes of the listed size refused; the size alone held outside a secure context) is
+covered by the loader's own tests and has not yet been seen in a browser.
 
 - `__tests__/room-visibility.test.ts`: the rule as plain logic, on a box, an L, a stepped side and
   the Saloon's outline: each side from outside, a corner, a camera on a plane and a millimetre
