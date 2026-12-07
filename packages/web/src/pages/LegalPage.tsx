@@ -333,7 +333,7 @@ const PRIVACY: LegalDocument = {
               // audit log for a list put in a new order.
               term: "Opening and lock-up checks",
               detail:
-                "The venue keeps its own lists of checks for opening the building and locking it up. When a member of its staff ticks a check, or takes a tick back, we record their name and the time with it. "
+                "The venue keeps its own lists of checks for opening the building and locking it up. When a member of its staff ticks a check, or takes a tick back, we record their name, their staff account and the time with it. "
                 + "We also keep which staff account wrote each check, took one off the list, or put the list in a new order. These are seen by the venue's staff.",
             },
             {
@@ -412,7 +412,7 @@ const PRIVACY: LegalDocument = {
             {
               term: "Opening and lock-up checks",
               detail:
-                "Article 6(1)(f), legitimate interests: keeping the building safe and secure, and keeping the venue's record of who did each opening and lock-up check, and when. We have weighed this against the interests of the staff concerned: the record holds only their name and the time, and it is kept after their account is deleted because it must still show who did each check.",
+                "Article 6(1)(f), legitimate interests: keeping the building safe and secure, and keeping the venue's record of who did each opening and lock-up check, and when. We have weighed this against the interests of the staff concerned: the record holds their name, their staff account and the time, and it is kept after their account is deleted because it must still show who did each check.",
             },
             {
               term: "Venue staff accounts",
@@ -599,7 +599,7 @@ const PRIVACY: LegalDocument = {
             {
               term: "Opening and lock-up checks",
               detail:
-                "Each tick, and each tick taken back, is kept with the name of the member of staff who made it and the time, for as long as the venue keeps its records on this service: it is the venue's record of who did each check, so it is kept after a member of staff's account is deleted.",
+                "Each tick, and each tick taken back, is kept with the name and staff account of the member of staff who made it and the time, for as long as the venue keeps its records on this service: it is the venue's record of who did each check, so it is kept after a member of staff's account is deleted.",
             },
             {
               term: "Signed contracts and deposit records",
