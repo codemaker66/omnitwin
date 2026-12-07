@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool, PoolClient } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { defaultEventPhaseInputs } from "@omnitwin/types";
+import { defaultEventPhaseInputs, OPEN_OPPORTUNITY_STAGES } from "@omnitwin/types";
 import { readSpineInvariant, type SpineInvariant } from "../services/event-spine-invariant.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import {
@@ -82,6 +82,13 @@ import {
 // Rings of enquiries that wait on each other's deals are written in every order of age, each with its
 // outcome, and the cuts in two parts that end otherwise than the ring written whole are written again. And a deal, or a proposal, that would put a
 // proposal and its deal on two events is listed instead, whenever its records were written.
+//
+// Three more shapes whose outcome turns on their records' ages are written in every order, each with its
+// outcome: an enquiry that waits on an enquiry a last round lists (alone, and beside another venue's records
+// settled by the same runs), a closed enquiry's two open deals, and the occasion of an event made for an enquiry
+// that names none. And a seeded sample of shapes nobody chose, each written three times into one database, is
+// checked for what holds for every shape: the runs add no disagreeing link, every record the rules still owe an
+// event is accounted for, and the copies of a shape, settled together, end the same.
 //
 // The same cases then show the undo (spine_undo_joins): after a person moves
 // one joined record and links a floor plan to one event the join made, the
@@ -772,21 +779,23 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
    *  request and its proposal, on two events) must read `writtenBefore`: what it read before the runs, none unless
    *  the fixture wrote one itself. The join never writes one; where it would, it lists the record. (2) A record
    *  left with no event that nothing accounts for. One is accounted for when (a) it is listed; (b) it is a proposal
-   *  under a deal with no event that is listed; (c) its enquiry is listed, or it is a proposal under a deal with no
-   *  event whose enquiry is listed; or (d) the rules owe it nothing, read from the count and never from a rule
+   *  under an open, undeleted deal with no event that is listed (the join holds a proposal with such a deal, and
+   *  with no other); (c) its enquiry is listed, or it is a proposal under such a deal whose enquiry is listed; or
+   *  (d) the rules owe it nothing, read from the count and never from a rule
    *  written here: the count's number for its kind reads zero in the venue, or does not count this record
    *  (countedAsOwed). `nameOf` names a record in what is given back. */
   async function silentIn(venueId: string, nameOf: (recordId: string) => string, writtenBefore = 0): Promise<string[]> {
     const counted = await readSpineInvariant(drizzle(legacy), venueId);
     const listed = new Set((await openReviews(venueId)).map(([, subjectId]) => subjectId));
-    const waiting = (await legacy.query<{ kind: Kind; id: string; enquiry_id: string | null; deal_id: string | null }>(`
-      SELECT 'enquiry' AS kind, q.id, NULL::uuid AS enquiry_id, NULL::uuid AS deal_id FROM enquiries q
+    const waiting = (await legacy.query<{ kind: Kind; id: string; enquiry_id: string | null; deal_id: string | null; holds: boolean }>(`
+      SELECT 'enquiry' AS kind, q.id, NULL::uuid AS enquiry_id, NULL::uuid AS deal_id, false AS holds FROM enquiries q
         WHERE q.venue_id = $1 AND q.event_id IS NULL
-      UNION ALL SELECT 'opportunity', o.id, o.source_enquiry_id, NULL FROM opportunities o
+      UNION ALL SELECT 'opportunity', o.id, o.source_enquiry_id, NULL, o.deleted_at IS NULL AND o.stage = ANY ($2::text[]) FROM opportunities o
         WHERE o.venue_id = $1 AND o.event_id IS NULL
-      UNION ALL SELECT 'proposal', p.id, p.enquiry_id, p.opportunity_id FROM proposals p
-        WHERE p.venue_id = $1 AND p.event_id IS NULL`, [venueId])).rows;
-    const dealsEnquiry = new Map(waiting.filter((row) => row.kind === "opportunity").map((row) => [row.id, row.enquiry_id] as const));
+      UNION ALL SELECT 'proposal', p.id, p.enquiry_id, p.opportunity_id, false FROM proposals p
+        WHERE p.venue_id = $1 AND p.event_id IS NULL`, [venueId, [...OPEN_OPPORTUNITY_STAGES]])).rows;
+    // The deals a proposal waits with: open, undeleted, with no event.
+    const dealsEnquiry = new Map(waiting.filter((row) => row.kind === "opportunity" && row.holds).map((row) => [row.id, row.enquiry_id] as const));
     const through = (enquiryId: string | null | undefined): boolean => typeof enquiryId === "string" && listed.has(enquiryId);
     const found: string[] = [];
     for (const row of waiting) {
@@ -822,7 +831,10 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
   }
   type Shape = (w: ShapeWriter) => Promise<Reaching["records"]>;
 
-  /** The reach groups: each a few records in a venue of its own, written through a ShapeWriter. */
+  /** The reach groups: each a few records in a venue of its own, written through a ShapeWriter. A venue of its own
+   *  keeps a group's records, links, questions and count apart from every other group's. It does not give the group
+   *  rounds of its own: the groups are settled by the same runs, whose rounds are the whole run's, and what is
+   *  pinned for a group is how it ends in that company. */
   const SHAPES: ReadonlyArray<readonly [label: string, shape: Shape]> = [
     // A worked open enquiry with no held date and no plan; its sent proposal's plan reaches one event.
     ["open enquiry, its proposal's plan reaches one event", async (w) => {
@@ -1150,8 +1162,8 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     }
 
     // The migration's run, then runs as the nightly makes them until one changes nothing: the groups written
-    // together need more rounds than one run makes (the rounds are the run's, over every venue), and what a
-    // group ends as is the same either way.
+    // together need more rounds than one run makes (the rounds are the run's, over every venue), and these
+    // groups end the same whether one run settles them or several do.
     await before.migrateToHead();
     for (let runs = 1; ; runs += 1) {
       const ran = await runJoin();
@@ -1651,7 +1663,8 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
   // few enquiries named by a letter, each with at most one deal, and proposals written "A>B": a proposal of A's
   // under B's deal. A row is one family in one order of age ("ages C<A<B": C is the oldest); an enquiry's deal and
   // its proposals take its place in that order among the deals and among the proposals, whatever order the records
-  // are written in. Every row is in a venue of its own.
+  // are written in. Every row is in a venue of its own, and the rows of a case are settled by the same runs: a
+  // row's outcome is pinned in that company (the reach groups say what a venue of its own does and does not give).
 
   interface RingFamily {
     readonly family: string;
@@ -1715,7 +1728,11 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
   const ringOrders = (family: RingFamily): ReadonlyArray<readonly string[]> => family.orders ?? everyOrder(family.enquiries);
   const ringLabel = (family: RingFamily, ages: readonly string[]): string => `${family.family}, ages ${ages.join("<")}`;
 
-  interface RingRecord { readonly name: string; readonly kind: Kind; readonly id: string; readonly write: () => Promise<unknown> }
+  /** A record as it is shown in a row, and what a row is read from: its venue, its records in the order they are
+   *  shown, and a name for each record (and for each event the row itself wrote). */
+  interface ToldRecord { readonly name: string; readonly kind: Kind; readonly id: string }
+  interface Told { readonly place: Place; readonly shown: readonly ToldRecord[]; readonly names: ReadonlyMap<string, string> }
+  interface RingRecord extends ToldRecord { readonly write: () => Promise<unknown> }
   interface RingCopy {
     readonly label: string;
     readonly place: Place;
@@ -1773,8 +1790,9 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     return { label, place: p, records: [...lost, ...first, ...proposals], shown: [...lost, ...paired, ...proposals], names };
   }
 
-  /** What the join left of a row: the records events were made for; each record's event (named by the record it was
-   *  made for) and the path of its join, or "-"; the open questions; and the count's numbers that are not zero. */
+  /** What the join left of a row: the records events were made for; each record's event (one the join made is named
+   *  by the record it was made for, one the row wrote by its own name) and the path of its join, or "-"; the open
+   *  questions; and the count's numbers that are not zero. */
   interface RingState {
     readonly made: readonly string[];
     readonly records: Readonly<Record<string, string>>;
@@ -1783,23 +1801,24 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
   }
 
   /** Read for the records in `written` only, when given. */
-  async function ringState(c: RingCopy, written?: ReadonlySet<string>): Promise<RingState> {
+  async function ringState(c: Told, written?: ReadonlySet<string>): Promise<RingState> {
     const madeFor = new Map<string, string>();
     for (const row of (await legacy.query<{ event_id: string; subject_id: string }>(`SELECT event_id, subject_id FROM event_link_joins
         WHERE venue_id = $1 AND event_made AND undone_at IS NULL`, [c.place.venueId])).rows) {
       madeFor.set(row.event_id, c.names.get(row.subject_id) ?? "?");
     }
+    const eventName = (eventId: string): string => madeFor.get(eventId) ?? c.names.get(eventId) ?? "?";
     const records: Record<string, string> = {};
     for (const row of c.shown) {
       if (written !== undefined && !written.has(row.id)) continue;
       const eventId = await eventOf(TABLE_OF[row.kind], row.id);
-      records[row.name] = eventId === null ? "-" : `${madeFor.get(eventId) ?? "?"} ${(await joinOf(row.kind, row.id))?.[0] ?? "?"}`;
+      records[row.name] = eventId === null ? "-" : `${eventName(eventId)} ${(await joinOf(row.kind, row.id))?.[0] ?? "?"}`;
     }
     const listed = (await legacy.query<{ subject_id: string; reason: string; candidate_event_ids: string[] }>(
       `SELECT subject_id, reason, candidate_event_ids FROM event_link_reviews
       WHERE venue_id = $1 AND resolved_at IS NULL AND binding_review_id IS NULL`, [c.place.venueId])).rows
       .map((row) => ({ subject: c.names.get(row.subject_id) ?? "?", reason: row.reason,
-        candidates: row.candidate_event_ids.map((eventId) => madeFor.get(eventId) ?? "?").sort() }))
+        candidates: row.candidate_event_ids.map(eventName).sort() }))
       .sort((x, y) => (x.subject < y.subject ? -1 : x.subject > y.subject ? 1 : 0));
     const count = Object.fromEntries(Object.entries(await readSpineInvariant(drizzle(legacy), c.place.venueId)).filter(([, value]) => value !== 0));
     return { made: [...new Set(madeFor.values())].sort(), records, listed, count };
@@ -2088,8 +2107,9 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
    *  found by writing every cut of six kinds of ring, in every order of age and both orders of writing. Of the 680
    *  cuts of the four kinds with open deals (of two, of three, with a waiter, with a waiter's waiter), 146 could be
    *  compared and 21 of those ended otherwise; of the 192 cuts of the two rings of three with lost deals, 94 and
-   *  22. The case below writes these 43 again. In each, the first run gave a member of the ring an event before
-   *  the ring closed, and the others then join that event where they can. */
+   *  22 (those tallies are of a run made once, outside this suite, when the cuts were found). The case below
+   *  writes these 43 again. In each, the first run gave one or more members of the ring an event before the ring
+   *  closed (two in six of them), and the others then join where they can. */
   const RING_CUTS_OTHERWISE: Readonly<Record<string, string>> = {
     "ring of three, ages C<A<B, paired, cut 1 [A]":
       "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
@@ -2239,6 +2259,10 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
 
   // -- A proposal and its deal are never put on two events ---------------------------------------------------
 
+  /** The words of the join's two questions for a deal, and for a proposal, that would end on another event than the other. */
+  const DEAL_BESIDE_ITS_PROPOSAL = "A proposal under it is in another event than the one the deal would be given.";
+  const DEAL_OF_A_DELETED_EVENT = "Its deal is linked to an event that has been deleted.";
+
   it("never puts a proposal and its deal on two events: a deal that would join an event, or be given one, beside a proposal under it in another, and a proposal under a deal whose link names a deleted event, are listed instead", async () => {
     if (before === undefined) throw new Error("The database before the spine was not made");
     await before.migrateToHead();
@@ -2387,23 +2411,21 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       const found = await silentIn(c.place.venueId, (recordId) => names.get(recordId) ?? recordId);
       if (found.length > 0) silent[label] = found;
     }
-    const dealBesideItsProposal = "A proposal under it is in another event than the one the deal would be given.";
-    const dealOfADeletedEvent = "Its deal is linked to an event that has been deleted.";
     // No case leaves a disagreeing link (none wrote one itself: every pair here was completed, or not, by the join).
     expect(silent).toEqual({});
     expect(outcomes).toEqual({
       // The deal is listed with both events, not joined to X beside its proposal.
       "a lost deal whose enquiry is held in X later": { records: { Q: "X (enquiry_bookings)", deal: "-", Q2: "made (new_event)", proposal: "made (enquiry)" },
-        listed: [`deal: paths_disagree [X, made] ${dealBesideItsProposal}`], count: {} },
+        listed: [`deal: paths_disagree [X, made] ${DEAL_BESIDE_ITS_PROPOSAL}`], count: {} },
       // A deleted proposal stops nothing: the deal follows its enquiry.
       "the same, the proposal deleted since": { records: { Q: "X (enquiry_bookings)", deal: "X (enquiry)", Q2: "made (new_event)", proposal: "made (enquiry)" },
         listed: [], count: {} },
       // The proposal's link names a deleted event, another than X all the same: the deal is listed, with the live one.
       "the same, the proposal's event deleted since": { records: { Q: "X (enquiry_bookings)", deal: "-", Q2: "made, deleted (new_event)", proposal: "made, deleted (enquiry)" },
-        listed: [`deal: paths_disagree [X] ${dealBesideItsProposal}`], count: { linksToClosedEvents: 2 } },
+        listed: [`deal: paths_disagree [X] ${DEAL_BESIDE_ITS_PROPOSAL}`], count: { linksToClosedEvents: 2 } },
       // The proposal is listed, not given an event of its own beside its deal's deleted one.
       "a proposal under a deal whose event was deleted": { records: { deal: "made, deleted (new_event)", proposal: "-" },
-        listed: [`proposal: paths_disagree [] ${dealOfADeletedEvent}`], count: { proposalsWithoutEvent: 1, linksToClosedEvents: 1 } },
+        listed: [`proposal: paths_disagree [] ${DEAL_OF_A_DELETED_EVENT}`], count: { proposalsWithoutEvent: 1, linksToClosedEvents: 1 } },
       // A deleted deal counts for nothing: the proposal joins its enquiry's event.
       "a proposal under a deleted deal whose event was deleted": { records: { deal: "made, deleted (new_event)", Q: "X (enquiry_bookings)", proposal: "X (enquiry)" },
         listed: [], count: {} },
@@ -2412,10 +2434,10 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         listed: ["proposal: reaches_many_events [Y1, Y2] Its floor plan is linked to 2 events."], count: { proposalsWithoutEvent: 1, linksToClosedEvents: 1 } },
       // The proposal is listed with its enquiry's event, not joined to X beside its deal's deleted one.
       "a proposal under a deal whose event was deleted, its enquiry since moved to X": { records: { Q: "X (new_event)", deal: "made, deleted (enquiry)", proposal: "-" },
-        listed: [`proposal: paths_disagree [X] ${dealOfADeletedEvent}`], count: { proposalsWithoutEvent: 1, linksToClosedEvents: 1 } },
+        listed: [`proposal: paths_disagree [X] ${DEAL_OF_A_DELETED_EVENT}`], count: { proposalsWithoutEvent: 1, linksToClosedEvents: 1 } },
       // The deal is listed with Z, not given a new event beside its proposal.
       "an open deal whose proposal a writer joined to Z": { records: { deal: "-", proposal: "Z (no join)" },
-        listed: [`deal: paths_disagree [Z] ${dealBesideItsProposal}`], count: { openDealsWithoutEvent: 1 } },
+        listed: [`deal: paths_disagree [Z] ${DEAL_BESIDE_ITS_PROPOSAL}`], count: { openDealsWithoutEvent: 1 } },
       // Listed as a second open deal, with the event it would otherwise have joined, not for its proposal.
       "a second open deal whose proposal a writer joined to Z": { records: { Q: "X (enquiry_bookings)", "first deal": "X (enquiry)", deal: "-" },
         listed: ["deal: second_open_deal [X] The event its enquiry is joined to already has an open deal."], count: { openDealsWithoutEvent: 1 } },
@@ -2465,6 +2487,597 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         listed: [[w.enquiryId, "reaches_many_events", [w.y, w.z].sort()]],
       });
     }
+  }, 180_000);
+
+  // -- Other shapes whose outcome turns on their records' ages -------------------------------------------------
+  // Found after the rings and pinned the same way. A row is a few records in a venue of its own, written after
+  // the migration with the writers above (a minute apart in the order they are written, so the order of writing
+  // is the order of age) and read as a ring row is (ringLine): an event the row wrote is named by its own name,
+  // one the join made by the record it was made for. A row is written and settled (runs until one changes nothing)
+  // before the next is written, unless the case says two rows are settled by the same runs: the rounds are the
+  // whole run's, over every venue, so which kind of round comes next turns on whether anything joined anywhere.
+
+  interface AgedRow { readonly label: string; readonly place: Place; readonly names: Map<string, string>; readonly shown: ToldRecord[] }
+  const agedRow = async (label: string): Promise<AgedRow> => ({ label, place: await place(label), names: new Map(), shown: [] });
+  /** Names an event or a record of a row. */
+  const told = (row: AgedRow, name: string, recordId: string): string => {
+    row.names.set(recordId, name);
+    return recordId;
+  };
+  /** The records a row is read for, in the order they are shown. */
+  const show = (row: AgedRow, kind: Kind, ...recordIds: readonly string[]): void => {
+    for (const recordId of recordIds) row.shown.push({ name: row.names.get(recordId) ?? "?", kind, id: recordId });
+  };
+  /** Reads rows whose runs have ended: each as one line (ringLine), and what its runs left silently (silentIn), if
+   *  anything. */
+  async function readAged(rows: Record<string, string>, silent: Record<string, string[]>, ...settled: readonly AgedRow[]): Promise<void> {
+    for (const row of settled) {
+      rows[row.label] = ringLine(await ringState(row));
+      const found = await silentIn(row.place.venueId, (recordId) => row.names.get(recordId) ?? recordId);
+      if (found.length > 0) silent[row.label] = found;
+    }
+  }
+
+  /** Join records and questions that name a row of another venue than their own: a join record or a question whose
+   *  record is another venue's, and a question with a candidate that is not an event of its venue. (crossVenueLinks
+   *  reads the links themselves, and the events join records name.) */
+  const crossVenueRecords = (): Promise<number> => count(`SELECT ((
+      SELECT count(*) FROM event_link_joins j WHERE j.venue_id IS DISTINCT FROM (CASE j.subject_kind
+        WHEN 'enquiry' THEN (SELECT x.venue_id FROM enquiries x WHERE x.id = j.subject_id)
+        WHEN 'opportunity' THEN (SELECT x.venue_id FROM opportunities x WHERE x.id = j.subject_id)
+        WHEN 'proposal' THEN (SELECT x.venue_id FROM proposals x WHERE x.id = j.subject_id)
+        ELSE (SELECT x.venue_id FROM proposal_deposit_requests x WHERE x.id = j.subject_id) END)
+    ) + (
+      SELECT count(*) FROM event_link_reviews l WHERE l.binding_review_id IS NULL AND (l.venue_id IS DISTINCT FROM (CASE l.subject_kind
+        WHEN 'enquiry' THEN (SELECT x.venue_id FROM enquiries x WHERE x.id = l.subject_id)
+        WHEN 'opportunity' THEN (SELECT x.venue_id FROM opportunities x WHERE x.id = l.subject_id)
+        ELSE (SELECT x.venue_id FROM proposals x WHERE x.id = l.subject_id) END)
+        OR EXISTS (SELECT 1 FROM unnest(l.candidate_event_ids) AS c(id)
+          WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.id = c.id AND e.venue_id = l.venue_id)))
+    ))::int AS count`);
+
+  /** An enquiry that waits on an enquiry a last round lists; no two of them wait on each other. X and Y are live
+   *  events; QX is held in X and has a lost deal D4, QY is held in Y and has a lost deal D5; D3 is a lost deal of
+   *  no enquiry. M, a worked enquiry with an open deal DM, has three proposals under other deals: S1 under D3, and
+   *  S2 under D4 and S3 under D5, each accepted with a deposit request naming an event since deleted (so each is
+   *  listed and keeps no event). M waits on D3 until a last round, which stops waiting for a deal that can get no
+   *  event and lists M: its other two deals are in two events. Q, a worked enquiry with a deal DQ (lost, unless
+   *  `dqStage` says otherwise), has a sent proposal PQ under DM: it waits on M's deal. R, a worked enquiry, has a
+   *  sent proposal PR under DQ: it waits on Q's deal. `ages` is M, Q and R, oldest first. */
+  async function waiterOnAListedEnquiry(label: string, ages: readonly string[], dqStage = "lost"): Promise<AgedRow> {
+    const row = await agedRow(label), p = row.place;
+    const x = told(row, "X", await event(p, "X")), y = told(row, "Y", await event(p, "Y")), gone = await event(p, "gone", true);
+    const qx = told(row, "QX", await enquiry(p)), qy = told(row, "QY", await enquiry(p));
+    await hold(p, qx, x);
+    await hold(p, qy, y);
+    const three = new Map<string, string>();
+    for (const one of ages) three.set(one, told(row, one, await enquiry(p, { replied: true })));
+    const m = three.get("M"), q1 = three.get("Q"), r = three.get("R");
+    if (m === undefined || q1 === undefined || r === undefined) throw new Error("The ages name M, Q and R");
+    const d3 = told(row, "D3", await deal(p, { stage: "lost" }));
+    const d4 = told(row, "D4", await deal(p, { stage: "lost", enquiryId: qx })), d5 = told(row, "D5", await deal(p, { stage: "lost", enquiryId: qy }));
+    const dm = told(row, "DM", await deal(p, { stage: "qualified", enquiryId: m })), dq = told(row, "DQ", await deal(p, { stage: dqStage, enquiryId: q1 }));
+    const s1 = told(row, "S1", await proposal(p, { dealId: d3, enquiryId: m }));
+    const s2 = told(row, "S2", await proposal(p, { status: "accepted", dealId: d4, enquiryId: m }));
+    const s3 = told(row, "S3", await proposal(p, { status: "accepted", dealId: d5, enquiryId: m }));
+    await depositRequest(p, s2, gone);
+    await depositRequest(p, s3, gone);
+    const pq = told(row, "PQ", await proposal(p, { dealId: dm, enquiryId: q1 })), pr = told(row, "PR", await proposal(p, { dealId: dq, enquiryId: r }));
+    show(row, "enquiry", qx, qy, m, q1, r);
+    show(row, "opportunity", d3, d4, d5, dm, dq);
+    show(row, "proposal", s1, s2, s3, pq, pr);
+    return row;
+  }
+
+  /** A plain neighbour for the rows above, in a venue of its own: one worked enquiry W whose proposals sit under
+   *  other deals, so that W waits until a last round, with no other enquiry beside it that waits. Nothing in it
+   *  turns on an age. P0, a sent proposal of W's, is under D0, a lost deal of no enquiry: the last round stops
+   *  waiting for D0. With nothing more, that round makes W an event ("makes"). With PZ too, an accepted proposal
+   *  of W's under DZ, the lost deal of QZ, which is held in the live event Z (PZ's deposit request names an event
+   *  since deleted, so PZ is listed and keeps no event), that round joins W to Z ("joins"). With PY as well, the
+   *  same under DY, the lost deal of QY, held in Y, that round lists W for the two events ("lists"). */
+  async function plainNeighbour(label: string, lastRound: "makes" | "joins" | "lists"): Promise<AgedRow> {
+    const row = await agedRow(label), p = row.place;
+    const held = async (name: string): Promise<readonly [enquiryId: string, dealId: string]> => {
+      const enquiryId = told(row, `Q${name}`, await enquiry(p));
+      await hold(p, enquiryId, told(row, name, await event(p, name)));
+      return [enquiryId, told(row, `D${name}`, await deal(p, { stage: "lost", enquiryId }))];
+    };
+    const z = lastRound === "makes" ? undefined : await held("Z"), y = lastRound === "lists" ? await held("Y") : undefined;
+    const w = told(row, "W", await enquiry(p, { replied: true })), d0 = told(row, "D0", await deal(p, { stage: "lost" }));
+    const proposals = [told(row, "P0", await proposal(p, { dealId: d0, enquiryId: w }))];
+    const gone = await event(p, "gone", true);
+    for (const [name, under] of [["PZ", z], ["PY", y]] as const) {
+      if (under === undefined) continue;
+      const proposalId = told(row, name, await proposal(p, { status: "accepted", dealId: under[1], enquiryId: w }));
+      await depositRequest(p, proposalId, gone);
+      proposals.push(proposalId);
+    }
+    show(row, "enquiry", ...(z === undefined ? [] : [z[0]]), ...(y === undefined ? [] : [y[0]]), w);
+    show(row, "opportunity", d0, ...(z === undefined ? [] : [z[1]]), ...(y === undefined ? [] : [y[1]]));
+    show(row, "proposal", ...proposals);
+    return row;
+  }
+
+  /** The two ways a row of waiterOnAListedEnquiry ends (ringLine). */
+  const WAITER_ONE_EVENT = "made Q | QX=X enquiry_bookings, QY=Y enquiry_bookings, M=-, Q=Q new_event, R=Q proposal, D3=-, D4=X enquiry, D5=Y enquiry, DM=-, DQ=Q enquiry, S1=-, S2=-, S3=-, PQ=-, PR=Q deal | listed M reaches_many_events (X, Y), S2 paths_disagree (X), S3 paths_disagree (Y) | count proposalsWithoutEvent 4, openDealsWithoutEvent 1, workedEnquiriesWithoutEvent 1, linksToClosedEvents 2";
+  const WAITER_TWO_EVENTS = "made Q, R | QX=X enquiry_bookings, QY=Y enquiry_bookings, M=-, Q=Q new_event, R=R new_event, D3=-, D4=X enquiry, D5=Y enquiry, DM=-, DQ=Q enquiry, S1=-, S2=-, S3=-, PQ=-, PR=- | listed M reaches_many_events (X, Y), PR paths_disagree (Q, R), S2 paths_disagree (X), S3 paths_disagree (Y) | count proposalsWithoutEvent 5, openDealsWithoutEvent 1, workedEnquiriesWithoutEvent 1, linksToClosedEvents 2";
+  /** How each plain neighbour ends, alone or in company (ringLine). */
+  const NEIGHBOUR_ENDS = {
+    makes: "made W | W=W new_event, D0=-, P0=W enquiry | listed none | count zero",
+    joins: "made none | QZ=Z enquiry_bookings, W=Z proposal, D0=-, DZ=Z enquiry, P0=Z enquiry, PZ=- | listed PZ paths_disagree (Z) | count proposalsWithoutEvent 1, linksToClosedEvents 1",
+    lists: "made none | QZ=Z enquiry_bookings, QY=Y enquiry_bookings, W=-, D0=-, DZ=Z enquiry, DY=Y enquiry, P0=-, PZ=-, PY=- | listed PY paths_disagree (Y), PZ paths_disagree (Z), W reaches_many_events (Y, Z) | count proposalsWithoutEvent 3, workedEnquiriesWithoutEvent 1, linksToClosedEvents 2",
+  } as const;
+
+  /** Every row of the case below, as the join leaves it once runs change nothing more. Alone, R is made an event of
+   *  its own, and its proposal listed, only when R is the oldest of the three and Q is older than M: the last round
+   *  then reads R and Q before it lists M, joins nothing, and a cycle round follows, which makes R and then Q. In
+   *  the other five orders, and with Q's deal open, that last round makes Q, and R joins Q's event. In company the
+   *  same records in that one order end as the other five do when another venue's records join or are made in that
+   *  same last round (a round that joined anything anywhere is followed by a join round, never a cycle round), and
+   *  as they do alone when the other venue's records are only listed in it, whichever venue's records are the
+   *  older. Each neighbour ends as it ends alone. */
+  const WAITER_ROWS: Readonly<Record<string, string>> = {
+    "ages M<Q<R": WAITER_ONE_EVENT,
+    "ages M<R<Q": WAITER_ONE_EVENT,
+    "ages Q<M<R": WAITER_ONE_EVENT,
+    "ages Q<R<M": WAITER_ONE_EVENT,
+    "ages R<M<Q": WAITER_ONE_EVENT,
+    "ages R<Q<M": WAITER_TWO_EVENTS,
+    "ages R<M<Q, Q's deal open": WAITER_ONE_EVENT,
+    "ages R<Q<M, Q's deal open": WAITER_ONE_EVENT,
+    "a neighbour whose last round makes, alone": NEIGHBOUR_ENDS.makes,
+    "a neighbour whose last round joins, alone": NEIGHBOUR_ENDS.joins,
+    "a neighbour whose last round lists, alone": NEIGHBOUR_ENDS.lists,
+    "ages R<Q<M, beside an older neighbour whose last round makes": WAITER_ONE_EVENT,
+    "an older neighbour whose last round makes, beside ages R<Q<M": NEIGHBOUR_ENDS.makes,
+    "ages R<Q<M, beside a younger neighbour whose last round makes": WAITER_ONE_EVENT,
+    "a younger neighbour whose last round makes, beside ages R<Q<M": NEIGHBOUR_ENDS.makes,
+    "ages R<Q<M, beside an older neighbour whose last round joins": WAITER_ONE_EVENT,
+    "an older neighbour whose last round joins, beside ages R<Q<M": NEIGHBOUR_ENDS.joins,
+    "ages R<Q<M, beside a younger neighbour whose last round joins": WAITER_ONE_EVENT,
+    "a younger neighbour whose last round joins, beside ages R<Q<M": NEIGHBOUR_ENDS.joins,
+    "ages R<Q<M, beside an older neighbour whose last round lists": WAITER_TWO_EVENTS,
+    "an older neighbour whose last round lists, beside ages R<Q<M": NEIGHBOUR_ENDS.lists,
+    "ages R<Q<M, beside a younger neighbour whose last round lists": WAITER_TWO_EVENTS,
+    "a younger neighbour whose last round lists, beside ages R<Q<M": NEIGHBOUR_ENDS.lists,
+    "ages R<Q<M, beside ages R<M<Q": WAITER_ONE_EVENT,
+    "ages R<M<Q, beside ages R<Q<M": WAITER_ONE_EVENT,
+  };
+
+  it("ends an enquiry that waits on an enquiry a last round lists, in every order of age, alone and beside another venue's records, as written here: one event, or two and a listing, by which enquiry is read first and by whether anything joined anywhere in that round", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    const rows: Record<string, string> = {}, silent: Record<string, string[]> = {};
+    const settled = async (...together: readonly AgedRow[]): Promise<void> => {
+      await settleRings(`on ${together.map((row) => row.label).join(" and ")}`);
+      await readAged(rows, silent, ...together);
+    };
+    // Alone: each order of age, then Q's deal open, then each neighbour.
+    for (const ages of everyOrder(["M", "Q", "R"])) await settled(await waiterOnAListedEnquiry(`ages ${ages.join("<")}`, ages));
+    for (const ages of [["R", "M", "Q"], ["R", "Q", "M"]]) await settled(await waiterOnAListedEnquiry(`ages ${ages.join("<")}, Q's deal open`, ages, "qualified"));
+    for (const lastRound of ["makes", "joins", "lists"] as const) await settled(await plainNeighbour(`a neighbour whose last round ${lastRound}, alone`, lastRound));
+    // In company: the one order that ends otherwise alone, and a neighbour written before it (every record of the
+    // neighbour's the older) or after it, the two settled by the same runs.
+    const alone = ["R", "Q", "M"], named = `ages ${alone.join("<")}`;
+    for (const lastRound of ["makes", "joins", "lists"] as const) {
+      for (const age of ["an older", "a younger"] as const) {
+        const neighbour = `${age} neighbour whose last round ${lastRound}`;
+        const first = age === "an older" ? await plainNeighbour(`${neighbour}, beside ${named}`, lastRound) : undefined;
+        const row = await waiterOnAListedEnquiry(`${named}, beside ${neighbour}`, alone);
+        await settled(row, first ?? await plainNeighbour(`${neighbour}, beside ${named}`, lastRound));
+      }
+    }
+    // And beside itself in another order: one whose last round makes Q.
+    const other = ["R", "M", "Q"];
+    await settled(await waiterOnAListedEnquiry(`${named}, beside ages ${other.join("<")}`, alone), await waiterOnAListedEnquiry(`ages ${other.join("<")}, beside ${named}`, other));
+    console.log(`rows of a waiter on a listed enquiry: ${JSON.stringify(rows, null, 1)}`);
+    // Every row ends as written above, nothing is left silently, and nothing of one venue names a row of another:
+    // no link, no deposit request, no join record, no question and no question's candidate.
+    expect({ rows, silent, crossing: await crossVenueLinks() + await crossVenueRecords() }).toEqual({ rows: WAITER_ROWS, silent: {}, crossing: 0 });
+    expect(await joinsWithoutRecord()).toBe(0);
+  }, 180_000);
+
+  /** One enquiry Q with two open deals, D1 and D2, and a sent proposal S under D9, a lost deal of no enquiry, so
+   *  that Q's deals wait for Q until a last round. D1 has an accepted proposal P1 that names only the deal, whose
+   *  deposit request names the live event X. `older` is the deal written first. */
+  async function twoOpenDealsOfOneEnquiry(label: string, state: string, older: "D1" | "D2"): Promise<AgedRow> {
+    const row = await agedRow(label), p = row.place;
+    const x = told(row, "X", await event(p, "X"));
+    const q1 = told(row, "Q", await enquiry(p, { state, replied: true })), d9 = told(row, "D9", await deal(p, { stage: "lost" }));
+    const deals = new Map<string, string>();
+    for (const one of older === "D1" ? ["D1", "D2"] : ["D2", "D1"]) deals.set(one, told(row, one, await deal(p, { stage: "qualified", enquiryId: q1 })));
+    const d1 = deals.get("D1"), d2 = deals.get("D2");
+    if (d1 === undefined || d2 === undefined) throw new Error("The row has two open deals");
+    const s = told(row, "S", await proposal(p, { dealId: d9, enquiryId: q1 })), p1 = told(row, "P1", await proposal(p, { status: "accepted", dealId: d1 }));
+    await depositRequest(p, p1, x);
+    show(row, "enquiry", q1);
+    show(row, "opportunity", d9, d1, d2);
+    show(row, "proposal", s, p1);
+    return row;
+  }
+
+  /** Every row of the case below, as the join leaves it once runs change nothing more. A last round's step 2 reads
+   *  the deals of a closed enquiry oldest first, each by its own proposals. D1 the older: D1 joins X, the one event
+   *  its proposal reaches, and then D2, with nothing of its own, has an event made for Q: Q's two open deals end
+   *  in two events, nothing is listed and the count is zero. D2 the older: the event is made for Q through D2, and
+   *  D1 then follows Q into it, where D2 is, and is listed as a second open deal. For an open enquiry step 1 of
+   *  that round makes Q's event first, and the two orders differ only in which open deal joins it. */
+  const TWO_OPEN_DEALS_ROWS: Readonly<Record<string, string>> = {
+    "a withdrawn enquiry, D1 the older": "made Q | Q=Q new_event, D9=-, D1=X proposal, D2=Q enquiry, S=Q enquiry, P1=X deal | listed none | count zero",
+    "a withdrawn enquiry, D2 the older": "made Q | Q=Q new_event, D9=-, D1=-, D2=Q enquiry, S=Q enquiry, P1=- | listed D1 second_open_deal (Q) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "an open enquiry, D1 the older": "made Q | Q=Q new_event, D9=-, D1=Q enquiry, D2=-, S=Q enquiry, P1=- | listed D2 second_open_deal (Q), P1 paths_disagree (Q, X) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "an open enquiry, D2 the older": "made Q | Q=Q new_event, D9=-, D1=-, D2=Q enquiry, S=Q enquiry, P1=- | listed D1 second_open_deal (Q) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+  };
+
+  it("makes an event for a closed enquiry through one of its open deals in the round in which another of them joins a live event, or lists that other one, by which deal is the older: both orders, and an open enquiry's, as written here", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    const rows: Record<string, string> = {}, silent: Record<string, string[]> = {};
+    for (const [state, what] of [["withdrawn", "a withdrawn enquiry"], ["under_review", "an open enquiry"]] as const) {
+      for (const older of ["D1", "D2"] as const) {
+        const row = await twoOpenDealsOfOneEnquiry(`${what}, ${older} the older`, state, older);
+        await settleRings(`on ${row.label}`);
+        await readAged(rows, silent, row);
+      }
+    }
+    console.log(`rows of an enquiry's two open deals: ${JSON.stringify(rows, null, 1)}`);
+    expect({ rows, silent }).toEqual({ rows: TWO_OPEN_DEALS_ROWS, silent: {} });
+    expect(await joinsWithoutRecord()).toBe(0);
+  }, 180_000);
+
+  /** A withdrawn enquiry Q that names no occasion, with two deals: D1, whose occasion is a wedding, and D2, whose
+   *  occasion is a conference. Through "proposals": the deals are lost, and Q has a sent proposal under each (P1
+   *  under D1, P2 under D2), the one under `older`'s deal written first; step 3 makes Q's event through the older
+   *  proposal. Through "deals": the deals are open and `older` is written first; step 2 makes Q's event through the
+   *  older deal. */
+  async function enquiryThatNamesNoOccasion(label: string, through: "proposals" | "deals", older: "D1" | "D2"): Promise<readonly [row: AgedRow, enquiryId: string]> {
+    const row = await agedRow(label), p = row.place;
+    const q1 = told(row, "Q", await enquiry(p, { state: "withdrawn", eventType: null }));
+    const inOrder = (first: string, second: string): readonly string[] => (older === "D1" ? [first, second] : [second, first]);
+    const deals = new Map<string, string>();
+    for (const one of through === "deals" ? inOrder("D1", "D2") : ["D1", "D2"]) {
+      deals.set(one, told(row, one, await deal(p, { stage: through === "deals" ? "qualified" : "lost", enquiryId: q1 })));
+    }
+    const d1 = deals.get("D1"), d2 = deals.get("D2");
+    if (d1 === undefined || d2 === undefined) throw new Error("The row has two deals");
+    await q("UPDATE opportunities SET event_type = 'wedding' WHERE id = $1", [d1]);
+    await q("UPDATE opportunities SET event_type = 'conference' WHERE id = $1", [d2]);
+    const proposals = new Map<string, string>();
+    if (through === "proposals") {
+      for (const one of inOrder("P1", "P2")) proposals.set(one, told(row, one, await proposal(p, { dealId: one === "P1" ? d1 : d2, enquiryId: q1 })));
+    }
+    show(row, "enquiry", q1);
+    show(row, "opportunity", d1, d2);
+    show(row, "proposal", ...["P1", "P2"].flatMap((one) => proposals.get(one) ?? []));
+    return [row, q1];
+  }
+
+  /** Every row of the case below, as the join leaves it once runs change nothing more, and the occasion of the
+   *  event made for Q: the older proposal's deal's, or the older open deal's. */
+  const OCCASION_ROWS: Readonly<Record<string, string>> = {
+    "two sent proposals under two lost deals, the wedding's the older":
+      "made Q | Q=Q new_event, D1=Q enquiry, D2=Q enquiry, P1=Q enquiry, P2=Q enquiry | listed none | count zero | occasion wedding",
+    "two sent proposals under two lost deals, the conference's the older":
+      "made Q | Q=Q new_event, D1=Q enquiry, D2=Q enquiry, P1=Q enquiry, P2=Q enquiry | listed none | count zero | occasion conference",
+    "two open deals, the wedding the older":
+      "made Q | Q=Q new_event, D1=Q enquiry, D2=- | listed D2 second_open_deal (Q) | count openDealsWithoutEvent 1 | occasion wedding",
+    "two open deals, the conference the older":
+      "made Q | Q=Q new_event, D1=-, D2=Q enquiry | listed D1 second_open_deal (Q) | count openDealsWithoutEvent 1 | occasion conference",
+  };
+
+  it("gives an event made for an enquiry that names no occasion the occasion of the older of its proposals' deals, or of the older of its open deals", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    const rows: Record<string, string> = {}, silent: Record<string, string[]> = {};
+    for (const [through, what] of [["proposals", "two sent proposals under two lost deals"], ["deals", "two open deals"]] as const) {
+      for (const [older, occasion] of [["D1", "wedding"], ["D2", "conference"]] as const) {
+        const [row, enquiryId] = await enquiryThatNamesNoOccasion(`${what}, the ${occasion}${through === "proposals" ? "'s" : ""} the older`, through, older);
+        await settleRings(`on ${row.label}`);
+        await readAged(rows, silent, row);
+        rows[row.label] = `${rows[row.label] ?? "not read"} | occasion ${String((await eventRow(await eventOf("enquiries", enquiryId)))["event_type"])}`;
+      }
+    }
+    console.log(`rows of the occasion: ${JSON.stringify(rows, null, 1)}`);
+    expect({ rows, silent }).toEqual({ rows: OCCASION_ROWS, silent: {} });
+  }, 180_000);
+
+  // -- A seeded sample of shapes ---------------------------------------------------------------------------------
+  // The cases above pin shapes somebody thought of. This one writes shapes nobody chose. Each seed below gives one
+  // shape (events, floor plans, enquiries, held dates, deals, proposals, deposit requests, a writer's links) and
+  // what a later night brings (held dates, deleted events, a writer's links, new records, deals moved to another
+  // enquiry and proposals to another deal). Every number comes from the seed (no clock, no random source), every
+  // enquiry, deal and proposal is written with a created_at of its own, and each shape is written three times, in
+  // three venues of one database, settled by the same runs: the three differ in their ids and in nothing else.
+
+  /** Numbers in [0, 1) from a seed, the same on every machine (Park and Miller's generator, in whole numbers). */
+  function numbersFrom(seed: number): () => number {
+    let state = (seed % 2147483646) + 1;
+    const next = (): number => {
+      state = (state * 48271) % 2147483647;
+      return (state - 1) / 2147483646;
+    };
+    for (let warm = 0; warm < 8; warm += 1) next();
+    return next;
+  }
+
+  /** One step of a shape. `event`, `plan`, `enquiry`, `deal`, `proposal` and `record` say which of the copy's own, by
+   *  the order they were written (sampleWrite). */
+  type SampleOp =
+    | { readonly op: "event"; readonly deleted: boolean }
+    | { readonly op: "plan"; readonly events: readonly number[] }
+    | { readonly op: "enquiry"; readonly state: string; readonly eventType: string | null; readonly replied: boolean; readonly plan: number | null; readonly minute: number }
+    | { readonly op: "hold"; readonly enquiry: number; readonly event: number | null }
+    | { readonly op: "deal"; readonly stage: string; readonly enquiry: number | null; readonly minute: number }
+    | { readonly op: "proposal"; readonly status: string; readonly deal: number | null; readonly enquiry: number | null; readonly plan: number | null; readonly minute: number }
+    | { readonly op: "depositRequest"; readonly proposal: number; readonly event: number | "its proposal's" | null }
+    | { readonly op: "link"; readonly kind: Kind; readonly record: number; readonly event: number }
+    | { readonly op: "deleteEventOf"; readonly kind: Kind; readonly record: number }
+    | { readonly op: "moveDeal"; readonly deal: number; readonly enquiry: number | null }
+    | { readonly op: "moveProposal"; readonly proposal: number; readonly deal: number | null };
+  type SampleOpOf<Op extends SampleOp["op"]> = Extract<SampleOp, { readonly op: Op }>;
+
+  const KINDS: readonly Kind[] = ["enquiry", "opportunity", "proposal"];
+
+  /** The shape a seed gives: what is written first, and what a later night brings. */
+  function sampleShape(seed: number): readonly [first: readonly SampleOp[], later: readonly SampleOp[]] {
+    const next = numbersFrom(seed);
+    const below = (n: number): number => Math.floor(next() * n);
+    const chance = (p: number): boolean => next() < p;
+    const some = (p: number): number | null => (chance(p) ? below(1000) : null);
+    function oneOf<T>(table: ReadonlyArray<readonly [T, number]>, otherwise: T): T {
+      let left = next() * table.reduce((sum, [, weight]) => sum + weight, 0);
+      for (const [value, weight] of table) {
+        left -= weight;
+        if (left < 0) return value;
+      }
+      return otherwise;
+    }
+    // A minute of its own for every record, so no two records of a shape are of one age.
+    const taken = new Set<number>();
+    const minute = (from: number): number => {
+      let m = from + below(240);
+      while (taken.has(m)) m += 1;
+      taken.add(m);
+      return m;
+    };
+    const kind = (): Kind => KINDS[below(3)] ?? "proposal";
+    const enquiryOp = (from: number): SampleOpOf<"enquiry"> => ({
+      op: "enquiry",
+      state: oneOf([["under_review", 4], ["submitted", 2], ["withdrawn", 2.5], ["rejected", 0.5], ["draft", 1]], "under_review"),
+      eventType: oneOf<string | null>([["wedding", 8], [null, 1], ["venue-access", 1]], "wedding"),
+      replied: chance(0.5), plan: some(0.25), minute: minute(from),
+    });
+    const dealOp = (from: number): SampleOpOf<"deal"> => ({
+      op: "deal", stage: oneOf([["new", 2], ["qualified", 2.5], ["won", 1], ["lost", 3.5], ["archived", 1]], "lost"),
+      enquiry: some(0.75), minute: minute(from),
+    });
+    const proposalOp = (from: number): SampleOpOf<"proposal"> => ({
+      op: "proposal", status: oneOf([["draft", 1.5], ["sent", 4.5], ["accepted", 2], ["declined", 2]], "sent"),
+      deal: some(0.7), enquiry: some(0.6), plan: some(0.25), minute: minute(from),
+    });
+
+    const first: SampleOp[] = [];
+    for (let n = below(4); n > 0; n -= 1) first.push({ op: "event", deleted: chance(0.2) });
+    for (let n = below(3); n > 0; n -= 1) first.push({ op: "plan", events: Array.from({ length: [0, 1, 1, 2][below(4)] ?? 1 }, () => below(1000)) });
+    const enquiries = 1 + below(3);
+    for (let n = 0; n < enquiries; n += 1) first.push(enquiryOp(0));
+    for (let n = 0; n < enquiries; n += 1) if (chance(0.3)) first.push({ op: "hold", enquiry: n, event: below(1000) });
+    const deals = below(4);
+    for (let n = 0; n < deals; n += 1) first.push(dealOp(0));
+    const proposals = below(5);
+    for (let n = 0; n < proposals; n += 1) {
+      const one = proposalOp(0);
+      first.push(one);
+      if (one.status === "accepted" && chance(0.5)) first.push({ op: "depositRequest", proposal: n, event: some(0.5) });
+    }
+    // Now and then two enquiries that wait on each other's deals: each with a deal, and a sent proposal under the other's.
+    if (enquiries >= 2 && chance(0.2)) {
+      const stage = chance(0.5) ? "qualified" : "lost";
+      first.push({ op: "deal", stage, enquiry: 0, minute: minute(0) }, { op: "deal", stage, enquiry: 1, minute: minute(0) });
+      first.push({ op: "proposal", status: "sent", deal: deals + 1, enquiry: 0, plan: null, minute: minute(0) },
+        { op: "proposal", status: "sent", deal: deals, enquiry: 1, plan: null, minute: minute(0) });
+    }
+    if (chance(0.3)) for (let n = 1 + below(2); n > 0; n -= 1) first.push({ op: "link", kind: kind(), record: below(1000), event: below(1000) });
+
+    // A later night, leaning to what meets the join's two guards: an event deleted under a deal, a writer's link on a
+    // proposal, a new proposal, a held date, a deal or a proposal moved. A new record is older than the shape's, now
+    // and then.
+    const later: SampleOp[] = [];
+    for (let n = 1 + below(3); n > 0; n -= 1) {
+      const what = oneOf([["hold", 2], ["deleteEventOf", 4], ["link", 4], ["proposal", 5], ["deal", 1], ["enquiry", 1], ["moveDeal", 2],
+        ["depositRequest", 1.5], ["moveProposal", 2]], "link");
+      const from = chance(0.2) ? -300 : 1000;
+      if (what === "hold") later.push({ op: "hold", enquiry: below(1000), event: chance(0.7) ? null : below(1000) });
+      else if (what === "deleteEventOf") later.push({ op: "deleteEventOf", kind: chance(0.6) ? "opportunity" : kind(), record: below(1000) });
+      else if (what === "link") later.push({ op: "link", kind: chance(0.6) ? "proposal" : kind(), record: below(1000), event: below(1000) });
+      else if (what === "proposal") later.push(proposalOp(from));
+      else if (what === "deal") later.push(dealOp(from));
+      else if (what === "enquiry") later.push(enquiryOp(from));
+      else if (what === "moveDeal") later.push({ op: "moveDeal", deal: below(1000), enquiry: some(0.8) });
+      else if (what === "depositRequest") later.push({ op: "depositRequest", proposal: below(1000), event: "its proposal's" });
+      else later.push({ op: "moveProposal", proposal: below(1000), deal: some(0.85) });
+    }
+    return [first, later];
+  }
+
+  /** One copy of a shape: a venue of its own, and what has been written into it so far, in order. An event is named
+   *  E0, E1, ..., an enquiry Q0, ..., a deal D0, ..., a proposal P0, ..., so that the copies of a shape can be compared. */
+  interface SampleCopy {
+    readonly place: Place;
+    readonly events: string[];
+    readonly plans: string[];
+    readonly records: Readonly<Record<Kind, string[]>>;
+    readonly requests: string[];
+    readonly names: Map<string, string>;
+  }
+  const sampleCopy = async (label: string): Promise<SampleCopy> =>
+    ({ place: await place(label), events: [], plans: [], records: { enquiry: [], opportunity: [], proposal: [] }, requests: [], names: new Map() });
+
+  /** The moment of a record's minute, and the one moment at which every event the sample deletes is deleted. */
+  const sampleMoment = (minute: number): string => new Date(Date.UTC(2026, 0, 5, 9, 0) + minute * 60_000).toISOString();
+  const SAMPLE_DELETED_AT = "2026-02-01T00:00:00.000Z";
+
+  /** Writes one step of a shape into a copy. A step that names the nth event, plan or record takes it round the
+   *  list (n modulo its length) and does nothing when the list is empty. A row the database refuses by a rule of its
+   *  own (a key, a check, a trigger) is not written: in every copy alike, as every copy is written the same. */
+  async function sampleWrite(c: SampleCopy, o: SampleOp): Promise<void> {
+    const venueId = c.place.venueId;
+    const nth = (list: readonly string[], n: number | null): string | null => (n === null ? null : list[n % list.length] ?? null);
+    const newEvent = async (deleted: boolean): Promise<string> => {
+      const name = `E${String(c.events.length)}`;
+      const eventId = await id("INSERT INTO events (venue_id, name, status, deleted_at) VALUES ($1, $2, 'draft', $3) RETURNING id",
+        [venueId, name, deleted ? SAMPLE_DELETED_AT : null]);
+      c.names.set(eventId, name);
+      c.events.push(eventId);
+      return eventId;
+    };
+    const record = (kind: Kind, letter: string): string => {
+      const recordId = randomUUID();
+      c.names.set(recordId, `${letter}${String(c.records[kind].length)}`);
+      return recordId;
+    };
+    try {
+      if (o.op === "event") {
+        await newEvent(o.deleted);
+      } else if (o.op === "plan") {
+        const planId = await plan(c.place);
+        c.plans.push(planId);
+        for (const eventId of new Set(o.events.map((n) => nth(c.events, n)))) if (eventId !== null) await linkPlan(eventId, planId);
+      } else if (o.op === "enquiry") {
+        const recordId = record("enquiry", "Q");
+        await q(`INSERT INTO enquiries (id, venue_id, space_id, state, name, email, event_type, configuration_id, created_at,
+            first_response_at, first_response_channel, first_response_recorded_at)
+          VALUES ($1, $2, $3, $4, 'TEST ONLY enquirer', $5, $6, $7, $8,
+            CASE WHEN $9 THEN $8::timestamptz END, CASE WHEN $9 THEN 'email' END, CASE WHEN $9 THEN $8::timestamptz END)`,
+        [recordId, venueId, c.place.room, o.state, `${recordId}@legacy.invalid`, o.eventType, nth(c.plans, o.plan), sampleMoment(o.minute), o.replied]);
+        c.records.enquiry.push(recordId);
+      } else if (o.op === "hold") {
+        const enquiryId = nth(c.records.enquiry, o.enquiry);
+        if (enquiryId !== null) await hold(c.place, enquiryId, nth(c.events, o.event) ?? await newEvent(false));
+      } else if (o.op === "deal") {
+        const recordId = record("opportunity", "D");
+        await q(`INSERT INTO opportunities (id, venue_id, title, stage, source_enquiry_id, created_at, closed_at)
+          VALUES ($1, $2, 'TEST ONLY deal', $3, $4, $5, CASE WHEN $6 THEN $5::timestamptz END)`,
+        [recordId, venueId, o.stage, nth(c.records.enquiry, o.enquiry), sampleMoment(o.minute), ["won", "lost", "archived"].includes(o.stage)]);
+        c.records.opportunity.push(recordId);
+      } else if (o.op === "proposal") {
+        const recordId = record("proposal", "P");
+        await q(`INSERT INTO proposals (id, venue_id, title, status, sent_at, opportunity_id, enquiry_id, configuration_id, created_at)
+          VALUES ($1, $2, 'TEST ONLY proposal', $3, CASE WHEN $8 THEN $7::timestamptz END, $4, $5, $6, $7)`,
+        [recordId, venueId, o.status, nth(c.records.opportunity, o.deal), nth(c.records.enquiry, o.enquiry), nth(c.plans, o.plan),
+          sampleMoment(o.minute), o.status !== "draft"]);
+        c.records.proposal.push(recordId);
+      } else if (o.op === "depositRequest") {
+        // As the deposit route writes one (its proposal's event), or, as old rows are, naming any event or none.
+        const proposalId = nth(c.records.proposal, o.proposal);
+        if (proposalId !== null) {
+          c.requests.push(await depositRequest(c.place, proposalId,
+            o.event === "its proposal's" ? await eventOf("proposals", proposalId) : nth(c.events, o.event)));
+        }
+      } else if (o.op === "link") {
+        const recordId = nth(c.records[o.kind], o.record), eventId = nth(c.events, o.event);
+        if (recordId !== null && eventId !== null) await q(`UPDATE ${TABLE_OF[o.kind]} SET event_id = $1 WHERE id = $2 AND event_id IS NULL`, [eventId, recordId]);
+      } else if (o.op === "deleteEventOf") {
+        const recordId = nth(c.records[o.kind], o.record);
+        if (recordId !== null) {
+          await q(`UPDATE events SET deleted_at = $2 WHERE id = (SELECT event_id FROM ${TABLE_OF[o.kind]} WHERE id = $1)`, [recordId, SAMPLE_DELETED_AT]);
+        }
+      } else if (o.op === "moveDeal") {
+        const dealId = nth(c.records.opportunity, o.deal);
+        if (dealId !== null) await q("UPDATE opportunities SET source_enquiry_id = $1 WHERE id = $2", [nth(c.records.enquiry, o.enquiry), dealId]);
+      } else {
+        const proposalId = nth(c.records.proposal, o.proposal);
+        if (proposalId !== null) await q("UPDATE proposals SET opportunity_id = $1 WHERE id = $2", [nth(c.records.opportunity, o.deal), proposalId]);
+      }
+    } catch (error) {
+      if (!/^(23|P0)/u.test(sqlStateOf(error) ?? "")) throw error;
+    }
+  }
+
+  /** How each copy stands, by its venue: every record's event and the path of its join in force, every deposit
+   *  request's event, and the open questions with their candidates, in the copy's own names (an event the join made
+   *  is named by the record it was made for). Read for the whole database at once. */
+  async function sampleEnds(copies: readonly SampleCopy[]): Promise<Map<string, string>> {
+    const madeFor = new Map((await legacy.query<{ event_id: string; subject_id: string }>(
+      "SELECT event_id, subject_id FROM event_link_joins WHERE event_made AND undone_at IS NULL")).rows.map((row) => [row.event_id, row.subject_id] as const));
+    const links = new Map((await legacy.query<{ id: string; event_id: string | null; path: string | null }>(`
+      SELECT x.id, x.event_id, j.path FROM (
+        SELECT 'enquiry' AS kind, id, event_id FROM enquiries UNION ALL SELECT 'opportunity', id, event_id FROM opportunities
+        UNION ALL SELECT 'proposal', id, event_id FROM proposals UNION ALL SELECT 'deposit_request', id, event_id FROM proposal_deposit_requests) x
+      LEFT JOIN event_link_joins j ON j.subject_kind = x.kind AND j.subject_id = x.id AND j.undone_at IS NULL`)).rows.map((row) => [row.id, row] as const));
+    const questions = (await legacy.query<{ venue_id: string; subject_id: string; reason: string; candidate_event_ids: string[] }>(
+      "SELECT venue_id, subject_id, reason, candidate_event_ids FROM event_link_reviews WHERE resolved_at IS NULL AND binding_review_id IS NULL")).rows;
+    const ends = new Map<string, string>();
+    for (const c of copies) {
+      const eventName = (eventId: string): string => c.names.get(eventId) ?? `the one made for ${c.names.get(madeFor.get(eventId) ?? "") ?? "?"}`;
+      const where = (recordId: string): string => {
+        const row = links.get(recordId);
+        return row === undefined || row.event_id === null ? "-" : `${eventName(row.event_id)}${row.path === null ? "" : ` (${row.path})`}`;
+      };
+      const records = KINDS.flatMap((kind) => c.records[kind]).map((recordId) => `${c.names.get(recordId) ?? "?"}=${where(recordId)}`);
+      const requests = c.requests.map((requestId, n) => `request ${String(n)}=${where(requestId)}`);
+      const listed = questions.filter((row) => row.venue_id === c.place.venueId)
+        .map((row) => `${c.names.get(row.subject_id) ?? "?"} ${row.reason} (${row.candidate_event_ids.map(eventName).sort().join(", ")})`).sort();
+      ends.set(c.place.venueId, `${[...records, ...requests].join(", ")} | listed ${listed.join(", ") || "none"}`);
+    }
+    return ends;
+  }
+
+  /** The seeds of the sample: the first twenty, and nine more taken from the first three hundred because their
+   *  shapes meet one of the join's two guards (34 and 38 a deal's; 143, 185 and 234 a proposal's) or hold enquiries
+   *  that only a cycle round settles (49, 100, 124 and 133). */
+  const SAMPLE_SEEDS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 34, 38, 49, 100, 124, 133, 143, 185, 234];
+  /** The seeds whose shape meets each of the join's two guards (a question with the guard's words is written in one
+   *  of its nights): without them the sample would not reach what it is there to defend. */
+  const SAMPLE_MEETS_THE_GUARDS = { ofADeal: [4, 8, 13, 34, 38], ofAProposal: [143, 185, 234] };
+
+  it("adds no disagreeing link, accounts for every record the rules still owe an event, and ends the three copies of a shape alike, over a seeded sample of shapes and what a later night brings", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    const shapes: Array<{ readonly seed: number; readonly nights: ReturnType<typeof sampleShape>; readonly copies: SampleCopy[] }> = [];
+    for (const seed of SAMPLE_SEEDS) {
+      const copies: SampleCopy[] = [];
+      for (const which of ["first", "second", "third"]) copies.push(await sampleCopy(`sample ${String(seed)}, ${which} copy`));
+      shapes.push({ seed, nights: sampleShape(seed), copies });
+    }
+    const problems: string[] = [];
+    for (const [night, when] of [[0, "the first night"], [1, "a later night"]] as const) {
+      for (const shape of shapes) for (const c of shape.copies) for (const o of shape.nights[night]) await sampleWrite(c, o);
+      // (1) The runs add no disagreeing link. The count's own number is read before the first run and after the
+      // last, over the whole database and for each shape's first copy, so a pair the shape itself wrote (a writer's
+      // link, a deposit request naming another event) is not laid at the join's door.
+      const countedBefore = (await readSpineInvariant(drizzle(legacy))).disagreeingLinks;
+      const writtenBefore = new Map<string, number>();
+      for (const shape of shapes) {
+        const venueId = shape.copies[0]?.place.venueId;
+        if (venueId !== undefined) writtenBefore.set(venueId, (await readSpineInvariant(drizzle(legacy), venueId)).disagreeingLinks);
+      }
+      await settleRings(`on the sample, ${when}`);
+      const added = (await readSpineInvariant(drizzle(legacy))).disagreeingLinks - countedBefore;
+      if (added !== 0) problems.push(`${when}: the runs changed the count's disagreeing links by ${String(added)}`);
+      const ends = await sampleEnds(shapes.flatMap((shape) => shape.copies));
+      for (const shape of shapes) {
+        const [first, ...others] = shape.copies;
+        if (first === undefined) throw new Error("A shape has no copy");
+        // (2) Every record the count still owes an event is accounted for (silentIn), read for the shape's first
+        // copy: the other two end as it does, link for link and question for question (3), and were written the same.
+        const found = await silentIn(first.place.venueId, (recordId) => first.names.get(recordId) ?? recordId, writtenBefore.get(first.place.venueId));
+        for (const one of found) problems.push(`seed ${String(shape.seed)}, ${when}: ${one}`);
+        // (3) The copies of a shape, written into one database and settled together, end the same.
+        const end = ends.get(first.place.venueId);
+        for (const other of others) {
+          const otherEnd = ends.get(other.place.venueId);
+          if (otherEnd !== end) problems.push(`seed ${String(shape.seed)}, ${when}: two copies end otherwise: ${String(end)} AND ${String(otherEnd)}`);
+        }
+      }
+    }
+    const met = (await legacy.query<{ venue_id: string; detail: string }>(
+      "SELECT venue_id, detail FROM event_link_reviews WHERE detail = ANY ($1)", [[DEAL_BESIDE_ITS_PROPOSAL, DEAL_OF_A_DELETED_EVENT]])).rows;
+    const seedsMeeting = (detail: string): number[] => shapes
+      .filter((shape) => shape.copies.some((c) => met.some((row) => row.venue_id === c.place.venueId && row.detail === detail))).map((shape) => shape.seed);
+    expect({ problems, ofADeal: seedsMeeting(DEAL_BESIDE_ITS_PROPOSAL), ofAProposal: seedsMeeting(DEAL_OF_A_DELETED_EVENT) })
+      .toEqual({ problems: [], ...SAMPLE_MEETS_THE_GUARDS });
   }, 180_000);
 
   // -- The release's own run, bounded -------------------------------------------------------------------------
