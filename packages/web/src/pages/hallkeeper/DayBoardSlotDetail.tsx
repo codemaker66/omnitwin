@@ -91,7 +91,7 @@ function SheetProgress({ configId, eventId, timeZone }: {
 }
 
 function SlotSheetLink({ result, roomName, timeZone }: {
-  /** The slot's layouts, read once by the panel. */
+  /** The slot's layouts, read by the panel and again each minute while it is open. */
   readonly result: SlotSheetResult;
   readonly roomName: string;
   readonly timeZone: string;
@@ -296,7 +296,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   readonly previous?: DayBoardSlot | null;
 }): ReactElement {
   const occasion = occasionLabel(slot.eventType);
-  // The slot's layouts, read once: the sheet link and the changeover share them.
+  // The slot's layouts, one read for both: the sheet link and the changeover share it.
   const sheet = useSlotSheet(slot.eventId, room.slug, room.name, slot.kind);
   const photo = venueSlug === null ? null : roomPhoto(venueSlug, room.slug);
   // One tap at a time; the words say what happened to it (S5, D10).
