@@ -798,22 +798,22 @@ the floor, where the scan's own had read as ragged shells from the oblique view;
 little lighter and flatter than the body above them. From 35 cm above the floor the counter's
 underside is open and rough, as before.
 
-Seen rendered, 6 December 2026, from the set built again for the legs' review push and through
-the photograph loader as it stood that day (it held sizes; the SHA-256 was added after), the same
-way: under WebGPU at 1536 by 704 the opening view and eleven poses of the counter; under WebGL2,
-and on a phone's portrait screen, the opening view, the counter straight on and the piano from
-near. Each time the room reached ready with 6 of 6 photographs, the three things were in the
-scene (2,129, 1,268 and 222 triangles), and no load gave a console or page error. Against the
-frames of 3 December, counted in blocks of 24 pixels square in which 40 or more pixels differ by
-more than 24 in 255, the counter is the same from across the room. From standing height one
-block differs straight on and two obliquely, each at the top of an outer front leg, where the
-scan's own stepped piece no longer stands beside the rebuilt leg. From near the floor four to
-fourteen differ, at the tops of the legs and along the end panel's foot beside each outer front
-leg ([In the planner](#in-the-planner), above). The refusal by size was seen too: served the
-counter's picture at another size than its record lists, the page counted 1 of 6 photographs
-failed and drew the counter in the plain tone, the rest of the room as it is. The SHA-256 path
-(other bytes of the listed size refused; the size alone held outside a secure context) is
-covered by the loader's own tests and has not yet been seen in a browser.
+Seen rendered, 7 December 2026, from the set built again for the legs' review push and through
+the photograph loader, the same way: under WebGPU at 1536 by 704 the opening view and eleven poses
+of the counter; under WebGL2, and on a phone's portrait screen, the opening view, the counter
+straight on and the piano from near. Each time the room reached ready with 6 of 6 photographs,
+the three things were in the scene (2,129, 1,268 and 222 triangles), and no load gave a console
+or page error. Against the frames of 3 December, counted in blocks of 24 pixels square in which
+40 or more pixels differ by more than 24 in 255, the counter is the same from across the room.
+From standing height one block differs straight on and two obliquely, each at the top of an
+outer front leg, where the scan's own stepped piece no longer stands beside the rebuilt leg.
+From near the floor four to fifteen differ, at the tops of the legs and along the end panel's
+foot beside each outer front leg ([In the planner](#in-the-planner), above). Both refusals were
+seen too. Served the counter's picture at another size than its record lists, and served one of
+the listed size with one byte changed, the page each time counted 1 of 6 photographs failed and
+drew the counter in the plain tone, the rest of the room as it is. And the fallback: given no
+secure context, the page cannot work out a hash, holds the size alone, and loaded that same
+changed picture.
 
 - `__tests__/room-visibility.test.ts`: the rule as plain logic, on a box, an L, a stepped side and
   the Saloon's outline: each side from outside, a corner, a camera on a plane and a millimetre
