@@ -907,6 +907,11 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
       "INSERT INTO booking_supplier_arrival_events (venue_id, booking_id, arrival_id, supplier_name, action, actor_name) VALUES ($1, $2, $3, 'x', 'removed', 'Elaine')",
       [f.venueId, tonight.id, removable.id],
     ))).toBe("23514");
+    // And holds only the door's own actions.
+    expect(await sqlState(pool.query(
+      "INSERT INTO booking_supplier_arrival_events (venue_id, booking_id, arrival_id, supplier_name, action, actor_name) VALUES ($1, $2, $3, 'x', 'opened', 'Elaine')",
+      [f.venueId, tonight.id, removable.id],
+    ))).toBe("23514");
 
     // Gone for someone nobody marked in marks them in too, by the same hand at
     // the same moment, and the history holds that arrival as well as the Gone.
@@ -965,6 +970,16 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     // stays as the record of who was in the building (Blake, 12 November 2026).
     await pool.query("DELETE FROM users WHERE id = $1", [f.people.hallkeeper]);
     expect(await stored(id)).toMatchObject({ arrivedByUserId: null, arrivedByName: "Jamie", leftByUserId: f.people.porter, leftByName: "Ngozi" });
+
+    // And from the door's history of a booking the venue keeps: the account
+    // goes, the name stays.
+    const kept = await dueTonight(f, "The Kelvin Reelers");
+    expect((await call(f, "porter", "POST", `/venues/${f.venueId}/supplier-arrivals/${kept.made.id}/arrived`)).status).toBe(200);
+    await pool.query("DELETE FROM users WHERE id = $1", [f.people.porter]);
+    const history = await db.select().from(schema.bookingSupplierArrivalEvents).where(eq(schema.bookingSupplierArrivalEvents.arrivalId, kept.made.id));
+    expect(history.map((row) => [row.action, row.actorUserId, row.actorName])).toEqual([["arrived", null, "Ngozi"]]);
+    expect(await stored(kept.made.id)).toMatchObject({ arrivedByUserId: null, arrivedByName: "Ngozi" });
+    expect(await stored(id)).toMatchObject({ leftByUserId: null, leftByName: "Ngozi" });
   });
 
   it("clears a supplier's contact and note a year after the booking ends, keeps the rest and the door marks, and runs twice without harm", async () => {
@@ -990,11 +1005,18 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     }).returning();
     if (old === undefined || recent === undefined) throw new Error("arrivals not made");
 
-    // The rehearsal says what would go and changes nothing.
-    expect(await clearLapsedSupplierContacts(db, { now: passAt, dryRun: true })).toEqual({ dryRun: true, arrivals: 1 });
+    // The rehearsal says what would go and changes nothing. The pass reads
+    // the whole database, so a run on a database reused from days before
+    // also counts that run's arrivals: the counts are at least this case's
+    // own, and the rows themselves say what happened to them.
+    const rehearsed = await clearLapsedSupplierContacts(db, { now: passAt, dryRun: true });
+    expect(rehearsed.dryRun).toBe(true);
+    expect(rehearsed.arrivals).toBeGreaterThanOrEqual(1);
     expect(await stored(old.id)).toMatchObject({ contact: "Siobhan 07700 900123", note: "Five players", revision: 1 });
 
-    expect(await clearLapsedSupplierContacts(db, { now: passAt })).toEqual({ dryRun: false, arrivals: 1 });
+    const cleared = await clearLapsedSupplierContacts(db, { now: passAt });
+    expect(cleared.dryRun).toBe(false);
+    expect(cleared.arrivals).toBeGreaterThanOrEqual(1);
     expect(await stored(old.id)).toMatchObject({
       contact: null, note: null, revision: 2,
       // The venue's record stays: who, when, which door, and who marked them in and out.
