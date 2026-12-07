@@ -25,6 +25,10 @@ export function gotItLabel(count: number): string {
  *  (the newest come first; the rest follow as these are acknowledged). */
 export const MORE_WAITING = "More changes to this event are waiting than the board shows at once. The rest appear once the floor has these.";
 
+/** The same, on a slot that lists none of them: those it would list may be
+ *  among the rest, and they follow as those on the event's other bookings are read. */
+export const MORE_WAITING_ELSEWHERE = "More changes to this event are waiting than the board shows at once. Any for this booking appear once the floor has read those on the event's other bookings.";
+
 /**
  * Each change with its title and time, its sentence, and where it stood and
  * stands (Was and Now) when those differ. A Diary move's Was and Now carry
