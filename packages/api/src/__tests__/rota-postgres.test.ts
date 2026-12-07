@@ -667,6 +667,24 @@ describe.skipIf(testUrl === undefined)("the staff rota on isolated PostgreSQL", 
       expect(await read()).toEqual([{ ...written, changed_by: null }]);
     });
 
+    it("gives the floor's view a published shift on someone's leave without the leave or its warning", async () => {
+      expect((await call("POST", `/venues/${VENUE}/rota/unavailability`, {
+        staffMemberId: MORAG, reason: "leave", note: null, startsAt: at(SATURDAY, "00:00"), endsAt: at(addRotaDays(SATURDAY, 1), "00:00"),
+      })).statusCode).toBe(201);
+      const made = await addShift({ staffMemberId: MORAG, startsAt: at(SATURDAY, "09:00"), endsAt: at(SATURDAY, "13:00") });
+      const id = made.shift?.id ?? "";
+      expect((await call("POST", `/venues/${VENUE}/rota/publish`, { weekStart: WEEK, shifts: [{ id, revision: 1 }] })).statusCode).toBe(200);
+      // The manager sees the leave and the warning it raises.
+      const manage = await week("admin");
+      expect(manage.body?.unavailability.map((row) => row.staffMemberId)).toEqual([MORAG]);
+      expect(manage.body?.shifts.find((shift) => shift.id === id)?.issues.map((issue) => issue.code)).toEqual(["unavailable"]);
+      // The board's floor view carries the shift, and neither of them.
+      const res = await server.inject({ method: "GET", url: `/venues/${VENUE}/rota/week?start=${WEEK}&view=floor`, headers: as("admin") });
+      const board = RotaWeekSchema.parse((JSON.parse(res.body) as { data: unknown }).data);
+      expect(board.unavailability).toEqual([]);
+      expect(board.shifts.map((shift) => [shift.id, shift.issues])).toEqual([[id, []]]);
+    });
+
     it("warns when a shift falls on someone's leave", async () => {
       const leave = await call("POST", `/venues/${VENUE}/rota/unavailability`, {
         staffMemberId: MORAG, reason: "leave", note: null, startsAt: at(SATURDAY, "00:00"), endsAt: at(addRotaDays(SATURDAY, 1), "00:00"),

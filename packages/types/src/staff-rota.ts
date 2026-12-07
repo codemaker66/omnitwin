@@ -359,8 +359,9 @@ export type CreateStaffUnavailability = z.infer<typeof CreateStaffUnavailability
 export const RotaWeekQuerySchema = z.object({
   start: CalendarDateSchema.optional(),
   /** The floor's view whatever the reader's role (the Day Board): published
-   *  and cancelled shifts with their notes, and each person's name,
-   *  employment type and skills; never records, leave, warnings, drafts,
+   *  and cancelled shifts with their notes and who last changed them, and each
+   *  person's name, employment type, skills, whether they are active and
+   *  whether they have an account; never records, leave, warnings, drafts,
    *  rooms or accounts. It never widens what a reader may see. */
   view: z.literal("floor").optional(),
 }).strict();

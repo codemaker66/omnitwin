@@ -36,9 +36,10 @@ export function getRotaWeek(venueId: string, weekStart: string | null, signal?: 
 }
 
 /** The week holding `weekStart` as the floor reads it, whatever the reader's
- *  role (the Day Board): published and cancelled shifts with their notes, and
- *  each person's name, employment type and skills; never records, leave,
- *  warnings, drafts, rooms or accounts. */
+ *  role (the Day Board): published and cancelled shifts with their notes and
+ *  who last changed them, and each person's name, employment type, skills,
+ *  whether they are active and whether they have an account; never records,
+ *  leave, warnings, drafts, rooms or accounts. */
 export function getRotaFloorWeek(venueId: string, weekStart: string, signal?: AbortSignal): Promise<RotaWeek> {
   return api.get(`${rotaPath(venueId)}/week?start=${encodeURIComponent(weekStart)}&view=floor`, RotaWeekSchema, signal);
 }
