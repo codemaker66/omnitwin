@@ -540,6 +540,29 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     ]);
   });
 
+  it("puts back a slip into the past after a told move back, and tells the move back again from where the floor was shown before it", async () => {
+    // The extension is read, the dinner goes back to its first hours (told),
+    // a slip ends it in the past (which takes that move back off the floor's
+    // list and its unread bells away), and the Diary's Undo puts it back.
+    const start = new Date(Date.now() - 2 * HOUR);
+    const f = await venue(start, new Date(start.getTime() + 5 * HOUR));
+    const original = { endsAt: new Date(start.getTime() + 5 * HOUR).toISOString() };
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { endsAt: new Date(start.getTime() + 5.5 * HOUR).toISOString() })).ok).toBe(true);
+    const [extension] = (await feedOf(f.eventId)).waiting;
+    if (extension === undefined) throw new Error("The extension was not recorded");
+    await readBell(f, extension.id);
+    expect((await updateBookingCore(db, f.actor, f.ink.id, original)).ok).toBe(true);
+    expect((await feedOf(f.eventId)).waiting.map((row) => row.title)).toEqual(["Back to the original hours"]);
+    expect((await updateBookingCore(db, f.actor, f.ink.id, slipIntoThePast())).ok).toBe(true);
+    expect((await feedOf(f.eventId)).waiting).toEqual([]);
+
+    const undone = await updateBookingCore(db, f.actor, f.ink.id, original);
+    expect(undone.ok, JSON.stringify(undone)).toBe(true);
+    expect((await feedOf(f.eventId)).waiting.map((row) => [row.title, row.affectedSurfaces, row.beforeSummary, row.afterSummary])).toEqual([
+      ["Back to the original hours", ["timings"], `Grand Hall, ${hoursOf(start, 0, 5.5)}`, `Grand Hall, ${hoursOf(start, 0)}`],
+    ]);
+  });
+
   it("tells the new event when a booking moves to it in the same edit as its hours", async () => {
     const start = evening(14);
     const f = await venue(start, new Date(start.getTime() + 4 * HOUR));

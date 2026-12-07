@@ -10,6 +10,7 @@ import {
 } from "@omnitwin/types";
 import { MAX_PAIRED_PIECES, changeoverBetween } from "../lib/changeover.js";
 import { generateManifestV2, type AccessoryMap, type ManifestObjectV2 } from "../services/manifest-generator-v2.js";
+import { classifyZoneV2, roomFrameOf } from "../services/spatial-classifier-v2.js";
 
 // ---------------------------------------------------------------------------
 // What moves at a changeover: the room goes from the layout one booking
@@ -375,6 +376,27 @@ describe("changeoverBetween: which parts of the room change", () => {
     const lectern: Piece = { ...chair(0, -3.05), assetDefinitionId: LECTERN, name: "Lectern", category: "lectern" };
     const more = changeoverBetween(FROM, TO, approvedEarlier, { ...current, floorPlan: current.floorPlan === null || current.floorPlan === undefined ? null : { ...current.floorPlan, objects: [...current.floorPlan.objects, lectern] } });
     expect(zoneChanges(more)).toEqual([{ name: "Lectern", zone: "Perimeter", before: 0, after: 1 }]);
+  });
+
+  it("places a piece around the middle of the next layout's own floor, as its sheet does, in a room not centred on the origin", () => {
+    // The Robert Adam Room's floor runs from z = -3.7 to z = 9.0 (T-773). A
+    // lectern 0.7 m inside its north edge is against the north wall; around
+    // the origin it would stand in the Perimeter band.
+    const outline = [{ x: -5.7, z: -3.7 }, { x: 5.7, z: -3.7 }, { x: 5.7, z: 9 }, { x: -5.7, z: 9 }];
+    const lectern: Piece = { ...chair(0, -3), assetDefinitionId: LECTERN, name: "Lectern", category: "lectern" };
+    const room = (pieces: readonly Piece[]): HallkeeperSheetV2 => {
+      const base = sheet({ rows: [], plan: pieces });
+      return {
+        ...base,
+        space: { ...base.space, name: "Robert Adam Room", widthM: 11.4, lengthM: 12.7 },
+        floorPlan: { coordinateSpace: "real_m_v1", outline, objects: [...pieces] },
+      };
+    };
+    const sheetFrame = roomFrameOf({ widthM: "11.4", lengthM: "12.7", floorPlanOutline: outline.map(({ x, z }) => ({ x, y: z })) });
+    expect(classifyZoneV2(0, -3, sheetFrame)).toBe("North wall");
+    expect(zoneChanges(changeoverBetween(FROM, TO, room([]), room([lectern])))).toEqual([
+      { name: "Lectern", zone: "North wall", before: 0, after: 1 },
+    ]);
   });
 
   it("gives dressing no parts of the room: each booking clears its own and lays the next's", () => {
