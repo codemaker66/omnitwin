@@ -77,6 +77,8 @@ export async function referenceLoadoutRoutes(
       ))
       .orderBy(referenceLoadouts.createdAt);
 
+    // Staff-only data with private file keys: no shared cache keeps it.
+    reply.header("Cache-Control", "private, no-store");
     return { data: rows };
   });
 
@@ -133,6 +135,7 @@ export async function referenceLoadoutRoutes(
       .where(eq(referencePhotos.loadoutId, params.data.id))
       .orderBy(referencePhotos.sortOrder);
 
+    reply.header("Cache-Control", "private, no-store");
     return { data: { ...loadout, photos } };
   });
 

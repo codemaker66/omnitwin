@@ -19,6 +19,7 @@ import {
   DIARY_WRITE_ROLES,
   EVENT_WRITE_ROLES,
   INVENTORY_WRITE_ROLES,
+  LOADOUT_ROLES,
   OPS_REVIEW_ROLES,
   PLANNER_ROLES,
   PRICING_READ_ROLES,
@@ -176,6 +177,33 @@ describe("nav offers are reachable", () => {
     if (stock !== undefined) {
       expect(canShowNavItem(stock, "staff", "admin")).toBe(false);
       expect(canShowNavItem(stock, "admin", "admin")).toBe(true);
+    }
+  });
+
+  it("offers Reference loadouts to exactly the roles canManageVenue admits", () => {
+    // routes/reference-loadouts.ts gates both reads on canManageVenue, as every
+    // loadout write already did: the venue floor, and a platform admin at any
+    // venue. Sales and planners are refused there, so they are not offered a
+    // tab that would answer 403.
+    expect(LOADOUT_ROLES).toBe(VENUE_FLOOR_ROLES);
+    expect([...LOADOUT_ROLES]).toEqual(["admin", "manager", "staff", "hallkeeper"]);
+    const loadouts = NAV_ITEMS.find((item) => item.view === "loadouts");
+    expect(loadouts?.label).toBe("Reference loadouts");
+    if (loadouts === undefined) throw new Error("Reference loadouts tab missing");
+
+    for (const role of USER_ROLES) {
+      const onTheFloor = hasRole(VENUE_FLOOR_ROLES, role);
+      expect(canOpenDashboardView("loadouts", role, "none"), `loadouts for ${role}`).toBe(onTheFloor);
+      expect(canShowNavItem(loadouts, role, "none"), `${role} is offered loadouts`).toBe(onTheFloor);
+    }
+    for (const role of ["sales", "planner"]) {
+      expect(canShowNavItem(loadouts, role, "none"), `${role} is offered loadouts`).toBe(false);
+      expect(canOpenDashboardView("loadouts", role, "none"), `${role} opens loadouts`).toBe(false);
+    }
+    // canManageVenue admits a platform admin at any venue, whatever its venue role.
+    for (const role of ["admin", "sales", "planner"]) {
+      expect(canShowNavItem(loadouts, role, "admin"), `${role} as platform admin is offered loadouts`).toBe(true);
+      expect(canOpenDashboardView("loadouts", role, "admin"), `${role} as platform admin opens loadouts`).toBe(true);
     }
   });
 
@@ -357,7 +385,7 @@ describe("the capability sets themselves", () => {
       VENUE_FLOOR_ROLES, COMMERCIAL_ROLES, INVENTORY_WRITE_ROLES,
       DIARY_ROLES, VENUE_DAY_ROLES, PLANNER_ROLES, WORKSPACE_ROLES,
       ANALYTICS_ROLES, CLIENT_SEARCH_ROLES, REVIEW_QUEUE_ROLES,
-      EVENT_WRITE_ROLES, DIARY_WRITE_ROLES, TEAM_TAB_ROLES,
+      EVENT_WRITE_ROLES, DIARY_WRITE_ROLES, TEAM_TAB_ROLES, LOADOUT_ROLES,
     ]) {
       expect(hasRole(set, "caterer")).toBe(false);
     }
@@ -369,7 +397,7 @@ describe("the capability sets themselves", () => {
       VENUE_FLOOR_ROLES, COMMERCIAL_ROLES, INVENTORY_WRITE_ROLES, DIARY_ROLES,
       VENUE_DAY_ROLES, PLANNER_ROLES, WORKSPACE_ROLES, CRM_PIPELINE_ROLES,
       ANALYTICS_ROLES, CLIENT_SEARCH_ROLES, REVIEW_QUEUE_ROLES,
-      EVENT_WRITE_ROLES, DIARY_WRITE_ROLES, TEAM_TAB_ROLES,
+      EVENT_WRITE_ROLES, DIARY_WRITE_ROLES, TEAM_TAB_ROLES, LOADOUT_ROLES,
     ]) {
       for (const role of set) {
         expect(vocabulary.has(role), `${role} is not in USER_ROLES`).toBe(true);

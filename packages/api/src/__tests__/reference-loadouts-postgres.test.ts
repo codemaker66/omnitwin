@@ -117,6 +117,7 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     const response = await server.inject({ method: "GET", url, headers: staffHeaders(userId, venueId) });
 
     expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("private, no-store");
     const listed = response.json<{ data: ListedLoadout[] }>().data
       .map(({ name, photoCount, coverFileKey }) => ({ name, photoCount, coverFileKey }));
     expect(listed).toEqual([
@@ -174,6 +175,7 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     // Exactly what opening the loadout then reads.
     const detail = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${loadoutId}`, headers });
     expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.headers["cache-control"]).toBe("private, no-store");
     expect(detail.json<{ data: { photos: unknown[] } }>().data.photos).toEqual(inOrder);
   });
 });
