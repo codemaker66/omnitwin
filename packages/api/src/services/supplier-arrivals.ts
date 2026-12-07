@@ -174,7 +174,15 @@ function outsideBooking(booking: BookingWindow, arrivesAt: Date, leavesBy: Date 
   return null;
 }
 
-/** The arrivals due between two instants, for the floor: earliest first. */
+/**
+ * The arrivals due between two instants, for the floor: earliest first. Due
+ * means arriving in [from, to), so a supplier marked in on an earlier board
+ * day is in no later day's read. And the board shows an arrival only in the
+ * panel of a booking it shows, so one still in for a booking off the Diary is
+ * read here but on no board. Both are limits of this release: the building's
+ * "Marked in, not out" list (T-693) reads back across days and bookings
+ * (docs/engineering/supplier-arrivals.md, "Limits in this release").
+ */
 export async function listArrivals(
   db: Database,
   actor: RequestActor,
