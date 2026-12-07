@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BuildingCheckMarkBodySchema, BuildingChecksDayQuerySchema, buildingBoardDay, buildingTickDays } from "../building-checks.js";
+import { BUILDING_CHECK_LABEL_MAX, BuildingCheckMarkBodySchema, BuildingCheckSchema, BuildingChecksDayQuerySchema, buildingBoardDay, buildingTickDays } from "../building-checks.js";
 
 // ---------------------------------------------------------------------------
 // Opening and lock-up's day rules (T-693): the board day an instant falls on,
@@ -50,5 +50,15 @@ describe("BuildingChecksDayQuerySchema", () => {
       expect(BuildingChecksDayQuerySchema.safeParse({ day }).success).toBe(false);
       expect(BuildingCheckMarkBodySchema.safeParse({ day }).success).toBe(false);
     }
+  });
+});
+
+describe("BuildingCheckSchema", () => {
+  it("reads any label the table holds: characters, as char_length counts them, not UTF-16 units", () => {
+    const check = (label: string) => ({ id: "00000000-0000-4000-8000-000000000001", kind: "lockup", label, retired: false, mark: null });
+    // 200 emoji: 200 characters to PostgreSQL, 400 UTF-16 units to JavaScript.
+    expect(BuildingCheckSchema.safeParse(check("\u{1F512}".repeat(BUILDING_CHECK_LABEL_MAX))).success).toBe(true);
+    expect(BuildingCheckSchema.safeParse(check("\u{1F512}".repeat(BUILDING_CHECK_LABEL_MAX + 1))).success).toBe(false);
+    expect(BuildingCheckSchema.safeParse(check("")).success).toBe(false);
   });
 });
