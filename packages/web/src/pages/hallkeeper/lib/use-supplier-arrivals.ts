@@ -24,7 +24,8 @@ import {
 // again. Why a change failed is kept against its arrival (or the booking's
 // add form), for the day it was made on; when the arrival itself has left the
 // board meanwhile (removed by a colleague), why is kept against its booking,
-// so it is still there to read once the arrival has gone.
+// so it is still there to read once the arrival has gone. So is a change form
+// the panel had open on an arrival a read no longer holds (noteUnsaved).
 // ---------------------------------------------------------------------------
 
 export const SUPPLIER_ARRIVALS_INTERVAL_MS = 60_000;
@@ -64,6 +65,9 @@ export interface SupplierArrivalsApi {
   /** A change, from the revision the form was opened on. */
   readonly change: (arrival: SupplierArrival, openedRevision: number, body: Omit<UpdateSupplierArrival, "expectedRevision">) => Promise<ArrivalOutcome>;
   readonly remove: (arrival: SupplierArrival) => Promise<ArrivalOutcome>;
+  /** A change form was open on a supplier the day's read no longer holds:
+   *  that it was not saved is said against their booking, for this day. */
+  readonly noteUnsaved: (bookingId: string, supplierName: string) => void;
 }
 
 const NONE: readonly SupplierArrival[] = [];
@@ -153,6 +157,16 @@ export function useSupplierArrivals(
     });
   }, [range.fromMs, range.toMs]);
 
+  /** Keeps why something failed (or, with null, forgets it) against an arrival or a booking's add form, for the day read under `forKey`. */
+  const noteFor = useCallback((forKey: string, at: string, words: string | null): void => {
+    setFailures((current) => {
+      const byId = new Map(current.key === forKey ? current.byId : NO_FAILURES);
+      if (words === null) byId.delete(at);
+      else byId.set(at, words);
+      return { key: forKey, byId };
+    });
+  }, []);
+
   const run = useCallback(async (
     id: string,
     verb: string,
@@ -162,14 +176,7 @@ export function useSupplierArrivals(
   ): Promise<ArrivalOutcome> => {
     if (venueId === null) return "failed";
     const forKey = key;
-    const note = (at: string, words: string | null): void => {
-      setFailures((current) => {
-        const byId = new Map(current.key === forKey ? current.byId : NO_FAILURES);
-        if (words === null) byId.delete(at);
-        else byId.set(at, words);
-        return { key: forKey, byId };
-      });
-    };
+    const note = (at: string, words: string | null): void => { noteFor(forKey, at, words); };
     setBusy((current) => new Set([...current, id]));
     note(id, null);
     try {
@@ -189,7 +196,11 @@ export function useSupplierArrivals(
     } finally {
       setBusy((current) => new Set([...current].filter((item) => item !== id)));
     }
-  }, [venueId, key, settle, refresh]);
+  }, [venueId, key, settle, refresh, noteFor]);
+
+  const noteUnsaved = useCallback((bookingId: string, supplierName: string): void => {
+    noteFor(key, newArrivalKey(bookingId), `${supplierName} is no longer on the board, so the change was not saved.`);
+  }, [key, noteFor]);
 
   const place = venueId ?? "";
   const step = useCallback((arrival: SupplierArrival, which: SupplierArrivalStep) =>
@@ -230,5 +241,6 @@ export function useSupplierArrivals(
     add,
     change,
     remove,
+    noteUnsaved,
   };
 }

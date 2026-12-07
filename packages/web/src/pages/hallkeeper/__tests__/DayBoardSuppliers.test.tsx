@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SupplierArrival } from "@omnitwin/types";
-import { SuppliersSection, type SupplierForms } from "../DayBoardSuppliers.js";
+import { SuppliersSection, type SupplierForms, type SupplierTaps } from "../DayBoardSuppliers.js";
 import type { DayBoundary } from "../lib/board-day.js";
 import type { DayBoardSlot } from "../lib/day-board-state.js";
 import { newArrivalKey, type AddOutcome, type ArrivalOutcome, type SupplierArrivalsApi } from "../lib/use-supplier-arrivals.js";
@@ -48,7 +48,7 @@ const added = (body: { readonly supplierName: string }): Promise<AddOutcome> =>
 function actions(overrides: Partial<SupplierArrivalsApi> = {}): SupplierArrivalsApi {
   return {
     status: "ready", reading: false, arrivals: [], byBooking: new Map(), busy: new Set(), failures: new Map(), refresh: vi.fn(),
-    step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), ...overrides,
+    step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), noteUnsaved: vi.fn(), ...overrides,
   };
 }
 
@@ -71,6 +71,8 @@ interface Shown {
   readonly api?: SupplierArrivalsApi;
   /** The open forms kept above the panel; a new store unless a case shares one. */
   readonly forms?: SupplierForms;
+  /** Who the floor tapped on each board day, kept above the panel; a new store unless a case shares one. */
+  readonly taps?: SupplierTaps;
 }
 
 function show(shown: Shown) {
@@ -87,6 +89,7 @@ function show(shown: Shown) {
     canMark: shown.canMark ?? false,
     actions: shown.api ?? actions(),
     forms: shown.forms ?? new Map(),
+    taps: shown.taps ?? new Map(),
   };
   const view = render(<SuppliersSection {...props} />);
   return { api: props.actions, props, view };
@@ -240,6 +243,28 @@ describe("SuppliersSection", () => {
 
     // The next board's day lists them no more.
     show({ arrivals: [gone], boardDate: "2026-11-15", nowMs: Date.parse(at("09:00", "15")), canMark: true });
+    expect(screen.queryByText("Overnight security")).toBeNull();
+  });
+
+  it("keeps someone from last night whose arrival this board took back listed in a panel drawn afresh that day, to be marked in again", async () => {
+    // Held above the panel for the board's day, as the open forms are.
+    const taps: SupplierTaps = new Map();
+    const inside = arrival({ id: FLOWERS, supplierName: "Overnight security", arrivesAt: at("00:30"), leavesBy: null, entrance: null, arrivedAt: at("00:31"), arrivedByName: "Elaine" });
+    const undone = { ...inside, arrivedAt: null, arrivedByName: null };
+    // On Saturday's board at 08:00 the floor takes their arrival back by mistake.
+    const first = show({ arrivals: [inside], nowMs: Date.parse(at("08:00")), canMark: true, taps });
+    fireEvent.click(screen.getByRole("button", { name: "Undo: Overnight security marked in" }));
+    await waitFor(() => { expect(first.api.undo).toHaveBeenCalledWith(expect.objectContaining({ id: FLOWERS }), "arrived"); });
+    // The panel closes: another booking is opened.
+    cleanup();
+
+    // Opened again that morning: not in, not late, not gone today, and still listed, to be marked in again.
+    show({ arrivals: [undone], nowMs: Date.parse(at("08:10")), canMark: true, taps });
+    expect(screen.getByRole("button", { name: arrivedButton("Overnight security") })).toBeTruthy();
+    cleanup();
+
+    // The next board's day lists them no more.
+    show({ arrivals: [undone], boardDate: "2026-11-15", nowMs: Date.parse(at("09:00", "15")), canMark: true, taps });
     expect(screen.queryByText("Overnight security")).toBeNull();
   });
 
@@ -522,6 +547,62 @@ describe("SuppliersSection", () => {
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByText("Couldn’t mark that: Govan Hire is no longer on the board.")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Suppliers" }));
+  });
+
+  it("closes a change whose supplier the board's read no longer holds, before Save, says so against the booking and keeps the keyboard", async () => {
+    const noteUnsaved = vi.fn();
+    const { api, props, view } = show({ arrivals: [arrival({ supplierName: "Govan Hire" })], canPlan: true, api: actions({ noteUnsaved }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Govan Hire" }));
+    const note = within(screen.getByRole("form", { name: "Change Govan Hire" })).getByLabelText("Note");
+    note.focus();
+    fireEvent.change(note, { target: { value: "Two vans" } });
+    // A colleague removes them at another desk, and the minute's read lands without them.
+    view.rerender(<SuppliersSection {...props} arrivals={[]} />);
+    expect(screen.queryByRole("form", { name: "Change Govan Hire" })).toBeNull();
+    // Nothing was sent; why it was not saved is said against the booking.
+    expect(api.change).not.toHaveBeenCalled();
+    expect(noteUnsaved).toHaveBeenCalledWith(SLOT.bookingId, "Govan Hire");
+    expect(noteUnsaved).toHaveBeenCalledTimes(1);
+    // And the keyboard goes to "Add a supplier", not the page.
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a supplier" })); });
+    // A failed read says nothing about who left: the form opened on what was last read stays.
+    cleanup();
+    const failed = show({ arrivals: [arrival({ supplierName: "Govan Hire" })], canPlan: true, api: actions({ noteUnsaved }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Govan Hire" }));
+    failed.view.rerender(<SuppliersSection {...failed.props} arrivals={[]} actions={{ ...failed.props.actions, status: "loading" }} />);
+    expect(noteUnsaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a change whose Save is out to that Save's answer when a read drops the supplier first", async () => {
+    const answer = deferred<ArrivalOutcome>();
+    const noteUnsaved = vi.fn();
+    const { props, view } = show({ arrivals: [arrival({ supplierName: "Govan Hire" })], canPlan: true, api: actions({ change: vi.fn(() => answer.promise), noteUnsaved }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Govan Hire" }));
+    fireEvent.click(within(screen.getByRole("form", { name: "Change Govan Hire" })).getByRole("button", { name: "Save" }));
+    view.rerender(<SuppliersSection {...props} arrivals={[]} />);
+    // The Save's own answer says what became of it, once: not a second word from the read.
+    await act(async () => { answer.resolve("gone"); await answer.promise; });
+    expect(screen.queryByRole("form", { name: "Change Govan Hire" })).toBeNull();
+    expect(noteUnsaved).not.toHaveBeenCalled();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a supplier" })); });
+  });
+
+  it("keeps a change open while its supplier is still read, after their row would have left the list", () => {
+    // Last night's porter, due on Saturday at 03:00 and never marked in, is
+    // late on Saturday's board until 06:00; the office opens their Change at 05:59.
+    const porter = arrival({ id: FLOWERS, supplierName: "Night porter", arrivesAt: at("03:00"), leavesBy: null, entrance: null });
+    const noteUnsaved = vi.fn();
+    const { props, view } = show({ arrivals: [porter], canPlan: true, nowMs: Date.parse(at("05:59")), api: actions({ noteUnsaved }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change Night porter" }));
+    fireEvent.change(within(screen.getByRole("form", { name: "Change Night porter" })).getByLabelText("Note"), { target: { value: "Keys at the desk" } });
+    // 06:00: no longer late, but still in the board's read, so the form and what is typed stay.
+    view.rerender(<SuppliersSection {...props} nowMs={Date.parse(at("06:00"))} />);
+    const form = screen.getByRole("form", { name: "Change Night porter" });
+    expect(within(form).getByLabelText<HTMLTextAreaElement>("Note").value).toBe("Keys at the desk");
+    expect(noteUnsaved).not.toHaveBeenCalled();
+    // Cancelled, the row goes with it: it was there for the form.
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Night porter")).toBeNull();
   });
 
   it("puts the keyboard back where it came from: Keep and Cancel on what opened them, a removal and the add form on Add a supplier", async () => {

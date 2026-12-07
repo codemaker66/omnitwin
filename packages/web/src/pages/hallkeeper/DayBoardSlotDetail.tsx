@@ -22,7 +22,7 @@ import type { SlotRequestsComponent } from "./lib/slot-requests-contract.js";
 import type { CrewOnPanel } from "./lib/turn-round-crew.js";
 import { StateIcon } from "./DayBoardRooms.js";
 import { ChangeoverSection } from "./DayBoardChangeover.js";
-import { SuppliersSection, type SupplierForms } from "./DayBoardSuppliers.js";
+import { SuppliersSection, type SupplierForms, type SupplierTaps } from "./DayBoardSuppliers.js";
 import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 import type { DayBoundary } from "./lib/board-day.js";
 import { ChangeList, MORE_WAITING, changeWhen, gotItLabel } from "./DayBoardChanges.js";
@@ -302,6 +302,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
     readonly actions: SupplierArrivalsApi;
     /** The office's open forms, kept above the panel for each board day and booking. */
     readonly forms: SupplierForms;
+    /** Who the floor tapped on each board day, kept above the panel. */
+    readonly taps: SupplierTaps;
   } | null;
 }): ReactElement {
   const occasion = occasionLabel(slot.eventType);
@@ -424,6 +426,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           canMark={suppliers.canMark}
           actions={suppliers.actions}
           forms={suppliers.forms}
+          taps={suppliers.taps}
         />
       )}
       {/* What the room was seen doing (S5): the latest fact, and the next

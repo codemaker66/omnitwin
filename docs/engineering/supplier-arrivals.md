@@ -108,15 +108,26 @@ arrival is the floor's record of the door.
   keeps only the account, and its row outlives the arrival.
 - **The day's read.** The board reads from the shown date's midnight to the
   next boundary hour, so it holds the small hours of the night before as well.
-  The panel lists the board's own day (`boardDayOf`); a supplier from the
-  night before shows only while still marked in or late now, with that day
-  named. Typed times are placed on the board's night only once the venue's
-  boundary hour is read (`useDayBoundary`).
+  The panel lists the board's own day (`boardDayOf`); a supplier from another
+  day in that read shows, with that day named, only while they are still
+  marked in and not out, or late at the door on today's board, or once they
+  were marked gone on the board's day, or were tapped (marked, or a mark taken
+  back) on this board's day. Who was tapped is kept above the panel for the
+  board's day (`useSupplierTaps`, held by the page), so a mistaken tap on last
+  night's supplier can still be put right in a panel drawn afresh that day;
+  the next board day starts with none. Typed times are placed on the board's
+  night only once the venue's boundary hour is read (`useDayBoundary`).
 - **Open forms.** The office's open add or change form, with what is typed in
   it and an add's key, is kept above the panel for its board day and booking
   (`useSupplierForms`, held by the page). A panel drawn afresh, as when the
   day is read again once a late boundary hour arrives, opens it as it was
-  left; Cancel, or a change made, lets it go.
+  left; Cancel, or a change made, lets it go. A supplier whose change form is
+  open stays listed while the day's read holds them, even past the rules
+  above (a late window that ends meanwhile). Once a read that stands no
+  longer holds them (a colleague removed them, a move took them off the day,
+  their booking left the board), the form closes, the booking's line says
+  the change was not saved, and the keyboard goes to "Add a supplier"; a
+  Save already out is left to its own answer.
 
 ## Limits in this release
 

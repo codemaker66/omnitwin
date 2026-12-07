@@ -15,23 +15,26 @@ import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arri
 // ring and the office's note. The board's read holds two nights' small hours
 // (the night before its day, and its own), so a supplier due on another day
 // is listed only while they still need the door, marked in and not out, or
-// late on today's board, and their due line names that day. The floor marks
-// each one arrived and gone on today's board, and can undo a mistaken tap; the
-// office adds, changes and removes them. Times are typed for the board's day:
-// one before the boundary hour is that night, so nothing is saved until the
-// venue's boundary hour is read. A change goes from the copy the form was
-// opened on, so a colleague's newer change is refused rather than overwritten;
-// an add carries one key however often it is saved, so it is made once. An
-// open form and what is typed in it are kept above the panel, for its board
-// day and booking, so a panel drawn afresh (the day read again once the
-// venue's night hours arrive) opens it as it was left. Each refusal says so
-// in words, beside the supplier it is about (or the booking, once the
-// supplier has gone from the board), and the keyboard's place is kept: on the
-// control that opened a form or a question, else "Add a supplier".
+// late on today's board, or once they left on the board's day or were tapped
+// on it, and their due line names that day. The floor marks each one arrived
+// and gone on today's board, and can undo a mistaken tap; the office adds,
+// changes and removes them. Times are typed for the board's day: one before
+// the boundary hour is that night, so nothing is saved until the venue's
+// boundary hour is read. A change goes from the copy the form was opened on,
+// so a colleague's newer change is refused rather than overwritten; an add
+// carries one key however often it is saved, so it is made once. An open form
+// and what is typed in it, and who was tapped on the board's day, are kept
+// above the panel, so a panel drawn afresh (the day read again once the
+// venue's night hours arrive, or the slot closed and opened again) is as it
+// was left. A change form stays open while its supplier is read; once a read
+// no longer holds them, it closes and says why. Each refusal says so in
+// words, beside the supplier it is about (or the booking, once the supplier
+// has gone from the board), and the keyboard's place is kept: on the control
+// that opened a form or a question, else "Add a supplier".
 // ---------------------------------------------------------------------------
 
 type ArrivalsActions = Pick<SupplierArrivalsApi,
-  "status" | "reading" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh">;
+  "status" | "reading" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved">;
 
 interface Draft {
   readonly supplierName: string;
@@ -52,10 +55,12 @@ const ADD_TARGET = "add";
 const NIGHT_HOURS_UNREAD = "The venue’s night hours are not read yet, so these times cannot be placed. Save again in a moment.";
 
 /** A form open in a booking's panel: the add form, with the key its add
- *  carries, or a change, from the revision it was opened on. */
+ *  carries, or a change, from the revision it was opened on, of the supplier
+ *  named (so the panel can say whose change was not saved once a read no
+ *  longer holds them). */
 type OpenForm =
   | { readonly kind: "add"; readonly key: string }
-  | { readonly kind: "change"; readonly id: string; readonly revision: number };
+  | { readonly kind: "change"; readonly id: string; readonly revision: number; readonly name: string };
 
 /**
  * The office's open forms, kept above the booking's panel by board day and
@@ -76,6 +81,21 @@ export function useSupplierForms(): SupplierForms {
 /** Where a booking's open form is kept: one per board day and booking. */
 function formKey(boardDate: string, bookingId: string): string {
   return `${boardDate}|${bookingId}`;
+}
+
+/**
+ * Who the floor has tapped on each board day (marked in or gone, or a mark
+ * taken back), by arrival id, kept above the booking's panel as the open forms
+ * are: a supplier from another day keeps their row, and its Undo, for the rest
+ * of the board's day, however often the panel is closed and drawn again, so a
+ * mistaken tap can still be put right. The next board day starts with none.
+ */
+export type SupplierTaps = Map<string, ReadonlySet<string>>;
+
+/** One store of taps for as long as the board is open. */
+export function useSupplierTaps(): SupplierTaps {
+  const [taps] = useState<SupplierTaps>(() => new Map());
+  return taps;
 }
 
 function draftOf(arrival: SupplierArrival, timeZone: string): Draft {
@@ -255,7 +275,7 @@ function tapSaid(name: string, act: "step" | "undo", which: SupplierArrivalStep)
 /** What the panel has open: the add form, a change form, or neither. */
 type Editing = OpenForm | null;
 
-export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, boundary, timeZone, nowMs, today, canPlan, canMark, actions, forms }: {
+export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, boundary, timeZone, nowMs, today, canPlan, canMark, actions, forms, taps }: {
   readonly slot: DayBoardSlot;
   readonly arrivals: readonly SupplierArrival[];
   /** The board's day, YYYY-MM-DD on the venue's clock: new times are typed for it. */
@@ -275,6 +295,8 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   readonly actions: ArrivalsActions;
   /** The open forms, kept above the panel: one drawn afresh opens its form as it was left. */
   readonly forms: SupplierForms;
+  /** Who was tapped on each board day, kept above the panel: one drawn afresh keeps their rows. */
+  readonly taps: SupplierTaps;
 }): ReactElement | null {
   // The form open here is this board day's and booking's, kept above the
   // panel, so a panel drawn afresh opens it again with what was typed.
@@ -296,9 +318,12 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // The control each arrival's tap went from, so its own button shows the work.
   const [working, setWorking] = useState<ReadonlyMap<string, string>>(new Map());
   const [said, setSaid] = useState("");
-  // Anyone this panel marked or took back on this board's day, so a supplier
-  // from another day keeps their row, and its Undo, after the tap.
-  const [tappedHere, setTappedHere] = useState<{ readonly day: string; readonly ids: ReadonlySet<string> }>(() => ({ day: boardDate, ids: new Set() }));
+  // Anyone tapped on this board's day, from this panel or one drawn before it
+  // that day (kept above the panel), so a supplier from another day keeps
+  // their row, and its Undo, after the tap.
+  const [tappedToday, setTappedToday] = useState<ReadonlySet<string>>(() => taps.get(boardDate) ?? new Set());
+  // The arrival whose change is on its way: its own answer closes the form.
+  const [saving, setSaving] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   // A tapped button leaves with its step; if that dropped the keyboard's place
@@ -324,15 +349,33 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const end = (id: string): void => { setWorking((current) => { const next = new Map(current); next.delete(id); return next; }); };
 
   // The board's own day, and anyone from another day who still needs the door,
-  // left on this day, or was tapped here today: a Gone or an Undo made on this
-  // board keeps its row, so a mistaken tap can be taken back.
+  // left on this day, or was tapped on it: a Gone or an Undo made on this
+  // board keeps its row, so a mistaken tap can be taken back. And the
+  // supplier whose change form is open, while they are read: a row does not
+  // leave from beneath what is being typed into it.
   const boardDayOfIso = (iso: string): string => boardDayOf(Date.parse(iso), dayBoundaryHour, timeZone);
   const dueDay = (arrival: SupplierArrival): string => boardDayOfIso(arrival.arrivesAt);
+  const changing = editing?.kind === "change" ? editing : null;
   const shown = arrivals.filter((arrival) => boardDayOfIso(arrival.arrivesAt) === boardDate
     || (arrival.arrivedAt !== null && arrival.leftAt === null)
     || (today && isLateAtDoor(arrival, nowMs))
     || (arrival.leftAt !== null && boardDayOfIso(arrival.leftAt) === boardDate)
-    || (tappedHere.day === boardDate && tappedHere.ids.has(arrival.id)));
+    || tappedToday.has(arrival.id)
+    || changing?.id === arrival.id);
+
+  // A change form open on a supplier that a read which stands no longer holds
+  // (a colleague removed them, a move took them off the day, their booking
+  // left the board) closes; the booking's line says the change was not saved,
+  // and the keyboard goes to "Add a supplier". Not while its own Save is out,
+  // whose answer closes it, nor from a read that failed or is not in yet.
+  const lost = changing !== null && actions.status === "ready" && saving !== changing.id
+    && !arrivals.some((arrival) => arrival.id === changing.id) ? changing : null;
+  useEffect(() => {
+    if (lost === null) return;
+    setEditing(null);
+    actions.noteUnsaved(slot.bookingId, lost.name);
+    keepFocus(ADD_TARGET);
+  }, [lost]);
 
   const bookingKey = newArrivalKey(slot.bookingId);
   // Nothing for the floor to see, unless the booking has a refusal to say.
@@ -350,7 +393,9 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const tap = (arrival: SupplierArrival, act: "step" | "undo", which: SupplierArrivalStep): void => {
     if (inFlight(arrival.id)) return;
     begin(arrival.id, act === "step" ? which : `undo-${which}`);
-    setTappedHere((current) => ({ day: boardDate, ids: new Set(current.day === boardDate ? current.ids : []).add(arrival.id) }));
+    const tapped = new Set(taps.get(boardDate) ?? []).add(arrival.id);
+    taps.set(boardDate, tapped);
+    setTappedToday(tapped);
     void (act === "step" ? actions.step : actions.undo)(arrival, which).then((outcome) => {
       end(arrival.id);
       if (outcome === "saved") setSaid(tapSaid(arrival.supplierName, act, which));
@@ -406,7 +451,9 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
                     submitLabel="Save"
                     onSubmit={(fields) => {
                       // From the copy the form opened on: a colleague's change since is refused.
+                      setSaving(arrival.id);
                       void actions.change(arrival, opened.revision, fields).then((outcome) => {
+                        setSaving(null);
                         if (outcome === "failed") return;
                         setEditing(null);
                         if (outcome === "saved") setSaid(`${fields.supplierName} saved.`);
@@ -465,7 +512,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
                         {canPlan && removing !== arrival.id && (
                           <>
                             <button type="button" className="dayboard-text-button" aria-label={`Change ${arrival.supplierName}`} data-focus={`change:${arrival.id}`}
-                              onClick={() => { setEditing({ kind: "change", id: arrival.id, revision: arrival.revision }); }}>Change</button>
+                              onClick={() => { setEditing({ kind: "change", id: arrival.id, revision: arrival.revision, name: arrival.supplierName }); }}>Change</button>
                             <button type="button" className="dayboard-text-button" aria-label={`Remove ${arrival.supplierName}`} data-focus={`remove:${arrival.id}`}
                               onClick={() => { setRemoving(arrival.id); keepFocus(`keep:${arrival.id}`); }}>Remove</button>
                           </>
