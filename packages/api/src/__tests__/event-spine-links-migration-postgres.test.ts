@@ -79,8 +79,8 @@ import {
 // copy compared ends as written, and no run leaves anything silently (silentIn): no proposal and its
 // deal on two events by the join's writing, no record with no event that nothing accounts for.
 //
-// Rings of three enquiries that wait on each other's deals, their deals lost, are written in every
-// order of age, each with its outcome. And a deal, or a proposal, that would put a
+// Rings of enquiries that wait on each other's deals are written in every order of age, each with its
+// outcome, and the cuts in two parts that end otherwise than the ring written whole are written again. And a deal, or a proposal, that would put a
 // proposal and its deal on two events is listed instead, whenever its records were written.
 //
 // The same cases then show the undo (spine_undo_joins): after a person moves
@@ -1670,14 +1670,46 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     /** The orders of age to write it in; every order when none is given. */
     readonly orders?: ReadonlyArray<readonly string[]>;
   }
-  const ABC = ["A", "B", "C"];
-  const RING_OF_THREE = ["A>B", "B>C", "C>A"];
-  /** Every family, in the order its rows are written: the rings of three whose deals are lost. */
+  const AB = ["A", "B"], ABC = ["A", "B", "C"], ABCD = ["A", "B", "C", "D"];
+  const RING_OF_TWO = ["A>B", "B>A"], RING_OF_THREE = ["A>B", "B>C", "C>A"];
+  const ringOfThreeLostDeals: RingFamily = { family: "ring of three, lost deals", enquiries: ABC, deals: ABC, dealStage: "lost",
+    proposals: RING_OF_THREE };
+  const allClosedRingOfThreeLostDeals: RingFamily = { family: "all-closed ring of three, lost deals", enquiries: ABC, withdrawn: ABC,
+    deals: ABC, dealStage: "lost", proposals: RING_OF_THREE };
+  const ringOfTwo: RingFamily = { family: "ring of two", enquiries: AB, deals: AB, proposals: RING_OF_TWO };
+  const ringOfThree: RingFamily = { family: "ring of three", enquiries: ABC, deals: ABC, proposals: RING_OF_THREE };
+  const ringWithAWaiter: RingFamily = { family: "ring of two with a waiter", enquiries: ["A", "B", "T"], deals: AB,
+    proposals: [...RING_OF_TWO, "T>A"] };
+  const tailOfATail: RingFamily = { family: "tail of a tail", enquiries: ["A", "B", "T", "U"], deals: ["A", "B", "T"],
+    proposals: [...RING_OF_TWO, "T>A", "U>T"] };
+  /** Every family, in the order its rows are written. */
   const RING_FAMILIES: readonly RingFamily[] = [
-    // Every enquiry withdrawn: a ring none of whose members step 1 can make.
-    { family: "all-closed ring of three, lost deals", enquiries: ABC, withdrawn: ABC, deals: ABC, dealStage: "lost", proposals: RING_OF_THREE },
-    { family: "ring of three, lost deals", enquiries: ABC, deals: ABC, dealStage: "lost", proposals: RING_OF_THREE },
+    ringOfThree,
+    ringWithAWaiter,
+    tailOfATail,
+    // A, on a ring with B, has a second proposal under C's deal; C is on a ring with D. The six orders that keep A
+    // before B and C before D.
+    { family: "two rings, one waiting on the other's deals", enquiries: ABCD, deals: ABCD, proposals: [...RING_OF_TWO, "C>D", "D>C", "A>C"],
+      orders: [ABCD, ["C", "D", "A", "B"], ["A", "C", "B", "D"], ["A", "C", "D", "B"], ["C", "A", "B", "D"], ["C", "A", "D", "B"]] },
+    // Rings none of whose members step 1 can make (every enquiry withdrawn).
+    { family: "all-closed ring, open deals", enquiries: AB, withdrawn: AB, deals: AB, proposals: RING_OF_TWO },
+    { family: "all-closed ring, lost deals", enquiries: AB, withdrawn: AB, deals: AB, dealStage: "lost", proposals: RING_OF_TWO },
+    { family: "all-closed ring, lost deals, declined proposals", enquiries: AB, withdrawn: AB, deals: AB, dealStage: "lost",
+      proposals: RING_OF_TWO, proposalStatus: "declined" },
+    ringOfTwo,
+    { family: "all-closed ring of three, open deals", enquiries: ABC, withdrawn: ABC, deals: ABC, proposals: RING_OF_THREE },
+    allClosedRingOfThreeLostDeals,
+    { family: "all-closed ring of three, lost deals, declined proposals", enquiries: ABC, withdrawn: ABC, deals: ABC, dealStage: "lost",
+      proposals: RING_OF_THREE, proposalStatus: "declined" },
+    { family: "ring of three, A withdrawn", enquiries: ABC, withdrawn: ["A"], deals: ABC, proposals: RING_OF_THREE },
+    { family: "ring of four", enquiries: ABCD, deals: ABCD, proposals: ["A>B", "B>C", "C>D", "D>A"] },
+    { family: "ring of two, lost deals", enquiries: AB, deals: AB, dealStage: "lost", proposals: RING_OF_TWO },
+    ringOfThreeLostDeals,
+    // Y waits only on Z's deal, a lost deal of no enquiry; A, on a ring with B, also waits on Y's deal.
+    { family: "ring of two, A also waiting on Y, which waits on a deal that never gets an event", enquiries: ["A", "B", "Y"],
+      deals: ["A", "B", "Y"], deadDeals: ["Z"], proposals: [...RING_OF_TWO, "A>Y", "Y>Z"] },
   ];
+
   const everyOrder = (names: readonly string[]): string[][] => (names.length <= 1 ? [[...names]]
     : names.flatMap((name, at) => everyOrder([...names.slice(0, at), ...names.slice(at + 1)]).map((rest) => [name, ...rest])));
   const ringOrders = (family: RingFamily): ReadonlyArray<readonly string[]> => family.orders ?? everyOrder(family.enquiries);
@@ -1689,6 +1721,8 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     readonly place: Place;
     /** In the order they are written. */
     readonly records: readonly RingRecord[];
+    /** In one order however they were written: each enquiry and then its deal, the proposals last. */
+    readonly shown: readonly RingRecord[];
     readonly names: ReadonlyMap<string, string>;
   }
 
@@ -1732,10 +1766,11 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       (recordId) => [recordId, p.venueId, family.proposalStatus ?? "sent", at(11, rank(owner) * 5 + nth), dealId, ownerId]);
     });
     const present = (row: RingRecord | undefined): RingRecord[] => (row === undefined ? [] : [row]);
-    const first = order === "paired"
-      ? family.enquiries.flatMap((name) => [...present(enquiries.get(name)), ...present(deals.get(name))])
+    const paired = family.enquiries.flatMap((name) => [...present(enquiries.get(name)), ...present(deals.get(name))]);
+    const first = order === "paired" ? paired
       : [...family.enquiries.flatMap((name) => present(enquiries.get(name))), ...family.enquiries.flatMap((name) => present(deals.get(name)))];
-    return { label, place: p, records: [...dead.map(([, row]) => row), ...first, ...proposals], names };
+    const lost = dead.map(([, row]) => row);
+    return { label, place: p, records: [...lost, ...first, ...proposals], shown: [...lost, ...paired, ...proposals], names };
   }
 
   /** What the join left of a row: the records events were made for; each record's event (named by the record it was
@@ -1755,7 +1790,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       madeFor.set(row.event_id, c.names.get(row.subject_id) ?? "?");
     }
     const records: Record<string, string> = {};
-    for (const row of c.records) {
+    for (const row of c.shown) {
       if (written !== undefined && !written.has(row.id)) continue;
       const eventId = await eventOf(TABLE_OF[row.kind], row.id);
       records[row.name] = eventId === null ? "-" : `${madeFor.get(eventId) ?? "?"} ${(await joinOf(row.kind, row.id))?.[0] ?? "?"}`;
@@ -1790,6 +1825,118 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
   /** Every row, as the join leaves it once runs change nothing more: one line a row (ringLine). An event is named by
    *  the record it was made for. */
   const RING_ROWS: Readonly<Record<string, string>> = {
+    "ring of three, ages A<B<C":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages A<C<B":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages B<A<C":
+      "made B, C | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, A>B=B deal, B>C=-, C>A=- | listed B>C paths_disagree (B, C), deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages B<C<A":
+      "made B, C | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, A>B=B deal, B>C=-, C>A=- | listed B>C paths_disagree (B, C), deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages C<A<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=-, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages C<B<A":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=-, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages A<B<T":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, A>B=-, B>A=A deal, T>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages A<T<B":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, A>B=-, B>A=A deal, T>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages B<A<T":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, A>B=B deal, B>A=-, T>A=- | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages B<T<A":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, A>B=B deal, B>A=-, T>A=- | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages T<A<B":
+      "made A, T | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=T new_event, A>B=-, B>A=A deal, T>A=- | listed T>A paths_disagree (A, T), deal B second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages T<B<A":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, A>B=B deal, B>A=-, T>A=- | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages A<B<T<U":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages A<B<U<T":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages A<T<B<U":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages A<T<U<B":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages A<U<B<T":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages A<U<T<B":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages B<A<T<U":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=T proposal, A>B=B deal, B>A=-, T>A=-, U>T=T deal | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages B<A<U<T":
+      "made B, T, U | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=U new_event, A>B=B deal, B>A=-, T>A=-, U>T=- | listed U>T paths_disagree (T, U), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "tail of a tail, ages B<T<A<U":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=T proposal, A>B=B deal, B>A=-, T>A=-, U>T=T deal | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages B<T<U<A":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=T proposal, A>B=B deal, B>A=-, T>A=-, U>T=T deal | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages B<U<A<T":
+      "made B, T, U | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=U new_event, A>B=B deal, B>A=-, T>A=-, U>T=- | listed U>T paths_disagree (T, U), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "tail of a tail, ages B<U<T<A":
+      "made B, T, U | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=U new_event, A>B=B deal, B>A=-, T>A=-, U>T=- | listed U>T paths_disagree (T, U), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "tail of a tail, ages T<A<B<U":
+      "made A, T | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=T new_event, deal T=T enquiry, U=T proposal, A>B=-, B>A=A deal, T>A=-, U>T=T deal | listed T>A paths_disagree (A, T), deal B second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages T<A<U<B":
+      "made A, T | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=T new_event, deal T=T enquiry, U=T proposal, A>B=-, B>A=A deal, T>A=-, U>T=T deal | listed T>A paths_disagree (A, T), deal B second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages T<B<A<U":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=T proposal, A>B=B deal, B>A=-, T>A=-, U>T=T deal | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages T<B<U<A":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=T proposal, A>B=B deal, B>A=-, T>A=-, U>T=T deal | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages T<U<A<B":
+      "made A, T | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=T new_event, deal T=T enquiry, U=T proposal, A>B=-, B>A=A deal, T>A=-, U>T=T deal | listed T>A paths_disagree (A, T), deal B second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages T<U<B<A":
+      "made B, T | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=T proposal, A>B=B deal, B>A=-, T>A=-, U>T=T deal | listed deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "tail of a tail, ages U<A<B<T":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages U<A<T<B":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages U<B<A<T":
+      "made B, T, U | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=U new_event, A>B=B deal, B>A=-, T>A=-, U>T=- | listed U>T paths_disagree (T, U), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "tail of a tail, ages U<B<T<A":
+      "made B, T, U | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=U new_event, A>B=B deal, B>A=-, T>A=-, U>T=- | listed U>T paths_disagree (T, U), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "tail of a tail, ages U<T<A<B":
+      "made A, T, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=T new_event, deal T=T enquiry, U=U new_event, A>B=-, B>A=A deal, T>A=-, U>T=- | listed T>A paths_disagree (A, T), U>T paths_disagree (T, U), deal B second_open_deal (A) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "tail of a tail, ages U<T<B<A":
+      "made B, T, U | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, T=T new_event, deal T=T enquiry, U=U new_event, A>B=B deal, B>A=-, T>A=-, U>T=- | listed U>T paths_disagree (T, U), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages A<B<C<D":
+      "made A, C | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=-, B>A=A deal, C>D=-, D>C=C deal, A>C=- | listed A>C paths_disagree (A, C), deal B second_open_deal (A), deal D second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages C<D<A<B":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages A<C<B<D":
+      "made A, C | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=-, B>A=A deal, C>D=-, D>C=C deal, A>C=- | listed A>C paths_disagree (A, C), deal B second_open_deal (A), deal D second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages A<C<D<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=-, B>A=A deal, C>D=-, D>C=C deal, A>C=- | listed A>C paths_disagree (A, C), deal B second_open_deal (A), deal D second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 2",
+    "two rings, one waiting on the other's deals, ages C<A<B<D":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "two rings, one waiting on the other's deals, ages C<A<D<B":
+      "made B, C | A=-, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=C proposal, deal D=-, A>B=B deal, B>A=-, C>D=-, D>C=C deal, A>C=C deal | listed A reaches_many_events (B, C), deal D second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2, workedEnquiriesWithoutEvent 1",
+    "all-closed ring, open deals, ages A<B":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, A>B=-, B>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "all-closed ring, open deals, ages B<A":
+      "made B | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, A>B=B deal, B>A=- | listed deal A second_open_deal (B) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "all-closed ring, lost deals, ages A<B":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, A>B=A enquiry, B>A=A deal | listed none | count zero",
+    "all-closed ring, lost deals, ages B<A":
+      "made B | A=B proposal, deal A=B enquiry, B=B new_event, deal B=B enquiry, A>B=B deal, B>A=B enquiry | listed none | count zero",
+    "all-closed ring, lost deals, declined proposals, ages A<B":
+      "made none | A=-, deal A=-, B=-, deal B=-, A>B=-, B>A=- | listed none | count zero",
+    "all-closed ring, lost deals, declined proposals, ages B<A":
+      "made none | A=-, deal A=-, B=-, deal B=-, A>B=-, B>A=- | listed none | count zero",
+    "ring of two, ages A<B":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, A>B=-, B>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "ring of two, ages B<A":
+      "made B | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, A>B=B deal, B>A=- | listed deal A second_open_deal (B) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "all-closed ring of three, open deals, ages A<B<C":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "all-closed ring of three, open deals, ages A<C<B":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "all-closed ring of three, open deals, ages B<A<C":
+      "made B, C | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, A>B=B deal, B>C=-, C>A=- | listed B>C paths_disagree (B, C), deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "all-closed ring of three, open deals, ages B<C<A":
+      "made B, C | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, A>B=B deal, B>C=-, C>A=- | listed B>C paths_disagree (B, C), deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "all-closed ring of three, open deals, ages C<A<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=-, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "all-closed ring of three, open deals, ages C<B<A":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=-, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
     "all-closed ring of three, lost deals, ages A<B<C":
       "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=-, C=A proposal, deal C=-, A>B=A enquiry, B>C=B enquiry, C>A=A deal | listed deal B paths_disagree (A, B), deal C paths_disagree (A, B) | count zero",
     "all-closed ring of three, lost deals, ages A<C<B":
@@ -1802,6 +1949,82 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       "made A, C | A=A new_event, deal A=-, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=A enquiry, B>C=C deal, C>A=C enquiry | listed deal A paths_disagree (A, C), deal B paths_disagree (A, C) | count zero",
     "all-closed ring of three, lost deals, ages C<B<A":
       "made A, C | A=A new_event, deal A=-, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=A enquiry, B>C=C deal, C>A=C enquiry | listed deal A paths_disagree (A, C), deal B paths_disagree (A, C) | count zero",
+    "all-closed ring of three, lost deals, declined proposals, ages A<B<C":
+      "made none | A=-, deal A=-, B=-, deal B=-, C=-, deal C=-, A>B=-, B>C=-, C>A=- | listed none | count zero",
+    "all-closed ring of three, lost deals, declined proposals, ages A<C<B":
+      "made none | A=-, deal A=-, B=-, deal B=-, C=-, deal C=-, A>B=-, B>C=-, C>A=- | listed none | count zero",
+    "all-closed ring of three, lost deals, declined proposals, ages B<A<C":
+      "made none | A=-, deal A=-, B=-, deal B=-, C=-, deal C=-, A>B=-, B>C=-, C>A=- | listed none | count zero",
+    "all-closed ring of three, lost deals, declined proposals, ages B<C<A":
+      "made none | A=-, deal A=-, B=-, deal B=-, C=-, deal C=-, A>B=-, B>C=-, C>A=- | listed none | count zero",
+    "all-closed ring of three, lost deals, declined proposals, ages C<A<B":
+      "made none | A=-, deal A=-, B=-, deal B=-, C=-, deal C=-, A>B=-, B>C=-, C>A=- | listed none | count zero",
+    "all-closed ring of three, lost deals, declined proposals, ages C<B<A":
+      "made none | A=-, deal A=-, B=-, deal B=-, C=-, deal C=-, A>B=-, B>C=-, C>A=- | listed none | count zero",
+    "ring of three, A withdrawn, ages A<B<C":
+      "made B, C | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, A>B=B deal, B>C=-, C>A=- | listed B>C paths_disagree (B, C), deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, A withdrawn, ages A<C<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=-, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, A withdrawn, ages B<A<C":
+      "made B, C | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, A>B=B deal, B>C=-, C>A=- | listed B>C paths_disagree (B, C), deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, A withdrawn, ages B<C<A":
+      "made B, C | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, A>B=B deal, B>C=-, C>A=- | listed B>C paths_disagree (B, C), deal A second_open_deal (B) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, A withdrawn, ages C<A<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=-, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, A withdrawn, ages C<B<A":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=-, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B second_open_deal (C) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of four, ages A<B<C<D":
+      "made A, B, C | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=-, C>D=-, D>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (B, C), deal D second_open_deal (A) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages A<B<D<C":
+      "made A, B, C | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=-, C>D=-, D>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (B, C), deal D second_open_deal (A) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages A<C<B<D":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=C deal, C>D=-, D>A=A deal | listed deal B second_open_deal (C), deal D second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages A<C<D<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=C deal, C>D=-, D>A=A deal | listed deal B second_open_deal (C), deal D second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages A<D<B<C":
+      "made A, B, C | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=-, C>D=-, D>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (B, C), deal D second_open_deal (A) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages A<D<C<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=C deal, C>D=-, D>A=A deal | listed deal B second_open_deal (C), deal D second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages B<A<C<D":
+      "made B, C, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=-, D>A=- | listed B>C paths_disagree (B, C), C>D paths_disagree (C, D), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages B<A<D<C":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=D deal, D>A=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages B<C<A<D":
+      "made B, C, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=-, D>A=- | listed B>C paths_disagree (B, C), C>D paths_disagree (C, D), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages B<C<D<A":
+      "made B, C, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=C new_event, deal C=C enquiry, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=-, D>A=- | listed B>C paths_disagree (B, C), C>D paths_disagree (C, D), deal A second_open_deal (B) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages B<D<A<C":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=D deal, D>A=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages B<D<C<A":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=D deal, D>A=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages C<A<B<D":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=C deal, C>D=-, D>A=A deal | listed deal B second_open_deal (C), deal D second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages C<A<D<B":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=C deal, C>D=-, D>A=A deal | listed deal B second_open_deal (C), deal D second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages C<B<A<D":
+      "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=A proposal, deal D=-, A>B=-, B>C=C deal, C>D=-, D>A=A deal | listed deal B second_open_deal (C), deal D second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages C<B<D<A":
+      "made A, C, D | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=D new_event, deal D=D enquiry, A>B=-, B>C=C deal, C>D=-, D>A=- | listed C>D paths_disagree (C, D), D>A paths_disagree (A, D), deal B second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages C<D<A<B":
+      "made A, C, D | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=D new_event, deal D=D enquiry, A>B=-, B>C=C deal, C>D=-, D>A=- | listed C>D paths_disagree (C, D), D>A paths_disagree (A, D), deal B second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages C<D<B<A":
+      "made A, C, D | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, D=D new_event, deal D=D enquiry, A>B=-, B>C=C deal, C>D=-, D>A=- | listed C>D paths_disagree (C, D), D>A paths_disagree (A, D), deal B second_open_deal (C) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages D<A<B<C":
+      "made A, B, D | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>C=-, C>D=D deal, D>A=- | listed A>B paths_disagree (A, B), D>A paths_disagree (A, D), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages D<A<C<B":
+      "made A, B, D | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>C=-, C>D=D deal, D>A=- | listed A>B paths_disagree (A, B), D>A paths_disagree (A, D), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages D<B<A<C":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=D deal, D>A=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages D<B<C<A":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=D deal, D>A=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of four, ages D<C<A<B":
+      "made A, B, D | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=-, B>C=-, C>D=D deal, D>A=- | listed A>B paths_disagree (A, B), D>A paths_disagree (A, D), deal C second_open_deal (D) | count proposalsWithoutEvent 3, openDealsWithoutEvent 1",
+    "ring of four, ages D<C<B<A":
+      "made B, D | A=B proposal, deal A=-, B=B new_event, deal B=B enquiry, C=D proposal, deal C=-, D=D new_event, deal D=D enquiry, A>B=B deal, B>C=-, C>D=D deal, D>A=- | listed deal A second_open_deal (B), deal C second_open_deal (D) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "ring of two, lost deals, ages A<B":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, A>B=A enquiry, B>A=A deal | listed none | count zero",
+    "ring of two, lost deals, ages B<A":
+      "made B | A=B proposal, deal A=B enquiry, B=B new_event, deal B=B enquiry, A>B=B deal, B>A=B enquiry | listed none | count zero",
     "ring of three, lost deals, ages A<B<C":
       "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=B enquiry, C>A=A deal | listed A>B paths_disagree (A, B), deal C paths_disagree (A, B) | count proposalsWithoutEvent 1",
     "ring of three, lost deals, ages A<C<B":
@@ -1814,6 +2037,18 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
       "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=A enquiry, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B paths_disagree (A, C) | count proposalsWithoutEvent 1",
     "ring of three, lost deals, ages C<B<A":
       "made A, C | A=A new_event, deal A=A enquiry, B=C proposal, deal B=-, C=C new_event, deal C=C enquiry, A>B=A enquiry, B>C=C deal, C>A=- | listed C>A paths_disagree (A, C), deal B paths_disagree (A, C) | count proposalsWithoutEvent 1",
+    "ring of two, A also waiting on Y, which waits on a deal that never gets an event, ages A<B<Y":
+      "made B, Y | deal Z=-, A=Y proposal, deal A=-, B=B new_event, deal B=B enquiry, Y=Y new_event, deal Y=Y enquiry, A>B=-, B>A=-, A>Y=Y deal, Y>Z=Y enquiry | listed A>B paths_disagree (B, Y), deal A second_open_deal (Y) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two, A also waiting on Y, which waits on a deal that never gets an event, ages A<Y<B":
+      "made B, Y | deal Z=-, A=Y proposal, deal A=-, B=B new_event, deal B=B enquiry, Y=Y new_event, deal Y=Y enquiry, A>B=-, B>A=-, A>Y=Y deal, Y>Z=Y enquiry | listed A>B paths_disagree (B, Y), deal A second_open_deal (Y) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two, A also waiting on Y, which waits on a deal that never gets an event, ages B<A<Y":
+      "made B, Y | deal Z=-, A=Y proposal, deal A=-, B=B new_event, deal B=B enquiry, Y=Y new_event, deal Y=Y enquiry, A>B=-, B>A=-, A>Y=Y deal, Y>Z=Y enquiry | listed A>B paths_disagree (B, Y), deal A second_open_deal (Y) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two, A also waiting on Y, which waits on a deal that never gets an event, ages B<Y<A":
+      "made B, Y | deal Z=-, A=Y proposal, deal A=-, B=B new_event, deal B=B enquiry, Y=Y new_event, deal Y=Y enquiry, A>B=-, B>A=-, A>Y=Y deal, Y>Z=Y enquiry | listed A>B paths_disagree (B, Y), deal A second_open_deal (Y) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two, A also waiting on Y, which waits on a deal that never gets an event, ages Y<A<B":
+      "made B, Y | deal Z=-, A=Y proposal, deal A=-, B=B new_event, deal B=B enquiry, Y=Y new_event, deal Y=Y enquiry, A>B=-, B>A=-, A>Y=Y deal, Y>Z=Y enquiry | listed A>B paths_disagree (B, Y), deal A second_open_deal (Y) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two, A also waiting on Y, which waits on a deal that never gets an event, ages Y<B<A":
+      "made B, Y | deal Z=-, A=Y proposal, deal A=-, B=B new_event, deal B=B enquiry, Y=Y new_event, deal Y=Y enquiry, A>B=-, B>A=-, A>Y=Y deal, Y>Z=Y enquiry | listed A>B paths_disagree (B, Y), deal A second_open_deal (Y) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
   };
 
   it("ends every ring of enquiries that wait on each other's deals, in every order of age, as written here: no disagreeing link, and every record with no event accounted for", async () => {
@@ -1844,6 +2079,162 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     // Every ring's outcome with a record the rules still owe an event lists something for a person.
     expect(Object.entries(rows).filter(([, line]) => !line.endsWith("count zero") && line.includes("| listed none |")).map(([label]) => label)).toEqual([]);
     expect(await joinsWithoutRecord()).toBe(0);
+  }, 600_000);
+
+  /** The cuts of a ring written in two parts that could be compared with the ring written whole (the runs on the
+   *  first part settled no record otherwise than the whole row ends) and still ended otherwise: each by its row, the
+   *  order of writing ("paired": each enquiry and then its deal; "grouped": the enquiries, then the deals; the
+   *  proposals last either way), the cut and what the first part held, with how it ended (ringLine). They were
+   *  found by writing every cut of six kinds of ring, in every order of age and both orders of writing. Of the 680
+   *  cuts of the four kinds with open deals (of two, of three, with a waiter, with a waiter's waiter), 146 could be
+   *  compared and 21 of those ended otherwise; of the 192 cuts of the two rings of three with lost deals, 94 and
+   *  22. The case below writes these 43 again. In each, the first run gave a member of the ring an event before
+   *  the ring closed, and the others then join that event where they can. */
+  const RING_CUTS_OTHERWISE: Readonly<Record<string, string>> = {
+    "ring of three, ages C<A<B, paired, cut 1 [A]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages C<A<B, paired, cut 2 [A deal A]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages C<A<B, grouped, cut 1 [A]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages C<B<A, paired, cut 1 [A]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages C<B<A, paired, cut 2 [A deal A]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of three, ages C<B<A, grouped, cut 1 [A]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=-, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), deal C second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages T<A<B, paired, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, A>B=-, B>A=A deal, T>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages T<A<B, paired, cut 2 [A deal A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, A>B=-, B>A=A deal, T>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "ring of two with a waiter, ages T<A<B, grouped, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, A>B=-, B>A=A deal, T>A=A deal | listed deal B second_open_deal (A) | count proposalsWithoutEvent 1, openDealsWithoutEvent 1",
+    "tail of a tail, ages T<A<B<U, paired, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<A<B<U, paired, cut 2 [A deal A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<A<B<U, grouped, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<A<U<B, paired, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<A<U<B, paired, cut 2 [A deal A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<A<U<B, grouped, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<U<A<B, paired, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<U<A<B, paired, cut 2 [A deal A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages T<U<A<B, grouped, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages U<T<A<B, paired, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages U<T<A<B, paired, cut 2 [A deal A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "tail of a tail, ages U<T<A<B, grouped, cut 1 [A]":
+      "made A, U | A=A new_event, deal A=A enquiry, B=A proposal, deal B=-, T=A proposal, deal T=-, U=U new_event, A>B=-, B>A=A deal, T>A=A deal, U>T=- | listed deal B second_open_deal (A), deal T second_open_deal (A) | count proposalsWithoutEvent 2, openDealsWithoutEvent 2",
+    "all-closed ring of three, lost deals, ages A<B<C, paired, cut 7 [A deal A B deal B C deal C A>B]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A enquiry, B>C=A deal, C>A=A deal | listed none | count zero",
+    "all-closed ring of three, lost deals, ages A<B<C, grouped, cut 7 [A B C deal A deal B deal C A>B]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A enquiry, B>C=A deal, C>A=A deal | listed none | count zero",
+    "all-closed ring of three, lost deals, ages A<C<B, paired, cut 7 [A deal A B deal B C deal C A>B]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A enquiry, B>C=A deal, C>A=A deal | listed none | count zero",
+    "all-closed ring of three, lost deals, ages A<C<B, grouped, cut 7 [A B C deal A deal B deal C A>B]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A enquiry, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages A<B<C, paired, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages A<B<C, paired, cut 2 [A deal A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages A<B<C, paired, cut 3 [A deal A B]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=A enquiry, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (A, B) | count proposalsWithoutEvent 2",
+    "ring of three, lost deals, ages A<B<C, paired, cut 4 [A deal A B deal B]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=A enquiry, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (A, B) | count proposalsWithoutEvent 2",
+    "ring of three, lost deals, ages A<B<C, grouped, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages A<B<C, grouped, cut 2 [A B]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=A enquiry, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (A, B) | count proposalsWithoutEvent 2",
+    "ring of three, lost deals, ages A<C<B, paired, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages A<C<B, paired, cut 2 [A deal A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages A<C<B, paired, cut 3 [A deal A B]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=A enquiry, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (A, B) | count proposalsWithoutEvent 2",
+    "ring of three, lost deals, ages A<C<B, paired, cut 4 [A deal A B deal B]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=A enquiry, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (A, B) | count proposalsWithoutEvent 2",
+    "ring of three, lost deals, ages A<C<B, grouped, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages A<C<B, grouped, cut 2 [A B]":
+      "made A, B | A=A new_event, deal A=A enquiry, B=B new_event, deal B=B enquiry, C=A proposal, deal C=A enquiry, A>B=-, B>C=-, C>A=A deal | listed A>B paths_disagree (A, B), B>C paths_disagree (A, B) | count proposalsWithoutEvent 2",
+    "ring of three, lost deals, ages C<A<B, paired, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages C<A<B, paired, cut 2 [A deal A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages C<A<B, grouped, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages C<B<A, paired, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages C<B<A, paired, cut 2 [A deal A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+    "ring of three, lost deals, ages C<B<A, grouped, cut 1 [A]":
+      "made A | A=A new_event, deal A=A enquiry, B=A proposal, deal B=A enquiry, C=A proposal, deal C=A enquiry, A>B=A deal, B>C=A deal, C>A=A deal | listed none | count zero",
+  };
+
+  it("ends a ring written in two parts with a run between otherwise than the ring written whole where the first run gave one member an event before the ring closed: each such cut as written here", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    interface Cut { readonly key: string; readonly c: RingCopy; readonly whole: RingCopy; readonly at: number; readonly early: ReadonlySet<string> }
+    const wholes = new Map<string, RingCopy>();
+    const cuts: Cut[] = [];
+    // Each row written whole, once; and each pinned cut of it: its first part now, the rest after the runs.
+    for (const key of Object.keys(RING_CUTS_OTHERWISE)) {
+      const [, name, aged, order, cut] = /^(.+), ages ([^,]+), (paired|grouped), cut (\d+) \[/u.exec(key) ?? [];
+      const family = RING_FAMILIES.find((one) => one.family === name);
+      if (family === undefined || aged === undefined || cut === undefined || (order !== "paired" && order !== "grouped")) throw new Error(`No ring row for ${key}`);
+      const ages = aged.split("<"), at = Number(cut);
+      const written = wholes.get(ringLabel(family, ages)), whole = written ?? await ringCopy(family, ages, "whole", "paired");
+      if (written === undefined) {
+        for (const row of whole.records) await row.write();
+        wholes.set(whole.label, whole);
+      }
+      const c = await ringCopy(family, ages, `${order} cut ${String(at)}`, order);
+      const early = c.records.slice(0, at);
+      for (const row of early) await row.write();
+      cuts.push({ key, c, whole, at, early: new Set(early.map((row) => row.id)) });
+    }
+    /** The runs on a first part settled no record otherwise than the whole row ends: each record they joined is
+     *  joined the same there, and each they listed is listed there for the same reasons (the reach groups' rule). */
+    const settledAsWhole = (first: RingState, end: RingState): boolean => Object.entries(first.records).every(([name, where]) => {
+      if (where !== "-" && where !== end.records[name]) return false;
+      const reasons = (s: RingState): string[] => s.listed.filter((row) => row.subject === name).map((row) => row.reason);
+      return reasons(first).length === 0 || isDeepStrictEqual(reasons(first), reasons(end));
+    });
+    const silent: Record<string, string[]> = {};
+    const noteSilent = async (c: RingCopy, key: string): Promise<void> => {
+      const found = await silentIn(c.place.venueId, (recordId) => c.names.get(recordId) ?? recordId);
+      if (found.length > 0) silent[key] = found;
+    };
+    await settleRings("on the first parts");
+    const firstStates = new Map<Cut, RingState>();
+    for (const cut of cuts) {
+      firstStates.set(cut, await ringState(cut.c, cut.early));
+      await noteSilent(cut.c, `${cut.key}, after the runs on its first part`);
+    }
+    for (const cut of cuts) for (const row of cut.c.records.slice(cut.at)) await row.write();
+    await settleRings("after the rest was written");
+    const ended: Record<string, string> = {}, settledOtherwiseFirst: string[] = [], endedAsWhole: string[] = [], firstParts: string[] = [];
+    for (const cut of cuts) {
+      const end = await ringState(cut.whole), first = firstStates.get(cut);
+      if (first === undefined) throw new Error(`No first state of ${cut.key}`);
+      // The first part is what the key says it held, and its runs settled no record otherwise than the whole row ends.
+      if (!cut.key.endsWith(`[${cut.c.records.slice(0, cut.at).map((row) => row.name).join(" ")}]`)) firstParts.push(cut.key);
+      if (!settledAsWhole(first, end)) settledOtherwiseFirst.push(cut.key);
+      ended[cut.key] = ringLine(await ringState(cut.c));
+      if (ended[cut.key] === ringLine(end)) endedAsWhole.push(cut.key);
+      await noteSilent(cut.c, `${cut.key}, at its end`);
+    }
+    for (const whole of wholes.values()) await noteSilent(whole, `${whole.label}, whole`);
+    expect({ ended, firstParts, settledOtherwiseFirst, endedAsWhole, silent })
+      .toEqual({ ended: RING_CUTS_OTHERWISE, firstParts: [], settledOtherwiseFirst: [], endedAsWhole: [], silent: {} });
   }, 600_000);
 
   // -- A proposal and its deal are never put on two events ---------------------------------------------------
@@ -2457,6 +2848,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect(await openReviews(mixed)).toEqual(listed);
     expect([await eventOf("enquiries", b.enquiry), await eventOf("enquiries", f.enquiry)]).toEqual([b.event, f.event]);
   }, 180_000);
+
   it("keeps a record's link while a join of it stands: an event row a joined enquiry, deal or proposal names cannot be deleted, their links cannot be emptied, and the undo, the one place an event row is deleted, leaves no join in force for a record it emptied, a deposit request's included", async () => {
     if (before === undefined) throw new Error("The database before the spine was not made");
     // The join records each join once (event_link_joins, one row in force for a record) and would fail on a second
