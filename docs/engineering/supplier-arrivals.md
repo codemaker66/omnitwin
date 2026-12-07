@@ -148,13 +148,15 @@ arrival is the floor's record of the door.
   day in that read shows, with that day named, only while they are still
   marked in and not out, or late at the door on today's board, or once they
   were marked gone on the board's day, or were tapped (marked, or a mark taken
-  back) on this board's day, or had a change the office made there refused as
-  made from an older copy (the refusal is said beside the row). Who was so
-  kept is held above the panel for the board's day (`useSupplierTaps`, held
-  by the page), so a mistaken tap on last night's supplier can still be put
-  right in a panel drawn afresh that day; the next board day starts with
-  none. Typed times are placed on the board's night only once the venue's
-  boundary hour is read (`useDayBoundary`).
+  back) on this board's day, or had a change or removal the office made there
+  refused (the refusal is said beside the row; for a supplier the panel no
+  longer draws, as one moved meanwhile to another of the booking's days, it is
+  said beside the booking, naming them). Who was so kept is held above the
+  panel for the board's day (`useSupplierTaps`, held by the page), so a
+  mistaken tap on last night's supplier can still be put right in a panel
+  drawn afresh that day; the next board day starts with none. Typed times are
+  placed on the board's night only once the venue's boundary hour is read
+  (`useDayBoundary`).
 - **Due on a day the booking does not cover.** A change of the booking's
   length leaves a supplier at the time agreed with them (above), which may be
   a day the booking is no longer on, where no day's read finds them beside it.
