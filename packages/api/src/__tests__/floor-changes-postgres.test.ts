@@ -200,11 +200,13 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     expect(await db.select().from(schema.eventPlanNotifications).where(eq(schema.eventPlanNotifications.eventId, old.eventId))).toEqual([]);
   });
 
-  /** Until `count` of this suite's connections wait on a lock: the racing writer has reached it. */
+  /** Until `count` of this suite's connections wait on a lock: the racing writer has reached it.
+   *  Polled for half the test's ten seconds, so a writer that never waits fails
+   *  here, saying so, before the test times out and its finally blocks are cut short. */
   async function waitingOnLocks(count = 1): Promise<void> {
     await expect.poll(async () => Number((await pool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = current_setting('application_name') AND wait_event_type = 'Lock'",
-    )).rows[0]?.count), { timeout: 10_000 }).toBeGreaterThanOrEqual(count);
+    )).rows[0]?.count), { timeout: 5_000 }).toBeGreaterThanOrEqual(count);
   }
   /** What waits for the floor on the event, and what the feed keeps as history. */
   async function feedOf(eventId: string) {
@@ -438,6 +440,46 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
       holder.release();
     }
     expect(await moving).toMatchObject({ ok: true });
+  });
+
+  it("takes both events, the lower id first, before a move to another event folds anything, so it cannot deadlock a plain re-bind", async () => {
+    const start = evening(15);
+    const f = await venue(start, new Date(start.getTime() + 4 * HOUR));
+    const [other] = await insertBoundBookings(db, [{
+      venueId: f.venueId, spaceId: f.saloonId, kind: "ink", title: "TEST ONLY second function", eventType: "wedding",
+      createdBy: f.adminId, startsAt: start, endsAt: new Date(start.getTime() + 4 * HOUR),
+    }]);
+    if (other === undefined || other.eventId === null) throw new Error("The second ink was not bound to an event");
+    // The deadlock needs the move to go into the event with the higher id: a
+    // plain re-bind between the same two takes the lower, then the higher.
+    const [low, high] = [f.eventId, other.eventId].sort();
+    if (low === undefined || high === undefined) throw new Error("Two events were not made");
+    const mover = low === f.eventId ? f.ink.id : other.id;
+    const holder = await pool.connect();
+    let moving: Promise<unknown> = Promise.resolve();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [low]);
+      moving = updateBookingCore(db, f.actor, mover, { eventId: high, ...shifted(start, 1, 4) });
+      await waitingOnLocks();
+      // Waiting on the lower event, the move holds nothing of the higher one,
+      // so a re-bind holding the lower could take the higher and finish.
+      const desk = await pool.connect();
+      try {
+        await desk.query("BEGIN");
+        expect((await desk.query("SELECT id FROM events WHERE id = $1 FOR NO KEY UPDATE NOWAIT", [high])).rowCount).toBe(1);
+        await desk.query("ROLLBACK");
+      } finally {
+        await desk.query("ROLLBACK").catch(() => undefined);
+        desk.release();
+      }
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+    }
+    expect(await moving).toMatchObject({ ok: true });
+    expect((await feedOf(high)).waiting.map((row) => row.sourceId)).toEqual([mover]);
   });
 
   it("answers an acknowledgement that waited for a fold of its change with the newer change, and never acknowledges both", async () => {

@@ -446,7 +446,10 @@ export async function recordBookingMove(db: Connection, input: BookingMoveInput)
 
   // The event first, whatever moved: Got it takes it FOR KEY SHARE before its
   // change, and an erasure FOR UPDATE, so every writer takes the event before
-  // its changes and none waits on the other in the opposite order.
+  // its changes and none waits on the other in the opposite order. A booking
+  // moved to another event in the same edit already holds both, taken in id
+  // order by updateBookingLocked, so the changes it folds from the old event
+  // are read under that event too.
   await db.select({ id: events.id }).from(events).where(eq(events.id, input.eventId)).for("no key update");
 
   // This booking's moves still waiting for the floor, oldest first, held: a

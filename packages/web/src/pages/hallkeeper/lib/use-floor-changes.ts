@@ -85,6 +85,13 @@ function settledElsewhere(error: unknown): { readonly replacedBy: string | null 
   return null;
 }
 
+/** What the panel says when a Got it did not go: the failure in its own words,
+ *  then Try again, unless those words already end by asking for it (the
+ *  server's own lock conflict says "Please try again"). */
+function unsentWords(failure: string): string {
+  return /try again$/iu.test(failure) ? `Couldn’t send that: ${failure}.` : `Couldn’t send that: ${failure}. Try again.`;
+}
+
 export function useFloorChanges(eventIds: readonly string[], enabled: boolean, day: BoardDayWindow | null): FloorChangesApi {
   const key = useMemo(() => [...new Set(eventIds)].sort().join(","), [eventIds]);
   const dayKey = day === null ? "" : `${String(day.fromMs)}-${String(day.toMs)}`;
@@ -221,7 +228,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       const stillUnsent = unsent.filter((id) => waitingNow.has(id));
       const newer = [...replacedBy].filter((id) => waitingNow.has(id));
       if (failure !== null) {
-        if (stillUnsent.length > 0) note = { text: `Couldn’t send that: ${failure}. Try again.`, eventId, about: stillUnsent };
+        if (stillUnsent.length > 0) note = { text: unsentWords(failure), eventId, about: stillUnsent };
       } else if (newer.length > 0) {
         note = { text: CHANGED_AGAIN, eventId, about: newer };
       }
@@ -243,7 +250,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
           return next;
         });
       }
-      if (failure !== null && unsent.length > 0) note = { text: `Couldn’t send that: ${failure}. Try again.`, eventId, about: unsent };
+      if (failure !== null && unsent.length > 0) note = { text: unsentWords(failure), eventId, about: unsent };
     }
     const said = note;
     if (said !== null) setKept((current) => new Map(current).set(surface, said));
@@ -324,8 +331,9 @@ export function movedOffDay(change: FloorChange, day: { readonly fromMs: number;
  * the day. So a wedding across three rooms shows its dinner's move only on
  * the dinner. A booking or phase seen on this day and no longer on it (moved
  * away, or gone) speaks on the event's slots that remain, when the server
- * places its change on this day: a Diary move is placed on every day its run
- * touched; a phase only by where it stands now, so a phase moved to another
+ * places its change on this day: a Diary move where the floor last knew its
+ * booking, where the move put it, where the booking stands, and on every day a
+ * told move of its run put it; a phase only by where it stands now, so a phase moved to another
  * day is told on that day alone (a stated limit). One never seen on this day
  * is left to its own day's board.
  */

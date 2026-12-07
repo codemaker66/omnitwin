@@ -1979,6 +1979,25 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(floor.acknowledge).not.toHaveBeenCalled();
   });
 
+  it("leaves the keyboard where it went when it left What changed before another device's Got it took the changes", async () => {
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([bookingWithEvent()])));
+    serve([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
+    const section = await screen.findByRole("region", { name: "What changed" });
+    const gotIt = within(section).getByRole("button", { name: "Got it" });
+    act(() => { gotIt.focus(); });
+    // A tap on the page: the keyboard leaves What changed for nowhere.
+    act(() => { gotIt.blur(); });
+    expect(document.activeElement).toBe(document.body);
+    serve([{ eventId: EVENT_ID, changes: [], lastAcknowledgement: { at: new Date().toISOString(), by: "Jamie at the door", byUserId: "00000000-0000-4000-8000-0000000000aa" } }]);
+    act(() => { liveUpdate.current?.(); });
+    await screen.findByText(/^Jamie at the door last acknowledged a change to this event, \d{2}:\d{2}\.$/u);
+    expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
+    // Not pulled back to the panel: it had already left.
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("acknowledges several changes oldest first with one button", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     const older = timesMoved(50, "00000000-0000-4000-8000-0000000000d2");
@@ -2007,6 +2026,18 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(screen.getByRole("button", { name: "Got it" }).hasAttribute("disabled")).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Got it" }));
     expect(screen.getByText("Changed")).toBeTruthy();
+  });
+
+  it("does not ask twice when the server's own words already say to try again", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
+    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
+    // The server's answer to a lock conflict on Got it (409 RETRY_ANSWER).
+    floor.acknowledge.mockRejectedValue(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY_ANSWER"));
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
+    expect(await screen.findByText("Couldn’t send that: Someone else changed this at the same moment. Please try again.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("try again. Try again.");
   });
 
   it("goes on past a change replaced on the server, shows the newer one, and says it moved again", async () => {
@@ -2061,6 +2092,11 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     // The notices' one live region is there before any notice, so what it says is announced.
     const spoken = (): string[] => screen.getAllByRole("status").map((element) => element.textContent ?? "");
     expect(spoken()).not.toContain("Chamber dinner has moved off this day.");
+    const notices = (): HTMLElement[] => screen.getAllByRole("status").filter((element) => element.classList.contains("dayboard-sr"));
+    const [region] = notices();
+    expect(notices()).toHaveLength(1);
+    expect(region?.isConnected).toBe(true);
+    expect(region?.textContent).toBe("");
     // The dinner is moved to tomorrow: it leaves today's rooms, and its move waits.
     moved = true;
     serve([{ eventId: EVENT_ID, changes: [{ ...timesMoved(1, CHANGE_ID, DINNER_BOOKING, placeFrom(24)), summary: "Grand Hall: 1 day later.",
@@ -2070,7 +2106,12 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     expect(floor.awaiting.mock.calls.at(-1)?.[0]).toEqual([EVENT_ID]);
     const box = head.closest(".dayboard-moved-off");
     if (!(box instanceof HTMLElement)) throw new Error("expected the moved-off notice");
-    // Announced in one sentence; the notice itself is no live region, and its Got it is described by that sentence.
+    // Announced in one sentence, by the same region that stood empty before
+    // (a region mounted with its words is not reliably read); the notice itself
+    // is no live region, and its Got it is described by that sentence.
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0]).toBe(region);
+    expect(region?.textContent).toBe("Chamber dinner has moved off this day.");
     expect(spoken()).toContain("Chamber dinner has moved off this day.");
     expect(box.getAttribute("role")).toBeNull();
     expect(within(box).getByRole("button", { name: "Got it" }).getAttribute("aria-describedby")).toBe(head.id);
