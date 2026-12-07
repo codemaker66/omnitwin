@@ -212,6 +212,43 @@ describe("SuppliersSection", () => {
     expect(screen.getByText("Not marked in yet").className).toContain("is-late");
   });
 
+  it("keeps someone from last night this board marked gone or took back, with their Undo, until the board's day turns", async () => {
+    // Overnight security was due on Saturday at 00:30 (Friday's night) and is
+    // in. On Saturday's board at 08:00 the floor marks them gone.
+    const inside = arrival({ id: FLOWERS, supplierName: "Overnight security", arrivesAt: at("00:30"), leavesBy: null, entrance: null, arrivedAt: at("00:31"), arrivedByName: "Elaine" });
+    const gone = { ...inside, leftAt: at("08:00"), leftByName: "Jamie" };
+    const { api, props, view } = show({ arrivals: [inside], nowMs: Date.parse(at("08:00")), canMark: true });
+    fireEvent.click(screen.getByRole("button", { name: goneButton("Overnight security") }));
+    await waitFor(() => { expect(api.step).toHaveBeenCalledWith(expect.objectContaining({ id: FLOWERS }), "left"); });
+    // The read comes back with them gone: the row stays, so a mistaken Gone can be taken back.
+    view.rerender(<SuppliersSection {...props} arrivals={[gone]} />);
+    expect(await screen.findByRole("button", { name: "Undo: Overnight security marked gone" })).toBeTruthy();
+    cleanup();
+
+    // A panel drawn afresh that day still lists them: they left on this board's day.
+    show({ arrivals: [gone], nowMs: Date.parse(at("08:05")), canMark: true });
+    expect(screen.getByRole("button", { name: "Undo: Overnight security marked gone" })).toBeTruthy();
+    cleanup();
+
+    // A mistaken Undo of their arrival leaves them listed, to be marked in again.
+    const again = show({ arrivals: [inside], nowMs: Date.parse(at("08:00")), canMark: true });
+    fireEvent.click(screen.getByRole("button", { name: "Undo: Overnight security marked in" }));
+    await waitFor(() => { expect(again.api.undo).toHaveBeenCalledWith(expect.objectContaining({ id: FLOWERS }), "arrived"); });
+    again.view.rerender(<SuppliersSection {...again.props} arrivals={[{ ...inside, arrivedAt: null, arrivedByName: null }]} />);
+    expect(await screen.findByRole("button", { name: arrivedButton("Overnight security") })).toBeTruthy();
+    cleanup();
+
+    // The next board's day lists them no more.
+    show({ arrivals: [gone], boardDate: "2026-11-15", nowMs: Date.parse(at("09:00", "15")), canMark: true });
+    expect(screen.queryByText("Overnight security")).toBeNull();
+  });
+
+  it("names each day after the time it dates, for a stay that runs into a later night", () => {
+    // Due on Saturday at 00:30 (Friday's night), in, and staying until Sunday at 12:30.
+    show({ arrivals: [arrival({ id: FLOWERS, supplierName: "Stand crew", arrivesAt: at("00:30"), leavesBy: at("12:30", "15"), entrance: null, arrivedAt: at("00:31"), arrivedByName: "Elaine" })], nowMs: Date.parse(at("08:00")), canMark: true });
+    expect(screen.getByText("00:30 on Sat 14 Nov–12:30 on Sun 15 Nov")).toBeTruthy();
+  });
+
   it("names the day of a tap made on another board's day than the one they were due", () => {
     show({ arrivals: [
       arrival({ arrivedAt: at("19:00", "13"), arrivedByName: "Jamie" }),
