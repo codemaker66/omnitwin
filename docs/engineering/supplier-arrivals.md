@@ -58,10 +58,24 @@ arrival is the floor's record of the door.
     (the lesser of the two; nothing when they move in opposite directions or
     one stays), every arrival moves too. A booking moved whole, start and end
     by the same time and whatever its room, carries every supplier with it,
-    keeping their place beside it, across a change of the clocks too. A move
-    and a change of length made together carry each supplier by the move
-    alone: a booking put a week later and starting an hour later still moves
-    everyone the week.
+    keeping their place beside it. A move and a change of length made
+    together carry each supplier by the move alone: a booking put a week
+    later and starting an hour later still moves everyone the week.
+  - *Across a change of the clocks.* Every supplier of a booking moves by
+    one amount, so each keeps their place beside the booking's start, in
+    hours. When the start and end move by the same hours (a drag on the
+    Diary board, which keeps the length in hours, or the same times on
+    another night when no change of the clocks falls inside the booking),
+    that is the move. When they move alike only on the venue's clock (a
+    booking running through the night the clocks change, such as a wedding
+    from 14:00 to 01:30 on the night they go back, moved in the drawer to the
+    same times on another night), the booking moved whole on the clock, and
+    the move is the start's. A supplier with a change of the clocks between
+    them and the booking's start, before or after the move (the 02:30
+    collection after the clocks went back that night), reads an hour off on
+    the clock; the office changes them. No rule that moved some suppliers an
+    hour more than others could also put every one of them back exactly when
+    the move is undone.
   - *The change of length*, what an edge does beyond that move, moves no one.
     So when the office opens the room from 10:00 instead of 14:00 for the
     decorating, the florist due at 11:00, the band and the morning-after

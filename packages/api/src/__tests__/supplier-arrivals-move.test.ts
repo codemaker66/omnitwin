@@ -8,11 +8,13 @@ import { plannedAfterMove, SUPPLIER_ARRIVAL_AFTER_MS, type BookingTimes, type Pl
 // arrival with it, by the move both its edges make; a change of its length
 // moves no one, so undoing one puts everyone back exactly. A wedding on
 // Saturday 14 November 2026 from 14:00 to 01:00 (UTC, as the venue's clock
-// reads November).
+// reads November). And a booking running through the night the clocks
+// change, moved whole by its times on the venue's clock (review KU3).
 // ---------------------------------------------------------------------------
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const TZ = "Europe/London";
 
 /** An instant on Saturday 14 November 2026, or `days` after it. */
 function at(time: string, days = 0): Date {
@@ -31,7 +33,7 @@ function iso(date: Date | null): string | null {
 
 /** The visit's times, as ISO strings, after the booking's change. */
 function after(to: BookingTimes, planned: PlannedVisit, from: BookingTimes = WEDDING): readonly [string | null, string | null] {
-  const moved = plannedAfterMove(from, to, planned);
+  const moved = plannedAfterMove(from, to, planned, TZ);
   return [iso(moved.arrivesAt), iso(moved.leavesBy)];
 }
 
@@ -91,8 +93,8 @@ describe("plannedAfterMove", () => {
     ];
     for (const changed of changes) {
       for (const planned of everyone) {
-        const there = plannedAfterMove(WEDDING, changed, planned);
-        const back = plannedAfterMove(changed, WEDDING, there);
+        const there = plannedAfterMove(WEDDING, changed, planned, TZ);
+        const back = plannedAfterMove(changed, WEDDING, there, TZ);
         expect([iso(back.arrivesAt), iso(back.leavesBy)]).toEqual(unmoved(planned));
       }
     }
@@ -131,5 +133,89 @@ describe("plannedAfterMove", () => {
 
   it("changes nothing when the booking's times do not change", () => {
     for (const planned of everyone) expect(after(WEDDING, planned)).toEqual(unmoved(planned));
+  });
+});
+
+describe("plannedAfterMove across a change of the clocks", () => {
+  // The clocks go back at 01:00 UTC on Sunday 25 October 2026, and forward at
+  // 01:00 UTC on Sunday 28 March 2027. Instants in UTC; the clock's reading beside.
+  const utc = (instant: string): Date => new Date(`${instant}:00.000Z`);
+  /** Saturday 24 October, 14:00 BST, to Sunday 25 October, 01:30 GMT: through the night the clocks go back. */
+  const AUTUMN: BookingTimes = { startsAt: utc("2026-10-24T13:00"), endsAt: utc("2026-10-25T01:30") };
+  /** The same times on the clock a week later, both GMT: Saturday 31 October 14:00 to Sunday 1 November 01:30. */
+  const AUTUMN_WEEK_ON: BookingTimes = { startsAt: utc("2026-10-31T14:00"), endsAt: utc("2026-11-01T01:30") };
+  const autumnFlorist = visit(utc("2026-10-24T10:00"), utc("2026-10-24T12:00")); // 11:00 to 13:00 BST
+  const autumnBand = visit(utc("2026-10-24T18:00"), utc("2026-10-24T23:30")); // 19:00 BST to 00:30 BST
+  const autumnCollection = visit(utc("2026-10-25T02:30")); // 02:30 GMT, after the clocks went back
+  /** Saturday 27 March 2027, 14:00 GMT, to Sunday 28 March, 03:00 BST: through the night the clocks go forward. */
+  const SPRING: BookingTimes = { startsAt: utc("2027-03-27T14:00"), endsAt: utc("2027-03-28T02:00") };
+  /** The same times on the clock a week later, both BST. */
+  const SPRING_WEEK_ON: BookingTimes = { startsAt: utc("2027-04-03T13:00"), endsAt: utc("2027-04-04T02:00") };
+  const springFlorist = visit(utc("2027-03-27T11:00")); // 11:00 GMT
+  const springCollection = visit(utc("2027-03-28T03:00")); // 04:00 BST, after the clocks went forward
+
+  it("carries a booking through the night the clocks go back, moved by its times on the clock, by the start's move: everyone due before the change keeps their time on the clock", () => {
+    // The start moves 169 hours, the end 168: read in instants, a move and an
+    // hour's change of length; on the venue's clock, the same times a week on.
+    expect(after(AUTUMN_WEEK_ON, autumnFlorist, AUTUMN)).toEqual([iso(utc("2026-10-31T11:00")), iso(utc("2026-10-31T13:00"))]);
+    expect(after(AUTUMN_WEEK_ON, autumnBand, AUTUMN)).toEqual([iso(utc("2026-10-31T19:00")), iso(utc("2026-11-01T00:30"))]);
+    // One move for everyone: the collection, due after the clocks changed
+    // that night, keeps its place beside the start and reads an hour later.
+    expect(after(AUTUMN_WEEK_ON, autumnCollection, AUTUMN)).toEqual([iso(utc("2026-11-01T03:30")), null]);
+    // Moved back by its times, everyone is where they were.
+    for (const planned of [autumnFlorist, autumnBand, autumnCollection]) {
+      const there = plannedAfterMove(AUTUMN, AUTUMN_WEEK_ON, planned, TZ);
+      expect(after(AUTUMN, there, AUTUMN_WEEK_ON)).toEqual(unmoved(planned));
+    }
+  });
+
+  it("carries a booking through the night the clocks go forward, moved by its times on the clock, by the start's move, and back exactly", () => {
+    // The start moves 167 hours, the end 168.
+    expect(after(SPRING_WEEK_ON, springFlorist, SPRING)).toEqual([iso(utc("2027-04-03T10:00")), null]); // 11:00 BST
+    expect(after(SPRING_WEEK_ON, springCollection, SPRING)).toEqual([iso(utc("2027-04-04T02:00")), null]); // 03:00 BST, an hour earlier on the clock
+    for (const planned of [springFlorist, springCollection]) {
+      const there = plannedAfterMove(SPRING, SPRING_WEEK_ON, planned, TZ);
+      expect(after(SPRING, there, SPRING_WEEK_ON)).toEqual(unmoved(planned));
+    }
+  });
+
+  it("carries a booking dragged across the change, its length in hours kept, by that drag, and reads a change of length on the change night as one", () => {
+    // Dragged a week on: both edges 168 hours, so everyone 168 hours.
+    const dragged: BookingTimes = { startsAt: utc("2026-10-31T13:00"), endsAt: utc("2026-11-01T01:30") };
+    expect(after(dragged, autumnFlorist, AUTUMN)).toEqual([iso(utc("2026-10-31T10:00")), iso(utc("2026-10-31T12:00"))]);
+    // The end put back from 00:30 BST to 01:30 GMT: an hour on the clock, two
+    // in instants, the start unchanged. A change of length: no one moves.
+    const evening: BookingTimes = { startsAt: AUTUMN.startsAt, endsAt: utc("2026-10-24T23:30") };
+    for (const planned of [autumnFlorist, autumnBand, autumnCollection]) expect(after(AUTUMN, planned, evening)).toEqual(unmoved(planned));
+  });
+
+  it("puts every supplier back exactly when edits around both changes of the clocks are undone, newest first", () => {
+    // A fixed sequence of pseudo-random edits, so a failure can be replayed.
+    let seed = 20261207;
+    const next = (count: number): number => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % count;
+    };
+    // Edge changes that meet the clocks: an hour, a day, a week and a week
+    // an hour either way, each way, or none.
+    const steps = [0, HOUR, -HOUR, DAY, -DAY, 167 * HOUR, -167 * HOUR, 168 * HOUR, -168 * HOUR, 169 * HOUR, -169 * HOUR];
+    for (const booking of [AUTUMN, SPRING]) {
+      for (let run = 0; run < 2_000; run += 1) {
+        const edits: BookingTimes[] = [booking];
+        for (let count = 1 + next(8); edits.length <= count;) {
+          const last = edits[edits.length - 1] ?? booking;
+          const changed = {
+            startsAt: new Date(last.startsAt.getTime() + (steps[next(steps.length)] ?? 0)),
+            endsAt: new Date(last.endsAt.getTime() + (steps[next(steps.length)] ?? 0)),
+          };
+          if (changed.endsAt.getTime() > changed.startsAt.getTime()) edits.push(changed);
+        }
+        const planned = visit(new Date(booking.startsAt.getTime() - 3 * HOUR + next(16) * HOUR));
+        let moved = planned;
+        for (let index = 1; index < edits.length; index += 1) moved = plannedAfterMove(edits[index - 1] ?? booking, edits[index] ?? booking, moved, TZ);
+        for (let index = edits.length - 1; index > 0; index -= 1) moved = plannedAfterMove(edits[index] ?? booking, edits[index - 1] ?? booking, moved, TZ);
+        expect(iso(moved.arrivesAt)).toBe(iso(planned.arrivesAt));
+      }
+    }
   });
 });

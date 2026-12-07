@@ -24,8 +24,10 @@ import { proposeWindowCore } from "../services/window-proposals.js";
 //     be named, not even by a direct insert; an arrival far from its booking
 //     is refused, a collection the morning after is not;
 //   - a Diary move or a proposal carries the arrivals not yet marked, across
-//     a change of the clocks too, and an add waits for a move or an exit of
-//     its booking and is judged against where it left the booking;
+//     a change of the clocks too (one running through the change night, moved
+//     by its times, by its start's move), while a supplier marked in stays on
+//     the day they came; an add waits for a move or an exit of its booking
+//     and is judged against where it left the booking;
 //   - a booking off the Diary takes its suppliers off the board, except
 //     anyone marked in and not out, who can still be marked gone;
 //   - a supplier marked in is not removed until the tap is taken back; a tap
@@ -800,6 +802,43 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     // Still six hours before the doors, and so 12:00 on the venue's clock, now GMT.
     expect(row.arrivesAt.toISOString()).toBe("2030-11-02T12:00:00.000Z");
     expect(row.leavesBy?.toISOString()).toBe("2030-11-02T13:00:00.000Z");
+  });
+
+  it("moves the suppliers of a booking running through the night the clocks go back, moved by its times, by its start's move on the venue's clock", async () => {
+    const f = await fixture();
+    // Saturday 26 October 2030, 14:00 BST, to Sunday 27 October, 01:30 GMT:
+    // the clocks go back at 01:00 UTC that night. Moved in the drawer to the
+    // same times a week on, both GMT: the start moves 169 hours, the end 168.
+    const [booking] = await insertBoundBookings(db, [{
+      venueId: f.venueId, spaceId: f.dinner.spaceId, kind: "ink", title: "TEST ONLY autumn wedding", eventType: "wedding", createdBy: f.people.admin,
+      startsAt: new Date("2030-10-26T13:00:00.000Z"), endsAt: new Date("2030-10-27T01:30:00.000Z"),
+    }]);
+    if (booking === undefined) throw new Error("booking not made");
+    const add = async (supplierName: string, arrivesAt: string, leavesBy: string | null): Promise<SupplierArrival> => {
+      const made = await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, { bookingId: booking.id, supplierName, arrivesAt, leavesBy }));
+      expect(made.status, supplierName).toBe(201);
+      return made.data as SupplierArrival;
+    };
+    const florist = await add("Thistle & Fern Flowers", "2030-10-26T10:00:00.000Z", "2030-10-26T12:00:00.000Z"); // 11:00 to 13:00 BST
+    const band = await add("The Kelvin Reelers", "2030-10-26T18:00:00.000Z", "2030-10-26T23:30:00.000Z"); // 19:00 BST to 00:30 BST
+    const collection = await add("Govan Hire (collection)", "2030-10-27T02:30:00.000Z", null); // 02:30 GMT
+    expect((await updateBookingCore(db, office(f), booking.id, {
+      startsAt: "2030-11-02T14:00:00.000Z", endsAt: "2030-11-03T01:30:00.000Z",
+    })).ok).toBe(true);
+    const where = async (made: SupplierArrival) => {
+      const row = await stored(made.id);
+      return [row.arrivesAt.toISOString(), row.leavesBy?.toISOString() ?? null];
+    };
+    // The same times on the venue's clock, now GMT, for everyone due before the clocks changed.
+    expect(await where(florist)).toEqual(["2030-11-02T11:00:00.000Z", "2030-11-02T13:00:00.000Z"]);
+    expect(await where(band)).toEqual(["2030-11-02T19:00:00.000Z", "2030-11-03T00:30:00.000Z"]);
+    // One move for all: the collection, after the change, keeps its place beside the start, an hour later on the clock.
+    expect(await where(collection)).toEqual(["2030-11-03T03:30:00.000Z", null]);
+    // Moved back by its times, everyone is where they were.
+    expect((await updateBookingCore(db, office(f), booking.id, {
+      startsAt: "2030-10-26T13:00:00.000Z", endsAt: "2030-10-27T01:30:00.000Z",
+    })).ok).toBe(true);
+    for (const made of [florist, band, collection]) expect(await where(made)).toEqual([made.arrivesAt, made.leavesBy]);
   });
 
   it("moves every arrival's planned times with a proposal its proposer moves", async () => {

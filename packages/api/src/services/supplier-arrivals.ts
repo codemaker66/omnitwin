@@ -11,9 +11,10 @@ import {
   type SupplierArrivalStep,
   type UpdateSupplierArrivalData,
 } from "@omnitwin/types";
-import { bookingSupplierArrivalEvents, bookingSupplierArrivals, bookings, type SupplierArrivalEventAction } from "../db/schema.js";
+import { bookingSupplierArrivalEvents, bookingSupplierArrivals, bookings, venues, type SupplierArrivalEventAction } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { canAdministerVenue, canManageVenue, canRecordObservation } from "../utils/query.js";
+import { VENUE_TIME_ZONE, wallClockAt } from "./escalation-clock.js";
 import type { RequestActor } from "./requests.js";
 
 // ---------------------------------------------------------------------------
@@ -568,28 +569,61 @@ export interface PlannedVisit {
  * longer reaches, keeps the time agreed with them: one that should change is
  * the office's to change, through the arrival's own Change.
  *
+ * Whether a booking moved whole is read on the venue's clock (`timeZone`). A
+ * booking running through the night the clocks change, moved to the same
+ * times on another night, moves its start and end by instants an hour apart;
+ * on the clock both moved alike, so it moved whole, and every arrival moves
+ * by the start's move: whoever is due before the clocks changed that night
+ * keeps their time on the clock. One due after the change keeps its place
+ * beside the start instead, an hour off on the clock; the office changes it.
+ * Every arrival moves by the same amount whatever the case, as no rule that
+ * moved some an hour more than others could also move every one of them back
+ * exactly when the change is undone.
+ *
  * A leaving time moves by as much as the arrival, so a stay keeps its length.
  */
-export function plannedAfterMove(from: BookingTimes, to: BookingTimes, planned: PlannedVisit): PlannedVisit {
-  const move = bookingMove(from, to);
+export function plannedAfterMove(from: BookingTimes, to: BookingTimes, planned: PlannedVisit, timeZone: string): PlannedVisit {
+  const move = bookingMove(from, to, timeZone);
   return {
     arrivesAt: new Date(planned.arrivesAt.getTime() + move),
     leavesBy: planned.leavesBy === null ? null : new Date(planned.leavesBy.getTime() + move),
   };
 }
 
+/** The venue's offset from UTC at an instant, in milliseconds, as its wall clock reads it. */
+function offsetMs(at: Date, timeZone: string): number {
+  const wall = wallClockAt(at.getTime(), timeZone);
+  const wallMinutes = Date.UTC(wall.year, wall.month - 1, wall.day) / 60_000 + wall.minuteOfDay;
+  return (wallMinutes - Math.floor(at.getTime() / 60_000)) * 60_000;
+}
+
 /**
  * How far a change of a booking's times moves its suppliers, in milliseconds
  * (plannedAfterMove's rule): the same for every arrival of the booking, so
- * the move is one translation, and a change undone by its reverse comes back
- * to exactly where it was.
+ * the move is one translation, and a change undone by its reverse, which
+ * reads every change below in reverse, comes back to exactly where it was.
  */
-export function bookingMove(from: BookingTimes, to: BookingTimes): number {
+export function bookingMove(from: BookingTimes, to: BookingTimes, timeZone: string): number {
   const startChange = to.startsAt.getTime() - from.startsAt.getTime();
   const endChange = to.endsAt.getTime() - from.endsAt.getTime();
+  if (startChange === endChange) return startChange;
+  // Moved whole on the venue's clock, though not in instants: the clocks
+  // changed between one edge's two times and not the other's.
+  const onTheClock = (change: number, before: Date, after: Date): number => change + offsetMs(after, timeZone) - offsetMs(before, timeZone);
+  const startOnTheClock = onTheClock(startChange, from.startsAt, to.startsAt);
+  if (startOnTheClock !== 0 && startOnTheClock === onTheClock(endChange, from.endsAt, to.endsAt)) return startChange;
   return startChange > 0 && endChange > 0 ? Math.min(startChange, endChange)
     : startChange < 0 && endChange < 0 ? Math.max(startChange, endChange)
       : 0;
+}
+
+/** The venue's clock, for reading a move on it. */
+async function venueTimeZone(conn: ArrivalConn, bookingId: string): Promise<string> {
+  const [found] = await conn.select({ timeZone: venues.timezone }).from(bookings)
+    .innerJoin(venues, eq(venues.id, bookings.venueId))
+    .where(eq(bookings.id, bookingId))
+    .limit(1);
+  return found?.timeZone ?? VENUE_TIME_ZONE;
 }
 
 /**
@@ -610,14 +644,16 @@ export function bookingMove(from: BookingTimes, to: BookingTimes): number {
  * move the revision.
  */
 export async function moveArrivalsWithBooking(conn: ArrivalConn, bookingId: string, from: BookingTimes, to: BookingTimes): Promise<void> {
-  const move = bookingMove(from, to);
-  if (move === 0) return;
+  if (from.startsAt.getTime() === to.startsAt.getTime() && from.endsAt.getTime() === to.endsAt.getTime()) return;
   // Every arrival of the booking, taken in one order before any is written.
-  await conn.select({ id: bookingSupplierArrivals.id })
+  const arrivals = await conn.select({ id: bookingSupplierArrivals.id })
     .from(bookingSupplierArrivals)
     .where(eq(bookingSupplierArrivals.bookingId, bookingId))
     .orderBy(asc(bookingSupplierArrivals.id))
     .for("update");
+  if (arrivals.length === 0) return;
+  const move = bookingMove(from, to, await venueTimeZone(conn, bookingId));
+  if (move === 0) return;
   // Shifted in the database, so the stored instants keep their precision.
   const shift = sql`make_interval(secs => ${move / 1000}::double precision)`;
   await conn.update(bookingSupplierArrivals)
