@@ -2017,7 +2017,8 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
   it("keeps the change waiting when the acknowledgement does not go through, says so, and reads again", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
-    floor.acknowledge.mockRejectedValue(new Error("the connection dropped"));
+    // The server's own full stop is not doubled by the sentence around it.
+    floor.acknowledge.mockRejectedValue(new Error("the connection dropped."));
     renderBoard();
     fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
     const gotIt = await screen.findByRole("button", { name: "Got it" });
@@ -2154,13 +2155,13 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [
       timesMoved(10, "00000000-0000-4000-8000-0000000000d9", "00000000-0000-4000-8000-0000000000b9", placeFrom(24.5)),
+      // And, as a control, a move of this day's own dinner within the day.
+      timesMoved(5, "00000000-0000-4000-8000-0000000000da", DINNER_BOOKING, placeFrom(1)),
     ], lastAcknowledgement: null }]);
     renderBoard();
-    await screen.findByText("Chamber dinner");
-    await waitFor(() => { expect(floor.awaiting).toHaveBeenCalled(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByText("Changed")).toBeNull();
-    expect(screen.queryByText(/a change to read/u)).toBeNull();
+    // The dinner carries its own move, and only that one: the other day's stays on its own board.
+    expect(await screen.findByRole("button", { name: /^Chamber dinner,.*changed, a change to read/u })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /changes to read/u })).toBeNull();
   });
 
   it("reads again after Got it, and clears a failure once the waiting changes are different", async () => {
@@ -2309,6 +2310,24 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
     const section = await screen.findByRole("region", { name: "What changed" });
     expect(within(section).getByText("More changes to this event are waiting than the board shows at once. The rest appear once the floor has these.")).toBeTruthy();
+  });
+
+  it("says where an event's other changes wait on a slot that lists none of them", async () => {
+    const saloon = "00000000-0000-4000-8000-0000000000b2";
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      bookingWithEvent(),
+      { ...bookingWithEvent(), id: saloon, spaceId: SALOON, title: "Chamber dinner · Saloon" } as CalendarResponse["entries"][number],
+    ]));
+    // The read's newest are all the Saloon's: any of the Grand Hall's are among the rest.
+    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [
+      timesMoved(10, "00000000-0000-4000-8000-0000000000d4", saloon),
+    ], truncated: true, lastAcknowledgement: null }]);
+    renderBoard();
+    await screen.findByRole("button", { name: /^Chamber dinner · Saloon,.*a change to read/u });
+    await openSlot("Chamber dinner");
+    expect(await screen.findByText("More changes to this event are waiting than the board shows at once. Any for this booking appear once the floor has read those on the event's other bookings.")).toBeTruthy();
+    expect(screen.queryByText(/The rest appear once the floor has these/u)).toBeNull();
+    expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
   });
 
   it("reads an answer from an API without the newer fields as it read one before", async () => {

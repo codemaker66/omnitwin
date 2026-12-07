@@ -396,6 +396,8 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
       await waitingOnLocks();
       await floorDesk.query("COMMIT");
     } finally {
+      // A case that fails mid-way returns no client to the pool inside a transaction.
+      await floorDesk.query("ROLLBACK").catch(() => undefined);
       floorDesk.release();
     }
     expect(await moving).toMatchObject({ ok: true });
@@ -427,10 +429,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
         expect((await desk.query("SELECT id FROM event_plan_changes WHERE id = $1 FOR UPDATE NOWAIT", [first.id])).rowCount).toBe(1);
         await desk.query("ROLLBACK");
       } finally {
+        await desk.query("ROLLBACK").catch(() => undefined);
         desk.release();
       }
       await holder.query("COMMIT");
     } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
       holder.release();
     }
     expect(await moving).toMatchObject({ ok: true });
@@ -453,8 +457,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     await held.entered;
     const acknowledging = server.inject({ method: "POST", url: `/events/${f.eventId}/change-acknowledgements`,
       headers: headers(f, "hallkeeper"), payload: { changeId: first.id } });
-    await waitingOnLocks();
-    held.release();
+    try {
+      await waitingOnLocks();
+    } finally {
+      // A poll that fails still lets the held transaction go.
+      held.release();
+    }
     const [moved, ack] = await Promise.all([moving, acknowledging]);
     expect(moved.ok).toBe(true);
 
@@ -501,8 +509,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     });
     await held.entered;
     const reproposing = proposeWindowCore(db, proposer, eventId, { ...window, idempotencyKey: randomUUID() });
-    await waitingOnLocks();
-    held.release();
+    try {
+      await waitingOnLocks();
+    } finally {
+      // A poll that fails still lets the held transaction go.
+      held.release();
+    }
     const [office, again] = await Promise.all([officeMove, reproposing]);
     expect(office.ok && again.ok).toBe(true);
 
@@ -855,8 +867,12 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
     });
     await held.entered;
     const opening = server.inject({ method: "PATCH", url: `/notifications/${bell?.id ?? ""}/read`, headers: headers(f, "hallkeeper") });
-    await waitingOnLocks();
-    held.release();
+    try {
+      await waitingOnLocks();
+    } finally {
+      // A poll that fails still lets the held transaction go.
+      held.release();
+    }
     const [undone, opened] = await Promise.all([undo, opening]);
     expect(undone.ok).toBe(true);
     expect(opened.statusCode, opened.body).toBe(404);
