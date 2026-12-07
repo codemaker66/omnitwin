@@ -780,13 +780,16 @@ export function deriveDayBoard(
         if (Date.parse(candidate.endsAt) > startsAtMs) continue;
         if (previous === undefined || Date.parse(candidate.endsAt) >= Date.parse(previous.endsAt)) previous = candidate;
       }
-      // A booking that took the room after that one left and is still in it
-      // when this one opens (an exhibition that opened after the breakfast,
-      // with a talk inside it) is what this slot finds: it sits inside that
-      // booking, with no changeover of its own.
+      // A booking that took the room after that one left and runs on past this
+      // one (an exhibition that opened after the breakfast, with a talk inside
+      // it) is what this slot finds: it sits inside that booking, with no
+      // changeover of its own. A 1st and 2nd option for the same hours are
+      // alternatives, neither inside the other, so each still runs from the
+      // booking before both.
       if (previous !== undefined) {
         const left = Date.parse(previous.endsAt);
-        if (earlier.some((candidate) => Date.parse(candidate.endsAt) > startsAtMs && Date.parse(candidate.startsAt) >= left)) previous = undefined;
+        const endsMs = Date.parse(entry.endsAt);
+        if (earlier.some((candidate) => Date.parse(candidate.startsAt) >= left && Date.parse(candidate.endsAt) > endsMs)) previous = undefined;
       }
       let gapBefore: LaneGap | null = null;
       let changeover: string | null = null;
