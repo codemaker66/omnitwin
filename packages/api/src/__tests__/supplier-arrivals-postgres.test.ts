@@ -829,6 +829,22 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
       .toMatchObject({ arrivedAt: null, arrivesAt: new Date(Date.parse(made.arrivesAt) + 7 * DAY).toISOString(), entrance: "the kitchen lift", revision: 3 });
   });
 
+  it("takes new times the office gives a supplier marked in as their plan, letting the move they held go, so an Arrived taken back leaves them there", async () => {
+    const f = await fixture();
+    const { tonight, made } = await dueTonight(f);
+    const url = `/venues/${f.venueId}/supplier-arrivals/${made.id}`;
+    expect((await call(f, "hallkeeper", "POST", `${url}/arrived`)).status).toBe(200);
+    // The booking moves two hours later; the office, seeing the florist at their old time, puts them at the new one.
+    expect((await updateBookingCore(db, office(f), tonight.id, {
+      startsAt: new Date(tonight.startsAt.getTime() + 2 * HOUR).toISOString(), endsAt: new Date(tonight.endsAt.getTime() + 2 * HOUR).toISOString(),
+    })).ok).toBe(true);
+    const given = new Date(Date.parse(made.arrivesAt) + 2 * HOUR).toISOString();
+    expect((await call(f, "admin", "PATCH", url, { expectedRevision: 1, arrivesAt: given, leavesBy: null })).status).toBe(200);
+    expect(await stored(made.id)).toMatchObject({ arrivesAt: new Date(given), revision: 2, heldMoveMs: 0 });
+    // Taken back, the Arrived leaves them at the time the office gave, not two hours past it.
+    expect((await call(f, "hallkeeper", "DELETE", `${url}/arrived`)).data).toMatchObject({ arrivedAt: null, arrivesAt: given, revision: 2 });
+  });
+
   it("moves an arrival as far as its booking across the night the clocks go back, keeping its place beside it", async () => {
     const f = await fixture();
     // Saturday 19 October 2030 at 18:00 BST, moved a fortnight to Saturday

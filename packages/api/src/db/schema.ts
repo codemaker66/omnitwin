@@ -6673,7 +6673,7 @@ export const bookingSupplierArrivals = pgTable("booking_supplier_arrivals", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   revision: integer("revision").notNull().default(1),
-  /** The booking's moves a supplier marked in sat out, summed: an Arrived taken back adds them to the plan. */
+  /** The booking's moves a supplier marked in sat out, summed: an Arrived taken back adds them to the plan; new times from the office let them go. */
   heldMoveMs: bigint("held_move_ms", { mode: "number" }).notNull().default(0),
 }, (table) => [
   foreignKey({

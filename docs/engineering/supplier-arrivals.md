@@ -93,7 +93,9 @@ arrival is the floor's record of the door.
     its revision stays). An Arrived taken back applies it: the tap was a
     mistake, so the supplier goes where the moves took everyone not marked
     in, and the revision moves, as the plan did. A Gone taken back leaves
-    them in, on their day, still holding it.
+    them in, on their day, still holding it. New times the office gives
+    them are their plan, as for anyone not marked in, and let the held move
+    go; a new door or note keeps it.
 
   An edit undone by its own reverse puts every supplier back exactly where
   they were. Each save is one edit: a booking moved a day later in two saves,

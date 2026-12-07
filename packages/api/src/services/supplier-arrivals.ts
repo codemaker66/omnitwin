@@ -344,6 +344,10 @@ export async function updateArrival(
         ...(input.note === undefined ? {} : { note: input.note }),
         arrivesAt,
         leavesBy,
+        // New times are the plan, as for anyone not marked in: a move held
+        // while they were marked in is let go, so an Arrived taken back
+        // leaves them at the time given, which was held to the booking.
+        ...(timesChange ? { heldMoveMs: 0 } : {}),
         revision: sql`${bookingSupplierArrivals.revision} + 1`,
         updatedAt: new Date(),
       })
@@ -672,8 +676,9 @@ async function venueTimeZone(conn: ArrivalConn, bookingId: string): Promise<stri
  * new day never shows an earlier visit as its own. Such an arrival holds the
  * move instead (held_move_ms), and an Arrived taken back applies it
  * (undoArrivalStep), so a mistaken tap leaves them where the moves took
- * everyone else. Holding it changes nothing the office sees, so it does not
- * move the revision.
+ * everyone else; new times the office gives them are their plan and let it
+ * go (updateArrival). Holding it changes nothing the office sees, so it does
+ * not move the revision.
  */
 export async function moveArrivalsWithBooking(conn: ArrivalConn, bookingId: string, from: BookingTimes, to: BookingTimes): Promise<void> {
   if (from.startsAt.getTime() === to.startsAt.getTime() && from.endsAt.getTime() === to.endsAt.getTime()) return;

@@ -20,6 +20,7 @@
 -- move instead (held_move_ms, every such move summed, in milliseconds): an
 -- Arrived taken back adds it to the plan, so a mistaken tap leaves them where
 -- the moves took everyone else, and that change of plan moves the revision.
+-- New times from the office are the plan, and let the held move go.
 --
 -- booking_supplier_arrivals holds one row per supplier expected:
 --   - it belongs to its booking's own venue (the composite key onto
