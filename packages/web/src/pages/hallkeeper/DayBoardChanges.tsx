@@ -158,7 +158,7 @@ export function LeftTheDayList({ children, count, focusAfter, spoken }: {
     previous.current = count;
   }, [count, focusAfter]);
   // Mounted whatever the count, so what it says is announced.
-  const live = <span className="dayboard-sr" role="status">{said}</span>;
+  const live = <span className="dayboard-sr dayboard-left-said" role="status">{said}</span>;
   if (count === 0) return live;
   return (
     <>
