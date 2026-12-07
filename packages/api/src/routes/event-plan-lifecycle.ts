@@ -281,6 +281,8 @@ const movedBooking = alias(bookings, "moved_booking");
 const changedPhase = alias(eventPhases, "changed_phase");
 const BOARD_BOOKING = "board_booking";
 const boardBooking = alias(bookings, BOARD_BOOKING);
+const SHOWN_MOVE = "shown_move";
+const shownMove = alias(eventPlanChanges, SHOWN_MOVE);
 
 interface BoardDay { readonly from: Date; readonly to: Date }
 
@@ -323,8 +325,10 @@ function changeHasNoPlace(day: BoardDay | null): SQL {
 
 /**
  * Whether a waiting change is placed on the board's day: a Diary move where
- * the floor last knew its booking, where the move put it, or where the
- * booking stands now; a phase by its room's time that day.
+ * the floor last knew its booking, where the move put it, where the booking
+ * stands now, or wherever a told move of its run put it, since that day's
+ * board showed it there (a move back's Was; a day a fold passed through);
+ * a phase by its room's time that day.
  */
 function changeIsPlacedOn(day: BoardDay): SQL {
   return sql`(case
@@ -332,6 +336,12 @@ function changeIsPlacedOn(day: BoardDay): SQL {
       ${onDay(eventPlanChanges.moveKnownStartsAt, eventPlanChanges.moveKnownEndsAt, day)}
       or ${onDay(eventPlanChanges.moveToStartsAt, eventPlanChanges.moveToEndsAt, day)}
       or (${movedBooking.deletedAt} is null and ${onDay(movedBooking.startsAt, movedBooking.endsAt, day)})
+      or exists (
+        select 1 from ${eventPlanChanges} as ${sql.identifier(SHOWN_MOVE)}
+        where ${shownMove.moveChainId} = ${outerColumn(eventPlanChanges.moveChainId)}
+          and ${shownMove.moveTold} = true
+          and ${onDay(shownMove.moveToStartsAt, shownMove.moveToEndsAt, day)}
+      )
     )
     when ${changedPhase.startsAt} is not null then ${onDay(changedPhase.startsAt, phaseEnds, day)}
     else false
