@@ -1,8 +1,10 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import {
   SUPPLIER_ARRIVAL_LEAD_MS,
   SUPPLIER_ARRIVAL_STAY_MS,
   isLiveBooking,
+  type BookingKind,
+  type BookingLiveness,
   type CreateSupplierArrivalData,
   type SupplierArrival,
   type SupplierArrivalListQuery,
@@ -37,7 +39,8 @@ import type { RequestActor } from "./requests.js";
 // leave. Leaving is always the floor's to mark once someone is in.
 //
 // A booking off the Diary (deleted, or released, expired, cancelled or lost:
-// isLiveBooking) takes its suppliers off the board: the floor reads none of
+// isLiveBooking), or one of interest only, which the board does not show
+// (isBoardWorthy), takes its suppliers off the board: the floor reads none of
 // them and marks none, and the office adds and changes none. Except a
 // supplier already marked in and not out, whatever became of the booking:
 // they are in the building, so the floor still reads them, still marks them
@@ -114,9 +117,15 @@ const NOT_FOUND = (): ArrivalDeny => deny(404, "ARRIVAL_NOT_FOUND", "That arriva
 const STALE = (): ArrivalDeny => deny(409, "STALE_ARRIVAL", "Someone changed this arrival since you opened it. Read it again.");
 const BOOKING_NOT_FOUND = (): ArrivalDeny => deny(404, "BOOKING_NOT_FOUND", "That booking is not on this venue's Diary.");
 const BOOKING_NOT_ACTIVE = (): ArrivalDeny => deny(409, "BOOKING_NOT_ACTIVE", "That booking is off the Diary now, so no supplier is due for it.");
+const BOOKING_INTEREST_ONLY = (): ArrivalDeny => deny(409, "BOOKING_INTEREST_ONLY", "That booking is interest only, so it is not on the floor's board and no supplier is due for it yet.");
 
-/** On the Diary: the Diary's own rule (isLiveBooking), in SQL. */
-const BOOKING_LIVE = and(isNull(bookings.deletedAt), eq(bookings.status, "active"));
+/** On the board: on the Diary (isLiveBooking) and more than interest only (the board's isBoardWorthy), in SQL. */
+const BOOKING_LIVE = and(isNull(bookings.deletedAt), eq(bookings.status, "active"), ne(bookings.kind, "prospect"));
+
+/** BOOKING_LIVE, for a row already read. */
+function onTheBoard(booking: { readonly status: BookingLiveness; readonly deletedAt: Date | null; readonly kind: BookingKind }): boolean {
+  return isLiveBooking(booking) && booking.kind !== "prospect";
+}
 /** Marked in and not out: in the building, whatever became of the booking. */
 const STILL_IN = and(isNotNull(bookingSupplierArrivals.arrivedAt), isNull(bookingSupplierArrivals.leftAt));
 
@@ -140,7 +149,7 @@ interface BookingWindow {
  */
 async function plannableBooking(conn: ArrivalConn, venueId: string, bookingId: string): Promise<BookingWindow | ArrivalDeny> {
   const [booking] = await conn
-    .select({ id: bookings.id, startsAt: bookings.startsAt, endsAt: bookings.endsAt, status: bookings.status, deletedAt: bookings.deletedAt })
+    .select({ id: bookings.id, startsAt: bookings.startsAt, endsAt: bookings.endsAt, status: bookings.status, deletedAt: bookings.deletedAt, kind: bookings.kind })
     .from(bookings)
     // Scoped by venue in the lookup itself, so another venue's row is never locked.
     .where(and(eq(bookings.id, bookingId), eq(bookings.venueId, venueId)))
@@ -148,6 +157,7 @@ async function plannableBooking(conn: ArrivalConn, venueId: string, bookingId: s
     .for("share");
   if (booking === undefined || booking.deletedAt !== null) return BOOKING_NOT_FOUND();
   if (!isLiveBooking(booking)) return BOOKING_NOT_ACTIVE();
+  if (booking.kind === "prospect") return BOOKING_INTEREST_ONLY();
   return booking;
 }
 
@@ -375,13 +385,13 @@ export async function removeArrival(
  * commits, so what a tap decides from is what it writes over.
  */
 async function doorArrival(conn: ArrivalConn, venueId: string, id: string, hold = false): Promise<{ readonly arrival: ArrivalRow; readonly live: boolean } | null> {
-  const read = conn.select({ arrival: bookingSupplierArrivals, status: bookings.status, deletedAt: bookings.deletedAt })
+  const read = conn.select({ arrival: bookingSupplierArrivals, status: bookings.status, deletedAt: bookings.deletedAt, kind: bookings.kind })
     .from(bookingSupplierArrivals)
     .innerJoin(bookings, eq(bookings.id, bookingSupplierArrivals.bookingId))
     .where(and(eq(bookingSupplierArrivals.id, id), eq(bookingSupplierArrivals.venueId, venueId)))
     .limit(1);
   const [found] = await (hold ? read.for("update", { of: bookingSupplierArrivals }) : read);
-  return found === undefined ? null : { arrival: found.arrival, live: isLiveBooking(found) };
+  return found === undefined ? null : { arrival: found.arrival, live: onTheBoard(found) };
 }
 
 /** A mark that writes an arrival time belongs to the day it was due. */

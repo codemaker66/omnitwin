@@ -406,6 +406,21 @@ describe.skipIf(target === undefined)("supplier arrivals, on migrated PostgreSQL
     expect((await stored(made.id)).entrance).toBe("the Saloon's side door");
   });
 
+  it("takes no supplier for a booking of interest only, which no board shows", async () => {
+    const f = await fixture();
+    const { tonight, made } = await dueTonight(f);
+    const read = (): Promise<Called> => call(f, "hallkeeper", "GET", `/venues/${f.venueId}/supplier-arrivals?${around(tonight.startsAt)}`);
+    await db.update(schema.bookings).set({ kind: "prospect" }).where(eq(schema.bookings.id, tonight.id));
+    // The floor reads none and marks none, as it reads no such booking on the board.
+    expect((await read()).data).toEqual([]);
+    expect((await call(f, "hallkeeper", "POST", `/venues/${f.venueId}/supplier-arrivals/${made.id}/arrived`)).status).toBe(404);
+    // The office adds none, and is told why.
+    const added = await call(f, "admin", "POST", `/venues/${f.venueId}/supplier-arrivals`, arrival(f, {
+      bookingId: tonight.id, arrivesAt: new Date(tonight.startsAt.getTime() - HOUR).toISOString(), leavesBy: null,
+    }));
+    expect([added.status, added.code]).toEqual([409, "BOOKING_INTEREST_ONLY"]);
+  });
+
   it("keeps a supplier marked in on the board whatever becomes of the booking, to be marked gone, and that taken back", async () => {
     const f = await fixture();
     const { tonight, made } = await dueTonight(f, "Clyde Staging");
