@@ -17,6 +17,7 @@ import { newArrivalKey, useSupplierArrivals, type AddOutcome, type ArrivalOutcom
 
 const api = vi.hoisted(() => ({
   list: vi.fn<(venueId: string, fromMs: number, toMs: number) => Promise<SupplierArrival[]>>(),
+  listBooking: vi.fn<(venueId: string, bookingId: string) => Promise<SupplierArrival[]>>(),
   create: vi.fn<(venueId: string, body: CreateSupplierArrival, idempotencyKey: string) => Promise<SupplierArrival>>(),
   update: vi.fn<(venueId: string, id: string, body: UpdateSupplierArrival) => Promise<SupplierArrival>>(),
   remove: vi.fn<(venueId: string, arrival: Pick<SupplierArrival, "id" | "revision">) => Promise<void>>(),
@@ -25,6 +26,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../../../api/supplier-arrivals.js", () => ({
   listSupplierArrivals: (venueId: string, fromMs: number, toMs: number) => api.list(venueId, fromMs, toMs),
+  listBookingSupplierArrivals: (venueId: string, bookingId: string) => api.listBooking(venueId, bookingId),
   createSupplierArrival: (venueId: string, body: CreateSupplierArrival, idempotencyKey: string) => api.create(venueId, body, idempotencyKey),
   updateSupplierArrival: (venueId: string, id: string, body: UpdateSupplierArrival) => api.update(venueId, id, body),
   removeSupplierArrival: (venueId: string, arrival: Pick<SupplierArrival, "id" | "revision">) => api.remove(venueId, arrival),
@@ -160,7 +162,7 @@ describe("useSupplierArrivals", () => {
     const overnight = arrival({ id: "00000000-0000-4000-8000-0000000005a9", supplierName: "Clyde Staging", arrivesAt: "2026-11-13T20:00:00.000Z", leavesBy: null,
       arrivedAt: "2026-11-13T20:05:00.000Z", arrivedByName: "Ngozi" });
     api.list.mockResolvedValue([overnight, arrival()]);
-    const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true, lookBack));
+    const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true, { lookBackMs: lookBack }));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
     expect(api.list).toHaveBeenCalledWith(VENUE, SAT.fromMs - lookBack, SAT.toMs);
     expect(result.current.earlier.map((item) => item.supplierName)).toEqual(["Clyde Staging"]);
@@ -170,6 +172,76 @@ describe("useSupplierArrivals", () => {
     api.step.mockResolvedValue({ ...overnight, leftAt: "2026-11-14T09:00:00.000Z", leftByName: "Jamie" });
     await act(async () => { await result.current.step(overnight, "left"); });
     expect(result.current.earlier[0]?.leftAt).toBe("2026-11-14T09:00:00.000Z");
+  });
+
+  it("reads the open booking's suppliers by its id beside the day, and puts a change or a removal made on the board into both at once", async () => {
+    // The crew is due on Friday, a day the booking no longer covers.
+    const crew = arrival({ id: "00000000-0000-4000-8000-0000000005c1", supplierName: "Clyde Staging", arrivesAt: "2026-11-13T07:00:00.000Z", leavesBy: null });
+    api.list.mockResolvedValue([arrival()]);
+    api.listBooking.mockResolvedValue([arrival(), crew]);
+    const { result, rerender } = renderHook(({ bookingId }) => useSupplierArrivals(VENUE, SAT, true, { bookingId }), { initialProps: { bookingId: null as string | null } });
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    // No booking open: none is read.
+    expect(result.current.ofBooking).toBeNull();
+    expect(api.listBooking).not.toHaveBeenCalled();
+    rerender({ bookingId: BOOKING });
+    await waitFor(() => { expect(result.current.ofBooking?.status).toBe("ready"); });
+    expect(api.listBooking).toHaveBeenCalledWith(VENUE, BOOKING);
+    expect(result.current.ofBooking?.bookingId).toBe(BOOKING);
+    expect(result.current.ofBooking?.arrivals.map((item) => item.supplierName)).toEqual(["Clyde Staging", "The Kelvin Reelers"]);
+    // The office puts the crew on Saturday: on the day at once, and moved in the booking's read.
+    const moved = { ...crew, arrivesAt: "2026-11-14T07:00:00.000Z", revision: 2 };
+    api.update.mockResolvedValueOnce(moved);
+    await act(async () => { await result.current.change(crew, 1, { arrivesAt: moved.arrivesAt, leavesBy: null }); });
+    expect(result.current.arrivals.map((item) => item.id)).toEqual([crew.id, BAND]);
+    expect(result.current.ofBooking?.arrivals.find((item) => item.id === crew.id)?.arrivesAt).toBe(moved.arrivesAt);
+    // Removed: gone from both.
+    api.remove.mockResolvedValueOnce(undefined);
+    await act(async () => { await result.current.remove(moved); });
+    expect(result.current.arrivals.map((item) => item.id)).toEqual([BAND]);
+    expect(result.current.ofBooking?.arrivals.map((item) => item.id)).toEqual([BAND]);
+  });
+
+  it("keeps what a booking's read last knew while its panel is closed and opened again, and waits for another booking's", async () => {
+    const crew = arrival({ id: "00000000-0000-4000-8000-0000000005c1", supplierName: "Clyde Staging", arrivesAt: "2026-11-13T07:00:00.000Z", leavesBy: null });
+    const OTHER = "00000000-0000-4000-8000-0000000000b9";
+    api.list.mockResolvedValue([]);
+    api.listBooking.mockResolvedValueOnce([crew]);
+    const { result, rerender } = renderHook(({ bookingId }) => useSupplierArrivals(VENUE, SAT, true, { bookingId }), { initialProps: { bookingId: BOOKING as string | null } });
+    await waitFor(() => { expect(result.current.ofBooking?.status).toBe("ready"); });
+    rerender({ bookingId: null });
+    expect(result.current.ofBooking).toBeNull();
+    // Opened again: what was read stands at once while it is read again.
+    const again = deferred<SupplierArrival[]>();
+    api.listBooking.mockReturnValueOnce(again.promise);
+    rerender({ bookingId: BOOKING });
+    expect(result.current.ofBooking).toEqual({ bookingId: BOOKING, status: "ready", arrivals: [crew] });
+    await act(async () => { again.resolve([crew]); await again.promise; });
+    // Another booking's panel waits for its own read, with nothing of this one's.
+    api.listBooking.mockReturnValueOnce(new Promise(() => undefined));
+    rerender({ bookingId: OTHER });
+    expect(result.current.ofBooking).toEqual({ bookingId: OTHER, status: "loading", arrivals: [] });
+  });
+
+  it("never paints a booking's read that set out before a change landed, and reads it again", async () => {
+    const crew = arrival({ id: "00000000-0000-4000-8000-0000000005c1", supplierName: "Clyde Staging", arrivesAt: "2026-11-13T07:00:00.000Z", leavesBy: null });
+    api.list.mockResolvedValue([]);
+    api.listBooking.mockResolvedValueOnce([crew]);
+    const { result } = renderHook(() => useSupplierArrivals(VENUE, SAT, true, { bookingId: BOOKING }));
+    await waitFor(() => { expect(result.current.ofBooking?.status).toBe("ready"); });
+    const slow = deferred<SupplierArrival[]>();
+    api.listBooking.mockReturnValueOnce(slow.promise);
+    act(() => { result.current.refresh(); });
+    await waitFor(() => { expect(api.listBooking).toHaveBeenCalledTimes(2); });
+    const changed = { ...crew, note: "Use the lane", revision: 2 };
+    api.update.mockResolvedValueOnce(changed);
+    api.listBooking.mockResolvedValue([changed]);
+    await act(async () => { await result.current.change(crew, 1, { note: "Use the lane" }); });
+    expect(result.current.ofBooking?.arrivals[0]?.note).toBe("Use the lane");
+    await act(async () => { slow.resolve([crew]); await slow.promise; });
+    expect(result.current.ofBooking?.arrivals[0]?.note).toBe("Use the lane");
+    await waitFor(() => { expect(api.listBooking).toHaveBeenCalledTimes(3); });
+    expect(result.current.ofBooking?.arrivals[0]?.note).toBe("Use the lane");
   });
 
   it("says a read is on its way, while what it last knew stands", async () => {

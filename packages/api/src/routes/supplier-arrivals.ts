@@ -3,10 +3,12 @@ import { z } from "zod";
 import {
   CreateSupplierArrivalSchema,
   RemoveSupplierArrivalQuerySchema,
+  SupplierArrivalBookingQuerySchema,
   SupplierArrivalListQuerySchema,
   SupplierArrivalSchema,
   SupplierArrivalStepSchema,
   UpdateSupplierArrivalSchema,
+  type SupplierArrival,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -14,6 +16,7 @@ import {
   createArrival,
   isArrivalDeny,
   listArrivals,
+  listBookingArrivals,
   recordArrivalStep,
   removeArrival,
   undoArrivalStep,
@@ -27,6 +30,9 @@ import type { RequestActor } from "../services/requests.js";
 // a booking, when, and at which door.
 //
 //   GET    ?from=&to=            the floor reads the arrivals due in a window
+//   GET    ?bookingId=           or one booking's, whatever day each is due,
+//                                so its panel names those on a day it does
+//                                not cover; never both at once
 //   POST   /                     the office adds one to a booking; with the
 //                                house Idempotency-Key header, a resend
 //                                answers with the first add (200, replayed)
@@ -74,9 +80,19 @@ export async function supplierArrivalRoutes(server: FastifyInstance, opts: { db:
     reply.header("Cache-Control", "private, no-store");
     const params = VenueParam.safeParse(request.params);
     if (!params.success) return validationError(reply, params.error.issues);
-    const query = SupplierArrivalListQuerySchema.safeParse(request.query ?? {});
-    if (!query.success) return validationError(reply, query.error.issues);
-    const result = await listArrivals(db, actorOf(request), params.data.venueId, query.data);
+    const raw: unknown = request.query ?? {};
+    // A booking's read names it; anything else is a day's. Each schema is
+    // strict, so a booking named beside a window is refused, not half read.
+    let result: readonly SupplierArrival[] | ArrivalDeny;
+    if (typeof raw === "object" && raw !== null && Object.hasOwn(raw, "bookingId")) {
+      const query = SupplierArrivalBookingQuerySchema.safeParse(raw);
+      if (!query.success) return validationError(reply, query.error.issues);
+      result = await listBookingArrivals(db, actorOf(request), params.data.venueId, query.data.bookingId);
+    } else {
+      const query = SupplierArrivalListQuerySchema.safeParse(raw);
+      if (!query.success) return validationError(reply, query.error.issues);
+      result = await listArrivals(db, actorOf(request), params.data.venueId, query.data);
+    }
     if (isArrivalDeny(result)) return sendDeny(reply, result);
     return { data: z.array(SupplierArrivalSchema).parse(result) };
   });

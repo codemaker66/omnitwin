@@ -124,6 +124,19 @@ export const SupplierArrivalListQuerySchema = z.object({
 }, { message: "Read up to three days at a time.", path: ["to"] });
 export type SupplierArrivalListQuery = z.infer<typeof SupplierArrivalListQuerySchema>;
 
+/**
+ * The board's read of one booking's arrivals, by its id, whatever day each is
+ * due: the booking's panel names those due on a day it does not cover (a
+ * change of its length leaves a supplier at the time agreed with them), which
+ * no day's read finds beside it. The same arrivals the day's read would give,
+ * in the same shape (SupplierArrivalSchema); a booking's or a day's, never
+ * both at once.
+ */
+export const SupplierArrivalBookingQuerySchema = z.object({
+  bookingId: z.uuid(),
+}).strict();
+export type SupplierArrivalBookingQuery = z.infer<typeof SupplierArrivalBookingQuerySchema>;
+
 /** What the floor records at the door. */
 export const SUPPLIER_ARRIVAL_STEPS = ["arrived", "left"] as const;
 export const SupplierArrivalStepSchema = z.enum(SUPPLIER_ARRIVAL_STEPS);

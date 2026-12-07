@@ -1,5 +1,6 @@
 import { addRotaDays } from "@omnitwin/types";
 import { msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+import { boardDayRange } from "./board-day.js";
 
 // ---------------------------------------------------------------------------
 // A supplier's times on the board's day (T-692), pure.
@@ -19,6 +20,23 @@ export function boardDayOf(ms: number, dayBoundaryHour: number, timeZone: string
   const wall = msToWallInput(ms, timeZone);
   const date = wall.slice(0, 10);
   return Number(wall.slice(11, 13)) < dayBoundaryHour ? addRotaDays(date, -1) : date;
+}
+
+/**
+ * Whether a booking is on the board on a board day, as the board shows it:
+ * that day's read runs from its date's midnight to the next date's boundary
+ * hour, and the calendar holds every booking that overlaps it.
+ */
+export function bookingOnBoardDay(
+  booking: { readonly startsAtMs: number; readonly endsAtMs: number },
+  day: string,
+  dayBoundaryHour: number,
+  timeZone: string,
+): boolean {
+  const anchorMs = wallInputToMs(`${day}T12:00`, timeZone);
+  if (anchorMs === null) return false;
+  const read = boardDayRange(anchorMs, dayBoundaryHour, timeZone);
+  return booking.startsAtMs < read.toMs && booking.endsAtMs > read.fromMs;
 }
 
 export interface SupplierTimes {

@@ -6642,7 +6642,8 @@ export const bookingObservations = pgTable("booking_observations", {
 // the building for a booking, when, and at which door. The office enters them;
 // the floor marks each one arrived and gone. Arrival and leaving are
 // first-tap-wins facts and never move the revision, which guards the office's
-// own edits. An arrival belongs to its booking's own venue (the composite key),
+// own edits; a supplier marked in stays on their day when the booking moves,
+// holding the move for an Arrived taken back. An arrival belongs to its booking's own venue (the composite key),
 // its text is never blank, and an office add may carry its Idempotency-Key. The
 // nightly clean-up clears contact and note a year after the booking ends; the
 // names of the staff who marked the door are kept as the venue's record of who
@@ -6672,6 +6673,8 @@ export const bookingSupplierArrivals = pgTable("booking_supplier_arrivals", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   revision: integer("revision").notNull().default(1),
+  /** The booking's moves a supplier marked in sat out, summed: an Arrived taken back adds them to the plan; new times from the office let them go. */
+  heldMoveMs: bigint("held_move_ms", { mode: "number" }).notNull().default(0),
 }, (table) => [
   foreignKey({
     columns: [table.bookingId, table.venueId],
@@ -6683,6 +6686,7 @@ export const bookingSupplierArrivals = pgTable("booking_supplier_arrivals", {
   uniqueIndex("booking_supplier_arrivals_idempotency_idx").on(table.venueId, table.idempotencyKey),
   check("booking_supplier_arrivals_leaves_after", sql`${table.leavesBy} IS NULL OR ${table.leavesBy} > ${table.arrivesAt}`),
   check("booking_supplier_arrivals_left_after_arrived", sql`${table.leftAt} IS NULL OR ${table.arrivedAt} IS NOT NULL`),
+  check("booking_supplier_arrivals_held_move_marked", sql`${table.heldMoveMs} = 0 OR ${table.arrivedAt} IS NOT NULL`),
   check("booking_supplier_arrivals_name_not_blank", sql`btrim(${table.supplierName}) <> ''`),
   check("booking_supplier_arrivals_text_not_blank", sql`(${table.category} IS NULL OR btrim(${table.category}) <> '')
     AND (${table.entrance} IS NULL OR btrim(${table.entrance}) <> '')

@@ -13,7 +13,7 @@ arrival is the floor's record of the door.
 | --- | --- |
 | Contracts, limits and retention | `packages/types/src/supplier-arrivals.ts` (`SupplierArrivalSchema`, the strict create and update schemas, `SUPPLIER_ARRIVAL_RETENTION`) |
 | Tables | the migration tagged `booking_supplier_arrivals` in `packages/api/drizzle/`, which follows #361's `floor_change_move_places` (both numbered at their slot on 7 December: 0112, then this one 0113) (`booking_supplier_arrivals`, `booking_supplier_arrival_events`) |
-| Routes | `packages/api/src/routes/supplier-arrivals.ts` (`/venues/:venueId/supplier-arrivals`) |
+| Routes | `packages/api/src/routes/supplier-arrivals.ts` (`/venues/:venueId/supplier-arrivals`; the floor's read takes a day, `?from=&to=`, or one booking, `?bookingId=`) |
 | Rules | `packages/api/src/services/supplier-arrivals.ts` (the move rule: `plannedAfterMove`) |
 | Retention pass | `packages/api/src/services/supplier-arrival-retention.ts`, run by `scripts/run-cleanup.ts` and `POST /admin/cleanup`; dry run at `POST /admin/retention/supplier-contacts` |
 | Board | `packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx`, `lib/use-supplier-arrivals.ts`, `lib/supplier-times.ts`, `lib/supplier-notices.ts` |
@@ -40,13 +40,13 @@ arrival is the floor's record of the door.
 - **Serialised with the Diary.** An add or change holds the booking `FOR
   SHARE` while it is judged and written. A Diary move or exit (`FOR UPDATE`)
   goes wholly before or after it, so an add that waited is judged against
-  where the move left the booking, and a change that waited is refused as
-  made from an older copy when the move moved its supplier. A change of the
-  booking's times by the Diary or by a proposer moves the arrivals' planned
-  times in its own transaction (below). Every write takes the booking before
-  the arrival, as a move does: the floor's taps and the office's removal hold
-  it `FOR KEY SHARE` first (`holdBookingOf`), so one made during a move waits
-  for it rather than deadlocking with it.
+  where the move left the booking, and a change that waited is refused as made
+  from an older copy when the move moved its supplier. A change of the
+  booking's times by the Diary or by a proposer moves the planned times of the
+  arrivals nobody has marked in, in its own transaction (below). Every write
+  takes the booking before the arrival, as a move does: the floor's taps and
+  the office's removal hold it `FOR KEY SHARE` first (`holdBookingOf`), so one
+  made during a move waits for it rather than deadlocking with it.
 - **When the booking's times change** (`plannedAfterMove`; Blake, 7 December
   2026). A supplier's time is an appointment the office agreed with them, not
   a phase of the booking: a booking moved carries its suppliers with it, and
@@ -58,40 +58,72 @@ arrival is the floor's record of the door.
     (the lesser of the two; nothing when they move in opposite directions or
     one stays), every arrival moves too. A booking moved whole, start and end
     by the same time and whatever its room, carries every supplier with it,
-    keeping their place beside it, across a change of the clocks too. A move
-    and a change of length made together carry each supplier by the move
-    alone: a booking put a week later and starting an hour later still moves
-    everyone the week.
+    keeping their place beside it. A move and a change of length made
+    together carry each supplier by the move alone: a booking put a week
+    later and starting an hour later still moves everyone the week.
+  - *Across a change of the clocks.* Every supplier of a booking moves by
+    one amount, so each keeps their place beside the booking's start, in
+    hours. When the start and end move by the same hours (a drag on the
+    Diary board, which keeps the length in hours, or the same times on
+    another night when no change of the clocks falls inside the booking),
+    that is the move. When they move alike only on the venue's clock (a
+    booking running through the night the clocks change, such as a wedding
+    from 14:00 to 01:30 on the night they go back, moved in the drawer to the
+    same times on another night), the booking moved whole on the clock, and
+    the move is the start's. A supplier with a change of the clocks between
+    them and the booking's start, before or after the move (the 02:30
+    collection after the clocks went back that night), reads an hour off on
+    the clock; the office changes them. No rule that moved some suppliers an
+    hour more than others could also put every one of them back exactly when
+    the move is undone.
   - *The change of length*, what an edge does beyond that move, moves no one.
     So when the office opens the room from 10:00 instead of 14:00 for the
     decorating, the florist due at 11:00, the band and the morning-after
     collection all keep their times; an end brought forward or put back
     leaves the collection where it was agreed.
   - A leaving time moves by as much as the arrival, so a stay keeps its
-    length. Every arrival of the booking follows a move, marked in or not:
-    the door's marks are their own columns and stay as recorded facts, while
-    the plan follows the booking, so a mistaken Arrived taken back after a
-    move leaves the supplier where the move put them. Only an arrival whose
-    times change moves its revision, so an office form open on one the change
-    leaves alone stays good.
+    length. Only an arrival whose times change moves its revision, so an
+    office form open on one the change leaves alone stays good.
+  - *A supplier marked in*, in the building or come and gone, is a fact of
+    the day they came and stays there, plan and door marks together: that
+    day's read, and lock-up, still hold someone in the building, and the
+    booking's new day never shows an earlier visit as its own. So a gone
+    visit's plan does not move either. Such an arrival holds the move instead
+    (`held_move_ms`, every move summed; nothing the office sees changes, so
+    its revision stays). An Arrived taken back applies it: the tap was a
+    mistake, so the supplier goes where the moves took everyone not marked
+    in, and the revision moves, as the plan did. A Gone taken back leaves
+    them in, on their day, still holding it. New times the office gives
+    them are their plan, as for anyone not marked in, and let the held move
+    go; a new door or note keeps it.
 
   An edit undone by its own reverse puts every supplier back exactly where
-  they were. Two edits undone together are read as one edit: had the office
-  opened the room from 10:00 and then closed it at midnight, each moving no
-  one, then put both back in a single edit (the start four hours later, the
-  end one hour later), the hour both edges share reads as a move, and every
-  supplier moves an hour later. An arrival the new times now cover (a
-  collection inside a later end), or leave further off than a new one may be
-  (more than two days before the new start, or more than a day after the new
-  end), keeps the time agreed with them; the office changes it, and the
-  arrival's next Change is refused (`ARRIVAL_OUTSIDE_BOOKING`) until its
-  time is back within those bounds. The floor is told of every move of the
+  they were. Each save is one edit: a booking moved a day later in two saves,
+  the end and then the start, is two changes of length and carries no one; a
+  move carries its suppliers when it is made in one save (a drag on the Diary
+  board, or both times changed in the drawer together). Two edits undone
+  together are read as one edit: had the office opened the room from 10:00 and
+  then closed it at midnight, each moving no one, then put both back in a
+  single edit (the start four hours later, the end one hour later), the hour
+  both edges share reads as a move, and every supplier moves an hour later. An
+  arrival the new times now cover (a collection inside a later end), or leave
+  further off than a new one may be (more than two days before the new start,
+  or more than a day after the new end), keeps the time agreed with them; the
+  office changes it (one left on a day the booking no longer covers is named
+  in the booking's panel: below), and a change of its times is refused
+  (`ARRIVAL_OUTSIDE_BOOKING`) until they are back within those bounds (a
+  change of its door or note is not). The floor is told of every move of the
   booking (`booking-move-feed.ts`).
 - **Facts at the door.** First tap wins: the arrival is held from the tap's
   read until it commits, so a second tap waits and reads the first back. A tap
   that writes an arrival time must fall between twelve hours before the
   supplier is due and a day after they were due to leave. Gone for someone
   already in is never refused for lateness.
+- **The office's changes.** An arrival's times are held to its booking (two
+  days before it to a day after it ends) when they change; a new door, note
+  or contact is not, sent with the times as they stand, as the board's form
+  sends every field. So a supplier marked in whose booking has moved away
+  from the day they came can still have their door or note changed.
 - **Once per Save.** An add may carry the house `Idempotency-Key`: a resend
   answers with the first add (200, `idempotency-replay: true`), two at once
   make one, and the key with another booking is refused.
@@ -106,38 +138,68 @@ arrival is the floor's record of the door.
   day in that read shows, with that day named, only while they are still
   marked in and not out, or late at the door on today's board, or once they
   were marked gone on the board's day, or were tapped (marked, or a mark taken
-  back) on this board's day. Who was tapped is kept above the panel for the
-  board's day (`useSupplierTaps`, held by the page), so a mistaken tap on last
-  night's supplier can still be put right in a panel drawn afresh that day;
-  the next board day starts with none. Typed times are placed on the board's
-  night only once the venue's boundary hour is read (`useDayBoundary`).
+  back) on this board's day, or had a change the office made there refused as
+  made from an older copy (the refusal is said beside the row). Who was so
+  kept is held above the panel for the board's day (`useSupplierTaps`, held
+  by the page), so a mistaken tap on last night's supplier can still be put
+  right in a panel drawn afresh that day; the next board day starts with
+  none. Typed times are placed on the board's night only once the venue's
+  boundary hour is read (`useDayBoundary`).
+- **Due on a day the booking does not cover.** A change of the booking's
+  length leaves a supplier at the time agreed with them (above), which may be
+  a day the booking is no longer on, where no day's read finds them beside it.
+  So the arrivals of the booking whose slot is open on the day shown are read
+  by its id as well (`GET ?bookingId=`: the floor's access, the venue's scope
+  and the day read's rules: a booking off the Diary or of interest only reads
+  none but anyone still in, and another venue's booking reads as having none).
+  On each of the booking's days its panel names every supplier nobody has
+  marked in whose board day the booking is not on, as the board reads a day
+  (its date's midnight to the next boundary hour, any booking overlapping it):
+  "Due Thu 12 Nov at 07:00, a day this booking does not cover". The office's
+  Change types their times for the day shown, as its form says back, and
+  Remove takes them off; the floor sees them, with no door to mark. Anyone
+  marked in is a fact of the day they came and is not named there.
 - **Open forms.** The office's open add or change form, with what is typed in
   it and an add's key, is kept above the panel for its board day and booking
   (`useSupplierForms`, held by the page). A panel drawn afresh, as when the
   day is read again once a late boundary hour arrives, opens it as it was
   left; Cancel, or a change made, lets it go. A supplier whose change form is
-  open stays listed while the day's read holds them, even past the rules
-  above (a late window that ends meanwhile). Once a read that stands no
-  longer holds them (a colleague removed them, a move took them off the day,
-  their booking left the board), the form closes, the booking's line says
-  the change was not saved, and the keyboard goes to "Add a supplier"; a
-  Save already out is left to its own answer.
+  open stays listed while the day's read holds them, even past the rules above
+  (a late window that ends meanwhile). Once a read that stands no longer holds
+  them (a colleague removed them, a move took them off the day while the
+  booking stays on it), the form closes, the booking's line says the change
+  was not saved, and the keyboard goes to "Add a supplier"; a Save already out
+  is left to its own answer. It waits while the day's bookings are being read
+  again, as the booking may be leaving the day, and while the day's read and
+  the booking's, landing apart, disagree (the booking's holding the supplier
+  within the day's read, which does not). When the booking itself leaves the
+  day (moved in the Diary, cancelled), its panel closes with its slot: once
+  the day's read stands, the page lets every form kept for it that day go and
+  says so among the left-the-day notices ("Dinner is no longer on this day, so
+  the change to Govan Hire was not saved", or for an add with anything typed,
+  "... was not added"), until its OK puts it away; the keyboard comes to that
+  OK if the closing panel dropped it. The forms and these notices last as long
+  as the page.
 
 ## Limits in this release
 
 The board shows a supplier only in the panel of a booking that has a slot on
 the shown day, and only from that day's read (the shown date's midnight to the
-next boundary hour). The API keeps everyone marked in and not out in the
-floor's read, but this release has no board view that reads across days or
-across bookings off the board, so two kinds of supplier still in the building
-are shown nowhere, and no board can mark them gone:
+next boundary hour), or, nobody having marked them in, named in that panel as
+due on a day the booking does not cover. Such a supplier has no door on their
+own day, where the booking has no slot: until the office puts them on one of
+the booking's days or removes them, no board marks them in or calls them
+late. The API keeps everyone marked in and not out in the floor's read, but
+this release has no board view that reads across days or across bookings off
+the board, so two kinds of supplier still in the building are shown nowhere,
+and no board can mark them gone:
 
 - **Marked in on an earlier board day.** Overnight security due at 22:00 on
   Friday and marked in leaves the board when it turns to Saturday at the
   boundary hour: Saturday's read begins at Saturday's midnight, and only
   today's board marks the door. A supplier marked in whose booking the Diary
-  then moves to another day is likewise listed only with that booking, on its
-  new day.
+  then moves to another day stays on the day they came (above), in that
+  day's read, but the booking has no slot there now, so no panel shows them.
 - **Marked in for a booking that has left the board.** A booking cancelled,
   released, lost, expired or deleted, or turned back to interest only, has no
   slot, so a florist marked in for a wedding called off at 15:00 appears
@@ -145,8 +207,16 @@ are shown nowhere, and no board can mark them gone:
 
 The record keeps such a supplier as in the building until a board marks them
 gone. The building's "Marked in, not out" list, which reads a day and a half
-back and across every booking, is #365's; until it is live, the floor's
-lock-up does not learn of these two from the board.
+back by the planned time and across every booking, is #365's: it holds all
+of these, as a mark keeps the plan on the day the supplier came. Until it is
+live, the floor's lock-up does not learn of them from the board.
+
+What the board keeps above a panel (the office's open forms and what is typed
+in them, who was tapped or refused on a board day, and the notices of forms
+whose booking left the day) lasts as long as the page: a reload, or the board
+drawn afresh as the screen becomes the wall or stops being it, starts with
+none, so a supplier from another day that only a tap kept listed leaves the
+panel again.
 
 ## Retention (Blake, 12 November 2026)
 

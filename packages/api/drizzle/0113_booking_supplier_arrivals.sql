@@ -15,6 +15,13 @@
 -- edits. A supplier pass (0038) stays what the supplier is sent; this is the
 -- floor's record of the door.
 --
+-- When the booking moves, a supplier nobody has marked in moves with it. One
+-- marked in stays on the day they came, with the door's marks, and holds the
+-- move instead (held_move_ms, every such move summed, in milliseconds): an
+-- Arrived taken back adds it to the plan, so a mistaken tap leaves them where
+-- the moves took everyone else, and that change of plan moves the revision.
+-- New times from the office are the plan, and let the held move go.
+--
 -- booking_supplier_arrivals holds one row per supplier expected:
 --   - it belongs to its booking's own venue (the composite key onto
 --     bookings(id, venue_id)), so no writer can file one venue's supplier
@@ -68,10 +75,12 @@ CREATE TABLE booking_supplier_arrivals (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   revision integer NOT NULL DEFAULT 1,
+  held_move_ms bigint NOT NULL DEFAULT 0,
   CONSTRAINT booking_supplier_arrivals_booking_venue_fk FOREIGN KEY (booking_id, venue_id)
     REFERENCES bookings(id, venue_id) ON DELETE CASCADE,
   CONSTRAINT booking_supplier_arrivals_leaves_after CHECK (leaves_by IS NULL OR leaves_by > arrives_at),
   CONSTRAINT booking_supplier_arrivals_left_after_arrived CHECK (left_at IS NULL OR arrived_at IS NOT NULL),
+  CONSTRAINT booking_supplier_arrivals_held_move_marked CHECK (held_move_ms = 0 OR arrived_at IS NOT NULL),
   CONSTRAINT booking_supplier_arrivals_name_not_blank CHECK (btrim(supplier_name) <> ''),
   CONSTRAINT booking_supplier_arrivals_text_not_blank CHECK (
     (category IS NULL OR btrim(category) <> '')

@@ -36,6 +36,8 @@ export function useSlotSheet(eventId: string | null, roomSlug: string, roomName:
   const [attempt, setAttempt] = useState(0);
   const [tick, setTick] = useState(0);
   const ranFor = useRef<string | null>(null);
+  // Whether a read has put layouts on screen since the event, room or attempt began.
+  const shown = useRef(false);
   const retry = useCallback(() => { setAttempt((count) => count + 1); }, []);
 
   // Each minute, unless the board is hidden.
@@ -57,13 +59,16 @@ export function useSlotSheet(eventId: string | null, roomSlug: string, roomName:
     }
     let current = true;
     // The minute's re-read keeps what is on screen, and a failure of it leaves
-    // it there; a new event, room or Try again starts afresh.
+    // it there; with nothing on screen yet (the first read never answered), a
+    // failure says so rather than leave the panel reading. A new event, room or
+    // Try again starts afresh.
     const key = `${eventId}|${roomSlug}|${String(attempt)}`;
     const again = ranFor.current === key;
     ranFor.current = key;
     if (!again) {
       setLayouts(null);
       setError(null);
+      shown.current = false;
     }
     void resolveEventLinkedLayouts({ eventId, spaceSlug: roomSlug, isCurrent: () => current })
       .then((resolved) => {
@@ -71,9 +76,10 @@ export function useSlotSheet(eventId: string | null, roomSlug: string, roomName:
         setLayouts(resolved.layouts);
         setUnavailable(resolved.unavailableCount);
         setError(null);
+        shown.current = true;
       })
       .catch(() => {
-        if (!current || again) return;
+        if (!current || (again && shown.current)) return;
         setError("The setup sheet link could not be checked.");
       });
     return () => { current = false; };

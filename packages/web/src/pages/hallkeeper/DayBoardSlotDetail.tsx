@@ -96,7 +96,7 @@ function SheetProgress({ configId, eventId, timeZone }: {
 }
 
 function SlotSheetLink({ result, roomName, timeZone }: {
-  /** The slot's layouts, read once by the panel. */
+  /** The slot's layouts, read by the panel and again each minute while it is open. */
   readonly result: SlotSheetResult;
   readonly roomName: string;
   readonly timeZone: string;
@@ -246,8 +246,10 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
         className="dayboard-changes dayboard-detail-section"
         aria-label="What changed"
         onFocus={() => { focusInside.current = true; }}
-        // Removed with its section, the button's blur names no next element: still inside.
-        onBlur={(event) => { if (event.relatedTarget !== null) focusInside.current = sectionRef.current?.contains(event.relatedTarget) === true; }}
+        // Gone to another element: inside or not. Gone to nowhere: still on the page,
+        // it left (a tap on the page, another window); taken off with its section, it
+        // did not, and the section's leaving hands the keyboard on.
+        onBlur={(event) => { focusInside.current = event.relatedTarget !== null ? sectionRef.current?.contains(event.relatedTarget) === true : !event.target.isConnected; }}
       >
         <h3 className="dayboard-detail-heading">What changed</h3>
         <ChangeList changes={waiting} timeZone={timeZone} nowMs={nowMs} />
@@ -319,12 +321,14 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
     readonly actions: SupplierArrivalsApi;
     /** The office's open forms, kept above the panel for each board day and booking. */
     readonly forms: SupplierForms;
-    /** Who the floor tapped on each board day, kept above the panel. */
+    /** Who the floor tapped on each board day, or whose change was refused as stale, kept above the panel. */
     readonly taps: SupplierTaps;
+    /** The day's bookings are being read again. */
+    readonly dayReading?: boolean;
   } | null;
 }): ReactElement {
   const occasion = occasionLabel(slot.eventType);
-  // The slot's layouts, read once: the sheet link and the changeover share them.
+  // The slot's layouts, one read for both: the sheet link and the changeover share it.
   const sheet = useSlotSheet(slot.eventId, room.slug, room.name, slot.kind);
   const photo = venueSlug === null ? null : roomPhoto(venueSlug, room.slug);
   // One tap at a time; the words say what happened to it (S5, D10).
@@ -444,6 +448,7 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
           actions={suppliers.actions}
           forms={suppliers.forms}
           taps={suppliers.taps}
+          dayReading={suppliers.dayReading}
         />
       )}
       {/* What the room was seen doing (S5): the latest fact, and the next

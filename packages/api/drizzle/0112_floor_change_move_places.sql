@@ -45,10 +45,10 @@
 -- writes the change feed (event pages, the Day Board, a booking move, Got it).
 -- Each step itself is quick: the new columns have no default, so no row is
 -- rewritten; the CHECK and the index each scan the table once under the lock.
--- SET LOCAL also lasts to the end of that transaction, so every later
--- statement in the batch waits at most five seconds for a lock it cannot have
--- and then fails the deploy, leaving the database as it was, rather than
--- queue the change feed behind it.
+-- The limit covers this file's statements: each waits at most five seconds
+-- for a lock it cannot have and then fails the deploy, leaving the database as
+-- it was, rather than queue the change feed behind it. It is reset at the
+-- file's end, and each later migration sets its own.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 ALTER TABLE "event_plan_changes"

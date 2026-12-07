@@ -3,10 +3,10 @@ import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep } from
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { mintRequestKey } from "../../components/requests/requests-context.js";
 import { formatInlineDay, formatWallTime, msToWallInput, wallInputToMs } from "../diary/lib/board-time.js";
-import type { DayBoundary } from "./lib/board-day.js";
+import { boardDayRange, type DayBoundary } from "./lib/board-day.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import { ARRIVAL_LATE_AFTER_MS, isLateAtDoor } from "./lib/supplier-notices.js";
-import { boardDayOf, supplierTimes, type SupplierTimes } from "./lib/supplier-times.js";
+import { boardDayOf, bookingOnBoardDay, supplierTimes, type SupplierTimes } from "./lib/supplier-times.js";
 import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
 
 // ---------------------------------------------------------------------------
@@ -18,7 +18,10 @@ import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arri
 // late on today's board, or once they left on the board's day or were tapped
 // on it, and their due line names that day. The floor marks each one arrived
 // and gone on today's board, and can undo a mistaken tap; the office adds,
-// changes and removes them. Times are typed for the board's day: one before
+// changes and removes them. A supplier of the booking due on a day it does not
+// cover (a change of its length leaves them at the time agreed) is named too,
+// from the booking's own read, for the office to change onto the day shown or
+// remove. Times are typed for the board's day: one before
 // the boundary hour is that night, so nothing is saved until the venue's
 // boundary hour is read. A change goes from the copy the form was opened on,
 // so a colleague's newer change is refused rather than overwritten; an add
@@ -34,7 +37,7 @@ import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arri
 // ---------------------------------------------------------------------------
 
 type ArrivalsActions = Pick<SupplierArrivalsApi,
-  "status" | "reading" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved">;
+  "status" | "reading" | "ofBooking" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved">;
 
 interface Draft {
   readonly supplierName: string;
@@ -62,15 +65,26 @@ type OpenForm =
   | { readonly kind: "add"; readonly key: string }
   | { readonly kind: "change"; readonly id: string; readonly revision: number; readonly name: string };
 
+/** An open form as it is kept, with the board day and booking it is for. */
+interface KeptForm {
+  readonly form: OpenForm;
+  readonly draft: Draft | null;
+  readonly boardDate: string;
+  readonly bookingId: string;
+  /** The booking's title, to say what left the day if it does. */
+  readonly bookingTitle: string;
+}
+
 /**
  * The office's open forms, kept above the booking's panel by board day and
  * booking (formKey), each with what is typed in it once anything is. A panel
  * drawn afresh, as when the board reads its day again once the venue's night
  * hours arrive, or a slot closed and opened again, opens the same form as it
  * was left, an add with the key it is saved with. A form is let go when it is
- * cancelled or its change is made.
+ * cancelled or its change is made, or once its booking has left the day
+ * (formsOffTheDay).
  */
-export type SupplierForms = Map<string, { readonly form: OpenForm; readonly draft: Draft | null }>;
+export type SupplierForms = Map<string, KeptForm>;
 
 /** One store of open forms for as long as the board is open. */
 export function useSupplierForms(): SupplierForms {
@@ -83,12 +97,74 @@ function formKey(boardDate: string, bookingId: string): string {
   return `${boardDate}|${bookingId}`;
 }
 
+/** Whether anything but space was typed into a form. */
+function anythingTyped(draft: Draft): boolean {
+  return [draft.supplierName, draft.category, draft.arrives, draft.leaves, draft.entrance, draft.contact, draft.note]
+    .some((value) => value.trim().length > 0);
+}
+
+/** What a form let go with its booking leaving the day had not saved, in the board's words. */
+export interface FormOffTheDay {
+  readonly boardDate: string;
+  readonly words: string;
+}
+
+/**
+ * Lets go of the forms kept for a board day whose booking is no longer on it
+ * (moved to another day in the Diary, cancelled, released): the panel that
+ * would have said the change was not saved closed with the booking's slot.
+ * Says what each held, for the page's left-the-day notices: a change form
+ * always, an add form when anything was typed into it. Kept, a change form
+ * would come back from its old copy if the booking came back to the day, and
+ * its Save be refused as stale.
+ */
+export function formsOffTheDay(forms: SupplierForms, boardDate: string, onTheDay: ReadonlySet<string>): readonly FormOffTheDay[] {
+  const left: FormOffTheDay[] = [];
+  for (const [key, kept] of forms) {
+    if (kept.boardDate !== boardDate || onTheDay.has(kept.bookingId)) continue;
+    forms.delete(key);
+    const gone = `${kept.bookingTitle} is no longer on this day`;
+    if (kept.form.kind === "change") {
+      left.push({ boardDate, words: `${gone}, so the change to ${kept.form.name} was not saved.` });
+    } else if (kept.draft !== null && anythingTyped(kept.draft)) {
+      const named = kept.draft.supplierName.trim();
+      left.push({ boardDate, words: `${gone}, so ${named.length > 0 ? named : "the supplier being added"} was not added.` });
+    }
+  }
+  return left;
+}
+
+/**
+ * A form let go when its booking left the day, said among the page's
+ * left-the-day notices until put away. Its words are its OK's description,
+ * and the list's live region says them as the notice arrives. The closing
+ * panel took the keyboard's place with it: it comes here, unless it had gone
+ * elsewhere.
+ */
+export function FormLeftTheDay({ words, onDismiss }: { readonly words: string; readonly onDismiss: () => void }): ReactElement {
+  const id = useId();
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) okRef.current?.focus();
+  }, []);
+  return (
+    <div className="dayboard-notice dayboard-moved-off">
+      <p className="dayboard-moved-off-head" id={id}>{words}</p>
+      <button ref={okRef} type="button" className="dayboard-button dayboard-moved-off-ack" aria-describedby={id} onClick={onDismiss}>OK</button>
+    </div>
+  );
+}
+
 /**
  * Who the floor has tapped on each board day (marked in or gone, or a mark
  * taken back), by arrival id, kept above the booking's panel as the open forms
  * are: a supplier from another day keeps their row, and its Undo, for the rest
  * of the board's day, however often the panel is closed and drawn again, so a
- * mistaken tap can still be put right. The next board day starts with none.
+ * mistaken tap can still be put right. So does one whose change the office
+ * was refused there as made from an older copy, so the refusal has its row to
+ * be said beside. The next board day starts with none, and a page loaded
+ * afresh with none: they last as long as the page.
  */
 export type SupplierTaps = Map<string, ReadonlySet<string>>;
 
@@ -275,7 +351,7 @@ function tapSaid(name: string, act: "step" | "undo", which: SupplierArrivalStep)
 /** What the panel has open: the add form, a change form, or neither. */
 type Editing = OpenForm | null;
 
-export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, boundary, timeZone, nowMs, today, canPlan, canMark, actions, forms, taps }: {
+export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, boundary, timeZone, nowMs, today, canPlan, canMark, actions, forms, taps, dayReading = false }: {
   readonly slot: DayBoardSlot;
   readonly arrivals: readonly SupplierArrival[];
   /** The board's day, YYYY-MM-DD on the venue's clock: new times are typed for it. */
@@ -297,20 +373,23 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   readonly forms: SupplierForms;
   /** Who was tapped on each board day, kept above the panel: one drawn afresh keeps their rows. */
   readonly taps: SupplierTaps;
+  /** The day's bookings are being read again: a supplier no read holds may be leaving with their booking. */
+  readonly dayReading?: boolean;
 }): ReactElement | null {
   // The form open here is this board day's and booking's, kept above the
   // panel, so a panel drawn afresh opens it again with what was typed.
   const keptAt = formKey(boardDate, slot.bookingId);
   const kept = forms.get(keptAt);
   const [editing, setOpen] = useState<Editing>(() => kept?.form ?? null);
+  const keeping = (form: OpenForm, draft: Draft | null): KeptForm => ({ form, draft, boardDate, bookingId: slot.bookingId, bookingTitle: slot.title });
   const setEditing = (next: Editing): void => {
     if (next === null) forms.delete(keptAt);
-    else forms.set(keptAt, { form: next, draft: null });
+    else forms.set(keptAt, keeping(next, null));
     setOpen(next);
   };
   /** What is typed in the open form, kept with it while it is the one open. */
   const keepDraft = (form: OpenForm) => (draft: Draft): void => {
-    if (forms.get(keptAt)?.form === form) forms.set(keptAt, { form, draft });
+    if (forms.get(keptAt)?.form === form) forms.set(keptAt, keeping(form, draft));
   };
   /** What was typed in a form before the panel was drawn afresh, if anything. */
   const typed = (form: OpenForm): Draft | null => (kept?.form === form ? kept.draft : null);
@@ -318,10 +397,16 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // The control each arrival's tap went from, so its own button shows the work.
   const [working, setWorking] = useState<ReadonlyMap<string, string>>(new Map());
   const [said, setSaid] = useState("");
-  // Anyone tapped on this board's day, from this panel or one drawn before it
-  // that day (kept above the panel), so a supplier from another day keeps
-  // their row, and its Undo, after the tap.
-  const [tappedToday, setTappedToday] = useState<ReadonlySet<string>>(() => taps.get(boardDate) ?? new Set());
+  // Anyone tapped on this board's day, or whose change was refused as stale,
+  // from this panel or one drawn before it that day (kept above the panel),
+  // so a supplier from another day keeps their row, and its Undo or refusal.
+  const [keptToday, setKeptToday] = useState<ReadonlySet<string>>(() => taps.get(boardDate) ?? new Set());
+  /** Keeps a supplier's row for the rest of this board's day, above the panel. */
+  const keepRow = (id: string): void => {
+    const kept = new Set(taps.get(boardDate) ?? []).add(id);
+    taps.set(boardDate, kept);
+    setKeptToday(kept);
+  };
   // The arrival whose change is on its way: its own answer closes the form.
   const [saving, setSaving] = useState<string | null>(null);
   const [retried, setRetried] = useState(false);
@@ -352,7 +437,8 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // left on this day, or was tapped on it: a Gone or an Undo made on this
   // board keeps its row, so a mistaken tap can be taken back. And the
   // supplier whose change form is open, while they are read: a row does not
-  // leave from beneath what is being typed into it.
+  // leave from beneath what is being typed into it; nor, refused as stale,
+  // from beneath its refusal.
   const boardDayOfIso = (iso: string): string => boardDayOf(Date.parse(iso), dayBoundaryHour, timeZone);
   const dueDay = (arrival: SupplierArrival): string => boardDayOfIso(arrival.arrivesAt);
   const changing = editing?.kind === "change" ? editing : null;
@@ -360,16 +446,38 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     || (arrival.arrivedAt !== null && arrival.leftAt === null)
     || (today && isLateAtDoor(arrival, nowMs))
     || (arrival.leftAt !== null && boardDayOfIso(arrival.leftAt) === boardDate)
-    || tappedToday.has(arrival.id)
+    || keptToday.has(arrival.id)
     || changing?.id === arrival.id);
 
-  // A change form open on a supplier that a read which stands no longer holds
-  // (a colleague removed them, a move took them off the day, their booking
-  // left the board) closes; the booking's line says the change was not saved,
+  // This booking's suppliers due on a day it does not cover: a change of its
+  // length leaves a supplier at the time agreed with them (Blake, 7 December
+  // 2026), where no day's panel finds them. Named on each of the booking's
+  // days, from the booking's own read, for the office to put on the day shown
+  // or remove; once the venue's night hours are read, as they say which board
+  // day a time falls on. Anyone marked in is a fact of the day they came, and
+  // is not named here.
+  const ofBooking = actions.ofBooking?.bookingId === slot.bookingId ? actions.ofBooking : null;
+  const elsewhere = ofBooking === null || boundary !== "known" ? [] : ofBooking.arrivals.filter((arrival) => arrival.arrivedAt === null
+    && !shown.some((item) => item.id === arrival.id)
+    && !bookingOnBoardDay(slot, dueDay(arrival), dayBoundaryHour, timeZone));
+
+  // A change form open on a supplier that reads which stand no longer hold
+  // (a colleague removed them, a move took them off the day while the booking
+  // stays on it) closes; the booking's line says the change was not saved,
   // and the keyboard goes to "Add a supplier". Not while its own Save is out,
-  // whose answer closes it, nor from a read that failed or is not in yet.
-  const lost = changing !== null && actions.status === "ready" && saving !== changing.id
-    && !arrivals.some((arrival) => arrival.id === changing.id) ? changing : null;
+  // whose answer closes it; nor while the day's read has failed or is not in,
+  // or the booking's first read is not in. Not while the day's bookings are
+  // read again (`dayReading`) either: a booking leaving the day takes this
+  // panel with its slot, and the page says so instead (formsOffTheDay). And
+  // not while the two reads, landing apart, disagree: the booking's holding
+  // the supplier due within the day's read, which does not hold them.
+  const dayRead = boardDayRange(wallInputToMs(`${boardDate}T12:00`, timeZone) ?? nowMs, dayBoundaryHour, timeZone);
+  const heldByDay = changing !== null && arrivals.some((arrival) => arrival.id === changing.id);
+  const readsDisagree = changing !== null && !heldByDay && ofBooking !== null && ofBooking.arrivals.some((arrival) => arrival.id === changing.id
+    && Date.parse(arrival.arrivesAt) >= dayRead.fromMs && Date.parse(arrival.arrivesAt) < dayRead.toMs);
+  const bookingReadPending = actions.ofBooking !== null && (ofBooking === null || ofBooking.status === "loading");
+  const lost = changing !== null && actions.status === "ready" && !dayReading && !bookingReadPending && !readsDisagree
+    && saving !== changing.id && !heldByDay && !elsewhere.some((arrival) => arrival.id === changing.id) ? changing : null;
   useEffect(() => {
     if (lost === null) return;
     setEditing(null);
@@ -379,7 +487,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
 
   const bookingKey = newArrivalKey(slot.bookingId);
   // Nothing for the floor to see, unless the booking has a refusal to say.
-  if (shown.length === 0 && !canPlan && (actions.status === "ready" || actions.status === "idle")
+  if (shown.length === 0 && elsewhere.length === 0 && !canPlan && (actions.status === "ready" || actions.status === "idle")
     && actions.failures.get(bookingKey) === undefined) return null;
   const time = (iso: string): string => formatWallTime(Date.parse(iso), timeZone);
   const shows = (id: string, what: string): boolean => actions.busy.has(id) && working.get(id) === what;
@@ -393,14 +501,145 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const tap = (arrival: SupplierArrival, act: "step" | "undo", which: SupplierArrivalStep): void => {
     if (inFlight(arrival.id)) return;
     begin(arrival.id, act === "step" ? which : `undo-${which}`);
-    const tapped = new Set(taps.get(boardDate) ?? []).add(arrival.id);
-    taps.set(boardDate, tapped);
-    setTappedToday(tapped);
+    keepRow(arrival.id);
     void (act === "step" ? actions.step : actions.undo)(arrival, which).then((outcome) => {
       end(arrival.id);
       if (outcome === "saved") setSaid(tapSaid(arrival.supplierName, act, which));
       keepFocus(outcome === "gone" ? ADD_TARGET : arrival.id);
     });
+  };
+
+  /** One supplier's row: due on the board's day, or kept on it; or, `elsewhereDue`, due on a day the booking does not cover. */
+  const row = (arrival: SupplierArrival, elsewhereDue: boolean): ReactElement => {
+    const busy = inFlight(arrival.id);
+    const door = doorWords(arrival, { nowMs, today, current, dayBoundaryHour, timeZone });
+    const opened = editing?.kind === "change" && editing.id === arrival.id ? editing : null;
+    // Due on another day than the board's: the line says which, after the
+    // time it is about. A stay that runs into a later night names that too.
+    const otherDay = dueDay(arrival) === boardDate ? "" : ` on ${formatInlineDay(Date.parse(arrival.arrivesAt), nowMs, timeZone)}`;
+    const leaveDay = arrival.leavesBy === null || boardDayOfIso(arrival.leavesBy) === dueDay(arrival)
+      ? "" : ` on ${formatInlineDay(Date.parse(arrival.leavesBy), nowMs, timeZone)}`;
+    // The door is marked on the board's own day: a supplier due on a day the
+    // booking does not cover is the office's to put right, and offers none.
+    const marks = canMark && !elsewhereDue;
+    return (
+      <li key={arrival.id} className={opened === null ? "dayboard-supplier" : undefined} data-arrival={arrival.id} tabIndex={-1}>
+        {opened !== null ? (
+          <SupplierForm
+            title={`Change ${arrival.supplierName}`}
+            initial={typed(opened) ?? draftOf(arrival, timeZone)}
+            restored={typed(opened) !== null}
+            onDraft={keepDraft(opened)}
+            // Due on a day the booking does not cover: the times are typed for
+            // the day shown, as the form says back before anything is saved.
+            boardDay={elsewhereDue ? boardDate : dueDay(arrival)}
+            dayBoundaryHour={dayBoundaryHour}
+            boundary={boundary}
+            timeZone={timeZone}
+            nowMs={nowMs}
+            busy={busy}
+            submitLabel="Save"
+            onSubmit={(fields) => {
+              // From the copy the form opened on: a colleague's change since is refused.
+              setSaving(arrival.id);
+              void actions.change(arrival, opened.revision, fields).then((outcome) => {
+                setSaving(null);
+                if (outcome === "failed") return;
+                // Refused as stale: the row stays, as it now stands, for its
+                // refusal to be said beside it, though only the form kept it.
+                if (outcome === "stale") keepRow(arrival.id);
+                setEditing(null);
+                if (outcome === "saved") setSaid(`${fields.supplierName} saved.`);
+                // Gone from the board: why is said against the booking, beside "Add a supplier".
+                keepFocus(outcome === "gone" ? ADD_TARGET : `change:${arrival.id}`);
+              });
+            }}
+            onCancel={() => { setEditing(null); keepFocus(`change:${arrival.id}`); }}
+          />
+        ) : (
+          <>
+            <p className="dayboard-supplier-name">
+              <strong>{arrival.supplierName}</strong>
+              {arrival.category !== null && <span className="dayboard-supplier-kind"> · {arrival.category}</span>}
+            </p>
+            <p className="dayboard-supplier-when">
+              {elsewhereDue
+                ? `Due ${formatInlineDay(Date.parse(arrival.arrivesAt), nowMs, timeZone)} at ${time(arrival.arrivesAt)}${arrival.leavesBy === null ? "" : `–${time(arrival.leavesBy)}${leaveDay}`}, a day this booking does not cover`
+                : arrival.leavesBy === null
+                  ? `From ${time(arrival.arrivesAt)}${otherDay}`
+                  : `${time(arrival.arrivesAt)}${otherDay}–${time(arrival.leavesBy)}${leaveDay}`}
+              {arrival.entrance !== null && ` · ${arrival.entrance}`}
+            </p>
+            {(arrival.contact !== null || arrival.note !== null) && (
+              <p className="dayboard-supplier-note">{[arrival.contact, arrival.note].filter((part) => part !== null).join(" · ")}</p>
+            )}
+            {door !== null && <p className={`dayboard-supplier-door${door.late ? " is-late" : ""}`}>{door.words}</p>}
+            {(marks || canPlan) && (
+              <div className="dayboard-supplier-actions">
+                {marks && arrival.arrivedAt === null && (
+                  <button type="button" className="dayboard-seen-button" aria-busy={shows(arrival.id, "arrived")} aria-disabled={busy}
+                    aria-label={`Mark ${arrival.supplierName} arrived`}
+                    onClick={() => { tap(arrival, "step", "arrived"); }}>
+                    {shows(arrival.id, "arrived") && <ActivityIndicator size={14} />}Arrived
+                  </button>
+                )}
+                {marks && arrival.arrivedAt !== null && arrival.leftAt === null && (
+                  <>
+                    <button type="button" className="dayboard-seen-button" aria-busy={shows(arrival.id, "left")} aria-disabled={busy}
+                      aria-label={`Mark ${arrival.supplierName} gone`}
+                      onClick={() => { tap(arrival, "step", "left"); }}>
+                      {shows(arrival.id, "left") && <ActivityIndicator size={14} />}Gone
+                    </button>
+                    <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "undo-arrived")} aria-disabled={busy}
+                      aria-label={`Undo: ${arrival.supplierName} marked in`}
+                      onClick={() => { tap(arrival, "undo", "arrived"); }}>
+                      {shows(arrival.id, "undo-arrived") && <ActivityIndicator size={14} />}Undo
+                    </button>
+                  </>
+                )}
+                {marks && arrival.leftAt !== null && (
+                  <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "undo-left")} aria-disabled={busy}
+                    aria-label={`Undo: ${arrival.supplierName} marked gone`}
+                    onClick={() => { tap(arrival, "undo", "left"); }}>
+                    {shows(arrival.id, "undo-left") && <ActivityIndicator size={14} />}Undo
+                  </button>
+                )}
+                {canPlan && removing !== arrival.id && (
+                  <>
+                    <button type="button" className="dayboard-text-button" aria-label={`Change ${arrival.supplierName}`} data-focus={`change:${arrival.id}`}
+                      onClick={() => { setEditing({ kind: "change", id: arrival.id, revision: arrival.revision, name: arrival.supplierName }); }}>Change</button>
+                    <button type="button" className="dayboard-text-button" aria-label={`Remove ${arrival.supplierName}`} data-focus={`remove:${arrival.id}`}
+                      onClick={() => { setRemoving(arrival.id); keepFocus(`keep:${arrival.id}`); }}>Remove</button>
+                  </>
+                )}
+                {canPlan && removing === arrival.id && (
+                  <span className="dayboard-supplier-confirm" role="group" aria-label={`Remove ${arrival.supplierName}?`}>
+                    Remove {arrival.supplierName}?
+                    <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "remove")} aria-disabled={busy}
+                      onClick={() => {
+                        if (inFlight(arrival.id)) return;
+                        begin(arrival.id, "remove");
+                        void actions.remove(arrival).then((outcome) => {
+                          end(arrival.id);
+                          if (outcome === "failed") return;
+                          setRemoving(null);
+                          if (outcome === "saved") setSaid(`${arrival.supplierName} removed.`);
+                          keepFocus(outcome === "saved" || outcome === "gone" ? ADD_TARGET : `remove:${arrival.id}`);
+                        });
+                      }}>
+                      {shows(arrival.id, "remove") && <ActivityIndicator size={14} />}Remove
+                    </button>
+                    <button type="button" className="dayboard-text-button" data-focus={`keep:${arrival.id}`}
+                      onClick={() => { setRemoving(null); keepFocus(`remove:${arrival.id}`); }}>Keep</button>
+                  </span>
+                )}
+              </div>
+            )}
+          </>
+        )}
+        <p className="dayboard-supplier-problem" role="status">{actions.failures.get(arrival.id) ?? ""}</p>
+      </li>
+    );
   };
 
   return (
@@ -423,129 +662,10 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
           {today ? "No suppliers are due today for this booking." : `No suppliers are due for this booking on ${boardDay}.`}
         </p>
       )}
-      {shown.length > 0 && (
-        <ul className="dayboard-supplier-list">
-          {shown.map((arrival) => {
-            const busy = inFlight(arrival.id);
-            const door = doorWords(arrival, { nowMs, today, current, dayBoundaryHour, timeZone });
-            const opened = editing?.kind === "change" && editing.id === arrival.id ? editing : null;
-            // Due on another day than the board's: the line says which, after the
-            // time it is about. A stay that runs into a later night names that too.
-            const otherDay = dueDay(arrival) === boardDate ? "" : ` on ${formatInlineDay(Date.parse(arrival.arrivesAt), nowMs, timeZone)}`;
-            const leaveDay = arrival.leavesBy === null || boardDayOfIso(arrival.leavesBy) === dueDay(arrival)
-              ? "" : ` on ${formatInlineDay(Date.parse(arrival.leavesBy), nowMs, timeZone)}`;
-            return (
-              <li key={arrival.id} className={opened === null ? "dayboard-supplier" : undefined} data-arrival={arrival.id} tabIndex={-1}>
-                {opened !== null ? (
-                  <SupplierForm
-                    title={`Change ${arrival.supplierName}`}
-                    initial={typed(opened) ?? draftOf(arrival, timeZone)}
-                    restored={typed(opened) !== null}
-                    onDraft={keepDraft(opened)}
-                    boardDay={dueDay(arrival)}
-                    dayBoundaryHour={dayBoundaryHour}
-                    boundary={boundary}
-                    timeZone={timeZone}
-                    nowMs={nowMs}
-                    busy={busy}
-                    submitLabel="Save"
-                    onSubmit={(fields) => {
-                      // From the copy the form opened on: a colleague's change since is refused.
-                      setSaving(arrival.id);
-                      void actions.change(arrival, opened.revision, fields).then((outcome) => {
-                        setSaving(null);
-                        if (outcome === "failed") return;
-                        setEditing(null);
-                        if (outcome === "saved") setSaid(`${fields.supplierName} saved.`);
-                        // Gone from the board: why is said against the booking, beside "Add a supplier".
-                        keepFocus(outcome === "gone" ? ADD_TARGET : `change:${arrival.id}`);
-                      });
-                    }}
-                    onCancel={() => { setEditing(null); keepFocus(`change:${arrival.id}`); }}
-                  />
-                ) : (
-                  <>
-                    <p className="dayboard-supplier-name">
-                      <strong>{arrival.supplierName}</strong>
-                      {arrival.category !== null && <span className="dayboard-supplier-kind"> · {arrival.category}</span>}
-                    </p>
-                    <p className="dayboard-supplier-when">
-                      {arrival.leavesBy === null
-                        ? `From ${time(arrival.arrivesAt)}${otherDay}`
-                        : `${time(arrival.arrivesAt)}${otherDay}–${time(arrival.leavesBy)}${leaveDay}`}
-                      {arrival.entrance !== null && ` · ${arrival.entrance}`}
-                    </p>
-                    {(arrival.contact !== null || arrival.note !== null) && (
-                      <p className="dayboard-supplier-note">{[arrival.contact, arrival.note].filter((part) => part !== null).join(" · ")}</p>
-                    )}
-                    {door !== null && <p className={`dayboard-supplier-door${door.late ? " is-late" : ""}`}>{door.words}</p>}
-                    {(canMark || canPlan) && (
-                      <div className="dayboard-supplier-actions">
-                        {canMark && arrival.arrivedAt === null && (
-                          <button type="button" className="dayboard-seen-button" aria-busy={shows(arrival.id, "arrived")} aria-disabled={busy}
-                            aria-label={`Mark ${arrival.supplierName} arrived`}
-                            onClick={() => { tap(arrival, "step", "arrived"); }}>
-                            {shows(arrival.id, "arrived") && <ActivityIndicator size={14} />}Arrived
-                          </button>
-                        )}
-                        {canMark && arrival.arrivedAt !== null && arrival.leftAt === null && (
-                          <>
-                            <button type="button" className="dayboard-seen-button" aria-busy={shows(arrival.id, "left")} aria-disabled={busy}
-                              aria-label={`Mark ${arrival.supplierName} gone`}
-                              onClick={() => { tap(arrival, "step", "left"); }}>
-                              {shows(arrival.id, "left") && <ActivityIndicator size={14} />}Gone
-                            </button>
-                            <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "undo-arrived")} aria-disabled={busy}
-                              aria-label={`Undo: ${arrival.supplierName} marked in`}
-                              onClick={() => { tap(arrival, "undo", "arrived"); }}>
-                              {shows(arrival.id, "undo-arrived") && <ActivityIndicator size={14} />}Undo
-                            </button>
-                          </>
-                        )}
-                        {canMark && arrival.leftAt !== null && (
-                          <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "undo-left")} aria-disabled={busy}
-                            aria-label={`Undo: ${arrival.supplierName} marked gone`}
-                            onClick={() => { tap(arrival, "undo", "left"); }}>
-                            {shows(arrival.id, "undo-left") && <ActivityIndicator size={14} />}Undo
-                          </button>
-                        )}
-                        {canPlan && removing !== arrival.id && (
-                          <>
-                            <button type="button" className="dayboard-text-button" aria-label={`Change ${arrival.supplierName}`} data-focus={`change:${arrival.id}`}
-                              onClick={() => { setEditing({ kind: "change", id: arrival.id, revision: arrival.revision, name: arrival.supplierName }); }}>Change</button>
-                            <button type="button" className="dayboard-text-button" aria-label={`Remove ${arrival.supplierName}`} data-focus={`remove:${arrival.id}`}
-                              onClick={() => { setRemoving(arrival.id); keepFocus(`keep:${arrival.id}`); }}>Remove</button>
-                          </>
-                        )}
-                        {canPlan && removing === arrival.id && (
-                          <span className="dayboard-supplier-confirm" role="group" aria-label={`Remove ${arrival.supplierName}?`}>
-                            Remove {arrival.supplierName}?
-                            <button type="button" className="dayboard-text-button" aria-busy={shows(arrival.id, "remove")} aria-disabled={busy}
-                              onClick={() => {
-                                if (inFlight(arrival.id)) return;
-                                begin(arrival.id, "remove");
-                                void actions.remove(arrival).then((outcome) => {
-                                  end(arrival.id);
-                                  if (outcome === "failed") return;
-                                  setRemoving(null);
-                                  if (outcome === "saved") setSaid(`${arrival.supplierName} removed.`);
-                                  keepFocus(outcome === "saved" || outcome === "gone" ? ADD_TARGET : `remove:${arrival.id}`);
-                                });
-                              }}>
-                              {shows(arrival.id, "remove") && <ActivityIndicator size={14} />}Remove
-                            </button>
-                            <button type="button" className="dayboard-text-button" data-focus={`keep:${arrival.id}`}
-                              onClick={() => { setRemoving(null); keepFocus(`remove:${arrival.id}`); }}>Keep</button>
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-                <p className="dayboard-supplier-problem" role="status">{actions.failures.get(arrival.id) ?? ""}</p>
-              </li>
-            );
-          })}
+      {shown.length > 0 && <ul className="dayboard-supplier-list">{shown.map((arrival) => row(arrival, false))}</ul>}
+      {elsewhere.length > 0 && (
+        <ul className="dayboard-supplier-list" aria-label="Due on days this booking does not cover">
+          {elsewhere.map((arrival) => row(arrival, true))}
         </ul>
       )}
       {canPlan && adding !== null && (

@@ -222,8 +222,8 @@ export async function proposeWindowCore(
         await syncEventStatus(tx, eventId);
         // Its suppliers' planned times follow the hold from where it stood
         // under the lock, not from the read before the transaction, by the
-        // Diary's rule (plannedAfterMove): moved whole, they move with it, and
-        // a change of length moves none of them.
+        // Diary's rule (plannedAfterMove): moved whole, they move with it, a
+        // change of length moves none of them, and one marked in stays put.
         await moveArrivalsWithBooking(tx, lockedHold.id, { startsAt: lockedHold.startsAt, endsAt: lockedHold.endsAt }, { startsAt, endsAt });
         // And the floor is told, as it is of a Diary move (booking-move-feed.ts).
         await recordBookingMove(tx, {

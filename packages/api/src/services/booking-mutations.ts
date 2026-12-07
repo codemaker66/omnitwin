@@ -15,7 +15,7 @@ import {
   type TransitionBookingInput,
   type UpdateBookingInput,
 } from "@omnitwin/types";
-import { bookings, bookingStatusHistory, spaces, users } from "../db/schema.js";
+import { bookings, bookingStatusHistory, events, spaces, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canReadDiary } from "../utils/query.js";
@@ -541,6 +541,17 @@ async function updateBookingLocked(
     };
   }
 
+  // A booking moved to another event touches both: the fold takes the one it
+  // lands on and the status sync takes both. Both are taken here, the lower id
+  // first, as syncEventStatuses orders them, before either's changes are read:
+  // otherwise a move into the higher event, holding it, waits for the lower one
+  // that a plain re-bind between the same two holds while it waits for the
+  // higher (a deadlock, answered 500).
+  if (next.eventId !== row.eventId) {
+    const touched = [row.eventId, next.eventId].filter((id): id is string => id !== null);
+    await conn.select({ id: events.id }).from(events).where(inArray(events.id, touched)).orderBy(asc(events.id)).for("no key update");
+  }
+
   const [updated] = await conn
     .update(bookings)
     .set({ ...next, updatedAt: new Date() })
@@ -561,8 +572,8 @@ async function updateBookingLocked(
     || updated.endsAt.getTime() !== row.endsAt.getTime();
   const roomChanged = updated.spaceId !== row.spaceId;
   // Its suppliers' planned times follow it: moved whole, they move with it;
-  // a change of length moves none of them
-  // (plannedAfterMove, services/supplier-arrivals.ts).
+  // a change of length moves none of them; one marked in stays on the day
+  // they came (plannedAfterMove, services/supplier-arrivals.ts).
   await moveArrivalsWithBooking(conn, row.id, { startsAt: row.startsAt, endsAt: row.endsAt }, { startsAt: updated.startsAt, endsAt: updated.endsAt });
   if (row.eventId !== null && updated.eventId === row.eventId && (timesChanged || roomChanged)) {
     await movePhasesWithBooking(conn, {
