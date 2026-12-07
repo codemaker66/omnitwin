@@ -2668,7 +2668,7 @@ describe("DayBoardPage: who comes to the building", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const section = await screen.findByRole("region", { name: "Suppliers" });
     const elsewhere = await within(section).findByRole("list", { name: "Due on days this booking does not cover" });
-    const due = `Due ${formatInlineDay(yesterday, Date.now(), "Europe/London")} at ${msToWallInput(yesterday, "Europe/London").slice(11, 16)}, a day this booking does not cover`;
+    const due = `Due ${formatInlineDay(yesterday, Date.now(), "Europe/London")} at ${msToWallInput(yesterday, "Europe/London").slice(11, 16)}, before this booking’s first day`;
     expect(within(elsewhere).getByText(due)).toBeTruthy();
     expect(within(elsewhere).getByRole("button", { name: "Change Clyde Staging" })).toBeTruthy();
     expect(within(elsewhere).getByRole("button", { name: "Remove Clyde Staging" })).toBeTruthy();

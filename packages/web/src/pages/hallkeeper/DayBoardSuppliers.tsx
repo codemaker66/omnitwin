@@ -342,6 +342,11 @@ function doorWords(
   return null;
 }
 
+/** "Friday": the weekday of a board day, YYYY-MM-DD. */
+function weekdayOf(day: string): string {
+  return new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" }).format(new Date(`${day}T12:00:00.000Z`));
+}
+
 /** What a screen reader hears once a tap is made. */
 function tapSaid(name: string, act: "step" | "undo", which: SupplierArrivalStep): string {
   const mark = which === "arrived" ? "in" : "gone";
@@ -457,9 +462,11 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // day a time falls on. Anyone marked in is a fact of the day they came, and
   // is not named here.
   const ofBooking = actions.ofBooking?.bookingId === slot.bookingId ? actions.ofBooking : null;
+  // The booking's hours, as the board has them.
+  const bookingSpan = { startsAtMs: slot.startsAtMs, endsAtMs: slot.endsAtMs };
   const elsewhere = ofBooking === null || boundary !== "known" ? [] : ofBooking.arrivals.filter((arrival) => arrival.arrivedAt === null
     && !shown.some((item) => item.id === arrival.id)
-    && !bookingOnBoardDay(slot, dueDay(arrival), dayBoundaryHour, timeZone));
+    && !bookingOnBoardDay(bookingSpan, dueDay(arrival), dayBoundaryHour, timeZone));
 
   // A change form open on a supplier that reads which stand no longer hold
   // (a colleague removed them, a move took them off the day while the booking
@@ -519,6 +526,19 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     const otherDay = dueDay(arrival) === boardDate ? "" : ` on ${formatInlineDay(Date.parse(arrival.arrivesAt), nowMs, timeZone)}`;
     const leaveDay = arrival.leavesBy === null || boardDayOfIso(arrival.leavesBy) === dueDay(arrival)
       ? "" : ` on ${formatInlineDay(Date.parse(arrival.leavesBy), nowMs, timeZone)}`;
+    // Due on a day the booking does not cover: said by that day, the night
+    // before's board named for a time in the small hours, which the calendar
+    // dates a day later, and by the side of the booking it falls on.
+    const uncoveredDue = (): string => {
+      const dueMs = Date.parse(arrival.arrivesAt);
+      const date = (ms: number): string => msToWallInput(ms, timeZone).slice(0, 10);
+      const leaves = arrival.leavesBy === null ? ""
+        : `–${time(arrival.leavesBy)}${date(Date.parse(arrival.leavesBy)) === date(dueMs) ? "" : ` on ${formatInlineDay(Date.parse(arrival.leavesBy), nowMs, timeZone)}`}`;
+      const when = date(dueMs) === dueDay(arrival)
+        ? `Due ${formatInlineDay(dueMs, nowMs, timeZone)} at ${time(arrival.arrivesAt)}${leaves}`
+        : `Due ${time(arrival.arrivesAt)}${leaves} on ${formatInlineDay(dueMs, nowMs, timeZone)} (${weekdayOf(dueDay(arrival))} night’s board)`;
+      return `${when}, ${dueMs < bookingSpan.startsAtMs ? "before this booking’s first day" : "after this booking’s last day"}`;
+    };
     // The door is marked on the board's own day: a supplier due on a day the
     // booking does not cover is the office's to put right, and offers none.
     const marks = canMark && !elsewhereDue;
@@ -564,7 +584,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
             </p>
             <p className="dayboard-supplier-when">
               {elsewhereDue
-                ? `Due ${formatInlineDay(Date.parse(arrival.arrivesAt), nowMs, timeZone)} at ${time(arrival.arrivesAt)}${arrival.leavesBy === null ? "" : `–${time(arrival.leavesBy)}${leaveDay}`}, a day this booking does not cover`
+                ? uncoveredDue()
                 : arrival.leavesBy === null
                   ? `From ${time(arrival.arrivesAt)}${otherDay}`
                   : `${time(arrival.arrivesAt)}${otherDay}–${time(arrival.leavesBy)}${leaveDay}`}

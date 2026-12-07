@@ -757,7 +757,7 @@ describe("SuppliersSection: a supplier due on a day the booking does not cover",
   it("names them on the booking's panel, and lets the office put them on the day shown", async () => {
     const { api } = show({ slot: FAIR, arrivals: [arrival()], canPlan: true, api: actions({ ofBooking: ofBooking([crew, arrival()]) }) });
     const item = itemOf("Clyde Staging");
-    expect(within(item).getByText("Due Fri 13 Nov at 10:00–13:00, a day this booking does not cover")).toBeTruthy();
+    expect(within(item).getByText("Due Fri 13 Nov at 10:00–13:00, before this booking’s first day")).toBeTruthy();
     expect(screen.getByRole("list", { name: "Due on days this booking does not cover" })).toBeTruthy();
     // The band, due on the day shown, is named once, in its own place.
     expect(screen.getAllByText("The Kelvin Reelers")).toHaveLength(1);
@@ -768,6 +768,17 @@ describe("SuppliersSection: a supplier due on a day the booking does not cover",
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(api.change).toHaveBeenCalledTimes(1); });
     expect(api.change).toHaveBeenCalledWith(expect.objectContaining({ id: CREW }), 1, expect.objectContaining({ arrivesAt: at("10:00"), leavesBy: at("13:00") }));
+  });
+
+  it("names the board day of one due in the small hours, and says whether they fall before the booking or after it", () => {
+    // An exhibition from Friday 20:00 to Sunday 18:00 whose start alone moved to Saturday 08:00:
+    // its overnight crew, due at Saturday 01:00, is on Friday night's board, which it no longer reaches.
+    const exhibition = { bookingId: SLOT.bookingId, startsAtMs: Date.parse(at("08:00")), endsAtMs: Date.parse(at("18:00", "15")) } as DayBoardSlot;
+    const overnight = arrival({ id: CREW, supplierName: "Clyde Staging", category: null, arrivesAt: at("01:00"), leavesBy: at("05:00"), entrance: null, contact: null, note: null });
+    const after = arrival({ id: FLOWERS, supplierName: "Govan Hire (collection)", category: null, arrivesAt: at("10:00", "16"), leavesBy: null, entrance: null, contact: null, note: null });
+    show({ slot: exhibition, canPlan: true, api: actions({ ofBooking: ofBooking([overnight, after]) }) });
+    expect(within(itemOf("Clyde Staging")).getByText("Due 01:00–05:00 on Sat 14 Nov (Friday night’s board), before this booking’s first day")).toBeTruthy();
+    expect(within(itemOf("Govan Hire (collection)")).getByText("Due Mon 16 Nov at 10:00, after this booking’s last day")).toBeTruthy();
   });
 
   it("lets the office remove them", async () => {

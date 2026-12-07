@@ -154,11 +154,15 @@ arrival is the floor's record of the door.
   none but anyone still in, and another venue's booking reads as having none).
   On each of the booking's days its panel names every supplier nobody has
   marked in whose board day the booking is not on, as the board reads a day
-  (its date's midnight to the next boundary hour, any booking overlapping it):
-  "Due Thu 12 Nov at 07:00, a day this booking does not cover". The office's
-  Change types their times for the day shown, as its form says back, and
-  Remove takes them off; the floor sees them, with no door to mark. Anyone
-  marked in is a fact of the day they came and is not named there.
+  (its date's midnight to the next boundary hour, any booking overlapping it),
+  by that day and the side of the booking it falls on: "Due Thu 12 Nov at
+  07:00, before this booking’s first day". A time in the small hours names the
+  night before's board it belongs to, as the calendar dates it a day later:
+  "Due 01:00–05:00 on Sat 14 Nov (Friday night’s board), before this
+  booking’s first day". The office's Change types their times for the day
+  shown, as its form says back, and Remove takes them off; the floor sees
+  them, with no door to mark. Anyone marked in is a fact of the day they came
+  and is not named there.
 - **Open forms.** The office's open add or change form, with what is typed in
   it and an add's key, is kept above the panel for its board day and booking
   (`useSupplierForms`, held by the page). A panel drawn afresh, as when the
