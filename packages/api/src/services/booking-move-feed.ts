@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, notExists, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   toEventPlanAudienceRole,
@@ -378,8 +378,9 @@ interface UntoldRun {
  * move into the past), still holds where the floor last knew the booking.
  * While the booking stands somewhere else than that, the run goes on: the next
  * move is told from that place, and a move back to it is told from the last
- * place the floor was shown in the run, if it was shown one. Null when the
- * floor acknowledged the latest move, or the booking is back where it knew it.
+ * place other than that one the floor was shown in the run, if it was shown
+ * one. Null when the floor acknowledged the latest move, or the booking is
+ * back where it knew it.
  */
 async function untoldRun(db: Connection, input: BookingMoveInput): Promise<UntoldRun | null> {
   const ofThisBooking = [
@@ -408,7 +409,15 @@ async function untoldRun(db: Connection, input: BookingMoveInput): Promise<Untol
     endsAt: eventPlanChanges.moveToEndsAt,
   })
     .from(eventPlanChanges)
-    .where(and(...ofThisBooking, eq(eventPlanChanges.moveChainId, latest.chainId), eq(eventPlanChanges.moveTold, true)))
+    .where(and(...ofThisBooking, eq(eventPlanChanges.moveChainId, latest.chainId), eq(eventPlanChanges.moveTold, true),
+      // A told move back to where the floor knew it shows no place of its own:
+      // the floor was last shown the place before it, which a move back is
+      // told from again once a slip into the past has taken it off the list.
+      or(
+        ne(eventPlanChanges.moveToSpaceId, eventPlanChanges.moveKnownSpaceId),
+        ne(eventPlanChanges.moveToStartsAt, eventPlanChanges.moveKnownStartsAt),
+        ne(eventPlanChanges.moveToEndsAt, eventPlanChanges.moveKnownEndsAt),
+      )))
     .orderBy(desc(eventPlanChanges.createdAt), desc(eventPlanChanges.id))
     .limit(1);
   return {
