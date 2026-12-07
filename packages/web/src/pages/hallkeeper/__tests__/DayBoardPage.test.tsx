@@ -2466,6 +2466,21 @@ describe("DayBoardPage: who is on setup for a turn-round", () => {
     expect(within(section).getByText("Nobody is on setup for this turn-round. One setup shift is still to fill.")).toBeTruthy();
   });
 
+  it("says nobody is on setup when the day's only setup shift has been called off, not that none was planned", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // Jamie was rostered for the dinner's turn-round and has called in sick.
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [
+      { status: "cancelled", cancelledAt: new Date().toISOString(), startsAt: at(-60), endsAt: at(90) },
+    ])));
+    renderBoard();
+    const dinner = await screen.findByRole("button", { name: /^Dinner,/u });
+    await waitFor(() => { expect(dinner.textContent).toContain("Turn-round 4 h · nobody on setup"); });
+    expect(document.querySelector(".dayboard-summary")?.textContent).toContain("Grand Hall’s turn-round has nobody on setup.");
+    fireEvent.click(dinner);
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(within(section).getByText("Nobody is on setup for this turn-round.")).toBeTruthy();
+  });
+
   it("puts the crew words in the slot's spoken name, as on its face", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
     rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [{ startsAt: at(-60), endsAt: at(90) }])));
@@ -2592,6 +2607,9 @@ describe("DayBoardPage: who is on setup for a turn-round", () => {
     expect(rotaMock.mock.calls.length).toBeGreaterThan(reads);
     expect(retry.getAttribute("aria-busy")).toBe("true");
     expect(retry.getAttribute("aria-disabled")).toBe("true");
+    // aria-disabled, never disabled: a disabled button would drop the keyboard in a browser,
+    // and happy-dom keeps its focus either way, so the property itself is what is checked.
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
     expect(retry.querySelector(".vv-activity-indicator")).not.toBeNull();
     // Never disabled: the keyboard keeps its place while the rota is read.
     expect(document.activeElement).toBe(retry);
