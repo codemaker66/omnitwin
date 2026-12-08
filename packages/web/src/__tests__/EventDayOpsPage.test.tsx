@@ -2635,6 +2635,104 @@ describe("EventDayOpsPage", () => {
         .toEqual([{ status: "done", idempotencyKey: "queued-by-an-older-page" }]);
       expect(await queue.list()).toEqual([]);
     });
+
+    // A sync that lands nothing starts no other by itself. Two tabs on one
+    // device share the queue's one row per task: here the other tab writes
+    // its own press over the row while this page holds a press back for one
+    // still on its way. Once that one settles, this page's sync sends the
+    // other tab's row as it stands. An ended session (401) or a server that
+    // is down (503) keeps the row for the next sync; it is not sent again
+    // and again with no tap, nor after the page has gone.
+    describe("a sync that gets nowhere", () => {
+      /** Two queues over the device's one store: this page's, behind the
+       *  module's mocks, and another tab's. */
+      async function twoTabsOverOneStore(): Promise<{
+        readonly queue: ReturnType<typeof createEventDayQueue>;
+        readonly otherTab: ReturnType<typeof createEventDayQueue>;
+      }> {
+        const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
+        const handle = withBackend<QueuedEventDayOp>(memoryBackend());
+        const queue = actual.createEventDayQueue(handle);
+        mockEnqueueEventDayTaskStatus.mockImplementation((opsTaskId: string, input: UpdateOpsTaskStatusInput) => queue.enqueueTaskStatus(opsTaskId, input));
+        mockListPendingEventDayOps.mockImplementation(queue.list);
+        mockAckEventDayOp.mockImplementation(queue.ack);
+        mockAckEventDayOpIf.mockImplementation(queue.ackIf);
+        return { queue, otherTab: actual.createEventDayQueue(handle) };
+      }
+
+      /** Every status sent waits for its answer, which the test gives to
+       *  all that are waiting at once; a sync never runs ahead of it. */
+      function answeredByHand(): (refusal: ApiError) => Promise<void> {
+        const waiting: ((refusal: ApiError) => void)[] = [];
+        mockUpdateOpsTaskStatus.mockImplementation(() => new Promise<OpsTask>((_resolve, reject) => { waiting.push(reject); }));
+        return (refusal) => answer(() => { for (const reject of waiting.splice(0)) reject(refusal); });
+      }
+
+      function boardWithTask(status: OpsTask["status"]): EventDayOpsBoard {
+        const board = boardFixture();
+        return board.handoffPack === null ? board : { ...board, handoffPack: { ...board.handoffPack, opsTasks: [task(status)] } };
+      }
+
+      it.each([
+        ["an ended session (401)", new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED")],
+        ["a server that is down (503)", new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE")],
+      ])("sends another tab's row once a sync while it meets %s, and nothing once the page has gone", async (_answer, refusal) => {
+        const { queue, otherTab } = await twoTabsOverOneStore();
+        const refuseWaiting = answeredByHand();
+        mockGetEventDayOpsBoard.mockResolvedValue(boardWithTask("in_progress"));
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        // Done is on its way; In progress, pressed meanwhile, waits for it, queued.
+        await pressOn("Done");
+        await pressOn("Start");
+        expect(statusesSent()).toEqual(["done"]);
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+        // The other tab's press takes the task's one row.
+        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "pressed-in-the-other-tab" });
+
+        // Done is answered, which sends what waited: the other tab's row.
+        await refuseWaiting(refusal);
+        expect(statusesSent()).toEqual(["done", "blocked"]);
+        // Its answer, and any that might follow, start no other sync.
+        for (let turn = 0; turn < 5; turn += 1) await refuseWaiting(refusal);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(2);
+        // The row waits for the next sync.
+        expect((await queue.list()).map((op) => (op.kind === "task_status" ? op.input.idempotencyKey : op.kind)))
+          .toEqual(["pressed-in-the-other-tab"]);
+
+        // The page has gone: nothing more is sent.
+        cleanup();
+        for (let turn = 0; turn < 3; turn += 1) await refuseWaiting(refusal);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(2);
+      });
+
+      // The drain sends a press that waited for its replay once that replay
+      // settles; a page that has gone by then sends nothing, and the press
+      // waits in the queue for the next page's sync.
+      it("sends nothing once the page has gone, not even a press that waited for a replay on its way", async () => {
+        const queue = await realQueue();
+        const server = fakeServer({ fateOf: (status) => (status === "done" ? "fails" : "lands"), lateReplay: true });
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await pressOn("Start");
+        await answer(server.answerAll);
+        await pressOn("Done");
+        await answer(server.answerAll);
+        // Online: Done's replay is on its way when Start is pressed again, so it waits, queued.
+        act(() => { window.dispatchEvent(new Event("online")); });
+        await settle();
+        await pressOn("Start");
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+
+        cleanup();
+        await answer(server.answerReplay);
+        await answer(server.answerAll);
+
+        expect(statusesSent()).toEqual(["in_progress", "done", "done"]);
+        expect(server.status()).toBe("done");
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+      });
+    });
   });
 
   it("creates issue reports", async () => {

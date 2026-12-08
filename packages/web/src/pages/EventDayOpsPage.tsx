@@ -403,6 +403,13 @@ async function refusePress(presses: TaskPresses, opsTaskId: string, press: TaskP
   if (standing?.outcome === "unsent") await enqueueEventDayTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, standing), standing.author);
 }
 
+/** Whether a task's queued row still holds this press: another tab on the
+ *  device may have written its own press over the row since. */
+async function rowHolds(opsTaskId: string, idempotencyKey: string): Promise<boolean> {
+  return (await listPendingEventDayOps()).some((op) => op.kind === "task_status"
+    && op.opsTaskId === opsTaskId && op.input.idempotencyKey === idempotencyKey);
+}
+
 /** The person signed in now, as a queued row names them: their name, or
  *  their sign-in email when the account has no name. */
 function queueAuthor(): QueueAuthor | null {
@@ -807,20 +814,28 @@ export function EventDayOpsPage(): ReactElement {
   // The tasks whose queued row the drain is replaying now: a press made on
   // one of them meanwhile waits for that replay (setTaskStatus, R5Q1).
   const replaying = useRef<Set<string>>(new Set());
+  // Whether the board is still on screen. Once it has gone it sends nothing
+  // more and starts no drain: what is queued waits for the next board's.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const flushQueue = useCallback(() => {
-    if (draining.current) return;
+    if (draining.current || !mounted.current) return;
     draining.current = true;
     setSyncing(true);
     const drained = (): void => {
       draining.current = false;
       setSyncing(false);
-      if (!drainAgain.current) return;
+      if (!drainAgain.current || !mounted.current) return;
       drainAgain.current = false;
       flushQueueRef.current();
     };
     void (async () => {
       const queued = await listPendingEventDayOps();
       for (const op of queued) {
+        if (!mounted.current) break;
         // A fact about a room (goal 19 S5) and a step on a floor request (L9)
         // are the Day Board's to replay; they stay queued here, untouched,
         // for that screen.
@@ -842,9 +857,16 @@ export function EventDayOpsPage(): ReactElement {
               setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, answered) } : prev);
             }
             // A press made while this replay was on its way goes once this
-            // drain ends, if nothing else of the task's is on its way.
-            if (standingPress(taskPresses.current, op.opsTaskId)?.heldBack === true
-              && !(taskPresses.current.get(op.opsTaskId) ?? []).some((made) => made.outcome === "sending")) {
+            // drain ends, if nothing else of the task's is on its way, and
+            // only while the task's row is still that press: the next drain
+            // then sends it, so each drain this starts sends a press made
+            // here. Another tab may have written its own press over the row
+            // since; that row was just sent as it stands, and whatever its
+            // answer, sending it again at once has nothing new to send.
+            const standing = standingPress(taskPresses.current, op.opsTaskId);
+            if (standing?.heldBack === true
+              && !(taskPresses.current.get(op.opsTaskId) ?? []).some((made) => made.outcome === "sending")
+              && await rowHolds(op.opsTaskId, standing.input.idempotencyKey)) {
               drainAgain.current = true;
             }
             continue;
@@ -860,7 +882,7 @@ export function EventDayOpsPage(): ReactElement {
         }
       }
       refreshPendingCount();
-      if (eventId !== undefined) {
+      if (eventId !== undefined && mounted.current) {
         readAcknowledgements();
         readsIssuedRef.current += 1;
         const seq = readsIssuedRef.current;
