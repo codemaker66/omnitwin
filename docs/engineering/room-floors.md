@@ -115,30 +115,51 @@ supersedes.
 The planner draws every room from its stored outline (`resolveRoomGeometry` in
 `packages/web/src/data/room-geometries.ts`), so it places, snaps and bounds
 furniture on the floor the API judges, and an admin's edit of an outline or a
-new venue's room draws as stored. A room's name never chooses its walls:
+new venue's room draws as stored. Every room's walls are its row's, with one
+exception, the Grand Hall's, stated exactly below:
 
 - **Named presentation.** A named Trades Hall room keeps its ceiling height,
   dome and features from its entry, and only while the venue read
   (`useTradesHallVenue`) is not false. Another venue's "Saloon" is its own row
   and its own height.
-- **The Grand Hall** is the one named entry that keeps its walls, on the same
-  venue rule: its row is the measured hall rounded up to the centimetre so that
-  it contains those walls (`packages/api/src/db/grand-hall-e57.ts`), and the
-  planner draws the hall where the scan measured it.
+- **The Grand Hall.** The scan's walls (21.135 by 10.59 m, centred) are drawn
+  for a space named "Grand Hall" only while its venue read is not false and its
+  stored outline is the recorded hall: the Grand Hall's outline in
+  `TRADES_HALL_ROOMS` (`@omnitwin/types`), the one migration 0106 wrote, point
+  for point (to 1e-9) and in the same order (`isRecordedOutline`, the
+  comparison the pier runs use). That row is the measured hall rounded up to
+  the centimetre so that it contains those walls
+  (`packages/api/src/db/grand-hall-e57.ts`): the planner draws the hall where
+  the scan measured it, 2.5 mm inside the row at each end, and the API judges
+  the row. Any other row named "Grand Hall" (an admin's edit of the hall's
+  outline, a second space of that name, another venue's hall) is drawn from
+  its row, with the hall's presentation while the venue is not known to be
+  another.
 - **Pier runs** (`pierRunsFor` in `lib/room-floor.ts`) come from the room's
   record, by its slug, only while its stored outline equals the record's point
-  for point (to 1e-9) and the venue is not known to be another. An edited
-  outline, or another venue's room of the same slug, has none, and every run
-  keeps the band beyond its corners' stretch.
-- **One floor per room.** The converted walls are kept by the space's id and
-  its outline's exact text, and the floor built from them by those walls and
-  their pier runs, so a room read again hands the room store the same floor
-  object and nothing downstream recomputes.
+  for point (to 1e-9, in the record's order) and the venue read is not false
+  (Trades Hall, or still unread). An edited outline, or another venue's room of
+  the same slug, has none, and every run keeps the band beyond its corners'
+  stretch.
+- **One floor per room.** The converted walls are kept by the space's id, its
+  name, its stored height, whether its named presentation applies and its
+  outline's exact text, and the floor built from them by those walls and their
+  pier runs. So a room read again hands the room store the same floor object
+  and nothing downstream recomputes, while it is among the last 32 rooms read:
+  each read makes a room the newest, and the least recently read is dropped.
 
-The blueprint plan frames the same walls (`lib/blueprint/adapt.ts`). Each
-reader passes the venue read where it has one (the room hook, `PlannerScene`,
-the blueprint page); a caller without one is treated as Trades Hall, the
-same optimistic rule as the modelled Grand Hall.
+The blueprint plan frames the same walls (`lib/blueprint/adapt.ts`). Every
+reader passes the venue read, which `resolveRoomGeometry` and the blueprint's
+`AdaptInput` require, so the compiler names a caller that has none: the room
+hook, `PlannerScene` and the blueprint page pass `useTradesHallVenue`'s answer,
+and the planner lab passes true for its made-up Trades Hall venue. While the
+read is still out (null) a room is taken to be Trades Hall's, the same
+optimistic rule as the modelled Grand Hall.
+
+Known limits, each a follow-up: a zero-area or self-cancelling outline, which
+the API accepts, is planned on the centred rectangle of its bounds (T-814);
+`PlannerScene` styles a room named "Grand Hall" as the hall (parquet and the
+hall's ornaments) by its name alone, another venue's included (T-815).
 
 ## Rolling R2 back
 
