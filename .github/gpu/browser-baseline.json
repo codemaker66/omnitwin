@@ -977,6 +977,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These nine cases were absent from sourceRunId, sourceReports and the earlier admissions; they answer the plan's read before transport and seed invented guests, so they prove the audit's automated checks at three widths in hosted Chromium, not a screen reader, forced colours, print or a person's judgement of the pages; every current case still requires execution in the hosted browser gate. The listing covers this one spec file, all 42 of its cases, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-07",
+      "reason": "What changed on the Day Board, in a browser (T-689, the release lead's re-review of #361, FP2): with the clock fixed at 13:00, a Diary move's waiting change marks the Chamber dinner's slot, on its face and in its spoken name; the slot's panel says what changed with its Was and Now; Got it pressed from the keyboard says it is sending, stays pressable (never disabled) and keeps the keyboard while the server holds it; once it lands the changes leave, the keyboard goes to the line saying who last acknowledged a change to the event, and the mark leaves the slot; every label reads at 12 px and 4.5:1 or better.",
+      "sourceCommit": "1561ee62d0eda93dd0a05b37293fb00e3f071296",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "c418280a8e7ec60951fd2fa0d180511b06abd183b84d2626c57b80d437520e39",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "122dcf00c581d36a0bcd6e79980813d97b5b7f0c36189cef88e21141c7c480e8",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-261a9a2c3db7fdea89db"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern), so it proves the board's mark, panel, Got it and focus in hosted Chromium, not where the API places a change on a day (the floor-changes PostgreSQL suite proves that); every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -5754,6 +5768,17 @@
       "title": "the planner's paper, a seated list's table plan has named controls, landmarks, reduced motion, contrast, and focus-visible at mobile",
       "suitePath": [
         "accessibility-route-audit.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-261a9a2c3db7fdea89db",
+      "file": "day-board.spec.ts",
+      "title": "marks a Diary move on its slot, says what changed in the panel, and hands the keyboard on once Got it lands",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
