@@ -522,8 +522,9 @@ function gitEnvs(globalFile: string): GitEnvs {
   // here is the command's own setting, read after every config file, and it clears every helper they name, for any
   // URL: git applies credential settings in order, for every URL that matches. What could still add a credential (an
   // http setting, a password program), or let someone on the network path read the token (certificate checks turned
-  // off, or certificates the clone's own config trusts), is refused before any git network call
-  // (refuseOtherCredentials).
+  // off, or certificates the clone's own config trusts), or change what the push reads after delivery has asked (a file
+  // the clone's own config includes), is refused before any git network call and again immediately before the push
+  // (refusePushSettings).
   const base = {
     GIT_TERMINAL_PROMPT: "0",
     GCM_INTERACTIVE: "never",
@@ -753,12 +754,12 @@ async function ownPullRequest(ctx: Publishing, repo: string): Promise<HeadRow | 
 }
 
 /**
- * Refuses, as this PC's set-up and before any git network call, a clone whose
- * git config would make a push send a credential beside the token, or let
- * someone on the network path read it. For the URL it pushes to, and for
- * settings.repoUrl as written (git matches a URL's path by whole segments and
- * letter case), each as the push reads them, system config and includes
- * included:
+ * Refuses, as this PC's set-up, a clone whose git config would make a push send
+ * a credential beside the token, or let someone on the network path read it
+ * (refusePushSettings asks before any git network call and again immediately
+ * before the push). For the URL it pushes to, and for settings.repoUrl as
+ * written (git matches a URL's path by whole segments and letter case), each
+ * as the push reads them, system config and the files it includes included:
  * - one of CREDENTIAL_HTTP_SETTINGS, with any value, an empty one too;
  * - `http.sslVerify` false, as git reads a boolean: certificate checks off;
  * - one of TRUST_HTTP_SETTINGS, with any value, when the value the push would
@@ -806,23 +807,59 @@ async function refuseOtherCredentials(ctx: Publishing, urls: readonly string[]):
 }
 
 /**
- * R29: the publisher's own clone, clean, on a fresh `credit/<id>` at the base.
- * Refuses a folder that is not a repository of its own, that pushes anywhere
- * but settings.repoUrl, or whose push URL or git config carries a credential,
- * which the push would send beside the token, or turns off or replaces its
- * certificate checks (refuseOtherCredentials). A clone made with git's Windows
- * default (core.autocrlf=true) holds converted copies of its files; it is set
- * to false and its working tree rewritten once, so the files are the
- * repository's bytes.
+ * The keys with which a config file reads another, as git names them (section
+ * and variable lower-cased): `include.path`, and `includeIf.<condition>.path`,
+ * whose condition can name a folder on this machine. A regular expression for
+ * git, with brackets so no backslash needs quoting.
  */
-async function prepareClone(ctx: Publishing, base: string): Promise<void> {
-  const { baseBranch, repoUrl } = ctx.deps.settings;
-  if (!BRANCH_NAME.test(baseBranch)) refuseMachine(`settings.baseBranch ${baseBranch} is not a branch name`, false);
-  const where = await gitMust(ctx, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"], `${ctx.repo} is not a git repository`, false, { machine: true });
-  const [top = "", gitDir = "", common = ""] = where.split(/\r?\n/u).map((line) => line.trim());
-  const own = (await canonical(top)) === (await canonical(ctx.repo)) && (await canonical(gitDir)) === (await canonical(path.resolve(ctx.repo, common)));
-  if (!own) refuseMachine(`${ctx.repo} is not a clone of its own (it is inside, or a worktree of, another checkout)`, false);
-  // Asked as the push will see it: under the push's own config (system included), and every push URL, not the first.
+const INCLUDE_KEYS = "^include(if[.].*)?[.]path$";
+
+/**
+ * Refuses, as this PC's set-up, a clone whose own config (its local or
+ * worktree file) includes another file, with any value: what an included file
+ * holds can change after delivery has asked. An `includeIf "onbranch:..."`
+ * comes true once the clone is on credit/<id>, and a file an include names in
+ * the working tree can be added by a returned patch, which no gate reads as
+ * config. The shift's clone, made by `git clone`, needs none. An include in
+ * this PC's system config is left alone. Names the kind of key, never its
+ * value or its condition.
+ */
+async function refuseIncludes(ctx: Publishing): Promise<void> {
+  // Every include key in the files the push reads, with the scope of the file that holds it (a key in an included file
+  // takes the scope of the file that includes it), as `scope\0key\0` entries and never a value; exit 1 when there is
+  // none. The key is listed whether or not its file exists and whether or not its condition holds now.
+  const listed = await git(ctx, ["config", "-z", "--show-scope", "--name-only", "--get-regexp", INCLUDE_KEYS], ctx.envs.network);
+  if (listed.code !== 0 && listed.code !== 1) refuseMachine(`git could not read which files the clone's config includes (exit ${String(listed.code)})`, false);
+  const fields = listed.stdout.split("\0");
+  // As for the http settings: the last entry ends in a NUL, and every scope comes with its key.
+  if (fields.pop() !== "" || fields.length % 2 !== 0) refuseMachine("git's list of the files the clone's config includes could not be read", false);
+  const kinds = new Set<string>();
+  for (let index = 0; index < fields.length; index += 2) {
+    // Every scope besides the system's is the clone's own or delivery's, which includes nothing (as for the certificates).
+    if (fields[index] !== "system") kinds.add((fields[index + 1] ?? "").startsWith("includeif.") ? "includeIf.<condition>.path" : "include.path");
+  }
+  if (kinds.size > 0) {
+    refuseMachine(
+      `the clone's own git config includes another file (${[...kinds].join(" and ")}): what a push reads from it can change after delivery has asked, with the branch the clone is on or a file a patch adds, so remove it there`,
+      false,
+    );
+  }
+}
+
+/**
+ * Everything the push will read that could send it elsewhere or with more than
+ * the token, asked under the push's own config (system included): the clone's
+ * one push URL, which must be settings.repoUrl with no credential in it; no
+ * file included by the clone's own config (refuseIncludes); and
+ * refuseOtherCredentials, for that URL and settings.repoUrl. Asked in
+ * prepareClone, before any git network call, and again immediately before the
+ * push, after every gate, with the clone on credit/<id> and its working tree
+ * as the patches left it, so a setting that appears in between is refused
+ * before anything is sent.
+ */
+async function refusePushSettings(ctx: Publishing): Promise<void> {
+  const { repoUrl } = ctx.deps.settings;
+  // Every push URL, not the first.
   const pushUrls = (await gitMust(ctx, ["remote", "get-url", "--push", "--all", "origin"], "the clone has no origin to push to", false, { env: ctx.envs.network, machine: true }))
     .split(/\r?\n/u)
     .map((line) => line.trim())
@@ -834,7 +871,29 @@ async function prepareClone(ctx: Publishing, base: string): Promise<void> {
     refuseMachine("the clone's push URL carries a credential (a user name or a secret before its host): delivery pushes with its token alone, so make the push URL settings.repoUrl itself", false);
   }
   if (!sameRemote(pushUrl, repoUrl)) refuseMachine(`the clone pushes to ${shownUrl(pushUrl)}, not to settings.repoUrl ${shownUrl(repoUrl)}`, false);
+  await refuseIncludes(ctx);
   await refuseOtherCredentials(ctx, [pushUrl, repoUrl]);
+}
+
+/**
+ * R29: the publisher's own clone, clean, on a fresh `credit/<id>` at the base.
+ * Refuses a folder that is not a repository of its own, that pushes anywhere
+ * but settings.repoUrl, whose own config includes another file, or whose push
+ * URL or git config carries a credential, which the push would send beside the
+ * token, or turns off or replaces its certificate checks (refusePushSettings,
+ * asked before the fetch). A clone made with git's Windows default
+ * (core.autocrlf=true) holds converted copies of its files; it is set to false
+ * and its working tree rewritten once, so the files are the repository's
+ * bytes.
+ */
+async function prepareClone(ctx: Publishing, base: string): Promise<void> {
+  const { baseBranch } = ctx.deps.settings;
+  if (!BRANCH_NAME.test(baseBranch)) refuseMachine(`settings.baseBranch ${baseBranch} is not a branch name`, false);
+  const where = await gitMust(ctx, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"], `${ctx.repo} is not a git repository`, false, { machine: true });
+  const [top = "", gitDir = "", common = ""] = where.split(/\r?\n/u).map((line) => line.trim());
+  const own = (await canonical(top)) === (await canonical(ctx.repo)) && (await canonical(gitDir)) === (await canonical(path.resolve(ctx.repo, common)));
+  if (!own) refuseMachine(`${ctx.repo} is not a clone of its own (it is inside, or a worktree of, another checkout)`, false);
+  await refusePushSettings(ctx);
 
   if (await exists(path.join(gitDir, "rebase-apply"))) {
     await gitMust(ctx, ["am", "--abort"], "a half-done git am in the clone could not be aborted", true);
@@ -1388,6 +1447,9 @@ export async function publishJob(job: JobState, record: { readonly runDir: strin
     // The net change, for the pull request's "look closely" list.
     const touched = await touchedBetween(ctx, base, "HEAD");
     const draft = draftPullRequest(ctx, evidence, touched);
+    // Asked again now, after every gate, with the clone on credit/<id> and its working tree as the patches left it, so
+    // what the push reads is what delivery asked about.
+    await refusePushSettings(ctx);
     // Every refusal above happens before this line; nothing has been written to GitHub yet.
     await push(ctx);
     say(ctx, `pushed ${ctx.branch}`);

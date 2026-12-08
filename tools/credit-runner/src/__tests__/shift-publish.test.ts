@@ -330,6 +330,11 @@ class Fakes {
    * keeps this PC's own. A call made with GIT_CONFIG_NOSYSTEM still reads no system config at all.
    */
   systemConfig: string | null = null;
+  /**
+   * Called with every call before it runs: an answer it returns stands in for the program's (output real git never
+   * prints), and it may change the clone between two calls; undefined lets the call run as usual.
+   */
+  standIn: ((cmd: string, args: readonly string[]) => RunOut | undefined) | null = null;
   private nextNumber = 468;
 
   constructor(openOthers = 0) {
@@ -341,6 +346,8 @@ class Fakes {
   readonly run: PublishDeps["run"] = (cmd, args, opts) => {
     const env = opts.env ?? {};
     this.calls.push({ cmd, args: [...args], cwd: opts.cwd, env: { ...env } });
+    const answer = this.standIn?.(cmd, args);
+    if (answer !== undefined) return Promise.resolve(answer);
     if (cmd === "gh") return Promise.resolve(this.gh(args, env));
     if (cmd === GITLEAKS) return this.gitleaksMissing ? Promise.reject(new Error(`spawn ${GITLEAKS} ENOENT`)) : Promise.resolve(this.gitleaks);
     if (cmd === process.execPath) {
@@ -467,22 +474,37 @@ describe("publishJob", () => {
     expect(gitCalls.length).toBeGreaterThan(10);
     for (const call of gitCalls) {
       expect(call.env.GIT_CONFIG_GLOBAL).toBe(globalFile);
-      // fetch, push, the push-URL question and the questions of what credential the clone's config adds run under the
-      // push's own config (system included).
-      const asks = ["fetch", "push", "get-url", "--get-urlmatch", "core.askpass"];
+      // fetch, push, the push-URL question and the questions of what files the clone's config includes and what
+      // credential it adds run under the push's own config (system included).
+      const asks = ["fetch", "push", "get-url", "--get-regexp", "--get-urlmatch", "core.askpass"];
       const network = asks.some((arg) => call.args.includes(arg));
       expect(call.env.GIT_CONFIG_NOSYSTEM).toBe(network ? undefined : "1");
     }
     // Both URLs git might match an http setting against are asked about: the push URL git answered with, and settings.repoUrl.
     // Each is asked twice: every http setting with the scope of the value the push would use, and http.sslVerify as git reads a boolean.
+    // The whole set is asked twice: before the fetch, and again immediately before the push.
     const urlmatch = gitCalls.filter((call) => call.args.includes("--get-urlmatch")).map((call) => call.args.slice(call.args.indexOf("--get-urlmatch") - 1).join(" "));
     const repoUrl = settingsFor(w).repoUrl;
-    expect(urlmatch).toEqual([
+    const round = [
       `--show-scope --get-urlmatch http ${fakes.pushUrl ?? ""}`,
       `--type=bool --get-urlmatch http.sslverify ${fakes.pushUrl ?? ""}`,
       `--show-scope --get-urlmatch http ${repoUrl}`,
       `--type=bool --get-urlmatch http.sslverify ${repoUrl}`,
-    ]);
+    ];
+    expect(urlmatch).toEqual([...round, ...round]);
+    // Each round: the push URL, the files the clone's own config includes, the four questions above and core.askPass. The
+    // first comes before the fetch; the second after every gate (the GPU scope rule is the last program run) and before the push.
+    const at = (test: (call: Call) => boolean): number[] => fakes.calls.flatMap((call, index) => (test(call) ? [index] : []));
+    const asked = at((call) => call.cmd === "git" && ["get-url", "--get-regexp", "--get-urlmatch", "core.askpass"].some((arg) => call.args.includes(arg)));
+    const fetched = at((call) => call.cmd === "git" && call.args.includes("fetch"));
+    const rule = at((call) => call.cmd === process.execPath);
+    const pushing = at((call) => call.cmd === "git" && call.args.includes("push"));
+    expect([asked.length, fetched.length, rule.length, pushing.length]).toEqual([14, 1, 1, 1]);
+    expect(Math.max(...asked.slice(0, 7))).toBeLessThan(Math.min(...fetched));
+    expect(Math.min(...asked.slice(7))).toBeGreaterThan(Math.max(...rule));
+    expect(Math.max(...asked.slice(7))).toBeLessThan(Math.min(...pushing));
+    const includeAsk = gitCalls.find((call) => call.args.includes("--get-regexp"))?.args ?? [];
+    expect(includeAsk.slice(includeAsk.indexOf("config"))).toEqual(["config", "-z", "--show-scope", "--name-only", "--get-regexp", "^include(if[.].*)?[.]path$"]);
     const am = gitCalls.find((call) => call.args.includes("am"));
     expect(am?.args).toContain("--no-gpg-sign");
     expect(gitCalls.find((call) => call.args.includes("get-url"))?.args).toContain("--all");
@@ -1206,39 +1228,151 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(fakes.pushes()).toBe(1);
   });
 
-  it("refuses certificates the clone's own config trusts through a file it includes, or in its worktree config (the review's S1)", async () => {
+  it("refuses certificates the clone's own config trusts in its worktree config (the review's S1)", async () => {
+    const w = await world();
+    git(w.publisher, "config", "extensions.worktreeConfig", "true");
+    git(w.publisher, "config", "--worktree", "http.sslCAInfo", "never-shown.invalid");
+    const fakes = new Fakes();
+    const { deps, logged } = depsFor(w, fakes);
+    const r = await publishJob(readyJob(w), recordOf(w), deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(reasonOf(r)).toContain("http.sslcainfo");
+    for (const text of [reasonOf(r), ...logged]) expect(text).not.toMatch(/never-shown/u);
+    expect(fakes.pushes()).toBe(0);
+    expect(fakes.calls.some((call) => call.args.includes("fetch"))).toBe(false);
+    expect(fakes.ghCalls("create")).toHaveLength(0);
+  });
+
+  it("refuses a clone whose own config includes another file, whatever it holds and whether or not it exists yet, naming the kind and never the file or the condition (the review's S1)", async () => {
+    // What an included file holds can change after delivery has asked: a returned patch can add a file in the working
+    // tree, and an includeIf's condition can come true once the clone is on credit/<id>. The shift's clone needs none.
+    const INCLUDE = "include.path";
+    const INCLUDE_IF = "includeIf.<condition>.path";
     const setups: readonly (readonly [string, (w: World) => Promise<void>, string])[] = [
       [
-        "include.path",
+        "include.path naming a file in the working tree, which the returned patch adds",
+        (w) => {
+          // Relative to the config file's own folder, .git: the clone's top level, where the patch below adds it.
+          git(w.publisher, "config", "include.path", "../never-shown.gitconfig");
+          return Promise.resolve();
+        },
+        INCLUDE,
+      ],
+      [
+        'includeIf "onbranch:credit/**".path, whose condition comes true once the clone is on the job\'s branch',
         async (w) => {
-          const included = path.join(w.root, "included.gitconfig");
+          await writeFile(path.join(w.publisher, ".git", "never-shown.gitconfig"), "[http]\n\tsslVerify = false\n");
+          git(w.publisher, "config", "includeIf.onbranch:credit/**.path", "never-shown.gitconfig");
+        },
+        INCLUDE_IF,
+      ],
+      [
+        "includeIf with a gitdir: condition, which names a folder",
+        (w) => {
+          git(w.publisher, "config", "includeIf.gitdir:never-shown/elsewhere/.path", "never-shown.gitconfig");
+          return Promise.resolve();
+        },
+        INCLUDE_IF,
+      ],
+      [
+        "include.path naming a file outside the clone that names certificates to trust",
+        async (w) => {
+          const included = path.join(w.root, "never-shown.gitconfig");
           await writeFile(included, "[http]\n\tsslCAPath = never-shown.invalid\n");
           git(w.publisher, "config", "include.path", included.split(path.sep).join("/"));
         },
-        "http.sslcapath",
+        INCLUDE,
       ],
       [
-        "config.worktree",
+        "include.path in the worktree config",
         (w) => {
           git(w.publisher, "config", "extensions.worktreeConfig", "true");
-          git(w.publisher, "config", "--worktree", "http.sslCAInfo", "never-shown.invalid");
+          git(w.publisher, "config", "--worktree", "include.path", "never-shown.gitconfig");
           return Promise.resolve();
         },
-        "http.sslcainfo",
+        INCLUDE,
       ],
     ];
     for (const [where, setUp, named] of setups) {
-      const w = await world();
+      const w = await world({ change: { ...DEFAULT_CHANGE, "never-shown.gitconfig": "[http]\n\tsslVerify = false\n" } });
       await setUp(w);
       const fakes = new Fakes();
       const { deps, logged } = depsFor(w, fakes);
       const r = await publishJob(readyJob(w), recordOf(w), deps);
       expect(r, where).toMatchObject({ ok: false, retry: false, machine: true });
-      expect(reasonOf(r), where).toContain(named);
-      for (const text of [reasonOf(r), ...logged]) expect(text).not.toMatch(/never-shown/u);
+      expect(reasonOf(r), where).toContain(`includes another file (${named})`);
+      for (const text of [reasonOf(r), ...logged]) expect(text, where).not.toMatch(/never-shown|onbranch:|gitdir:/u);
       expect(fakes.pushes(), where).toBe(0);
       expect(fakes.calls.some((call) => call.args.includes("fetch")), where).toBe(false);
-      expect(fakes.ghCalls("create")).toHaveLength(0);
+      expect(fakes.ghCalls("create"), where).toHaveLength(0);
+    }
+  });
+
+  it("leaves an include in this PC's system config alone (the review's S1)", async () => {
+    const w = await world();
+    const fakes = new Fakes();
+    fakes.systemConfig = path.join(w.root, "system.gitconfig");
+    await writeFile(fakes.systemConfig, '[include]\n\tpath = never-shown.gitconfig\n[includeIf "onbranch:credit/**"]\n\tpath = never-shown-too.gitconfig\n');
+    expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
+    expect(fakes.pushes()).toBe(1);
+  });
+
+  it("asks again immediately before the push, so a credential, certificate or include setting that appears in the clone's config after the first check stops it (the review's S1)", async () => {
+    const cases: readonly (readonly [string, string, string])[] = [
+      ["http.sslverify", "false", "http.sslVerify"],
+      ["http.extraheader", "X-Stand-In: never-shown", "http.extraheader"],
+      ["http.sslcainfo", "never-shown.invalid", "http.sslcainfo"],
+      ["include.path", "never-shown.gitconfig", "include.path"],
+    ];
+    for (const [key, setTo, named] of cases) {
+      const w = await world();
+      const fakes = new Fakes();
+      let written = false;
+      // A stand-in for any change to the clone's config after the first check: made as the last gate, the GPU scope
+      // rule, starts, with the clone on credit/<id> and its working tree as the patches left it.
+      fakes.standIn = (cmd) => {
+        if (cmd === process.execPath && !written) {
+          git(w.publisher, "config", key, setTo);
+          written = true;
+        }
+        return undefined;
+      };
+      const { deps, logged } = depsFor(w, fakes);
+      const r = await publishJob(readyJob(w), recordOf(w), deps);
+      expect(written, key).toBe(true);
+      expect(r, key).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(reasonOf(r), key).toContain(named);
+      for (const text of [reasonOf(r), ...logged]) expect(text, key).not.toMatch(/never-shown|X-Stand-In/u);
+      // The first check passed: the clone was fetched and the patches applied before the setting appeared.
+      expect(fakes.calls.some((call) => call.args.includes("fetch")), key).toBe(true);
+      expect(fakes.calls.some((call) => call.args.includes("am")), key).toBe(true);
+      expect(fakes.pushes(), key).toBe(0);
+      expect(remoteHead(w), key).toBeNull();
+      expect(fakes.ghCalls("create"), key).toHaveLength(0);
+    }
+  });
+
+  it("refuses an answer from git about the clone's settings that cannot be read, as this PC's fault, showing none of it (the review's S1)", async () => {
+    const includes = (args: readonly string[]): boolean => args.includes("--show-scope") && args.includes("--get-regexp");
+    const cases: readonly (readonly [string, (args: readonly string[]) => boolean, RunOut, string])[] = [
+      // git ends every entry in a NUL, and every scope comes with its entry; output that does not is not git's listing.
+      ["include listing with no final NUL", includes, { code: 0, stdout: "local\0include.path", stderr: "" }, "git's list of the files the clone's config includes"],
+      ["include listing with a scope and no key", includes, { code: 0, stdout: "system\0include.path\0local\0", stderr: "" }, "git's list of the files the clone's config includes"],
+      // A config git cannot parse: git's own message quotes the file, so only the exit code is shown.
+      ["include question git cannot answer", includes, { code: 128, stdout: "", stderr: "fatal: bad config line 9 in file never-shown/config" }, "(exit 128)"],
+    ];
+    for (const [what, asks, answer, named] of cases) {
+      const w = await world();
+      const fakes = new Fakes();
+      fakes.standIn = (cmd, args) => (cmd === "git" && asks(args) ? answer : undefined);
+      const { deps, logged } = depsFor(w, fakes);
+      const r = await publishJob(readyJob(w), recordOf(w), deps);
+      expect(r, what).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(reasonOf(r), what).toContain(named);
+      for (const text of [reasonOf(r), ...logged]) expect(text, what).not.toMatch(/never-shown|postbuffer/u);
+      expect(fakes.pushes(), what).toBe(0);
+      expect(fakes.calls.some((call) => call.args.includes("fetch")), what).toBe(false);
+      expect(fakes.ghCalls("create"), what).toHaveLength(0);
     }
   });
 
