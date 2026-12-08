@@ -1278,6 +1278,42 @@ describe("EventDayOpsPage", () => {
     }
   });
 
+  // A queued row stays on the device, readable by whoever uses it next,
+  // until it is sent: for a person whose account has no name it keeps their
+  // id alone, never their sign-in email.
+  it("keeps only the id of a person whose account has no name on what they queue, never their email", async () => {
+    const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
+    const queue = actual.createEventDayQueue(withBackend<QueuedEventDayOp>(memoryBackend()));
+    mockEnqueueEventDayTaskStatus.mockImplementation((...pressed: Parameters<typeof queue.enqueueTaskStatus>) => queue.enqueueTaskStatus(...pressed));
+    mockEnqueueEventDayIssueCreate.mockImplementation((eventId: string, input: CreateEventDayIssueInput, author: QueueAuthor | null) =>
+      queue.enqueueIssueCreate(eventId, input, undefined, author));
+    const nameless = { id: "00000000-0000-4000-8000-0000000000b3", email: "nameless@hall.test", name: "   " };
+    signInAs(nameless);
+    try {
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      mockCreateEventDayIssue.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await screen.findByText("Task saved on this device and will sync when the connection returns.");
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supplier late" } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      await screen.findByText("Issue saved on this device and will sync when the connection returns.");
+
+      const rows = await queue.list();
+      expect(rows.map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
+      for (const op of rows) {
+        expect(op).toHaveProperty("authorUserId", nameless.id);
+        expect(op).not.toHaveProperty("authorName");
+      }
+      expect(JSON.stringify(rows)).not.toContain(nameless.email);
+    } finally {
+      signOut();
+    }
+  });
+
   it("queues task status when the network is unavailable", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));

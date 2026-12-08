@@ -49,7 +49,9 @@ function earlierPressKeysFor(replaced: QueuedEventDayOp | undefined, input: Upda
  *  Rows queued before rows carried this have neither field. */
 export interface QueueAuthor {
   readonly authorUserId: string;
-  readonly authorName: string;
+  /** Absent when the account has no name. Never the sign-in email: the row
+   *  sits on the device, readable by whoever uses it next, until it is sent. */
+  readonly authorName?: string;
 }
 
 export type QueuedEventDayOp =
@@ -137,7 +139,10 @@ function requestStepKey(commandId: string): string {
 
 /** A row's author fields: none when no author is known. */
 function authorFields(author: QueueAuthor | null): Partial<QueueAuthor> {
-  return author === null ? {} : { authorUserId: author.authorUserId, authorName: author.authorName };
+  if (author === null) return {};
+  return author.authorName === undefined
+    ? { authorUserId: author.authorUserId }
+    : { authorUserId: author.authorUserId, authorName: author.authorName };
 }
 
 function makeClientOperationId(prefix: string): string {

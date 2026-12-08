@@ -410,12 +410,13 @@ async function rowHolds(opsTaskId: string, idempotencyKey: string): Promise<bool
     && op.opsTaskId === opsTaskId && op.input.idempotencyKey === idempotencyKey);
 }
 
-/** The person signed in now, as a queued row names them: their name, or
- *  their sign-in email when the account has no name. */
+/** The person signed in now, as a queued row names them: their id, and
+ *  their name when the account has one. Never their sign-in email, which
+ *  would sit on the device until the row is sent. */
 function queueAuthor(): QueueAuthor | null {
   const user = useAuthStore.getState().user;
   if (user === null) return null;
-  return { authorUserId: user.id, authorName: user.name.trim() === "" ? user.email : user.name };
+  return user.name.trim() === "" ? { authorUserId: user.id } : { authorUserId: user.id, authorName: user.name };
 }
 
 /** The server refused a replay because the task has moved on since it was
