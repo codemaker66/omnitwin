@@ -48,6 +48,7 @@ import {
   type FloorFootprint,
 } from "../lib/camera-rig.js";
 import { useEscapeLayer, usePlannerKeyBindings } from "../lib/planner-keys.js";
+import { watchViewHand, type ViewHand } from "../lib/view-hand.js";
 
 export {
   DAMPING_FACTOR,
@@ -95,6 +96,19 @@ function readCameraKeyboardPlannerState(): CameraKeyboardPlannerState {
 
 function isCameraKeyboardPanSuspended(): boolean {
   return isCameraKeyboardPanSuspendedByPlannerState(readCameraKeyboardPlannerState());
+}
+
+/**
+ * Applies at once whatever an earlier drag or turn left the orbit coasting
+ * through, so that its next update adds nothing. OrbitControls' update()
+ * applies that coast whether or not the controls are on, so code that takes
+ * the camera over drains it first, as the hall's stage and the tour do (T-806).
+ */
+function drainOrbitCoast(controls: OrbitControlsImpl): void {
+  const damping = controls.enableDamping;
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = damping;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,7 +193,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   suspendedRef.current = suspended;
   const previouslySuspended = useRef(suspended);
   const pendingCaptureRecovery = useRef<{ readonly key: string; flowOverWalk: boolean } | null>(null);
-  const recoverCapture = useRef<() => void>(() => {});
+  /** Recovers from a capture failure; `afterWalk` when Walk's exit has just put the orbit's pose back. */
+  const recoverCapture = useRef<(afterWalk?: boolean) => void>(() => {});
   const [recoveryLimit, setRecoveryLimit] = useState<{ readonly key: string; readonly distance: number } | null>(null);
   const recoveryActive = captureUnavailableKey !== null && recoveryLimit?.key === captureUnavailableKey;
   const controlsRef = useRef<OrbitControlsImpl>(null);
@@ -368,13 +383,16 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       controls.enabled = !tourOwnsCamera;
       const pose = walkRestorePoseRef.current;
       if (!tourOwnsCamera && pose !== null) {
+        // A coast left as Walk began waited out the walk: drained, or the
+        // restored view would drift off where the walk began (T-806).
+        drainOrbitCoast(controls);
         camera.position.copy(pose.position);
         controls.target.copy(pose.target);
         controls.update();
       }
     }
     walkRestorePoseRef.current = null;
-    recoverCapture.current();
+    recoverCapture.current(true);
     invalidate();
   }, [camera, invalidate, leaveHumanPovMode]);
 
@@ -582,10 +600,25 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   // Custom inertial zoom — scroll ticks add velocity, friction decays it
   const zoomVelocity = useRef(0);
 
+  // A hand on the view (lib/view-hand.ts): a pointer pressed on the canvas
+  // (any button, a finger, a pen), a wheel turned a moment ago, the camera's
+  // own gesture or a piece dragged in from the catalogue (T-806). Kept for as
+  // long as the canvas it listens to, so no render forgets a pointer held down.
+  const viewHand = useRef<ViewHand | null>(null);
+  const canvasElement = gl.domElement;
+  useEffect(() => {
+    const hand = watchViewHand(canvasElement);
+    viewHand.current = hand;
+    return () => {
+      hand.dispose();
+      if (viewHand.current === hand) viewHand.current = null;
+    };
+  }, [canvasElement]);
+
   // Restoring Walk runs synchronously inside the capture handoff below.
   // Keep this callback current without changing
   // applyWalkMode's identity (which would tear down its saved-pose ownership).
-  recoverCapture.current = () => {
+  recoverCapture.current = (afterWalk = false) => {
     const pending = pendingCaptureRecovery.current;
     if (pending === null || pending.key !== captureUnavailableKey || suspendedRef.current) return;
     const bookmarks = useBookmarkStore.getState();
@@ -603,20 +636,38 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     const goal = captureFallbackCameraGoal(stableDimensions, camera.position.toArray(),
       controls.target.toArray(), aspect, camera.getEffectiveFOV());
     const maxDistance = Math.max(ordinaryLimits.maxDistance, goal.distance * 1.05);
-    keyboardKeys.clear();
-    zoomVelocity.current = 0;
-    dampingFrames.current = 0;
-    // Drain old OrbitControls damping before applying the new pose.
-    const damping = controls.enableDamping;
-    controls.enableDamping = false;
-    controls.update();
-    controls.maxDistance = maxDistance;
-    controls.target.fromArray(goal.target);
-    camera.position.fromArray(goal.position);
-    camera.far = Math.max(camera.far, goal.distance + Math.hypot(stableDimensions.width, stableDimensions.length, stableDimensions.height));
-    camera.updateProjectionMatrix();
-    controls.update();
-    controls.enableDamping = damping;
+    const far = Math.max(camera.far, goal.distance + Math.hypot(stableDimensions.width, stableDimensions.length, stableDimensions.height));
+    // The overview is for a camera nobody has taken (T-806). Someone holding
+    // the view (a hand on it, an arrow key down), or who has moved the camera
+    // since the room opened, keeps the view they chose: the recovery moves
+    // nothing under them and gives only the overview's reach, so they can pull
+    // back to the whole room when they wish. Walk's exit has just put the
+    // orbit's own pose back in place of the walk, so the overview follows it.
+    const last = opened.current;
+    const movedSinceOpening = last !== null && last.dimensions === stableDimensions
+      && camera.position.distanceToSquared(last.position) > 1e-8;
+    const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || keyboardKeys.size > 0
+      || movedSinceOpening);
+    if (taken) {
+      controls.maxDistance = maxDistance;
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    } else {
+      keyboardKeys.clear();
+      zoomVelocity.current = 0;
+      dampingFrames.current = 0;
+      // Drain old OrbitControls damping before applying the new pose.
+      const damping = controls.enableDamping;
+      controls.enableDamping = false;
+      controls.update();
+      controls.maxDistance = maxDistance;
+      controls.target.fromArray(goal.target);
+      camera.position.fromArray(goal.position);
+      camera.far = far;
+      camera.updateProjectionMatrix();
+      controls.update();
+      controls.enableDamping = damping;
+    }
     setRecoveryLimit({ key: pending.key, distance: maxDistance });
     invalidate();
   };
@@ -799,7 +850,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     if (controls === null) return;
     if (suspendedRef.current) { controls.enabled = false; return; }
 
-    const store = useBookmarkStore.getState();
+    let store = useBookmarkStore.getState();
 
     // Cinematic showcase tour takes full control of the camera while playing,
     // overriding pan/zoom/orbit and any pending navigation (same discipline as
@@ -844,6 +895,11 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
         store.startTransition(bookmark, pos, tgt);
       }
       useBookmarkStore.setState({ pendingNavigationId: null });
+      // The glide just begun is this frame's to draw. The state read above
+      // predates it (each change makes a new state), and drawing from that
+      // would let the controls run on a frame (a coast's step drawn ahead of
+      // the glide's start), or draw the glide it replaces (T-806).
+      store = useBookmarkStore.getState();
       invalidate();
     }
 
@@ -861,6 +917,12 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
 
     // Disable user controls during transition
     controls.enabled = false;
+
+    // A glide takes the camera over wherever an earlier drag or turn left it
+    // coasting, and update() applies that coast whether or not the controls
+    // are on: drained as the glide starts, or each of its frames would carry
+    // some of it, and the orbit the rest once it lands (T-806).
+    if (transitionClockOwner.current !== store.transition.fromPosition) drainOrbitCoast(controls);
 
     const { position: interpPos, target: interpTarget, done } = sampleTransition(store.transition);
 

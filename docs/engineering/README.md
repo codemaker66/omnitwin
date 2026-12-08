@@ -148,6 +148,7 @@ on future experiments.
 | Loader callbacks and rerenders | [Callback ownership](../../.claude/gotchas/spark-splat-layer-callback-identity.md) |
 | Camera bounds, poses or capture stills | [Camera and capture evidence](../../.claude/gotchas/splat-camera-and-capture.md) |
 | Camera resetting after updates | [Pose identity](../../.claude/gotchas/interior-camera-pose-identity.md) |
+| The orbit's pan bounds, who owns the camera, a glide over a coast, the capture's recovery | [The planner's orbit camera](planner-camera.md) |
 | Staging hidden splat layers | [Visibility and sorting](../../.claude/gotchas/spark-invisible-splat-load.md) |
 | Shadows, probes or postprocessing | [Render-target interactions](../../.claude/gotchas/spark-render-target-effects.md) |
 | Losing, replacing or disposing a renderer | [Renderer replacement](../../.claude/gotchas/three-renderer-replacement.md) |
