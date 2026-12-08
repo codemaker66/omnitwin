@@ -224,6 +224,11 @@ describe("flushActionLog", () => {
     expect(sent.map((batch) => batch.configId)).toEqual(["cfg-sync-test", "cfg-sync-test", "cfg-sync-test"]);
     expect(sent.flatMap((batch) => batch.ids)).toEqual(Array.from({ length: count }, (_, n) => testAction(n).id));
     // The new layout's log is its own: nothing of it was sent or marked sent.
+    // These last two checks cannot fail, so they are no proof that the flush
+    // skips a late acknowledgement once another layout is open. An
+    // acknowledgement moves the cursor only to the entry with the same id in
+    // the log open now, and the new log's one entry has an id the old log
+    // never had, so its cursor stays at 0 with that check or without it.
     expect(useActionLogStore.getState().sentCount).toBe(0);
     expect(useActionLogStore.getState().entries).toHaveLength(1);
   });

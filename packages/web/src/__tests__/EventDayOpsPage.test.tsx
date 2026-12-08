@@ -2934,7 +2934,7 @@ describe("EventDayOpsPage", () => {
       severity: "attention" as const,
     };
 
-    it("keeps a queued issue and task status the server answers 401, and sends both under whoever signs in next", async () => {
+    it("keeps a queued issue and task status the server answers 401, and sends both at the next sync the server takes", async () => {
       const queue = await deviceQueue();
       await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
       await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-the-session-ended" });
@@ -2954,7 +2954,9 @@ describe("EventDayOpsPage", () => {
       // Beside the count, the one thing that will send them.
       expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
 
-      // Signed in again: the next sync sends both, and only then are they acked.
+      // The session works again: the next sync sends both, and only then are
+      // they acked. (Who they are then sent as is the case below that signs
+      // in as someone else.)
       mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
       mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
       await comeBackOnline();
