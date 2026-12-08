@@ -344,10 +344,12 @@ export function readDraft(draft: RateDraft): DraftReading {
   };
 }
 
-/** Only what changed goes in a change, so a field left alone is not re-sent. */
+/** Only what changed goes in a change, so a field left alone is not re-sent.
+ *  Each validity date goes alone: the API keeps the stored other date and
+ *  judges the pair as it will be stored, so a date a colleague has saved since
+ *  the form opened is not sent back as it was. */
 export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draft: RateDraft): UpdatePricingRuleInput {
   const windowChanged = draft.from !== original.from || draft.until !== original.until;
-  const datesChanged = draft.validFrom !== original.validFrom || draft.validTo !== original.validTo;
   const minimumChanged = draft.minimum !== original.minimum || draft.type !== original.type;
   return {
     ...(draft.name !== original.name ? { name: body.name } : {}),
@@ -355,7 +357,8 @@ export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draf
     ...(draft.amount !== original.amount ? { amount: body.amount } : {}),
     ...(draft.spaceId !== original.spaceId ? { spaceId: body.spaceId ?? null } : {}),
     ...(windowChanged ? { appliesFrom: body.appliesFrom ?? null, appliesUntil: body.appliesUntil ?? null } : {}),
-    ...(datesChanged ? { validFrom: body.validFrom ?? null, validTo: body.validTo ?? null } : {}),
+    ...(draft.validFrom !== original.validFrom ? { validFrom: body.validFrom ?? null } : {}),
+    ...(draft.validTo !== original.validTo ? { validTo: body.validTo ?? null } : {}),
     ...(minimumChanged ? { minHours: body.minHours ?? null, minGuests: body.minGuests ?? null } : {}),
     ...(draft.isActive !== original.isActive ? { isActive: body.isActive ?? true } : {}),
   };
