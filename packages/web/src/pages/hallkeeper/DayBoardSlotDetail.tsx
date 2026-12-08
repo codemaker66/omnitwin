@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { Check, X } from "lucide-react";
 import {
@@ -205,8 +205,10 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
   // When the changes leave with the keyboard among them, whatever took them
   // (this Got it, another device's, a quick Undo, a fold), the keyboard's place
   // goes to the line that says who has them, or to the panel's next step,
-  // never to the document.
-  useEffect(() => {
+  // never to the document. In the same commit that takes the section away, so
+  // no frame is painted, and nothing reads the page, with the keyboard's place
+  // on the document.
+  useLayoutEffect(() => {
     const left = hadWaiting.current && waiting.length === 0;
     hadWaiting.current = waiting.length > 0;
     // Only with the keyboard still among them when they leave: one that left
