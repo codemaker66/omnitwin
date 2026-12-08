@@ -6,6 +6,7 @@ import {
   nextObservationKinds,
   occasionLabel,
   type EventAwaitingAcknowledgement,
+  type SupplierArrival,
   type HallkeeperSheetSummary,
   type ObservationKind,
 } from "@omnitwin/types";
@@ -21,6 +22,9 @@ import type { SlotRequestsComponent } from "./lib/slot-requests-contract.js";
 import type { CrewOnPanel } from "./lib/turn-round-crew.js";
 import { StateIcon } from "./DayBoardRooms.js";
 import { ChangeoverSection } from "./DayBoardChangeover.js";
+import { SuppliersSection, type SupplierForms, type SupplierTaps } from "./DayBoardSuppliers.js";
+import type { SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
+import type { DayBoundary } from "./lib/board-day.js";
 import { ChangeList, MORE_WAITING, MORE_WAITING_ELSEWHERE, changeWhen, gotItLabel } from "./DayBoardChanges.js";
 
 // ---------------------------------------------------------------------------
@@ -273,7 +277,7 @@ function WhatChanged({ changes, timeZone, nowMs, onAcknowledge, sending, note, u
 }
 
 /** The open slot: its sheet, its event, its phases and its requests. */
-export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, onClose, closeLabel, changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesUnread = false, previous = null, crew = null, crewNote = null }: {
+export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: SlotRequests, observations, onClose, closeLabel, changes = null, nowMs = Date.now(), onAcknowledge = null, acknowledging = false, acknowledgeNote = null, changesUnread = false, previous = null, crew = null, crewNote = null, suppliers = null }: {
   readonly slot: DayBoardSlot;
   readonly room: { readonly id: string; readonly name: string; readonly slug: string };
   readonly venueSlug: string | null;
@@ -302,6 +306,27 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   readonly crew?: CrewOnPanel | null;
   /** When the crew was read, if the rota could not be read since. */
   readonly crewNote?: string | null;
+  /** Who comes to the building for this booking; null on the wall. */
+  readonly suppliers?: {
+    readonly arrivals: readonly SupplierArrival[];
+    /** The board's day (YYYY-MM-DD) and the hour it runs to on the next date. */
+    readonly boardDate: string;
+    readonly dayBoundaryHour: number;
+    /** Whether that hour is read yet: no supplier's times are saved until it is. */
+    readonly boundary: DayBoundary["state"];
+    /** The board shows today. */
+    readonly today: boolean;
+    readonly canPlan: boolean;
+    /** The floor marks the door, on today's board only. */
+    readonly canMark: boolean;
+    readonly actions: SupplierArrivalsApi;
+    /** The office's open forms, kept above the panel for each board day and booking. */
+    readonly forms: SupplierForms;
+    /** Who the floor tapped on each board day, or whose change was refused as stale, kept above the panel. */
+    readonly taps: SupplierTaps;
+    /** The day's bookings are being read again. */
+    readonly dayReading?: boolean;
+  } | null;
 }): ReactElement {
   const occasion = occasionLabel(slot.eventType);
   // The slot's layouts, one read for both: the sheet link and the changeover share it.
@@ -405,6 +430,28 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
       ) : null}
       {/* What moves from the booking before to this one, in this room. */}
       {previous !== null && <ChangeoverSection previous={previous} slot={slot} room={room} after={sheet} crew={crew} crewNote={crewNote} timeZone={timeZone} />}
+      {/* Who comes to the building for this booking, and the door. */}
+      {suppliers !== null && (
+        <SuppliersSection
+          // One panel per board day: a form typed for one day's night never
+          // stands on another's, and is there again on its own day.
+          key={suppliers.boardDate}
+          slot={slot}
+          arrivals={suppliers.arrivals}
+          boardDate={suppliers.boardDate}
+          dayBoundaryHour={suppliers.dayBoundaryHour}
+          boundary={suppliers.boundary}
+          timeZone={timeZone}
+          nowMs={nowMs}
+          today={suppliers.today}
+          canPlan={suppliers.canPlan}
+          canMark={suppliers.canMark}
+          actions={suppliers.actions}
+          forms={suppliers.forms}
+          taps={suppliers.taps}
+          dayReading={suppliers.dayReading}
+        />
+      )}
       {/* What the room was seen doing (S5): the latest fact, and the next
           facts a hallkeeper may record from here. Facts never move a time. */}
       <section ref={seenRef} className="dayboard-seen dayboard-detail-section" aria-label="What the room is doing" tabIndex={-1}>
