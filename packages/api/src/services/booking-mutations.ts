@@ -15,7 +15,7 @@ import {
   type TransitionBookingInput,
   type UpdateBookingInput,
 } from "@omnitwin/types";
-import { bookings, bookingStatusHistory, spaces, users } from "../db/schema.js";
+import { bookings, bookingStatusHistory, events, spaces, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canReadDiary } from "../utils/query.js";
@@ -34,6 +34,7 @@ import {
   type BindTarget,
 } from "./event-binding.js";
 import { lockLiveRoom } from "./room-liveness.js";
+import { recordBookingMove } from "./booking-move-feed.js";
 
 // ---------------------------------------------------------------------------
 // Booking mutation cores (T-537; Canon §9) — extracted VERBATIM from the
@@ -546,6 +547,17 @@ async function updateBookingLocked(
     };
   }
 
+  // A booking moved to another event touches both: the fold takes the one it
+  // lands on and the status sync takes both. Both are taken here, the lower id
+  // first, as syncEventStatuses orders them, before either's changes are read:
+  // otherwise a move into the higher event, holding it, waits for the lower one
+  // that a plain re-bind between the same two holds while it waits for the
+  // higher (a deadlock, answered 500).
+  if (next.eventId !== row.eventId) {
+    const touched = [row.eventId, next.eventId].filter((id): id is string => id !== null);
+    await conn.select({ id: events.id }).from(events).where(inArray(events.id, touched)).orderBy(asc(events.id)).for("no key update");
+  }
+
   const [updated] = await conn
     .update(bookings)
     .set({ ...next, updatedAt: new Date() })
@@ -578,6 +590,21 @@ async function updateBookingLocked(
       eventId: row.eventId,
       from: { spaceId: row.spaceId, startsAt: row.startsAt, endsAt: row.endsAt },
       to: { spaceId: updated.spaceId, startsAt: updated.startsAt },
+    });
+  }
+  // The floor reads the move on the Day Board until someone acknowledges it
+  // (services/booking-move-feed.ts). Recorded with the move, so a moved
+  // booking always carries its change, on the event it is bound to now: one
+  // moved to another event in the same edit is told there, from where it stood.
+  if (updated.eventId !== null && (timesChanged || roomChanged)) {
+    await recordBookingMove(conn, {
+      bookingId: row.id,
+      eventId: updated.eventId,
+      venueId: updated.venueId,
+      actor,
+      before: { spaceId: row.spaceId, startsAt: row.startsAt, endsAt: row.endsAt },
+      after: { spaceId: updated.spaceId, startsAt: updated.startsAt, endsAt: updated.endsAt },
+      now: new Date(),
     });
   }
   if (updated.eventId !== row.eventId || timesChanged) await syncEventStatuses(conn, [row.eventId, updated.eventId]);
