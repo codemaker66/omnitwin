@@ -68,6 +68,7 @@ import { getCatalogueItemBySlug } from "../../lib/catalogue.js";
 import { computeBoundingBox, resolveRoomGeometry } from "../../data/room-geometries.js";
 import { useChunkArrivals } from "../../hooks/use-chunk-arrivals.js";
 import { useRoomRuntimeSplat } from "../../hooks/use-room-runtime-splat.js";
+import { useTradesHallVenue } from "../../hooks/use-trades-hall-venue.js";
 import { shouldRenderPlannerMotionOverlays } from "../../lib/planner-render-policy.js";
 import { captureAvailability, inkTargetOpacity, roomResolvePhase } from "../../lib/room-resolve-model.js";
 import { PlannerArrival } from "./PlannerArrival.js";
@@ -89,6 +90,11 @@ import { hallSettingRequested, hallSkyRequested } from "../../lib/hall-sky-acces
 import { HallContext } from "../grand-hall/HallContext.js";
 import { HallOpeningHour } from "../grand-hall/HallOpeningHour.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
+import {
+  THRESHOLD_SAFETY_CAP_MS,
+  isThresholdCovering,
+  usePlannerArrivalStore,
+} from "../../stores/planner-arrival-store.js";
 import { useModelledGrandHall } from "../grand-hall/hall-space.js";
 import { usePlannerSurveyedRoom } from "../surveyed-room/use-planner-surveyed-room.js";
 import { assemblyMode } from "../../floor/assembly/flag.js";
@@ -498,14 +504,31 @@ export function PlannerScene({ inCanvas }: {
   // attribute. Still-mounted URLs retain their draws; a recreated renderer
   // must draw them again before progress can settle.
   const [rendererGeneration, setRendererGeneration] = useState(0);
+  const [liveFrames, setLiveFrames] = useState(0);
+  const liveFramesRef = useRef(0);
   // A 3D view on its couldn't-start or stopped card: no arrival may open over
   // it as if the room were still opening, whichever layout it opens for.
   const [canvasUnavailable, setCanvasUnavailable] = useState(false);
-  const markCanvasUnavailable = useCallback(() => { setCanvasUnavailable(true); }, []);
+  const markCanvasUnavailable = useCallback(() => {
+    setCanvasUnavailable(true);
+    usePlannerArrivalStore.getState().dismissImmediately();
+  }, []);
   const handleCanvasCreated = useCallback(() => {
     setRendererGeneration((generation) => generation + 1);
+    liveFramesRef.current = 0;
+    setLiveFrames(0);
     setCanvasUnavailable(false);
   }, []);
+  const handleLiveFrame = useCallback((): boolean => {
+    const next = Math.min(2, liveFramesRef.current + 1);
+    liveFramesRef.current = next;
+    setLiveFrames(next);
+    return next < 2;
+  }, []);
+  useEffect(() => {
+    liveFramesRef.current = 0;
+    setLiveFrames(0);
+  }, [arrivalKey]);
   const arrivals = useChunkArrivals(splatUrls.join("|"), rendererGeneration);
   const totalChunks = splatUrls.length;
   const loadedChunks = Math.min(arrivals.loadedCount, totalChunks);
@@ -543,6 +566,79 @@ export function PlannerScene({ inCanvas }: {
   // layer shows, as the hall's is: one that came and went with the layer would open the camera afresh each time.
   const surveyedRoom = usePlannerSurveyedRoom(space, !realHall, dimensions, PLANNER_CAMERA_FOV);
   const photographed = hallDrawn || (surveyedRoom.model !== null && meshVisible);
+  const isTradesHall = useTradesHallVenue(space?.venueId ?? null);
+  const thresholdPhase = usePlannerArrivalStore((s) => s.phase);
+  const thresholdSessionId = usePlannerArrivalStore((s) => s.sessionId);
+  const thresholdCovering = isThresholdCovering(thresholdPhase);
+  const hallSurfaces = useHallViewStore((s) => s.surfaces);
+  const hallReflectionCaptured = useHallViewStore((s) => s.reflectionCaptured);
+  const hallSurfacesSettled = hallSurfaces !== null
+    && (hallSurfaces.total <= 0 || hallSurfaces.loaded + hallSurfaces.failed >= hallSurfaces.total);
+  const [reflectionGraceElapsed, setReflectionGraceElapsed] = useState(false);
+  useEffect(() => {
+    if (!thresholdCovering || !hallDrawn || !hallSurfacesSettled || hallReflectionCaptured) {
+      setReflectionGraceElapsed(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => { setReflectionGraceElapsed(true); }, 1_800);
+    return () => { window.clearTimeout(timer); };
+  }, [hallDrawn, hallReflectionCaptured, hallSurfacesSettled, thresholdCovering]);
+
+  // Keep the Living Threshold informed of honest stage progress and room identity.
+  useEffect(() => {
+    if (!thresholdCovering) return;
+    const stage = !gpuKnown || liveFrames === 0 ? "gpu" : "surfaces";
+    usePlannerArrivalStore.getState().updateArrival({
+      stage,
+      roomSlug: space?.slug ?? null,
+      roomName: space?.name ?? null,
+      ...(isTradesHall !== null ? { isTradesHall } : {}),
+    });
+  }, [gpuKnown, isTradesHall, liveFrames, space?.name, space?.slug, thresholdCovering]);
+
+  // Lift the Living Threshold only once the live GPU has presented 2 real frames
+  // with shaders compiled and the room's surfaces & reflections settled.
+  useEffect(() => {
+    if (!thresholdCovering) return undefined;
+    if (timelinePreviewActive || canvasUnavailable || showArrival) {
+      usePlannerArrivalStore.getState().dismissImmediately();
+      return undefined;
+    }
+    if (!gpuKnown || liveFrames < 2) return undefined;
+    if (hallDrawn && (!hallSurfacesSettled || (!hallReflectionCaptured && !reflectionGraceElapsed))) return undefined;
+    let frame1 = 0;
+    let frame2 = 0;
+    frame1 = window.requestAnimationFrame(() => {
+      frame2 = window.requestAnimationFrame(() => {
+        usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame1);
+      window.cancelAnimationFrame(frame2);
+    };
+  }, [
+    canvasUnavailable,
+    gpuKnown,
+    hallDrawn,
+    hallReflectionCaptured,
+    hallSurfacesSettled,
+    liveFrames,
+    reflectionGraceElapsed,
+    showArrival,
+    thresholdCovering,
+    thresholdSessionId,
+    timelinePreviewActive,
+  ]);
+
+  // Hard ceiling so a stalled GPU driver or network hiccup can never hold the curtain.
+  useEffect(() => {
+    if (!thresholdCovering) return undefined;
+    const timer = window.setTimeout(() => {
+      usePlannerArrivalStore.getState().markRevealing(thresholdSessionId);
+    }, THRESHOLD_SAFETY_CAP_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [thresholdCovering, thresholdSessionId]);
   // The real sun, moon and sky over the drawn hall, where this device asks for them.
   const hallSkyAsked = useMemo(() => typeof window !== "undefined" && hallSkyRequested(window.location.search), []);
   const skyLit = hallSkyAsked && hallDrawn && !timelinePreviewActive;
@@ -681,6 +777,8 @@ export function PlannerScene({ inCanvas }: {
         <Canvas
           onCreated={handleCanvasCreated}
           onUnavailable={markCanvasUnavailable}
+          onLiveFrame={thresholdCovering ? handleLiveFrame : undefined}
+          suppressInitOverlay={thresholdCovering}
           shadows={furnitureLighting === "panorama-shadow" || skyLit ? "percentage" : false}
           frameloop="demand"
           dpr={canvasDpr}

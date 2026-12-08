@@ -1,0 +1,156 @@
+// ---------------------------------------------------------------------------
+// Planner arrival store — coordinates one continuous, zero-flash threshold
+// across route chunk load, bootstrap API resolution, WebGPU init, shader
+// precompile, room textures/relief, and the first GPU-acknowledged frames.
+//
+// Default phase is "inactive" so standalone scene tests and dev labs mount
+// without waiting on a curtain. EditorPage begins an arrival session on mount;
+// PlannerScene promotes it from "covering" to "revealing" only once real
+// rendered pixels are verified on the GPU (or immediately on error/2D switch).
+// ---------------------------------------------------------------------------
+
+import { create } from "zustand";
+
+export type PlannerArrivalPhase = "inactive" | "covering" | "revealing" | "revealed";
+
+export type PlannerArrivalStage =
+  | "route"
+  | "bootstrap"
+  | "layout"
+  | "gpu"
+  | "surfaces";
+
+/** How long the compositor dissolve takes before unmounting the curtain, ms. */
+export const THRESHOLD_REVEAL_MS = 620;
+
+/** Shorter dissolve under prefers-reduced-motion, ms. */
+export const THRESHOLD_REDUCED_REVEAL_MS = 160;
+
+/**
+ * Hard ceiling while the 3D stage is mounted and settling, ms: covers cold
+ * first-visit WebGPU pipeline compilation (up to ~12-13 s) while guaranteeing
+ * a stalled GPU driver or hung texture fetch can never trap someone behind
+ * the curtain. Warm visits lift as soon as 2 GPU frames settle (~1-2 s).
+ */
+export const THRESHOLD_SAFETY_CAP_MS = 16_000;
+
+export interface PlannerArrivalState {
+  readonly phase: PlannerArrivalPhase;
+  readonly stage: PlannerArrivalStage;
+  readonly sessionId: number;
+  readonly roomSlug: string | null;
+  readonly roomName: string | null;
+  readonly venueName: string | null;
+  readonly isTradesHall: boolean | null;
+  readonly beginArrival: (initial?: {
+    readonly stage?: PlannerArrivalStage;
+    readonly roomSlug?: string | null;
+    readonly roomName?: string | null;
+    readonly venueName?: string | null;
+    readonly isTradesHall?: boolean | null;
+  }) => number;
+  readonly updateArrival: (patch: {
+    readonly stage?: PlannerArrivalStage;
+    readonly roomSlug?: string | null;
+    readonly roomName?: string | null;
+    readonly venueName?: string | null;
+    readonly isTradesHall?: boolean | null;
+  }) => void;
+  readonly markRevealing: (sessionId?: number) => void;
+  readonly finishReveal: (sessionId?: number) => void;
+  readonly dismissImmediately: () => void;
+  readonly reset: () => void;
+}
+
+const INITIAL_STATE = {
+  phase: "inactive" as PlannerArrivalPhase,
+  stage: "route" as PlannerArrivalStage,
+  sessionId: 0,
+  roomSlug: null as string | null,
+  roomName: null as string | null,
+  venueName: null as string | null,
+  isTradesHall: null as boolean | null,
+};
+
+export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) => ({
+  ...INITIAL_STATE,
+  beginArrival: (initial = {}) => {
+    const nextSession = get().sessionId + 1;
+    set({
+      phase: "covering",
+      stage: initial.stage ?? "bootstrap",
+      sessionId: nextSession,
+      roomSlug: initial.roomSlug ?? null,
+      roomName: initial.roomName ?? null,
+      venueName: initial.venueName ?? null,
+      isTradesHall: initial.isTradesHall ?? null,
+    });
+    return nextSession;
+  },
+  updateArrival: (patch) => {
+    const current = get();
+    if (current.phase !== "covering") return;
+    const nextStage = patch.stage !== undefined ? patch.stage : current.stage;
+    const nextSlug = patch.roomSlug !== undefined ? patch.roomSlug : current.roomSlug;
+    const nextName = patch.roomName !== undefined ? patch.roomName : current.roomName;
+    const nextVenue = patch.venueName !== undefined ? patch.venueName : current.venueName;
+    const nextTradesHall = patch.isTradesHall !== undefined ? patch.isTradesHall : current.isTradesHall;
+    if (
+      nextStage === current.stage
+      && nextSlug === current.roomSlug
+      && nextName === current.roomName
+      && nextVenue === current.venueName
+      && nextTradesHall === current.isTradesHall
+    ) {
+      return;
+    }
+    set({
+      stage: nextStage,
+      roomSlug: nextSlug,
+      roomName: nextName,
+      venueName: nextVenue,
+      isTradesHall: nextTradesHall,
+    });
+  },
+  markRevealing: (sessionId) => {
+    const current = get();
+    if (current.phase !== "covering") return;
+    if (sessionId !== undefined && sessionId !== current.sessionId) return;
+    set({ phase: "revealing" });
+  },
+  finishReveal: (sessionId) => {
+    const current = get();
+    if (current.phase === "inactive" || current.phase === "revealed") return;
+    if (sessionId !== undefined && sessionId !== current.sessionId) return;
+    set({ phase: "revealed" });
+  },
+  dismissImmediately: () => {
+    const current = get();
+    if (current.phase === "inactive" || current.phase === "revealed") return;
+    set({ phase: "revealed" });
+  },
+  reset: () => {
+    set({ ...INITIAL_STATE, sessionId: get().sessionId + 1 });
+  },
+}));
+
+/** True while the opaque threshold curtain is still holding the stage. */
+export function isThresholdCovering(phase: PlannerArrivalPhase): boolean {
+  return phase === "covering";
+}
+
+/** Honest, plain work copy for each real arrival phase. */
+export function arrivalStageCopy(stage: PlannerArrivalStage, roomName: string | null): string {
+  switch (stage) {
+    case "route":
+      return "Opening…";
+    case "bootstrap":
+      return roomName !== null ? `Opening the ${roomName}…` : "Opening the planner…";
+    case "layout":
+      return "Loading the saved layout…";
+    case "gpu":
+      return "Preparing the 3D view…";
+    case "surfaces":
+      return roomName !== null ? `Setting the light in ${roomName}…` : "Setting the light…";
+  }
+}

@@ -11,6 +11,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { usePlacementStore } from "../../stores/placement-store.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { REPLAY_SETTLE_MS, hurryAssembly, useAssemblyRecallStore } from "./recall.js";
 import "./assembly.css";
 
@@ -25,6 +26,7 @@ function skipWords(fast: boolean): string {
 
 export function AssemblyReplay(): ReactElement | null {
   const playing = useAssemblyRecallStore((state) => state.active);
+  const thresholdCovering = usePlannerArrivalStore((state) => isThresholdCovering(state.phase));
   const fast = useAssemblyRecallStore((state) => state.fast);
   const restedAt = useAssemblyRecallStore((state) => state.restedAt);
   const furnished = usePlacementStore((state) => state.placedItems.length > 0);
@@ -49,7 +51,7 @@ export function AssemblyReplay(): ReactElement | null {
     return () => { window.clearTimeout(timer); };
   }, [lastWords, playing, restedAt]);
 
-  if (!furnished || (!playing && lastWords === null)) return null;
+  if (thresholdCovering || !furnished || (!playing && lastWords === null)) return null;
   const settling = !playing;
   return (
     <button

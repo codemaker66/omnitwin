@@ -14,6 +14,16 @@
   background: #f2edda;
   font: 14px/1.5 system-ui, sans-serif;
 }
+html[data-route-boot="planner"],
+html[data-route-boot="planner"] body {
+  background: #120e0b;
+  color: #fbf5e9;
+}
+html[data-route-boot="planner"] .vv-activity-boot {
+  background: #120e0b;
+  color: #fbf5e9;
+  --vv-activity-accent: #dca475;
+}
 .vv-activity-indicator {
   display: inline-block;
   flex: 0 0 auto;

@@ -30,6 +30,7 @@ import { useEditorStore } from "../../stores/editor-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { publishFurnitureSettleFrame } from "../../lib/furniture-motion.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
@@ -329,7 +330,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     finish(null);
   }, [finish]);
 
-  const begin = useCallback((): void => {
+  const begin = useCallback((announceActive = true): void => {
     // The Assembly owns the camera now: a glide under way or queued is dropped.
     handback.current = null;
     ending.current = null;
@@ -337,7 +338,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     useSelectionStore.getState().clearSelection();
     // The planner's working overlays and chrome step back, as for a camera move.
     useCockpitStore.getState().setCameraInteractionActive(true);
-    useAssemblyRecallStore.setState({ active: true, fast: false });
+    if (announceActive) useAssemblyRecallStore.setState({ active: true, fast: false });
     onCameraRef.current(true);
   }, []);
 
@@ -371,7 +372,8 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     if (current.kind === "holding" && current.request.nonce === request.nonce) return;
     if (current.kind === "playing") current.show.cancel();
     const portrait = isPortrait();
-    if (current.kind === "idle") begin();
+    const covering = isThresholdCovering(usePlannerArrivalStore.getState().phase);
+    if (current.kind === "idle") begin(!covering);
     stage.current = {
       kind: "holding", since: performance.now(), configId: request.configId ?? useEditorStore.getState().configId, portrait, request,
     };
@@ -537,6 +539,17 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       }
       // Pieces arriving in the store while the room is held are held too.
       moveGroups(EMPTY_ROOM);
+      // While the Living Threshold curtain covers shader/surface setup, keep
+      // holding the empty hall at the opening camera without surfacing Skip or
+      // spending the empty-beat timer prematurely.
+      if (isThresholdCovering(usePlannerArrivalStore.getState().phase)) {
+        stage.current = { ...current, since: started };
+        invalidate();
+        return;
+      }
+      if (!useAssemblyRecallStore.getState().active) {
+        useAssemblyRecallStore.setState({ active: true, fast: false });
+      }
       const surfaces = useHallViewStore.getState().surfaces;
       const surfacesIn = surfaces !== null && (surfaces.total <= 0 || surfaces.loaded + surfaces.failed >= surfaces.total);
       const waited = started - current.since;

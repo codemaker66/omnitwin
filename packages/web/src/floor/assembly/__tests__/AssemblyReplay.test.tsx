@@ -3,12 +3,14 @@ import path from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlacementStore } from "../../../stores/placement-store.js";
+import { usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import { AssemblyReplay, REPLAY_SETTLE_MS } from "../AssemblyReplay.js";
 import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../recall.js";
 import { grandHallDinner180 } from "../fixture.js";
 
 beforeEach(() => {
   resetAssemblyRecallForTests();
+  usePlannerArrivalStore.getState().reset();
   usePlacementStore.setState({ placedItems: grandHallDinner180().slice(0, 11) });
 });
 
@@ -17,6 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   resetAssemblyRecallForTests();
+  usePlannerArrivalStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
 });
 
@@ -125,6 +128,15 @@ describe("the Grand Assembly's Skip", () => {
     add.focus();
     act(() => { vi.advanceTimersByTime(REPLAY_SETTLE_MS); });
     expect(document.activeElement).toBe(add);
+  });
+
+  it("stays hidden while the Living Threshold curtain is covering, and appears as it reveals", () => {
+    const session = usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    act(() => { useAssemblyRecallStore.setState({ active: true }); });
+    render(<AssemblyReplay />);
+    expect(screen.queryByRole("button", { name: /^Skip/u })).toBeNull();
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(screen.getByRole("button", { name: "Skip" })).toBeTruthy();
   });
 
   it("fades across the same window it waits for (assembly.css)", () => {

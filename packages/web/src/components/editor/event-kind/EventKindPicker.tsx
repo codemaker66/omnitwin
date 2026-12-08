@@ -4,6 +4,7 @@ import { PencilLine } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { isThresholdCovering, usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import type { PlannerEventKind } from "../../../stores/planner-event-store.js";
 import type { SpringConfig } from "../../../lib/springs.js";
 import { useSpringCssVariable } from "../../../lib/use-spring-value.js";
@@ -452,6 +453,7 @@ export function EventKindPicker({ eventLinked }: { readonly eventLinked?: boolea
   const floorEmpty = useEditorStore((state) => state.objects.length === 0);
   const unlocked = useEditorStore((state) => state.lockReason === null);
   const previewing = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
+  const thresholdCovering = usePlannerArrivalStore((state) => isThresholdCovering(state.phase));
   const [address] = useState(() => (typeof window === "undefined" ? "" : window.location.search));
   const fromEvent = eventLinked ?? (new URLSearchParams(address).get("eventId")?.trim() ?? "") !== "";
   const [deviceAsks] = useState(() => deviceAsksEventKind(address));
@@ -502,7 +504,7 @@ export function EventKindPicker({ eventLinked }: { readonly eventLinked?: boolea
     answer: question.answer,
     deviceAsks,
   });
-  const open = asking || question.changing || leaving !== null;
+  const open = !thresholdCovering && (asking || question.changing || leaving !== null);
   const current = question.answer === undefined ? null : question.answer;
 
   return (

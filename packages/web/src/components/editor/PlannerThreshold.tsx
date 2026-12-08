@@ -1,0 +1,72 @@
+// ---------------------------------------------------------------------------
+// PlannerThreshold — persistent full-bleed curtain over the mounted planner
+// chrome and 3D canvas while WebGPU initializes, shaders precompile, room
+// textures/relief settle, and the first GPU-acknowledged frames render.
+//
+// Shares the exact ArrivalArtwork surface used by RouteArrival and EditorPage
+// bootstrap so the transition from byte 0 to interactive 3D has zero colour
+// flashes, zero blank beige frames, and zero layout jumps.
+// ---------------------------------------------------------------------------
+
+import { useEffect, type ReactElement } from "react";
+import { useLocation } from "react-router-dom";
+import { ArrivalArtwork } from "../shared/RouteArrival.js";
+import { resetThresholdAnimationClock, resolveArrivalMedia } from "../shared/arrival-media.js";
+import { prefersReducedMotion } from "../../lib/reduced-motion.js";
+import {
+  THRESHOLD_REDUCED_REVEAL_MS,
+  THRESHOLD_REVEAL_MS,
+  arrivalStageCopy,
+  usePlannerArrivalStore,
+} from "../../stores/planner-arrival-store.js";
+
+export function PlannerThreshold(): ReactElement | null {
+  const { pathname, search } = useLocation();
+  const phase = usePlannerArrivalStore((s) => s.phase);
+  const stage = usePlannerArrivalStore((s) => s.stage);
+  const sessionId = usePlannerArrivalStore((s) => s.sessionId);
+  const roomSlug = usePlannerArrivalStore((s) => s.roomSlug);
+  const roomName = usePlannerArrivalStore((s) => s.roomName);
+  const isTradesHall = usePlannerArrivalStore((s) => s.isTradesHall);
+
+  useEffect(() => {
+    if (phase === "revealed" || phase === "inactive") resetThresholdAnimationClock();
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== "revealing") return undefined;
+    const ms = prefersReducedMotion() ? THRESHOLD_REDUCED_REVEAL_MS : THRESHOLD_REVEAL_MS;
+    const timer = window.setTimeout(() => {
+      resetThresholdAnimationClock();
+      usePlannerArrivalStore.getState().finishReveal(sessionId);
+    }, ms);
+    return () => { window.clearTimeout(timer); };
+  }, [phase, sessionId]);
+
+  if (phase !== "covering" && phase !== "revealing") return null;
+
+  const media = resolveArrivalMedia({
+    pathname,
+    search,
+    resolvedSpaceSlug: roomSlug,
+    isTradesHall,
+  });
+
+  const heading = roomName !== null
+    ? roomName
+    : stage === "layout"
+      ? "Loading the saved layout"
+      : "Opening the planner";
+
+  return (
+    <ArrivalArtwork
+      overlay
+      revealing={phase === "revealing"}
+      isGrandHall={media.identifiedRoom && media.id === "grand-hall"}
+      media={media}
+      heading={heading}
+      working={arrivalStageCopy(stage, roomName)}
+      showPhotoNote={false}
+    />
+  );
+}

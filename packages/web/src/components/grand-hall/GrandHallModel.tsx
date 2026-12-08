@@ -535,7 +535,10 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     resources.glazing.set(sunlit);
     invalidate();
   }, [invalidate, resources, sunlit]);
-  useEffect(() => { setReflection(null); }, [environment]);
+  useEffect(() => {
+    setReflection(null);
+    useHallViewStore.getState().setReflectionCaptured(environment === null);
+  }, [environment]);
 
   // A layout effect, before the precompile job's below: the job installs the
   // capture's texture as it starts, and what was there before is kept first.
@@ -748,10 +751,12 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
           state.scene.environment = captured;
           state.scene.environmentIntensity = resources.mood.reflections;
           if (reflection !== captured) setReflection(captured);
+          useHallViewStore.getState().setReflectionCaptured(true);
           // The light it was captured in, so a later sky recaptures only once it differs.
           capturedSignature.current = sky === null ? null : moodSignature(sky.mood);
         } catch {
           // Without its own reflections the room keeps the previous environment.
+          useHallViewStore.getState().setReflectionCaptured(true);
         } finally {
           resources.doorSwing.restore(doorAngles);
           resources.bulbScale.value = 1;
