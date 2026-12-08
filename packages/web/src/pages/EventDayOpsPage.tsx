@@ -817,15 +817,19 @@ export function EventDayOpsPage(): ReactElement {
   // The tasks whose queued row the drain is replaying now: a press made on
   // one of them meanwhile waits for that replay (setTaskStatus, R5Q1).
   const replaying = useRef<Set<string>>(new Set());
-  // Whether the board is still on screen. Once it has gone it sends nothing
-  // more and starts no drain: what is queued waits for the next board's.
+  // Whether the board is still on screen. A sync under way when it goes still
+  // finishes, and a press that settles after it has gone, with no sync under
+  // way, still starts one that sends the press held back behind it
+  // (releaseHeldBack). But a drain that ends once the board has gone starts
+  // no other, so a press still held back then waits in the queue for the
+  // next sync.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
   const flushQueue = useCallback(() => {
-    if (draining.current || !mounted.current) return;
+    if (draining.current) return;
     draining.current = true;
     setSyncing(true);
     const drained = (): void => {
@@ -838,7 +842,6 @@ export function EventDayOpsPage(): ReactElement {
     void (async () => {
       const queued = await listPendingEventDayOps();
       for (const op of queued) {
-        if (!mounted.current) break;
         // A fact about a room (goal 19 S5) and a step on a floor request (L9)
         // are the Day Board's to replay; they stay queued here, untouched,
         // for that screen.
@@ -885,7 +888,7 @@ export function EventDayOpsPage(): ReactElement {
         }
       }
       refreshPendingCount();
-      if (eventId !== undefined && mounted.current) {
+      if (eventId !== undefined) {
         readAcknowledgements();
         readsIssuedRef.current += 1;
         const seq = readsIssuedRef.current;

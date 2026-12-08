@@ -2898,6 +2898,62 @@ describe("EventDayOpsPage", () => {
         expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
       });
     });
+
+    // The board does not sync when it is opened, so whatever a sync leaves
+    // behind waits for someone to tap Sync. A sync under way when the board is
+    // left therefore finishes, and a press that settles after it has gone
+    // still sends the press held back behind it.
+    describe("a sync under way when the board is left", () => {
+      it("finishes a sync under way after the board is left: every queued issue is sent once and nothing stays queued", async () => {
+        const queue = await realQueue();
+        for (const title of ["First", "Second", "Third"]) {
+          await queue.enqueueIssueCreate(EVENT_ID, { title, detail: "Logged with no signal.", severity: "attention" });
+        }
+        const landing: ((issue: EventDayIssue) => void)[] = [];
+        mockCreateEventDayIssue.mockImplementation(() => new Promise<EventDayIssue>((resolve) => { landing.push(resolve); }));
+        const landWaiting = (): Promise<void> => answer(() => { for (const land of landing.splice(0)) land(openIssueFixture()); });
+        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await waitFor(() => { expect(screen.getByText("3 pending sync")).toBeTruthy(); });
+
+        // The connection returns and the sync sets out; the board is left
+        // while the first issue is on its way.
+        act(() => { window.dispatchEvent(new Event("online")); });
+        await settle();
+        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+        cleanup();
+        for (let turn = 0; turn < 3; turn += 1) await landWaiting();
+
+        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(3);
+        expect(mockCreateEventDayIssue.mock.calls.map(([, input]) => (input as CreateEventDayIssueInput).title).sort())
+          .toEqual(["First", "Second", "Third"]);
+        expect(await queue.list()).toEqual([]);
+      });
+
+      it("sends a take-back held behind a press still being saved once that press settles, even when the board has been left meanwhile", async () => {
+        const queue = await realQueue();
+        const server = fakeServer({ lateFirst: true });
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await pressOn("Start");
+        await answer(server.answerAll);
+        // Done is on its way; Start, pressed to take it back, waits for it, queued.
+        await pressOn("Done");
+        await pressOn("Start");
+        expect(statusesSent()).toEqual(["in_progress", "done"]);
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+
+        // The board is left, then Done is answered: the take-back goes, once.
+        cleanup();
+        await answer(() => { server.answerPress("done"); });
+        await answer(server.answerAll);
+
+        expect(statusesSent()).toEqual(["in_progress", "done", "in_progress"]);
+        expect(server.status()).toBe("in_progress");
+        expect(await queue.list()).toEqual([]);
+      });
+    });
   });
 
   it("creates issue reports", async () => {
