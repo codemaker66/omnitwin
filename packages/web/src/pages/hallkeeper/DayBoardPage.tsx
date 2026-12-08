@@ -15,7 +15,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Bell, Clock, WifiOff } from "lucide-react";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { formatWallDay, formatWallTime, msToWallInput, shiftRange, wallInputToMs, type BoardRange } from "../diary/lib/board-time.js";
-import { ActivityStatus } from "../../components/shared/Activity.js";
+import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { CALENDAR_REUSE_MS, useCalendar } from "../diary/hooks/useCalendar.js";
 import { useDiaryLive } from "../diary/hooks/useDiaryLive.js";
 import { DashboardLayout } from "../../components/dashboard/DashboardLayout.js";
@@ -28,6 +28,8 @@ import { listensForFloorRequests } from "../../lib/requests-live.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
 import { LeftTheDay, LeftTheDayList, leftWords } from "./DayBoardChanges.js";
+import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRounds, UNSTAFFED_HORIZON_MS } from "./lib/turn-round-crew.js";
+import { useRotaDay } from "./lib/use-rota-day.js";
 import { ChimeToggle } from "../../components/requests/ChimeToggle.js";
 import { ShiftHandover } from "../../components/requests/ShiftHandover.js";
 import { PushAlertsToggle } from "../../components/requests/PushAlertsToggle.js";
@@ -319,6 +321,55 @@ function dayRefreshFailed(at: string, readAt: string | null): string {
     : `Couldn't refresh at ${at}. Showing the day as it was at ${readAt}.`;
 }
 
+/** The rota could not be read: said above the rooms, with a Try again named
+ *  for what it reads, which shows the read while it runs. When a read lands
+ *  and the notice goes with the keyboard in it, the keyboard goes to the day,
+ *  not to the document. */
+function RotaNotice({ shown, readAt, reading, onRetry, focusAfter }: {
+  readonly shown: boolean;
+  /** When the crew still shown was read; null before any read landed. */
+  readonly readAt: string | null;
+  readonly reading: boolean;
+  readonly onRetry: () => void;
+  /** Where the keyboard goes once the notice it was in has gone. */
+  readonly focusAfter: () => void;
+}): ReactElement | null {
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (shown) return;
+    // The notice holding the keyboard has gone: focus fell to the document.
+    if (hadFocus.current && (document.activeElement === null || document.activeElement === document.body)) focusAfter();
+    hadFocus.current = false;
+  }, [shown, focusAfter]);
+  if (!shown) return null;
+  return (
+    <div
+      ref={noticeRef}
+      className="dayboard-notice"
+      role="status"
+      onFocus={() => { hadFocus.current = true; }}
+      onBlur={(event) => { hadFocus.current = noticeRef.current?.contains(event.relatedTarget) === true; }}
+    >
+      <p>{readAt === null
+        ? "The rota could not be read, so who is on setup is not shown. The board tries again each minute."
+        : `Who is on setup is as read at ${readAt}; the rota could not be read since. The board tries again each minute.`}</p>
+      {/* Never disabled: a disabled button drops the keyboard's place to the page. */}
+      <button
+        type="button"
+        className="dayboard-button dayboard-rota-retry"
+        aria-label="Try again to read the rota"
+        aria-busy={reading}
+        aria-disabled={reading}
+        onClick={() => { if (!reading) onRetry(); }}
+      >
+        {reading && <ActivityIndicator size={14} />}
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactElement {
   const user = useAuthStore((state) => state.user);
   const venueId = user?.venueId ?? null;
@@ -463,6 +514,20 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       .filter(([bookingId, changes]) => changes.length > 0 && !ended.has(bookingId))
       .map(([bookingId, changes]) => [bookingId, changes.length] as const));
   }, [lanes, changesBySlot]);
+  // Who is on setup for each turn-round, from the published rota: read with
+  // the day, and again as the board refreshes, at most every five minutes.
+  // The wall shows no crew, so it reads no rota.
+  const rota = useRotaDay(venueId, range, timeZone, venueId !== null && !wall);
+  const refreshRota = rota.refresh;
+  useEffect(() => { if (data !== null) refreshRota(); }, [data, refreshRota]);
+  // Refresh reads the day now: the bookings, and the rota with them.
+  const refreshDay = useCallback(() => { refetch(); refreshRota(true); }, [refetch, refreshRota]);
+  const rotaShifts = rota.shifts;
+  const rotaPeople = rota.people;
+  const crew = useMemo(
+    () => crewBySlot(lanes, { shifts: rotaShifts, people: rotaPeople }, range, nowMs),
+    [lanes, rotaShifts, rotaPeople, range, nowMs],
+  );
   const acknowledgesChanges = !wall && user !== null && (user.role === "hallkeeper" || user.role === "staff" || user.role === "admin");
   const view = useMemo(() => boardWindow(range, lanes, nowMs, timeZone), [range, lanes, nowMs, timeZone]);
   const ticks = useMemo(() => rulerTicks(view, timeZone, phone ? 4 : 2), [view, timeZone, phone]);
@@ -570,9 +635,15 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       .flatMap((slot) => (changesBySlot.get(slot.bookingId) ?? []).map((change) => change.id)));
     return ids.size === 0 ? [] : [{ room: lane.room.name, count: ids.size }];
   }), [lanes, changedBySlot, changesBySlot]);
+  // The turn-rounds the rota puts nobody on setup for: today, those under
+  // way or due within two hours; another day, all of them.
+  const unstaffed = useMemo(
+    () => unstaffedTurnRounds(lanes, crew, nowMs, browsingToday ? UNSTAFFED_HORIZON_MS : Number.POSITIVE_INFINITY),
+    [lanes, crew, nowMs, browsingToday],
+  );
   const summary = useMemo(
-    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms })),
-    [board, browsingToday, nowMs, changedRooms],
+    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed })),
+    [board, browsingToday, nowMs, changedRooms, unstaffed],
   );
 
   // A venue's own account not connected to one yet is told so, as on every
@@ -600,6 +671,29 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     ? null
     : lanes.find((candidate) => candidate.room.id === selected.room.id)?.slots
       .find((candidate) => candidate.bookingId === previousId) ?? null;
+  // A crew kept from an earlier read says when it was read.
+  const rotaReadAt = rota.readAtMs === null ? null : formatWallTime(correctedNowMs(rota.readAtMs), timeZone);
+  const crewNote = rota.status === "error" && rotaReadAt !== null
+    ? `As read at ${rotaReadAt}; the rota could not be read since.`
+    : null;
+  // The open function's panel: who is on setup for its turn-round, or, before
+  // the rota's first read lands, that it is being read or could not be.
+  const selectedLane = selected === null ? undefined : lanes.find((lane) => lane.room.id === selected.room.id);
+  const panelCrew = selected === null || selectedLane === undefined || turnRoundFrom(selectedLane, selected.slot) === null
+    ? null
+    : crewOnPanel(crew.get(selected.slot.bookingId), rota);
+  // A rota that could not be read is said above the rooms, as what changed
+  // is, on a day with a turn-round: the crew the slots and the sentence still
+  // show is as last read, and before any read they show none.
+  const crewNotice = (
+    <RotaNotice
+      shown={rota.status === "error" && anyTurnRound(lanes)}
+      readAt={rotaReadAt}
+      reading={rota.reading}
+      onRetry={() => { refreshRota(true); }}
+      focusAfter={focusTheDay}
+    />
+  );
   const selectedEventId = selected?.slot.eventId ?? null;
   const selectedEntry = selectedEventId === null ? undefined : floor.byEvent.get(selectedEventId);
   const selectedLast = selectedEntry?.lastAcknowledgement ?? null;
@@ -637,6 +731,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         acknowledgeNote={floor.notes.get(selectedSurface) ?? null}
         changesUnread={floor.failedSinceMs !== null}
         previous={previousSlot}
+        crew={panelCrew}
+        crewNote={crewNote}
       />
     </div>
   );
@@ -654,7 +750,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         ? <span>{readAt === null ? "Live" : `Live · updated ${readAt}`}</span>
         : <>
           <span>{readAt === null ? "Reconnecting…" : `Updated ${readAt} · reconnecting…`}</span>
-          <button type="button" className="dayboard-refresh" onClick={refetch}>Refresh</button>
+          <button type="button" className="dayboard-refresh" onClick={refreshDay}>Refresh</button>
         </>}
       {corrected && <span className="dayboard-corrected">Clock corrected</span>}
       {others.length > 0 && <span className="dayboard-presence">Also watching: {others.join(", ")}</span>}
@@ -669,7 +765,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       {freshness.kind === "offline"
         ? <span>Offline since {formatWallTime(freshness.sinceMs, timeZone)} · reconnecting. Showing the day as last read; the words still stand.</span>
         : <span>Showing the day as read at {formatWallTime(freshness.readAtMs, timeZone)}.</span>}
-      <button type="button" className="dayboard-refresh" onClick={refetch}>Refresh</button>
+      <button type="button" className="dayboard-refresh" onClick={refreshDay}>Refresh</button>
     </div>
   );
 
@@ -715,7 +811,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       {status === "error" ? (
         <div className="dayboard-notice" role="alert">
           <p>{error ?? "The board could not load."}</p>
-          <button type="button" className="dayboard-button" onClick={refetch}>
+          <button type="button" className="dayboard-button" onClick={refreshDay}>
             Try again
           </button>
         </div>
@@ -724,11 +820,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       {refreshFailedCorrectedMs !== null ? (
         <div className="dayboard-notice" role="status">
           <p>{dayRefreshFailed(formatWallTime(refreshFailedCorrectedMs, timeZone), readAt)}</p>
-          <button type="button" className="dayboard-button" onClick={refetch}>
+          <button type="button" className="dayboard-button" onClick={refreshDay}>
             Try again
           </button>
         </div>
       ) : null}
+      {crewNotice}
       {status !== "error" && board !== null && busyLanes === 0 && shownRoomId === "" ? (
         <p className="dayboard-notice">{selectedDate === null ? "Nothing scheduled today." : "Nothing scheduled on this day."}</p>
       ) : null}
@@ -777,6 +874,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           wall={wall}
           frozen={frozen}
           changed={changedBySlot}
+          crew={crew}
         >
           {!beside && selected !== null && selected.room.id === day.room.id ? detail : null}
         </RoomRow>

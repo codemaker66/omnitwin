@@ -98,6 +98,12 @@ vi.mock("../../../api/changeover.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../api/changeover.js")>(),
   getChangeover: (input: { from: string; to: string }) => changeoverMock(input),
 }));
+// Who is on setup for each turn-round, from the published rota: a week with
+// no setup planned unless a case feeds one.
+const rotaMock = vi.hoisted(() => vi.fn<(venueId: string, start: string | null) => Promise<unknown>>());
+vi.mock("../../../api/rota.js", () => ({
+  getRotaFloorWeek: (venueId: string, start: string | null) => rotaMock(venueId, start),
+}));
 // The board reads what its rooms were seen doing and listens for new facts
 // (goal 19 S5); this suite stubs both edges and feeds facts per case.
 const seen = vi.hoisted(() => ({
@@ -139,6 +145,23 @@ function calendarFixture(entries: CalendarResponse["entries"]): CalendarResponse
         turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
       },
     },
+  };
+}
+
+const JAMIE = "00000000-0000-4000-8000-0000000000f1";
+
+/** A published rota week: Jamie on the venue's team, and these shifts. */
+function rotaWeek(start: string, shifts: readonly Record<string, unknown>[]): unknown {
+  return {
+    venueId: VENUE, timeZone: "Europe/London", weekStart: start, from: new Date().toISOString(), to: new Date().toISOString(), access: "read",
+    people: [{ id: JAMIE, displayName: "Jamie", employmentType: "casual", skills: ["setup"], isActive: true, hasAccount: true }],
+    records: [], unavailability: [], rooms: [], accounts: [],
+    shifts: shifts.map((shift, index) => ({
+      id: `00000000-0000-4000-8000-00000000050${String(index)}`, venueId: VENUE, staffMemberId: JAMIE, role: "setup",
+      breakMinutes: 0, eventId: null, eventName: null, spaceId: GRAND_HALL, spaceName: "Grand Hall", note: null, status: "published",
+      revision: 1, publishedAt: null, cancelledAt: null, cancellationNoticeHours: null, updatedAt: new Date().toISOString(),
+      updatedByName: null, issues: [], ...shift,
+    })),
   };
 }
 
@@ -278,6 +301,8 @@ beforeEach(() => {
   floor.acknowledge.mockReset();
   floor.acknowledge.mockResolvedValue({});
   changeoverMock.mockReset();
+  rotaMock.mockReset();
+  rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [])));
   resolveLayoutsMock.mockReset();
   // A summary that never arrives shows no line, which other cases expect.
   getSummaryMock.mockReset();
@@ -2508,6 +2533,201 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     act(() => { liveUpdate.current?.(); });
     await screen.findByRole("region", { name: "What changed" });
     expect(screen.queryByText(/It changed again/u)).toBeNull();
+  });
+});
+
+describe("DayBoardPage: who is on setup for a turn-round", () => {
+  const at = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+
+  function day(): CalendarResponse["entries"] {
+    return [
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b7", title: "Lunch", eventId: "00000000-0000-4000-8000-0000000000e7", startsAt: at(-240), endsAt: at(-180) },
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b8", title: "Dinner", eventId: "00000000-0000-4000-8000-0000000000e8", startsAt: at(60), endsAt: at(300) },
+    ] as CalendarResponse["entries"];
+  }
+
+  it("names who is on setup on the dinner's turn-round, on its slot and in its panel", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [{ startsAt: at(-60), endsAt: at(90) }])));
+    renderBoard();
+    const dinner = await screen.findByRole("button", { name: /^Dinner,/u });
+    await waitFor(() => { expect(dinner.textContent).toContain("Turn-round 4 h · 1 on setup"); });
+    fireEvent.click(dinner);
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(within(section).getByText(/^On setup: Jamie \d{2}:\d{2}–\d{2}:\d{2}\.$/u)).toBeTruthy();
+    expect(document.querySelector(".dayboard-summary")?.textContent ?? "").not.toContain("nobody on setup");
+  });
+
+  it("says plainly when the rota plans setup but puts nobody on the dinner's turn-round", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // Setup is planned this week, in another room only.
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [
+      { spaceId: SALOON, spaceName: "Saloon", startsAt: at(-60), endsAt: at(90) },
+      { staffMemberId: null, startsAt: at(0), endsAt: at(60) },
+    ])));
+    renderBoard();
+    const dinner = await screen.findByRole("button", { name: /^Dinner,/u });
+    await waitFor(() => { expect(dinner.textContent).toContain("Turn-round 4 h · nobody on setup"); });
+    expect(document.querySelector(".dayboard-summary")?.textContent).toContain("Grand Hall’s turn-round has nobody on setup.");
+    fireEvent.click(dinner);
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(within(section).getByText("Nobody is on setup for this turn-round. One setup shift is still to fill.")).toBeTruthy();
+  });
+
+  it("says nobody is on setup when the day's only setup shift has been called off, not that none was planned", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // Jamie was rostered for the dinner's turn-round and has called in sick.
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [
+      { status: "cancelled", cancelledAt: new Date().toISOString(), startsAt: at(-60), endsAt: at(90) },
+    ])));
+    renderBoard();
+    const dinner = await screen.findByRole("button", { name: /^Dinner,/u });
+    await waitFor(() => { expect(dinner.textContent).toContain("Turn-round 4 h · nobody on setup"); });
+    expect(document.querySelector(".dayboard-summary")?.textContent).toContain("Grand Hall’s turn-round has nobody on setup.");
+    fireEvent.click(dinner);
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(within(section).getByText("Nobody is on setup for this turn-round.")).toBeTruthy();
+  });
+
+  it("puts the crew words in the slot's spoken name, as on its face", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [{ startsAt: at(-60), endsAt: at(90) }])));
+    renderBoard();
+    expect(await screen.findByRole("button", { name: /^Dinner,.*, Turn-round 4 h · 1 on setup/u })).toBeTruthy();
+  });
+
+  it("reads the rota again at once on Refresh, and says when the crew was read once the rota cannot be", async () => {
+    liveConnected.current = false;
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [{ startsAt: at(-60), endsAt: at(90) }])));
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Dinner,.*1 on setup/u }));
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(await within(section).findByText(/^On setup: Jamie \d{2}:\d{2}–\d{2}:\d{2}\.$/u)).toBeTruthy();
+    const reads = rotaMock.mock.calls.length;
+    rotaMock.mockImplementation(() => Promise.reject(new Error("offline")));
+    fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] as HTMLElement);
+    await waitFor(() => { expect(rotaMock.mock.calls.length).toBeGreaterThan(reads); });
+    expect(await within(section).findByText(/^On setup: Jamie .+ As read at \d{2}:\d{2}; the rota could not be read since\.$/u)).toBeTruthy();
+  });
+
+  it("reads no rota on the wall, which shows no crew", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [{ startsAt: at(-60), endsAt: at(90) }])));
+    render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);
+    expect(await screen.findByText("Dinner")).toBeTruthy();
+    expect(rotaMock).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("on setup");
+  });
+
+  it("says nothing about crew when the rota plans no setup at all", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    renderBoard();
+    const dinner = await screen.findByRole("button", { name: /^Dinner,/u });
+    await waitFor(() => { expect(rotaMock).toHaveBeenCalled(); });
+    expect(dinner.textContent).toContain("Turn-round 4 h");
+    expect(dinner.textContent).not.toContain("on setup");
+    fireEvent.click(dinner);
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(within(section).queryByText(/on setup/u)).toBeNull();
+  });
+
+  it("keeps what a failed re-read leaves on the slot and in the sentence, and says above the rooms when it was read", async () => {
+    liveConnected.current = false;
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    // Setup is planned in the Saloon only: the dinner's turn-round has nobody.
+    const saloonOnly = (_venueId: string, start: string | null): Promise<unknown> => Promise.resolve(rotaWeek(start ?? "", [
+      { spaceId: SALOON, spaceName: "Saloon", startsAt: at(-60), endsAt: at(90) },
+    ]));
+    rotaMock.mockImplementation(saloonOnly);
+    renderBoard();
+    const dinner = await screen.findByRole("button", { name: /^Dinner,/u });
+    await waitFor(() => { expect(dinner.textContent).toContain("Turn-round 4 h · nobody on setup"); });
+    const sentence = (): string => document.querySelector(".dayboard-summary")?.textContent ?? "";
+    expect(sentence()).toContain("Grand Hall’s turn-round has nobody on setup.");
+    expect(screen.queryByText(/the rota could not be read/u)).toBeNull();
+    const reads = rotaMock.mock.calls.length;
+    rotaMock.mockImplementation(() => Promise.reject(new Error("offline")));
+    fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] as HTMLElement);
+    await waitFor(() => { expect(rotaMock.mock.calls.length).toBeGreaterThan(reads); });
+    // The slot and the sentence still say what the rota said when last read,
+    // and the board says when that was.
+    const notice = await screen.findByText(/^Who is on setup is as read at \d{2}:\d{2}; the rota could not be read since\. The board tries again each minute\.$/u);
+    expect(dinner.textContent).toContain("Turn-round 4 h · nobody on setup");
+    expect(sentence()).toContain("Grand Hall’s turn-round has nobody on setup.");
+    // Once the rota reads again, the board stops saying so.
+    rotaMock.mockImplementation(saloonOnly);
+    fireEvent.click(within(notice.closest(".dayboard-notice") as HTMLElement).getByRole("button", { name: "Try again to read the rota" }));
+    await waitFor(() => { expect(screen.queryByText(/the rota could not be read/u)).toBeNull(); });
+    expect(dinner.textContent).toContain("Turn-round 4 h · nobody on setup");
+  });
+
+  it("shows the rota being read in the slot's panel, then says on the board and in the panel when it could not be read at all", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    const read = deferred<unknown>();
+    rotaMock.mockImplementation(() => read.promise);
+    renderBoard();
+    const dinner = await screen.findByRole("button", { name: /^Dinner,/u });
+    fireEvent.click(dinner);
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(within(section).getByText("Reading the rota…")).toBeTruthy();
+    expect(screen.queryByText(/the rota could not be read/u)).toBeNull();
+    await act(async () => { read.reject(new Error("offline")); await Promise.resolve(); });
+    expect(await within(section).findByText("Who is on setup could not be read just now.")).toBeTruthy();
+    expect(within(section).queryByText("Reading the rota…")).toBeNull();
+    expect(screen.getByText("The rota could not be read, so who is on setup is not shown. The board tries again each minute.")).toBeTruthy();
+    // Nothing read, nothing said of a crew on the slot.
+    expect(dinner.textContent).toContain("Turn-round 4 h");
+    expect(dinner.textContent).not.toContain("on setup");
+  });
+
+  it("shows the rota being read in the slot's panel until it lands", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    const read = deferred<unknown>();
+    rotaMock.mockImplementation(() => read.promise);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
+    const section = await screen.findByRole("region", { name: "Changeover from Lunch" });
+    expect(within(section).getByText("Reading the rota…")).toBeTruthy();
+    await act(async () => { read.resolve(rotaWeek(rotaMock.mock.calls[0]?.[1] ?? "", [{ startsAt: at(-60), endsAt: at(90) }])); await Promise.resolve(); });
+    expect(await within(section).findByText(/^On setup: Jamie \d{2}:\d{2}–\d{2}:\d{2}\.$/u)).toBeTruthy();
+    expect(within(section).queryByText("Reading the rota…")).toBeNull();
+    expect(screen.queryByText(/the rota could not be read/u)).toBeNull();
+  });
+
+  it("tries the rota again under a name of its own, shows the read running, and gives the keyboard to the day when the notice goes", async () => {
+    liveConnected.current = false;
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    rotaMock.mockImplementation((_venueId, start) => Promise.resolve(rotaWeek(start ?? "", [{ startsAt: at(-60), endsAt: at(90) }])));
+    renderBoard();
+    await screen.findByRole("button", { name: /^Dinner,.*1 on setup/u });
+    rotaMock.mockImplementation(() => Promise.reject(new Error("offline")));
+    fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] as HTMLElement);
+    // Named apart from the board's other Try agains, which can show beside it when the network drops.
+    const retry = await screen.findByRole("button", { name: "Try again to read the rota" });
+    await waitFor(() => { expect(retry.getAttribute("aria-busy")).toBe("false"); });
+    const read = deferred<unknown>();
+    rotaMock.mockImplementation(() => read.promise);
+    act(() => { retry.focus(); });
+    const reads = rotaMock.mock.calls.length;
+    fireEvent.click(retry);
+    // The press reads the rota, and says so while it does.
+    expect(rotaMock.mock.calls.length).toBeGreaterThan(reads);
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    // aria-disabled, never disabled: a disabled button would drop the keyboard in a browser,
+    // and happy-dom keeps its focus either way, so the property itself is what is checked.
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+    expect(retry.querySelector(".vv-activity-indicator")).not.toBeNull();
+    // Never disabled: the keyboard keeps its place while the rota is read.
+    expect(document.activeElement).toBe(retry);
+    // A second press while it reads asks for nothing more.
+    const during = rotaMock.mock.calls.length;
+    fireEvent.click(retry);
+    expect(rotaMock.mock.calls.length).toBe(during);
+    await act(async () => { read.resolve(rotaWeek(rotaMock.mock.calls.at(-1)?.[1] ?? "", [{ startsAt: at(-60), endsAt: at(90) }])); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.queryByText(/the rota could not be read/u)).toBeNull(); });
+    await waitFor(() => { expect(document.activeElement?.classList.contains("dayboard-summary") === true || document.activeElement?.id === "dayboard-title").toBe(true); });
   });
 });
 

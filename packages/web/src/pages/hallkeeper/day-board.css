@@ -523,6 +523,9 @@ button.dayboard-stage:hover { background: var(--house-plane-hover); }
 
 .dayboard-notice p { margin: 0; }
 .dayboard-notice[role="alert"] { border-left-color: var(--lt-red); color: var(--lt-ink); }
+/* The rota's Try again: its working indicator beside the words, as Got it's. */
+.dayboard-rota-retry { display: inline-flex; align-items: center; gap: 8px; }
+.dayboard-rota-retry[aria-disabled="true"] { cursor: default; }
 
 .dayboard-sheet > .vv-activity-status { margin-top: 18px; }
 
@@ -1694,6 +1697,13 @@ button.dayboard-rail-item:disabled { cursor: default; }
 .dayboard-changeover-from {
   margin: 0 0 10px;
   font: 400 17px/1.35 var(--house-serif);
+}
+
+.dayboard-changeover-crew {
+  margin: 0 0 12px;
+  color: var(--house-forest-ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 .dayboard-changeover-lists {
