@@ -48,7 +48,7 @@ Paths below are relative to `packages/web/src/` unless they start with `tools/`,
   | The touchdown watcher | allocation-free, ≤ 0.05 ms at 180 settling pieces |
   | Recomputing reverberation times | ≤ 0.5 ms |
   | The tail | idle slices of ≤ 4 ms each, ≤ 150 ms in total; 1.2 x the longest band's reverberation time in seconds at any rate, its memory per rate stated in `tail.ts` (R46; the plan's first cap was 2 MB) |
-  | Voices at once | ≤ 8 |
+  | Voices at once | ≤ 8; from 8 Dec 2026 (R123): eight plays a second across batches, a cascade of at most eight |
   | Engine and data | ≤ 33 KB gzipped for the Worker's and the driver's chunks together, lazy with the planner (R101, R103, R106; the first figure was 25 KB, before the engine's rulings through R102 were built; R103's 32 KB held until fix round 2's fixes measured 33,287 B on 25 Nov 2026; after fix round 3, 33,253 B; after fix round 4, 33,331 B; after fix round 5, 33,487 B; after fix round 6, 33,547 B; after fix round 7, 33,631 B) |
 - **This PC is short of memory** (system commit at 92–97 %). Run Vitest on single files (`pnpm --filter @omnitwin/web exec vitest run <file>`). CI runs the full suites. Check free memory before the ray tracer and any browser run (the house's `wait-memory.sh`, kept outside the repo).
 - **No edits** to `components/meshes/crafted/*` or `crafted-furniture.test.ts`: four T-675 PRs are open on them.
@@ -561,7 +561,7 @@ Values as planned; their primary sources are cited in `modes.ts`:
 - **R77 (Q3).** A space outside `RoomSlug` clamps each band's time, `reverberantGain` and the send to the six surveyed rooms' empty, calibrated range. No finish is invented.
 - **R78 (Q4).** A small `SetDownSound` shell is always mounted. The driver loads at the planner's first idle when the mode is not Off, and at arming at the latest, and the Worker starts at arming. A bundle test keeps the engine out of the planner's static graph. A landing whose driver hasn't loaded by contact is dropped and counted.
 - **R79 (Q5).** The gate below holds only Tasks 14a and 14b. Tasks 10, 11, 12, 13 and 15 do not wait for it.
-- **R80 (Q6).** A light piece's late exact render plays if it can start within 45 ms of contact, and is silent after that. The tap logs both cases. Impact sounds lagging their visual by a few tens of milliseconds are perceived as one event, and ITU-R BT.1359 puts the detection threshold for late audio at about 125 ms. The 20 ms window stays as a heavy piece's choice between the exact render and a variant.
+- **R80 (Q6).** A light piece's late exact render plays if it can start within 45 ms of contact, and is silent after that. The tap logs both cases. Impact sounds lagging their visual by a few tens of milliseconds are perceived as one event, and ITU-R BT.1359 puts the detection threshold for late audio at about 125 ms. The 20 ms window stays as a heavy piece's choice between the exact render and a variant. 8 Dec 2026: superseded for every class by R105 and R108 (and R118's deadline): exact if ready by the slot; else a kept variant scheduled to start exactly at the slot; else the exact render if it arrives within 45 ms after the slot; nothing later.
 - **R81 (Q7).** `item.clothed` is passed, so a clothed table's hem is heard. Task 16's evidence carries an A/B pair for Blake.
 - **R82 (Q8).** Arming makes `planner-refuse` audible, because Quiet includes refusals. The PR body says so.
 - **R83 (Q9).** A browser without module Workers plays no set-downs, because the main thread never renders them (R48).
@@ -578,6 +578,7 @@ Rulings made on 18 November that bind part 3:
   - It supersedes, for 14b, the gate that answered #416's review item T1 (R48, R79).
   - Blake's phone timings become Task 16's evidence (Step 0b).
 - **Exposure.** Under D1, Quiet is sound on, so a shipped part 3 reaches every visitor. Part 3's release is therefore held until Task 16's real-phone evidence (R100, condition 4).
+  - 8 Dec 2026 (R130): Blake decided that the stand-in, judged by the pass rule in Task 16 Step 0b, holds part 3's release instead. The real phone is follow-up T-818.
 
 ### 1. The seams: what the plan assumed, what master has, what changes
 
@@ -1039,11 +1040,11 @@ export function createSetDownRenderer(options?: { readonly createWorker?: () => 
     - A set under four keeps its 12 ms stagger for pieces that touch down together.
     - The anchor pairs the context's clock with the first contact's own time, not the shell's later frame (R112). The run's first gap was short by that millisecond.
     - A batch whose clock falls more than 50 ms behind the anchor's projection is anchored again.
-  - **Fix round 6 (25 Nov), after the fix-5 re-review; Task 16's run on f552b234 passed every check:**
+  - **Fix round 6 (25 Nov), after the fix-5 re-review; Task 16's run on 31d49b7a passed every check:**
     - In a set under four, each later voice starts at its contact or 12 ms after the slot before it, whichever is later (R113). Round 5 spaced only exact ties in one frame, so touchdowns stamped a fraction of a millisecond apart could still start together.
     - A batch is anchored again when its context has run again after not running, which the registry counts as a new clock epoch (R114). Short of that, only a clock more than 150 ms behind the anchor's projection anchors it again. Round 5's 50 ms could fire on a clock read in coarse steps and move a cascade's later voices off their gaps. Each re-anchor is logged on the tap with its reason, "resumed" or "behind".
     - A voice waiting for a stopped clock to run again is dropped as a miss ("expired") if it cannot start within 45 ms of its aimed start (R115), instead of waiting up to about 1.5 s.
-  - **Fix round 7 (25 Nov), the last; the fix-6 re-review approved round 6, and Task 16's run on 565dec7d found one short gap:**
+  - **Fix round 7 (25 Nov), the last; the fix-6 re-review approved round 6, and Task 16's run on 5a617688 found one short gap:**
     - A voice whose start is clamped to now, because it was computed after its slot's time, moves its batch's later voices as much later, so each keeps its exact gap from the voice that actually played (R116). A voice already scheduled is not moved.
       - In the run's Lay out, a chair that landed late was taken up a few ms after its touchdown. The voice after it kept its anchored time, so their gap was short by that clamp: 81.1 ms, under R75's 85 ms.
     - The registry's clock says whether its context is running (R117). While it is not, every play anchors its batch again at now, logged on the tap as "suspended", because the registry holds a waiting voice's lead from its play. The epoch's change when the clock runs again corrects the pair once more.
@@ -1144,13 +1145,27 @@ This task does not wait on the gate.
   - #449 gave the room its measured outline and took away the curtain at the arch, which the scan shows bare.
   - Its echo is now 11–14 % longer at 1 kHz, above the ~5 % just-noticeable difference.
   - Build the listening page with #449's model, put it where he can open it, and ask him how the room sounds. Record his answer in the PR body.
-- [ ] **Step 0b (ruling R100, condition 4): real-phone evidence before part 3 ships.** On at least one real low-end phone (Blake's, when it comes, or another real device), with `?soundtap=1`, show four things:
+- [ ] **Step 0b (ruling R100, condition 4): real-phone evidence before part 3 ships.** On at least one real low-end phone, with `?soundtap=1`, show four things:
   - the adaptive switch engages for the slow class;
   - after warm-up (each class's first 5 contacts), misses are under 5 % of contacts, over at least 40 contacts;
   - nothing plays later than R80's 45 ms window after its slot, for every voice the scene hands over after warm-up; the known limits name the stall cases this does not cover;
   - the sound's lazy load (R103): in a remote-debugging trace from opening the planner to the first set-down, no main-thread task over 50 ms comes from loading the driver's chunk, and the time from arming to the Worker's ready message is recorded.
 
   This holds part 3's release, not 14b's build.
+
+  **8 Dec 2026 (R130, revising the line above).** Blake decided that, for this release, a stand-in on a PC is the release evidence for condition 4: the planner's renders slowed on a PC to stand in for a low-end phone. The real low-end Android run is follow-up T-818. The four things above are read on the stand-in. It runs on the pushed head of fix round 8, not on 49172d61. The release lead's pass rule follows, copied unchanged from its verdict of 8 December 2026 (verdict lines 106-116):
+
+  - **THE PASS RULE**, set now by the release lead before any slowed result exists. The lane writes it into its notes, plan Step 0b and the PR, unchanged:
+    1. **The 192 kHz stages** (achieved Worker factor about 3-4x), for every class swept, including the 6 ft round, the set and Lay out, must meet:
+       - number 2 (misses under 5 % after warm-up, over at least 40 contacts);
+       - number 3 (no voice heard more than 45 ms after its slot, every voice after warm-up);
+       - number 4 (no main-thread task over 50 ms from loading the driver's chunk, in the trace from opening the planner to the first set-down; arming-to-ready recorded).
+       - Number 1 (the switch engages for the slow class) must be shown at 192 or 384 kHz.
+    2. **The 384 kHz stages** (achieved about 5.5-7.5x) must meet numbers 2 and 3. Render-ahead is what is expected to keep misses down there, so a class that misses must switch.
+    3. **The resume stage** must meet number 3.
+    4. **The reload stage** must start each class in its kept mode.
+    5. A miss of any of these means NOT READY: fix and rerun. No loosening after the numbers are seen.
+    6. **Recorded as limits, not tested by the stand-in:** the 9-10x class of phone, output latency, audio-thread underruns at the raised rate, thermal limits and Android's audio stack. These are for the real-phone follow-up.
 
   The tap gives what these need (fix round 2, 25 Nov):
   - each voice's render onset and the output's latency, for R80's window;
@@ -1188,7 +1203,7 @@ This task does not wait on the gate.
   Expected: clean, and the sizes reported.
 - [ ] **Step 4:** Push. Open "Furniture set-down sound, 3 of 3: in the planner, on at Quiet (T-700)". The body gives:
   - the evidence;
-  - the gate's phone timings (or, under Q5, which tasks waited);
+  - the stand-in's timings and the result against the pass rule in Step 0b (the real phone is T-818), or, under Q5, which tasks waited;
   - Blake's ear test of 14 Nov, in which he judged the set-downs right and none of them off, so no `?setdowns=1` flag is needed;
   - the rulings on Q1–Q10;
   - the refusal sound going live (Q8, ruling R82);
@@ -1198,10 +1213,12 @@ This task does not wait on the gate.
 
 ### Known limits carried into PR 3
 
-- **The first set-down after arming** waits for the limiter's 0.25 s warm-up (R63). A click that arms and places at once may hear its first set-down up to about 0.1 s late. Later plays are on time.
+- **A fresh context's warm-up.** The limiter warms over the context clock's first 0.25 s (R63), which runs only while the context runs. A set-down in that time that cannot wait out the warm-up within its 45 ms is dropped and logged on the tap as "warm-up" (8 Dec 2026, R118; before, it was held and played late: about 0.2 s for a contact at clock 0.05, and longer for a context made suspended, about 0.55 s after a 0.3 s resume). The hold is one shift for the whole batch, so that a cascade keeps its spacing (R63, R75): a batch begun early in the warm-up drops every voice the shift would carry past its deadline, its later voices too. Arming also happens on a release (pointerup, touchend), because a touch press is not user activation. So a touch device's context starts running, and its limiter warms, from its first activation.
 - **The Worker's start-up.** The Worker starts at arming and loads and evaluates its module. A first gesture that is itself a placement (the Lay out button, or a first drag) may find its renders late and its voices dropped.
   - The policy does not judge those contacts: their renders were asked for before the Worker said it was ready. So a one-off start-up never switches a class to render-ahead on the device.
   - Task 16 Step 0b records the time from arming to the ready message.
+- **The context's and the Worker's life (R119).** Arming starts the 20 s silence timer whenever it creates or resumes the context, so a context armed with no sound is suspended 20 s later. Turning sound Off suspends the context after its 30 ms fade, and leaving the planner suspends it. While sound is Off no Worker is made, and turning sound Off disposes it; it is made again when sound comes back on. With sound on, the Worker and the room's tail start at arming (R78).
+- **A Worker that breaks (R122).** It is made again once, about 3 s later while the page is shown. If that one breaks too, set-downs stay silent for the rest of the page's life while the menus still show the mode, and the failure is reported.
 - **The tail** is made at arming, at the context's rate. On a slow phone the very first set-down may play before its tail is in, and so dry.
   - Every change of room takes the old room's tail off the bus at once, faded over the 0.1 s cross-fade if it rings. So a set-down in the new room is dry until the new tail answers, never sent into the old room. The same holds when sound comes back on in a room changed while it was off.
   - This is to be measured on the device day.
@@ -1220,12 +1237,11 @@ This task does not wait on the gate.
     - Each re-anchor is logged on the tap with its reason, "resumed", "behind" or "suspended", and how far behind the clock was.
     - Voices whose slots passed meanwhile are dropped by their 45 ms windows, judged on the page's clock, and logged. The rest start at their slots.
     - A voice already scheduled on the context before a stall keeps its scheduled time, so it sounds late by the stall; only voices started after the re-anchor are corrected.
-  - A voice that waits for a stopped clock to run again is dropped as a miss ("expired") if it cannot start within 45 ms of its aimed start (R115).
+  - A voice that waits for a stopped clock to run again is dropped as a miss ("expired") if it cannot start within 45 ms of its aimed start (R115). Since 8 Dec 2026 (R118) the 45 ms is counted from the slot, as below.
+  - Every voice carries a page-clock deadline, its slot + 45 ms (R118). The registry drops any voice that cannot start by it: one waiting for a stopped context to resume (logged "expired") or for the limiter's first 0.25 s (logged "warm-up"). So no voice is played later than 45 ms after its slot on any path. It is dropped, never played out of step.
   - "Nothing plays later than R80's window" covers every voice the scene hands over after warm-up: on a running clock, at its slot or dropped by its window; through a resume, aimed from its own play (R117) and dropped past 45 ms. It does not cover:
-    - the first set-down after arming, which waits out the limiter's warm-up (above);
     - a voice already scheduled before a stall, which sounds late by the stall;
     - a voice computed in the first 150 ms of a stall with the context still running, aimed late by the stall so far: the 150 ms fallback's trade-off against false re-anchors (R114);
-    - a voice that is both late and waiting for a resume: R115 counts its 45 ms from the voice's aim, which can itself be up to 45 ms after its slot, so it can be heard up to about 90 ms after its slot (follow-up: a deadline of slot + 45 ms that the registry enforces).
   - A kept variant stands in from 1/30 s before the slot, scheduled to start exactly at it (R108).
   - Nothing starts more than 45 ms after its slot: a voice whose slot is reached later than that, behind a stalled main thread, is dropped and logged on the tap.
 - **Variants rendered ahead.** Heavy pieces render ahead at pickup (R48). Light and table pieces render ahead too once their class has switched (R100), at pickup and from the placement ghost. A variant is refreshed every metre and whenever the surfaces under it change.

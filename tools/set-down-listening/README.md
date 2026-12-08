@@ -7,7 +7,8 @@ are wired into the planner. It is built from the engine itself
 (`packages/web/src/lib/set-down/*`), bundled, so every sound it plays is the
 one the planner will render. It is Blake's ear test (laptop speakers, earbuds,
 phone), and the one place render times are measured on his phone against the
-spec's budgets (section 9: 2 ms a set-down, 150 ms a tail).
+plan's budgets as ruled since R48 (each set-down and each room's tail is
+rendered in a Worker, never on the main thread, a set-down by its contact frame).
 
 ## Build and check
 
