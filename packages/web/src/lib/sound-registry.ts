@@ -631,8 +631,10 @@ export function useRoomTone(): RoomTone {
 // untouched. No voice starts before the limiter has run 0.25 s (R63), and one
 // that finds the context suspended waits for it to resume and starts on the
 // resumed clock. Every voice carries its deadline, its slot + 45 ms on the
-// page's clock (R118): one that cannot start by then, for the resume or the
-// limiter's warm-up, is dropped and logged, never played out of step. Arming
+// page's clock, and its frame's lead (R118, R132): one whose committed start,
+// less that lead, would come after its deadline, for the resume, the
+// limiter's warm-up or a late voice before it, is dropped and logged, never
+// played out of step. A suspension stops every sound not yet ended (R133). Arming
 // asks for the "ambient" audio session where the browser has one, and
 // ?soundtap=1 keeps window.__venSoundTap: a log of every voice played or
 // missed, with its slot, deadline, contact and start (R129), and a recorder
@@ -839,6 +841,12 @@ const plannerBufferCache = new Map<string, AudioBuffer>();
 let plannerFatigue = new SetDownFatigue();
 /** The resume under way, so every wake and play waits on the same one. */
 let plannerResuming: Promise<void> | null = null;
+/** Every sound started on the context and not yet ended: stopped before any suspension (R133). */
+const plannerSources = new Set<AudioScheduledSourceNode>();
+/** A suspension still settling: Safari and Firefox keep the state "running" until it has (N6). */
+let plannerSuspending: Promise<void> | null = null;
+/** How many arming surfaces are mounted: the context is suspended when the last one goes (N5). */
+let plannerArmingMounts = 0;
 const plannerArmedListeners = new Set<(sampleRate: number) => void>();
 
 function buildPlannerGraph(context: BaseAudioContext, level: number): PlannerGraph {
@@ -903,11 +911,13 @@ function startPlannerSound(graph: PlannerGraph, recipe: PlannerSoundRecipe, atSe
     send.connect(graph.hall);
   }
   source.onended = () => {
+    plannerSources.delete(source);
     source.disconnect();
     gain.disconnect();
     send?.disconnect();
   };
   source.start(atSeconds);
+  if (plannerLive?.graph === graph) plannerSources.add(source);
 }
 
 /** Suspends the context `afterMs` from now if it is running then: 20 s of silence by default (R119). */
@@ -916,11 +926,48 @@ function restartPlannerSilenceTimer(afterMs = PLANNER_SOUND_SILENCE_SUSPEND_MS):
   plannerSilenceTimer = window.setTimeout(suspendPlannerContext, afterMs);
 }
 
-/** Suspends the context now if it is running, and lets go of the silence timer. */
+/**
+ * Suspends the context now if it is running, and lets go of the silence timer.
+ * Every sound not yet ended is stopped first: a clock suspended with a voice
+ * still scheduled would play its rest at the next resume, in step with nothing
+ * (R133). A browser that refuses is let go (N1).
+ */
 function suspendPlannerContext(): void {
   if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
   plannerSilenceTimer = null;
-  if (plannerLive !== null && plannerLive.context.state === "running") void plannerLive.context.suspend();
+  if (plannerLive === null || plannerLive.context.state !== "running") return;
+  for (const source of plannerSources) {
+    try {
+      source.stop();
+    } catch {
+      // Ended already: nothing to stop.
+    }
+  }
+  plannerSources.clear();
+  const suspending: Promise<void> = plannerLive.context.suspend().catch(letGo).finally(() => {
+    if (plannerSuspending === suspending) plannerSuspending = null;
+  });
+  plannerSuspending = suspending;
+}
+
+/** A resume or a suspension the browser refuses: the context keeps the state it has, and the next gesture tries again (N1). */
+function letGo(): void {
+  // Nothing to do.
+}
+
+/**
+ * Resumes the context if it is not running. One that still reads "running"
+ * while a suspension settles (Safari and Firefox flip the state only then) is
+ * resumed once it has, unless sound is Off by then (N6). True when it resumes.
+ */
+function resumePlannerSoon(context: AudioContext): boolean {
+  const resume = (): void => {
+    if (plannerLive?.context === context && getPlannerSoundSettings().mode !== "off") void context.resume().catch(letGo);
+  };
+  if (context.state !== "running") resume();
+  else if (plannerSuspending !== null) void plannerSuspending.then(resume);
+  else return false;
+  return true;
 }
 
 /** Off's suspension waits this long after the mode changes: the master's 30 ms fade, and a margin for it to land. */
@@ -979,10 +1026,7 @@ export function armPlannerSound(): boolean {
   // Suspended, or Safari's "interrupted" (a call took the audio): the gesture resumes it. A touch's press is not yet
   // the page's activation, so a context made there may wait for the release, which arms again (R118); the context
   // runs, and the limiter's 0.25 s warm-up passes, from the first gesture the browser lets it start on.
-  if (plannerLive.context.state !== "running") {
-    void plannerLive.context.resume();
-    restartPlannerSilenceTimer();
-  }
+  if (resumePlannerSoon(plannerLive.context)) restartPlannerSilenceTimer();
   return true;
 }
 
@@ -1022,18 +1066,27 @@ function tellArmedListener(listener: (sampleRate: number) => void, sampleRate: n
  */
 const PLANNER_ARMING_EVENTS = ["pointerdown", "pointerup", "touchend", "keydown"] as const;
 
+/** Keys that do nothing alone: Shift M's Shift must not arm before M, which may turn sound Off (R136). */
+const PLANNER_MODIFIER_KEYS: ReadonlySet<string> = new Set(["Shift", "Control", "Alt", "Meta"]);
+
 /**
  * While mounted, the first press, release or key anywhere arms the planner's
- * sound. Unmounted (the planner left), its context is suspended until the next
- * gesture (R119).
+ * sound; a modifier key alone does not (R136). When the last arming surface
+ * unmounts (the planner left), its context is suspended until the next
+ * gesture (R119, N5).
  */
 export function usePlannerSoundArming(): void {
   useEffect(() => {
-    const arm = (): void => { armPlannerSound(); };
+    const arm = (event: Event): void => {
+      if (event instanceof KeyboardEvent && PLANNER_MODIFIER_KEYS.has(event.key)) return;
+      armPlannerSound();
+    };
     for (const type of PLANNER_ARMING_EVENTS) window.addEventListener(type, arm, { capture: true });
+    plannerArmingMounts += 1;
     return () => {
       for (const type of PLANNER_ARMING_EVENTS) window.removeEventListener(type, arm, { capture: true });
-      suspendPlannerContext();
+      plannerArmingMounts -= 1;
+      if (plannerArmingMounts <= 0) suspendPlannerContext();
     };
   }, []);
 }
@@ -1063,7 +1116,7 @@ export function setPlannerSoundMode(mode: PlannerSoundMode): void {
     restartPlannerSilenceTimer(PLANNER_OFF_SUSPEND_MS);
     return;
   }
-  if (plannerLive.context.state !== "running") void plannerLive.context.resume();
+  resumePlannerSoon(plannerLive.context);
   restartPlannerSilenceTimer();
 }
 
@@ -1104,7 +1157,7 @@ export function playPlannerSound(id: PlannerSoundId, variation: PlannerSoundVari
   if (verdict !== "play" || graph === null || plannerLive === null) return false;
   const { context } = plannerLive;
   // Suspended, or Safari's "interrupted" (a call took the audio): the play resumes it.
-  if (context.state !== "running") void context.resume();
+  resumePlannerSoon(context);
   const at = context.currentTime;
   const recipe = PLANNER_SOUND_RECIPES[id];
   let played = recipe;
@@ -1442,6 +1495,7 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
   level.connect(send);
   send.connect(graph.room);
   source.onended = () => {
+    plannerSources.delete(source);
     source.disconnect();
     level.disconnect();
     dry.disconnect();
@@ -1449,6 +1503,7 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
   };
   const startAt = Math.max(atSeconds, PLANNER_LIMITER_WARMUP_SECONDS);
   source.start(startAt);
+  plannerSources.add(source);
   plannerTap?.log.push({
     startAt,
     levelDb,
@@ -1754,6 +1809,8 @@ export function __resetPlannerSoundForTests(): void {
   plannerSettings = null;
   plannerLastAudible = "quiet";
   plannerBufferCache.clear();
+  plannerSources.clear();
+  plannerSuspending = null;
   plannerFatigue = new SetDownFatigue();
   plannerResuming = null;
   plannerArmedListeners.clear();

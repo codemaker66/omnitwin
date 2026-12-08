@@ -77,8 +77,9 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 //   (R89), is dropped. Nothing is asked for before the first gesture, while
 //   sound is Off, in a hidden tab, or where module Workers are refused (R83).
 //   Loads, undo, redo and other people's changes never start a piece down.
-// - The Worker is made at arming while sound is on (R78), and not while it is
-//   Off; turning sound Off disposes it, and turning it on again makes a new one
+// - The Worker is made at arming while sound is on (R78), in the task after the
+//   arming gesture's, so a key that turns sound Off first makes none (R136), and
+//   not while sound is Off; turning sound Off disposes it, and turning it on again makes a new one
 //   (R119). One that breaks is made again once, 3 s later while the page is
 //   shown; if that one breaks too, set-downs are silent for the page's life
 //   (R122). Each break is reported once.
@@ -259,6 +260,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   /** Workers broken this page: the first is made again once, after the second none is (R122). */
   let breaks = 0;
   let remake: ReturnType<typeof setTimeout> | null = null;
+  /** The task after arming, in which the Worker is made (R136). */
+  let arming: ReturnType<typeof setTimeout> | null = null;
   let heardVenue = venue;
 
   /** The editor's travels when each piece in hand was taken up: its landing's gesture began then (R87). */
@@ -874,8 +877,13 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   const stopArmed = subscribePlannerSoundArmed((sampleRate) => {
     if (disposed) return;
     armed = true;
-    make();
     if (room.setRate(sampleRate)) ahead.forgetVariants();
+    // The Worker is made in the next task, after the gesture's own handlers: Shift M as the first key turns sound Off
+    // before it, and none is made (R136).
+    arming = setTimeout(() => {
+      arming = null;
+      soundChanged();
+    }, 0);
   });
 
   return {
@@ -942,6 +950,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       if (disposed) return;
       disposed = true;
       if (remake !== null) clearTimeout(remake);
+      if (arming !== null) clearTimeout(arming);
       remake = null;
       stopEditor();
       stopPlacement();

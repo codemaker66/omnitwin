@@ -239,8 +239,10 @@ class FakeSource extends FakeNode {
   buffer: FakeBuffer | null = null;
   onended: (() => void) | null = null;
   startedAt: number | null = null;
+  stopped = false;
   constructor(private readonly owner: FakeContext) { super(); }
   start(at = 0): void { this.startedAt = at; this.owner.started.push(this); }
+  stop(): void { this.stopped = true; }
 }
 class FakeConvolver extends FakeNode { buffer: FakeBuffer | null = null; normalize = true; }
 class FakeCompressor extends FakeNode {
@@ -444,6 +446,78 @@ describe("the engine", () => {
     unmount();
     expect(context.state).toBe("suspended");
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("suspends the context only when the last arming surface unmounts, not the first of two (N5)", () => {
+    vi.useFakeTimers();
+    const first = renderHook(() => { usePlannerSoundArming(); });
+    const second = renderHook(() => { usePlannerSoundArming(); });
+    window.dispatchEvent(new Event("pointerdown"));
+    first.unmount();
+    expect(context.state, "the planner still arms it").toBe("running");
+    second.unmount();
+    expect(context.state).toBe("suspended");
+  });
+
+  it("does not arm on a modifier key alone: Shift, Control, Alt or Meta, as Shift M begins (R136)", () => {
+    const { unmount } = renderHook(() => { usePlannerSoundArming(); });
+    for (const key of ["Shift", "Control", "Alt", "Meta"]) window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    expect(made).toBe(0);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "M", shiftKey: true }));
+    expect(made).toBe(1);
+    unmount();
+  });
+
+  it("resumes the context once a pending suspension settles when sound comes back on in the meantime (N6)", async () => {
+    vi.useFakeTimers();
+    // Safari and Firefox keep the state "running" until suspend() settles.
+    let settleSuspend: () => void = () => undefined;
+    context.suspend = (): Promise<void> => new Promise((resolve) => {
+      settleSuspend = () => { context.state = "suspended"; resolve(); };
+    });
+    armPlannerSound();
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.state, "the suspension is still pending").toBe("running");
+    setPlannerSoundMode("quiet");
+    settleSuspend();
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    expect(context.state, "sound is on: the context runs").toBe("running");
+  });
+
+  it("handles a resume or a suspend the browser refuses, so no rejection goes unhandled (N1)", async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      context.resume = (): Promise<void> => Promise.reject(new Error("the context was closed"));
+      context.suspend = (): Promise<void> => Promise.reject(new Error("the document is not active"));
+      context.state = "suspended";
+      armPlannerSound();
+      context.state = "running";
+      setPlannerSoundMode("off");
+      vi.advanceTimersByTime(100);
+      context.state = "suspended";
+      setPlannerSoundMode("quiet");
+      vi.useRealTimers();
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("stops a palette sound still sounding when Off suspends the context, so its rest never plays at the next resume (R133)", () => {
+    vi.useFakeTimers();
+    setPlannerSoundMode("full");
+    armPlannerSound();
+    expect(playPlannerSound("planner-send")).toBe(true);
+    const [sounding] = context.started;
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.state).toBe("suspended");
+    expect(sounding?.stopped).toBe(true);
   });
 
   it("keeps the choice on this device, and works when the device keeps nothing", () => {

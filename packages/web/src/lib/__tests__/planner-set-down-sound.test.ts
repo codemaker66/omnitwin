@@ -1,3 +1,4 @@
+import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbToGain } from "../planner-sound-render.js";
 import type { Stereo } from "../set-down/tail.js";
@@ -17,6 +18,7 @@ import {
   setPlannerRoomTail,
   setPlannerSoundMode,
   subscribePlannerSoundArmed,
+  usePlannerSoundArming,
   wakePlannerSound,
   type SetDownVoice,
 } from "../sound-registry.js";
@@ -73,8 +75,11 @@ class FakeSource extends FakeNode {
   buffer: FakeBuffer | null = null;
   onended: (() => void) | null = null;
   startedAt: number | null = null;
+  /** stop() was called: it will not play, or plays no further. */
+  stopped = false;
   constructor(private readonly owner: FakeContext) { super(); }
   start(at = 0): void { this.startedAt = at; this.owner.started.push(this); }
+  stop(): void { this.stopped = true; }
 }
 
 class FakeConvolver extends FakeNode { buffer: FakeBuffer | null = null; normalize = true; }
@@ -787,6 +792,46 @@ describe("a set handed over early in the limiter's warm-up (R132)", () => {
       expect(batch?.play(scheduled.voice)).toBe(true);
     }
     expectNoneLate();
+  });
+});
+
+describe("sounds scheduled when the context is suspended (R133)", () => {
+  it.each(["sound turned Off", "the planner left"] as const)("stops a set-down scheduled 0.5 s ahead when the context is suspended by %s, so it never plays at the next resume", async (why) => {
+    vi.useFakeTimers();
+    const hook = renderHook(() => { usePlannerSoundArming(); });
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(beginSetDownBatch(1)?.play(voice({ startAt: context.currentTime + 0.5 }))).toBe(true);
+    const [scheduled] = context.started;
+    expect(scheduled?.stopped).toBe(false);
+    if (why === "sound turned Off") {
+      setPlannerSoundMode("off");
+      vi.advanceTimersByTime(100);
+    } else {
+      hook.unmount();
+    }
+    expect(context.state).toBe("suspended");
+    expect(scheduled?.stopped, "stopped before the context is suspended").toBe(true);
+    if (why === "sound turned Off") setPlannerSoundMode("quiet");
+    else armPlannerSound();
+    context.finishResume();
+    await flushPromises();
+    expect(context.started, "nothing more starts after the resume").toHaveLength(1);
+    if (why === "sound turned Off") hook.unmount();
+  });
+
+  it("lets a set-down that ended go, and stops only those not yet ended", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    const batch = beginSetDownBatch(2);
+    batch?.play(voice({ startAt: context.currentTime }));
+    nowMs += 50;
+    batch?.play(voice({ startAt: context.currentTime + 0.5 }));
+    const [ended, ahead] = context.started;
+    ended?.onended?.();
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(ended?.stopped).toBe(false);
+    expect(ahead?.stopped).toBe(true);
   });
 });
 

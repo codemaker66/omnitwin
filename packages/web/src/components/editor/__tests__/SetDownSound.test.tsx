@@ -488,10 +488,15 @@ function mount(): void {
   registry.frame = 0;
 }
 
-/** The first gesture: the registry makes its context and tells its listeners the rate. */
+/**
+ * The first gesture: the registry makes its context and tells its listeners the rate. The driver makes its Worker
+ * in the task after the gesture's (R136), which the browser runs at once: so does this.
+ */
 async function arm(rate = 48000): Promise<void> {
   registry.rate = rate;
   act(() => { for (const listener of [...registry.armed]) listener(rate); });
+  await settle();
+  act(() => { vi.advanceTimersByTime(0); });
   await settle();
 }
 
@@ -793,6 +798,33 @@ describe("the Worker's life (R119)", () => {
     pass(5_000);
     await settle();
     expect(made).toBe(0);
+    registry.mode = "quiet";
+    soundSettingChanged();
+    await settle();
+    expect(made).toBe(1);
+    expect(renderer.tails()).toHaveLength(1);
+  });
+
+  it("makes no Worker when Shift M is the first key and the driver loaded at the planner's idle: the Worker waits for the next task, when sound is Off (R136)", async () => {
+    let made = 0;
+    __setSetDownRendererFactoryForTests(() => { made += 1; return renderer; });
+    mount();
+    pass(2_000);
+    await settle();
+    // The key arms the context (the registry tells its listeners), and in the same task the planner's shortcut turns
+    // sound Off; only then does the next task run.
+    registry.rate = 48000;
+    act(() => {
+      for (const listener of [...registry.armed]) listener(48000);
+      registry.mode = "off";
+      for (const listener of [...registry.settings]) listener();
+    });
+    await settle();
+    act(() => { vi.advanceTimersByTime(0); });
+    await settle();
+    expect(made).toBe(0);
+    expect(renderer.tails()).toEqual([]);
+    // Sound back on: the Worker is made, with the room's tail.
     registry.mode = "quiet";
     soundSettingChanged();
     await settle();
