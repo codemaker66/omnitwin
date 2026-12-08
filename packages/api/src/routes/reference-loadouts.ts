@@ -34,11 +34,17 @@ export async function referenceLoadoutRoutes(
 ): Promise<void> {
   const { db } = opts;
 
-  // GET / — public, list loadouts for a space with photo count + cover
-  server.get("/", async (request, reply) => {
+  // GET / — venue staff, list loadouts for a space with photo count + cover.
+  // Loadout photos are private venue uploads, so their keys are read only by
+  // those who manage the venue.
+  server.get("/", { preHandler: [authenticate] }, async (request, reply) => {
     const params = SpaceParams.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
+    }
+
+    if (!canManageVenue(request.user, params.data.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
     // Verify venue and space are active — prevents leaking child data for soft-deleted parents
@@ -71,14 +77,20 @@ export async function referenceLoadoutRoutes(
       ))
       .orderBy(referenceLoadouts.createdAt);
 
+    // Staff-only data with private file keys: no shared cache keeps it.
+    reply.header("Cache-Control", "private, no-store");
     return { data: rows };
   });
 
-  // GET /:id — public, single loadout with all photos
-  server.get("/:id", async (request, reply) => {
+  // GET /:id — venue staff, single loadout with all photos
+  server.get("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = LoadoutParams.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
+    }
+
+    if (!canManageVenue(request.user, params.data.venueId)) {
+      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
     // Verify venue and space are active
@@ -123,6 +135,7 @@ export async function referenceLoadoutRoutes(
       .where(eq(referencePhotos.loadoutId, params.data.id))
       .orderBy(referencePhotos.sortOrder);
 
+    reply.header("Cache-Control", "private, no-store");
     return { data: { ...loadout, photos } };
   });
 
