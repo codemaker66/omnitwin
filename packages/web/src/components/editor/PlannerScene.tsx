@@ -277,18 +277,20 @@ function useRoomDimensions(): SpaceDimensions {
 /**
  * Where the room's outline lies on the floor (its box, scaled as its
  * dimensions are): the camera holds every pan within it and its margin, so an
- * outline drawn off the origin stays within reach (T-724). Null where the room
- * is drawn about its origin from its width and length.
+ * outline drawn off the origin stays within reach (T-724). The walls are the
+ * ones the scene draws, by the same venue read (resolveRoomGeometry). Null
+ * where the room is drawn about its origin from its width and length.
  */
 function useRoomFootprint(): FloorFootprint | null {
   const space = useEditorStore((s) => s.space);
+  const tradesHallVenue = useTradesHallVenue(space?.venueId ?? null);
   return useMemo(() => {
     if (space === null) return null;
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, tradesHallVenue);
     if (geom === null) return null;
     const box = computeBoundingBox(geom.wallPolygon);
     return { minX: toRenderSpace(box.minX), maxX: toRenderSpace(box.maxX), minZ: toRenderSpace(box.minZ), maxZ: toRenderSpace(box.maxZ) };
-  }, [space]);
+  }, [space, tradesHallVenue]);
 }
 
 /** How long after the last wheel tick the camera counts as still driving —
