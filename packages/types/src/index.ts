@@ -29,6 +29,7 @@ export {
   SpaceSchema,
   CreateSpaceSchema,
   polygonBoundingBox,
+  polygonAreaM2,
   type SpaceId,
   type SpaceDimensions,
   type FloorPlanPoint,
@@ -39,7 +40,6 @@ export {
   TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS,
   TRADES_HALL_RECEPTION_ROOM_DIMENSIONS,
   TRADES_HALL_SALOON_DIMENSIONS,
-  TRADES_HALL_ROOMS,
 } from "./space.js";
 
 // The API's rule for a placed piece's centre: on its room's floor, judged when new or moved.
@@ -53,6 +53,18 @@ export {
   type FloorPlacement,
   type PlacementOutsideFloor,
 } from "./placement-containment.js";
+
+// Trades Hall's shaped rooms: each room's floor, the one source text its stored row, seed and planner take it from (T-773).
+export {
+  TRADES_HALL_DATABASE_VENUE_SLUG,
+  TRADES_HALL_ROOMS,
+  TRADES_HALL_ROOM_FLOORS,
+  TRADES_HALL_SHAPED_ROOM_SLUGS,
+  isTradesHallShapedRoomSlug,
+  type SupersededFloor,
+  type TradesHallRoomFloor,
+  type TradesHallShapedRoomSlug,
+} from "./trades-hall-room-floors.js";
 
 export {
   ConfigurationIdSchema,
@@ -455,6 +467,12 @@ export {
   CreateHallkeeperAcknowledgementInputSchema,
   HallkeeperAcknowledgementSchema,
   RecordEventPlanChangeInputSchema,
+  AwaitingAcknowledgementQuerySchema,
+  AWAITING_CHANGES_PER_EVENT,
+  EventAwaitingAcknowledgementSchema,
+  BOOKING_MOVE_TITLES,
+  BookingMovePlaceSchema,
+  FloorChangeSchema,
   type EventPlanChangeId,
   type EventPlanNotificationId,
   type HallkeeperAcknowledgementId,
@@ -474,6 +492,11 @@ export {
   type CreateHallkeeperAcknowledgementInput,
   type HallkeeperAcknowledgement,
   type RecordEventPlanChangeInput,
+  type AwaitingAcknowledgementQuery,
+  type EventAwaitingAcknowledgement,
+  type BookingMoveTitle,
+  type BookingMovePlace,
+  type FloorChange,
 } from "./event-plan-lifecycle.js";
 
 // --- ASPIRATIONAL: Canonical Layout Snapshot v0 evidence subject ---
@@ -1476,6 +1499,13 @@ export {
 // One Living Record, first slice: a printed sheet states its version in words
 // and its QR answers only "current" or "superseded" (no sign-in, no content).
 export * from "./sheet-paper-check.js";
+
+// What moves at a changeover: from one booking's layout to the next one's in a room.
+export * from "./changeover.js";
+// Supplier arrivals: who comes to the building for a booking, when, and at which door (T-692).
+export * from "./supplier-arrivals.js";
+// Opening and lock-up: the building's own checks, ticked each day (T-693).
+export * from "./building-checks.js";
 
 // The hallkeeper's brief derived from a sheet (day in order, store list,
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
@@ -2661,3 +2691,5 @@ export * from "./deposits.js";
 export * from "./contracts.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
+// The job list (T-702): Stuck work for platform administrators.
+export * from "./jobs.js";
