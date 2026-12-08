@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import type { Camera } from "three";
+import { useTradesHallVenue } from "../../hooks/use-trades-hall-venue.js";
 import { subscribeFurnitureLandings, type FurnitureLandingListener } from "../../lib/furniture-motion.js";
 import { reportAsync } from "../../lib/report-async.js";
 import { getPlannerSoundSettings, logSetDownDrop, subscribePlannerSound, subscribePlannerSoundArmed } from "../../lib/sound-registry.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import type { SetDownDriver } from "./set-down-driver.js";
 
 // ---------------------------------------------------------------------------
@@ -14,7 +16,9 @@ import type { SetDownDriver } from "./set-down-driver.js";
 // latest (the registry's arming). The driver starts the Worker at arming.
 // Until it has loaded, a landing that reaches its contact frame is dropped and
 // counted on the tap. Mounted after FurnitureMotion, its frame runs after the
-// motion's, so the contacts a frame heard are played in that same frame.
+// motion's, so the contacts a frame heard are played in that same frame. It
+// tells the driver whether the room's venue is Trades Hall, whose surveyed
+// rooms are heard only there (R121).
 // ---------------------------------------------------------------------------
 
 /** The longest the idle import waits for the browser to be idle. */
@@ -43,10 +47,19 @@ export function SetDownSound(): null {
   const camera = useThree((state) => state.camera);
   const cameraRef = useRef<Camera>(camera);
   const driverRef = useRef<SetDownDriver | null>(null);
+  // Whether the room's venue is Trades Hall: true, false, or null while it is read (R121).
+  const venueId = useEditorStore((state) => state.space?.venueId ?? null);
+  const venue = useTradesHallVenue(venueId);
+  const venueRef = useRef(venue);
 
   useEffect(() => {
     cameraRef.current = camera;
   }, [camera]);
+
+  useEffect(() => {
+    venueRef.current = venue;
+    driverRef.current?.setTradesHallVenue(venue);
+  }, [venue]);
 
   useEffect(() => {
     let disposed = false;
@@ -61,7 +74,7 @@ export function SetDownSound(): null {
       cancelIdle?.();
       cancelIdle = null;
       import("./set-down-driver.js").then((driver) => {
-        if (!disposed) driverRef.current = driver.startSetDownDriver(() => cameraRef.current);
+        if (!disposed) driverRef.current = driver.startSetDownDriver(() => cameraRef.current, venueRef.current);
       }).catch((error: unknown) => {
         // A failed import (a deploy's chunks swapped under an open page) is tried again at the next idle while
         // sound is on, but the armed listeners hear the rate only once: one that fails after arming is not tried

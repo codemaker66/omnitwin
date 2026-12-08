@@ -396,12 +396,16 @@ function boxRoom(slug: string, length: number, width: number, height: number): R
 /**
  * The acoustics of a space: its surveyed room by slug, or a plain box from its
  * own dimensions (10 x 8 x 4 m with no space at all). roomState holds a box's
- * times, gain and send to the surveyed rooms' range (ruling R77).
+ * times, gain and send to the surveyed rooms' range (ruling R77). The surveyed
+ * rooms are Trades Hall's: a space is heard as one only while its venue is not
+ * known to be another, `tradesHallVenue` true or still being read (null); a
+ * room of the same name in another venue (false) is a plain box (R121).
  */
 export function roomAcousticsFor(
   space: Pick<Space, "slug" | "widthM" | "lengthM" | "heightM"> | null,
+  tradesHallVenue: boolean | null,
 ): RoomAcoustics {
-  if (space !== null && isRoomSlug(space.slug)) return ROOM_ACOUSTICS[space.slug];
+  if (space !== null && tradesHallVenue !== false && isRoomSlug(space.slug)) return ROOM_ACOUSTICS[space.slug];
   return boxRoom(
     space?.slug ?? "default",
     positive(space?.lengthM, DEFAULT_BOX.lengthM),

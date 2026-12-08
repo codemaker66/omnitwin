@@ -40,6 +40,7 @@ import type * as RegistryModule from "../../../lib/sound-registry.js";
 import type * as RenderModule from "../../../lib/set-down/render.js";
 import type * as TailModule from "../../../lib/set-down/tail.js";
 import type * as VoiceModule from "../../../lib/set-down/voice.js";
+import type * as VenueModule from "../../../hooks/use-trades-hall-venue.js";
 import { PlannerSoundPolicy, type SetDownVoice, type VenSoundTapDrop } from "../../../lib/sound-registry.js";
 import { useCatalogueStore } from "../../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
@@ -192,6 +193,31 @@ vi.mock("../../../lib/set-down/voice.js", async (importOriginal) => {
   const actual = await importOriginal<typeof VoiceModule>();
   return { ...actual, voiceInput: vi.fn(actual.voiceInput), landingHeard: vi.fn(actual.landingHeard) };
 });
+
+// Whether the room's venue is Trades Hall, as the shell reads it (R121): true, false, or null while it is read. The
+// test sets it; the shell asks for the space's venue.
+const venue = vi.hoisted(() => ({ flag: true as boolean | null, askedFor: undefined as string | null | undefined, listeners: new Set<() => void>() }));
+vi.mock("../../../hooks/use-trades-hall-venue.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof VenueModule>();
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void): (() => void) => {
+    venue.listeners.add(listener);
+    return () => { venue.listeners.delete(listener); };
+  };
+  return {
+    ...actual,
+    useTradesHallVenue: (venueId: string | null): boolean | null => {
+      venue.askedFor = venueId;
+      return useSyncExternalStore(subscribe, () => venue.flag);
+    },
+  };
+});
+
+/** The venue's read answers `flag`, and the shell hears it. */
+function venueReads(flag: boolean | null): void {
+  venue.flag = flag;
+  act(() => { for (const listener of [...venue.listeners]) listener(); });
+}
 
 // The layout's server, for the tests that record the timeline through the bridge: loads, autosaves.
 vi.mock("../../../api/configurations.js", async (importOriginal) => ({
@@ -547,6 +573,8 @@ beforeEach(() => {
   });
   registry.armed.clear();
   registry.settings.clear();
+  Object.assign(venue, { flag: true, askedFor: undefined });
+  venue.listeners.clear();
   subscriptions.clear();
   clearAllFurnitureSettles();
   useEditorStore.getState().reset();
@@ -956,7 +984,7 @@ describe("a piece set down", () => {
     await frames(5);
     const voice = plays()[0]?.voice;
     if (voice === undefined) throw new Error("nothing played");
-    expect(voice.send).toBe(roomState(roomAcousticsFor(GRAND_HALL), []).send);
+    expect(voice.send).toBe(roomState(roomAcousticsFor(GRAND_HALL, true), []).send);
     expect(voice.directGain).toBeGreaterThan(0);
     expect(voice.directGain).toBeLessThanOrEqual(1);
     expect(voice.tap).toMatchObject({ slug: "chiavari-chair", played: "exact", workMs: 8 });
@@ -2221,8 +2249,8 @@ describe("the room's tail", () => {
   it("is rendered in the Worker at the context's rate on arming, then put on the room bus", async () => {
     await mountArmed();
     const [tail] = renderer.tails();
-    const empty = roomState(roomAcousticsFor(GRAND_HALL), []);
-    expect(tail?.options).toEqual({ sampleRate: 48000, seed: 1, onsetSeconds: tailOnsetSeconds(roomAcousticsFor(GRAND_HALL)) });
+    const empty = roomState(roomAcousticsFor(GRAND_HALL, true), []);
+    expect(tail?.options).toEqual({ sampleRate: 48000, seed: 1, onsetSeconds: tailOnsetSeconds(roomAcousticsFor(GRAND_HALL, true)) });
     expect(tail?.rt).toEqual(empty.rt);
     tail?.answer();
     await settle();
@@ -2252,7 +2280,7 @@ describe("the room's tail", () => {
     const next = renderer.tails().at(-1);
     expect(next).not.toBe(grandHall);
     expect(next?.key).toContain("saloon");
-    expect(next?.rt).toEqual(roomState(roomAcousticsFor(SALOON), []).rt);
+    expect(next?.rt).toEqual(roomState(roomAcousticsFor(SALOON, true), []).rt);
   });
 
   it("gets a new tail 250 ms after a dressed round changes the room's key, put on the bus once", async () => {
@@ -2262,8 +2290,8 @@ describe("the room's tail", () => {
     await settle();
     expect(registry.tails).toHaveLength(1);
     const round = createPlacedItem(catalogueId("round-table-6ft-white"), 1, 1);
-    const before = roomState(roomAcousticsFor(SALOON), []);
-    const after = roomState(roomAcousticsFor(SALOON), [round]);
+    const before = roomState(roomAcousticsFor(SALOON, true), []);
+    const after = roomState(roomAcousticsFor(SALOON, true), [round]);
     expect(after.key, "a dressed round is enough to change the Saloon's key").not.toBe(before.key);
     act(() => { usePlacementStore.setState({ placedItems: [round] }); });
     pass(200);
@@ -2275,6 +2303,71 @@ describe("the room's tail", () => {
     await settle();
     expect(registry.tails).toHaveLength(2);
     expect(registry.tails[1]).toContain(after.key);
+  });
+});
+
+// --- Trades Hall's rooms, heard only in Trades Hall (R121) ------------------------------------
+
+describe("a room heard as Trades Hall's surveyed room only in Trades Hall (R121)", () => {
+  it("hears another venue's Grand Hall as a plain room: the clamped box's tail and send, and a chair on timber over a slab", async () => {
+    useEditorStore.setState({ space: { ...GRAND_HALL, venueId: "venue-elsewhere" } });
+    venue.flag = false;
+    await mountArmed();
+    expect(venue.askedFor, "the shell asks about the space's own venue").toBe("venue-elsewhere");
+    const box = roomAcousticsFor(GRAND_HALL, false);
+    const surveyed = roomAcousticsFor(GRAND_HALL, true);
+    expect(box).not.toBe(surveyed);
+    const [tail] = renderer.tails();
+    expect(tail?.rt).toEqual(roomState(box, []).rt);
+    expect(tail?.rt).not.toEqual(roomState(surveyed, []).rt);
+    await place("chiavari-chair", 2, 1);
+    const surfaces = renderer.renders("exact")[0]?.input?.surfaces ?? [];
+    expect(surfaces.length).toBeGreaterThan(0);
+    expect(surfaces.every((surface) => surface.kind === "timber-on-slab"), "the unknown room's floor").toBe(true);
+    await answerAll();
+    await frames(5);
+    const voice = plays()[0]?.voice;
+    expect(voice?.send).toBe(roomState(box, []).send);
+    expect(voice?.tap?.surface).toBe("timber-on-slab");
+  });
+
+  it.each([
+    [null, false, "starts again"],
+    [true, false, "starts again"],
+    [false, null, "starts again"],
+    [false, true, "starts again"],
+    [null, true, "is kept"],
+    [true, null, "is kept"],
+  ] as const)("when the venue's read goes from %s to %s, the room %s", async (from, to, outcome) => {
+    venue.flag = from;
+    await mountArmed();
+    const [tail] = renderer.tails();
+    // A deck taken up is rendered ahead before the read changes, and its variant kept.
+    const deck = stand("staging-deck-6x4", 0, 0);
+    act(() => { carryFurniture([deck.id], 0.6, 0); });
+    await settle();
+    renderer.renders("ahead")[0]?.answer(20);
+    await settle();
+    venueReads(to);
+    await settle();
+    if (outcome === "starts again") {
+      expect(tail?.state, "the old room's jobs are cancelled").toBe("cancelled");
+      expect(renderer.tails(), "the new room's tail is asked for").toHaveLength(2);
+    } else {
+      expect(tail?.state).toBe("pending");
+      expect(renderer.tails()).toHaveLength(1);
+      expect(renderer.cancelled).toEqual([]);
+    }
+    await frames(3);
+    act(() => { releaseFurniture([deck.id]); });
+    await settle();
+    await frames(8);
+    if (outcome === "starts again") {
+      expect(plays(), "a variant kept before the change never plays after it").toEqual([]);
+      expect(registry.drops.map((drop) => drop.drop)).toEqual(["too-late"]);
+    } else {
+      expect(plays().map((played) => played.voice.tap?.played)).toEqual(["variant"]);
+    }
   });
 });
 

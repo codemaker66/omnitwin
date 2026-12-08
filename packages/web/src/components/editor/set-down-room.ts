@@ -9,7 +9,7 @@ import { earFor, type Ear } from "../../lib/set-down/listener.js";
 import type { Vec3 } from "../../lib/set-down/reflections.js";
 import { SetDownCancelled, type SetDownRenderer } from "../../lib/set-down/renderer.js";
 import { roomAcousticsFor, roomState, type RoomState } from "../../lib/set-down/room-acoustics.js";
-import type { RoomAcoustics } from "../../lib/set-down/rooms.js";
+import { isRoomSlug, type RoomAcoustics } from "../../lib/set-down/rooms.js";
 import { tailOnsetSeconds } from "../../lib/set-down/tail.js";
 import type { SetDownDirect } from "../../lib/set-down/respatialize.js";
 import type { SurfaceResponse } from "../../lib/set-down/surface-data.js";
@@ -37,6 +37,10 @@ import type { Gathered } from "./set-down-ahead.js";
 //   variant key that names everything the render depends on but where it
 //   stands (R81: the cloth included). A contact reads only its half of that
 //   (`contact`): the surfaces under the feet, the key and the direct sound.
+// - The surveyed echo and floors are Trades Hall's: a room is heard as its
+//   surveyed self while its venue is not known to be another; a room of the
+//   same name in another venue gets the clamped box from its own size (R77)
+//   and the unknown room's floor, timber over a slab (R121).
 // ---------------------------------------------------------------------------
 
 /** One tail per room state, as the listening page seeds it. */
@@ -44,9 +48,13 @@ const TAIL_SEED = 1;
 /** Placement changes are gathered this long before the room is worked out again. */
 const ROOM_SETTLE_MS = 250;
 
-/** A room's name in keys: its slug and id, never with a "|". */
-export function spaceKeyOf(space: { readonly slug: string; readonly id: string } | null): string {
-  return space === null ? "none" : `${space.slug}:${space.id}`.replace(/\|/gu, "/");
+/**
+ * A room's name in keys: its slug and id, never with a "|", and ":plain" when
+ * a surveyed room's slug is heard as a plain room, its venue known to be
+ * another than Trades Hall (R121): a change of that choice is a change of room.
+ */
+export function spaceKeyOf(space: { readonly slug: string; readonly id: string } | null, venue: boolean | null): string {
+  return space === null ? "none" : `${space.slug}:${space.id}${venue === false && isRoomSlug(space.slug) ? ":plain" : ""}`.replace(/\|/gu, "/");
 }
 
 /** A landing as heard at its contact, short of its render input (Minor 3). */
@@ -79,6 +87,8 @@ export interface RoomHost {
 
 export class SetDownRoom {
   private space: Space | null;
+  /** Whether its venue is Trades Hall: true, false, or null while it is read (R121). */
+  private venue: boolean | null;
   private key: string;
   private acoustics: RoomAcoustics | null;
   private geometry: RoomGeometry | null;
@@ -91,10 +101,11 @@ export class SetDownRoom {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
-  constructor(private readonly host: RoomHost, space: Space | null) {
+  constructor(private readonly host: RoomHost, space: Space | null, venue: boolean | null) {
     this.space = space;
-    this.key = spaceKeyOf(space);
-    this.acoustics = space === null ? null : roomAcousticsFor(space);
+    this.venue = venue;
+    this.key = spaceKeyOf(space, venue);
+    this.acoustics = space === null ? null : roomAcousticsFor(space, venue);
     this.geometry = space === null ? null : resolveRoomGeometry(space);
     this.compute();
   }
@@ -114,15 +125,18 @@ export class SetDownRoom {
     return this.space !== null && this.acoustics !== null && this.sampleRate !== null;
   }
 
-  /** The editor's space now. True when it is another room; the same room under a new object is only kept. */
-  setSpace(next: Space | null): boolean {
-    if (spaceKeyOf(next) === this.key) {
-      this.space = next;
-      return false;
-    }
+  /**
+   * The editor's space now, and whether its venue is Trades Hall (R121). True
+   * when it is another room, or the same one heard otherwise; the same room
+   * heard the same way under a new object is only kept.
+   */
+  setSpace(next: Space | null, venue: boolean | null): boolean {
+    const key = spaceKeyOf(next, venue);
     this.space = next;
-    this.key = spaceKeyOf(next);
-    this.acoustics = next === null ? null : roomAcousticsFor(next);
+    this.venue = venue;
+    if (key === this.key) return false;
+    this.key = key;
+    this.acoustics = next === null ? null : roomAcousticsFor(next, venue);
     this.geometry = next === null ? null : resolveRoomGeometry(next);
     this.tailKey = null;
     this.tailWaiting = null;
@@ -190,7 +204,7 @@ export class SetDownRoom {
     const voice = voiceInput({
       item,
       placedItems: usePlacementStore.getState().placedItems,
-      roomSlug: space.slug,
+      roomSlug: this.venue === false ? null : space.slug,
       geometry: this.geometry,
       acoustics,
       ear: this.earFor(item),
@@ -219,7 +233,7 @@ export class SetDownRoom {
     const heard = landingHeard({
       item,
       placedItems: usePlacementStore.getState().placedItems,
-      roomSlug: space.slug,
+      roomSlug: this.venue === false ? null : space.slug,
       geometry: this.geometry,
       ear: this.earFor(item),
     });

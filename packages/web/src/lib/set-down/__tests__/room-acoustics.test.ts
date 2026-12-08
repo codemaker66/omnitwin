@@ -548,7 +548,7 @@ describe("contents", () => {
 
 describe("room state", () => {
   it("gives a null space a finite default 10 x 8 x 4 m room", () => {
-    const room = roomAcousticsFor(null);
+    const room = roomAcousticsFor(null, null);
     expect(room.volumeM3).toBeCloseTo(320, 9);
     // A default box has no traced result to fit, so it keeps Eyring as calculated.
     expectCalibrationInRange(room.calibration);
@@ -562,15 +562,28 @@ describe("room state", () => {
   });
 
   it("builds an unknown space from its own dimensions, and finds a known one by slug", () => {
-    const room = roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" });
+    const room = roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }, true);
     expect(room.slug).toBe("lady-convenors-room");
     expect(room.volumeM3).toBeCloseTo(189, 9);
     const materials = new Set(room.surfaces.map((surface) => surface.material));
     expect(materials).toEqual(new Set(["timber-on-slab", "plaster-masonry"]));
-    const broken = roomAcousticsFor({ slug: "odd", widthM: "", lengthM: "NaN", heightM: "-2" });
+    const broken = roomAcousticsFor({ slug: "odd", widthM: "", lengthM: "NaN", heightM: "-2" }, true);
     expect(Number.isFinite(broken.volumeM3)).toBe(true);
     expect(broken.volumeM3).toBeGreaterThan(0);
-    expect(roomAcousticsFor({ slug: "saloon", widthM: "7", lengthM: "12", heightM: "5.4" })).toBe(ROOM_ACOUSTICS.saloon);
+    expect(roomAcousticsFor({ slug: "saloon", widthM: "7", lengthM: "12", heightM: "5.4" }, true)).toBe(ROOM_ACOUSTICS.saloon);
+  });
+
+  it("hears a surveyed slug as Trades Hall's room only while the venue is not known to be another (R121)", () => {
+    const grandHall = { slug: "grand-hall", widthM: "21", lengthM: "10.5", heightM: "7.5" };
+    expect(roomAcousticsFor(grandHall, true), "Trades Hall's Grand Hall").toBe(ROOM_ACOUSTICS["grand-hall"]);
+    expect(roomAcousticsFor(grandHall, null), "its venue still being read").toBe(ROOM_ACOUSTICS["grand-hall"]);
+    const elsewhere = roomAcousticsFor(grandHall, false);
+    expect(elsewhere, "another venue's room of the same name").not.toBe(ROOM_ACOUSTICS["grand-hall"]);
+    // The clamped box from its own size, as for any room not surveyed (R77): timber over a slab, plastered walls.
+    expect(elsewhere.slug).toBe("grand-hall");
+    expect(elsewhere.volumeM3).toBeCloseTo(21 * 10.5 * 7.5, 9);
+    expect(elsewhere.calibration).toEqual(UNCALIBRATED);
+    expect(new Set(elsewhere.surfaces.map((surface) => surface.material))).toEqual(new Set(["timber-on-slab", "plaster-masonry"]));
   });
 
   it("holds the empty Grand Hall's reverberant gain at 1", () => {
@@ -663,12 +676,12 @@ describe("the room send, and a space with no survey (T-700 Task 12)", () => {
   it("holds a space with no survey inside the six rooms' empty range, no longer a 6.52 s bare box", () => {
     const empties = surveyedEmpties();
     const unsurveyed = [
-      { room: roomAcousticsFor(null), items: [] },
-      { room: roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }), items: [] },
-      { room: roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }), items: referenceDinner("saloon") },
+      { room: roomAcousticsFor(null, null), items: [] },
+      { room: roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }, true), items: [] },
+      { room: roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }, true), items: referenceDinner("saloon") },
     ];
     // The bare default box, as Eyring gives it, rings past every surveyed room.
-    const bare = reverberationTimes(roomAcousticsFor(null), NO_CONTENTS);
+    const bare = reverberationTimes(roomAcousticsFor(null, null), NO_CONTENTS);
     expect(Math.max(...bare)).toBeCloseTo(6.52, 2);
     for (const { room, items } of unsurveyed) {
       const state = roomState(room, items);
@@ -687,10 +700,10 @@ describe("the room send, and a space with no survey (T-700 Task 12)", () => {
 
   it("leaves a box's band that already lies inside that range exactly as computed, and puts the rest on its edge", () => {
     const empties = surveyedEmpties();
-    const box = roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" });
+    const box = roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }, true);
     let inside = 0;
     for (const { room, items } of [
-      { room: roomAcousticsFor(null), items: [] },
+      { room: roomAcousticsFor(null, null), items: [] },
       { room: box, items: [] },
       { room: box, items: referenceDinner("saloon") },
     ]) {

@@ -82,6 +82,8 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 //   (R119). One that breaks is made again once, 3 s later while the page is
 //   shown; if that one breaks too, set-downs are silent for the page's life
 //   (R122). Each break is reported once.
+// - The room is heard as Trades Hall's surveyed room only while its venue is
+//   not known to be another (R121): the shell tells the driver the venue's read.
 // - Under reduced motion a piece is down at once: its render is asked for at
 //   the announcement and it plays when the render answers (R84).
 // - Every store listener and the frame are shielded: what throws in them is
@@ -120,6 +122,8 @@ function reanchorReason(clock: PlannerAudioClock, anchorEpoch: number, epoch: nu
 export interface SetDownDriver extends FurnitureLandingListener {
   /** The scene's frame, after the motion's: the contacts it heard are played here. */
   frame(deltaSeconds: number): void;
+  /** Whether the room's venue is Trades Hall: true, false, or null while it is read (R121). */
+  setTradesHallVenue(venue: boolean | null): void;
   /** Lets go of every subscription, timer and the Worker. */
   dispose(): void;
 }
@@ -242,9 +246,10 @@ function soundAllowed(): boolean {
 /**
  * Starts the driver: it watches the room, the ghost and the sound's setting at
  * once, and makes the Worker's client when the first gesture makes the
- * context. `camera` is read at each drop start for where the set-down is heard.
+ * context. `camera` is read at each drop start for where the set-down is heard;
+ * `venue` is whether the room's venue is Trades Hall, as first read (R121).
  */
-export function startSetDownDriver(camera: () => Camera): SetDownDriver {
+export function startSetDownDriver(camera: () => Camera, venue: boolean | null): SetDownDriver {
   let disposed = false;
   const policy = new AdaptiveRenderPolicy();
   let renderer: SetDownRenderer | null = null;
@@ -254,6 +259,7 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
   /** Workers broken this page: the first is made again once, after the second none is (R122). */
   let breaks = 0;
   let remake: ReturnType<typeof setTimeout> | null = null;
+  let heardVenue = venue;
 
   /** The editor's travels when each piece in hand was taken up: its landing's gesture began then (R87). */
   const takenUpIn = new Map<string, number>();
@@ -321,7 +327,7 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     }, REMAKE_AFTER_MS);
   }
 
-  const room = new SetDownRoom({ working, soundAllowed, failed, camera }, useEditorStore.getState().space);
+  const room = new SetDownRoom({ working, soundAllowed, failed, camera }, useEditorStore.getState().space, venue);
 
   /** Whether a landing may be rendered for at all. */
   const canSound = (): boolean => working() !== null && room.ready && soundAllowed();
@@ -782,34 +788,39 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
 
   // --- Subscriptions --------------------------------------------------------------------------
 
-  /** Another room: every queued job was the old room's, its tails, its set-downs, its renders ahead. */
-  const changeSpace = (next: Space | null): void => {
-    working()?.cancel(() => true);
-    for (const flight of [...flights.values()]) finish(flight);
-    gathering.clear();
-    contacts.length = 0;
-    takenUpIn.clear();
-    ahead.changeRoom();
-    room.setSpace(next);
-  };
-
   // Each listener's body is shielded inline: a closure made per notification would be one per drag frame (R86).
-  let space = useEditorStore.getState().space;
+  let space: Space | null = useEditorStore.getState().space;
   let placedItems = usePlacementStore.getState().placedItems;
   let ghostPosition = usePlacementStore.getState().ghostPosition;
   let ghostRotation = usePlacementStore.getState().ghostRotation;
   let selectedItemId = useCatalogueStore.getState().selectedItemId;
 
+  /**
+   * The space or its venue's read changed. Another room, or the same one heard
+   * otherwise (R121), resets all of the old one's: every queued job, its tails,
+   * its set-downs, its renders ahead. The same room heard the same way is kept.
+   */
+  const followRoom = (): void => {
+    try {
+      if (spaceKeyOf(space, heardVenue) !== room.spaceKey) {
+        working()?.cancel(() => true);
+        for (const flight of [...flights.values()]) finish(flight);
+        gathering.clear();
+        contacts.length = 0;
+        takenUpIn.clear();
+        ahead.changeRoom();
+      }
+      room.setSpace(space, heardVenue);
+    } catch (error: unknown) {
+      reportAsync(error);
+    }
+  };
+
   // Every editor change comes here, each drag frame among them: the room is looked at only when its space changed.
   const stopEditor = useEditorStore.subscribe((state) => {
     if (state.space === space) return;
     space = state.space;
-    try {
-      if (spaceKeyOf(state.space) !== room.spaceKey) changeSpace(state.space);
-      else room.setSpace(state.space);
-    } catch (error: unknown) {
-      reportAsync(error);
-    }
+    followRoom();
   });
   const stopPlacement = usePlacementStore.subscribe((state) => {
     try {
@@ -917,6 +928,12 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
         landing.length = 0;
       }
       ahead.frame();
+    },
+
+    setTradesHallVenue(next) {
+      if (next === heardVenue) return;
+      heardVenue = next;
+      followRoom();
     },
 
     dispose() {
