@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
@@ -1847,6 +1848,30 @@ describe("EventDayOpsPage", () => {
       }
     });
 
+    // A press held back behind one still on its way is queued in the tap,
+    // with the time it was pressed.
+    it("queues a press held back behind one still on its way with the time it was pressed", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-06-12T09:00:00.000Z"));
+      try {
+        const queue = await realQueue();
+        const server = fakeServer({ lateFirst: true });
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await pressOn("Start");
+        await answer(server.answerAll);
+        await pressOn("Done");
+        // Start, pressed five minutes on to take Done back, waits for it, queued.
+        vi.setSystemTime(new Date("2026-06-12T09:05:00.000Z"));
+        await pressOn("Start");
+
+        expect((await queue.list()).map((op) => (op.kind === "task_status" ? { status: op.input.status, pressedAt: op.pressedAt } : op.kind)))
+          .toEqual([{ status: "in_progress", pressedAt: "2026-06-12T09:05:00.000Z" }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // #418 B1: two pages (two tabs on one device) over one queue. A page
     // supersedes only what it pressed itself; the other page's row is sent
     // as it was written.
@@ -3033,6 +3058,41 @@ describe("EventDayOpsPage", () => {
         await answer(server.answerAll);
 
         expect(statusesSent()).toEqual(["in_progress", "done", "in_progress"]);
+        expect(server.status()).toBe("in_progress");
+        expect(await queue.list()).toEqual([]);
+      });
+
+      // The app renders under StrictMode (main.tsx), which mounts the board,
+      // takes it down and mounts it again at once. The board is on screen
+      // after that, so a drain that ends still starts the one that sends a
+      // press held back behind its replay.
+      it("under StrictMode, still sends a press that waited for a replay once that replay settles", async () => {
+        const queue = await realQueue();
+        const server = fakeServer({ fateOf: (status) => (status === "done" ? "fails" : "lands"), lateReplay: true });
+        render(
+          <StrictMode>
+            <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]}>
+              <Routes>
+                <Route path="/ops/events/:eventId" element={<EventDayOpsPage />} />
+              </Routes>
+            </MemoryRouter>
+          </StrictMode>,
+        );
+        await screen.findByText("Set 12 x Round Table");
+        await pressOn("Start");
+        await answer(server.answerAll);
+        await pressOn("Done");
+        await answer(server.answerAll);
+        // Online: Done's replay is on its way when Start is pressed again, so it waits, queued.
+        act(() => { window.dispatchEvent(new Event("online")); });
+        await settle();
+        await pressOn("Start");
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+
+        await answer(server.answerReplay);
+        await answer(server.answerAll);
+
+        expect(statusesSent()).toEqual(["in_progress", "done", "done", "in_progress"]);
         expect(server.status()).toBe("in_progress");
         expect(await queue.list()).toEqual([]);
       });
