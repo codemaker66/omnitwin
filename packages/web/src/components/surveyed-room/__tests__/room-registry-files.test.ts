@@ -208,7 +208,7 @@ function plannerDimensions(name: string): SpaceDimensions {
   // The room's stored row, as production holds it since T-773's data release: its record's outline.
   const slug = name.toLowerCase().replaceAll(" ", "-");
   const outline = isTradesHallShapedRoomSlug(slug) ? TRADES_HALL_ROOM_FLOORS[slug].outline : [];
-  const geometry = resolveRoomGeometry({ name, heightM: "5.4", floorPlanOutline: outline });
+  const geometry = resolveRoomGeometry({ name, heightM: "5.4", floorPlanOutline: outline }, true);
   if (geometry === null) throw new Error(`the planner has no ${name}`);
   const bounds = computeBoundingBox(geometry.wallPolygon);
   return scaleForRendering({ width: bounds.width, length: bounds.depth, height: geometry.ceilingHeight });

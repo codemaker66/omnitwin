@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CANONICAL_ASSETS, TRADES_HALL_ROOM_FLOORS } from "@omnitwin/types";
+import { CANONICAL_ASSETS, TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS } from "@omnitwin/types";
 import {
   adaptEditorStateToBlueprintScene,
   blueprintPointToEditorPosition,
@@ -49,7 +49,7 @@ describe("imported furniture footprints", () => {
     const asset = CANONICAL_ASSETS.find((candidate) => candidate.slug === slug);
     if (asset === undefined) throw new Error(`Missing ${slug}`);
     const object = { ...makeObj(slug, asset.id, 1, -2), scale: 1.5, rotationY: Math.PI / 3 };
-    const scene = adaptEditorStateToBlueprintScene({ objects: [object], space: SPACE, lastSavedAt: null });
+    const scene = adaptEditorStateToBlueprintScene({ objects: [object], space: SPACE, lastSavedAt: null, tradesHallVenue: null });
     const item = scene.items[0];
     expect(item).toMatchObject({
       kind: "floor-equipment", shape: "rect", label: asset.name,
@@ -111,7 +111,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       makeObj("chair-loose", CHAIR.id, 5, 1, null),
       makeObj("unknown", "unknown-id", 0, 0),
     ];
-    const scene = adaptEditorStateToBlueprintScene({ space: SPACE, objects, lastSavedAt: null });
+    const scene = adaptEditorStateToBlueprintScene({ space: SPACE, objects, lastSavedAt: null, tradesHallVenue: null });
     const placed = objects.map((item) => createPlacedItem(item.assetDefinitionId, item.positionX, 0, item.positionZ));
     expect(computeStatusMetrics(scene).totalSeats).toBe(3);
     expect(computeStatusMetrics(scene).totalSeats).toBe(seatingCountsFromPlacedItems(placed).chairs);
@@ -128,6 +128,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       space: SPACE,
       objects: [leaked],
       lastSavedAt: null,
+      tradesHallVenue: null,
     }).items).toEqual([]);
   });
 
@@ -160,6 +161,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       space: SPACE,
       objects,
       lastSavedAt: null,
+      tradesHallVenue: null,
     });
     const table = scene.items.find((i) => i.id === "table-1");
     expect(table).toBeDefined();
@@ -176,10 +178,12 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
   });
 
   it("uses the planner's Grand Hall footprint, its E57 interior, instead of stale API dimensions", () => {
+    // Trades Hall's hall row as stored (migration 0106), beside a stale stored size.
     const scene = adaptEditorStateToBlueprintScene({
-      space: { name: "Grand Hall", widthM: "21.00", lengthM: "10.00" },
+      space: { name: "Grand Hall", widthM: "21.00", lengthM: "10.00", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline] },
       objects: [],
       lastSavedAt: null,
+      tradesHallVenue: true,
     });
 
     expect(scene.room).toEqual({ widthM: 21.135, lengthM: 10.59 });
@@ -191,7 +195,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
     // As production stores it since T-773's data release: its drawn floor, and that floor's bounds.
     const ROBERT_ADAM = { name: "Robert Adam Room", widthM: "11.40", lengthM: "12.70", floorPlanOutline: TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline.map((point) => ({ x: point.x, y: point.y })) };
     const sceneWith = (objects: readonly EditorObject[]): ReturnType<typeof adaptEditorStateToBlueprintScene> =>
-      adaptEditorStateToBlueprintScene({ space: ROBERT_ADAM, objects, lastSavedAt: null });
+      adaptEditorStateToBlueprintScene({ space: ROBERT_ADAM, objects, lastSavedAt: null, tradesHallVenue: true });
 
     it("draws a round set against the north wall at the top of the plan, and one in the lower section on it", () => {
       if (ROUND_TABLE === undefined) throw new Error("round table asset must exist");
@@ -242,9 +246,18 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
     });
   });
 
-  it.each(["Grand Hall", "Reception Room", "Saloon"])("keeps the %s's plan centred on the scene's origin, as its walls are", (name) => {
-    const { room } = adaptEditorStateToBlueprintScene({ space: { name, widthM: "1", lengthM: "1" }, objects: [], lastSavedAt: null });
+  // Each room as Trades Hall stores its row: the Grand Hall's 0106 outline (drawn at the scan's walls), and the
+  // Reception Room's and the Saloon's drawn floors, whose bounds are centred on the origin.
+  it.each([
+    ["Grand Hall", TRADES_HALL_ROOMS[0].floorPlanOutline, 21.135, 10.59],
+    ["Reception Room", TRADES_HALL_ROOM_FLOORS["reception-room"].outline, 9.6, 12],
+    ["Saloon", TRADES_HALL_ROOM_FLOORS.saloon.outline, 13.1, 6.9],
+  ] as const)("keeps the %s's plan centred on the scene's origin, as its walls are", (name, outline, widthM, lengthM) => {
+    const { room } = adaptEditorStateToBlueprintScene({ space: { name, widthM: "1", lengthM: "1", floorPlanOutline: [...outline] }, objects: [], lastSavedAt: null, tradesHallVenue: true });
     expect(Object.keys(room).sort()).toEqual(["lengthM", "widthM"]);
+    // The walls' bounds, not the stored 1 m × 1 m.
+    expect(room.widthM).toBeCloseTo(widthM, 9);
+    expect(room.lengthM).toBeCloseTo(lengthM, 9);
     expect(editorPositionToBlueprintPoint(0, 0, room)).toEqual({ x: room.widthM / 2, y: room.lengthM / 2 });
     expect(blueprintPointToEditorPosition({ x: 0, y: 0 }, room)).toEqual({ positionX: -room.widthM / 2, positionZ: -room.lengthM / 2 });
   });
@@ -260,10 +273,10 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       if (ROUND_TABLE === undefined) throw new Error("round table asset must exist");
       // 12 m by 8 m from (0, 0): the planner's 3D floor runs from x = 0 to 12 and z = 0 to 8.
       const hired = { name: "Hired Hall", widthM: "12.00", lengthM: "8.00", heightM: "4.00", floorPlanOutline: corners(0, 0, 12, 8) };
-      const geometry = resolveRoomGeometry(hired);
+      const geometry = resolveRoomGeometry(hired, null);
       if (geometry === null) throw new Error("no geometry");
       const floor = plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, NO_PIER_RUNS).floor;
-      const scene = adaptEditorStateToBlueprintScene({ space: hired, objects: [makeObj("round", ROUND_TABLE.id, 9, 6)], lastSavedAt: null });
+      const scene = adaptEditorStateToBlueprintScene({ space: hired, objects: [makeObj("round", ROUND_TABLE.id, 9, 6)], lastSavedAt: null, tradesHallVenue: null });
       expect(scene.room).toEqual({ widthM: 12, lengthM: 8, originM: { x: 0, z: 0 } });
       expect(scene.room.originM).toEqual({ x: floor?.minX, z: floor?.minZ });
       // A round at (9, 6) in the scene is 9 m across and 6 m down the plan; the centred box drew it at (15, 10), off a 12 m by 8 m plan.
@@ -274,7 +287,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
 
     it("is centred as before when the outline is the centred rectangle of the stored size", () => {
       const side = { name: "Side Room", widthM: "8.00", lengthM: "4.00", floorPlanOutline: corners(-4, -2, 4, 2) };
-      const { room } = adaptEditorStateToBlueprintScene({ space: side, objects: [], lastSavedAt: null });
+      const { room } = adaptEditorStateToBlueprintScene({ space: side, objects: [], lastSavedAt: null, tradesHallVenue: null });
       expect(room).toEqual({ widthM: 8, lengthM: 4 });
       expect(editorPositionToBlueprintPoint(0, 0, room)).toEqual({ x: 4, y: 2 });
     });
@@ -282,21 +295,32 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
     it("draws a named room from its stored outline, and only Trades Hall's Grand Hall from its measured walls (T-773)", () => {
       // The plan frames the stored row, as the 3D planner draws it: a Robert Adam Room stored as a rectangle is that rectangle.
       const stored = { name: "Robert Adam Room", widthM: "9.70", lengthM: "5.60", floorPlanOutline: corners(-4.85, -2.8, 4.85, 2.8) };
-      expect(adaptEditorStateToBlueprintScene({ space: stored, objects: [], lastSavedAt: null }).room).toEqual({ widthM: 9.7, lengthM: 5.6 });
+      expect(adaptEditorStateToBlueprintScene({ space: stored, objects: [], lastSavedAt: null, tradesHallVenue: true }).room).toEqual({ widthM: 9.7, lengthM: 5.6 });
       // Stored at its drawn floor, the plan stands where its walls do.
       const drawn = { name: "Robert Adam Room", widthM: "11.40", lengthM: "12.70", floorPlanOutline: corners(-5.7, -3.7, 5.7, 9) };
-      const { room } = adaptEditorStateToBlueprintScene({ space: drawn, objects: [], lastSavedAt: null });
+      const { room } = adaptEditorStateToBlueprintScene({ space: drawn, objects: [], lastSavedAt: null, tradesHallVenue: true });
       expect(room.widthM).toBeCloseTo(11.4, 9);
       expect(room.lengthM).toBeCloseTo(12.7, 9);
       expect(room.originM).toEqual({ x: -5.7, z: -3.7 });
-      // The Grand Hall keeps the scan's 21.135 m by 10.59 m (#391), centred, unless the venue is known to be another.
+      // The Grand Hall keeps the scan's 21.135 m by 10.59 m (#391), centred, only on its recorded row (migration 0106)
+      // and unless the venue is known to be another.
+      const recorded = { name: "Grand Hall", widthM: "21.14", lengthM: "10.59", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline] };
+      expect(adaptEditorStateToBlueprintScene({ space: recorded, objects: [], lastSavedAt: null, tradesHallVenue: true }).room).toEqual({ widthM: 21.135, lengthM: 10.59 });
+      expect(adaptEditorStateToBlueprintScene({ space: recorded, objects: [], lastSavedAt: null, tradesHallVenue: null }).room).toEqual({ widthM: 21.135, lengthM: 10.59 });
+      expect(adaptEditorStateToBlueprintScene({ space: recorded, objects: [], lastSavedAt: null, tradesHallVenue: false }).room.widthM).toBeCloseTo(21.14, 9);
+      // Any other row named "Grand Hall" is its row, whatever the venue read.
       const hall = { name: "Grand Hall", widthM: "21.00", lengthM: "10.00", floorPlanOutline: corners(-10.5, -5, 10.5, 5) };
-      expect(adaptEditorStateToBlueprintScene({ space: hall, objects: [], lastSavedAt: null }).room).toEqual({ widthM: 21.135, lengthM: 10.59 });
+      expect(adaptEditorStateToBlueprintScene({ space: hall, objects: [], lastSavedAt: null, tradesHallVenue: true }).room).toEqual({ widthM: 21, lengthM: 10 });
       expect(adaptEditorStateToBlueprintScene({ space: hall, objects: [], lastSavedAt: null, tradesHallVenue: false }).room).toEqual({ widthM: 21, lengthM: 10 });
     });
 
+    it("asks every caller for the venue read: it has no default", () => {
+      // @ts-expect-error The venue read is required, so a caller that has none must say null.
+      expect(adaptEditorStateToBlueprintScene({ space: SPACE, objects: [], lastSavedAt: null }).room).toEqual({ widthM: 10, lengthM: 10 });
+    });
+
     it("falls back to the stored size, centred, with no outline to draw from", () => {
-      const { room } = adaptEditorStateToBlueprintScene({ space: { name: "Unknown Room", widthM: "7.50", lengthM: "3.20", floorPlanOutline: [] }, objects: [], lastSavedAt: null });
+      const { room } = adaptEditorStateToBlueprintScene({ space: { name: "Unknown Room", widthM: "7.50", lengthM: "3.20", floorPlanOutline: [] }, objects: [], lastSavedAt: null, tradesHallVenue: null });
       expect(room).toEqual({ widthM: 7.5, lengthM: 3.2 });
     });
   });
@@ -309,6 +333,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       space: SPACE,
       objects,
       lastSavedAt: null,
+      tradesHallVenue: null,
     });
     const table = scene.items.find((i) => i.id === "table-1");
     if (table === undefined || table.kind !== "round-table") return;
@@ -330,6 +355,7 @@ describe("adaptEditorStateToBlueprintScene — chair grouping", () => {
       space: SPACE,
       objects,
       lastSavedAt: null,
+      tradesHallVenue: null,
     });
     const table = scene.items.find((i) => i.id === "table-1");
     if (table === undefined || table.kind !== "round-table") return;

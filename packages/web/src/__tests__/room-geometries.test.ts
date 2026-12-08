@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import {
+  KEPT_ROOMS,
   roomGeometries,
   computeBoundingBox,
   isPointInPolygon,
@@ -173,21 +175,29 @@ describe("isPointInPolygon", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolveRoomGeometry", () => {
-  it("returns the hand-authored geometry when the space name matches a Trades Hall room", () => {
+  it("keeps a named Trades Hall room's presentation on the walls of its own row", () => {
     const space: SpaceLike = {
       name: "Grand Hall",
       heightM: "7",
-      // Even if the DB polygon is a plain rectangle, the named lookup wins —
-      // it preserves the hand-authored dome metadata that the polygon alone
-      // can't express.
+      // A row that is not the recorded hall is drawn as stored (T-773's third
+      // release); the hall's dome and ceiling, which the polygon alone can't
+      // express, come from its entry while the venue is not another.
       floorPlanOutline: [
         { x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10 }, { x: 0, y: 10 },
       ],
     };
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, true);
     expect(geom).not.toBeNull();
+    expect(geom?.wallPolygon).toEqual([[0, 0], [21, 0], [21, 10], [0, 10]]);
+    expect(geom?.ceilingHeight).toBe(6.7);
     expect(geom?.hasDome).toBe(true);
     expect(geom?.domeRadius).toBe(3.5);
+  });
+
+  it("asks every caller for the venue read: it has no default", () => {
+    const space: SpaceLike = { name: "Some Custom Room", heightM: "3", floorPlanOutline: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }] };
+    // @ts-expect-error The venue read is required, so a caller that has none must say null.
+    expect(resolveRoomGeometry(space)?.wallPolygon).toEqual(resolveRoomGeometry(space, null)?.wallPolygon);
   });
 
   it("derives a polygon geometry from floorPlanOutline when the name is unknown", () => {
@@ -201,7 +211,7 @@ describe("resolveRoomGeometry", () => {
         { x: 0, y: 6 },
       ],
     };
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, null);
     expect(geom).not.toBeNull();
     expect(geom?.ceilingHeight).toBe(3.5);
     expect(geom?.hasDome).toBe(false);
@@ -225,7 +235,7 @@ describe("resolveRoomGeometry", () => {
         { x: 0, y: 10 },
       ],
     };
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, null);
     expect(geom).not.toBeNull();
     expect(geom?.wallPolygon).toHaveLength(6);
     // The carved-out corner at (7, 7) is outside the rendered polygon,
@@ -241,7 +251,7 @@ describe("resolveRoomGeometry", () => {
       heightM: "3",
       floorPlanOutline: [{ x: 0, y: 0 }, { x: 1, y: 0 }], // < 3 points
     };
-    expect(resolveRoomGeometry(space)).toBeNull();
+    expect(resolveRoomGeometry(space, null)).toBeNull();
   });
 
   it("falls back to a safe ceiling height when heightM is not a positive number", () => {
@@ -252,9 +262,77 @@ describe("resolveRoomGeometry", () => {
         { x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 },
       ],
     };
-    const geom = resolveRoomGeometry(space);
+    const geom = resolveRoomGeometry(space, null);
     expect(geom).not.toBeNull();
     expect(geom?.ceilingHeight).toBe(3); // the defensive default
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The release lead's ruling on #544 (T-773's third release): the scan's walls
+// are drawn for a room named "Grand Hall" only while its venue read is not
+// false and its stored row is the recorded hall (TRADES_HALL_ROOMS, migration
+// 0106), point for point and in the same order. Any other row is drawn as
+// stored, so the planner and the API's save check judge the same floor.
+// ---------------------------------------------------------------------------
+
+describe("the Grand Hall's walls: the scan's only on the recorded row", () => {
+  const recorded = TRADES_HALL_ROOMS[0];
+  const hallRow = (floorPlanOutline: SpaceLike["floorPlanOutline"]): SpaceLike => ({ name: "Grand Hall", heightM: "6.70", floorPlanOutline });
+
+  it("takes the recorded row from the Grand Hall's record: migration 0106's outline, ±10.57 × ±5.295 m", () => {
+    expect([recorded.name, recorded.slug]).toEqual(["Grand Hall", "grand-hall"]);
+    expect(recorded.floorPlanOutline).toEqual([{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }]);
+  });
+
+  it.each([true, null])("draws the scan's 21.135 × 10.59 m walls on the recorded row, its JSON copy included (venue read %s)", (venue) => {
+    const named = roomGeometries["Grand Hall"];
+    expect(resolveRoomGeometry(hallRow(recorded.floorPlanOutline), venue)).toBe(named);
+    const copy = JSON.parse(JSON.stringify(recorded.floorPlanOutline)) as SpaceLike["floorPlanOutline"];
+    const geom = resolveRoomGeometry({ ...hallRow(copy), id: "s-recorded-hall" }, venue);
+    expect(geom).toBe(named);
+    const box = computeBoundingBox(geom?.wallPolygon ?? []);
+    expect([box.width, box.depth]).toEqual([HALL_LENGTH, HALL_WIDTH]);
+  });
+
+  it("draws the recorded row as stored, with no dome, once the venue read says another venue", () => {
+    const geom = resolveRoomGeometry(hallRow(recorded.floorPlanOutline), false);
+    expect(geom?.wallPolygon).toEqual([[-10.57, -5.295], [10.57, -5.295], [10.57, 5.295], [-10.57, 5.295]]);
+    expect(geom?.hasDome).toBe(false);
+  });
+
+  it("draws a row that starts at another corner of the recorded rectangle as stored: the same order is part of the match", () => {
+    const [first, ...rest] = recorded.floorPlanOutline;
+    if (first === undefined) throw new Error("no recorded corner");
+    const geom = resolveRoomGeometry(hallRow([...rest, first]), true);
+    expect(geom).not.toBe(roomGeometries["Grand Hall"]);
+    expect(computeBoundingBox(geom?.wallPolygon ?? []).width).toBeCloseTo(21.14, 9);
+  });
+
+  it("draws an edited row as stored, one corner moved 1 cm, keeping the hall's ceiling and dome", () => {
+    const edited = recorded.floorPlanOutline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point));
+    const geom = resolveRoomGeometry(hallRow(edited), true);
+    expect(geom?.wallPolygon[0]?.[0]).toBeCloseTo(-10.56, 9);
+    expect(computeBoundingBox(geom?.wallPolygon ?? []).width).toBeCloseTo(21.14, 9);
+    expect([geom?.ceilingHeight, geom?.hasDome, geom?.domeRadius]).toEqual([6.7, true, 3.5]);
+  });
+});
+
+describe("the kept rooms", () => {
+  const square = (id: string): SpaceLike => ({ id, name: "Side Room", heightM: "3", floorPlanOutline: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }] });
+
+  it("keeps the room read most recently, and drops the one read least recently", () => {
+    // The open room, then enough others to fill the kept rooms: the open room is the oldest kept.
+    const open = resolveRoomGeometry(square("s-kept-open"), true);
+    const others = Array.from({ length: KEPT_ROOMS - 1 }, (_, i) => resolveRoomGeometry(square(`s-kept-${String(i + 1)}`), true));
+    // The planner reads the open room again: now it is the most recently read.
+    expect(resolveRoomGeometry(square("s-kept-open"), true)).toBe(open);
+    // One more room: the least recently read is dropped, which is no longer the open one.
+    resolveRoomGeometry(square(`s-kept-${String(KEPT_ROOMS)}`), true);
+    expect(resolveRoomGeometry(square("s-kept-open"), true)).toBe(open);
+    const dropped = resolveRoomGeometry(square("s-kept-1"), true);
+    expect(dropped).not.toBe(others[0]);
+    expect(dropped).toEqual(others[0]);
   });
 });
 
@@ -265,7 +343,8 @@ describe("resolveRoomGeometry", () => {
 // ---------------------------------------------------------------------------
 
 describe("Grand Hall — placing against the walls the planner draws", () => {
-  const hall = resolveRoomGeometry({ name: "Grand Hall", heightM: "7", floorPlanOutline: [] });
+  // The hall as Trades Hall stores its row (migration 0106), which the planner draws at the scan's walls.
+  const hall = resolveRoomGeometry({ name: "Grand Hall", heightM: "6.70", floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline }, true);
   if (hall === null) throw new Error("Grand Hall geometry missing");
   const box = computeBoundingBox(hall.wallPolygon);
   // What usePlannerRoomDimensions hands the room-size store.

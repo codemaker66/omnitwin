@@ -270,7 +270,7 @@ describe("planner lighting ownership", () => {
   });
 
   it("retains the polygon room's standalone lighting preset", () => {
-    const geometry = resolveRoomGeometry(spaceNamed("Custom room"));
+    const geometry = resolveRoomGeometry(spaceNamed("Custom room"), true);
     if (geometry === null) throw new Error("test room must have geometry");
     const { container } = render(<RoomMesh geometry={geometry} detail="detailed" />);
     expectLightCount(container, 0);

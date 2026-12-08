@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { TRADES_HALL_ROOM_FLOORS, type FloorPlanPoint } from "@omnitwin/types";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../../constants/scale.js";
 import { resolveRoomGeometry, roomGeometries } from "../../data/room-geometries.js";
 import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
@@ -13,6 +14,7 @@ import {
   floorOfOutline,
   mainBodyCentre,
   NO_PIER_RUNS,
+  pierRunsFor,
   plannerRoomOf,
   rectWithinFloor,
   roomFloorOf,
@@ -81,7 +83,7 @@ describe("which rooms carry a floor", () => {
   });
 
   it("carries a floor for a room drawn from its stored outline when that outline starts at a corner", () => {
-    const geometry = resolveRoomGeometry({ name: "Hired Hall", heightM: "4", floorPlanOutline: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 8 }, { x: 0, y: 8 }] });
+    const geometry = resolveRoomGeometry({ name: "Hired Hall", heightM: "4", floorPlanOutline: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 8 }, { x: 0, y: 8 }] }, null);
     if (geometry === null) throw new Error("no geometry");
     const room = plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, NO_PIER_RUNS);
     const chair = piece("burgess-turini-18-3");
@@ -89,6 +91,25 @@ describe("which rooms carry a floor", () => {
     // The box centred on the origin took (−3, −2) for floor and (9, 6) for wall.
     expect(isWithinRoomBounds(9, 6, chair, 0, room)).toBe(true);
     expect(isWithinRoomBounds(-3, -2, chair, 0, room)).toBe(false);
+  });
+});
+
+describe("pier runs by the record (pierRunsFor)", () => {
+  /** The Reception Room's row as the API gives it back: its record's outline through JSON, as [x, z]. */
+  const stored: Polygon = (JSON.parse(JSON.stringify(TRADES_HALL_ROOM_FLOORS["reception-room"].outline)) as FloorPlanPoint[]).map((point) => [point.x, point.y] as const);
+
+  it("gives the Reception Room stored at its record its runs while the venue read is still out, as when it says Trades Hall", () => {
+    expect(pierRunsFor("reception-room", stored, null)).toEqual([2, 3, 5, 6]);
+    expect(pierRunsFor("reception-room", stored, true)).toEqual([2, 3, 5, 6]);
+    expect(pierRunsFor("reception-room", stored, false)).toEqual([]);
+  });
+
+  it("gives none to the record's corners from another start, the other way round, or with the first repeated at the end", () => {
+    const [first, ...rest] = stored;
+    if (first === undefined) throw new Error("no corner");
+    expect(pierRunsFor("reception-room", [...rest, first], true)).toEqual([]);
+    expect(pierRunsFor("reception-room", [...stored].reverse(), true)).toEqual([]);
+    expect(pierRunsFor("reception-room", [...stored, first], true)).toEqual([]);
   });
 });
 

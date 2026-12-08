@@ -706,6 +706,22 @@ describe("PlannerScene interior arrival", () => {
     expect(sceneComponent("HallLightRig")).toBeUndefined();
   });
 
+  it("draws another venue's Grand Hall, stored 30 × 12 m, on its own row's walls", () => {
+    venue.tradesHall = false;
+    const id = "00000000-0000-4000-8000-0000000003c0";
+    useEditorStore.setState({ configId: id, space: SpaceSchema.parse({
+      id, venueId: "00000000-0000-4000-8000-000000000099", name: "Grand Hall", slug: "grand-hall",
+      description: null, widthM: "30", lengthM: "12", heightM: "5",
+      floorPlanOutline: [{ x: -15, y: -6 }, { x: 15, y: -6 }, { x: 15, y: 6 }, { x: -15, y: 6 }],
+      meshUrl: null, thumbnailUrl: null, sortOrder: 0,
+      createdAt: "2026-09-06T00:00:00.000Z", updatedAt: "2026-09-06T00:00:00.000Z",
+    }) });
+    render(<PlannerScene />);
+    expect(sceneComponent("RoomMesh")?.props.geometry).toEqual({
+      wallPolygon: [[-15, -6], [15, -6], [15, 6], [-15, 6]], ceilingHeight: 5, features: [], hasDome: false, domeRadius: 0,
+    });
+  });
+
   it("honours a requested planning focus before capture capability arrives", () => {
     chooseGrandHall();
     mockSplat({ roomSlug: "grand-hall", status: "loading" });
