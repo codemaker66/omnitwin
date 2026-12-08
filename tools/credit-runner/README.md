@@ -487,6 +487,14 @@ advisory.
   reserve supersedes the old one, so an old session the sweep has not yet
   booked as an extra counts in neither the day nor the pot until it does. The
   sweep runs before every reserve, so it normally books that session first.
+- A certificate bundle named in this PC's system git config, or by
+  `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS` in the environment a tick runs in
+  (both are passed to delivery's children), is this PC's own set-up, and
+  delivery does not judge it. On this PC's git, `SSL_CERT_FILE` naming a file
+  that holds no certificate did not stop git reaching GitHub under either of
+  its TLS backends (schannel and OpenSSL), so git did not take its
+  certificates from that file there; how other builds of git treat the
+  variable was not established.
 
 ## Tests
 
