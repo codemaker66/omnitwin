@@ -2866,6 +2866,27 @@ describe("EventDayOpsPage", () => {
       expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
     });
 
+    it("stops asking for a sign-in once a later sync gets any other answer, while the change still waits", async () => {
+      const queue = await deviceQueue();
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+
+      await comeBackOnline();
+      expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
+
+      // The session is back without a reload, and the server is down: the
+      // issue still waits, now for the connection.
+      mockCreateEventDayIssue.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+      expect((await queue.list()).map((op) => op.kind)).toEqual(["issue_create"]);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
+    });
+
     it("says at once that an issue's wording was refused, keeps what was typed, and queues nothing", async () => {
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
       mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);

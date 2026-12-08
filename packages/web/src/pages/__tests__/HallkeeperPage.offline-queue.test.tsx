@@ -610,6 +610,29 @@ describe("a queued tick outlasts a session that has ended", () => {
     await waitFor(() => { expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull(); });
   });
 
+  it("stops asking for a sign-in once a later sync gets any other answer, while the tick still waits", async () => {
+    // The first sync's read is refused for an ended session. The session
+    // comes back without a reload, and the next sync meets a server that is
+    // down: the tick still waits, and it waits for the connection again.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    let ended = true;
+    const server = serve({
+      onRead: () => (ended ? expired() : "take"),
+      onWrite: () => unavailable(),
+    });
+    mount();
+    expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
+
+    ended = false;
+    const writesBefore = server.writes.length;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(server.writes.length).toBeGreaterThan(writesBefore); });
+    await settle();
+    expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+    expect(await listPendingProgress()).toHaveLength(1);
+    expect(screen.getByRole("status", { name: ONE_PENDING }).textContent).toContain("will sync when the connection returns");
+  });
+
   it("asks for a fresh token for each queued tick, so one that lapses part-way through a sync costs nothing", async () => {
     // Two ticks wait. The session's token lapses once the first has landed,
     // and the session then hands out a fresh one, as Clerk renews it.
