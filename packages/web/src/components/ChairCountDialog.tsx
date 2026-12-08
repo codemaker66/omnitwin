@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "../lib/use-focus-trap.js";
 import { useEscapeLayer, usePlannerKeyBindings, type KeyChord } from "../lib/planner-keys.js";
@@ -17,6 +17,13 @@ import { usePlacementStore } from "../stores/placement-store.js";
 // takes a typed count as a draft (read on Enter or blur, never clamped per
 // keystroke). Placing closes it at once, because the room's set-down is the
 // answer; cancelling fades it out over 90 ms.
+//
+// It answers only to a press that began on it. The tap that sets a table down
+// on a phone opens it as the finger lifts, and the browser then sends that same
+// tap's mouse events and click to whatever now lies under the finger: one of
+// its buttons, or its backdrop. Left to count, where the finger happened to
+// land placed ten seats, placed none or cancelled, before the question had
+// been seen (T-823).
 // ---------------------------------------------------------------------------
 
 export interface ChairCountRequest {
@@ -268,6 +275,25 @@ export function ChairCountDialog({
     }, CHAIR_DIALOG_CANCEL_FADE_MS);
   }, []);
 
+  // A press is an answer only when a pointer went down on the question for it.
+  // The mouse events and click a browser sends after a touch carry no pointer
+  // of their own, so the ones left over from the tap that opened the question
+  // are told from an answer by that alone, whenever they arrive. A key on a
+  // focused button, and assistive technology's press, come as a click with no
+  // pointer and a count of 0: those answer. Each question starts afresh.
+  const pressBeganHere = useRef(false);
+  useLayoutEffect(() => { pressBeganHere.current = false; }, [request]);
+  const pressBegins = useCallback(() => { pressBeganHere.current = true; }, []);
+  const dropPressBegunElsewhere = useCallback((event: React.MouseEvent) => {
+    const began = pressBeganHere.current;
+    if (event.type === "click") pressBeganHere.current = false;
+    // A browser with no pointer events gives nothing to tell by: every press counts, as before.
+    if (began || event.detail === 0 || typeof window.PointerEvent === "undefined") return;
+    // Stopped before any button hears it; its mousedown is kept from moving focus into the count.
+    event.preventDefault();
+    event.stopPropagation();
+  }, []);
+
   // The dialog holds the keyboard while it is open, its fade included: Escape
   // cancels it, and only its own keys below answer (the planner's shortcuts wait).
   useEscapeLayer("modal", { open: request !== null, onEscape: cancel });
@@ -331,6 +357,9 @@ export function ChairCountDialog({
           ? `omni-v3-out ${String(CHAIR_DIALOG_CANCEL_FADE_MS)}ms ease-in forwards`
           : "omni-v3-in 120ms ease-out",
       }}
+      onPointerDownCapture={pressBegins}
+      onMouseDownCapture={dropPressBegunElsewhere}
+      onClickCapture={dropPressBegunElsewhere}
       onClick={cancel}
       role="dialog"
       aria-modal="true"
