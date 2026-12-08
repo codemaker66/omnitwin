@@ -45,8 +45,8 @@ import { useHallDetail } from "./use-hall-detail.js";
 import { prepareWallRelief } from "./hall-arrival.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useHallFinish, type HallFinish } from "./hall-finish.js";
-import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterials } from "./hall-materials.js";
-import { DoorSwing, DoorSwingUniforms, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
+import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterialOptions, type HallMaterials } from "./hall-materials.js";
+import { DoorSwing, DoorSwingUniforms, doorCuts, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { buildGlazingPanes, createGlassMaterial, GLASS_PRESETS, parseGlassPreset, withGlazingClosed } from "./hall-glazing.js";
 import { HALL_MOODS, HallMoodUniforms, hallFrameStep, moodEase, type HallMoodName, type HallMoodSpec } from "./hall-mood.js";
@@ -58,7 +58,7 @@ import { getNativeRenderer } from "../../lib/native-renderer.js";
 import { nativeFramePrecompile } from "../../lib/native-frame-composer.js";
 import { requestNativePrecompile } from "../../lib/native-precompile.js";
 import { HALL_CAPTURE_POINT, HallEnvironmentCapture } from "./hall-capture.js";
-import { STAGE_CHANDELIER_CEILING_M, STAGE_NEAR_CUT_M } from "./hall-stage-cuts.js";
+import { STAGE_NEAR_CUT_M, hallChandelierCeiling } from "./hall-stage-cuts.js";
 import { createHallSection, parseSectionPreset, SECTION_PRESETS, sectionRoomLine, type HallSection, type SectionPreset } from "./hall-section.js";
 import { hallFrontCut } from "./hall-exterior-cut.js";
 import { sectionCapGeometry } from "./hall-relief-section.js";
@@ -170,13 +170,32 @@ export function wallCutHeight(view: Exclude<HallView, "auto">, wall: HallWall, c
 }
 
 /**
+ * The cut each wall heads for this frame, in HALL_WALLS order: the walls the
+ * camera stands behind go down to the dado rail, or under the floor where the
+ * hall is shown as a stage (STAGE_NEAR_CUT_M). The walls' cuts and the doors'
+ * rule both read it, so the two cannot part.
+ */
+export function hallWallTargets(view: Exclude<HallView, "auto">, camera: readonly [number, number, number], stage: boolean): number[] {
+  const near = stage ? STAGE_NEAR_CUT_M : HALL_CUTS.near;
+  return HALL_WALLS.map((wall) => wallCutHeight(view, wall, camera, near));
+}
+
+/**
+ * The cuts the doors swing by this frame: each wall's eased cut, and a wall the
+ * view heads under the floor (the stage's fourth wall) shut (hall-doors.ts doorCuts).
+ */
+export function hallDoorCuts(view: Exclude<HallView, "auto">, camera: readonly [number, number, number], stage: boolean, eased: readonly number[]): number[] {
+  return doorCuts(eased, hallWallTargets(view, camera, stage));
+}
+
+/**
  * What the hall's materials are built from for one sky, finish and preset.
  * The photographs, the walls' detail and the beyond's photographs are not
  * among them: they belong to the device and the preset, not the light, so
  * turning the real sky or the timeline's preview on or off rebuilds the
  * materials over the same textures, tiles and worker (R9, 22 October).
  */
-interface HallResources {
+export interface HallResources {
   readonly textures: HallTextures;
   readonly photos: HallPhotos;
   readonly mood: HallMoodUniforms;
@@ -286,15 +305,32 @@ export function reflectionsOutdated(signature: number, captured: number | null):
  */
 const CAPTURE_SUN_MAP_WAITS = 2;
 
+/**
+ * The options the hall's materials are built with, for the device's finish
+ * (hall-finish.ts): the floor carries its light (hall-floor-light.ts) where the
+ * reflection map goes, so not on a software rasteriser (`liveLight` false).
+ */
+export function hallMaterialOptions(base: Omit<HallMaterialOptions, "floorLight">, liveLight: boolean): HallMaterialOptions {
+  return { ...base, floorLight: liveLight };
+}
+
 /** What the resources share with every rebuild: the photographs, the walls' detail and the beyond's photographs. */
-interface HallShared {
+export interface HallShared {
   readonly photos: HallPhotos;
   readonly detail: HallDetailLayer;
   readonly beyondPhotos: HallBeyondPhotos | null;
 }
 
-function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared): HallResources {
-  const textures = paintHallTextures(quality);
+/**
+ * The hall's textures, materials and uniforms for a mood, a sun, a section and the device's finish: what the model
+ * draws with. Exported for the tests, which build it as the model does, `paint` standing in for the canvas the
+ * walls' textures are painted on.
+ */
+export function createHallResources(
+  quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared, liveLight: boolean,
+  paint: (quality: number) => HallTextures = paintHallTextures,
+): HallResources {
+  const textures = paint(quality);
   const { photos, detail } = shared;
   const mood = new HallMoodUniforms();
   mood.apply(initialMood, initialMood, 1);
@@ -306,11 +342,11 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
   // all of it by default, so they are on the screen as scanned, or as much as
   // the view's address asks for (`?toe=0.04` is the hall under Neutral alone).
   setFilmToe(photographToeFor(window.location.search));
-  const materials = createHallMaterials(textures, photos, mood, section, sun, {
+  const materials = createHallMaterials(textures, photos, mood, section, sun, hallMaterialOptions({
     glazing, alphaToCoverage: multisampled, detail: fine,
     // A near wall's slivers of moulding past its cut take the section's room line (hall-materials.ts outsideSliver).
     sliverColour: sectionRoomLine(sectionPreset, mood, sun !== null, sun),
-  });
+  }, liveLight));
   const casters = sun === null ? null : createHallCasterMaterials(photos);
   const doorSwing = new DoorSwingUniforms();
   const doorMaterials = createDoorLeafMaterials(textures, photos, mood, section, doorSwing, sun, { card: sectionPreset.leaves === "card", detail: fine });
@@ -359,7 +395,7 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
   return { textures, photos, mood, section, glazing, materials, chandelierMaterials, selfLit, bulbScale, cutaway, casters, doorSwing, doorMaterials, beyond, detail };
 }
 
-/** Disposes what createResources made (the shared photographs and detail are disposed with their owners). */
+/** Disposes what createHallResources made (the shared photographs and detail are disposed with their owners). */
 function disposeResources(resources: HallResources): void {
   disposeHallTextures(resources.textures);
   disposeHallMaterials(resources.materials);
@@ -401,8 +437,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
   const beyondPhotos = useMemo(() => (wantsBeyondPhotos(sectionPreset) ? new HallBeyondPhotos() : null), [sectionPreset]);
   useEffect(() => () => { beyondPhotos?.dispose(); }, [beyondPhotos]);
   const resources = useMemo(
-    () => createResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }),
-    [beyondPhotos, detail, multisampled, photos, quality, sectionPreset, sun],
+    () => createHallResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }, liveLight),
+    [beyondPhotos, detail, liveLight, multisampled, photos, quality, sectionPreset, sun],
   );
   const thresholds = useMemo(() => hallThresholdGeometry(), []);
   // The doors' leaves (hall-doors.ts): built once, swung in the shader.
@@ -729,14 +765,15 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     state.camera.getWorldDirection(lookDirection);
     const effective = view === "auto" ? resolveHallView(camera, -lookDirection.y, resolvedView.current) : view;
     resolvedView.current = effective;
-    const targets = HALL_WALLS.map((wall) => wallCutHeight(effective, wall, camera, stage ? STAGE_NEAR_CUT_M : HALL_CUTS.near));
+    const targets = hallWallTargets(effective, camera, stage);
     targets.push(effective === "walk" ? HALL_CUTS.none : HALL_CUTS.hidden);
     // Chandeliers: always on a walk, never in plan, and in the overview only
     // once the camera comes down toward the room (with hysteresis).
     const group = chandelierGroup.current;
     if (group !== null) {
       const shown = chandeliersShown.current;
-      const chandelierCeiling = stage ? STAGE_CHANDELIER_CEILING_M : 10.5;
+      // Higher while the stage is held or the camera is on its way to it (hall-stage-cuts.ts).
+      const chandelierCeiling = hallChandelierCeiling(stage, useHallViewStore.getState().stagePhase);
       const show = effective === "walk" || (effective === "overview" && overviewChandeliers
         && (shown ? camera[1] < chandelierCeiling + 1 : camera[1] < chandelierCeiling));
       if (shown !== show) { chandeliersShown.current = show; moving = true; }
@@ -770,7 +807,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     // Each wall's doors swing open while it is cut, and shut on a walk; under
     // reduced motion they are there at once. A door that starts to move does
     // not spend the demand loop's idle gap.
-    const swinging = doorSwing.current.step(cutState.current, effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
+    // A wall headed under the floor (the stage's fourth wall) keeps its doors shut, so nothing past them shows (doorCuts).
+    const swinging = doorSwing.current.step(hallDoorCuts(effective, camera, stage, cutState.current), effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
     doorsMoving.current = swinging;
     resources.doorSwing.set((door) => doorSwing.current.angle(door));
     moving = moving || swinging;

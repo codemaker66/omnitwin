@@ -1,13 +1,18 @@
 # Browser release verification
 
-The reviewed browser inventory has 432 cases. Four hosted CPU shards execute
-427 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 448 cases. Four hosted CPU shards execute
+443 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
 **GPU scope (Blake, 26 September 2026).** The GPU run is required only when a
 change can reach what it measures: the renderer, the tour, the benchmark and
-the toolchain that serves them. `gpu-scope.mjs` holds the rules; its tests list
+the toolchain that serves them. A change to the gate's own tooling under
+`.github/gpu/` is in scope too, so it proves itself on its own GPU run (release
+lead, 3 Dec 2026). That rule works by exclusion, so anything new there is in.
+Only top-level files that never run in the GPU gate stay out: its `*.md`, the
+CPU browser gate's `browser-baseline.json` and `reconcile-browser*.mjs`, and
+unit tests (`*.test.mjs`, `test_*.py`). `gpu-scope.mjs` holds the rules; its tests list
 examples on both sides. A change it cannot compare with a base commit is always
 in scope. Inside the scope, the final job requires both paths, and a missing GPU
 result is a failed gate, never an exemption. Outside it, the GPU job is skipped
@@ -227,6 +232,25 @@ the new chrome's line in its receipt and its Keep mine case goes on to a reload
 that puts a table back; no identity changed, and the admission's source commit
 and hashes were taken again from that spec.
 
+On 25 November 2026 the planner's kit, stage 1a (PR #472, T-719) is admitted
+with sixteen ordinary cases, in two admissions placed after the held-notes
+admission above, #388 having merged first (the kit was first admitted on its
+branch on 22 November with fifteen, against 427). Seven are the guest list's
+journey with the API intercepted before transport: a planner pastes 180 names,
+takes the room's 18 tables, seats everyone and reaches the print dialog within
+10 clicks and 3 typed fields, with every request and WebSocket recorded and a
+canary name in none of them; the list is still there after a reload; the three
+list sheets carry their version on every printed page and place cards on none,
+read from Chromium's own PDF, with every name printed and each card's name
+inside its card; two cases prove the socket check and the footer check notice
+what they are there to catch; and at three laptop window sizes the wheel over
+the list reaches its last guest (`guest-list-journey.spec.ts`). Nine are the
+route accessibility audit's new routes, each at desktop, tablet and mobile: the
+guest list with no guests, the same list seated, and the paper's table plan
+(`accessibility-route-audit.spec.ts`, whose 33 earlier cases keep their
+identities); this changes the inventory from 432 to 448 and the CPU partition
+from 427 to 443.
+
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
 layout cases retire with that public experience. Seven ordinary game cases in
@@ -349,7 +373,9 @@ request belongs to the still-active, unexpired hosted attempt. An expired reques
 requires a new hosted attempt and its fresh request. The normal source, runtime,
 clock, performance and publication checks still determine acceptance.
 
-If publication is interrupted after its durable intent is written, do not delete
+The publisher settles an uncertain blob or status POST itself, by reading GitHub
+and re-sending identical bytes only where that is safe ([publishing](PUBLISHING.md)).
+If publication still stops after its durable intent is written, do not delete
 the intent or blindly rerun the publisher. Inspect the retained intent, bundle
 and any blob/status responses, then query the exact nonce-bound status context
 and Git blob. Verify the source/run/attempt, actor and exact bundle hashes before
@@ -387,7 +413,8 @@ The operator status authenticates an execution assertion, not hardware remote
 attestation. The hosted verifier independently checks the exact report, request,
 source, actor, run/attempt, nonce, expiry and raw performance observations. A
 durable publication intent prevents blind retries after an uncertain GitHub
-write. Inspect retained responses before resolving an interrupted publication.
+write: the publisher re-sends a status only after reading that it is absent.
+Inspect retained responses before resolving an interrupted publication.
 
 These are mandatory CI workflow dependencies and the release procedure. They
 do not claim that GitHub server-side rules prohibit every direct branch push.
