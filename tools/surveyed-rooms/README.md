@@ -570,7 +570,8 @@ room that publishes its record, the build's own check also refuses a config with
 Raise it by one whenever a room's published files are built again in place after its set has
 been listed on the web: the reader asks for every file at the revision its registry gives, so a
 browser never pairs a new record with a file it kept from the old one, and the registry's entry
-is raised with the set (the Saloon's is 2 since its counter's legs were rebuilt).
+is raised with the set (the Saloon's is 3: raised when its counter's legs were rebuilt, and again
+when its loudspeaker's rear was drawn).
 The proof that the reader takes a real record is its own parser run over it: see Proofs.
 
 `SURVEYED_ROOMS_TEST_DEPTH_SIZE` (tests only) shrinks the depth maps (gate B21);
@@ -652,7 +653,9 @@ From 29 November to 3 December 2026 three more rectangles took a second mark off
 loudspeaker that stood under the sideboard, with its cable. They are gone. The loudspeaker had
 been left out of the room on this work's own reading; the founder was asked on 3 December and
 answered that it is kept, so it is a thing (its note in the config) and the floor is as scanned
-round it. Measured with the floor step's own function on the flattened floor of the room's
+round it. On 6 December the founder chose to have its unseen back and sides drawn: its `rear`
+entry does that from the set's revision 3, and the entry's note has the measurements and what
+is not known. Measured with the floor step's own function on the flattened floor of the room's
 seventh build, which was made before any floor patch, in memory: the three edits that stay change
 11,850 of the floor's 1.3 million texels, all between x 5.03 and 6.08 and z -1.55 and -0.62; the
 six changed 17,569; and the 5,719 between the two all lie in the three rectangles taken out (x 5.40
@@ -1149,11 +1152,14 @@ the record's `things` block is then read against those files (counts, bounds, th
 refusals of the mesh), a room without things has no such key, twenty-three spoiled blocks are each
 refused, and a publish is refused, with nothing copied, when a thing's file, the config's entry or
 the report is not what the step left. The Saloon's loudspeaker stands under its counter, so its
-stand-in box lies in the counter's own box: the counter's first drop box leaves it to the thing it
-is. The counter's stand-in also holds the face its legs take
+stand-in lies in the counter's own box: the counter's first drop box leaves it to the thing it
+is. Its rear is drawn, so its stand-in is a cabinet that stands on the floor across its cut (a
+front, two sides and a top, no back), and the record's `repair.rear` is read against what the
+step did there. The counter's stand-in also holds the face its legs take
 their picture from (a board that wears a made-up picture laid flat, since a template without
 one is refused), so the step rebuilds them there, and the record's `repair.legs` is read
-against what it did (the piano's and the loudspeaker's `repair` have no such key). T0 also holds
+against what it did (the piano's and the loudspeaker's `repair` have no such key, and only the
+loudspeaker's has `rear`). T0 also holds
 the config's `things`
 to the room (`CheckRoom`: each refusal of the schema and of the checker by its own words, a box
 that a wall of the outline runs through though all its corners are inside, the reflection of a
