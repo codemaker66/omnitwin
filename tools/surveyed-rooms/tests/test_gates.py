@@ -2075,6 +2075,95 @@ class Things(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
         self.assertFalse(os.path.exists(os.path.join(work, "proj", "things.json")))
 
+    def test_9_a_rear_is_drawn_as_the_build_runs_the_step(self):
+        """A cabinet that stands with its back to the wall, through the step. The scan has its front, the halves
+        of its two sides and of its top that the room could see, and a shard where one side caves in towards
+        the wall. The config has it cut 0.65 m before the wall and drawn back to 0.15 m: the file holds the
+        scan's own part before the cut and, behind it, the cabinet's outline at the cut carried back and closed;
+        the report says what was done, and a publish carries it."""
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+        import check_room  # noqa: PLC0415
+        from roombuild import publish  # noqa: PLC0415
+        things = self.things
+        rear = dict(wall="window", cut=0.65, back=0.15)
+        cabinet = dict(id="cabinet", name="Cabinet", walls=[dict(wall="window", u=[1.0, 3.0], d=[0.07, 1.5])], y=[0.0, 1.5], leastArea=0.05, rear=rear)
+        work = os.path.join(T4, "things-rear")
+        cfg = dict(self.cfg, things=[cabinet])
+        room = write_room(work, cfg)
+        wall = room.wmap["window"]
+        write_scan(work, [scan_sheet(wall, (1.6, 0.9, 0.0), (0.4, 0, 0), (0, 0, 0.6), 4, 6, 1),           # its front
+                          scan_sheet(wall, (1.6, 0.5, 0.0), (0, 0.4, 0), (0, 0, 0.6), 4, 6, 2),           # its left side, from the front back to 0.5 m
+                          scan_sheet(wall, (2.0, 0.5, 0.03), (0, 0.4, 0), (0, 0, 0.57), 4, 6, 2),         # its right side, which stops 3 cm above the floor
+                          scan_sheet(wall, (1.6, 0.5, 0.6), (0.4, 0, 0), (0, 0.4, 0), 4, 4, 0),           # its top
+                          scan_sheet(wall, (1.6, 0.5, 0.0), (0.15, -0.25, 0), (0, 0, 0.6), 2, 6, 2),      # a shard: the left side caved in towards the wall
+                          scan_sheet(wall, (0.5, 0.0, 0.004), (3.0, 0, 0), (0, 2.0, 0), 6, 4, 3),         # the floor
+                          scan_sheet(wall, (0.5, 0.02, 0.0), (3.0, 0, 0), (0, 0, 1.2), 6, 3, 4)])         # the wall's own
+        self.assertEqual(check_room.check(cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors, [])
+        self.assertEqual([(r["where"], r["note"]) for r in room.ledger() if r["gate"] == "B28"],
+                         [("thing cabinet", "before window; rear drawn from 0.65 to 0.15 m before window")])
+        log = step(work, "things").stdout
+        self.assertRegex(log, r"thing cabinet: \d+ corners, \d+ triangles")
+
+        def outputs():
+            out = {}
+            for name in ("thing-cabinet.bin", "thing-cabinet.webp", "things.json"):
+                with open(os.path.join(work, "proj", name), "rb") as f:
+                    out[name] = f.read()
+            return out
+
+        first = outputs()
+        (entry,) = json.loads(first["things.json"])["things"]
+        # Behind the cut: of each side its six squares from 0.5 to 0.6 m and the six the cut crosses (24 triangles), of
+        # the top four and four (16), and the shard whole (24); the 32 the cut crosses are cut and their parts before it
+        # kept. The outline: twelve sides up the left side, eight across the top, twelve down the right side and one
+        # from where it stops to the floor; 36 corners with the foot, each sheet with its own where two meet.
+        self.assertEqual(entry["repair"]["rear"], dict(wall="window", cut=0.65, back=0.15, trianglesCleared=88, trianglesCut=32, sides=33, feet=1, joins=0, u=[1.6, 2.0], top=0.6,
+                                                       trianglesAdded=3 * 33, cornersAdded=1 + 2 * 36 + 33))
+        self.assertEqual((entry["config"], sorted(entry["repair"])), (cabinet, ["holes", "mirror", "rear"]))
+        positions, uv, tris = things.read_mesh(first["thing-cabinet.bin"])
+        self.assertEqual((entry["vertices"], entry["triangles"]), (len(positions), len(tris)))
+        self.assertTrue((uv >= 0).all() and (uv <= 1).all())
+        # Planner frame: the window wall's u = 0 is at x -3, its plane at z -2. The drawn corners are the file's last:
+        # the foot, on the floor in the cut's plane (z -1.35) under the right side (x -1), then all in the back's plane (z -1.85)
+        drawn = positions[-106:].astype(np.float64)
+        self.assertTrue(np.allclose(drawn[0], (-1.0, 0.0, -1.35), atol=1e-6) and np.allclose(drawn[1:, 2], -1.85, atol=1e-6))
+        # nothing of the scan is left behind the cut (the shard is gone): every corner behind it is one of those
+        behind = positions[:, 2] < -1.35 - 1e-6
+        self.assertTrue(behind[-105:].all() and not behind[:-105].any())
+        # the back is the cabinet's own outline: from x -1.4 to -1.0, up to 0.6 m, standing on the floor
+        self.assertTrue(np.allclose([drawn[1:, 0].min(), drawn[1:, 0].max(), drawn[1:, 1].min(), drawn[1:, 1].max()], [-1.4, -1.0, 0.0, 0.6], atol=1e-6))
+        self.assertEqual(entry["bounds"]["min"][2], float(positions[:, 2].min()))
+        self.assertAlmostEqual(entry["bounds"]["min"][2], -1.85, places=6)
+        # the drawn faces wear the sides' page and the top's: no page is added to the picture for them
+        self.assertEqual((entry["pages"], entry["pictureSize"]), ([0, 1, 2], [64, 64]))
+        # a publish takes the block as the report has it, the rear's part of `repair` with the rest
+        self.assertEqual(in_dir(work, publish.things_problems, room), [])
+        (block,) = in_dir(work, publish.things_block, room)
+        self.assertEqual((block["repair"], list(block)), (entry["repair"], list(publish.THING_KEYS)))
+        self.assertEqual(publish.thing_shape_faults([block]), [])
+        # ... and holds it to the config: a back moved since the step ran stops it
+        other = os.path.join(T4, "things-rear-moved.room.json")
+        with open(other, "w", encoding="utf-8") as f:
+            json.dump(dict(cfg, things=[dict(cabinet, rear=dict(rear, back=0.2))]), f)
+        self.assertEqual(in_dir(work, publish.things_problems, Room(other, work)),
+                         ["thing cabinet: proj/things.json holds it as cut for another version of its config entry (a box, a repair or a note changed since the things step ran): run the things step again"])
+        # the step writes the same bytes again, in this process as in its own
+        with contextlib.redirect_stdout(io.StringIO()):
+            in_dir(work, things.run, room)
+        self.assertEqual(outputs(), first)
+        # A cut the thing's skin does not meet in one line that stands on the floor stops the step, by the thing's id,
+        # and leaves no report: 0.45 m before the wall only the shard is crossed, one upright sheet, whose two ends in
+        # the cut's plane stand one above the other
+        with open(os.path.join(work, "room.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(dict(cfg, things=[dict(cabinet, rear=dict(rear, cut=0.45))]), f, indent=1)
+        r = subprocess.run([sys.executable, "-X", "utf8", STEP_PY, "things", "room.json"], cwd=work, env=ENV, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("thing cabinet: rear: the cut (d 0.45 on wall window): the outline's two ends stand at one place along the wall", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(work, "proj", "things.json")))
+
 
 # --- B16: the ceiling relief's fill, padding and spacing -------------------------------------------------------
 

@@ -758,14 +758,50 @@ def check_legs(rep, t, label, wmap, sound):
     rep.fact(f"{label}: legs: {count} to rebuild from the floor to {top} on wall {legs['wall']}, the scan's own (those that reach below {below}) cut away below {top}")
 
 
+def check_rear(rep, t, label, wmap, sound):
+    """A thing's `rear` (the things step's stage after the holes, roombuild/things.py: behind a cut the
+    thing's triangles are cleared, and the outline it has in the cut's plane is carried back to
+    `back` and closed there). The wall it is given on is one of the thing's; back lies behind cut;
+    the cut lies inside the thing's own box on that wall (at the box's far end or beyond it the cut
+    would meet nothing of the thing, and at its near end nothing would lie behind it), and the back
+    no nearer the wall than the box begins, since what is drawn is a part of the thing; the thing's
+    own heights begin at the floor, where the drawn sides stand; and the thing has no `legs`: a
+    thing on legs has an underside, and a rear's sides stand on the floor. `sound`: whether the
+    thing's boxes passed their own checks; the cut and the back are not held to a box that did not.
+    Whether the cut meets the thing's skin in one line that stands on the floor is the step's to
+    tell, on the mesh (rear_outline); whether the skin is whole and true where the cut stands, and
+    how far back the thing reaches, are the config's author's, on the scan and the photographs."""
+    rear = t["rear"]
+    named = [b["wall"] for b in t["walls"]]
+    framed = rear["wall"] in named
+    if not framed:
+        rep.error(f"{label}: its rear names wall {rear['wall']}, which is not one of its walls ({', '.join(named)})")
+    cut, back = rear["cut"], rear["back"]
+    if not back < cut:
+        rep.error(f"{label}: rear: back {back} is not behind cut {cut}: the thing is drawn from the cut back towards the wall")
+    if t["y"][0] > TOL:
+        rep.error(f"{label}: rear: the drawn sides stand on the floor, which is not inside the thing's own y {t['y'][0]}..{t['y'][1]}")
+    if "legs" in t:
+        rep.error(f"{label}: it has both `rear` and `legs`: a thing on legs has an underside, and a rear's sides stand on the floor")
+    if framed and sound:
+        d0, d1 = next(b for b in t["walls"] if b["wall"] == rear["wall"])["d"]
+        if not d0 < cut < d1:
+            rep.error(f"{label}: rear: cut {cut} is not inside the thing's own box on wall {rear['wall']} (d {d0}..{d1}): at the box's far end or beyond "
+                      "it the cut would meet nothing of the thing, and at its near end nothing would lie behind it")
+        if back < d0 - TOL:
+            rep.error(f"{label}: rear: back {back} lies behind the thing's own box on wall {rear['wall']} (d {d0}..{d1}): what is drawn is a part of the thing")
+    rep.fact(f"{label}: rear: its outline at d {cut} on wall {rear['wall']} drawn back to d {back}, the scan's own behind {cut} cut away")
+
+
 def check_things(rep, room, wmap):
     """The config's `things` (what the things step cuts from the scan's mesh). Each one's ranges are in
     order; its boxes begin at or before no wall's plane (a box that reaches behind one would take the
     wall itself) and end under its walls' tops; together the boxes hold some of the plan, all of it
     inside the outline; a drop box overlaps the first wall's box, or it could drop nothing; a mirror
     names one of the thing's walls, its plane lies inside that wall's box, and the reflection of the
-    side it keeps is inside the outline too; its `legs`, where it has them, are held to each other
-    and to the thing (check_legs). The file names an id gives are held to the length a
+    side it keeps is inside the outline too; its `rear`, where it has one, is held to the thing
+    (check_rear); its `legs`, where it has them, are held to each other and to the thing
+    (check_legs). The file names an id gives are held to the length a
     published name may have. `closeHoles` is held to nothing here: which loops are holes is the
     step's to tell, on the mesh (roombuild/things.py, close_holes)."""
     verts = room["walls"]["vertices"]
@@ -823,6 +859,8 @@ def check_things(rep, room, wmap):
                 elif a1 <= b0 or a0 >= b1:
                     rep.error(f"{label}: drop box {k}: {axis} {a0}..{a1} lies outside the thing's own {axis} {b0}..{b1} "
                               f"(wall {first['wall']}'s frame): it would drop nothing")
+        if "rear" in t:
+            check_rear(rep, t, label, wmap, sound)
         if "legs" in t:
             check_legs(rep, t, label, wmap, sound)
         if not sound:
