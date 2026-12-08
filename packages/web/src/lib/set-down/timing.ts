@@ -17,12 +17,17 @@ export interface AudioClock {
 }
 
 /**
- * How late a light piece's exact render may start and still play: within
- * 45 ms of its contact frame (ruling R80). Impact sounds that lag their sight
- * by a few tens of milliseconds are heard as one event, and ITU-R BT.1359 puts
- * the detection threshold for lagging audio at about 125 ms. Past this the
- * voice is silent. A heavy piece keeps the 20 ms choice between its exact
- * render and a variant.
+ * How late a set-down may start and still play: within 45 ms of its slot, its
+ * contact frame or, in a cascade, its own place after it (ruling R80). Impact
+ * sounds that lag their sight by a few tens of milliseconds are heard as one
+ * event, and ITU-R BT.1359 puts the detection threshold for lagging audio at
+ * about 125 ms. Every class decides at the slot, as the driver does
+ * (set-down-driver.ts; R105, R108): its exact render if ready by the slot;
+ * else a variant rendered ahead, scheduled to start exactly at the slot; else
+ * its exact render if that arrives within this window after the slot; nothing
+ * later. This window is what keeps a voice in step with its piece: one that
+ * cannot start within it, waiting for its render, a stopped clock or the
+ * limiter's warm-up, is dropped, never played out of step (R118).
  */
 export const HEARD_WINDOW_S = 0.045;
 

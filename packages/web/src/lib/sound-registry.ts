@@ -598,8 +598,9 @@ export function useRoomTone(): RoomTone {
 // kept on this device; Shift M mutes and unmutes, the master falling away over
 // 30 ms. Quiet by default (Blake's decision D1, 25 Oct 2026, held in
 // PLANNER_SOUND_DEFAULT_MODE alone), armed only by the first deliberate gesture,
-// and Off once someone chooses it. No production surface mounts the speaker
-// yet, so nothing arms the engine and the planner stays silent until one does.
+// and Off once someone chooses it. The planner scene's PlannerSoundReceipt arms
+// the engine at the first press, release or key anywhere in the planner, and
+// nothing does before that.
 //
 // Each sound is rendered from its recipe by lib/planner-sound-render.ts and
 // played as exactly those samples (the bus's 6 kHz low-pass is in the render):

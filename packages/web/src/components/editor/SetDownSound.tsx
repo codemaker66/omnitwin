@@ -25,6 +25,8 @@ import type { SetDownDriver } from "./set-down-driver.js";
 const IDLE_TIMEOUT_MS = 2_000;
 /** Where the browser has no idle callback (Safari), the import waits this long after the planner mounts. */
 const IDLE_FALLBACK_MS = 1_000;
+/** A failed import is tried once more at the first idle at least this long after it failed (R123). */
+const RETRY_AFTER_MS = 2_000;
 
 interface IdleHost {
   requestIdleCallback?: (callback: () => void, options?: { readonly timeout: number }) => number;
@@ -65,6 +67,8 @@ export function SetDownSound(): null {
     let disposed = false;
     let loading = false;
     let cancelIdle: (() => void) | null = null;
+    let retried = false;
+    let retry: number | null = null;
     /** Pieces that started down before the driver had loaded: their contacts are counted as dropped. */
     const unheard = new Set<string>();
 
@@ -76,11 +80,17 @@ export function SetDownSound(): null {
       import("./set-down-driver.js").then((driver) => {
         if (!disposed) driverRef.current = driver.startSetDownDriver(() => cameraRef.current, venueRef.current);
       }).catch((error: unknown) => {
-        // A failed import (a deploy's chunks swapped under an open page) is tried again at the next idle while
-        // sound is on, but the armed listeners hear the rate only once: one that fails after arming is not tried
-        // again, and the planner stays silent until it is opened again.
+        // A failed import (a deploy's chunks swapped under an open page) is tried once more, at the first idle at
+        // least 2 s later, while sound is on. After that it is tried only when a setting changes, or at the first
+        // gesture's arming if the context is not made yet (the armed listeners hear the rate once, when it is made).
         loading = false;
         reportAsync(new Error("The set-down sound did not load", { cause: error }));
+        if (retried || disposed) return;
+        retried = true;
+        retry = window.setTimeout(() => {
+          retry = null;
+          loadWhenIdle();
+        }, RETRY_AFTER_MS);
       });
     };
 
@@ -128,6 +138,8 @@ export function SetDownSound(): null {
       stopArmed();
       cancelIdle?.();
       cancelIdle = null;
+      if (retry !== null) window.clearTimeout(retry);
+      retry = null;
       unheard.clear();
       driverRef.current?.dispose();
       driverRef.current = null;
