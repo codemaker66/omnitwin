@@ -18,7 +18,8 @@ import { getVenue } from "../api/spaces.js";
 import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.js";
 import { ZodError } from "zod";
-import type { QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
+import type { QueueAuthor, QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
+import { setTokenGetter } from "../api/auth-bridge.js";
 
 // These pages now wear the app shell (DashboardLayout), which renders a Clerk
 // sign-out and fetches the venue name for its topbar. In production every one
@@ -2901,8 +2902,10 @@ describe("EventDayOpsPage", () => {
       const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
       const handle = withBackend<QueuedEventDayOp>(memoryBackend());
       const queue = actual.createEventDayQueue(handle);
-      mockEnqueueEventDayIssueCreate.mockImplementation((eventId: string, input: CreateEventDayIssueInput) => queue.enqueueIssueCreate(eventId, input));
-      mockEnqueueEventDayTaskStatus.mockImplementation((opsTaskId: string, input: UpdateOpsTaskStatusInput) => queue.enqueueTaskStatus(opsTaskId, input));
+      // Who queued a change goes to its row, as the module's own functions pass it.
+      mockEnqueueEventDayIssueCreate.mockImplementation((eventId: string, input: CreateEventDayIssueInput, author: QueueAuthor | null) =>
+        queue.enqueueIssueCreate(eventId, input, undefined, author));
+      mockEnqueueEventDayTaskStatus.mockImplementation((...pressed: Parameters<typeof queue.enqueueTaskStatus>) => queue.enqueueTaskStatus(...pressed));
       mockListPendingEventDayOps.mockImplementation(queue.list);
       mockAckEventDayOp.mockImplementation(queue.ack);
       mockAckEventDayOpIf.mockImplementation(queue.ackIf);
@@ -2998,6 +3001,80 @@ describe("EventDayOpsPage", () => {
       expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
       expect((await queue.list()).map((op) => op.kind)).toEqual(["issue_create"]);
       expect(screen.getByText("1 pending sync")).toBeTruthy();
+    });
+
+    // Who a kept change is sent as, through the page's real requests: under
+    // whoever is signed in when it is sent, carrying only what was queued to
+    // be sent. Who queued it stays on the device.
+    it("sends a kept change under whoever signs in next, with nothing but what was queued to be sent", async () => {
+      const queue = await deviceQueue();
+      const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
+      mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
+      mockUpdateOpsTaskStatus.mockImplementation(actual.updateOpsTaskStatus);
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      // The API: out of reach at first; then a request with no token is
+      // answered 401, and any other is taken.
+      interface Sent { readonly method: string; readonly path: string; readonly authorization: string | null; readonly body: unknown }
+      const sent: Sent[] = [];
+      let reachable = false;
+      vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+        if (!reachable) return Promise.reject(new TypeError("Failed to fetch"));
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        const authorization = new Headers(init?.headers).get("Authorization");
+        const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        // The route, whatever address the API is served from.
+        const path = url.pathname.slice(Math.max(url.pathname.search(/\/(?:ops-tasks|events)\//u), 0));
+        sent.push({ method: init?.method ?? "GET", path, authorization, body });
+        if (authorization === null) return Promise.resolve(new Response(JSON.stringify({ error: "Invalid or expired token", code: "UNAUTHORIZED" }), { status: 401 }));
+        const data = init?.method === "POST" ? openIssueFixture() : task("done");
+        return Promise.resolve(new Response(JSON.stringify({ data }), { status: 200 }));
+      }));
+      let token: string | null = "first-person-token";
+      setTokenGetter(() => Promise.resolve(token));
+      signInAs(FIRST_PERSON);
+      try {
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        await screen.findByText("Task saved on this device and will sync when the connection returns.");
+        fireEvent.change(screen.getByLabelText("Title"), { target: { value: queuedIssue.title } });
+        fireEvent.change(screen.getByLabelText("Detail"), { target: { value: queuedIssue.detail } });
+        fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+        await screen.findByText("Issue saved on this device and will sync when the connection returns.");
+        const stored = await queue.list();
+        const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+        const storedTask = stored.find((op): op is Extract<QueuedEventDayOp, { readonly kind: "task_status" }> => op.kind === "task_status");
+        const storedIssue = stored.find((op): op is Extract<QueuedEventDayOp, { readonly kind: "issue_create" }> => op.kind === "issue_create");
+        expect(storedTask).toEqual(expect.objectContaining(author));
+        expect(storedTask?.input.status).toBe("done");
+        expect(storedIssue).toEqual(expect.objectContaining({ ...author, input: { ...queuedIssue, severity: "attention" } }));
+
+        // The first person's session ends: the next sync carries no token,
+        // is refused, and keeps both rows.
+        token = null;
+        reachable = true;
+        await comeBackOnline();
+        expect(sent.filter((request) => request.method !== "GET").map((request) => request.authorization)).toEqual([null, null]);
+        expect(await queue.list()).toEqual(stored);
+
+        // Someone else signs in and opens the board; their sync sends both.
+        token = "second-person-token";
+        signInAs(SECOND_PERSON);
+        cleanup();
+        sent.length = 0;
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await comeBackOnline();
+        expect(sent.filter((request) => request.method !== "GET")).toEqual([
+          { method: "PATCH", path: `/ops-tasks/${TASK_ID}/status`, authorization: "Bearer second-person-token", body: storedTask?.input },
+          { method: "POST", path: `/events/${EVENT_ID}/issues`, authorization: "Bearer second-person-token", body: storedIssue?.input },
+        ]);
+        expect(await queue.list()).toEqual([]);
+      } finally {
+        signOut();
+        setTokenGetter(null);
+        vi.unstubAllGlobals();
+      }
     });
 
     it("says at once that an issue's wording was refused, keeps what was typed, and queues nothing", async () => {
