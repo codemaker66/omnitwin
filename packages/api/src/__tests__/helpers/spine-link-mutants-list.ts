@@ -672,6 +672,18 @@ export const MUTANTS: readonly Mutant[] = [
     cases: ["joinSample"],
   },
   {
+    name: "step 2's check of a deal's proposals is made on the plain read only, not again under the deal's lock", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND NOT v_second THEN\n", to: "      IF NOT v_locked AND v_reason IS NULL AND NOT v_second THEN\n" }],
+    rule: "The decision the join acts on is the one made again under the record's lock: step 2's check of a deal's proposals is read there too.",
+    cases: ["joinRings", "joinOneEvent"],
+  },
+  {
+    name: "step 3's check of a proposal's deal is made on the plain read only, not again under the proposal's lock", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n", to: "      IF NOT v_locked AND v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n" }],
+    rule: "The decision the join acts on is the one made again under the record's lock: step 3's check of a proposal's deal is read there too.",
+    cases: ["joinOneEvent", "joinSample"],
+  },
+  {
     name: "the deposit request's event taken from the unlocked read", file: DEPOSITS,
     swaps: [{ from: "          eventId: held.eventId,", to: "          eventId: proposal.eventId," }],
     rule: "A deposit request names the event the proposal holds once its lock is had.",
