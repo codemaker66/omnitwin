@@ -79,6 +79,8 @@ export const CASES = {
   joinOneEvent: { suite: MIGRATION_SUITE, title: "never puts a proposal and its deal on two events: a deal that would join an event, or be given one, beside a proposal under it in another, and a proposal under a deal whose link names a deleted event, are listed instead" },
   joinOverBound: { suite: MIGRATION_SUITE, title: "joins nothing in the migration's own run when it has 251 records to consider, says so, and the next run joins them all" },
   joinQuotes: { suite: MIGRATION_SUITE, title: "joins nothing in the migration's own run when it would read more than 1,000 quotes, says so, and joins at 1,000" },
+  joinWaiter: { suite: MIGRATION_SUITE, title: "ends an enquiry that waits on an enquiry a last round lists, in every order of age, alone and beside another venue's records, as written here: one event, or two and a listing, by which enquiry is read first and by whether anything joined anywhere in that round" },
+  joinSample: { suite: MIGRATION_SUITE, title: "adds no disagreeing link, accounts for every record the rules still owe an event, and ends the three copies of a shape alike, over a seeded sample of shapes and what a later night brings" },
   depositLock: { suite: DEPOSIT_SUITE, title: "is the event the proposal holds once its lock is had, not the one read before it" },
   spareOtherVenue: { suite: LINKS, title: "the 24-month pass reads as spare an enquiry tied to an event that keeps something only by a row of another venue, as its step reads it, and its step removes it" },
   reAddresses: { suite: LINKS, title: "an address of their enquiry written between the erasure's read of their addresses and its read of their enquiries answers RETRY, and the retry takes the address off a comment signed from it" },
@@ -646,6 +648,30 @@ export const MUTANTS: readonly Mutant[] = [
     cases: ["joinOneEvent"],
   },
   {
+    name: "the last round still waits for a deal whose enquiry is already listed", file: MIGRATION,
+    swaps: [{ from: "              AND NOT EXISTS (SELECT 1 FROM \"event_link_reviews\" l WHERE l.\"subject_kind\" = 'enquiry'\n                AND l.\"subject_id\" = q.\"id\" AND l.\"resolved_at\" IS NULL AND l.\"binding_review_id\" IS NULL)\n", to: "" }],
+    rule: "In the last round an enquiry waits for a deal of another's only while that deal's own enquiry can still get an event: an enquiry listed for a person gets none in this run.",
+    cases: ["joinWaiter"],
+  },
+  {
+    name: "step 2 joins a deal whatever events its proposals are in, read by the seeded sample", file: MIGRATION,
+    swaps: [{ from: "        IF cardinality(v_elsewhere) > 0 THEN\n", to: "        IF false THEN\n" }],
+    rule: "Over a seeded sample of shapes and what a later night brings, the join adds no link that puts a proposal and its deal on two events: the sample holds shapes that meet step 2's check.",
+    cases: ["joinSample"],
+  },
+  {
+    name: "step 3 joins a proposal whatever event its deal's link names, read by the seeded sample", file: MIGRATION,
+    swaps: [{ from: "      IF v_reason IS NULL AND v_deal_event IS NOT NULL AND v_deal_event IS DISTINCT FROM v_target THEN\n", to: "      IF false THEN\n" }],
+    rule: "Over a seeded sample of shapes and what a later night brings, the join adds no link that puts a proposal and its deal on two events: the sample holds shapes that meet step 3's check.",
+    cases: ["joinSample"],
+  },
+  {
+    name: "no round settles a ring of enquiries waiting on each other's deals, read by the seeded sample", file: MIGRATION,
+    swaps: [{ from: "    ELSIF v_held AND NOT v_cycle THEN\n      v_cycle := true;\n", to: "" }],
+    rule: "Over a seeded sample of shapes and what a later night brings, every record the rules still owe an event is accounted for: the sample holds enquiries that wait on each other's deals.",
+    cases: ["joinSample"],
+  },
+  {
     name: "the deposit request's event taken from the unlocked read", file: DEPOSITS,
     swaps: [{ from: "          eventId: held.eventId,", to: "          eventId: proposal.eventId," }],
     rule: "A deposit request names the event the proposal holds once its lock is had.",
@@ -754,4 +780,5 @@ export const PROVEN_ELSEWHERE: readonly string[] = [
   "The edit runs in one transaction: writeEnquiryEdit takes only a transaction, so a call outside db.transaction fails the typecheck.",
   "The join's hold of a deal's enquiry without the re-check of its event in the same statement is equivalent, not run: the decision is made again under the lock by a later read in the same call, so no case can tell the two apart without a writer committing between two statements of one call.",
   "The inner test of the release run's bound read as at least, not more than, is not killed by any case, and is not run: it only picks which of the run's two lines is said, and changes the words said only at exactly the bound of records beside more than 1,000 quotes, which no case writes. That the release run joins at exactly its bound is the change of the outer test, above.",
+  "Four changes inside the two checks that keep a proposal and its deal on one event are equivalent for a run alone, not run: in step 2's check and in step 3's, the lines that put back what the record would have been given (whether an event is made, and for which record; in step 3 the event too) taken out, and the check made under the record's lock only and not on the plain read before it. Alone the same record is listed in the same round; what differs is only the lock its enquiry, or its deal, is held with until the run commits, which a case could see only beside a second writer.",
 ];
