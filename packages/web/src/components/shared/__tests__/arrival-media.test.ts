@@ -10,6 +10,8 @@ describe("arrival media resolver", () => {
     const grand = resolveArrivalMedia({ pathname: "/plan", search: "?space=grand-hall" });
     expect(grand.id).toBe("grand-hall");
     expect(grand.endSrc).toContain("grand-hall-end");
+    expect(grand.videoDesktopSrc).toBe("/media/arrival/grand-hall-awaken-1080p.mp4");
+    expect(grand.videoMobileSrc).toBe("/media/arrival/grand-hall-awaken-720p.mp4");
     expect(grand.identifiedRoom).toBe(true);
     expect(grand.venueEyebrow).toBe("TRADES HALL · GLASGOW");
 

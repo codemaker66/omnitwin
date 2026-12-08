@@ -15,6 +15,8 @@ describe("route arrival", () => {
       expect(imgs).toHaveLength(2);
       expect(imgs[0]?.getAttribute("src")).toContain("/images/arrival/grand-hall-start-1280.webp");
       expect(imgs[1]?.getAttribute("src")).toContain("/images/arrival/grand-hall-end-1280.webp");
+      const video = container.querySelector("video");
+      expect(video?.getAttribute("src")).toBe("/media/arrival/grand-hall-awaken-1080p.mp4");
       expect(screen.getByRole("heading", { name: "Grand Hall" })).toBeTruthy();
       expect(screen.getByText("Venue photograph · styling inspiration")).toBeTruthy();
       expect(screen.getAllByRole("status")).toHaveLength(1);
@@ -70,6 +72,16 @@ describe("route arrival", () => {
       expect(container.querySelector("img")).toBeNull();
     },
   );
+
+  it("falls back cleanly to the still plates if the optional video fails to load", () => {
+    const { container } = render(<MemoryRouter initialEntries={["/plan?space=grand-hall"]}><RouteArrival /></MemoryRouter>);
+    const video = container.querySelector("video");
+    expect(video).not.toBeNull();
+    if (video !== null) fireEvent.error(video);
+    expect(container.querySelector("video")).toBeNull();
+    expect(container.querySelectorAll("img")).toHaveLength(2);
+    expect(screen.getByRole("status").textContent).toContain("Opening…");
+  });
 
   it("retains work status and an escape route if the optional image fails", () => {
     const { container } = render(<MemoryRouter initialEntries={["/plan?space=grand-hall"]}><RouteArrival /></MemoryRouter>);

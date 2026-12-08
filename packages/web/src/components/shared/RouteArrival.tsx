@@ -3,8 +3,11 @@ import { useLocation } from "react-router-dom";
 import { ActivityIndicator } from "./Activity.js";
 import {
   ATELIER_PLATE,
+  hasThresholdVideoEnded,
   isPlannerArrivalPath,
   readThresholdElapsedMs,
+  readThresholdVideoResumeSec,
+  recordThresholdVideoProgress,
   resolveArrivalMedia,
   type ArrivalMediaPlate,
 } from "./arrival-media.js";
@@ -101,6 +104,7 @@ export function ArrivalArtwork({
   const [videoFailed, setVideoFailed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => prefersReducedMotion());
   const [animationElapsedMs] = useState(() => readThresholdElapsedMs());
+  const [videoEndedAtMount] = useState(() => hasThresholdVideoEnded());
 
   useEffect(() => {
     setStartFailed(false);
@@ -121,7 +125,7 @@ export function ArrivalArtwork({
   const showStart = resolvedMedia !== null && !startFailed;
   const endSrc = showStart && !endFailed ? resolvedMedia.endSrc : null;
   const isNarrow = typeof window !== "undefined" && window.innerWidth <= 768;
-  const videoSrc = resolvedMedia === null || reducedMotion || videoFailed
+  const videoSrc = resolvedMedia === null || reducedMotion || videoFailed || videoEndedAtMount
     ? null
     : (isNarrow ? resolvedMedia.videoMobileSrc ?? resolvedMedia.videoDesktopSrc : resolvedMedia.videoDesktopSrc);
 
@@ -190,7 +194,18 @@ export function ArrivalArtwork({
               playsInline
               preload="auto"
               style={{ objectPosition: resolvedMedia.objectPosition }}
+              onLoadedMetadata={(event) => {
+                const resume = readThresholdVideoResumeSec(event.currentTarget.duration);
+                if (resume > 0.05) event.currentTarget.currentTime = resume;
+              }}
+              onTimeUpdate={(event) => {
+                recordThresholdVideoProgress(event.currentTarget.currentTime, event.currentTarget.ended);
+              }}
               onPlaying={() => { setVideoPlaying(true); }}
+              onEnded={() => {
+                setVideoPlaying(true);
+                recordThresholdVideoProgress(Infinity, true);
+              }}
               onError={() => { setVideoFailed(true); }}
             />
           )}

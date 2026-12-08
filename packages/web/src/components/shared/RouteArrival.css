@@ -226,7 +226,7 @@
 
 @keyframes vv-threshold-awaken {
   0% { opacity: 0; }
-  100% { opacity: 0.96; }
+  100% { opacity: 1; }
 }
 
 @keyframes vv-threshold-sheen {

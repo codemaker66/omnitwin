@@ -38,8 +38,8 @@ const GRAND_HALL_BASE: Omit<ArrivalMediaPlate, "venueEyebrow" | "identifiedRoom"
   startSrcSet: "/images/arrival/grand-hall-start-768.webp 768w, /images/arrival/grand-hall-start-1280.webp 1280w, /images/arrival/grand-hall-start-1920.webp 1920w",
   endSrc: "/images/arrival/grand-hall-end-1280.webp",
   endSrcSet: "/images/arrival/grand-hall-end-768.webp 768w, /images/arrival/grand-hall-end-1280.webp 1280w, /images/arrival/grand-hall-end-1920.webp 1920w",
-  videoDesktopSrc: null,
-  videoMobileSrc: null,
+  videoDesktopSrc: "/media/arrival/grand-hall-awaken-1080p.mp4",
+  videoMobileSrc: "/media/arrival/grand-hall-awaken-720p.mp4",
   objectPosition: "52% 44%",
 };
 
@@ -181,20 +181,47 @@ export function isPlannerArrivalPath(pathname: string): boolean {
   return PLAN_ANY.test(pathname) || VENUE_PLAN.test(pathname);
 }
 
-// Continuous compositor animation clock shared across RouteArrival,
-// EditorPage bootstrap, and PlannerThreshold mounts so the drift and
-// dusk-to-golden awakening never reset or blink at React handoffs.
+// Continuous compositor animation & video timeline clock shared across
+// RouteArrival, EditorPage bootstrap, and PlannerThreshold mounts so the
+// drift, dusk-to-golden awakening, and video playback never reset at React
+// handoffs.
 let thresholdClockStartMs: number | null = null;
+let thresholdVideoTimeSec = 0;
+let thresholdVideoEnded = false;
 const THRESHOLD_CLOCK_STALE_MS = 25_000;
 
 export function readThresholdElapsedMs(): number {
   const now = typeof performance !== "undefined" ? performance.now() : 0;
   if (thresholdClockStartMs === null || now - thresholdClockStartMs > THRESHOLD_CLOCK_STALE_MS) {
     thresholdClockStartMs = now;
+    thresholdVideoTimeSec = 0;
+    thresholdVideoEnded = false;
   }
   return Math.max(0, now - thresholdClockStartMs);
 }
 
+export function recordThresholdVideoProgress(currentTimeSec: number, ended: boolean): void {
+  if (ended) {
+    thresholdVideoEnded = true;
+    return;
+  }
+  if (Number.isFinite(currentTimeSec) && currentTimeSec > thresholdVideoTimeSec) {
+    thresholdVideoTimeSec = currentTimeSec;
+  }
+}
+
+export function hasThresholdVideoEnded(): boolean {
+  return thresholdVideoEnded;
+}
+
+export function readThresholdVideoResumeSec(durationSec: number): number {
+  if (!Number.isFinite(durationSec) || durationSec <= 0) return 0;
+  if (thresholdVideoEnded) return Math.max(0, durationSec - 0.05);
+  return Math.min(thresholdVideoTimeSec, Math.max(0, durationSec - 0.1));
+}
+
 export function resetThresholdAnimationClock(): void {
   thresholdClockStartMs = null;
+  thresholdVideoTimeSec = 0;
+  thresholdVideoEnded = false;
 }
