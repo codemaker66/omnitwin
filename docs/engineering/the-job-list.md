@@ -601,9 +601,9 @@ migration).
 
 - The worker has not run in production. The migration is applied there (7 December 2026;
   `/health/ready` reported 109 of 109 on 8 December) and the release that carries the
-  list is live with the switch unset (`/health/worker` answered `{ "worker": "off" }`).
-  Of the steps under Switch the worker on, only the two health answers of step 2 have
-  been read.
+  list is live with the switch off (`/health/worker` answered `{ "worker": "off" }`, as
+  it does whether `JOBS_WORKER` is unset, as it ships, or set to `off`). Of the steps
+  under Switch the worker on, only the two health answers of step 2 have been read.
 - The list behind a transaction-mode pooler: CI's database has none in front of it. The
   worker's settings are set as `SET LOCAL` sets them, inside its own transactions, which
   such a pooler allows, but that is read from the code, not rehearsed.
@@ -732,7 +732,7 @@ allows the five statuses today's code writes (`pending`, `sent`, `failed`, `supp
 so a send written with any other status fails: a new status needs a migration that
 changes the rule first. The rule was checked against every existing row in the same
 step, where a stray old status would have failed the migration and the deploy, so
-production's distinct statuses were read before it landed (the
+production's distinct statuses were read before it landed, on 28 November (the
 [4 December log](../sessions/2026-12-04.md) has what that read found).
 
 It runs in one transaction, and each wait for a lock gives up after 10 seconds and fails
