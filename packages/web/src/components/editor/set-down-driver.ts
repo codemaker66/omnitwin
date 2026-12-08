@@ -68,6 +68,8 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 //   tap logs why. The policy judges each voice against its slot in the same
 //   way. The surfaces under its feet are read again at contact; a change takes
 //   a matching variant or the drop's render, logged stale (Review Focus 5).
+//   Each voice carries its deadline, its slot + 45 ms on the page's clock, and
+//   the registry drops one that cannot start by it (R118).
 // - Silence: a landing whose gesture an undo, a redo, a reset or a load left
 //   (R87, the editor's own count of its travels), or whose piece is gone
 //   (R89), is dropped. Nothing is asked for before the first gesture, while
@@ -180,6 +182,8 @@ interface Contact {
   readonly cacheKey: string;
   /** The surfaces under the feet changed since the drop started. */
   readonly stale: boolean;
+  /** Its slot on the context's clock, s, as its batch's anchor last carried it: for the tap (R129). */
+  slotAudio: number;
   /** Its slot was looked at (up to 1/30 s before it): a variant scheduled if there was one, the 45 ms running. */
   dueRan: boolean;
   /** A variant was scheduled for the slot, so the exact render need not play. */
@@ -404,17 +408,31 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     batch.anchor = { audio: clock.currentTime, page: atMs, epoch: plannerClockEpoch(), shift: 0 };
   };
 
-  const play = (flight: Flight, render: SetDownRendered, played: SetDownPlayed, startAt: number): void => {
-    const contact = flight.contact;
+  /**
+   * Hands a voice to its batch in the registry, started as `startFor` says
+   * with its deadline, its slot + 45 ms on the page's clock (R118), and for the
+   * tap its slot on the context's clock and its contact's page time (R129).
+   */
+  const play = (flight: Flight, contact: Contact, clock: PlannerAudioClock, render: SetDownRendered, played: SetDownPlayed): void => {
     const state = room.state;
-    if (contact === null || state === null) return;
+    if (state === null) return;
     const voice: SetDownVoice = {
       render,
-      startAt,
+      startAt: startFor(flight, contact, clock, render),
       levelDb: flight.levelDb,
       directGain: contact.direct.gain,
       send: state.send,
-      tap: { slug: flight.slug, surface: contact.surface, rtMid: state.rt[3], contactMs: contact.contactMs, played, workMs: render.workMs },
+      deadlinePerfMs: contact.slotMs + HEARD_WINDOW_MS,
+      tap: {
+        slug: flight.slug,
+        surface: contact.surface,
+        rtMid: state.rt[3],
+        contactMs: contact.contactMs,
+        slotMs: contact.slotAudio * 1000,
+        contactPerfMs: flight.inPlace ? flight.askedMs : contact.atMs,
+        played,
+        workMs: render.workMs,
+      },
     };
     // Refused here (the policy's gap, burst or eight a second, or its batch's count or time used up): on the tap,
     // so Task 16 can tell it from a landing that never came (Minor 2).
@@ -457,7 +475,9 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     if (reason !== null) logSetDownReanchor({ reanchor: reason, behindMs: behindS * 1000 });
     if (anchor === null || reason !== null) anchor = { audio: clock.currentTime, page: atMs, epoch, shift: 0 };
     // A voice computed after its slot's time starts now, late by `lateS`: the batch's later voices start as much
-    // later, so each keeps its exact gap from this one, the voice that actually played (R116).
+    // later, so each keeps its exact gap from this one, the voice that actually played (R116). The tap reads the
+    // slot as the anchor carries it, before that shift (R129).
+    contact.slotAudio = anchor.audio + (contact.slotMs - anchor.page) / 1000;
     const lateS = clock.currentTime - (anchor.audio + anchor.shift + (contact.slotMs - anchor.page) / 1000);
     if (lateS > 0) anchor = { ...anchor, shift: anchor.shift + lateS };
     batch.anchor = anchor;
@@ -483,8 +503,8 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
   const playOnTime = (flight: Flight, contact: Contact, clock: PlannerAudioClock, exact: SetDownRendered): void => {
     judge(flight, "on-time", exact.workMs);
     const variant = contact.stale ? variantHeard(contact, contact.cacheKey) : null;
-    if (variant !== null) play(flight, variant, "variant", startFor(flight, contact, clock, variant));
-    else play(flight, exact, contact.stale ? "stale" : "exact", startFor(flight, contact, clock, exact));
+    if (variant !== null) play(flight, contact, clock, variant, "variant");
+    else play(flight, contact, clock, exact, contact.stale ? "stale" : "exact");
     finish(flight);
   };
 
@@ -505,7 +525,7 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     contact.dueRan = true;
     const variant = variantHeard(contact, contact.stale ? contact.cacheKey : flight.cacheKey);
     if (variant !== null) {
-      play(flight, variant, "variant", startFor(flight, contact, clock, variant));
+      play(flight, contact, clock, variant, "variant");
       contact.covered = true;
     }
     if (flight.failed) {
@@ -544,6 +564,7 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
       surface: now.surface,
       cacheKey: now.cacheKey,
       stale: now.surfacesKey !== flight.surfacesKey,
+      slotAudio: 0,
       dueRan: false,
       covered: false,
       timer: null,
@@ -590,12 +611,13 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
       surface: now.surface,
       cacheKey: now.cacheKey,
       stale: false,
+      slotAudio: 0,
       dueRan: true,
       covered: false,
       timer: null,
     };
     flight.contact = contact;
-    play(flight, render, "exact", startFor(flight, contact, clock, render));
+    play(flight, contact, clock, render, "exact");
     finish(flight);
   };
 
@@ -633,7 +655,7 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     }
     const heard = stillHeard(flight);
     if (heard === null) return;
-    play(flight, render, "late", startFor(flight, contact, heard.clock, render));
+    play(flight, contact, heard.clock, render, "late");
     finish(flight);
   };
 

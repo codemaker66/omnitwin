@@ -722,6 +722,38 @@ describe("a piece set down", () => {
     expect(plays()).toHaveLength(1);
   });
 
+  it("hands its voice a deadline 45 ms after its slot on the page's clock, and tells the tap its slot on the context's clock and its contact frame's page time (R118, R129)", async () => {
+    await mountArmed();
+    let touchedAt = Number.NaN;
+    const stop = subscribeFurnitureLandings({
+      pickedUp: () => undefined,
+      dropStarted: () => undefined,
+      touchedDown: () => { touchedAt = performance.now(); },
+      landedInPlace: () => undefined,
+    });
+    await place("chiavari-chair", 2, 1);
+    await answerAll();
+    await frames(5);
+    stop();
+    const voice = plays()[0]?.voice;
+    expect(voice?.deadlinePerfMs).toBe(touchedAt + 45);
+    expect(voice?.tap?.contactPerfMs).toBe(touchedAt);
+    // A single voice's slot is its contact: on the context's clock, where the batch's anchor carries it.
+    expect(voice?.tap?.slotMs).toBeCloseTo((2 + (touchedAt - registry.startMs) / 1000) * 1000, 6);
+  });
+
+  it("under reduced motion, tells the tap the announcement as its contact, and gives it 45 ms from when its render answers (R118, R129)", async () => {
+    reduced = true;
+    await mountArmed();
+    const announcedAt = now;
+    await place("chiavari-chair", 2, 1);
+    pass(30);
+    await answerAll();
+    const voice = plays()[0]?.voice;
+    expect(voice?.tap?.contactPerfMs).toBe(announcedAt);
+    expect(voice?.deadlinePerfMs).toBe(announcedAt + 30 + 45);
+  });
+
   it.each([0.005, 0.06])("starts its voice at setDownStartTime with an output latency of %f s", async (latency) => {
     registry.outputLatency = latency;
     await mountArmed();
@@ -1079,6 +1111,25 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     expect(plays()).toHaveLength(8);
     expect(registry.drops).toEqual([]);
     expect(localStorage.getItem(RENDER_MODE_STORAGE_KEY)).toBeNull();
+  });
+
+  it("gives every voice of a set its own slot and its deadline 45 ms after it, the slot carried onto the context's clock by the batch's anchor (R118, R129)", async () => {
+    await mountArmed();
+    act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
+    await settle();
+    await answerAll();
+    await frames(60);
+    const voices = plays().map((played) => played.voice);
+    expect(voices).toHaveLength(8);
+    const slotsPerfMs = voices.map((voice) => voice.deadlinePerfMs - 45);
+    expect(new Set(slotsPerfMs).size, "each its own slot").toBe(8);
+    // One anchor carries every slot from the page's clock onto the context's, and each voice starts its frame's lead after its slot.
+    const anchorMs = voices.map((voice, k) => (voice.tap?.slotMs ?? Number.NaN) - (slotsPerfMs[k] ?? Number.NaN));
+    const leadMs = voices.map((voice) => voice.startAt * 1000 - (voice.tap?.slotMs ?? Number.NaN));
+    for (let k = 1; k < 8; k++) {
+      expect(anchorMs[k], `voice ${String(k)}`).toBeCloseTo(anchorMs[0] ?? Number.NaN, 6);
+      expect(leadMs[k], `voice ${String(k)}`).toBeCloseTo(leadMs[0] ?? Number.NaN, 6);
+    }
   });
 
   it("starts a voice answered after its contact but before its slot exactly as an on-time voice starts, with the frame's lead", async () => {
