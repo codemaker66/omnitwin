@@ -589,7 +589,7 @@ Each step that reads or changes production needs the owner's approval. In this o
 The switch is the way back: unset `JOBS_WORKER` (or set it to `off`) and restart, and
 no job is taken. Code goes back only by a forward revert that keeps `0111_job_list.sql`
 byte for byte and its journal entry (the tail gate hashes each journal entry's file, and
-the migrator refuses an entry with no file): once 0111 is applied, an image from before
+the migrator refuses an entry with no file): now that 0111 is applied, an image from before
 it has fewer journal entries
 than the database has applied, and the pre-deploy tail gate refuses it
 (`verify-migration-tail-readiness.ts` requires the applied count not to exceed the
@@ -599,7 +599,11 @@ migration).
 
 ## Not yet proved
 
-- Nothing here has run in production.
+- The worker has not run in production. The migration is applied there (7 December 2026;
+  `/health/ready` reported 109 of 109 on 8 December) and the release that carries the
+  list is live with the switch unset (`/health/worker` answered `{ "worker": "off" }`).
+  Of the steps under Switch the worker on, only the two health answers of step 2 have
+  been read.
 - The list behind a transaction-mode pooler: CI's database has none in front of it. The
   worker's settings are set as `SET LOCAL` sets them, inside its own transactions, which
   such a pooler allows, but that is read from the code, not rehearsed.
@@ -612,7 +616,8 @@ migration).
   source, not run, and it is not known whether Neon's proxy passes the server's own
   message on before it closes the connection. The pooled rehearsal (Switch the worker
   on, step 1) runs it.
-- Stuck work in a browser: the stage-1 walk (28 November, at 6039f3e9) read the browser's
+- Stuck work in a browser: the stage-1 walk (28 November, at 6039f3e9; run again on the
+  merged head, 6 and 7 December) read the browser's
   accessibility tree;
   no screen reader was run. It used one browser engine, on a development build, and did
   not test reduced motion, zoom or high contrast.
@@ -698,16 +703,18 @@ registered is the whole-server test in `admin-jobs-postgres.test.ts`.
 
 ## The migration
 
-The table is `jobs`, in `packages/api/drizzle/0111_job_list.sql` (journal idx 108). Its
-number is fixed when it merges, and renumbering it needs a journal `when` later than the
-newest entry on master: drizzle's migrator applies a migration only when its `when` is
-later than the newest one recorded as applied, and would skip an older one. See
-[deploy ordering](deploy-ordering.md).
+The table is `jobs`, in `packages/api/drizzle/0111_job_list.sql` (journal idx 108). It
+merged on 7 December 2026 (#437) and is applied in production, so its number, its file
+and its journal entry no longer change (see The way back).
 
-Renumbering changes these together: the file's name; the number in its header (two lines);
-the journal entry's `tag` and its `when`; the two comments in `db/schema.ts`; the places in
-this note that name the number; the T-702 row; and the three places in the pull request's
-description that name it.
+A later stage's migration takes the next free number when its pull request is ready, and
+is renumbered if master takes that number first. A renumbered migration needs a journal
+`when` later than the newest entry on master: drizzle's migrator applies a migration only
+when its `when` is later than the newest one recorded as applied, and would skip an older
+one. See [deploy ordering](deploy-ordering.md). Renumbering changes these together: the
+file's name; the number in its header; the journal entry's `tag` and its `when`; any
+comment in `db/schema.ts` that names it; the places in its note that name the number; its
+task row; and the places in its pull request's description that name it.
 
 The same migration changes `email_sends`, for the next stage; nothing writes the new
 columns yet. It adds nine nullable columns (`venue_id`, `event_id`, `enquiry_id`,
@@ -723,9 +730,10 @@ The status rule (`email_sends_status`) is live as soon as the migration applies.
 allows the five statuses today's code writes (`pending`, `sent`, `failed`, `suppressed`,
 `dev_mode`) and the four the list adds (`queued`, `not_sent`, `bounced`, `complained`),
 so a send written with any other status fails: a new status needs a migration that
-changes the rule first. The rule is checked against every existing row in the same
-step, so a stray old status fails the migration and the deploy; read production's
-distinct statuses before it lands.
+changes the rule first. The rule was checked against every existing row in the same
+step, where a stray old status would have failed the migration and the deploy, so
+production's distinct statuses were read before it landed (the
+[4 December log](../sessions/2026-12-04.md) has what that read found).
 
 It runs in one transaction, and each wait for a lock gives up after 10 seconds and fails
 the deploy. It takes the locks its keys need on `venues`, `events` and `enquiries` first,
@@ -734,8 +742,9 @@ against reads and writes until the commit while it reads the rows to check the k
 the rule and builds the indexes. So no wait for another table's lock happens while
 email traffic is held, as long as 0111 is the last migration its deploy applies: the
 migrator applies every pending migration in one transaction, so a later migration
-deployed with it would make its own lock waits while `email_sends` is still held. The
-next migration's pull request therefore merges only after this one is deployed. A wait
+deployed with it would make its own lock waits while `email_sends` is still held. It
+was the only one its deploy applied (production went from 108 applied to 109), so the
+next migration's pull request is no longer held behind it. A wait
 still queues behind it the later statements that need a conflicting lock on that table
 (writes to `venues`, `events`, `enquiries` and `users`; anything on `email_sends`): a
 wait shorter than 10 seconds succeeds, and sends queue behind the wait for
