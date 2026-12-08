@@ -356,6 +356,16 @@ const CREDENTIAL_IN_URL = /^\s*[a-z][a-z0-9+.-]*:\/\/[^/?#\s]*@/iu;
  */
 const CREDENTIAL_HTTP_SETTINGS = new Set(["http.extraheader", "http.cookiefile", "http.sslcert", "http.sslkey"]);
 
+/**
+ * The http settings that name the certificates a push trusts. Set in the
+ * clone's own config (its local or worktree file, or a file either includes)
+ * for the URL it pushes to, one would let whoever holds a certificate from an
+ * authority it names stand in for GitHub and read the token. This PC's system
+ * config is left alone: a Git for Windows install may name its own bundle
+ * there (`http.sslCAInfo`).
+ */
+const TRUST_HTTP_SETTINGS = new Set(["http.sslcainfo", "http.sslcapath", "http.schannelusesslcainfo"]);
+
 /** Two remote URLs name the same repository: credentials, a trailing slash or `.git`, and case aside. */
 function sameRemote(a: string, b: string): boolean {
   const normal = (url: string): string =>
@@ -511,7 +521,9 @@ function gitEnvs(globalFile: string): GitEnvs {
   // No prompt, and no credential helper, so nothing but the token can authenticate a push. An empty credential.helper
   // here is the command's own setting, read after every config file, and it clears every helper they name, for any
   // URL: git applies credential settings in order, for every URL that matches. What could still add a credential (an
-  // http setting, a password program) is refused before any network call (refuseOtherCredentials).
+  // http setting, a password program), or let someone on the network path read the token (certificate checks turned
+  // off, or certificates the clone's own config trusts), is refused before any git network call
+  // (refuseOtherCredentials).
   const base = {
     GIT_TERMINAL_PROMPT: "0",
     GCM_INTERACTIVE: "never",
@@ -741,29 +753,50 @@ async function ownPullRequest(ctx: Publishing, repo: string): Promise<HeadRow | 
 }
 
 /**
- * Refuses, as this PC's set-up and before any network call, a clone whose git
- * config would make a push send a credential beside the token: one of
- * CREDENTIAL_HTTP_SETTINGS, with any value, an empty one too, for the URL it
- * pushes to or for settings.repoUrl as written (git matches a URL's path by
- * whole segments and letter case), or a password program (`core.askPass`),
- * which git runs for a user name and password when the server refuses the
- * token, prompts or no prompts. Read as the push reads them, system config
- * included. Names the setting, never its value.
+ * Refuses, as this PC's set-up and before any git network call, a clone whose
+ * git config would make a push send a credential beside the token, or let
+ * someone on the network path read it. For the URL it pushes to, and for
+ * settings.repoUrl as written (git matches a URL's path by whole segments and
+ * letter case), each as the push reads them, system config and includes
+ * included:
+ * - one of CREDENTIAL_HTTP_SETTINGS, with any value, an empty one too;
+ * - `http.sslVerify` false, as git reads a boolean: certificate checks off;
+ * - one of TRUST_HTTP_SETTINGS, with any value, when the value the push would
+ *   use comes from the clone's own config and not this PC's system config.
+ * Also a password program (`core.askPass`), which git runs for a user name and
+ * password when the server refuses the token, prompts or no prompts. Names the
+ * setting, never its value.
  */
 async function refuseOtherCredentials(ctx: Publishing, urls: readonly string[]): Promise<void> {
   for (const url of new Set(urls)) {
-    // Every http setting that applies to the URL, as `key\nvalue\0` entries; exit 1 when none does.
-    const listed = await git(ctx, ["config", "-z", "--get-urlmatch", "http", url], ctx.envs.network);
+    // Every http setting that applies to the URL, with the value the push would use and the scope that value comes
+    // from, as `scope\0key\nvalue\0` entries; exit 1 when none does.
+    const listed = await git(ctx, ["config", "-z", "--show-scope", "--get-urlmatch", "http", url], ctx.envs.network);
     if (listed.code !== 0 && listed.code !== 1) refuseMachine(`git could not read the clone's http settings for its push URL (exit ${String(listed.code)})`, false);
-    const found = new Set(
-      listed.stdout
-        .split("\0")
-        .map((entry) => (entry.split("\n")[0] ?? "").trim().toLowerCase())
-        .filter((key) => CREDENTIAL_HTTP_SETTINGS.has(key)),
-    );
+    const fields = listed.stdout.split("\0");
+    // The last entry ends in a NUL, which leaves one empty field; every scope comes with its entry.
+    if (fields.pop() !== "" || fields.length % 2 !== 0) refuseMachine("git's list of the clone's http settings for its push URL could not be read", false);
+    const settings = Array.from({ length: fields.length / 2 }, (_, index) => ({
+      scope: fields[2 * index] ?? "",
+      key: ((fields[2 * index + 1] ?? "").split("\n")[0] ?? "").trim().toLowerCase(),
+    }));
+    const found = new Set(settings.filter(({ key }) => CREDENTIAL_HTTP_SETTINGS.has(key)).map(({ key }) => key));
     if (found.size > 0) {
       refuseMachine(`the clone's git config, or this PC's, sets ${[...found].join(" and ")} for the URL it pushes to: a push would send it beside the token, so remove it there`, false);
     }
+    // Every scope the push reads besides the system's is the clone's own or delivery's (an empty global file and its own
+    // command-line settings, which name no certificates), so any but the system's is refused.
+    const trusted = new Set(settings.filter(({ scope, key }) => TRUST_HTTP_SETTINGS.has(key) && scope !== "system").map(({ key }) => key));
+    if (trusted.size > 0) {
+      refuseMachine(`the clone's own git config sets ${[...trusted].join(" and ")} for the URL it pushes to: a push would trust the certificates it names, and whoever holds one could read the token, so remove it there`, false);
+    }
+    // git's own reading of the boolean the push will use: `true` or `false`; exit 1 when it is not set, and an exit
+    // above 1 for a value git cannot read (its message quotes the value, so it is never shown).
+    const verify = await git(ctx, ["config", "--type=bool", "--get-urlmatch", "http.sslverify", url], ctx.envs.network);
+    if (verify.code === 0 && verify.stdout.trim() !== "true") {
+      refuseMachine("the clone's git config, or this PC's, turns certificate checks off (http.sslVerify) for the URL it pushes to: anyone on the network path could read the token, so remove it there", false);
+    }
+    if (verify.code !== 0 && verify.code !== 1) refuseMachine(`git could not read the clone's http.sslVerify setting (exit ${String(verify.code)})`, false);
   }
   const askPass = await git(ctx, ["config", "--get", "core.askpass"], ctx.envs.network);
   if (askPass.code === 0) {
@@ -775,11 +808,12 @@ async function refuseOtherCredentials(ctx: Publishing, urls: readonly string[]):
 /**
  * R29: the publisher's own clone, clean, on a fresh `credit/<id>` at the base.
  * Refuses a folder that is not a repository of its own, that pushes anywhere
- * but settings.repoUrl, or whose push URL or git config carries a credential
- * (refuseOtherCredentials), which the push would send beside the token. A
- * clone made with git's Windows default (core.autocrlf=true) holds converted
- * copies of its files; it is set to false and its working tree rewritten once,
- * so the files are the repository's bytes.
+ * but settings.repoUrl, or whose push URL or git config carries a credential,
+ * which the push would send beside the token, or turns off or replaces its
+ * certificate checks (refuseOtherCredentials). A clone made with git's Windows
+ * default (core.autocrlf=true) holds converted copies of its files; it is set
+ * to false and its working tree rewritten once, so the files are the
+ * repository's bytes.
  */
 async function prepareClone(ctx: Publishing, base: string): Promise<void> {
   const { baseBranch, repoUrl } = ctx.deps.settings;

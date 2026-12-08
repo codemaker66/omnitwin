@@ -325,6 +325,11 @@ class Fakes {
    * null lets real git answer with the local path.
    */
   pushUrl: string | null = "https://github.com/O/r/";
+  /**
+   * A system config file git reads in place of this PC's (GIT_CONFIG_SYSTEM), standing for this PC's set-up; null
+   * keeps this PC's own. A call made with GIT_CONFIG_NOSYSTEM still reads no system config at all.
+   */
+  systemConfig: string | null = null;
   private nextNumber = 468;
 
   constructor(openOthers = 0) {
@@ -345,7 +350,8 @@ class Fakes {
     }
     if (cmd !== "git") return Promise.resolve({ code: 127, stdout: "", stderr: `no such command ${cmd}` });
     if (args.includes("get-url") && this.pushUrl !== null) return Promise.resolve({ code: 0, stdout: `${this.pushUrl}\n`, stderr: "" });
-    const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...gitEnv(), ...env }, encoding: "utf8" });
+    const system = this.systemConfig === null ? {} : { GIT_CONFIG_SYSTEM: this.systemConfig };
+    const child = spawnSync("git", [...args], { cwd: opts.cwd, env: { ...gitEnv(), ...system, ...env }, encoding: "utf8" });
     return Promise.resolve({ code: child.status ?? -1, stdout: child.stdout, stderr: child.stderr });
   };
 
@@ -468,8 +474,15 @@ describe("publishJob", () => {
       expect(call.env.GIT_CONFIG_NOSYSTEM).toBe(network ? undefined : "1");
     }
     // Both URLs git might match an http setting against are asked about: the push URL git answered with, and settings.repoUrl.
-    const urlmatch = gitCalls.filter((call) => call.args.includes("--get-urlmatch")).map((call) => call.args.at(-1));
-    expect(urlmatch).toEqual([fakes.pushUrl, settingsFor(w).repoUrl]);
+    // Each is asked twice: every http setting with the scope of the value the push would use, and http.sslVerify as git reads a boolean.
+    const urlmatch = gitCalls.filter((call) => call.args.includes("--get-urlmatch")).map((call) => call.args.slice(call.args.indexOf("--get-urlmatch") - 1).join(" "));
+    const repoUrl = settingsFor(w).repoUrl;
+    expect(urlmatch).toEqual([
+      `--show-scope --get-urlmatch http ${fakes.pushUrl ?? ""}`,
+      `--type=bool --get-urlmatch http.sslverify ${fakes.pushUrl ?? ""}`,
+      `--show-scope --get-urlmatch http ${repoUrl}`,
+      `--type=bool --get-urlmatch http.sslverify ${repoUrl}`,
+    ]);
     const am = gitCalls.find((call) => call.args.includes("am"));
     expect(am?.args).toContain("--no-gpg-sign");
     expect(gitCalls.find((call) => call.args.includes("get-url"))?.args).toContain("--all");
@@ -1137,7 +1150,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
-  it("refuses a clone whose config would send a credential beside the token, naming the setting and never its value (the review's N1)", async () => {
+  it("refuses a clone whose config would send a credential beside the token, or would let the token reach a server whose certificate is not checked, naming the setting and never its value (the review's N1 and S1)", async () => {
     const value = "X-Stand-In: never-shown";
     // Each key is built from the URLs the tests already use: settings.repoUrl as written, and the push URL git answers
     // with, which git matches separately (a URL's path by whole segments and letter case).
@@ -1154,6 +1167,17 @@ describe("the gates read what is pushed, not what the run reported", () => {
       ["http.sslkey", "never-shown.invalid", "http.sslkey"],
       // A password program, which git runs for a user name and password when the server refuses the token, prompts or no prompts.
       ["core.askpass", "never-shown.invalid", "core.askPass"],
+      // Certificate checks turned off: anyone on the network path could read the token. git's own reading of a boolean
+      // decides (off is false), and one it cannot read stops the push too.
+      ["http.sslverify", "false", "http.sslVerify"],
+      [`http.${repoUrl}.sslverify`, "false", "http.sslVerify"],
+      [`http.${pushUrl}.sslverify`, "off", "http.sslVerify"],
+      ["http.sslverify", "never-shown", "http.sslVerify"],
+      // Certificates the clone's own config trusts: whoever holds one from that authority could read the token.
+      ["http.sslcainfo", "never-shown.invalid", "http.sslcainfo"],
+      [`http.${pushUrl}.sslcainfo`, "never-shown.invalid", "http.sslcainfo"],
+      ["http.sslcapath", "never-shown.invalid", "http.sslcapath"],
+      ["http.schannelusesslcainfo", "true", "http.schannelusesslcainfo"],
     ];
     for (const [key, setTo, named] of cases) {
       const w = await world();
@@ -1173,10 +1197,72 @@ describe("the gates read what is pushed, not what the run reported", () => {
   it("delivers from a clone whose extra header or other http settings are for another host", async () => {
     const w = await world();
     git(w.publisher, "config", "http.https://example.com/.extraheader", "X-Stand-In: for another host");
+    git(w.publisher, "config", "http.https://example.com/.sslVerify", "false");
+    git(w.publisher, "config", "http.https://example.com/.sslCAInfo", "for-another-host.invalid");
+    git(w.publisher, "config", "http.sslVerify", "true");
     git(w.publisher, "config", "http.postBuffer", "524288000");
     const fakes = new Fakes();
     expect(await publishJob(readyJob(w), recordOf(w), depsFor(w, fakes).deps)).toMatchObject({ ok: true });
     expect(fakes.pushes()).toBe(1);
+  });
+
+  it("refuses certificates the clone's own config trusts through a file it includes, or in its worktree config (the review's S1)", async () => {
+    const setups: readonly (readonly [string, (w: World) => Promise<void>, string])[] = [
+      [
+        "include.path",
+        async (w) => {
+          const included = path.join(w.root, "included.gitconfig");
+          await writeFile(included, "[http]\n\tsslCAPath = never-shown.invalid\n");
+          git(w.publisher, "config", "include.path", included.split(path.sep).join("/"));
+        },
+        "http.sslcapath",
+      ],
+      [
+        "config.worktree",
+        (w) => {
+          git(w.publisher, "config", "extensions.worktreeConfig", "true");
+          git(w.publisher, "config", "--worktree", "http.sslCAInfo", "never-shown.invalid");
+          return Promise.resolve();
+        },
+        "http.sslcainfo",
+      ],
+    ];
+    for (const [where, setUp, named] of setups) {
+      const w = await world();
+      await setUp(w);
+      const fakes = new Fakes();
+      const { deps, logged } = depsFor(w, fakes);
+      const r = await publishJob(readyJob(w), recordOf(w), deps);
+      expect(r, where).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(reasonOf(r), where).toContain(named);
+      for (const text of [reasonOf(r), ...logged]) expect(text).not.toMatch(/never-shown/u);
+      expect(fakes.pushes(), where).toBe(0);
+      expect(fakes.calls.some((call) => call.args.includes("fetch")), where).toBe(false);
+      expect(fakes.ghCalls("create")).toHaveLength(0);
+    }
+  });
+
+  it("reads this PC's system config as the push does: refuses certificate checks turned off there, and leaves a certificate bundle named there alone (the review's S1)", async () => {
+    // A Git for Windows install may name its own certificate bundle in its system config: that is this PC's set-up.
+    const bundled = await world();
+    const delivering = new Fakes();
+    delivering.systemConfig = path.join(bundled.root, "system.gitconfig");
+    await writeFile(delivering.systemConfig, "[http]\n\tsslCAInfo = never-shown.invalid\n");
+    expect(await publishJob(readyJob(bundled), recordOf(bundled), depsFor(bundled, delivering).deps)).toMatchObject({ ok: true });
+    expect(delivering.pushes()).toBe(1);
+
+    const unchecked = await world();
+    const fakes = new Fakes();
+    fakes.systemConfig = path.join(unchecked.root, "system.gitconfig");
+    await writeFile(fakes.systemConfig, "[http]\n\tsslVerify = false\n");
+    const { deps, logged } = depsFor(unchecked, fakes);
+    const r = await publishJob(readyJob(unchecked), recordOf(unchecked), deps);
+    expect(r).toMatchObject({ ok: false, retry: false, machine: true });
+    expect(reasonOf(r)).toContain("http.sslVerify");
+    for (const text of [reasonOf(r), ...logged]) expect(text).not.toMatch(/never-shown/u);
+    expect(fakes.pushes()).toBe(0);
+    expect(fakes.calls.some((call) => call.args.includes("fetch"))).toBe(false);
+    expect(fakes.ghCalls("create")).toHaveLength(0);
   });
 
   it("never runs a hook planted in the clone, the pre-push hook above all", async () => {
