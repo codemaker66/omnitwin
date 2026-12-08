@@ -142,6 +142,83 @@ describe("a room's day", () => {
     expect(tight.lanes[0]?.slots[1]?.gapBefore).toEqual({ minutes: 0, neededMinutes: 60, short: true });
   });
 
+  it("runs the turn-round after an exhibition from the exhibition, not a talk held inside it", () => {
+    const board = deriveDayBoard(response([
+      booking("exhibition", 60, 11 * 60), booking("talk", 3 * 60, 4 * 60), booking("dinner", 12 * 60, 14 * 60),
+    ]), NOW, TZ);
+    const [exhibition, talk, dinner] = board.lanes[0]?.slots ?? [];
+    expect([exhibition?.previousBookingId, talk?.previousBookingId, dinner?.previousBookingId]).toEqual([null, null, "exhibition"]);
+    expect(talk?.gapBefore).toBeNull();
+    // An hour from the exhibition's end, not eight from the talk's.
+    expect(dinner?.gapBefore).toEqual({ minutes: 60, neededMinutes: 60, short: false });
+  });
+
+  it("runs a function inside a longer booking from the function before it, still warning when that room is not cleared", () => {
+    // An exhibition runs all week; today a talk runs 12:00–13:00 inside it,
+    // then a private view from 18:30. The talk was marked done, not cleaned.
+    const exhibition = { ...booking("exhibition", -50 * 60, 52 * 60), title: "Exhibition" } as CalendarResponse["entries"][number];
+    const day = response([exhibition, booking("talk", -60, 0, { title: "Talk" }), booking("view", 330, 480, { title: "Private view" })]);
+    const seen: DayBoardSlotObservation[] = [{ bookingId: "talk", spaceId: GRAND_HALL, kind: "done", observedAt: new Date(NOW + 5 * MIN).toISOString() }];
+    const atSix = NOW + 5 * HOUR;
+    const [, talk, view] = deriveDayBoard(day, atSix, TZ, [], seen).lanes[0]?.slots ?? [];
+    // The talk sits inside the running exhibition: no turn-round of its own.
+    expect([talk?.previousBookingId, talk?.gapBefore]).toEqual([null, null]);
+    expect(view?.previousBookingId).toBe("talk");
+    expect(view?.gapBefore).toEqual({ minutes: 330, neededMinutes: 60, short: false });
+    expect([view?.stateLabel, view?.exceptionDetail]).toEqual(["Changeover at risk", "Talk not yet cleared · 30 min until setup, 1 h needed"]);
+  });
+
+  it("runs no turn-round for a function inside a booking that took the room after the one before it", () => {
+    // Breakfast leaves the room, an exhibition opens in it for the week, and a
+    // talk runs inside the exhibition at noon: the room the talk finds is the
+    // exhibition's, not the breakfast's, so the talk has no turn-round to
+    // dimension and no breakfast to warn about.
+    const seen: DayBoardSlotObservation[] = [{ bookingId: "breakfast", spaceId: GRAND_HALL, kind: "done", observedAt: new Date(NOW - 3 * HOUR).toISOString() }];
+    const board = deriveDayBoard(response([
+      booking("breakfast", -5 * 60, -3 * 60), booking("exhibition", -2 * 60, 52 * 60), booking("talk", 60, 120),
+    ]), NOW, TZ, [], seen);
+    const talk = board.lanes[0]?.slots.find((slot) => slot.bookingId === "talk");
+    expect([talk?.previousBookingId, talk?.gapBefore, talk?.exception ?? null]).toEqual([null, null, null]);
+  });
+
+  it("runs a turn-round from the longer booking when one inside it ends at the same time", () => {
+    // An exhibition to 18:00 with a closing talk 17:00 to 18:00 inside it, then
+    // a dinner at 19:00: the room the dinner finds is the exhibition's.
+    const board = deriveDayBoard(response([
+      booking("exhibition", -2 * 60, 6 * 60), booking("talk", 5 * 60, 6 * 60), booking("dinner", 7 * 60, 10 * 60),
+    ]), NOW, TZ);
+    expect(board.lanes[0]?.slots.find((slot) => slot.bookingId === "dinner")?.previousBookingId).toBe("exhibition");
+  });
+
+  it("knows a function inside a booking that opened with it, whichever the read lists first", () => {
+    // Breakfast leaves; an exhibition and a talk inside it open together at noon.
+    const breakfast = booking("breakfast", -5 * 60, -3 * 60);
+    const exhibition = booking("exhibition", 0, 52 * 60);
+    const talk = booking("talk", 0, 60);
+    for (const order of [[breakfast, exhibition, talk], [breakfast, talk, exhibition]]) {
+      const found = deriveDayBoard(response(order), NOW, TZ).lanes[0]?.slots.find((slot) => slot.bookingId === "talk");
+      expect([found?.previousBookingId, found?.gapBefore]).toEqual([null, null]);
+    }
+  });
+
+  it("runs a turn-round from the booking still in the room when setup starts, not an earlier one", () => {
+    // The dinner's setup starts at 13:30, half an hour before the lunch
+    // ends: the turn-round runs from the lunch (none to spare), not from the
+    // breakfast that left the room at 09:00.
+    const DINNER_EVENT = "00000000-0000-4000-8000-0000000000e1";
+    const setup = {
+      entryType: "phase", id: "00000000-0000-4000-8000-0000000000f1", spaceId: GRAND_HALL, eventId: DINNER_EVENT, eventName: "Dinner",
+      name: "Setup", startsAt: new Date(NOW + 30 * MIN).toISOString(), endsAt: new Date(NOW + 90 * MIN).toISOString(), sortOrder: 0,
+    } as CalendarResponse["entries"][number];
+    const board = deriveDayBoard(response([
+      booking("breakfast", -5 * 60, -4 * 60), booking("lunch", -60, 60),
+      { ...booking("dinner", 90, 300), eventId: DINNER_EVENT } as CalendarResponse["entries"][number], setup,
+    ]), NOW, TZ);
+    const dinner = board.lanes[0]?.slots.find((slot) => slot.bookingId === "dinner");
+    expect(dinner?.previousBookingId).toBe("lunch");
+    expect(dinner?.gapBefore).toEqual({ minutes: 0, neededMinutes: 60, short: true });
+  });
+
   it("fades a room whose day is done, and keeps a room with nothing on quiet", () => {
     const board = deriveDayBoard(response([booking("a", -6 * 60, -5 * 60)]), NOW, TZ);
     const [grandHall, saloon] = board.lanes.map(roomDay);

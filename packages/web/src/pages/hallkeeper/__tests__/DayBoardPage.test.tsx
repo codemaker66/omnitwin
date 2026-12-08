@@ -4,6 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 import type { CalendarResponse, VenueRequest } from "@omnitwin/types";
 import type { ReactElement } from "react";
 import { DayBoardPage, DayBoardSlotRequestsContext } from "../DayBoardPage.js";
+import { CHANGEOVER_REFRESH_MS } from "../DayBoardChangeover.js";
+import { SLOT_SHEET_REFRESH_MS } from "../lib/use-slot-sheet.js";
 import { DAY_BOARD_LEGEND, DAY_BOARD_RING_LEGEND } from "../lib/day-board-state.js";
 import { boardRange, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
@@ -89,6 +91,12 @@ const floor = vi.hoisted(() => ({
 }));
 vi.mock("../../../api/plan-changes.js", () => ({
   getAwaitingAcknowledgement: (eventIds: readonly string[], day?: BoardDayWindow) => floor.awaiting(eventIds, day),
+}));
+// What moves at a changeover, fed per case.
+const changeoverMock = vi.hoisted(() => vi.fn<(input: { from: string; to: string }) => Promise<unknown>>());
+vi.mock("../../../api/changeover.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/changeover.js")>(),
+  getChangeover: (input: { from: string; to: string }) => changeoverMock(input),
 }));
 // The board reads what its rooms were seen doing and listens for new facts
 // (goal 19 S5); this suite stubs both edges and feeds facts per case.
@@ -269,6 +277,7 @@ beforeEach(() => {
   floor.awaiting.mockResolvedValue([]);
   floor.acknowledge.mockReset();
   floor.acknowledge.mockResolvedValue({});
+  changeoverMock.mockReset();
   resolveLayoutsMock.mockReset();
   // A summary that never arrives shows no line, which other cases expect.
   getSummaryMock.mockReset();
@@ -2499,5 +2508,391 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     act(() => { liveUpdate.current?.(); });
     await screen.findByRole("region", { name: "What changed" });
     expect(screen.queryByText(/It changed again/u)).toBeNull();
+  });
+});
+
+describe("DayBoardPage: what moves at a changeover", () => {
+  const LUNCH_EVENT = "00000000-0000-4000-8000-0000000000e7";
+  const DINNER_EVENT = "00000000-0000-4000-8000-0000000000e8";
+  const LUNCH_LAYOUT = "00000000-0000-4000-8000-0000000000c7";
+  const DINNER_LAYOUT = "00000000-0000-4000-8000-0000000000c8";
+
+  function day(): CalendarResponse["entries"] {
+    const at = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+    return [
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b7", title: "Lunch", eventId: LUNCH_EVENT, startsAt: at(-240), endsAt: at(-180) },
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b8", title: "Dinner", eventId: DINNER_EVENT, startsAt: at(60), endsAt: at(300) },
+    ] as CalendarResponse["entries"];
+  }
+
+  /** Each event's layouts for the room; an event named in `failFirst` fails its first read. */
+  function layouts(byEvent: Record<string, readonly string[]>, failFirst: readonly string[] = []): void {
+    const failing = new Set(failFirst);
+    resolveLayoutsMock.mockImplementation((input: { eventId: string }) => {
+      if (failing.delete(input.eventId)) return Promise.reject(new Error("offline"));
+      return Promise.resolve({
+        eventName: "", roomName: "Grand Hall", unavailableCount: 0,
+        layouts: (byEvent[input.eventId] ?? []).map((configurationId) => ({ configurationId, name: `Layout ${configurationId.slice(-2)}`, spaceName: "Grand Hall" })),
+      });
+    });
+  }
+
+  /** The lunch's eight trestles go back to store; both sheets have plans. */
+  function trestles(count = 8): unknown {
+    return {
+      from: { configId: LUNCH_LAYOUT, name: "Lunch layout", guests: 60, hasPlan: true },
+      to: { configId: DINNER_LAYOUT, name: "Dinner layout", guests: 120, hasPlan: true },
+      items: [{ name: "Trestle", category: "table", phase: "furniture", isAccessory: false, before: count, after: 0, zones: [] }],
+      zonesCompared: true,
+      plan: { staysPut: 0, moved: [], fromStore: [], toStore: [{ name: "Trestle", category: "table", count }], movedIds: [], fromStoreIds: [], toStoreFootprints: [] },
+      tooManyPieces: false,
+    };
+  }
+
+  async function openDinner(): Promise<HTMLElement> {
+    fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
+    return screen.findByRole("region", { name: "Changeover from Lunch" });
+  }
+
+  it("lists what goes back to store, what comes from it and what stays, from the lunch's layout to the dinner's", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+    changeoverMock.mockResolvedValue({
+      from: { configId: LUNCH_LAYOUT, name: "Lunch layout", guests: 60, hasPlan: false },
+      to: { configId: DINNER_LAYOUT, name: "Dinner layout", guests: 120, hasPlan: true },
+      items: [
+        { name: "Trestle", category: "table", phase: "furniture", isAccessory: false, before: 8, after: 0, zones: [] },
+        { name: "6ft Round Table", category: "table", phase: "furniture", isAccessory: false, before: 0, after: 12, zones: [] },
+      ],
+      zonesCompared: false,
+      plan: null,
+      tooManyPieces: false,
+    });
+    renderBoard();
+    const section = await openDinner();
+    expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
+    expect(within(section).getByText("12 × 6ft Round Table")).toBeTruthy();
+    // The lunch's sheet was frozen without a plan: the list says what it can't.
+    expect(within(section).getByText("The sheet for Lunch has no plan, so what moves within the room isn’t shown.")).toBeTruthy();
+    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: DINNER_LAYOUT });
+    // The dinner's layouts are read in one read, for its sheet link and the changeover.
+    expect(resolveLayoutsMock.mock.calls.filter(([input]) => (input as { eventId: string }).eventId === DINNER_EVENT)).toHaveLength(1);
+  });
+
+  it("runs the dinner's changeover from the lunch, past a viewing in between, and gives the viewing none", async () => {
+    const at = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+    const [lunch, dinner] = day();
+    getCalendarMock.mockResolvedValue(calendarFixture([
+      lunch,
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b9", title: "Show-round", kind: "viewing", state: "viewing", eventId: null, startsAt: at(-120), endsAt: at(-90) },
+      dinner,
+    ] as CalendarResponse["entries"]));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+    changeoverMock.mockResolvedValue(trestles());
+    renderBoard();
+    const section = await openDinner();
+    expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
+    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: DINNER_LAYOUT });
+    fireEvent.click(screen.getByRole("button", { name: /^Show-round,/u }));
+    await screen.findByRole("region", { name: /Grand Hall: Show-round/u });
+    expect(screen.queryByRole("region", { name: /^Changeover/u })).toBeNull();
+  });
+
+  it("offers Try again when the lunch's layouts could not be checked, and then works it out", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] }, [LUNCH_EVENT]);
+    changeoverMock.mockResolvedValue(trestles());
+    renderBoard();
+    const section = await openDinner();
+    expect(await within(section).findByText("What moves could not be worked out just now.")).toBeTruthy();
+    // Only the changeover needed the lunch's layouts: the dinner's sheet link stands.
+    expect(await screen.findByRole("link", { name: /Layout c8/u })).toBeTruthy();
+    expect(changeoverMock).not.toHaveBeenCalled();
+    const said = within(section).getByRole("status");
+    expect(said.textContent).toBe("");
+    fireEvent.click(within(section).getByRole("button", { name: "Try again to work out what moves" }));
+    expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
+    // The list replaces the note; the outcome is said, from a region that was there all along.
+    expect(within(section).getByRole("status")).toBe(said);
+    expect(said.textContent).toBe("What moves is worked out.");
+  });
+
+  it("asks again after the changeover itself failed, and keeps focus on its heading while it reads", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+    const second = deferred<unknown>();
+    changeoverMock.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockReturnValueOnce(second.promise);
+    renderBoard();
+    const section = await openDinner();
+    const retry = await within(section).findByRole("button", { name: "Try again to work out what moves" });
+    retry.focus();
+    fireEvent.click(retry);
+    // While it reads, the button has gone and focus waits on the heading, not the page.
+    expect(await within(section).findByText("Working out what moves…")).toBeTruthy();
+    expect(document.activeElement).toBe(within(section).getByRole("heading", { name: "Changeover" }));
+    await act(async () => { second.resolve(trestles()); await second.promise; });
+    expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
+    expect(changeoverMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("names each Try again for what it reads, and keeps focus in the setup section when the sheet link is tried again", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] }, [DINNER_EVENT]);
+    changeoverMock.mockResolvedValue(trestles());
+    renderBoard();
+    const section = await openDinner();
+    // The dinner's layouts serve both its sheet link and its changeover; both say they failed, each its own way.
+    const sheetRetry = await screen.findByRole("button", { name: "Try again to check the setup sheet link" });
+    expect(within(section).getByRole("button", { name: "Try again to work out what moves" })).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: "Try again" })).toEqual([]);
+    sheetRetry.focus();
+    fireEvent.click(sheetRetry);
+    expect(document.activeElement?.classList.contains("dayboard-slot-sheet")).toBe(true);
+    expect(await screen.findByRole("link", { name: /Layout c8/u })).toBeTruthy();
+    // The one read mended both.
+    expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
+  });
+
+  it("says plainly when the booking before has more than one layout for the room, without asking", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT, "00000000-0000-4000-8000-0000000000c9"], [DINNER_EVENT]: [DINNER_LAYOUT] });
+    renderBoard();
+    const section = await openDinner();
+    expect(await within(section).findByText("Lunch has more than one layout for this room, so what moves can’t be worked out here.")).toBeTruthy();
+    expect(changeoverMock).not.toHaveBeenCalled();
+  });
+
+  it("says a refusal no retry mends, names whose layout it is, and offers no Try again", async () => {
+    const refusals: [ApiError, string][] = [
+      [new ApiError(503, "The approved setup sheet is unavailable.", "APPROVED_SNAPSHOT_UNAVAILABLE", { configIds: [LUNCH_LAYOUT] }),
+        "The approved sheet for Lunch can’t be read, so what moves can’t be worked out. Ask the office to check it."],
+      [new ApiError(404, "Configuration not found", "NOT_FOUND", { configIds: [DINNER_LAYOUT] }),
+        "The layout for Dinner has been removed, so what moves can’t be worked out. Ask the office which layout it uses now."],
+      [new ApiError(409, "A changeover runs between two layouts of one room", "NOT_ONE_ROOM", { configIds: [LUNCH_LAYOUT, DINNER_LAYOUT] }),
+        "The two layouts are for different rooms, so what moves can’t be worked out here."],
+      [new ApiError(403, "Insufficient permissions", "FORBIDDEN", { configIds: [LUNCH_LAYOUT] }),
+        "This board can’t open the layout for Lunch, so what moves can’t be worked out here."],
+    ];
+    for (const [refusal, words] of refusals) {
+      getCalendarMock.mockResolvedValue(calendarFixture(day()));
+      layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+      changeoverMock.mockReset();
+      changeoverMock.mockRejectedValue(refusal);
+      renderBoard();
+      const section = await openDinner();
+      expect(await within(section).findByText(words)).toBeTruthy();
+      expect(within(section).queryByRole("button")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("offers Try again, not a removed layout, when the API does not serve the changeover yet", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+    // The web can be served before the API that answers it: an API without
+    // the route answers its own not-found, naming no layouts.
+    changeoverMock.mockRejectedValueOnce(new ApiError(404, `Route GET /hallkeeper/changeover?from=${LUNCH_LAYOUT}&to=${DINNER_LAYOUT} not found.`, "NOT_FOUND"))
+      .mockResolvedValueOnce(trestles());
+    renderBoard();
+    const section = await openDinner();
+    expect(await within(section).findByText("What moves could not be worked out just now.")).toBeTruthy();
+    expect(within(section).queryByText(/has been removed/u)).toBeNull();
+    // Once the API serves it, the next read works it out.
+    fireEvent.click(within(section).getByRole("button", { name: "Try again to work out what moves" }));
+    expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
+  });
+
+  it("reads the changeover again each minute, keeping the last list on screen while it reads and when a read fails", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const flush = async (): Promise<void> => {
+      for (let round = 0; round < 5; round += 1) {
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+      }
+    };
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture(day()));
+      layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+      const later = deferred<unknown>();
+      changeoverMock.mockResolvedValueOnce(trestles(8)).mockReturnValueOnce(later.promise)
+        .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      renderBoard();
+      await flush();
+      const section = await openDinner();
+      await flush();
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+
+      // The planner adds two trestles to the lunch's layout this afternoon.
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS); });
+      await flush();
+      expect(changeoverMock).toHaveBeenCalledTimes(2);
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+      expect(within(section).queryByText("Working out what moves…")).toBeNull();
+      await act(async () => { later.resolve(trestles(10)); await later.promise; });
+      await flush();
+      expect(within(section).getByText("10 × Trestle")).toBeTruthy();
+
+      // A read that fails for now keeps the list, and offers nothing to press.
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS); });
+      await flush();
+      expect(changeoverMock).toHaveBeenCalledTimes(3);
+      expect(within(section).getByText("10 × Trestle")).toBeTruthy();
+      expect(within(section).queryByRole("button")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("works the changeover out each minute from the layouts as linked now, and lets a lasting refusal replace the list", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const flush = async (): Promise<void> => {
+      for (let round = 0; round < 6; round += 1) {
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+      }
+    };
+    const RELINKED = "00000000-0000-4000-8000-0000000000c9";
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture(day()));
+      const linked: Record<string, readonly string[]> = { [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] };
+      resolveLayoutsMock.mockImplementation((input: { eventId: string }) => Promise.resolve({
+        eventName: "", roomName: "Grand Hall", unavailableCount: 0,
+        layouts: (linked[input.eventId] ?? []).map((configurationId) => ({ configurationId, name: `Layout ${configurationId.slice(-2)}`, spaceName: "Grand Hall" })),
+      }));
+      changeoverMock.mockImplementation((pair) => Promise.resolve(pair.to === RELINKED ? trestles(10) : trestles(8)));
+      renderBoard();
+      await flush();
+      const section = await openDinner();
+      await flush();
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+
+      // The office links the dinner to another layout while the panel is open.
+      linked[DINNER_EVENT] = [RELINKED];
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS); });
+      await flush();
+      expect(changeoverMock).toHaveBeenLastCalledWith({ from: LUNCH_LAYOUT, to: RELINKED });
+      expect(within(section).getByText("10 × Trestle")).toBeTruthy();
+
+      // That layout is then removed: a lasting refusal replaces the list, which no longer holds.
+      changeoverMock.mockRejectedValue(new ApiError(404, "Configuration not found", "NOT_FOUND", { configIds: [RELINKED] }));
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS); });
+      await flush();
+      expect(within(section).getByText("The layout for Dinner has been removed, so what moves can’t be worked out. Ask the office which layout it uses now.")).toBeTruthy();
+      expect(within(section).queryByText("10 × Trestle")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says the sheet link could not be checked when the first read never answers and the minute's read fails", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const flush = async (): Promise<void> => {
+      for (let round = 0; round < 6; round += 1) {
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+      }
+    };
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture(day()));
+      let dinnerReads = 0;
+      resolveLayoutsMock.mockImplementation((input: { eventId: string }) => {
+        if (input.eventId === DINNER_EVENT) {
+          dinnerReads += 1;
+          // The first read never answers; the next fails.
+          return dinnerReads === 1 ? new Promise(() => undefined) : Promise.reject(new Error("offline"));
+        }
+        return Promise.resolve({ eventName: "", roomName: "Grand Hall", unavailableCount: 0,
+          layouts: [{ configurationId: LUNCH_LAYOUT, name: "Layout L", spaceName: "Grand Hall" }] });
+      });
+      changeoverMock.mockResolvedValue(trestles(8));
+      renderBoard();
+      await flush();
+      fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
+      await flush();
+      expect(screen.queryByText("The setup sheet link could not be checked.")).toBeNull();
+      act(() => { vi.advanceTimersByTime(SLOT_SHEET_REFRESH_MS); });
+      await flush();
+      expect(dinnerReads).toBe(2);
+      // Nothing was on screen to keep: the failure is said, with Try again.
+      expect(screen.getByText("The setup sheet link could not be checked.")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads nothing while the board is hidden, once it has an answer", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const flush = async (): Promise<void> => {
+      for (let round = 0; round < 6; round += 1) {
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+      }
+    };
+    const hidden = vi.spyOn(document, "hidden", "get");
+    try {
+      getCalendarMock.mockResolvedValue(calendarFixture(day()));
+      layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+      changeoverMock.mockResolvedValue(trestles(8));
+      renderBoard();
+      await flush();
+      const section = await openDinner();
+      await flush();
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+      const reads = [changeoverMock.mock.calls.length, resolveLayoutsMock.mock.calls.length];
+      hidden.mockReturnValue(true);
+      act(() => { vi.advanceTimersByTime(CHANGEOVER_REFRESH_MS * 3); });
+      await flush();
+      expect([changeoverMock.mock.calls.length, resolveLayoutsMock.mock.calls.length]).toEqual(reads);
+      expect(within(section).getByText("8 × Trestle")).toBeTruthy();
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the furniture of a layout two events share, and still has the lunch's linen cleared and the dinner's laid", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [LUNCH_LAYOUT] });
+    changeoverMock.mockResolvedValue({
+      from: { configId: LUNCH_LAYOUT, name: "House rounds", guests: 120, hasPlan: true },
+      to: { configId: LUNCH_LAYOUT, name: "House rounds", guests: 120, hasPlan: true },
+      items: [
+        { name: "6ft Round Table", category: "table", phase: "furniture", isAccessory: false, before: 12, after: 12, zones: [] },
+        { name: "White cloth", category: "linen", phase: "dress", isAccessory: true, before: 12, after: 12, zones: [] },
+      ],
+      zonesCompared: true,
+      plan: { staysPut: 12, moved: [], fromStore: [], toStore: [], movedIds: [], fromStoreIds: [], toStoreFootprints: [] },
+      tooManyPieces: false,
+    });
+    renderBoard();
+    const section = await openDinner();
+    expect(await within(section).findByText("The same layout as Lunch: the furniture stays as it is.")).toBeTruthy();
+    expect(within(section).getByText("White cloth: clear 12, lay 12")).toBeTruthy();
+    expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: LUNCH_LAYOUT });
+  });
+
+  it("says nothing moves, without asking, when one event keeps its own layout from one booking to the next", async () => {
+    const [lunch, dinner] = day();
+    getCalendarMock.mockResolvedValue(calendarFixture([lunch, { ...dinner, eventId: LUNCH_EVENT }] as CalendarResponse["entries"]));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT] });
+    renderBoard();
+    const section = await openDinner();
+    expect(await within(section).findByText("The same layout as Lunch: nothing moves.")).toBeTruthy();
+    expect(changeoverMock).not.toHaveBeenCalled();
+  });
+
+  it("says plainly when the booking before has no layout for the room", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [DINNER_EVENT]: [DINNER_LAYOUT] });
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
+    expect(await screen.findByText("Lunch has no layout for this room yet, so what moves can’t be worked out until it has one.")).toBeTruthy();
+    expect(changeoverMock).not.toHaveBeenCalled();
+  });
+
+  it("has no changeover for the first booking of the day in its room", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Lunch,/u }));
+    await screen.findByRole("region", { name: /Grand Hall: Lunch/u });
+    expect(screen.queryByRole("region", { name: /^Changeover/u })).toBeNull();
   });
 });
