@@ -8,6 +8,7 @@ import { roomPhoto } from "../../components/dashboard/enquiries/enquiry-room-pho
 import { formatMinutes, runsForDays, type DayBoardIcon, type DayBoardSlot, type SlotAttention } from "./lib/day-board-state.js";
 import { gapGeometry, slabGeometry, type BoardWindow, type RulerTick, type Span } from "./lib/day-board-layout.js";
 import type { RoomDay } from "./lib/day-board-rooms.js";
+import { crewWords, type TurnRoundCrew } from "./lib/turn-round-crew.js";
 import { useBreathPhase } from "./lib/use-board-clock.js";
 
 // ---------------------------------------------------------------------------
@@ -108,20 +109,21 @@ function slotFacts(slot: DayBoardSlot): string {
 }
 
 /** The turn-round before a slot whose setup is still ahead: the time the
- *  room has between functions, and what the rule needs when that is short.
- *  Once setup is due it has been spent; a changeover at risk says why in
- *  its own words. */
-export function turnRound(slot: DayBoardSlot, nowMs: number): string | null {
+ *  room has between functions, what the rule needs when that is short, and
+ *  who is on setup for it when the rota plans setup. Once setup is due it
+ *  has been spent; a changeover at risk says why in its own words. */
+export function turnRound(slot: DayBoardSlot, nowMs: number, crew: TurnRoundCrew | null = null): string | null {
   const gap = slot.gapBefore;
   if (gap === null || nowMs >= slot.setupStartsAtMs || slot.exception !== null) return null;
-  return gap.short && gap.neededMinutes !== null
+  const time = gap.short && gap.neededMinutes !== null
     ? `Turn-round ${formatMinutes(gap.minutes)} · needs ${formatMinutes(gap.neededMinutes)}`
     : `Turn-round ${formatMinutes(gap.minutes)}`;
+  return crew === null ? time : `${time} · ${crewWords(crew)}`;
 }
 
 /** One slot on its room: the state's dot, icon and verb, the title, and for
  *  the lead its facts, what was seen, why it is at risk and the ring. */
-export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, above = null }: {
+export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null }: {
   readonly slot: DayBoardSlot;
   readonly variant: SlabVariant;
   readonly nowMs: number;
@@ -131,6 +133,8 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   readonly frozen: boolean;
   /** Changes on the slot's event nobody on the floor has acknowledged yet. */
   readonly changed?: number;
+  /** Who is on setup for the turn-round before it, when the rota plans setup. */
+  readonly crew?: TurnRoundCrew | null;
   /** Why the slot before this one in its room is at risk, which a line
    *  does not print again. */
   readonly above?: string | null;
@@ -153,7 +157,7 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   // when that is short, so a short changeover is never only the red rule
   // on the bar, which nothing reads aloud.
   const shortGap = slot.gapBefore?.short === true;
-  const gap = wall || (variant === "line" && !shortGap) ? null : turnRound(slot, nowMs);
+  const gap = wall || (variant === "line" && !shortGap) ? null : turnRound(slot, nowMs, crew);
   // On a line it says why only when it is at risk. A turnaround warning is
   // the Diary's advice on a pair, copied to both of its bookings and kept
   // after they end, so on a line it would speak of the wrong changeover, or
@@ -267,10 +271,14 @@ function DayBar({ day, view, plaque, selectedId }: {
 }): ReactElement {
   return (
     <span className="dayboard-bar" aria-hidden="true">
-      {day.slots.map((slot, index) => {
+      {day.slots.map((slot) => {
         const geometry = slabGeometry(slot, view);
         const width = geometry.slab.width > 0 ? geometry.slab.width : 1;
-        const short = slot.gapBefore?.short === true ? gapGeometry(day.slots[index - 1], slot, view) : null;
+        // From the booking the turn-round runs from, which its words measure,
+        // not the slot listed before (a talk inside an exhibition, an option
+        // beside another).
+        const from = day.slots.find((candidate) => candidate.bookingId === slot.previousBookingId);
+        const short = slot.gapBefore?.short === true ? gapGeometry(from, slot, view) : null;
         return (
           <span key={slot.bookingId} className="dayboard-bar-slot">
             {short !== null && short.width > 0 && <span className="dayboard-bar-gap" style={across(short)} />}
@@ -331,10 +339,12 @@ function bookingCount(count: number): string {
 
 /** One room: its photograph, its name and its day. `children` is the open
  *  slot, when it unfolds under its own room (the narrow desk and the phone). */
-export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpen, wall, frozen, changed, children }: {
+export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpen, wall, frozen, changed, crew, children }: {
   readonly day: RoomDay;
   /** Changes to read, by booking. */
   readonly changed?: ReadonlyMap<string, number>;
+  /** Who is on setup for each turn-round, by the booking it leads to. */
+  readonly crew?: ReadonlyMap<string, TurnRoundCrew>;
   readonly view: BoardWindow;
   readonly plaque: number | null;
   readonly nowMs: number;
@@ -357,6 +367,7 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
       wall={wall}
       frozen={frozen}
       changed={changed?.get(slot.bookingId) ?? 0}
+      crew={crew?.get(slot.bookingId) ?? null}
       above={above}
     />
   );
