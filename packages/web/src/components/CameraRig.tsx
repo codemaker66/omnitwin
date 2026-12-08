@@ -238,6 +238,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     () => openingPose?.target ?? computeCameraTarget(stableDimensions, aspect),
     [openingPose, stableDimensions, aspect],
   );
+  // Custom inertial zoom — scroll ticks add velocity, friction decays it
+  const zoomVelocity = useRef(0);
   /** The arrival the opening pose was applied for, and where that left the camera. */
   const opened = useRef<{ readonly dimensions: SpaceDimensions; readonly pose: CameraRigProps["defaultPose"]; readonly position: Vector3 } | null>(null);
   /** The view as of the camera's last change: what a resize keeps once the camera has left the opening pose. */
@@ -262,6 +264,10 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       return;
     }
     const [x, y, z] = openingPose?.position ?? computeDefaultCameraPosition(stableDimensions, aspect);
+    // A coast or a zoom still carrying the camera from before the room opened
+    // ends here, so the room opens exactly where it opens (T-806).
+    if (controls !== null) drainOrbitCoast(controls);
+    zoomVelocity.current = 0;
     camera.position.set(x, y, z);
     camera.lookAt(target[0], target[1], target[2]);
     if (controls !== null) {
@@ -597,9 +603,6 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     useCockpitStore.getState().setCameraInteractionActive(false);
   }, [clearCameraInteractionTimer]);
 
-  // Custom inertial zoom — scroll ticks add velocity, friction decays it
-  const zoomVelocity = useRef(0);
-
   // A hand on the view (lib/view-hand.ts): a pointer pressed on the canvas
   // (any button, a finger, a pen), a wheel turned a moment ago, the camera's
   // own gesture or a piece dragged in from the catalogue (T-806). Kept for as
@@ -614,6 +617,24 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       if (viewHand.current === hand) viewHand.current = null;
     };
   }, [canvasElement]);
+  // Arrow keys held, whatever they drive (the camera's pan, or a nudge of what
+  // is selected): a hand on the view as well (T-806).
+  const arrowsHeld = useRef(new Set<string>());
+  useEffect(() => {
+    const held = arrowsHeld.current;
+    const down = (event: KeyboardEvent): void => { if (event.code.startsWith("Arrow")) held.add(event.code); };
+    const up = (event: KeyboardEvent): void => { held.delete(event.code); };
+    const lost = (): void => { held.clear(); };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", lost);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", lost);
+      held.clear();
+    };
+  }, []);
 
   // Restoring Walk runs synchronously inside the capture handoff below.
   // Keep this callback current without changing
@@ -637,16 +658,17 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       controls.target.toArray(), aspect, camera.getEffectiveFOV());
     const maxDistance = Math.max(ordinaryLimits.maxDistance, goal.distance * 1.05);
     const far = Math.max(camera.far, goal.distance + Math.hypot(stableDimensions.width, stableDimensions.length, stableDimensions.height));
-    // The overview is for a camera nobody has taken (T-806). Someone holding
-    // the view (a hand on it, an arrow key down), or who has moved the camera
-    // since the room opened, keeps the view they chose: the recovery moves
-    // nothing under them and gives only the overview's reach, so they can pull
-    // back to the whole room when they wish. Walk's exit has just put the
-    // orbit's own pose back in place of the walk, so the overview follows it.
+    // The overview is for a camera nobody has taken (T-806). With a hand on
+    // the view (a pointer pressed on it, a wheel a moment ago, an arrow key
+    // down), or with the camera moved since this room opened (by a hand, a
+    // glide or the hall's stage), the recovery moves nothing and gives only
+    // the overview's reach and far plane: its distance from the room's centre.
+    // Walk's exit has just put the orbit's own pose back in place of the walk,
+    // so the overview follows it there.
     const last = opened.current;
     const movedSinceOpening = last !== null && last.dimensions === stableDimensions
       && camera.position.distanceToSquared(last.position) > 1e-8;
-    const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || keyboardKeys.size > 0
+    const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || arrowsHeld.current.size > 0
       || movedSinceOpening);
     if (taken) {
       controls.maxDistance = maxDistance;
@@ -921,8 +943,13 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     // A glide takes the camera over wherever an earlier drag or turn left it
     // coasting, and update() applies that coast whether or not the controls
     // are on: drained as the glide starts, or each of its frames would carry
-    // some of it, and the orbit the rest once it lands (T-806).
-    if (transitionClockOwner.current !== store.transition.fromPosition) drainOrbitCoast(controls);
+    // some of it, and the orbit the rest once it lands. The wheel's own coast
+    // ends there too: a glide that lands on its first frame (reduced motion)
+    // gives the controls back before this frame's zoom would be dropped (T-806).
+    if (transitionClockOwner.current !== store.transition.fromPosition) {
+      drainOrbitCoast(controls);
+      zoomVelocity.current = 0;
+    }
 
     const { position: interpPos, target: interpTarget, done } = sampleTransition(store.transition);
 

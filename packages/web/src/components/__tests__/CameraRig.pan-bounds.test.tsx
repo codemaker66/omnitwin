@@ -9,15 +9,16 @@ import { DAMPING_SETTLE_FRAMES, computeDistanceLimits, type FloorFootprint } fro
 import { captureFallbackCameraGoal } from "../../lib/capture-fallback-camera.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
+import { useSelectionStore } from "../../stores/selection-store.js";
 
 // ---------------------------------------------------------------------------
 // T-724: every pan holds the orbit target inside the room's bounds and moves
 // the camera by the same correction, so the view keeps its offset and angle;
 // what code places is never held. The real three-stdlib controls receive real
 // pointer events, and frames run as drei and R3F run them: the controls' own
-// update at priority -1, then the rig's frames. T-806: a glide that starts
-// while the orbit still coasts keeps to its path, and a capture that fails
-// under a hand leaves the camera to it until the gesture settles.
+// update at priority -1, then the rig's frames. T-806: a glide or a room's
+// opening that takes the camera from a coast starts clean, and a capture that
+// fails while someone has the camera leaves it where they put it.
 // ---------------------------------------------------------------------------
 
 interface FrameSubscriber {
@@ -723,6 +724,7 @@ describe("a glide that starts while the orbit still coasts (T-806)", () => {
     framesUntilRest(400);
     expect(camera().position.distanceTo(new Vector3(...hop.position)), "the camera stands where the glide sent it").toBeLessThan(1e-9);
     expect(controls().target.distanceTo(new Vector3(...hop.target)), "and looks where it was aimed: no coast after the landing").toBeLessThan(1e-9);
+    expect(controls().enableDamping, "the drain gave damping back").toBe(true);
   });
 
   it.each([["a pan", MIDDLE], ["a turn", RIGHT]] as const)("to a saved view after %s, draws its start on the frame that takes the choice, then keeps to its path", (_gesture, init) => {
@@ -740,6 +742,27 @@ describe("a glide that starts while the orbit still coasts (T-806)", () => {
     framesUntilRest(400);
     expect(camera().position.distanceTo(new Vector3(...hop.position)), "the camera stands on the saved view").toBeLessThan(1e-9);
     expect(controls().target.distanceTo(new Vector3(...hop.target)), "and looks where it looks").toBeLessThan(1e-9);
+  });
+
+  it("under reduced motion, lands a saved view on the frame that takes the choice and leaves it there: the wheel's coast is dropped", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }));
+    try {
+      mount(true);
+      for (let tick = 0; tick < 3; tick++) act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })); });
+      frame();
+      const zooming = camera().position.clone();
+      frame();
+      expect(camera().position.distanceTo(zooming), "the wheel's zoom was coasting").toBeGreaterThan(1e-3);
+      const hop = hopFromHere();
+      chooseSavedView(hop);
+      frame();
+      expect(useBookmarkStore.getState().transition, "under reduced motion the glide landed on the frame that took the choice").toBeNull();
+      coastOut();
+      expect(camera().position.distanceTo(new Vector3(...hop.position)), "the camera stays on the saved view").toBeLessThan(1e-9);
+      expect(controls().target.distanceTo(new Vector3(...hop.target)), "looking where it looks").toBeLessThan(1e-9);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("to a saved view chosen while another glide flies, takes over from where that glide stands and lands on the saved view", () => {
@@ -778,6 +801,7 @@ describe("Walk over a coasting orbit (T-806)", () => {
     framesUntilRest(400);
     expect(camera().position.distanceTo(at), "the camera is back where Walk began").toBeLessThan(1e-9);
     expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
+    expect(controls().enableDamping, "the drain gave damping back").toBe(true);
   });
 });
 
@@ -817,6 +841,9 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
   function expectReachGiven(given: { readonly reach: number; readonly far: number; readonly at: Vector3 }): void {
     expect(controls().maxDistance, "the overview's reach is given").toBe(given.reach);
     expect(camera().far, "and the far plane that takes it in").toBe(given.far);
+    const fresh = camera().clone();
+    fresh.updateProjectionMatrix();
+    expect(camera().projectionMatrix.equals(fresh.projectionMatrix), "and the projection drawn with it").toBe(true);
   }
 
   it.each([["as the button goes down", 0], ["partway through the drag", 3]] as const)("leaves a held drag its view when it fails %s: the drag pans on, nothing jumps, and only the overview's reach is given", (_when, before) => {
@@ -912,6 +939,14 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     expect(camera().position.distanceTo(at), "the camera stays where they left it").toBeLessThan(1e-9);
     expect(controls().target.distanceTo(aim), "looking where they left it").toBeLessThan(1e-9);
     expectReachGiven(given);
+    // The rig's own wheel (the only pull back on a desktop) reaches past the orbit's ordinary limit now.
+    for (let tick = 0; tick < 40; tick++) {
+      act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 150, bubbles: true, cancelable: true })); });
+      frame();
+    }
+    coastOut();
+    expect(camera().position.distanceTo(controls().target), "a pull back goes past the ordinary reach")
+      .toBeGreaterThan(computeDistanceLimits(dimensions).maxDistance + 1);
   });
 
   it("with no hand on the camera and the room's opening view unmoved, places the overview at once, as before", () => {
@@ -922,6 +957,53 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     expect(useBookmarkStore.getState().transition, "no glide").toBeNull();
     expect(controls().target.distanceTo(OVERVIEW_AIM), "the camera looks at the overview's aim at once").toBeLessThan(1e-9);
     expectReachGiven(given);
+  });
+
+  it("leaves the view to an arrow key that nudges a selected piece: no camera pan, still a hand on the view", () => {
+    const rerender = mount(true);
+    try {
+      act(() => { useSelectionStore.setState({ selectedIds: new Set(["piece"]) }); });
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      frame();
+      const at = camera().position.clone();
+      const aim = controls().target.clone();
+      const given = overviewReach();
+      failCapture(rerender);
+      frame();
+      expect(camera().position.distanceTo(at), "the camera stays").toBeLessThan(1e-9);
+      expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
+      expectReachGiven(given);
+    } finally {
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      act(() => { useSelectionStore.setState({ selectedIds: new Set() }); });
+    }
+  });
+
+  it("after Walk's exit, places the overview though the view was moved before Walk began", () => {
+    const rerender = mount(true);
+    mouseDrag(MIDDLE, -120, 0, 6);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+    coastOut();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    failCapture(rerender);
+    expect(useCockpitStore.getState().walkMode, "the failure ends Walk").toBe(false);
+    expect(controls().target.distanceTo(OVERVIEW_AIM), "and the camera is on the overview").toBeLessThan(1e-9);
+  });
+
+  it("for a room opened while the last room's coast still ran, places the overview: the opening ends that coast", () => {
+    const rerender = mount(true);
+    mouseDrag(MIDDLE, -120, 0, 6);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+    // framesUntilRest stops at the controls' 1 mm report: the coast's last fraction is still to come.
+    framesUntilRest(400);
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    const next = { width: 12, length: 9, height: 4 };
+    rerender(<CameraRig dimensions={next} smoothControls />);
+    framesUntilRest(400);
+    coastOut();
+    rerender(<CameraRig dimensions={next} smoothControls captureUnavailableKey="next-room:failed" />);
+    expect(controls().target.distanceTo(new Vector3(0, next.height * 0.25, 0)), "the new room's overview").toBeLessThan(1e-9);
   });
 
   it("for a room whose capture fails as it opens, places the overview though the last room's view was moved", () => {
