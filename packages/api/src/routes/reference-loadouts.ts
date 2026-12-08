@@ -40,12 +40,15 @@ export async function referenceLoadoutRoutes(
 ): Promise<void> {
   const { db, env } = opts;
 
-  // GET / — venue staff, list loadouts for a space with photo count + cover
+  // GET / — venue staff, list loadouts for a space with photo count + cover.
+  // Loadout photos are private venue uploads, so their keys are read only by
+  // those who manage the venue.
   server.get("/", { preHandler: [authenticate] }, async (request, reply) => {
     const params = SpaceParams.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     }
+
     if (!canManageVenue(request.user, params.data.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
@@ -86,6 +89,8 @@ export async function referenceLoadoutRoutes(
       ))
       .orderBy(referenceLoadouts.createdAt);
 
+    // Staff-only data with private file keys: no shared cache keeps it.
+    reply.header("Cache-Control", "private, no-store");
     return { data: rows };
   });
 
@@ -95,6 +100,7 @@ export async function referenceLoadoutRoutes(
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid params", code: "VALIDATION_ERROR" });
     }
+
     if (!canManageVenue(request.user, params.data.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }

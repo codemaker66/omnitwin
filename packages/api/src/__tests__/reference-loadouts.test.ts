@@ -81,6 +81,15 @@ describe("GET single loadout", () => {
     expect(res.statusCode).toBe(403);
   });
 
+  it("returns 403 for a client", async () => {
+    const res = await server.inject({
+      method: "GET",
+      url: `${BASE_URL}/${LOADOUT_ID}`,
+      headers: { authorization: `Bearer ${clientToken()}` },
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
   it("returns 400 for invalid params", async () => {
     const res = await server.inject({
       method: "GET",
@@ -89,6 +98,37 @@ describe("GET single loadout", () => {
     });
     expect(res.statusCode).toBe(400);
   });
+});
+
+// ---------------------------------------------------------------------------
+// Both reads: who gets past the gate. A gate that refused everyone would pass
+// every refusal above, so each venue floor role and a platform admin must get
+// through (the mock database then answers 404 or 500, never 401 or 403), and
+// sales and planners must not.
+// ---------------------------------------------------------------------------
+
+describe("loadout reads admit the venue floor and a platform admin", () => {
+  const atTheVenue = (role: string): string => signToken({ id: `reader-${role}`, email: `${role}@test.com`, role, venueId: VENUE_ID });
+  const platformAdmin = JSON.stringify({ id: "u-platform", email: "platform@test.com", role: "admin", platformRole: "admin", venueId: null });
+
+  for (const url of [BASE_URL, `${BASE_URL}/${LOADOUT_ID}`]) {
+    it.each(["admin", "manager", "staff", "hallkeeper"])(`lets %s at the venue past the gate on ${url}`, async (role) => {
+      const res = await server.inject({ method: "GET", url, headers: { authorization: `Bearer ${atTheVenue(role)}` } });
+      expect(res.statusCode).not.toBe(401);
+      expect(res.statusCode).not.toBe(403);
+    });
+
+    it(`lets a platform admin with no venue past the gate on ${url}`, async () => {
+      const res = await server.inject({ method: "GET", url, headers: { authorization: `Bearer ${platformAdmin}` } });
+      expect(res.statusCode).not.toBe(401);
+      expect(res.statusCode).not.toBe(403);
+    });
+
+    it.each(["sales", "planner"])(`refuses %s at the venue on ${url}`, async (role) => {
+      const res = await server.inject({ method: "GET", url, headers: { authorization: `Bearer ${atTheVenue(role)}` } });
+      expect(res.statusCode).toBe(403);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------

@@ -83,6 +83,10 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     return { venueId, spaceId, otherSpaceId, userId };
   }
 
+  function staffHeaders(userId: string, venueId: string): { authorization: string } {
+    return { authorization: `Bearer ${JSON.stringify({ id: userId, email: `${userId}@loadouts.invalid`, name: "Fixture", role: "staff", venueId })}` };
+  }
+
   async function addPhoto(venueId: string, loadoutId: string, userId: string, sortOrder: number): Promise<string> {
     const fileKey = `private/venues/${venueId}/loadouts/${loadoutId}/${randomUUID()}.jpg`;
     const [file] = await db.insert(schema.files).values({
@@ -121,10 +125,16 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     const cover = await addPhoto(venueId, dinner.id, userId, 0);
     await addPhoto(venueId, elsewhere.id, userId, 0);
 
-    const staff = { authorization: `Bearer ${JSON.stringify({ id: userId, email: `${userId}@loadouts.invalid`, role: "staff", venueId })}` };
-    const response = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts`, headers: staff });
+    const url = `/venues/${venueId}/spaces/${spaceId}/loadouts`;
+    // Loadout photos are private venue uploads: an anonymous read gets no key.
+    const anonymous = await server.inject({ method: "GET", url });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.body).not.toContain(cover);
+
+    const response = await server.inject({ method: "GET", url, headers: staffHeaders(userId, venueId) });
 
     expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("private, no-store");
     const listed = response.json<{ data: ListedLoadout[] }>().data
       .map(({ name, photoCount, coverFileKey }) => ({ name, photoCount, coverFileKey }));
     expect(listed).toEqual([
@@ -183,6 +193,7 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
     // five-minute signed read URL beside it (T-668).
     const detail = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${loadoutId}`, headers });
     expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.headers["cache-control"]).toBe("private, no-store");
     expect(detail.json<{ data: { photos: unknown[] } }>().data.photos).toEqual([
       { ...asRead(close, "close.jpg", null, 0), id: secondPhoto.id, readUrl: expect.stringContaining(close.fileKey) as unknown },
       { ...asRead(wide, "wide.jpg", "From the stage", 1), id: first.id, readUrl: expect.stringContaining(wide.fileKey) as unknown },
