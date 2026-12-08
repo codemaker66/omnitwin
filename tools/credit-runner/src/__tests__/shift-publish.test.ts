@@ -1352,10 +1352,13 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
-  it("refuses an answer from git about the clone's settings that cannot be read, as this PC's fault, showing none of it (the review's S1)", async () => {
+  it("refuses an answer from git about the clone's settings that cannot be read, as this PC's fault, showing none of it (the review's S1 and N2)", async () => {
+    const listing = (args: readonly string[]): boolean => args.includes("--show-scope") && args.includes("--get-urlmatch");
     const includes = (args: readonly string[]): boolean => args.includes("--show-scope") && args.includes("--get-regexp");
     const cases: readonly (readonly [string, (args: readonly string[]) => boolean, RunOut, string])[] = [
       // git ends every entry in a NUL, and every scope comes with its entry; output that does not is not git's listing.
+      ["http listing with no final NUL", listing, { code: 0, stdout: "local\0http.postbuffer\nnever-shown", stderr: "" }, "git's list of the clone's http settings"],
+      ["http listing with a scope and no entry", listing, { code: 0, stdout: "local\0http.postbuffer\nnever-shown\0local\0", stderr: "" }, "git's list of the clone's http settings"],
       ["include listing with no final NUL", includes, { code: 0, stdout: "local\0include.path", stderr: "" }, "git's list of the files the clone's config includes"],
       ["include listing with a scope and no key", includes, { code: 0, stdout: "system\0include.path\0local\0", stderr: "" }, "git's list of the files the clone's config includes"],
       // A config git cannot parse: git's own message quotes the file, so only the exit code is shown.
@@ -1373,6 +1376,26 @@ describe("the gates read what is pushed, not what the run reported", () => {
       expect(fakes.pushes(), what).toBe(0);
       expect(fakes.calls.some((call) => call.args.includes("fetch")), what).toBe(false);
       expect(fakes.ghCalls("create"), what).toHaveLength(0);
+    }
+  });
+
+  it("refuses the clone's own certificate setting that overrides one this PC's system config names for the same URL (the review's N2)", async () => {
+    const pushUrl = new Fakes().pushUrl ?? "";
+    // The same key in both, plain and for the push URL: the clone's own value is the one the push would use.
+    for (const key of ["http.sslCAInfo", `http.${pushUrl}.sslCAInfo`]) {
+      const w = await world();
+      const fakes = new Fakes();
+      fakes.systemConfig = path.join(w.root, "system.gitconfig");
+      git(w.root, "config", "--file", fakes.systemConfig, key, "this-pc-bundle.invalid");
+      git(w.publisher, "config", key, "never-shown.invalid");
+      const { deps, logged } = depsFor(w, fakes);
+      const r = await publishJob(readyJob(w), recordOf(w), deps);
+      expect(r, key).toMatchObject({ ok: false, retry: false, machine: true });
+      expect(reasonOf(r), key).toContain("http.sslcainfo");
+      for (const text of [reasonOf(r), ...logged]) expect(text, key).not.toMatch(/never-shown|this-pc-bundle/u);
+      expect(fakes.pushes(), key).toBe(0);
+      expect(fakes.calls.some((call) => call.args.includes("fetch")), key).toBe(false);
+      expect(fakes.ghCalls("create"), key).toHaveLength(0);
     }
   });
 
