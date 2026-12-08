@@ -1268,7 +1268,9 @@ describe("EventDayOpsPage", () => {
 
       const author = { authorUserId: person.id, authorName: "Morag Hallkeeper" };
       await waitFor(() => {
-        expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(TASK_ID, expect.objectContaining({ status: "done" }), author);
+        // A status's row also keeps when it was pressed.
+        expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(
+          TASK_ID, expect.objectContaining({ status: "done" }), author, expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u));
       });
       await waitFor(() => {
         expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Supplier late" }), author);
@@ -1328,6 +1330,8 @@ describe("EventDayOpsPage", () => {
         expect.objectContaining({ status: "done" }),
         // Nobody is signed in here, so the row names nobody.
         null,
+        // When it was pressed.
+        expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
       );
     });
   });
@@ -1803,9 +1807,12 @@ describe("EventDayOpsPage", () => {
     });
 
     // A press put back in the queue because a later one was refused is still
-    // the earlier person's: on a shared tablet the next person may have
-    // pressed the later one.
-    it("puts a press back in the queue under its own author when a later press by someone else is refused", async () => {
+    // the earlier person's, pressed when they pressed it: on a shared tablet
+    // the next person may have pressed the later one, half an hour on. The
+    // row's queuedAt is when it was put back (later presses are judged by it).
+    it("puts a press back in the queue under its own author and press time when a later press by someone else is refused", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-06-12T09:00:00.000Z"));
       const queue = await realQueue();
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockUpdateOpsTaskStatus
@@ -1818,6 +1825,7 @@ describe("EventDayOpsPage", () => {
         fireEvent.click(screen.getByRole("button", { name: "Start" }));
         await screen.findByText("Task saved on this device and will sync when the connection returns.");
 
+        vi.setSystemTime(new Date("2026-06-12T09:30:00.000Z"));
         signInAs(SECOND_PERSON);
         fireEvent.click(screen.getByRole("button", { name: "Done" }));
         await screen.findByText("Task update was rejected by the server.");
@@ -1825,10 +1833,17 @@ describe("EventDayOpsPage", () => {
         await waitFor(() => { expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledTimes(2); });
 
         expect((await queue.list()).map((op) => (op.kind === "task_status"
-          ? { status: op.input.status, authorUserId: op.authorUserId, authorName: op.authorName }
-          : op.kind))).toEqual([{ status: "in_progress", authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name }]);
+          ? { status: op.input.status, authorUserId: op.authorUserId, authorName: op.authorName, pressedAt: op.pressedAt, queuedAt: op.queuedAt }
+          : op.kind))).toEqual([{
+          status: "in_progress",
+          authorUserId: FIRST_PERSON.id,
+          authorName: FIRST_PERSON.name,
+          pressedAt: "2026-06-12T09:00:00.000Z",
+          queuedAt: "2026-06-12T09:30:00.000Z",
+        }]);
       } finally {
         signOut();
+        vi.useRealTimers();
       }
     });
 

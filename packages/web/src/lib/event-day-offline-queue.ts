@@ -27,8 +27,8 @@ export const MAX_EARLIER_PRESS_KEYS = 20;
 // has moved on, unless its last write was one of those presses (#418). Issue
 // creation keeps every queued issue; a step on a floor request keeps every
 // press, in the order pressed, each under its own key. A queued status or
-// issue keeps who pressed it and when (QueueAuthor, queuedAt): it is sent
-// under whoever is signed in when it replays.
+// issue keeps who pressed it and when (QueueAuthor; a status's pressedAt, an
+// issue's queuedAt): it is sent under whoever is signed in when it replays.
 // ---------------------------------------------------------------------------
 
 /** The keys a task's new row carries: those the replaced row carried, the
@@ -45,7 +45,8 @@ function earlierPressKeysFor(replaced: QueuedEventDayOp | undefined, input: Upda
 /** Who pressed a queued status or logged a queued issue. Such a row is sent
  *  under whoever is signed in when it replays, which on a shared tablet may
  *  be the next person on shift; the row keeps its author, with the time it
- *  was queued (queuedAt), so the record can say who queued it and when.
+ *  was pressed (a status's pressedAt) or queued (an issue's queuedAt), so
+ *  the record can say who queued it and when.
  *  Rows queued before rows carried this have neither field. */
 export interface QueueAuthor {
   readonly authorUserId: string;
@@ -61,6 +62,10 @@ export type QueuedEventDayOp =
     readonly opsTaskId: string;
     readonly input: UpdateOpsTaskStatusInput;
     readonly queuedAt: string;
+    /** When the press was made, kept on the device for the record and never
+     *  sent. A press put back in the queue keeps it; queuedAt is then when it
+     *  was put back. Rows queued before rows carried this have none. */
+    readonly pressedAt?: string;
   } & Partial<QueueAuthor>)
   | ({
     readonly kind: "issue_create";
@@ -204,7 +209,12 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
      *  (expectedStatus) keeps the keys of the device's earlier presses for
      *  the task: the replaced row's, read and written in the same step of
      *  the store (#418, ruling A). */
-    async enqueueTaskStatus(opsTaskId: string, input: UpdateOpsTaskStatusInput, author: QueueAuthor | null = null): Promise<void> {
+    async enqueueTaskStatus(
+      opsTaskId: string,
+      input: UpdateOpsTaskStatusInput,
+      author: QueueAuthor | null = null,
+      pressedAt?: string,
+    ): Promise<void> {
       const key = taskKey(opsTaskId);
       const idempotencyKey = input.idempotencyKey ?? makeClientOperationId("task");
       await handle.upsert(key, (replaced): QueuedEventDayOp => {
@@ -216,8 +226,9 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
           opsTaskId,
           input: { ...pressed, idempotencyKey, ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys: [...earlierPressKeys] }) },
           queuedAt: new Date().toISOString(),
-          // The row is this press now, so its author is this press's.
+          // The row is this press now, so its author and its time are this press's.
           ...authorFields(author),
+          ...(pressedAt === undefined ? {} : { pressedAt }),
         };
       });
     },
@@ -306,8 +317,9 @@ export function enqueueEventDayTaskStatus(
   opsTaskId: string,
   input: UpdateOpsTaskStatusInput,
   author: QueueAuthor | null = null,
+  pressedAt?: string,
 ): Promise<void> {
-  return defaultQueue.enqueueTaskStatus(opsTaskId, input, author);
+  return defaultQueue.enqueueTaskStatus(opsTaskId, input, author, pressedAt);
 }
 
 export function enqueueEventDayIssueCreate(

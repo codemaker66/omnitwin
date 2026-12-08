@@ -394,13 +394,15 @@ async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, la
 
 /** A press the server refused has no word on its task. If it had the last
  *  word, the press here before it has it again, and goes back in the queue
- *  if it never reached the server. */
+ *  if it never reached the server, under its own author and press time. */
 async function refusePress(presses: TaskPresses, opsTaskId: string, press: TaskPress): Promise<void> {
   const hadLastWord = standingPress(presses, opsTaskId) === press;
   press.outcome = "refused";
   if (!hadLastWord) return;
   const standing = standingPress(presses, opsTaskId);
-  if (standing?.outcome === "unsent") await enqueueEventDayTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, standing), standing.author);
+  if (standing?.outcome === "unsent") {
+    await enqueueEventDayTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, standing), standing.author, standing.pressedAt);
+  }
 }
 
 /** Whether a task's queued row still holds this press: another tab on the
@@ -1065,7 +1067,7 @@ export function EventDayOpsPage(): ReactElement {
     if (mayHold.has(status) && (replaying.current.has(task.id) || earlier.some((made) => made.outcome === "sending"))) {
       press.outcome = "unsent";
       press.heldBack = true;
-      void enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author)
+      void enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author, press.pressedAt)
         .then(refreshPendingCount)
         .catch(() => {
           setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, task) } : prev);
@@ -1096,7 +1098,7 @@ export function EventDayOpsPage(): ReactElement {
           // A status pressed since has the last word, unless the server
           // refuses it (refusePress puts this one back in the queue then).
           if (standingPress(presses, task.id) !== press) return;
-          return enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author)
+          return enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author, press.pressedAt)
             .then(() => {
               refreshPendingCount();
               setNotice("Task saved on this device and will sync when the connection returns.");
