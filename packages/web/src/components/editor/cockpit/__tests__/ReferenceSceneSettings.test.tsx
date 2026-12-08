@@ -9,10 +9,8 @@ import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../../../stores/layout-timeline-preview-store.js";
 import { getTruthModeSummary } from "../../../../api/truth-mode.js";
 import {
-  PLANNER_SOUND_STORAGE_KEY,
   __resetPlannerSoundForTests,
   __setPlannerContextFactoryForTests,
-  getPlannerSoundSettings,
 } from "../../../../lib/sound-registry.js";
 
 vi.mock("../../../../api/truth-mode.js", () => ({ getTruthModeSummary: vi.fn() }));
@@ -144,29 +142,13 @@ describe("ReferenceSceneSettings", () => {
     act(() => { useLayoutTimelinePreviewStore.getState().showPending("Opening frozen phase"); });
     expect(screen.getByRole("status").textContent).toContain("Return to the saved plan");
     expect(screen.queryByRole("checkbox")).toBeNull();
-    // The one slider left is Sound's Level, a device setting (the next test).
+    // The one slider left is this component's own Sound Level: the component
+    // alone keeps Sound outside its lock, while the app withdraws the whole menu
+    // in a preview (App.timeline-preview-sound.test.tsx).
     expect(screen.getAllByRole("slider")).toEqual([screen.getByRole("slider", { name: "Level" })]);
     expect(screen.queryByTestId("cockpit-truth-rail")).toBeNull();
     expect(useSectionStore.getState().height).toBe(7);
     expect(useCockpitStore.getState().overlayVisibility.guestFlow).toBe(true);
-  });
-
-  it("keeps Sound, a device setting, outside the preview lock, at Quiet until it is changed", () => {
-    render(<ReferenceSceneSettings />);
-    disclose("Sound");
-    const group = screen.getByRole("radiogroup", { name: "Sound" });
-    expect(Array.from(group.querySelectorAll("[role='radio']"), (radio) => radio.textContent)).toEqual(["Off", "Quiet", "Full"]);
-    expect(screen.getByRole("radio", { name: "Quiet" }).getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem(PLANNER_SOUND_STORAGE_KEY)).toBeNull();
-    act(() => { useLayoutTimelinePreviewStore.getState().showPending("Opening frozen phase"); });
-    // The scene's settings are withdrawn; the device's are not.
-    expect(screen.getByRole("status").textContent).toContain("Return to the saved plan");
-    expect(screen.queryByText("Scene overlays")).toBeNull();
-    expect(screen.getByRole("radiogroup", { name: "Sound" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "Off" }));
-    expect(localStorage.getItem(PLANNER_SOUND_STORAGE_KEY)).toBe("off");
-    expect(getPlannerSoundSettings().mode).toBe("off");
-    expect(screen.getByRole("radio", { name: "Off" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("preserves the standalone slider and blocks a preview-era change event", () => {

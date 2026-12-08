@@ -21,9 +21,13 @@ const OVERLAY_LABELS: Readonly<Record<CockpitOverlayKey, string>> = {
 /**
  * Existing scene settings, disclosed within the reference viewer's More menu,
  * and Sound, the planner's one device setting: Off, Quiet or Full, with the
- * level. Sound is a setting and never a button on the screen (T-700, Blake's
- * D1), so it lives here. A frozen preview withdraws the scene's settings and
- * leaves Sound, which is the device's and not the scene's.
+ * level. Sound is a setting and never a button on the screen (T-700, D1), so
+ * it lives here. During a frozen timeline preview the app withdraws the whole
+ * toolbox, this menu with it (App.tsx): a frozen preview takes no placement
+ * and plays no set-down, so nothing needs silencing there, and Shift M still
+ * mutes. The preview branch below guards the scene's settings should this
+ * component stand on its own; it does not keep Sound reachable in the app, as
+ * App.timeline-preview-sound.test.tsx shows.
  */
 export function ReferenceSceneSettings({ className = "" }: { readonly className?: string }): ReactElement {
   const overlays = useCockpitStore((state) => state.overlayVisibility);
