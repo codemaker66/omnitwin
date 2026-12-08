@@ -25,9 +25,11 @@ export interface AudioClock {
  * (set-down-driver.ts; R105, R108): its exact render if ready by the slot;
  * else a variant rendered ahead, scheduled to start exactly at the slot; else
  * its exact render if that arrives within this window after the slot; nothing
- * later. This window is what keeps a voice in step with its piece: one that
- * cannot start within it, waiting for its render, a stopped clock or the
- * limiter's warm-up, is dropped, never played out of step (R118).
+ * later. This window is what keeps a voice in step with its piece. A voice's
+ * lateness is its committed start, less its frame's lead (frameLeadFor, never
+ * more than the frame's wait to be shown), less its slot: one whose lateness
+ * would pass this window, waiting for its render, a stopped clock or the
+ * limiter's warm-up, is dropped, never played out of step (R118, R132).
  */
 export const HEARD_WINDOW_S = 0.045;
 
@@ -57,6 +59,16 @@ export function presentDelayFor(frameDeltaSeconds: number): number {
  * when a latency is not a number.
  */
 export function setDownStartTime(clock: AudioClock, presentDelaySeconds: number, onsetSeconds: number): number {
+  return clock.currentTime + frameLeadFor(clock, presentDelaySeconds, onsetSeconds);
+}
+
+/**
+ * A voice's frame lead, s: max(0, presentDelay - outputLatency - onsetSeconds),
+ * the wait that has its onset heard as its contact frame is shown, never more
+ * than that frame's present delay. It is not lateness (R132); 0 when a latency
+ * is not a number.
+ */
+export function frameLeadFor(clock: AudioClock, presentDelaySeconds: number, onsetSeconds: number): number {
   const lead = presentDelaySeconds - clock.outputLatency - onsetSeconds;
-  return clock.currentTime + (lead > 0 ? lead : 0);
+  return lead > 0 ? lead : 0;
 }

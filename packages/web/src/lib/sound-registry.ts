@@ -1146,6 +1146,14 @@ export interface SetDownVoice {
    * logged, never played out of step.
    */
   readonly deadlinePerfMs: number;
+  /**
+   * Its frame's lead, ms: the wait that has its onset heard as its contact
+   * frame is shown (set-down/timing.ts frameLeadFor), never more than that
+   * frame's present delay, and never the wait to a later slot. It is not
+   * lateness: a voice is late by its committed start less this less its slot
+   * (R132).
+   */
+  readonly frameLeadMs: number;
   /** What the tap logs about the voice (?soundtap=1). */
   readonly tap?: SetDownVoiceTap;
 }
@@ -1230,8 +1238,8 @@ export function beginSetDownBatch(count: number): SetDownBatch | null {
   // resumed clock is read back to the first play, as if it had run through the
   // wait, so a slow first resume does not bunch the early voices at 0.25 s. A
   // clock already past 0.25 s at the first play has nothing to wait out. A
-  // voice the shift would hold past its deadline is dropped as "warm-up", never
-  // played late (R118).
+  // voice the shift would start more than 45 ms after its slot, its frame's
+  // lead excluded, is dropped as "warm-up", never played late (R118, R132).
   let firstPlay: { readonly atMs: number; readonly clock: number } | null = null;
   let warmupShift: number | null = null;
   const warmup: BatchWarmup = {
@@ -1286,18 +1294,19 @@ function waitingVoiceMiss(): SetDownMiss | null {
 }
 
 /**
- * Why a voice cannot start by its deadline, if it cannot (R118): `playedMs`
- * is when it was played, `atMs` the soonest it can be started (its play on a
- * running clock, or once a stopped clock's resume settles), and `shiftSeconds`
- * how long its batch's warm-up holds it from its play. A clock that runs again
- * only after its deadline has let it expire (this replaces R115's 45 ms from
- * its aim, which a late voice's aim made later than its slot); a warm-up
- * that would hold it past its deadline drops it as "warm-up". Either way it is
- * dropped, never played out of step.
+ * Why a voice cannot start in step, if it cannot (R118, R132): its lateness,
+ * its committed start on the page's clock less its frame's lead less its
+ * slot, would pass 45 ms. `at` is its start on the context's clock, read at
+ * page time `atMs` when the clock reads `currentTime`, and `unheld` that
+ * start without its batch's warm-up shift. Late with the shift but not without
+ * it, it is a "warm-up" miss; late either way, "expired". This counts a voice
+ * handed over early by the start it will have, never by its play, and replaces
+ * R115's 45 ms from its aim.
  */
-function lateVoiceMiss(voice: SetDownVoice, playedMs: number, atMs: number, shiftSeconds: number): SetDownMiss | null {
-  if (atMs > voice.deadlinePerfMs) return "expired";
-  return playedMs + shiftSeconds * 1000 > voice.deadlinePerfMs ? "warm-up" : null;
+function lateVoiceMiss(voice: SetDownVoice, atMs: number, currentTime: number, at: number, unheld: number): SetDownMiss | null {
+  const heardMs = (seconds: number): number => atMs + (seconds - currentTime) * 1000 - voice.frameLeadMs;
+  if (heardMs(Math.max(at, PLANNER_LIMITER_WARMUP_SECONDS)) <= voice.deadlinePerfMs) return null;
+  return heardMs(unheld) <= voice.deadlinePerfMs ? "warm-up" : "expired";
 }
 
 /** The context's clock epoch: one more for each context made, and each time it runs again after not running (R114). */
@@ -1328,17 +1337,15 @@ export function plannerClockEpoch(): number {
 
 /**
  * Plays one admitted voice at its startAt plus its batch's warm-up shift, or
- * drops it if it cannot start by its deadline (R118); `nowMs` is when it was
+ * drops it if it cannot start in step (R118, R132); `nowMs` is when it was
  * played.
  */
 function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, warmup: BatchWarmup, nowMs: number): void {
-  plannerFatigue.record(nowMs, 1);
-  const levelDb = voice.levelDb + plannerFatigue.levelDb(nowMs);
   restartPlannerSilenceTimer();
   const { context } = live;
   if (context.state === "running") {
-    const shift = warmup.shiftAt(context.currentTime, nowMs);
-    startOrDropSetDownVoice(live, voice, levelDb, voice.startAt + shift, voice.startAt + shift, lateVoiceMiss(voice, nowMs, nowMs, shift), nowMs);
+    const at = voice.startAt + warmup.shiftAt(context.currentTime, nowMs);
+    startOrDropSetDownVoice(live, voice, nowMs, at, at, lateVoiceMiss(voice, nowMs, context.currentTime, at, voice.startAt), nowMs);
     return;
   }
   // A stopped clock (the 20 s silence rule, or a context made suspended): wait
@@ -1351,46 +1358,60 @@ function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, warmup: BatchW
     if (plannerLive !== live) return;
     const settledMs = performance.now();
     const shift = warmup.shiftAt(context.currentTime, settledMs);
-    const at = context.currentTime + Math.max(0, leadSeconds + shift - (settledMs - nowMs) / 1000);
-    startOrDropSetDownVoice(live, voice, levelDb, at, voice.startAt + shift, waitingVoiceMiss() ?? lateVoiceMiss(voice, nowMs, settledMs, shift), settledMs);
+    const waitedSeconds = (settledMs - nowMs) / 1000;
+    const at = context.currentTime + Math.max(0, leadSeconds + shift - waitedSeconds);
+    const unheld = context.currentTime + Math.max(0, leadSeconds - waitedSeconds);
+    startOrDropSetDownVoice(live, voice, nowMs, at, voice.startAt + shift, waitingVoiceMiss() ?? lateVoiceMiss(voice, settledMs, context.currentTime, at, unheld), settledMs);
   }, () => {
-    // The device would not resume, so nothing can play; the miss is logged where the voice was aimed on the stopped clock.
-    if (plannerLive === live) logSetDownMiss(voice, levelDb, voice.startAt, "resume-rejected", performance.now(), voice.startAt);
+    // The device would not resume, so nothing can play: the miss is logged where the voice was aimed, with no start (N4).
+    if (plannerLive === live) logSetDownMiss(voice, voice.startAt, "resume-rejected", null);
   });
 }
 
 /**
  * Starts a voice at `at` (context seconds), as scheduled at page time `atMs`,
  * unless `miss` says why it may not: then it is logged as aimed at `aimedAt`.
+ * Only a voice that starts counts toward the session's fatigue (R26, N2), at
+ * its play, `playedMs`.
  */
-function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, levelDb: number, at: number, aimedAt: number, miss: SetDownMiss | null, atMs: number): void {
-  if (miss === null) startSetDownVoice(live.graph, voice, levelDb, at, plannerOutputLatency(live.context), atMs);
-  else logSetDownMiss(voice, levelDb, aimedAt, miss, atMs, at);
+function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, playedMs: number, at: number, aimedAt: number, miss: SetDownMiss | null, atMs: number): void {
+  if (miss !== null) {
+    logSetDownMiss(voice, aimedAt, miss, { atMs, at });
+    return;
+  }
+  plannerFatigue.record(playedMs, 1);
+  startSetDownVoice(live.graph, voice, voice.levelDb + plannerFatigue.levelDb(playedMs), at, plannerOutputLatency(live.context), atMs);
 }
 
 /**
- * The tap's page-clock times for a voice (R129): its slot and deadline, and
- * the page time of its start, `at` on the context's clock as read at page
- * time `atMs`, which for a voice dropped is when it would have started.
+ * The tap's page-clock times for a voice (R129, R135): its slot, deadline and
+ * frame lead, and the page time of its start, `at` on the context's clock as
+ * read at page time `atMs`, which for a voice dropped is when it would have
+ * started; none for a voice whose clock never ran.
  */
-function setDownTapTimes(voice: SetDownVoice, atMs: number, at: number, context: BaseAudioContext): Pick<VenSoundTapEntry, "slotPerfMs" | "deadlinePerfMs" | "startPerfMs"> {
+function setDownTapTimes(voice: SetDownVoice, start: { readonly atMs: number; readonly at: number } | null, context: BaseAudioContext): Pick<VenSoundTapEntry, "slotPerfMs" | "deadlinePerfMs" | "frameLeadMs" | "startPerfMs"> {
   return {
     slotPerfMs: voice.deadlinePerfMs - SET_DOWN_HEARD_WINDOW_MS,
     deadlinePerfMs: voice.deadlinePerfMs,
-    startPerfMs: atMs + (at - context.currentTime) * 1000,
+    frameLeadMs: voice.frameLeadMs,
+    ...(start === null ? {} : { startPerfMs: start.atMs + (start.at - context.currentTime) * 1000 }),
   };
 }
 
-/** Logs a voice dropped rather than played on the tap: aimed at `aimedAt`, it would have started at `at` as read at `atMs`. */
-function logSetDownMiss(voice: SetDownVoice, levelDb: number, aimedAt: number, miss: SetDownMiss, atMs: number, at: number): void {
+/**
+ * Logs a voice dropped rather than played on the tap: aimed at `aimedAt`, it
+ * would have started at `start.at` as read at `start.atMs`. Its level is its
+ * cascade step alone: a dropped voice takes no fatigue.
+ */
+function logSetDownMiss(voice: SetDownVoice, aimedAt: number, miss: SetDownMiss, start: { readonly atMs: number; readonly at: number } | null): void {
   const context = plannerLive?.context;
   plannerTap?.log.push({
     startAt: aimedAt,
-    levelDb,
+    levelDb: voice.levelDb,
     directGain: voice.directGain,
     send: voice.send,
     onsetSeconds: voice.render.onsetSeconds,
-    ...(context === undefined ? {} : { outputLatency: plannerOutputLatency(context), ...setDownTapTimes(voice, atMs, at, context) }),
+    ...(context === undefined ? {} : { outputLatency: plannerOutputLatency(context), ...setDownTapTimes(voice, start, context) }),
     ...voice.tap,
     miss,
   });
@@ -1435,7 +1456,7 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
     send: voice.send,
     onsetSeconds: render.onsetSeconds,
     outputLatency,
-    ...setDownTapTimes(voice, atMs, startAt, context),
+    ...setDownTapTimes(voice, { atMs, at: startAt }, context),
     ...voice.tap,
   });
 }
@@ -1550,10 +1571,10 @@ export function wakePlannerSound(): void {
 
 /**
  * Why an admitted voice was dropped rather than played: while it waited for
- * the context to resume, the device refused, sound went Off or the tab hid;
- * the clock ran again only after its deadline, its slot + 45 ms ("expired",
- * R115, R118); or the limiter's warm-up would have held it past that deadline
- * ("warm-up", R118).
+ * the context to resume, the device refused, sound went Off or the tab hid; it
+ * could not start in step, its committed start less its frame's lead more
+ * than 45 ms after its slot ("expired", R115, R118, R132), or only because the
+ * limiter's warm-up would have held it ("warm-up", R118, R132).
  */
 export type SetDownMiss = "resume-rejected" | "off" | "hidden" | "expired" | "warm-up";
 
@@ -1575,7 +1596,7 @@ export interface VenSoundTapReanchor {
 export interface VenSoundTapEntry {
   /** Context seconds it started at; for a miss, where it was aimed. */
   readonly startAt: number;
-  /** Its level as played: the cascade's step and the session's fatigue, dB. */
+  /** Its level as played: the cascade's step and the session's fatigue, dB; for a miss, the step alone. */
   readonly levelDb: number;
   readonly directGain: number;
   readonly send: number;
@@ -1594,14 +1615,21 @@ export interface VenSoundTapEntry {
   readonly slotMs?: number;
   /** Its slot on the page's clock (performance.now()), ms (R129). */
   readonly slotPerfMs?: number;
-  /** Its deadline on the page's clock, slotPerfMs + 45, ms: it starts by then or is dropped (R118, R129). */
+  /** Its deadline on the page's clock, slotPerfMs + 45, ms (R118, R129). */
   readonly deadlinePerfMs?: number;
+  /**
+   * Its frame's lead, ms (SetDownVoice.frameLeadMs; R132, R135): not lateness.
+   * A voice is heard in step when startPerfMs - frameLeadMs - slotPerfMs is at
+   * most 45 ms; the registry drops one that would not be.
+   */
+  readonly frameLeadMs?: number;
   /** Page time of its contact frame, ms; for a piece already down, of its announcement (R129). */
   readonly contactPerfMs?: number;
   /**
    * Page time of its start, ms (R129): when it was scheduled plus (startAt -
    * currentTime) then; for a voice that waited for a stopped clock, scheduled
-   * once the resume settled. For a miss, when it would have started.
+   * once the resume settled. For a miss, when it would have started; none for
+   * one whose clock never ran again (N4).
    */
   readonly startPerfMs?: number;
   readonly played?: SetDownPlayed;
@@ -1626,6 +1654,8 @@ export interface VenSoundTapDrop {
   readonly slug?: string;
   /** When its contact frame is shown, on the context's clock, ms. */
   readonly contactMs?: number;
+  /** Its slot on the page's clock, ms, once it reached its contact (R135). */
+  readonly slotPerfMs?: number;
   readonly workMs?: number;
 }
 

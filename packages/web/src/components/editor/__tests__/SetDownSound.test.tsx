@@ -948,6 +948,8 @@ describe("a piece set down", () => {
     expect(voice?.tap?.contactPerfMs).toBe(touchedAt);
     // A single voice's slot is its contact: on the context's clock, where the batch's anchor carries it.
     expect(voice?.tap?.slotMs).toBeCloseTo((2 + (touchedAt - registry.startMs) / 1000) * 1000, 6);
+    // Its frame's lead, which is not lateness: the 60 fps frame's wait less the output's latency and the onset (R132).
+    expect(voice?.frameLeadMs).toBeCloseTo(1000 / 60 - 5 - 2, 6);
   });
 
   it("under reduced motion, tells the tap the announcement as its contact, and gives it 45 ms from when its render answers (R118, R129)", async () => {
@@ -1017,6 +1019,24 @@ describe("a piece set down", () => {
     await frames(5);
     expect(plays()).toEqual([]);
     expect(registry.drops).toEqual([expect.objectContaining({ drop: "too-late", slug: "chiavari-chair" })]);
+  });
+
+  it("logs a dropped landing's slot on the page's clock, for the rig (R135)", async () => {
+    await mountArmed();
+    let touchedAt = Number.NaN;
+    const stop = subscribeFurnitureLandings({
+      pickedUp: () => undefined,
+      dropStarted: () => undefined,
+      touchedDown: () => { touchedAt = performance.now(); },
+      landedInPlace: () => undefined,
+    });
+    await place("chiavari-chair", 2, 1);
+    await frames(5);
+    stop();
+    pass(50);
+    await answerAll(60);
+    await frames(5);
+    expect(registry.drops).toEqual([expect.objectContaining({ drop: "too-late", slotPerfMs: touchedAt })]);
   });
 
   it("plays a staging deck's variant, rendered ahead since its pickup, when its exact render is not ready", async () => {
@@ -1383,6 +1403,8 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       expect(anchorMs[k], `voice ${String(k)}`).toBeCloseTo(anchorMs[0] ?? Number.NaN, 6);
       expect(leadMs[k], `voice ${String(k)}`).toBeCloseTo(leadMs[0] ?? Number.NaN, 6);
     }
+    // That lead is the frame's alone, never the wait to a later slot: every voice carries it as its frame lead (R132).
+    for (const [k, voice] of voices.entries()) expect(voice.frameLeadMs, `voice ${String(k)}`).toBeCloseTo(leadMs[0] ?? Number.NaN, 6);
   });
 
   it("starts a voice answered after its contact but before its slot exactly as an on-time voice starts, with the frame's lead", async () => {

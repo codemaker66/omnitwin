@@ -15,7 +15,7 @@ import {
   type SetDownRenderer,
 } from "../../lib/set-down/renderer.js";
 import { playsAsRendered, respatializeSetDown, type SetDownDirect } from "../../lib/set-down/respatialize.js";
-import { HEARD_WINDOW_S, LATEST_PRESENT_S, presentDelayFor, setDownStartTime } from "../../lib/set-down/timing.js";
+import { HEARD_WINDOW_S, LATEST_PRESENT_S, frameLeadFor, presentDelayFor, setDownStartTime } from "../../lib/set-down/timing.js";
 import {
   beginSetDownBatch,
   getPlannerSoundSettings,
@@ -362,7 +362,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     logSetDownDrop({
       drop: why,
       slug: flight.slug,
-      ...(flight.contact === null ? {} : { contactMs: flight.contact.contactMs }),
+      ...(flight.contact === null ? {} : { contactMs: flight.contact.contactMs, slotPerfMs: flight.contact.slotMs }),
       ...(flight.exact === null ? {} : { workMs: flight.exact.workMs }),
     });
     finish(flight);
@@ -444,7 +444,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
 
   /**
    * Hands a voice to its batch in the registry, started as `startFor` says
-   * with its deadline, its slot + 45 ms on the page's clock (R118), and for the
+   * with its deadline, its slot + 45 ms on the page's clock (R118), its frame's
+   * lead, which the registry does not count as lateness (R132), and for the
    * tap its slot on the context's clock and its contact's page time (R129).
    */
   const play = (flight: Flight, contact: Contact, clock: PlannerAudioClock, render: SetDownRendered, played: SetDownPlayed): void => {
@@ -457,6 +458,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
       directGain: contact.direct.gain,
       send: state.send,
       deadlinePerfMs: contact.slotMs + HEARD_WINDOW_MS,
+      frameLeadMs: frameLeadFor(clock, contact.presentDelay, render.onsetSeconds) * 1000,
       tap: {
         slug: flight.slug,
         surface: contact.surface,
@@ -470,7 +472,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     };
     // Refused here (the policy's gap, burst or eight a second, or its batch's count or time used up): on the tap,
     // so Task 16 can tell it from a landing that never came (Minor 2).
-    if (flight.batch.admitted?.play(voice) !== true) logSetDownDrop({ drop: "refused", slug: flight.slug, contactMs: contact.contactMs });
+    if (flight.batch.admitted?.play(voice) !== true) logSetDownDrop({ drop: "refused", slug: flight.slug, contactMs: contact.contactMs, slotPerfMs: contact.slotMs });
   };
 
   /** Its slot passed 45 ms ago with no exact render (R80, R105). */

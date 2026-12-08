@@ -141,9 +141,13 @@ function stereo(sampleRate: number, seed: number, length = 64): Stereo {
   return { left, right, sampleRate };
 }
 
-/** A voice handed over at its slot, by default: its deadline is 45 ms on the page's clock from now (R118). */
+/**
+ * A voice handed over at its slot, by default: its deadline is 45 ms on the page's clock from now (R118), and the
+ * whole of its lead from the clock now is its frame's lead, unless the test says otherwise (R132).
+ */
 function voice(overrides: Partial<SetDownVoice> = {}): SetDownVoice {
-  return { render: { ...stereo(48000, 1), onsetSeconds: 0 }, startAt: 1.1, levelDb: 0, directGain: 1, send: 0.8, deadlinePerfMs: nowMs + 45, ...overrides };
+  const given = { render: { ...stereo(48000, 1), onsetSeconds: 0 }, startAt: 1.1, levelDb: 0, directGain: 1, send: 0.8, deadlinePerfMs: nowMs + 45, ...overrides };
+  return { frameLeadMs: Math.max(0, (given.startAt - context.currentTime) * 1000), ...given };
 }
 
 function levelDbOf(source: FakeSource): number {
@@ -548,14 +552,14 @@ describe("a suspended context", () => {
     expect(window.__venSoundTap?.log).toEqual([expect.not.objectContaining({ miss: expect.anything() })]);
   });
 
-  it.each([[4, "plays"], [6, "is dropped"]] as const)("given a render 40 ms after its slot on a stopped clock, whose resume settles %i ms later, %s: nothing starts after its slot + 45 ms (R118)", async (resumeMs, outcome) => {
+  it.each([[4, "plays"], [6, "is dropped"]] as const)("given a render 40 ms after its slot on a stopped clock, with no frame lead, whose resume settles %i ms later, %s: nothing starts after its slot + 45 ms (R118, R132)", async (resumeMs, outcome) => {
     window.history.replaceState(null, "", "/plan/stub?soundtap=1");
     armPlannerSound();
     context.state = "suspended";
     const slotMs = nowMs;
     nowMs += 40;
-    // Aimed on the stopped clock with the contact frame's lead, as the driver aims a voice there (R117).
-    expect(beginSetDownBatch(1)?.play(voice({ startAt: context.currentTime + 0.0097, deadlinePerfMs: slotMs + 45 }))).toBe(true);
+    // Aimed at once on the stopped clock: an output latency longer than the frame's wait leaves no frame lead (R117).
+    expect(beginSetDownBatch(1)?.play(voice({ startAt: context.currentTime, frameLeadMs: 0, deadlinePerfMs: slotMs + 45 }))).toBe(true);
     nowMs += resumeMs;
     context.finishResume();
     await flushPromises();
@@ -565,6 +569,26 @@ describe("a suspended context", () => {
     } else {
       expect(context.started).toHaveLength(0);
       expect(window.__venSoundTap?.log).toEqual([expect.objectContaining({ miss: "expired", deadlinePerfMs: slotMs + 45 })]);
+    }
+  });
+
+  it.each([[6, "plays at its aim"], [15, "is dropped"]] as const)("does not count a voice's frame lead as lateness: a render 40 ms after its slot with a 9.7 ms frame lead, whose resume settles %i ms later, %s (R132)", async (resumeMs, outcome) => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    armPlannerSound();
+    context.state = "suspended";
+    const slotMs = nowMs;
+    nowMs += 40;
+    expect(beginSetDownBatch(1)?.play(voice({ startAt: context.currentTime + 0.0097, frameLeadMs: 9.7, deadlinePerfMs: slotMs + 45 }))).toBe(true);
+    nowMs += resumeMs;
+    context.finishResume();
+    await flushPromises();
+    if (outcome === "plays at its aim") {
+      // The wait fell inside the frame's lead: it starts where it was aimed, 40 ms after its slot as its frame shows.
+      expect(context.started.map((source) => source.startedAt)).toEqual([expect.closeTo(1.0037, 9)]);
+    } else {
+      // 15 ms of waiting: it could start at its slot + 55 ms less its 9.7 ms frame lead, past the 45 ms.
+      expect(context.started).toHaveLength(0);
+      expect(window.__venSoundTap?.log).toEqual([expect.objectContaining({ miss: "expired" })]);
     }
   });
 
@@ -597,6 +621,9 @@ describe("a suspended context", () => {
     expect(log[2]).toMatchObject({ miss: "expired", slotMs: 1200, slotPerfMs: 10_200, deadlinePerfMs: 10_245, contactPerfMs: 10_190, startPerfMs: expect.closeTo(10_300, 6) });
     // The fields the tap had before are as they were.
     expect(log[0]).toMatchObject({ startAt: 1.01, ...tap });
+    // Each entry, played or missed, gives its frame's lead, which is not lateness: the rig judges
+    // startPerfMs - frameLeadMs - slotPerfMs (R132, R135).
+    expect(log.map((entry) => entry.frameLeadMs)).toEqual([expect.closeTo(10, 6), expect.closeTo(12, 6), expect.closeTo(10.2, 6)]);
   });
 
   it("counts a clock epoch each time its context runs again after not running, never while it runs on (R114)", async () => {
@@ -643,6 +670,140 @@ describe("a suspended context", () => {
     await flushPromises();
     expect(context.started).toHaveLength(0);
     expect(window.__venSoundTap?.log.map((entry) => entry.miss)).toEqual(["resume-rejected", "resume-rejected"]);
+    // Nothing started, and a clock that never ran gives no start time to log (N4).
+    expect(window.__venSoundTap?.log.map((entry) => entry.startPerfMs)).toEqual([undefined, undefined]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lateness as heard (R132, ruling (i)): a voice's lateness is its committed
+// start on the page's clock, less its frame's lead (the wait for its contact
+// frame to be shown, never more than that frame's present delay), less its
+// slot. A voice handed over early carries a lead much longer than its frame's,
+// so its play time says nothing of when it will start. The review's models: a
+// table and five chairs, contacts 12 ms apart, slots 95 ms apart, renders ready
+// at contact, as the driver schedules them; every voice either starts within
+// 45 ms of its slot, its frame's lead excluded, or is dropped.
+// ---------------------------------------------------------------------------
+
+describe("a set handed over early in the limiter's warm-up (R132)", () => {
+  /** The frame's lead the driver gives every voice: a 60 fps frame's wait less 10 ms of output latency. */
+  const FRAME_LEAD_MS = 1000 / 60 - 10;
+  const CONTACTS_MS = [0, 12, 24, 36, 48, 60];
+  const GAP_MS = 95;
+
+  interface Scheduled {
+    readonly slotPerfMs: number;
+    readonly playMs: number;
+    readonly voice: SetDownVoice;
+  }
+
+  /**
+   * The set as the driver hands it over (startFor): voice k is slotted at the
+   * first contact + 95 ms x k, and played at its contact, or `lateMs[k]` after
+   * its slot when its render answers late; a late voice moves the batch's
+   * later voices as much later (R116). `clockAt` gives the context's clock at a
+   * page time while it runs; on a stopped clock (null) every voice is anchored
+   * at its play (R117).
+   */
+  function schedule(firstMs: number, clockAt: ((pageMs: number) => number) | null, lateMs: readonly (number | undefined)[] = []): Scheduled[] {
+    let shiftMs = 0;
+    // In the order they are handed over: a late render's voice after the chairs played before it answered.
+    const plays = CONTACTS_MS.map((contactMs, k) => {
+      const slotPerfMs = firstMs + GAP_MS * k;
+      const late = lateMs[k];
+      return { slotPerfMs, playMs: late === undefined ? firstMs + contactMs : slotPerfMs + late };
+    }).sort((a, b) => a.playMs - b.playMs);
+    return plays.map(({ slotPerfMs, playMs }) => {
+      const clock = clockAt === null ? context.currentTime : clockAt(playMs);
+      const aheadMs = clockAt === null ? slotPerfMs - playMs : slotPerfMs + shiftMs - playMs;
+      if (aheadMs < 0) shiftMs -= aheadMs;
+      const startAt = clock + (FRAME_LEAD_MS + Math.max(0, aheadMs)) / 1000;
+      return { slotPerfMs, playMs, voice: voice({ startAt, frameLeadMs: FRAME_LEAD_MS, deadlinePerfMs: slotPerfMs + 45 }) };
+    });
+  }
+
+  /** Plays the set on a running context whose clock reads `clock0` at the first contact. */
+  function playRunning(clock0: number, lateMs: readonly (number | undefined)[] = []): void {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    context.currentTime = clock0;
+    armPlannerSound();
+    const clockAt = (pageMs: number): number => clock0 + (pageMs - 10_000) / 1000;
+    const batch = beginSetDownBatch(6);
+    for (const scheduled of schedule(10_000, clockAt, lateMs)) {
+      nowMs = scheduled.playMs;
+      context.currentTime = clockAt(nowMs);
+      expect(batch?.play(scheduled.voice)).toBe(true);
+    }
+  }
+
+  /** Every voice the tap logs as played started within 45 ms of its slot, its frame's lead excluded. */
+  function expectNoneLate(): void {
+    const log = window.__venSoundTap?.log ?? [];
+    expect(log).toHaveLength(6);
+    for (const [k, entry] of log.entries()) {
+      if (entry.miss !== undefined) continue;
+      const lateMs = (entry.startPerfMs ?? Number.NaN) - FRAME_LEAD_MS - (entry.slotPerfMs ?? Number.NaN);
+      expect(lateMs, `voice ${String(k)} heard after its slot`).toBeLessThanOrEqual(45 + 1e-6);
+    }
+  }
+
+  it.each([0.1, 0.18])("never starts a voice of a set whose first contact comes at clock %f s more than 45 ms after its slot", (clock0) => {
+    playRunning(clock0);
+    expectNoneLate();
+  });
+
+  it("holds a set whose first contact comes at clock 0.22 s 30 ms, inside the window, and plays every voice", () => {
+    playRunning(0.22);
+    expectNoneLate();
+    expect(context.started).toHaveLength(6);
+  });
+
+  it("counts a late voice's move of the batch (R116) with the warm-up: a first contact at clock 0.20 s, the table's render 40 ms late", () => {
+    playRunning(0.2, [40]);
+    expectNoneLate();
+  });
+
+  it("never starts a voice of a set late when its context was made suspended and resumes 30 ms after the first contact", async () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    context.state = "suspended";
+    context.currentTime = 0;
+    armPlannerSound();
+    const batch = beginSetDownBatch(6);
+    const resumeMs = 10_030;
+    const frozen = schedule(10_000, null).filter((scheduled) => scheduled.playMs <= resumeMs);
+    for (const scheduled of frozen) {
+      nowMs = scheduled.playMs;
+      expect(batch?.play(scheduled.voice)).toBe(true);
+    }
+    nowMs = resumeMs;
+    context.finishResume(0.004);
+    await flushPromises();
+    // After the resume the clock runs, and the driver anchors the batch again at it (R114).
+    const clockAt = (pageMs: number): number => 0.004 + (pageMs - resumeMs) / 1000;
+    for (const scheduled of schedule(10_000, clockAt).filter((later) => later.playMs > resumeMs)) {
+      nowMs = scheduled.playMs;
+      context.currentTime = clockAt(nowMs);
+      expect(batch?.play(scheduled.voice)).toBe(true);
+    }
+    expectNoneLate();
+  });
+});
+
+describe("a long session's fatigue (R26, N2)", () => {
+  it("counts only the set-downs that start: 25 dropped ones leave the next at full level", () => {
+    armPlannerSound();
+    for (let miss = 0; miss < 25; miss += 1) {
+      nowMs += 1000;
+      // Its slot passed 145 ms ago: dropped as expired.
+      expect(beginSetDownBatch(1)?.play(voice({ startAt: context.currentTime, frameLeadMs: 0, deadlinePerfMs: nowMs - 100 }))).toBe(true);
+    }
+    expect(context.started).toHaveLength(0);
+    nowMs += 1000;
+    expect(beginSetDownBatch(1)?.play(voice({ levelDb: 0 }))).toBe(true);
+    const [played] = context.started;
+    if (played === undefined) throw new Error("nothing started");
+    expect(levelDbOf(played)).toBeCloseTo(0, 9);
   });
 });
 
