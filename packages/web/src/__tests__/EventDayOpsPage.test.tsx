@@ -2897,6 +2897,89 @@ describe("EventDayOpsPage", () => {
         expect(server.status()).toBe("done");
         expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
       });
+
+      // This page's own press, held back behind one still on its way, goes
+      // once that one settles. The drain that sends it lifts its hold before
+      // sending, so whatever the answer, that drain starts no other: a held
+      // press goes once for each sync asked for.
+      it("sends this page's own held press once for each sync while it meets an ended session (401), and never again by itself", async () => {
+        const queue = await realQueue();
+        const refuseWaiting = answeredByHand();
+        const expired = new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED");
+        mockGetEventDayOpsBoard.mockResolvedValue(boardWithTask("in_progress"));
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        // Done is on its way; In progress, pressed meanwhile, waits for it, queued.
+        await pressOn("Done");
+        await pressOn("Start");
+        expect(statusesSent()).toEqual(["done"]);
+        const [held] = await queue.list();
+        const heldKey = held?.kind === "task_status" ? held.input.idempotencyKey : undefined;
+        expect(heldKey).toEqual(expect.any(String));
+
+        // Done is answered: the held press goes, under the key it was queued with.
+        await refuseWaiting(expired);
+        expect(statusesSent()).toEqual(["done", "in_progress"]);
+        expect((mockUpdateOpsTaskStatus.mock.calls[1]?.[1] as UpdateOpsTaskStatusInput).idempotencyKey).toBe(heldKey);
+        // Its 401, and any answers that might follow, start no other sync.
+        for (let turn = 0; turn < 5; turn += 1) await refuseWaiting(expired);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(2);
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+        expect(screen.getByText("1 pending sync")).toBeTruthy();
+        expect(screen.getByText(SIGN_IN_AGAIN)).toBeTruthy();
+
+        // A tap on Sync sends it once more, and only once.
+        await syncOn();
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(3);
+        for (let turn = 0; turn < 3; turn += 1) await refuseWaiting(expired);
+        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(3);
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+      });
+
+      // A held press whose row this page's own schema refuses (here the row
+      // gathered a key another tab wrote, longer than the API takes) is tried
+      // once: the refusal keeps the row for a page that can send it, and the
+      // drain that tried it starts no other.
+      it("tries a held press its own schema refuses once, and starts no other sync", async () => {
+        const { queue, otherTab } = await twoTabsOverOneStore();
+        const tooLong = "k".repeat(161);
+        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: tooLong });
+        // Each request is parsed as the client parses it before sending. A
+        // request past the fortieth means the board is spinning; it is never
+        // answered, so the test ends rather than spin with it.
+        const waiting: ((refusal: ApiError) => void)[] = [];
+        let requests = 0;
+        let spinning = false;
+        mockUpdateOpsTaskStatus.mockImplementation((_taskId: string, input: UpdateOpsTaskStatusInput) => {
+          requests += 1;
+          if (requests > 40) {
+            spinning = true;
+            return new Promise<OpsTask>(() => undefined);
+          }
+          return new Promise<OpsTask>((_resolve, reject) => {
+            UpdateOpsTaskStatusInputSchema.parse(input);
+            waiting.push(reject);
+          });
+        });
+        mockGetEventDayOpsBoard.mockResolvedValue(boardWithTask("in_progress"));
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await pressOn("Done");
+        await pressOn("Start");
+        // The held press took the task's row, carrying the other tab's key.
+        const [held] = await queue.list();
+        expect(held?.kind === "task_status" ? held.input.earlierPressKeys : []).toContain(tooLong);
+        expect(requests).toBe(1);
+
+        // Done fails: the held press goes, and this page's schema refuses it.
+        await answer(() => { for (const reject of waiting.splice(0)) reject(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE")); });
+        for (let turn = 0; turn < 5; turn += 1) await settle();
+        expect(spinning).toBe(false);
+        expect(requests).toBe(2);
+        await expect(mockUpdateOpsTaskStatus.mock.results[1]?.value).rejects.toBeInstanceOf(ZodError);
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+        expect(screen.getByText("1 pending sync")).toBeTruthy();
+      });
     });
 
     // The board does not sync when it is opened, so whatever a sync leaves
