@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import type { BatchObjectInput } from "../src/api/configurations.js";
 
 declare global {
@@ -85,20 +86,17 @@ const MOCK_CONFIG = {
   objects: [MOCK_OBJECT],
 };
 
+// The Grand Hall as production stores it: the registry's recorded row, centred on the origin, so the layout's table
+// at (0, 0) stands in the middle of the hall (T-773 R3 draws any other row named "Grand Hall" as stored).
 const MOCK_SPACE = {
   id: SPACE_ID,
   venueId: VENUE_ID,
   name: "Grand Hall",
   slug: "grand-hall",
-  widthM: "21",
-  lengthM: "10.5",
+  widthM: "21.14",
+  lengthM: "10.59",
   heightM: "7",
-  floorPlanOutline: [
-    { x: 0, y: 0 },
-    { x: 21, y: 0 },
-    { x: 21, y: 10.5 },
-    { x: 0, y: 10.5 },
-  ],
+  floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline,
 };
 
 function expectWithinViewport(box: Box | null, viewport: ViewportCase): void {
