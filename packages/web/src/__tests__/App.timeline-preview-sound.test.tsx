@@ -80,7 +80,7 @@ function pressShiftM(): void {
 function soundReceipt(): string {
   const receipt = document.querySelector(".planner-sound-receipt");
   if (receipt === null) throw new Error("the scene's sound receipt is not mounted");
-  return receipt.textContent;
+  return receipt.textContent ?? "";
 }
 
 beforeEach(() => {
