@@ -495,6 +495,13 @@ advisory.
   its TLS backends (schannel and OpenSSL), so git did not take its
   certificates from that file there; how other builds of git treat the
   variable was not established.
+- Delivery's questions about the clone's git config are answered by git. When
+  git cannot find the clone as a repository at that moment (its ownership
+  check fails, or its HEAD cannot be read), git answers from this PC's system
+  config alone, and a setting in the clone's own config goes unseen. The
+  questions are asked again just before the push, after a `git remote get-url`
+  that refuses when git finds no repository, so such a setting reaches a push
+  only if the failure strikes one of the later questions and spares the push.
 
 ## Tests
 
