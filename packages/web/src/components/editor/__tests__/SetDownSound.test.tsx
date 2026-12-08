@@ -2987,6 +2987,24 @@ describe("renders ahead as the piece moves (R102)", () => {
     expect(renderer.pending("ahead", "heavy")).toHaveLength(1);
   });
 
+  it("lets a later pickup of the class render ahead after a pickup that ended with no landing: one request per class per carry, not per stale piece (R134)", async () => {
+    await mountArmed();
+    const flicked = stand("chiavari-chair", 0, 2);
+    // Taken up and let go before the lift's first step: the motion announces the pickup and no landing.
+    act(() => {
+      carryFurniture([flicked.id], 1, 0);
+      releaseFurniture([flicked.id]);
+    });
+    await settle();
+    renderer.pending("ahead", "light")[0]?.answer(15);
+    await settle();
+    pass(300);
+    const next = stand("chiavari-chair", 4, 2);
+    act(() => { carryFurniture([next.id], 1, 0); });
+    await settle();
+    expect(renderer.renders("ahead"), "the next chair is rendered ahead").toHaveLength(2);
+  });
+
   it("asks a carried chair's again once it is more than a metre from where the last was taken, and not before", async () => {
     await mountArmed();
     const chair = stand("chiavari-chair", 0, 2);

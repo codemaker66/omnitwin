@@ -808,8 +808,9 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   const followRoom = (): void => {
     try {
       if (spaceKeyOf(space, heardVenue) !== room.spaceKey) {
-        working()?.cancel(() => true);
+        // Each flight cancels its own queued render as it finishes (R125), then the rest go: no job is scanned for twice.
         for (const flight of [...flights.values()]) finish(flight);
+        working()?.cancel(() => true);
         gathering.clear();
         contacts.length = 0;
         takenUpIn.clear();

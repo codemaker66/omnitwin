@@ -23,6 +23,8 @@ import type { AdaptiveRenderPolicy, RenderClass } from "./set-down-policy.js";
 //   every 250 ms; a request made meanwhile waits, the newest replacing older
 //   ones. A pickup of many pieces asks for one per class, for the first piece
 //   of each class it takes up; the scene's frame keeps that one current (R120).
+//   The guard holds for that one carry: a later pickup asks again, though a
+//   piece taken up before never landed (R134).
 // - A piece put back down, or a ghost that leaves with nothing placed, cancels
 //   its class's render ahead if it is still queued; one the Worker is already
 //   running finishes, and is kept as a variant (condition 2, R127).
@@ -146,6 +148,8 @@ export class AheadRenders {
   };
   /** Per class, the piece in hand it renders ahead for, and what it last asked for it. */
   private readonly carried = new Map<RenderClass, { readonly id: string; readonly asked: Asked }>();
+  /** The classes the carry being announced now has asked for: one request each (R120, R134). */
+  private readonly pickingUp = new Set<RenderClass>();
   private carriedCheckedMs = Number.NEGATIVE_INFINITY;
   private readonly variants = new Map<string, Variant>();
   private readonly turns = new Map<string, number>();
@@ -159,12 +163,16 @@ export class AheadRenders {
 
   /**
    * A piece taken in hand: rendered ahead at once if its class is on
-   * render-ahead, unless a piece of its class is in hand already in this
-   * gesture, whose render ahead stands for the class (R120).
+   * render-ahead, unless the same carry took up a piece of its class already,
+   * whose render ahead stands for the class (R120). The carry announces every
+   * piece in one call, and the guard is forgotten once it is done (a
+   * microtask), so a later carry asks again (R134).
    */
   pickedUp(item: PlacedItem): void {
     const cls = classOf(item.catalogueItemId);
-    if (this.carried.has(cls) || !this.host.canSound() || this.policy.mode(cls) !== "ahead") return;
+    if (this.pickingUp.has(cls) || !this.host.canSound() || this.policy.mode(cls) !== "ahead") return;
+    if (this.pickingUp.size === 0) queueMicrotask(() => { this.pickingUp.clear(); });
+    this.pickingUp.add(cls);
     const request = this.request(item, "let-go");
     if (request === null) return;
     this.carried.set(cls, { id: item.id, asked: request });
