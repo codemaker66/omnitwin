@@ -70,6 +70,8 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 //   a matching variant or the drop's render, logged stale (Review Focus 5).
 //   Each voice carries its deadline, its slot + 45 ms on the page's clock, and
 //   the registry drops one that cannot start by it (R118).
+// - Whatever finishes a voice before its exact render answers cancels that
+//   render if it is still queued (R125).
 // - Silence: a landing whose gesture an undo, a redo, a reset or a load left
 //   (R87, the editor's own count of its travels), or whose piece is gone
 //   (R89), is dropped. Nothing is asked for before the first gesture, while
@@ -346,12 +348,8 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     }
     if (flights.get(flight.id) === flight) flights.delete(flight.id);
     flight.batch.live -= 1;
-  };
-
-  /** A later start for the same piece takes its place (the latest dropStarted counts). */
-  const retire = (flight: Flight): void => {
-    finish(flight);
-    working()?.cancel((key) => key === flight.key);
+    // Its exact render is not wanted now: cancelled if it is still queued, whatever finished the voice (R125).
+    if (flight.exact === null && !flight.failed) working()?.cancel((key) => key === flight.key);
   };
 
   const drop = (flight: Flight, why: SetDownDrop): void => {
@@ -361,7 +359,6 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
       ...(flight.contact === null ? {} : { contactMs: flight.contact.contactMs }),
       ...(flight.exact === null ? {} : { workMs: flight.exact.workMs }),
     });
-    if (flight.exact === null && !flight.failed) working()?.cancel((key) => key === flight.key);
     finish(flight);
   };
 
@@ -713,8 +710,9 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     gathering.clear();
     if (disposed) return;
     for (const landing of landings) {
+      // A later start for the same piece takes its place (the latest dropStarted counts).
       const earlier = flights.get(landing.id);
-      if (earlier !== undefined) retire(earlier);
+      if (earlier !== undefined) finish(earlier);
       ahead.putDown(landing.id);
     }
     const worker = working();

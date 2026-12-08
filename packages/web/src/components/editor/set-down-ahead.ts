@@ -21,8 +21,11 @@ import type { AdaptiveRenderPolicy, RenderClass } from "./set-down-policy.js";
 //   (R102): a render bakes in the source's pan and early reflections.
 // - Each class has at most one render ahead in flight, and asks at most one
 //   every 250 ms; a request made meanwhile waits, the newest replacing older
-//   ones. A piece put back down, or a ghost that leaves with nothing placed,
-//   cancels its class's.
+//   ones. A pickup of many pieces asks for one per class, for the first piece
+//   of each class it takes up; the scene's frame keeps that one current (R120).
+// - A piece put back down, or a ghost that leaves with nothing placed, cancels
+//   its class's render ahead if it is still queued; one the Worker is already
+//   running finishes, and is kept as a variant (condition 2, R127).
 // - Up to three seeds of each variant (piece, scale, cloth, kind, surfaces,
 //   room, rate) are kept, played in turn, each with the angle its direct
 //   sound was rendered for (R104, R107: the driver moves one whose pan is not
@@ -154,10 +157,14 @@ export class AheadRenders {
 
   constructor(private readonly host: AheadHost, private readonly policy: AdaptiveRenderPolicy) {}
 
-  /** A piece taken in hand: rendered ahead at once if its class is on render-ahead. */
+  /**
+   * A piece taken in hand: rendered ahead at once if its class is on
+   * render-ahead, unless a piece of its class is in hand already in this
+   * gesture, whose render ahead stands for the class (R120).
+   */
   pickedUp(item: PlacedItem): void {
     const cls = classOf(item.catalogueItemId);
-    if (!this.host.canSound() || this.policy.mode(cls) !== "ahead") return;
+    if (this.carried.has(cls) || !this.host.canSound() || this.policy.mode(cls) !== "ahead") return;
     const request = this.request(item, "let-go");
     if (request === null) return;
     this.carried.set(cls, { id: item.id, asked: request });
@@ -336,7 +343,7 @@ export class AheadRenders {
     }).catch(reportAsync);
   }
 
-  /** Drops the class's waiting request, and its render ahead if the Worker has not started it. */
+  /** Drops the class's waiting request, and its render ahead if the Worker has not started it: a running one finishes and is kept (R127). */
   private cancel(cls: RenderClass): void {
     const slot = this.slots[cls];
     this.forgetNext(slot);

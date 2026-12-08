@@ -51,6 +51,7 @@ import { FurnitureMotion } from "../FurnitureMotion.js";
 import { SetDownSound } from "../SetDownSound.js";
 import { __setSetDownRendererFactoryForTests } from "../set-down-driver.js";
 import { AdaptiveRenderPolicy, RENDER_MODE_STORAGE_KEY } from "../set-down-policy.js";
+import { SetDownRoom } from "../set-down-room.js";
 
 // ---------------------------------------------------------------------------
 // The set-down sound in the scene (T-700, Task 14b). A piece starting down
@@ -1200,6 +1201,51 @@ describe("many pieces", () => {
   });
 });
 
+// --- A voice finished before its exact render answers (R125) -----------------------------------
+
+describe("a voice finished before its exact render answers (R125)", () => {
+  it("cancels the queued exact render of a voice a variant covered, once its window has passed", async () => {
+    await mountArmed();
+    const deck = stand("staging-deck-6x4", 0, 0);
+    act(() => { carryFurniture([deck.id], 0.6, 0); });
+    await settle();
+    renderer.renders("ahead")[0]?.answer(20);
+    await settle();
+    await frames(3);
+    act(() => { releaseFurniture([deck.id]); });
+    await settle();
+    const [exact] = renderer.pending("exact");
+    expect(exact).toBeDefined();
+    await frames(8);
+    expect(plays().map((played) => played.voice.tap?.played)).toEqual(["variant"]);
+    await frames(6);
+    expect(exact?.state, "no render runs for a voice already heard").toBe("cancelled");
+  });
+
+  it.each(["the page hidden", "no clock"] as const)("cancels the queued exact render of a landing that cannot sound at its contact: %s", async (why) => {
+    await mountArmed();
+    await place("chiavari-chair", 2, 1);
+    const [exact] = renderer.pending("exact");
+    expect(exact).toBeDefined();
+    if (why === "the page hidden") hiddenState.hidden = true;
+    else registry.rate = null;
+    await frames(6);
+    expect(plays()).toEqual([]);
+    expect(exact?.state).toBe("cancelled");
+  });
+
+  it("cancels the queued exact render of a landing the room cannot hear at its contact", async () => {
+    await mountArmed();
+    await place("chiavari-chair", 2, 1);
+    const [exact] = renderer.pending("exact");
+    expect(exact).toBeDefined();
+    vi.spyOn(SetDownRoom.prototype, "contact").mockReturnValueOnce(null);
+    await frames(6);
+    expect(plays()).toEqual([]);
+    expect(exact?.state).toBe("cancelled");
+  });
+});
+
 // --- A cascade on a Worker running one job at a time (R105) -----------------------------------
 
 describe("a cascade's voices on a Worker running one job at a time (R105)", () => {
@@ -2306,18 +2352,53 @@ describe("the adaptive render policy (R100)", () => {
     expect(renderer.pending("ahead", "light")).toHaveLength(1);
   });
 
-  it("cancels a piece's render ahead when it is put back down (condition 2)", async () => {
+  it("on a Worker running one job at a time, cancels a queued render ahead when its piece is put back down, and leaves a running one, which finishes, is kept as a variant and plays, the exact render running next (condition 2, R127)", async () => {
     localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "ahead", table: "exact" }));
+    renderer.oneAtATime = true;
     await mountArmed();
+    // The room's tail runs first, so the first chair's render ahead waits in the queue.
+    const [tail] = renderer.tails();
+    expect(renderer.runningJob).toBe(tail);
     const chair = stand("chiavari-chair", 1, 1);
     act(() => { carryFurniture([chair.id], 1, 0); });
     await settle();
-    const [ahead] = renderer.pending("ahead", "light");
+    const [queued] = renderer.pending("ahead", "light");
+    expect(queued).toBeDefined();
     await frames(3);
     act(() => { releaseFurniture([chair.id]); });
     await settle();
-    expect(ahead?.state).toBe("cancelled");
+    expect(queued?.state, "queued: cancelled").toBe("cancelled");
     expect(renderer.pending("exact")).toHaveLength(1);
+    // The tail, then the chair's exact render, run and answer; so does any tail the room asks for as it settles.
+    tail?.answer();
+    renderer.runningJob?.answer();
+    await settle();
+    await frames(10);
+    pass(300);
+    await settle();
+    for (let job = renderer.runningJob; job !== null; job = renderer.runningJob) {
+      job.answer();
+      await settle();
+    }
+    // Nothing runs now, so the next chair's render ahead runs at once.
+    const second = stand("chiavari-chair", -1, 1);
+    act(() => { carryFurniture([second.id], 1, 0); });
+    await settle();
+    const [running] = renderer.pending("ahead", "light");
+    expect(renderer.runningJob).toBe(running);
+    await frames(3);
+    act(() => { releaseFurniture([second.id]); });
+    await settle();
+    expect(running?.state, "running: it is not cancelled").toBe("pending");
+    const [exact] = renderer.pending("exact");
+    expect(exact).toBeDefined();
+    running?.answer(15);
+    await settle();
+    expect(renderer.runningJob, "the exact render runs next").toBe(exact);
+    await frames(8);
+    const heard = plays().at(-1);
+    expect(heard?.voice.tap).toMatchObject({ played: "variant" });
+    expect(renderedBy.get(heard?.voice.render ?? {}), "the running render, kept as a variant").toBe(running);
   });
 
   it.each([["exact", 0], ["ahead", 1]] as const)("cancels a chair ghost's render ahead when the ghost changes to a round, whose class renders %s, and forgets the chair's ghost (fix-1 Minor 1)", async (tableMode, tableAsks) => {
@@ -2743,6 +2824,21 @@ describe("renders ahead as the piece moves (R102)", () => {
     frame();
     await settle();
   }
+
+  it("builds one render input per class, not one per piece, when a hundred chairs and two decks are taken up together (R120)", async () => {
+    await mountArmed();
+    const ids = [
+      ...Array.from({ length: 100 }, (_, i) => stand("chiavari-chair", -10 + (i % 20), -4 + Math.floor(i / 20)).id),
+      stand("staging-deck-6x4", 8, 6).id,
+      stand("staging-deck-6x4", -8, 6).id,
+    ];
+    const built = vi.mocked(voiceInput).mock.calls.length;
+    act(() => { carryFurniture(ids, 1, 0); });
+    await settle();
+    expect(vi.mocked(voiceInput).mock.calls.length - built, "one for the chairs, one for the decks").toBe(2);
+    expect(renderer.pending("ahead", "light")).toHaveLength(1);
+    expect(renderer.pending("ahead", "heavy")).toHaveLength(1);
+  });
 
   it("asks a carried chair's again once it is more than a metre from where the last was taken, and not before", async () => {
     await mountArmed();
