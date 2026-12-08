@@ -10,8 +10,11 @@
 // script is in with the number of paths changed since it: the tree a dev
 // server started from this checkout serves. The Grand Hall's summary is
 // summary-<profile>-<mood>.json; a room's (`--space`) is
-// summary-<profile>-<space>.json, as no mood is applied to it. The script
-// exits 1 if the page threw an uncaught error.
+// summary-<profile>-<space>.json, as no mood is applied to it; it also says
+// which survey was drawn: the folder and the revision given here (null where
+// one was left to the page), and the folder and the revision the page asked
+// the record at, read from its request. The script exits 1 if the page threw
+// an uncaught error.
 //   node scripts/planner-lab.mjs --base http://127.0.0.1:5213 --out <folder> \
 //     [--profile desktop|tablet|phone|off] [--mood daylight|evening|candlelight] \
 //     [--views room,plan,eye] [--frames 120] [--guests 160] [--channel chromium|chrome]
@@ -114,6 +117,11 @@ const browser = await chromium.launch({
 });
 // The moods are the Grand Hall's own light: a room shown by `--space` has none applied, and its summary says so.
 const summary = { base: BASE, ...checkout(), profile: PROFILE, mood: SPACE === "" ? MOOD : null, guests: GUESTS, captures: [], frames: null, drawnBy: null, pageErrors: [], console: [] };
+// A room's summary also says which survey was drawn: what was given here (null where it was left to the page),
+// and what the page then asked the record at (read from its request, below; null if it asked for none).
+if (SPACE !== "") {
+  Object.assign(summary, { roomsBase: ROOMS_BASE === "" ? null : ROOMS_BASE, roomsRev: ROOMS_REV === "" ? null : ROOMS_REV, recordAskedFrom: null, recordAskedAt: null });
+}
 console.log(`checkout: ${summary.commit ?? "unknown (git could not say)"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : ""}`);
 try {
   const context = await browser.newContext(device);
@@ -127,6 +135,15 @@ try {
     const type = message.type();
     if (type === "error" || type === "warning") summary.console.push({ type, text: message.text() });
   });
+  // The folder and the revision the page asks a room's record at: those given here, or its own choice where one
+  // was left out (the registry's for a listed room, else revision 1). Read from the request, so the summary says
+  // what was drawn whatever the registry of this checkout says.
+  page.on("request", (request) => {
+    const asked = new URL(request.url());
+    if (SPACE === "" || !asked.pathname.endsWith("/survey.json")) return;
+    summary.recordAskedFrom = asked.pathname.slice(0, -"/survey.json".length);
+    summary.recordAskedAt = asked.searchParams.get("r");
+  });
   const room = SPACE === "" ? "" : `&space=${encodeURIComponent(SPACE)}`;
   const survey = ROOMS_BASE === "" ? "" : `&rooms=surveyed&roomsBase=${encodeURIComponent(ROOMS_BASE)}${ROOMS_REV === "" ? "" : `&roomsRev=${encodeURIComponent(ROOMS_REV)}`}`;
   await page.goto(`${BASE}/dev/planner-lab?render=${PROFILE}&guests=${GUESTS}${room}${survey}`, { waitUntil: "domcontentloaded" });
@@ -136,6 +153,7 @@ try {
     summary.space = SPACE;
     summary.surveyedRoom = await page.evaluate(() => window.__plannerLab.surveyedRoom());
     console.log(`surveyed room: ${JSON.stringify(summary.surveyedRoom)}`);
+    console.log(`survey asked: ${summary.recordAskedFrom ?? "none"}${summary.recordAskedAt === null ? "" : ` at revision ${summary.recordAskedAt}`}`);
   }
   // The backend and GPU of the planner's own renderer, not of an adapter asked for here: that
   // would say only that WebGPU could be had, whatever drew the scene.

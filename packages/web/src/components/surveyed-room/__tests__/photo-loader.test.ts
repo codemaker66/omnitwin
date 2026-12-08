@@ -2,6 +2,12 @@ import { createHash, webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PhotographLoader, type PhotographRequest } from "../photo-loader.js";
 
+// What a loader reports of a file it refuses (file-hash.ts) is caught here, not sent.
+const reports = vi.hoisted(() => ({
+  reportFailure: vi.fn<(kind: string, tags?: Readonly<Record<string, string | number | undefined>>, each?: string) => void>(),
+}));
+vi.mock("../../../observability/failure-reports.js", () => reports);
+
 // The loader's two doors to the browser are stood in for: the fetch that
 // brings a picture's bytes, and the decode that makes an image of them.
 type FetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -51,6 +57,7 @@ function messageOf(error: unknown): string {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  reports.reportFailure.mockClear();
 });
 
 describe("PhotographLoader", () => {
@@ -134,6 +141,31 @@ describe("PhotographLoader", () => {
     const broken = await settled(new PhotographLoader(OPTIONS), PICTURE);
     expect(broken.image).toBeNull();
     expect(messageOf(broken.error)).toBe("The source image could not be decoded.");
+  });
+
+  it("reports a picture it refuses, by its size or by its SHA-256, and none it could not fetch, find or decode", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    const listed: PhotographRequest = { ...PICTURE, sha256: hashOf(bytes(5)) };
+    // Never arrived; not found; arrived whole, and not a picture a browser can decode: none of them is a refusal.
+    vi.stubGlobal("fetch", vi.fn<FetchFn>(() => Promise.reject(new TypeError("Failed to fetch"))));
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toBe("Failed to fetch");
+    serve(() => "<!doctype html><title>Not found</title>", { status: 404 });
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toContain("HTTP 404");
+    serve(() => bytes(5));
+    vi.stubGlobal("createImageBitmap", vi.fn<DecodeFn>(() => Promise.reject(new Error("The source image could not be decoded."))));
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toBe("The source image could not be decoded.");
+    expect(reports.reportFailure).not.toHaveBeenCalled();
+
+    // Another size; then the listed size and other bytes. Each is told with what was found and what is listed.
+    serve(() => bytes(6));
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toContain("is 6 bytes but the record lists 5");
+    const other = new Uint8Array(5).fill(8);
+    serve(() => other);
+    expect(messageOf((await settled(new PhotographLoader(OPTIONS), listed)).error)).toContain("has the SHA-256");
+    expect(reports.reportFailure.mock.calls).toEqual([
+      ["survey-file-refused", { file: "thing-counter.webp", reason: "size", found: 6, listed: 5, asked: PICTURE.url }, PICTURE.url],
+      ["survey-file-refused", { file: "thing-counter.webp", reason: "hash", found: hashOf(other), listed: hashOf(bytes(5)), asked: PICTURE.url }, PICTURE.url],
+    ]);
   });
 
   it("holds a picture to the SHA-256 its record lists, and refuses other bytes of the listed size undecoded", async () => {

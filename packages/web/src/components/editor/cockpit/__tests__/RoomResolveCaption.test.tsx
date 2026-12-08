@@ -101,10 +101,10 @@ describe("RoomResolveCaption for another room drawn as surveyed", () => {
     act(() => { useSurveyedRoomStore.getState().publish(drawn); });
     expect(caption.getAttribute("data-visible")).toBe("false");
     expect(container.querySelector("[data-activity-indicator]")).toBeNull();
-    act(() => { useSurveyedRoomStore.getState().reportPhotos({ expected: 3, settled: 1, failed: 0 }); });
+    act(() => { useSurveyedRoomStore.getState().reportPhotos({ expected: 3, settled: 1, failed: 0, failures: [] }); });
     expect(caption.textContent).toContain("Loading the Saloon's photographs · 1 of 3");
     expect(container.querySelector("[data-activity-indicator]")).not.toBeNull();
-    act(() => { useSurveyedRoomStore.getState().reportPhotos({ expected: 3, settled: 3, failed: 0 }); });
+    act(() => { useSurveyedRoomStore.getState().reportPhotos({ expected: 3, settled: 3, failed: 0, failures: [] }); });
     expect(caption.getAttribute("data-visible")).toBe("false");
     expect(container.querySelector("[data-activity-indicator]")).toBeNull();
   });
@@ -118,7 +118,7 @@ describe("RoomResolveCaption for another room drawn as surveyed", () => {
     expect(container.querySelector("[data-activity-indicator]")).toBeNull();
     act(() => {
       useSurveyedRoomStore.getState().publish(drawn);
-      useSurveyedRoomStore.getState().reportPhotos({ expected: 3, settled: 3, failed: 1 });
+      useSurveyedRoomStore.getState().reportPhotos({ expected: 3, settled: 3, failed: 1, failures: [{ file: "floor-1463.webp", detail: "floor-1463.webp: HTTP 404" }] });
     });
     expect(caption.textContent).toContain("Some of the Saloon's photographs could not load");
     expect(container.querySelector("[data-activity-indicator]")).toBeNull();

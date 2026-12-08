@@ -17,7 +17,8 @@
 //
 // The record carries no average colours, so every placeholder is the same
 // tone; a photograph that fails to load leaves its surface in it, and the
-// caller is told (SurveyedRoomModel counts it as failed, never as loaded).
+// caller is told, with the reason in the loader's own words (SurveyedRoomModel
+// counts it as failed, never as loaded, and keeps why).
 // So does one that is not the size, or has not the SHA-256, its record lists
 // (photo-loader.ts): it is not the picture that record was published with,
 // and is never decoded.
@@ -159,6 +160,12 @@ function placeOf(source: RoomPhotoSource): string {
   return source.kind === "thing" ? thingPlace(source.thing) : source.kind;
 }
 
+/** Why a photograph could not be used, as its loader says it; a failure that says nothing is told as that. */
+function whyOf(error: unknown): string {
+  if (error instanceof Error && error.message.length > 0) return error.message;
+  return typeof error === "string" && error.length > 0 ? error : "it could not be loaded, and its loader did not say why";
+}
+
 export class RoomPhotos {
   /** Each photograph's place: a surface's by its kind, a thing's by its id (thingPlace). */
   private readonly places = new Map<string, PhotoPlace>();
@@ -198,9 +205,11 @@ export class RoomPhotos {
 
   /**
    * Loads each photograph; `onSettled` runs as each arrives or fails, never
-   * after dispose, nor after a later load has replaced this one.
+   * after dispose, nor after a later load has replaced this one. For one that
+   * failed it is given why, in the loader's own words (photo-loader.ts): for a
+   * log or a developer, not words for a planner. Null for one that arrived.
    */
-  load(sources: readonly RoomPhotoSource[], onSettled: (source: RoomPhotoSource, loaded: boolean) => void): void {
+  load(sources: readonly RoomPhotoSource[], onSettled: (source: RoomPhotoSource, loaded: boolean, why: string | null) => void): void {
     this.release();
     const generation = this.generation;
     const wanted = (): boolean => this.generation === generation;
@@ -230,11 +239,11 @@ export class RoomPhotos {
         const place = this.place(placeOf(source));
         place.current = image;
         for (const node of place.nodes) node.value = image;
-        onSettled(source, true);
-      }, () => {
+        onSettled(source, true, null);
+      }, (error) => {
         // A photograph that is missing, or is not the one its record lists, leaves its surface, or its thing, in
         // the placeholder's tone. (A request stopped by release() ends here too, and is no longer wanted.)
-        if (wanted()) onSettled(source, false);
+        if (wanted()) onSettled(source, false, whyOf(error));
       });
     }
   }

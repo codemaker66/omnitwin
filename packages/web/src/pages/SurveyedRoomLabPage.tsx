@@ -182,7 +182,7 @@ export function SurveyedRoomLabPage(): ReactElement {
   }, []);
 
   const work = working(state, photos, viewUnavailable);
-  const failedPhotos = photos !== null && photos.settled >= photos.expected ? photos.failed : [];
+  const failedPhotos = photos !== null && photos.settled >= photos.expected ? photos.failures : [];
 
   return (
     <div style={{ position: "fixed", inset: 0, background: GROUND, color: INK, fontFamily: "Inter, sans-serif", fontSize: 13 }}>
@@ -235,7 +235,7 @@ export function SurveyedRoomLabPage(): ReactElement {
 
       {failedPhotos.length > 0 && (
         <p role="status" style={{ position: "absolute", left: 12, bottom: 12, margin: 0 }}>
-          {`${String(failedPhotos.length)} of ${String(photos?.expected ?? 0)} photographs could not be loaded (${failedPhotos.join(", ")}): their surfaces, or the things whose pictures they are, are drawn in a plain tone.`}
+          {`${String(failedPhotos.length)} of ${String(photos?.expected ?? 0)} photographs could not be loaded (${failedPhotos.map((failure) => failure.file).join(", ")}): their surfaces, or the things whose pictures they are, are drawn in a plain tone. Why: ${failedPhotos.map((failure) => (failure.detail.startsWith(failure.file) ? failure.detail : `${failure.file}: ${failure.detail}`)).join("; ")}`}
         </p>
       )}
     </div>

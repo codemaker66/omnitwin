@@ -12,7 +12,7 @@ import { recordWithThings } from "./fixtures/thing-file.js";
 const recorded = vi.hoisted(() => ({
   options: [] as unknown[],
   aborts: 0,
-  loads: [] as { url: string; bytes: number | null; sha256: string | null; onLoad: (bitmap: ImageBitmap) => void; onError: () => void }[],
+  loads: [] as { url: string; bytes: number | null; sha256: string | null; onLoad: (bitmap: ImageBitmap) => void; onError: (error?: unknown) => void }[],
 }));
 
 vi.mock("../photo-loader.js", () => {
@@ -20,7 +20,7 @@ vi.mock("../photo-loader.js", () => {
     constructor(options: unknown) {
       recorded.options.push(options);
     }
-    load(request: { readonly url: string; readonly bytes: number | null; readonly sha256: string | null }, onLoad: (bitmap: ImageBitmap) => void, onError: () => void): void {
+    load(request: { readonly url: string; readonly bytes: number | null; readonly sha256: string | null }, onLoad: (bitmap: ImageBitmap) => void, onError: (error?: unknown) => void): void {
       recorded.loads.push({ url: request.url, bytes: request.bytes, sha256: request.sha256, onLoad, onError });
     }
     abort(): void {
@@ -56,7 +56,7 @@ function bitmap(): { readonly image: ImageBitmap; readonly close: ReturnType<typ
   return { image: { width: 4, height: 4, close }, close };
 }
 
-function loadFor(name: string): { onLoad: (bitmap: ImageBitmap) => void; onError: () => void } {
+function loadFor(name: string): { onLoad: (bitmap: ImageBitmap) => void; onError: (error?: unknown) => void } {
   const entry = recorded.loads.find((load) => load.url.includes(name));
   if (entry === undefined) throw new Error(`no load for ${name}`);
   return entry;
@@ -198,15 +198,21 @@ describe("RoomPhotos", () => {
     photos.dispose();
   });
 
-  it("leaves a surface in its plain tone when its photograph fails, and says so", () => {
+  it("leaves a surface in its plain tone when its photograph fails, and says so, with why", () => {
     const photos = new RoomPhotos();
     const floor = photos.sample("floor", uv());
     const placeholder = floor.value;
-    const settled: [string, boolean][] = [];
-    photos.load(roomPhotoSources(SALOON, ENTRY, 1), (source, loaded) => { settled.push([source.file, loaded]); });
-    loadFor("floor-1463").onError();
+    const settled: [string, boolean, string | null][] = [];
+    photos.load(roomPhotoSources(SALOON, ENTRY, 1), (source, loaded, why) => { settled.push([source.file, loaded, why]); });
+    // Why, in the loader's own words: here a picture that is not the size its record lists.
+    const refused = "floor-1463.webp is 12 bytes but the record lists 380000: it is not the picture this record was published with";
+    loadFor("floor-1463").onError(new Error(refused));
     expect(floor.value).toBe(placeholder);
-    expect(settled).toEqual([["floor-1463.webp", false]]);
+    expect(settled).toEqual([["floor-1463.webp", false, refused]]);
+    // One that arrives has no why; one whose loader says nothing is told as that, and never as loaded.
+    loadFor("walls-4096").onLoad(bitmap().image);
+    loadFor("ceiling-1829").onError();
+    expect(settled.slice(1)).toEqual([["walls-4096.webp", true, null], ["ceiling-1829.webp", false, "it could not be loaded, and its loader did not say why"]]);
     photos.dispose();
   });
 

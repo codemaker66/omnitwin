@@ -1,7 +1,8 @@
+import { createHash, webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { SurveyedRoomEntry } from "../room-registry.js";
 import {
   loadSurveyedRoom,
@@ -15,6 +16,12 @@ import {
 import { grandHallFile, grandHallRecordJson } from "./fixtures/grand-hall-record.js";
 import { encodeReliefFile, flatCeilingEntry, flatWallEntry, type ReliefEntrySource } from "./fixtures/relief-file.js";
 import { addThings, boxThing, encodeThingFile, SALOON_COUNTER, SALOON_PIANO, type RawThing } from "./fixtures/thing-file.js";
+
+// What a loader reports of a file it refuses (file-hash.ts) is caught here, not sent.
+const reports = vi.hoisted(() => ({
+  reportFailure: vi.fn<(kind: string, tags?: Readonly<Record<string, string | number | undefined>>, each?: string) => void>(),
+}));
+vi.mock("../../../observability/failure-reports.js", () => reports);
 
 const SALOON: SurveyedRoomEntry = { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 1 };
 const FIXTURE_TEXT = readFileSync(path.resolve("src/components/surveyed-room/__tests__/fixtures/saloon-survey.fixture.json"), "utf-8");
@@ -35,20 +42,24 @@ function saloonWalls(record: RawSaloon): ReliefEntrySource[] {
   return record.walls.map((wall) => flatWallEntry(wall.reliefId, wall.length, wall.height));
 }
 
+/** A file's entry in a record's `files` as the survey tools write it: its real size and its real SHA-256. */
+function listed(file: ArrayBuffer): { bytes: number; sha256: string } {
+  return { bytes: file.byteLength, sha256: createHash("sha256").update(new Uint8Array(file)).digest("hex") };
+}
+
 interface SaloonFiles {
   readonly record: RawSaloon;
   readonly walls: ArrayBuffer;
   readonly ceiling: ArrayBuffer;
 }
 
-/** The Saloon's three data files, the record listing the reliefs at their real sizes. */
+/** The Saloon's three data files, the record listing the reliefs at their real sizes and SHA-256. */
 function saloonFiles(change: (record: RawSaloon) => void = () => undefined, walls?: ArrayBuffer): SaloonFiles {
   const record = JSON.parse(FIXTURE_TEXT) as RawSaloon;
   const wallsFile = walls ?? encodeReliefFile(saloonWalls(record));
   const ceilingFile = encodeReliefFile([flatCeilingEntry("ceiling", record.ceiling.extent.x, record.ceiling.extent.z)]);
-  const zero = "0".repeat(64);
-  record.files["walls-relief.bin"] = { bytes: wallsFile.byteLength, sha256: zero };
-  record.files["ceiling-relief.bin"] = { bytes: ceilingFile.byteLength, sha256: zero };
+  record.files["walls-relief.bin"] = listed(wallsFile);
+  record.files["ceiling-relief.bin"] = listed(ceilingFile);
   change(record);
   return { record, walls: wallsFile, ceiling: ceilingFile };
 }
@@ -127,9 +138,15 @@ function held(): { readonly answer: Answer; readonly release: (response: Respons
   return { answer, release: (response) => { release(response); }, signal: () => seen };
 }
 
+// As in production, which is served over https: the page can work a SHA-256 out (file-hash.ts).
+beforeEach(() => {
+  vi.stubGlobal("crypto", webcrypto);
+});
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  reports.reportFailure.mockClear();
 });
 
 describe("loading a surveyed room", () => {
@@ -238,6 +255,11 @@ describe("loading a surveyed room", () => {
     ["it is a page, not a relief", saloonFiles, () => new Response("<!doctype html>", { status: 200 }), { reason: "format" }, /not a relief file/],
     ["it leaves a wall out", () => saloonFiles(undefined, withoutAWall()), null, { reason: "format" }, /missing "fire-f-end"/],
     ["it is not the size the record lists", () => saloonFiles((record) => { record.files["walls-relief.bin"] = { bytes: 12, sha256: "0".repeat(64) }; }), null, { reason: "integrity" }, /but the record lists 12/],
+    [
+      // A relief of another build: every entry the record names, the listed size, and other bytes (here, a wall wound the other way).
+      "it is another relief of the size the record lists", saloonFiles, () => new Response(insideOut(), { status: 200 }),
+      { reason: "integrity" }, /^has the SHA-256 [0-9a-f]{64} but the record lists [0-9a-f]{64}: it is not the file this record was published with$/,
+    ],
     ["a wall in it is wound inside out", () => saloonFiles(undefined, insideOut()), null, { reason: "geometry" }, /wall "front"'s relief is wound clockwise/],
     ["a wall in it reaches past its wall's end", () => saloonFiles(undefined, overlong()), null, { reason: "geometry" }, /wall "front"'s relief runs from 0.000 m to 7.508 m along the wall/],
     ["its walls stop short of a flat ceiling", shortOfAFlatCeiling, null, { reason: "geometry" }, /the flat ceiling stands at 5\.515 m but the walls rise to 5\.215 m, more than 5 mm apart/],
@@ -360,10 +382,23 @@ describe("loading a surveyed room's things", () => {
       { reason: "integrity" }, /is 248 bytes but the record lists 252/,
     ],
     [
-      "it is another file of the same size", saloonWithThings, () => new Response(new ArrayBuffer(248), { status: 200 }),
-      { reason: "format" }, /not a thing mesh file/,
+      // The size is the listed one, so it is the SHA-256 that tells it apart: a mesh of another build of the set.
+      "it is another file of the size the record lists", saloonWithThings, () => new Response(spoiled(), { status: 200 }),
+      { reason: "integrity" }, /^has the SHA-256 [0-9a-f]{64} but the record lists [0-9a-f]{64}: it is not the file this record was published with$/,
     ],
-    ["a vertex of it is not a number", saloonWithThings, () => new Response(spoiled(), { status: 200 }), { reason: "format" }, /vertex 0 has a position that is not finite/],
+    [
+      "the record lists another SHA-256 for it", () => saloonWithThings((record) => { record.files["thing-piano.bin"] = { bytes: 248, sha256: zero }; }), null,
+      { reason: "integrity" }, /^has the SHA-256 [0-9a-f]{64} but the record lists 0{64}: /,
+    ],
+    [
+      // What the record lists, by size and by SHA-256, and no mesh at all: the parser's to tell.
+      "the file the record lists is no mesh", () => saloonWithThings((record) => { record.files["thing-piano.bin"] = listed(new ArrayBuffer(248)); }),
+      () => new Response(new ArrayBuffer(248), { status: 200 }), { reason: "format" }, /not a thing mesh file/,
+    ],
+    [
+      "a vertex of the file the record lists is not a number", () => saloonWithThings((record) => { record.files["thing-piano.bin"] = listed(spoiled()); }),
+      () => new Response(spoiled(), { status: 200 }), { reason: "format" }, /vertex 0 has a position that is not finite/,
+    ],
     [
       "it holds other counts than the record says",
       () => saloonWithThings((record) => {
@@ -403,8 +438,10 @@ describe("loading a surveyed room's things", () => {
       /^thing "piano"'s mesh starts at 0\.0000 m along y where the record's bounds start at -0\.0050 m, 5\.00 mm apart: /,
     ],
     [
-      // A box of the piano's counts and so of its size, standing somewhere else: every check before the bounds passes it.
-      "it is another mesh of the same counts, standing elsewhere", saloonWithThings,
+      // A box of the piano's counts and so of its size, standing somewhere else, and listed by the record as the
+      // piano's file: every check before the bounds passes it.
+      "it is another mesh of the same counts, standing elsewhere",
+      () => saloonWithThings((record) => { record.files["thing-piano.bin"] = listed(encodeThingFile(boxThing([0, 0, 0], [1, 1, 1]))); }),
       () => new Response(encodeThingFile(boxThing([0, 0, 0], [1, 1, 1])), { status: 200 }),
       { reason: "geometry" },
       /mesh starts at 0\.0000 m along x where the record's bounds start at 1\.2000 m, 1200\.00 mm apart, and ends at 1\.0000 m along x .* along z .* along z /,
@@ -414,6 +451,77 @@ describe("loading a surveyed room's things", () => {
     const failure = await failureOf(loadSurveyedRoom(SALOON));
     expect(failure).toMatchObject({ file: "thing-piano.bin", url: `${FOLDER}/thing-piano.bin?r=1`, ...expected });
     expect(failure.detail).toMatch(detail);
+  });
+
+  it("reports a mesh or a relief it refuses, by its size or by its SHA-256, and no failure of another kind", async () => {
+    // Not found; never arrived; the file the record lists, and no mesh: none of them is a refusal.
+    serveThings(saloonWithThings(), { "thing-piano.bin": () => new Response("not found", { status: 404 }) });
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("http");
+    serveThings(saloonWithThings(), { "thing-piano.bin": () => Promise.reject(new TypeError("Failed to fetch")) });
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("network");
+    serveThings(
+      saloonWithThings((record) => { record.files["thing-piano.bin"] = listed(new ArrayBuffer(248)); }),
+      { "thing-piano.bin": () => new Response(new ArrayBuffer(248), { status: 200 }) },
+    );
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("format");
+    expect(reports.reportFailure).not.toHaveBeenCalled();
+
+    // The piano's mesh cut short: its size. The same mesh with one number changed: its SHA-256.
+    serveThings(saloonWithThings(), { "thing-piano.bin": () => new Response(meshFile("thing-piano.bin").slice(0, 100), { status: 200 }) });
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
+    serveThings(saloonWithThings(), { "thing-piano.bin": () => new Response(spoiled(), { status: 200 }) });
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
+    // The walls' relief as built, where the record lists another SHA-256 for it.
+    const relief = saloonFiles().walls;
+    serveSaloon(saloonFiles((record) => { record.files["walls-relief.bin"] = { bytes: relief.byteLength, sha256: zero }; }));
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
+
+    const piano = `${FOLDER}/thing-piano.bin?r=1`;
+    const walls = `${FOLDER}/walls-relief.bin?r=1`;
+    expect(reports.reportFailure.mock.calls).toEqual([
+      ["survey-file-refused", { file: "thing-piano.bin", reason: "size", found: 100, listed: 248, asked: piano }, piano],
+      [
+        "survey-file-refused",
+        { file: "thing-piano.bin", reason: "hash", found: listed(spoiled()).sha256, listed: listed(meshFile("thing-piano.bin")).sha256, asked: piano },
+        piano,
+      ],
+      ["survey-file-refused", { file: "walls-relief.bin", reason: "hash", found: listed(relief).sha256, listed: zero, asked: walls }, walls],
+    ]);
+  });
+
+  it("holds a file to its size alone where the page cannot work a SHA-256 out, and says what the parser finds", async () => {
+    // No SubtleCrypto, as on a development server reached by another name over plain http (file-hash.ts).
+    vi.stubGlobal("crypto", {});
+    serveThings(saloonWithThings(), { "thing-piano.bin": () => new Response(spoiled(), { status: 200 }) });
+    const failure = await failureOf(loadSurveyedRoom(SALOON));
+    expect(failure).toMatchObject({ file: "thing-piano.bin", reason: "format" });
+    expect(failure.detail).toMatch(/vertex 0 has a position that is not finite/);
+  });
+
+  it("loads the room there, its files held to their sizes", async () => {
+    vi.stubGlobal("crypto", {});
+    serveThings(saloonWithThings());
+    const room = await loadSurveyedRoom(SALOON);
+    expect(room.things.map((thing) => thing.id)).toEqual(["piano", "counter"]);
+  });
+
+  it("ends in the abort, not in a failure, when the load is stopped while a file's SHA-256 is being worked out", async () => {
+    let asked = 0;
+    let finish: (digest: ArrayBuffer) => void = () => undefined;
+    const digest = vi.fn(() => {
+      asked += 1;
+      return new Promise<ArrayBuffer>((resolve) => { finish = resolve; });
+    });
+    vi.stubGlobal("crypto", { subtle: { digest } });
+    serveThings(saloonWithThings());
+    const controller = new AbortController();
+    const pending = loadSurveyedRoom(SALOON, controller.signal);
+    await waitFor(() => { expect(asked).toBeGreaterThan(0); });
+    controller.abort();
+    finish(new ArrayBuffer(32));
+    const outcome = await pending.then(() => "loaded", (error: unknown) => error);
+    expect(outcome).toBe(controller.signal.reason);
+    expect(outcome).not.toBeInstanceOf(SurveyedRoomLoadError);
   });
 
   // A tenth of a millimetre is far more than writing a float32 as text moves it; nine tenths is still inside the
