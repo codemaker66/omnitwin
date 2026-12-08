@@ -35,8 +35,9 @@ on Linux and macOS) stops the run the same way: it interrupts the session and wa
 books the platform's figure once it has stopped; a session it has to archive is booked at its
 whole budget as unknown. One press that reaches the launcher twice (from the terminal and from
 pnpm, on Linux and macOS) counts once. A second press, or closing the window, books the session at
-once at its whole budget as unknown, sends it one interrupt and exits within 2 s; a session the
-interrupt does not reach runs on until it stops or reaches its budget. On Linux and macOS a second
+once at its whole budget as unknown, then interrupts the session (the at-once interrupt, and the
+deadline path's) and exits within 2 s; a session the interrupts do not reach runs on until it stops
+or reaches its budget. On Linux and macOS a second
 Ctrl-C makes pnpm send the launcher a SIGTERM, so a quick double press books at once there. On
 Windows pnpm may give the prompt back before the launcher has finished: keep the window open until
 it says the run has stopped, and do not press Ctrl-C at that prompt, which still reaches the

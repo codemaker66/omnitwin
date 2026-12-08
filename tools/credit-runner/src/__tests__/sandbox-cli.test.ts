@@ -61,10 +61,11 @@ describe("the CLI's own words", () => {
     // The same-press rule covers one press delivered twice, and nothing else.
     expect(said).toContain("One press that reaches the launcher twice (from the terminal and from pnpm, on Linux and macOS) counts once.");
     expect(said).not.toContain("A repeat of the same key within 2 s is the same press.");
-    // The at-once path books first, then interrupts the session once, then exits.
+    // The at-once path books first, then interrupts the session (its own interrupt and the deadline path's), then exits.
     expect(said).toContain(
-      "A second press, or closing the window, books the session at once at its whole budget as unknown, sends it one interrupt and exits within 2 s; a session the interrupt does not reach runs on until it stops or reaches its budget.",
+      "A second press, or closing the window, books the session at once at its whole budget as unknown, then interrupts the session (the at-once interrupt, and the deadline path's) and exits within 2 s; a session the interrupts do not reach runs on until it stops or reaches its budget.",
     );
+    expect(said).not.toContain("sends it one interrupt");
     // pnpm 9's second Ctrl-C sends the launcher SIGTERM on Linux and macOS (its procKill), another stop signal.
     expect(said).toContain("On Linux and macOS a second Ctrl-C makes pnpm send the launcher a SIGTERM, so a quick double press books at once there.");
     // On Windows pnpm gives the prompt back at once on Ctrl-C, while the launcher is still stopping the session.
