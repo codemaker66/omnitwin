@@ -27,6 +27,7 @@ import { presentDelayFor, setDownStartTime, type AudioClock } from "../../../lib
 import { landingHeard, settleSpeedFor, voiceInput } from "../../../lib/set-down/voice.js";
 import {
   SetDownCancelled,
+  SetDownRendererBroken,
   type SetDownPriority,
   type SetDownRendered,
   type SetDownRenderer,
@@ -230,11 +231,47 @@ class FakeRenderer implements SetDownRenderer {
   ready = true;
   /** Thrown by the next cancel or tail call, as a client in a bad state might throw. */
   failNext: { cancel?: Error; tail?: Error } = {};
+  /**
+   * As the real client runs its Worker: one job at a time, exact renders before
+   * renders ahead and tails, each in the order asked, the running one never
+   * cancelled (R127). Off, every pending job counts as queued.
+   */
+  oneAtATime = false;
+  private running: FakeJob | null = null;
+  private brokenBy: SetDownRendererBroken | null = null;
   private readonly rejectors = new Map<FakeJob, (reason: Error) => void>();
 
-  get broken(): boolean { return false; }
+  /** `onBreak` hears its break once, as the real client's does. */
+  constructor(private readonly onBreak?: (error: Error) => void) {}
+
+  get broken(): boolean { return this.brokenBy !== null; }
+
+  /** The job its Worker is running, with `oneAtATime`. */
+  get runningJob(): FakeJob | null { return this.running; }
+
+  /** Its Worker stops: every pending job rejects, as do later calls, and the client hears it once. */
+  breakDown(): void {
+    if (this.brokenBy !== null) return;
+    const error = new SetDownRendererBroken("The set-down Worker stopped: a test broke it");
+    this.brokenBy = error;
+    for (const job of this.jobs) {
+      if (job.state !== "pending") continue;
+      job.state = "answered";
+      this.rejectors.get(job)?.(error);
+      this.rejectors.delete(job);
+    }
+    this.onBreak?.(error);
+  }
+
+  /** The next job runs once the one running is over. */
+  private pump(): void {
+    if (!this.oneAtATime || this.running?.state === "pending") return;
+    const pending = this.jobs.filter((job) => job.state === "pending");
+    this.running = pending.find((job) => job.priority === "exact") ?? pending[0] ?? null;
+  }
 
   render(input: SetDownInput, priority: SetDownPriority, key: string): Promise<SetDownRendered> {
+    if (this.brokenBy !== null) return Promise.reject(new SetDownRendererBroken("The set-down renderer is broken", { cause: this.brokenBy }));
     return new Promise((resolve, reject) => {
       const job: FakeJob = {
         kind: "render", priority, key, input, rt: null, options: null, state: "pending",
@@ -243,11 +280,13 @@ class FakeRenderer implements SetDownRenderer {
           job.state = "answered";
           this.rejectors.get(job)?.(new Error(`The set-down Worker refused render "${key}"`));
           this.rejectors.delete(job);
+          this.pump();
         },
         answer: (workMs = 8) => {
           if (job.state !== "pending") return;
           job.state = "answered";
           this.rejectors.delete(job);
+          this.pump();
           const length = 480;
           // A direct-only render: a steady source panned on the engine's own law to the angle it was asked for.
           const [toLeft, toRight] = panGains(input.direct.azimuthRad);
@@ -266,6 +305,7 @@ class FakeRenderer implements SetDownRenderer {
       };
       this.jobs.push(job);
       this.rejectors.set(job, reject);
+      this.pump();
     });
   }
 
@@ -275,6 +315,7 @@ class FakeRenderer implements SetDownRenderer {
       delete this.failNext.tail;
       throw fault;
     }
+    if (this.brokenBy !== null) return Promise.reject(new SetDownRendererBroken("The set-down renderer is broken", { cause: this.brokenBy }));
     return new Promise((resolve, reject) => {
       const job: FakeJob = {
         kind: "tail", priority: "tail", key, input: null, rt, options, state: "pending",
@@ -283,11 +324,13 @@ class FakeRenderer implements SetDownRenderer {
           if (job.state !== "pending") return;
           job.state = "answered";
           this.rejectors.delete(job);
+          this.pump();
           resolve({ left: new Float32Array(64), right: new Float32Array(64), sampleRate: options.sampleRate, workMs });
         },
       };
       this.jobs.push(job);
       this.rejectors.set(job, reject);
+      this.pump();
     });
   }
 
@@ -298,16 +341,19 @@ class FakeRenderer implements SetDownRenderer {
       throw fault;
     }
     for (const job of this.jobs) {
-      if (job.state !== "pending" || !matches(job.key)) continue;
+      if (job.state !== "pending" || !matches(job.key) || (this.oneAtATime && job === this.running)) continue;
       job.state = "cancelled";
       this.cancelled.push(job.key);
       this.rejectors.get(job)?.(new SetDownCancelled("cancelled", job.key));
       this.rejectors.delete(job);
     }
+    this.pump();
   }
 
   dispose(): void {
     this.disposed = true;
+    // Every pending job is dropped, the running one too, as the real client's dispose drops them.
+    this.oneAtATime = false;
     this.cancel(() => true);
   }
 
@@ -698,6 +744,139 @@ describe("the shell and its driver (R78)", () => {
     expect(registry.settings.size).toBe(0);
     expect(renderer.disposed).toBe(true);
     expect(vi.getTimerCount(), "only the root's own disposal: no settle or wait left running").toBe(rootTimers);
+  });
+});
+
+// --- The Worker's life (R119, R122) ---------------------------------------------------------------
+
+describe("the Worker's life (R119)", () => {
+  function soundSettingChanged(): void {
+    act(() => { for (const listener of [...registry.settings]) listener(); });
+  }
+
+  it("makes no Worker while sound is Off, at arming or after, and makes it, with the room's tail, when sound comes back on", async () => {
+    let made = 0;
+    __setSetDownRendererFactoryForTests(() => { made += 1; return renderer; });
+    // Shift M as the first key, or Off chosen before the first press: the driver loads at arming, sound already Off.
+    registry.mode = "off";
+    await mountArmed();
+    expect(made).toBe(0);
+    pass(5_000);
+    await settle();
+    expect(made).toBe(0);
+    registry.mode = "quiet";
+    soundSettingChanged();
+    await settle();
+    expect(made).toBe(1);
+    expect(renderer.tails()).toHaveLength(1);
+  });
+
+  it("disposes the Worker when sound goes Off, dropping its jobs, and makes a new one when sound comes back on", async () => {
+    const made: FakeRenderer[] = [];
+    __setSetDownRendererFactoryForTests(() => {
+      const next = new FakeRenderer();
+      made.push(next);
+      return next;
+    });
+    await mountArmed();
+    expect(made).toHaveLength(1);
+    await place("chiavari-chair", 2, 1);
+    const first = made[0];
+    expect(first?.pending("exact")).toHaveLength(1);
+    registry.mode = "off";
+    soundSettingChanged();
+    expect(first?.disposed).toBe(true);
+    expect(first?.renders("exact")[0]?.state).toBe("cancelled");
+    await frames(10);
+    expect(plays()).toEqual([]);
+    registry.mode = "quiet";
+    soundSettingChanged();
+    await settle();
+    expect(made).toHaveLength(2);
+    const second = made[1];
+    expect(second?.tails(), "the room's tail is asked of the new one").toHaveLength(1);
+    await place("chiavari-chair", -2, 1);
+    expect(second?.renders("exact")).toHaveLength(1);
+    for (const job of second?.renders() ?? []) job.answer();
+    await settle();
+    await frames(6);
+    expect(plays()).toHaveLength(1);
+  });
+});
+
+describe("a Worker that breaks (R122)", () => {
+  let reported: ReturnType<typeof vi.fn>;
+  let made: FakeRenderer[];
+
+  beforeEach(() => {
+    reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    made = [];
+    __setSetDownRendererFactoryForTests((onBreak) => {
+      const next = new FakeRenderer(onBreak);
+      made.push(next);
+      return next;
+    });
+  });
+
+  it("is made again once, 3 s after it broke, and set-downs sound on the new one", async () => {
+    await mountArmed();
+    made[0]?.breakDown();
+    await settle();
+    expect(reported).toHaveBeenCalledOnce();
+    pass(2_999);
+    await settle();
+    expect(made).toHaveLength(1);
+    pass(1);
+    await settle();
+    expect(made).toHaveLength(2);
+    expect(made[0]?.disposed).toBe(true);
+    expect(made[1]?.tails(), "the room's tail is asked of the new one").toHaveLength(1);
+    await place("chiavari-chair", 2, 1);
+    for (const job of made[1]?.renders() ?? []) job.answer();
+    await settle();
+    await frames(6);
+    expect(plays()).toHaveLength(1);
+    expect(reported).toHaveBeenCalledOnce();
+  });
+
+  it("gives up for the page's life when the one made again breaks too, reporting each break once, even when sound is turned Off and on", async () => {
+    await mountArmed();
+    made[0]?.breakDown();
+    await settle();
+    pass(3_000);
+    await settle();
+    expect(made).toHaveLength(2);
+    made[1]?.breakDown();
+    await settle();
+    expect(reported).toHaveBeenCalledTimes(2);
+    pass(60_000);
+    await settle();
+    registry.mode = "off";
+    act(() => { for (const listener of [...registry.settings]) listener(); });
+    registry.mode = "quiet";
+    act(() => { for (const listener of [...registry.settings]) listener(); });
+    await settle();
+    expect(made).toHaveLength(2);
+    await place("chiavari-chair", 2, 1);
+    await frames(10);
+    expect(plays()).toEqual([]);
+    expect(reported).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for the page to be shown before making it again", async () => {
+    await mountArmed();
+    made[0]?.breakDown();
+    await settle();
+    hiddenState.hidden = true;
+    pass(10_000);
+    await settle();
+    expect(made).toHaveLength(1);
+    hiddenState.hidden = false;
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(made).toHaveLength(2);
+    expect(made[1]?.tails()).toHaveLength(1);
   });
 });
 

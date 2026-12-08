@@ -428,6 +428,26 @@ describe("a broken Worker fails fast", () => {
     expect(worker.posted).toHaveLength(1);
   });
 
+  it("tells its onBreak once when its Worker breaks, idle or not, with the error that broke it, and never for a dispose (R122)", async () => {
+    const worker = new FakeSetDownWorker();
+    const breaks: unknown[] = [];
+    const renderer = createSetDownRenderer({ createWorker: () => worker, onBreak: (error) => { breaks.push(error); } });
+    if (renderer === null) throw new Error("expected a renderer");
+    renderers.push(renderer);
+    // Nothing pending: a break must still be heard, or the driver could not make it again.
+    worker.onerror?.(new ErrorEvent("error", { message: "out of memory" }));
+    worker.onerror?.(new ErrorEvent("error", { message: "again" }));
+    await flush();
+    expect(breaks).toHaveLength(1);
+    expect(breaks[0]).toBeInstanceOf(SetDownRendererBroken);
+    expect(String(breaks[0])).toMatch(/out of memory/);
+    const quiet = new FakeSetDownWorker();
+    const disposed = createSetDownRenderer({ createWorker: () => quiet, onBreak: (error) => { breaks.push(error); } });
+    disposed?.dispose();
+    quiet.onerror?.(new ErrorEvent("error", { message: "after dispose" }));
+    expect(breaks).toHaveLength(1);
+  });
+
   it("names a script that never ran, whose error carries no message, or no message at all", async () => {
     // A script that fails to load is reported with a plain Event: its message is not even a string.
     const plain = Object.defineProperty(new ErrorEvent("error"), "message", { value: undefined });

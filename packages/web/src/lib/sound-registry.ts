@@ -609,7 +609,11 @@ export function useRoomTone(): RoomTone {
 // Chromium), so the palette's levels are what plays and the limiter only
 // limits. The rare moments also pass through a synthesised hall,
 // 14 dB under the dry sound before their own send level. One context, made
-// inside the first deliberate gesture and suspended after 20 s of silence.
+// inside the first deliberate gesture. It runs only while it may sound: 20 s
+// after it was made or last resumed (by a gesture, a play or a drop's wake)
+// with no sound, it is suspended; turning sound Off suspends it once the
+// master's 30 ms fade is done, and the planner leaving suspends it (R119). A
+// gesture, a play, a wake or sound turned back on resumes it.
 // Nothing plays when Off, before a gesture or in a hidden tab; a sound waits at
 // least 45 ms after itself (longer where its recipe says), no more than eight
 // play in a second, and a burst keeps only its first three within 250 ms.
@@ -905,13 +909,21 @@ function startPlannerSound(graph: PlannerGraph, recipe: PlannerSoundRecipe, atSe
   source.start(atSeconds);
 }
 
-function restartPlannerSilenceTimer(): void {
+/** Suspends the context `afterMs` from now if it is running then: 20 s of silence by default (R119). */
+function restartPlannerSilenceTimer(afterMs = PLANNER_SOUND_SILENCE_SUSPEND_MS): void {
   if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
-  plannerSilenceTimer = window.setTimeout(() => {
-    plannerSilenceTimer = null;
-    if (plannerLive !== null && plannerLive.context.state === "running") void plannerLive.context.suspend();
-  }, PLANNER_SOUND_SILENCE_SUSPEND_MS);
+  plannerSilenceTimer = window.setTimeout(suspendPlannerContext, afterMs);
 }
+
+/** Suspends the context now if it is running, and lets go of the silence timer. */
+function suspendPlannerContext(): void {
+  if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
+  plannerSilenceTimer = null;
+  if (plannerLive !== null && plannerLive.context.state === "running") void plannerLive.context.suspend();
+}
+
+/** Off's suspension waits this long after the mode changes: the master's 30 ms fade, and a margin for it to land. */
+const PLANNER_OFF_SUSPEND_MS = PLANNER_SOUND_MUTE_FADE_SECONDS * 1000 + 50;
 
 /** The one piece of the Audio Session API the planner uses (Safari 16.4+). */
 interface AudioSessionLike {
@@ -939,9 +951,12 @@ function askForAmbientAudioSession(): void {
 }
 
 /**
- * Called inside a deliberate gesture (a press or a key): makes the context, so
- * later sounds may play. Nothing is made while sound is Off. When the context
- * is made, its listeners hear its rate (a room's tail is rendered at it).
+ * Called inside a deliberate gesture (a press, a release or a key): makes the
+ * context, so later sounds may play, or resumes it. Nothing is made or resumed
+ * while sound is Off. When the context is made, its listeners hear its rate (a
+ * room's tail is rendered at it). A context made or resumed here is suspended
+ * again after 20 s with no sound (R119); a gesture on a running context leaves
+ * its timer as it is.
  */
 export function armPlannerSound(): boolean {
   const { mode, level } = getPlannerSoundSettings();
@@ -957,10 +972,16 @@ export function armPlannerSound(): boolean {
     context.onstatechange = observePlannerContext;
     askForAmbientAudioSession();
     if (soundTapWanted()) installSoundTap(context, graph.master);
+    restartPlannerSilenceTimer();
     for (const listener of [...plannerArmedListeners]) tellArmedListener(listener, context.sampleRate);
   }
-  // Suspended, or Safari's "interrupted" (a call took the audio): the gesture resumes it.
-  if (plannerLive.context.state !== "running") void plannerLive.context.resume();
+  // Suspended, or Safari's "interrupted" (a call took the audio): the gesture resumes it. A touch's press is not yet
+  // the page's activation, so a context made there may wait for the release, which arms again (R118); the context
+  // runs, and the limiter's 0.25 s warm-up passes, from the first gesture the browser lets it start on.
+  if (plannerLive.context.state !== "running") {
+    void plannerLive.context.resume();
+    restartPlannerSilenceTimer();
+  }
   return true;
 }
 
@@ -992,15 +1013,26 @@ function tellArmedListener(listener: (sampleRate: number) => void, sampleRate: n
   }
 }
 
-/** While mounted, the first press or key anywhere arms the planner's sound. */
+/**
+ * The gestures that arm the planner's sound. A touch's pointerdown is not the
+ * page's activation, so a context made there starts suspended; its release
+ * (pointerup, or touchend where there are no pointer events) is, and arms it
+ * again, so the context runs from the first touch's release (R118).
+ */
+const PLANNER_ARMING_EVENTS = ["pointerdown", "pointerup", "touchend", "keydown"] as const;
+
+/**
+ * While mounted, the first press, release or key anywhere arms the planner's
+ * sound. Unmounted (the planner left), its context is suspended until the next
+ * gesture (R119).
+ */
 export function usePlannerSoundArming(): void {
   useEffect(() => {
     const arm = (): void => { armPlannerSound(); };
-    window.addEventListener("pointerdown", arm, { capture: true });
-    window.addEventListener("keydown", arm, { capture: true });
+    for (const type of PLANNER_ARMING_EVENTS) window.addEventListener(type, arm, { capture: true });
     return () => {
-      window.removeEventListener("pointerdown", arm, { capture: true });
-      window.removeEventListener("keydown", arm, { capture: true });
+      for (const type of PLANNER_ARMING_EVENTS) window.removeEventListener(type, arm, { capture: true });
+      suspendPlannerContext();
     };
   }, []);
 }
@@ -1014,12 +1046,24 @@ function fadeMasterTo(target: number): void {
   graph.master.gain.linearRampToValueAtTime(target, now + PLANNER_SOUND_MUTE_FADE_SECONDS);
 }
 
+/**
+ * Chooses Off, Quiet or Full. Off fades the master out over 30 ms and then
+ * suspends the context; a mode back on fades it in and resumes the context, to
+ * be suspended again after 20 s with no sound (R119).
+ */
 export function setPlannerSoundMode(mode: PlannerSoundMode): void {
   const current = getPlannerSoundSettings();
   if (current.mode === mode) return;
   if (mode !== "off") plannerLastAudible = mode;
   keepPlannerSoundSettings({ ...current, mode });
   fadeMasterTo(mode === "off" ? 0 : current.level);
+  if (plannerLive === null) return;
+  if (mode === "off") {
+    restartPlannerSilenceTimer(PLANNER_OFF_SUSPEND_MS);
+    return;
+  }
+  if (plannerLive.context.state !== "running") void plannerLive.context.resume();
+  restartPlannerSilenceTimer();
 }
 
 export function setPlannerSoundLevel(level: number): void {

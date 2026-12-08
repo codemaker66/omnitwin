@@ -20,6 +20,7 @@ import {
   PLANNER_SOUND_DEFAULT_LEVEL,
   PLANNER_SOUND_DEFAULT_MODE,
   PLANNER_SOUND_LEVEL_KEY,
+  PLANNER_SOUND_SILENCE_SUSPEND_MS,
   PLANNER_SOUND_STORAGE_KEY,
   PlannerSoundPolicy,
   SOUND_REGISTRY,
@@ -30,8 +31,10 @@ import {
   playPlannerSound,
   setPlannerSoundMode,
   togglePlannerSoundMute,
+  usePlannerSoundArming,
   type PlannerSoundGate,
 } from "../sound-registry.js";
+import { renderHook } from "@testing-library/react";
 
 // ---------------------------------------------------------------------------
 // The planner's sound palette (T-671, slice 3; spec section 9). The renders
@@ -371,6 +374,76 @@ describe("the engine", () => {
     expect(context.state).toBe("running");
     vi.advanceTimersByTime(2);
     expect(context.state).toBe("suspended");
+  });
+
+  // The context's life (R119): it runs only while it may sound, so a visitor who never sets anything down, or
+  // who turns sound Off, keeps no audio running all day.
+
+  it("suspends a context armed with no sound 20 s after arming, not 20 s after each later press (R119)", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    vi.advanceTimersByTime(10_000);
+    armPlannerSound();
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS - 10_001);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(1);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends it again 20 s after a press resumes it, with no sound between (R119)", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+    expect(context.state).toBe("suspended");
+    vi.advanceTimersByTime(60_000);
+    armPlannerSound();
+    expect(context.state, "a later press resumes it").toBe("running");
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS - 1);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(1);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends the context once Shift M, the first key, has faded the master out, and a press while Off wakes nothing (R119)", () => {
+    vi.useFakeTimers();
+    // The key's capture listener arms before the shortcut reads it.
+    armPlannerSound();
+    expect(togglePlannerSoundMute()).toBe("off");
+    vi.advanceTimersByTime(30);
+    expect(context.state, "the 30 ms fade is still landing").toBe("running");
+    vi.advanceTimersByTime(70);
+    expect(context.state).toBe("suspended");
+    expect(armPlannerSound()).toBe(false);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends the context after Off's fade, and resumes it when sound comes back on, for 20 s with no sound (R119)", () => {
+    vi.useFakeTimers();
+    setPlannerSoundMode("full");
+    armPlannerSound();
+    playPlannerSound("planner-cue");
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(100);
+    expect(context.state).toBe("suspended");
+    vi.advanceTimersByTime(60_000);
+    expect(context.state).toBe("suspended");
+    setPlannerSoundMode("quiet");
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS - 1);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(1);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("suspends the context, and leaves no timer, when the planner that armed it unmounts (R119)", () => {
+    vi.useFakeTimers();
+    const { unmount } = renderHook(() => { usePlannerSoundArming(); });
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(made).toBe(1);
+    expect(context.state).toBe("running");
+    unmount();
+    expect(context.state).toBe("suspended");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("keeps the choice on this device, and works when the device keeps nothing", () => {

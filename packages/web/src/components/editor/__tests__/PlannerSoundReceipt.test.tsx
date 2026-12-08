@@ -112,6 +112,15 @@ describe("the Shift M receipt", () => {
     expect(made).toBe(1);
   });
 
+  it("arms it at a release too, a pointerup or a touchend, since a touch's press is not yet the page's activation (R118)", () => {
+    render(<PlannerSoundReceipt />);
+    // The stand-in makes no context, so every arming asks for one.
+    fireEvent.pointerUp(document.body);
+    expect(made).toBe(1);
+    fireEvent.touchEnd(document.body);
+    expect(made).toBe(2);
+  });
+
   it("leaves no timer behind when it unmounts mid-receipt", () => {
     const { unmount } = render(<PlannerSoundReceipt />);
     pressShiftM();

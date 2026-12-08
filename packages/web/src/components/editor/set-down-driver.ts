@@ -75,6 +75,11 @@ import { SetDownRoom, spaceKeyOf } from "./set-down-room.js";
 //   (R89), is dropped. Nothing is asked for before the first gesture, while
 //   sound is Off, in a hidden tab, or where module Workers are refused (R83).
 //   Loads, undo, redo and other people's changes never start a piece down.
+// - The Worker is made at arming while sound is on (R78), and not while it is
+//   Off; turning sound Off disposes it, and turning it on again makes a new one
+//   (R119). One that breaks is made again once, 3 s later while the page is
+//   shown; if that one breaks too, set-downs are silent for the page's life
+//   (R122). Each break is reported once.
 // - Under reduced motion a piece is down at once: its render is asked for at
 //   the announcement and it plays when the render answers (R84).
 // - Every store listener and the frame are shielded: what throws in them is
@@ -117,8 +122,12 @@ export interface SetDownDriver extends FurnitureLandingListener {
   dispose(): void;
 }
 
-type RendererFactory = () => SetDownRenderer | null;
-const workerRenderer: RendererFactory = () => createSetDownRenderer();
+/** After its Worker breaks, the renderer is made again once, this long after, ms (R122). */
+const REMAKE_AFTER_MS = 3_000;
+
+/** Makes the Worker's client; `onBreak` hears, once, the error that broke it (R122). */
+type RendererFactory = (onBreak: (error: Error) => void) => SetDownRenderer | null;
+const workerRenderer: RendererFactory = (onBreak) => createSetDownRenderer({ onBreak });
 let rendererFactory: RendererFactory = workerRenderer;
 
 /** Test seam: a stand-in for the Worker's client, made at arming as the real one is. */
@@ -238,7 +247,11 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
   const policy = new AdaptiveRenderPolicy();
   let renderer: SetDownRenderer | null = null;
   let refused = false;
-  let brokenReported = false;
+  /** The first gesture has made the context, and told its rate. */
+  let armed = false;
+  /** Workers broken this page: the first is made again once, after the second none is (R122). */
+  let breaks = 0;
+  let remake: ReturnType<typeof setTimeout> | null = null;
 
   /** The editor's travels when each piece in hand was taken up: its landing's gesture began then (R87). */
   const takenUpIn = new Map<string, number>();
@@ -279,14 +292,32 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     return epoch;
   };
 
+  /** A render that failed, other than by being cancelled or by its Worker breaking, which `broke` reports. */
   const failed = (error: unknown): void => {
-    if (error instanceof SetDownCancelled) return;
-    if (error instanceof SetDownRendererBroken || renderer?.broken === true) {
-      if (brokenReported) return;
-      brokenReported = true;
-    }
-    reportAsync(new Error("A set-down render failed in the Worker", { cause: error }));
+    if (!(error instanceof SetDownCancelled || error instanceof SetDownRendererBroken)) reportAsync(new Error("A set-down render failed in the Worker", { cause: error }));
   };
+
+  /** The Worker's client, made once the context is, while sound is on, unless the Worker broke twice (R119, R122). */
+  const make = (): void => {
+    if (renderer !== null || refused || !armed || breaks > 1 || getPlannerSoundSettings().mode === "off") return;
+    renderer = rendererFactory(broke);
+    refused = renderer === null;
+  };
+
+  /** Its Worker broke: reported once, and the client made again once, 3 s on, when the page is shown (R122). */
+  function broke(error: Error): void {
+    reportAsync(new Error("The set-down Worker broke", { cause: error }));
+    breaks += 1;
+    if (breaks > 1 || disposed) return;
+    remake = setTimeout(() => {
+      remake = null;
+      if (renderer?.broken === true) {
+        renderer.dispose();
+        renderer = null;
+      }
+      soundChanged();
+    }, REMAKE_AFTER_MS);
+  }
 
   const room = new SetDownRoom({ working, soundAllowed, failed, camera }, useEditorStore.getState().space);
 
@@ -807,25 +838,32 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     }
   });
 
-  // Sound Off or the page hidden makes no tail; on again, or shown, asks for it.
-  const soundChanged = (): void => {
+  // Sound Off or the page hidden makes no tail; on again, or shown, makes the Worker if there is none and asks for
+  // the tail. Sound Off disposes the Worker, dropping its jobs (R119).
+  function soundChanged(): void {
     try {
-      if (soundAllowed()) room.askTail();
-      else room.quiet();
+      if (soundAllowed()) {
+        make();
+        room.askTail();
+        return;
+      }
+      room.quiet();
+      if (getPlannerSoundSettings().mode !== "off") return;
+      renderer?.dispose();
+      renderer = null;
     } catch (error: unknown) {
       reportAsync(error);
     }
-  };
+  }
   const stopSettings = subscribePlannerSound(soundChanged);
   document.addEventListener("visibilitychange", soundChanged);
 
-  // The first gesture makes the context; the Worker starts with it, and the room's tail is made at its rate.
+  // The first gesture makes the context; the Worker starts with it while sound is on (R78, R119), and the room's
+  // tail is made at its rate.
   const stopArmed = subscribePlannerSoundArmed((sampleRate) => {
     if (disposed) return;
-    if (renderer === null && !refused) {
-      renderer = rendererFactory();
-      refused = renderer === null;
-    }
+    armed = true;
+    make();
     if (room.setRate(sampleRate)) ahead.forgetVariants();
   });
 
@@ -886,6 +924,8 @@ export function startSetDownDriver(camera: () => Camera): SetDownDriver {
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (remake !== null) clearTimeout(remake);
+      remake = null;
       stopEditor();
       stopPlacement();
       stopCatalogue();

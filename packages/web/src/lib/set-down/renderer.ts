@@ -18,7 +18,8 @@
 //   is ready within LOAD_WITHIN_MS, or a running job not answered within
 //   ANSWER_WITHIN_MS, rejects every pending job with SetDownRendererBroken
 //   naming the cause; the renderer is then broken, its Worker terminated, and
-//   later calls reject at once.
+//   later calls reject at once. `onBreak` hears the break once, with or
+//   without a job pending, so its owner can make a new one (R122).
 // - The watches count only time the Worker could have worked (ruling R99). A
 //   job's ANSWER_WITHIN_MS starts once the Worker has posted its ready message
 //   (its script loaded and evaluated), so a slow first load on a weak
@@ -163,7 +164,11 @@ function startSetDownWorker(): WorkerLike | null {
  * constructor that throws (a sandboxed frame, a policy against the script). A
  * script that fails to load later breaks the renderer instead.
  */
-export function createSetDownRenderer(options: { readonly createWorker?: () => WorkerLike } = {}): SetDownRenderer | null {
+export function createSetDownRenderer(options: {
+  readonly createWorker?: () => WorkerLike;
+  /** Hears, once, the error that broke the renderer (R122). */
+  readonly onBreak?: (error: SetDownRendererBroken) => void;
+} = {}): SetDownRenderer | null {
   let worker: WorkerLike | null;
   try {
     worker = options.createWorker === undefined ? startSetDownWorker() : options.createWorker();
@@ -171,7 +176,7 @@ export function createSetDownRenderer(options: { readonly createWorker?: () => W
     // Refused outright: no set-downs here, as where module Workers do not run.
     return null;
   }
-  return worker === null ? null : rendererOn(worker);
+  return worker === null ? null : rendererOn(worker, options.onBreak);
 }
 
 interface Waiting {
@@ -201,7 +206,7 @@ function answersAnotherJob(data: unknown, id: number): boolean {
   return isSetDownAnswer(data) && data.id !== null && data.id !== id;
 }
 
-function rendererOn(worker: WorkerLike): SetDownRenderer {
+function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken) => void): SetDownRenderer {
   const exact: Waiting[] = [];
   const ahead: Waiting[] = [];
   let running: Waiting | null = null;
@@ -282,6 +287,7 @@ function rendererOn(worker: WorkerLike): SetDownRenderer {
     brokenBy = error;
     stopWorker();
     for (const waiting of takeAll()) waiting.reject(error);
+    onBreak?.(error);
   };
 
   /** The running job is over: its watch is cleared and the next job may run. */
