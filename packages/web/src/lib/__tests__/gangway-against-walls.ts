@@ -54,6 +54,7 @@ import {
   type Wall,
   type Walls,
 } from "./walls-the-slow-way.js";
+import { drawnPierRuns } from "./drawn-pier-runs.js";
 
 export const SHAPED_ROOMS = ["Robert Adam Room", "Reception Room", "Saloon"] as const;
 
@@ -92,7 +93,7 @@ export function room(name: string): Room {
     walls: geometry.wallPolygon,
     straight,
     sides: straight.map((wall) => sideOfWall(geometry.wallPolygon, wall)),
-    dims: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight),
+    dims: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, drawnPierRuns(name)),
   };
   rooms.set(name, made);
   return made;

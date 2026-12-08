@@ -16,14 +16,17 @@ import {
 // record here is the floor the planner draws for the room, and everything that
 // needs the shape takes it from here:
 //
-//   - the planner's drawn walls (packages/web data/room-geometries) and its
-//     pier runs (packages/web lib/room-floor PIER_RUNS);
+//   - the named entries the planner keeps for each room's presentation
+//     (packages/web data/room-geometries), and the pier runs it applies while
+//     a room's stored outline is this record's (packages/web lib/room-floor
+//     pierRunsFor);
 //   - TRADES_HALL_ROOMS (below) and the API's seed (db/seed.ts);
 //   - the guarded migration that writes the floor into each room's stored row
 //     (spaces.floor_plan_outline), whose literals a test pins to these records.
 //
 // At runtime the stored row is the room: the API judges a placed piece against
-// it (placement-containment.ts), and every sheet, plan and snapshot draws it.
+// it (placement-containment.ts), the planner draws it, and every sheet, plan
+// and snapshot draws it.
 // These records are the text that row was written from, so a later change of
 // shape (the surveyed outlines of T-662) is decided here, in one place, and
 // reaches the row through another guarded migration that names the outline it

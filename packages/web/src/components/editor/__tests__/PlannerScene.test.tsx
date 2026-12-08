@@ -2,7 +2,7 @@ vi.mock("../../scene/NativeCanvas.js", async () => ({ NativeCanvas: (await impor
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFile } from "node:fs/promises";
-import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, SpaceSchema } from "@omnitwin/types";
+import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, SpaceSchema, TRADES_HALL_ROOMS, type FloorPlanPoint } from "@omnitwin/types";
 import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { PerspectiveCamera, Scene, type Camera } from "three";
 import { useChunkArrivals } from "../../../hooks/use-chunk-arrivals.js";
@@ -706,6 +706,22 @@ describe("PlannerScene interior arrival", () => {
     expect(sceneComponent("HallLightRig")).toBeUndefined();
   });
 
+  it("draws another venue's Grand Hall, stored 30 × 12 m, on its own row's walls", () => {
+    venue.tradesHall = false;
+    const id = "00000000-0000-4000-8000-0000000003c0";
+    useEditorStore.setState({ configId: id, space: SpaceSchema.parse({
+      id, venueId: "00000000-0000-4000-8000-000000000099", name: "Grand Hall", slug: "grand-hall",
+      description: null, widthM: "30", lengthM: "12", heightM: "5",
+      floorPlanOutline: [{ x: -15, y: -6 }, { x: 15, y: -6 }, { x: 15, y: 6 }, { x: -15, y: 6 }],
+      meshUrl: null, thumbnailUrl: null, sortOrder: 0,
+      createdAt: "2026-09-06T00:00:00.000Z", updatedAt: "2026-09-06T00:00:00.000Z",
+    }) });
+    render(<PlannerScene />);
+    expect(sceneComponent("RoomMesh")?.props.geometry).toEqual({
+      wallPolygon: [[-15, -6], [15, -6], [15, 6], [-15, 6]], ceilingHeight: 5, features: [], hasDome: false, domeRadius: 0,
+    });
+  });
+
   it("honours a requested planning focus before capture capability arrives", () => {
     chooseGrandHall();
     mockSplat({ roomSlug: "grand-hall", status: "loading" });
@@ -811,5 +827,29 @@ describe("PlannerScene's camera bounds (T-724)", () => {
   it("gives no box when no room is chosen: the camera bounds the hall drawn about its origin", () => {
     render(<PlannerScene />);
     expect(sceneComponent("CameraRig")?.props.footprint).toBeNull();
+  });
+
+  /** Another venue's room named "Grand Hall", stored with this outline; its venue read says another venue. */
+  function chooseOtherVenuesHall(floorPlanOutline: readonly FloorPlanPoint[]): void {
+    venue.tradesHall = false;
+    useEditorStore.setState({ configId: "other-venues-hall", space: SpaceSchema.parse({
+      id: "00000000-0000-4000-8000-000000000725", venueId: "00000000-0000-4000-8000-000000000099",
+      name: "Grand Hall", slug: "grand-hall", description: null, widthM: "30", lengthM: "12", heightM: "5",
+      floorPlanOutline, meshUrl: null, thumbnailUrl: null, sortOrder: 0,
+      createdAt: "2026-12-08T00:00:00.000Z", updatedAt: "2026-12-08T00:00:00.000Z",
+    }) });
+  }
+
+  it("gives another venue's Grand Hall its own outline's box", () => {
+    chooseOtherVenuesHall([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 12 }, { x: 0, y: 12 }]);
+    render(<PlannerScene />);
+    expect(sceneComponent("CameraRig")?.props.footprint).toEqual({ minX: 0, maxX: 30, minZ: 0, maxZ: 12 });
+  });
+
+  it("gives another venue's Grand Hall stored at Trades Hall's recorded outline that row's box, not the scan's walls", () => {
+    // Only the venue read tells this row from Trades Hall's hall: the scan's walls stand 2.5 mm inside it at each end.
+    chooseOtherVenuesHall(TRADES_HALL_ROOMS[0].floorPlanOutline);
+    render(<PlannerScene />);
+    expect(sceneComponent("CameraRig")?.props.footprint).toEqual({ minX: -10.57, maxX: 10.57, minZ: -5.295, maxZ: 5.295 });
   });
 });

@@ -57,7 +57,6 @@ const { useEditorStore } = await import("../../../stores/editor-store.js");
 const { useLayoutTimelinePreviewStore } = await import("../../../stores/layout-timeline-preview-store.js");
 const { useSurveyedRoomStore } = await import("../../../stores/surveyed-room-store.js");
 const { surveyedRoomCaption, surveyedRoomWorking } = await import("../../surveyed-room/room-status.js");
-const { resolveRoomGeometry } = await import("../../../data/room-geometries.js");
 const { computeCameraTarget, computeDefaultCameraPosition } = await import("../../../lib/camera-rig.js");
 const { surveyedRoomOpeningPose } = await import("../../surveyed-room/room-opening-view.js");
 const { HALL_VIEW_POSES } = await import("../../grand-hall/HallViewDirector.js");
@@ -182,7 +181,12 @@ describe("PlannerScene with a surveyed room", () => {
     render(<PlannerScene />);
     await settle();
     expect(drawing()).toEqual(PLAIN_SHELL);
-    expect(sceneComponent("RoomMesh")?.props).toEqual({ geometry: resolveRoomGeometry({ name: "Saloon", heightM: "5.4", floorPlanOutline: [] }), variant: "generic", includeLighting: false });
+    // The room as stored, drawn from its own outline (T-773's third release): the 12 × 7 m row, under the Saloon's 5.4 m ceiling.
+    expect(sceneComponent("RoomMesh")?.props).toEqual({
+      geometry: { wallPolygon: [[-6, -3.5], [6, -3.5], [6, 3.5], [-6, 3.5]], ceilingHeight: 5.4, features: [], hasDome: false, domeRadius: 0 },
+      variant: "generic",
+      includeLighting: false,
+    });
     expect(String(sceneComponent("PlannerScenePrecompiler")?.props.signature)).toContain(":generic:");
     // And opens on the planner's own view of it: no pose of the room's own.
     expect(sceneComponent("CameraRig")?.props.defaultPose).toBeNull();

@@ -8,7 +8,6 @@ import { DEFAULT_PLANNER_ROUND_TABLE_SLUG, PLANNER_CHAIR_BY_EVENT, PLANNER_CHAIR
 import { computeRotatedFootprint } from "../placement.js";
 import {
   INNER_CORNER_CLEARANCE_M,
-  PIER_RUNS,
   bandedWalls,
   discKeepsBand,
   discWithinFloor,
@@ -18,13 +17,15 @@ import {
 } from "../room-floor.js";
 import { banquetSeatsPerTable, createTableGroup, tableGroupPlanningRadius } from "../table-group.js";
 import { footprintInsideWalls, insideWalls, TOUCHING, type Walls } from "./walls-the-slow-way.js";
+import { drawnPierRuns } from "./drawn-pier-runs.js";
+import { TRADES_HALL_ROOM_FLOORS, TRADES_HALL_SHAPED_ROOM_SLUGS } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // T-760. A banquet fill in the Saloon, the Reception Room and the Robert Adam
 // Room keeps the 0.6 m band along every run of wall and comes no nearer than
 // INNER_CORNER_CLEARANCE_M to a pier or step corner (Blake's decision, 26
 // November 2026), nor to the runs of wall that count as piers along their
-// whole length (PIER_RUNS: the Reception Room's step walls, Blake's decision,
+// whole length (pierRunsFor: the Reception Room's step walls, Blake's decision,
 // 28 November 2026), and it leaves no room for one more group: after the fill, a
 // search of the floor finds nowhere another round could stand under the same
 // rules. Where a piece may stand is judged here the slow way (walls sampled a
@@ -64,7 +65,7 @@ function wallsOf(name: string): Walls {
 
 function floorOf(name: string): RoomFloor {
   const geometry = roomGeometries[name];
-  const floor = geometry === undefined ? undefined : roomFloorOf(geometry.wallPolygon);
+  const floor = geometry === undefined ? undefined : roomFloorOf(geometry.wallPolygon, drawnPierRuns(name));
   if (floor === undefined) throw new Error(`${name} has no floor of its own`);
   return floor;
 }
@@ -123,9 +124,9 @@ function wallSamples(walls: Walls, band: number, corner: number, piers: readonly
   return samples;
 }
 
-/** A room's pier runs, as PIER_RUNS names them. */
+/** A room's pier runs, as the planner gives them to the room stored at its drawn floor (pierRunsFor). */
 function piersOf(name: string): readonly number[] {
-  return PIER_RUNS[name] ?? [];
+  return drawnPierRuns(name);
 }
 
 /** Whether a round of `radius` centred at (x, z) stands inside the walls, keeping each sample's clearance from it. */
@@ -207,7 +208,7 @@ describe("the inner corners a fill may come near (INNER_CORNER_CLEARANCE_M)", ()
     expect([...piers].sort((a, b) => a - b)).toEqual([...meeting].sort((a, b) => a - b));
     expect(piers).toHaveLength(4);
     // No other room has pier runs.
-    expect(Object.keys(PIER_RUNS)).toEqual(["Reception Room"]);
+    expect(TRADES_HALL_SHAPED_ROOM_SLUGS.filter((slug) => TRADES_HALL_ROOM_FLOORS[slug].planner.pierRuns.length > 0)).toEqual(["reception-room"]);
     // On the planner's floor, every stretch of a run that is not a step wall keeps the band, but within the band of a corner.
     const floor = floorOf("Reception Room");
     const band = toRenderSpace(BANQUET_CHAIR_CLEARANCE_M);

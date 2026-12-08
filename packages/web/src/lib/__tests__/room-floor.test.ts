@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { TRADES_HALL_ROOM_FLOORS, type FloorPlanPoint } from "@omnitwin/types";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../../constants/scale.js";
 import { resolveRoomGeometry, roomGeometries } from "../../data/room-geometries.js";
 import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
@@ -12,12 +13,15 @@ import {
   floorCentre,
   floorOfOutline,
   mainBodyCentre,
+  NO_PIER_RUNS,
+  pierRunsFor,
   plannerRoomOf,
   rectWithinFloor,
   roomFloorOf,
   type PlannerRoomDimensions,
   type RoomFloor,
 } from "../room-floor.js";
+import { drawnPierRuns } from "./drawn-pier-runs.js";
 
 type Polygon = readonly (readonly [number, number])[];
 
@@ -45,48 +49,67 @@ function floorOf(outline: Polygon): RoomFloor {
 
 describe("which rooms carry a floor", () => {
   it("gives the Grand Hall none: its walls are the rectangle its dimensions already say", () => {
-    expect(roomFloorOf(wallsOf("Grand Hall"))).toBeUndefined();
+    expect(roomFloorOf(wallsOf("Grand Hall"), drawnPierRuns("Grand Hall"))).toBeUndefined();
     // The laser scan's 21.135 m by 10.59 m, 6.7 m high (#391).
-    expect(plannerRoomOf(wallsOf("Grand Hall"), 6.7)).toStrictEqual({ width: 21.135, length: 10.59, height: 6.7 });
-    expect(plannerRoomOf(wallsOf("Grand Hall"), 6.7)).toStrictEqual(GRAND_HALL_RENDER_DIMENSIONS);
+    expect(plannerRoomOf(wallsOf("Grand Hall"), 6.7, drawnPierRuns("Grand Hall"))).toStrictEqual({ width: 21.135, length: 10.59, height: 6.7 });
+    expect(plannerRoomOf(wallsOf("Grand Hall"), 6.7, drawnPierRuns("Grand Hall"))).toStrictEqual(GRAND_HALL_RENDER_DIMENSIONS);
   });
 
   it("gives none to any rectangle centred on the origin, whichever corner it starts from and whichever way round", () => {
-    expect(roomFloorOf(rectangle(-6.7, -5.6, 6.7, 5.6))).toBeUndefined();
-    expect(roomFloorOf(rectangle(-4, -2, 4, 2))).toBeUndefined();
-    expect(roomFloorOf([[4, 2], [4, -2], [-4, -2], [-4, 2]])).toBeUndefined();
+    expect(roomFloorOf(rectangle(-6.7, -5.6, 6.7, 5.6), NO_PIER_RUNS)).toBeUndefined();
+    expect(roomFloorOf(rectangle(-4, -2, 4, 2), NO_PIER_RUNS)).toBeUndefined();
+    expect(roomFloorOf([[4, 2], [4, -2], [-4, -2], [-4, 2]], NO_PIER_RUNS)).toBeUndefined();
   });
 
   it.each(["Robert Adam Room", "Reception Room", "Saloon"])("gives the %s its own walls", (name) => {
-    const floor = roomFloorOf(wallsOf(name));
+    const floor = roomFloorOf(wallsOf(name), drawnPierRuns(name));
     expect(floor?.outline).toEqual(wallsOf(name));
-    expect(roomFloorOf(wallsOf(name))).toBe(floor);
-    expect(plannerRoomOf(wallsOf(name), 3).floor).toBe(floor);
+    expect(roomFloorOf(wallsOf(name), drawnPierRuns(name))).toBe(floor);
+    expect(plannerRoomOf(wallsOf(name), 3, drawnPierRuns(name)).floor).toBe(floor);
   });
 
   it("gives one to a rectangle that is not centred, and to a centred shape that is not a rectangle", () => {
-    expect(roomFloorOf(rectangle(0, 0, 21, 10.5))).toMatchObject({ minX: 0, maxX: 21, minZ: 0, maxZ: 10.5 });
-    expect(roomFloorOf([[-2, -2], [2, -2], [2, 2], [0, 3], [-2, 2]])).toBeDefined();
-    expect(roomFloorOf([[-2, -2], [2, -2], [0, 2]])).toBeDefined();
+    expect(roomFloorOf(rectangle(0, 0, 21, 10.5), NO_PIER_RUNS)).toMatchObject({ minX: 0, maxX: 21, minZ: 0, maxZ: 10.5 });
+    expect(roomFloorOf([[-2, -2], [2, -2], [2, 2], [0, 3], [-2, 2]], NO_PIER_RUNS)).toBeDefined();
+    expect(roomFloorOf([[-2, -2], [2, -2], [0, 2]], NO_PIER_RUNS)).toBeDefined();
   });
 
   it("puts the Robert Adam Room's bounds where its walls are: 2.65 m off the origin", () => {
-    const floor = roomFloorOf(wallsOf("Robert Adam Room"));
+    const floor = roomFloorOf(wallsOf("Robert Adam Room"), drawnPierRuns("Robert Adam Room"));
     expect(floor).toMatchObject({ minX: -5.7, maxX: 5.7, minZ: -3.7 });
     expect(floor?.maxZ).toBeCloseTo(9.0, 9);
     expect(floor === undefined ? null : floorCentre(floor).z).toBeCloseTo(2.65, 9);
-    expect(plannerRoomOf(wallsOf("Robert Adam Room"), 2.18)).toMatchObject({ width: 11.4, height: 2.18 });
+    expect(plannerRoomOf(wallsOf("Robert Adam Room"), 2.18, drawnPierRuns("Robert Adam Room"))).toMatchObject({ width: 11.4, height: 2.18 });
   });
 
   it("carries a floor for a room drawn from its stored outline when that outline starts at a corner", () => {
-    const geometry = resolveRoomGeometry({ name: "Hired Hall", heightM: "4", floorPlanOutline: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 8 }, { x: 0, y: 8 }] });
+    const geometry = resolveRoomGeometry({ name: "Hired Hall", heightM: "4", floorPlanOutline: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 8 }, { x: 0, y: 8 }] }, null);
     if (geometry === null) throw new Error("no geometry");
-    const room = plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight);
+    const room = plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, NO_PIER_RUNS);
     const chair = piece("burgess-turini-18-3");
     expect(room).toMatchObject({ width: 12, length: 8, height: 4 });
     // The box centred on the origin took (−3, −2) for floor and (9, 6) for wall.
     expect(isWithinRoomBounds(9, 6, chair, 0, room)).toBe(true);
     expect(isWithinRoomBounds(-3, -2, chair, 0, room)).toBe(false);
+  });
+});
+
+describe("pier runs by the record (pierRunsFor)", () => {
+  /** The Reception Room's row as the API gives it back: its record's outline through JSON, as [x, z]. */
+  const stored: Polygon = (JSON.parse(JSON.stringify(TRADES_HALL_ROOM_FLOORS["reception-room"].outline)) as FloorPlanPoint[]).map((point) => [point.x, point.y] as const);
+
+  it("gives the Reception Room stored at its record its runs while the venue read is still out, as when it says Trades Hall", () => {
+    expect(pierRunsFor("reception-room", stored, null)).toEqual([2, 3, 5, 6]);
+    expect(pierRunsFor("reception-room", stored, true)).toEqual([2, 3, 5, 6]);
+    expect(pierRunsFor("reception-room", stored, false)).toEqual([]);
+  });
+
+  it("gives none to the record's corners from another start, the other way round, or with the first repeated at the end", () => {
+    const [first, ...rest] = stored;
+    if (first === undefined) throw new Error("no corner");
+    expect(pierRunsFor("reception-room", [...rest, first], true)).toEqual([]);
+    expect(pierRunsFor("reception-room", [...stored].reverse(), true)).toEqual([]);
+    expect(pierRunsFor("reception-room", [...stored, first], true)).toEqual([]);
   });
 });
 
@@ -130,7 +153,7 @@ describe("a footprint on a floor", () => {
 
 describe("the floor's rules on a centred rectangle are the rectangle's own", () => {
   // The Grand Hall never carries a floor. Given one all the same, the walls' rule must say what the rectangle's says.
-  const plain: PlannerRoomDimensions = plannerRoomOf(wallsOf("Grand Hall"), 6.7);
+  const plain: PlannerRoomDimensions = plannerRoomOf(wallsOf("Grand Hall"), 6.7, drawnPierRuns("Grand Hall"));
   const walled: PlannerRoomDimensions = { ...plain, floor: floorOf(wallsOf("Grand Hall")) };
   const poses = [
     { item: piece("burgess-turini-18-3"), rotationY: 0 },
@@ -245,14 +268,14 @@ function wallLines(floor: RoomFloor): readonly [number, number] {
 
 describe("a floor's main body (mainBodyCentre)", () => {
   it("is the Robert Adam Room's upper section, not the middle of its bounds at the step, and the middle of the Saloon's and the Reception Room's bounds", () => {
-    const adam = roomFloorOf(wallsOf("Robert Adam Room"));
+    const adam = roomFloorOf(wallsOf("Robert Adam Room"), drawnPierRuns("Robert Adam Room"));
     if (adam === undefined) throw new Error("the Robert Adam Room has no floor");
     // The upper section runs x -5.7 to 5.7 and z -3.7 to 3.7; the bounds run to z 9.0, their middle at the step.
     expect(mainBodyCentre(adam).x).toBeCloseTo(0, 9);
     expect(mainBodyCentre(adam).z).toBeCloseTo(0, 9);
     expect(floorCentre(adam).z).toBeCloseTo(2.65, 9);
     for (const name of ["Saloon", "Reception Room"]) {
-      const floor = roomFloorOf(wallsOf(name));
+      const floor = roomFloorOf(wallsOf(name), drawnPierRuns(name));
       if (floor === undefined) throw new Error(`${name} has no floor`);
       expect(mainBodyCentre(floor).x, name).toBeCloseTo(floorCentre(floor).x, 9);
       expect(mainBodyCentre(floor).z, name).toBeCloseTo(floorCentre(floor).z, 9);
