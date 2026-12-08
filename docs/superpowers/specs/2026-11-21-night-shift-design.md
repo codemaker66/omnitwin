@@ -1,6 +1,6 @@
 # Night shift: cloud agents that build on API credit, and a board to watch them
 
-Design, 21 November 2026. Status: approved by the owner on 21 November 2026, starting at step 1, with arrangement C (the night book) for the tab. Build plan: `docs/superpowers/plans/2026-11-21-night-shift-conveyor.md`. A sibling plan for the dashboard tab is kept privately.
+Design, 21 November 2026. Status: approved by the owner on 21 November 2026, starting at step 1, with arrangement C (the night book) for the tab. Delivery was revised after that approval by the design's own calls, which the owner can overrule: the PC rebuilds the branch from the returned format-patch files with `git am` in its own clone and never applies the returned diff; the draft pull request says whether the run stayed within its budget instead of carrying the cost; the PC pushes only over https with its token; a change that would need the hardware GPU run is held for a person; and the "My calls" bullet on what the public pull request says of cost was added. Build plan: `docs/superpowers/plans/2026-11-21-night-shift-conveyor.md`. A sibling plan for the dashboard tab is kept privately.
 
 Source tags used below: **official** = Anthropic's own pages, read 21 Nov. **measured** = from our own runs, ledger, code or workflow files. **likely** = matched from evidence but not proven. **inferred** = reasoned, not checked. **untested** = must be tried before it is relied on.
 
