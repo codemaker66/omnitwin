@@ -87,6 +87,55 @@ describe("the adaptive render policy (R100)", () => {
     expect(policy.recordContact("light", MISS)).toBe("exact");
   });
 
+  it("starts the run back to exact renders afresh on every switch: a second cycle stays ahead after 9 on-time contacts (R126)", () => {
+    const policy = new AdaptiveRenderPolicy(() => memoryStorage());
+    policy.recordContact("light", MISS);
+    expect(policy.recordContact("light", MISS)).toBe("ahead");
+    for (let i = 0; i < 9; i++) expect(policy.recordContact("light", ON_TIME)).toBe("ahead");
+    expect(policy.recordContact("light", ON_TIME), "the 10th on-time contact").toBe("exact");
+    policy.recordContact("light", MISS);
+    expect(policy.recordContact("light", MISS), "the second cycle").toBe("ahead");
+    for (let i = 0; i < 9; i++) expect(policy.recordContact("light", ON_TIME), `on-time contact ${String(i + 1)} of the second run`).toBe("ahead");
+    expect(policy.recordContact("light", ON_TIME)).toBe("exact");
+  });
+
+  it("breaks the run at a late contact, however small its Worker time (R126)", () => {
+    const policy = new AdaptiveRenderPolicy(() => memoryStorage());
+    policy.recordContact("light", MISS);
+    policy.recordContact("light", MISS);
+    for (let i = 0; i < 9; i++) policy.recordContact("light", ON_TIME);
+    // Late by its arrival, though its render took only 8 ms of the 83 it had: not on time, so the run is broken.
+    expect(policy.recordContact("light", { timing: "late", workMs: 8, windowMs: 83 })).toBe("ahead");
+    for (let i = 0; i < 9; i++) expect(policy.recordContact("light", ON_TIME)).toBe("ahead");
+    expect(policy.recordContact("light", ON_TIME)).toBe("exact");
+  });
+
+  it("switches on 2 misses within the last 20 contacts and not 21, counted literally (R126)", () => {
+    const within = new AdaptiveRenderPolicy(() => memoryStorage());
+    within.recordContact("table", MISS);
+    for (let i = 0; i < 18; i++) within.recordContact("table", ON_TIME);
+    expect(within.recordContact("table", MISS), "the 20th contact: both misses inside the window").toBe("ahead");
+    const apart = new AdaptiveRenderPolicy(() => memoryStorage());
+    apart.recordContact("table", MISS);
+    for (let i = 0; i < 19; i++) apart.recordContact("table", ON_TIME);
+    expect(apart.recordContact("table", MISS), "the 21st contact: the first miss has left the window").toBe("exact");
+    expect(SWITCH_WINDOW_CONTACTS).toBe(20);
+  });
+
+  it("counts a render as well inside its window at exactly half the time it had, and not above half, counted literally (R126)", () => {
+    const run = (workMs: number): string => {
+      const policy = new AdaptiveRenderPolicy(() => memoryStorage());
+      policy.recordContact("light", MISS);
+      policy.recordContact("light", MISS);
+      for (let i = 0; i < 10; i++) policy.recordContact("light", { timing: "on-time", workMs, windowMs: 80 });
+      return policy.mode("light");
+    };
+    expect(run(40), "40 of 80 ms").toBe("exact");
+    expect(run(40.5), "40.5 of 80 ms").toBe("ahead");
+    expect(WELL_INSIDE_SHARE).toBe(0.5);
+    expect(BACK_TO_EXACT_ON_TIME).toBe(10);
+  });
+
   it("counts an on-time contact with no Worker time as outside the run", () => {
     const policy = new AdaptiveRenderPolicy(() => memoryStorage());
     policy.recordContact("light", MISS);
