@@ -1027,6 +1027,7 @@ export function EventDayOpsPage(): ReactElement {
     [board],
   );
   const syncLabel = pendingCount === 0 ? "Synced" : `${String(pendingCount)} pending sync`;
+  const askSignIn = pendingCount > 0 && sessionEnded;
   const requiredAcknowledgements = useMemo(
     () => (changeFeed ?? [])
       .filter((change) => change.requiresHallkeeperAcknowledgement)
@@ -1292,7 +1293,10 @@ export function EventDayOpsPage(): ReactElement {
         </div>
         <div className="event-day-sync">
           <span data-pending={pendingCount > 0}>{syncLabel}</span>
-          {pendingCount > 0 && sessionEnded && <span data-pending="true" role="status">{SIGN_IN_TO_SEND}</span>}
+          {/* Always in place, empty and unseen until it has the sentence: a
+              status region inserted already holding its words may not be
+              read out. */}
+          <span data-pending="true" role="status" className={askSignIn ? undefined : "vv-sr-only"}>{askSignIn ? SIGN_IN_TO_SEND : ""}</span>
           <span className="event-day-live">{lastSyncedAt === null ? "Checking for changes…" : `Updated ${formatTime(lastSyncedAt, timeZone)}`}</span>
           <button type="button" className="event-day-icon-button" onClick={flushQueue} aria-label="Sync pending event-day changes" aria-busy={syncing}>
             {syncing ? <ActivityIndicator /> : <RefreshCw aria-hidden="true" />}

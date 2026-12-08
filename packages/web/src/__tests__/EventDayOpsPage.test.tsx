@@ -3035,6 +3035,24 @@ describe("EventDayOpsPage", () => {
       expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
     });
 
+    // A status region inserted already holding its words may not be read
+    // out: the board keeps one in place, empty, and gives it the sentence.
+    it("keeps the sign-in line's status region in place, empty, and gives it the sentence when a sync is refused", async () => {
+      const queue = await deviceQueue();
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      const region = document.querySelector(".event-day-sync [role='status']");
+      expect(region).not.toBeNull();
+      expect(region?.textContent).toBe("");
+
+      await comeBackOnline();
+      expect(await screen.findByText(SIGN_IN_AGAIN)).toBe(region);
+      expect(region?.isConnected).toBe(true);
+    });
+
     it("stops asking for a sign-in once a later sync gets any other answer, while the change still waits", async () => {
       const queue = await deviceQueue();
       await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
