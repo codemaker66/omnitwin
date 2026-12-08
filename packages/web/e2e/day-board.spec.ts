@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CalendarResponseSchema, EventPhaseGraphSchema, HallkeeperSheetSummarySchema } from "@omnitwin/types";
+import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema } from "@omnitwin/types";
 import { unreadableText } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
@@ -205,7 +205,8 @@ test.describe("Day Board", () => {
     await expect(page.locator(".dayboard-next")).toHaveText("Grand Hall · Doors · 5 min");
 
     // A finished booking keeps its words; a room with nothing on is one name.
-    await expect(page.getByText("Hammermen lunch")).toBeVisible();
+    // (Its title, exactly: the building's line may name it too.)
+    await expect(page.getByText("Hammermen lunch", { exact: true })).toBeVisible();
     expect(await page.locator(".dayboard-tone-faded").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
     await expect(page.locator(".dayboard-free")).toHaveText("Also free today: South Gallery.");
     await expect(page.getByRole("region", { name: "South Gallery" })).toHaveCount(0);
@@ -263,6 +264,70 @@ test.describe("Day Board", () => {
     const filled = await slot.locator(".dayboard-slot-progress-bar > span").evaluate((bar) => bar.getBoundingClientRect().width / (bar.parentElement?.getBoundingClientRect().width ?? 1));
     expect(filled).toBeCloseTo(12 / 43, 1);
     expect(await unreadableText(page, ".dayboard", "a linked sheet on a phone")).toEqual([]);
+  });
+
+  test("marks a Diary move on its slot, says what changed in the panel, and hands the keyboard on once Got it lands", async ({ page }) => {
+    const CHANGE = "90000000-0000-4000-8000-000000000001";
+    const DINNER = "50000000-0000-4000-8000-000000000002";
+    let acknowledged = false;
+    await openBoard(page);
+    await linkTheSheet(page);
+    // The Chamber dinner was moved an hour later in the Diary this morning, and nobody on the floor has it yet.
+    await page.route(`${API}/events/awaiting-acknowledgement?**`, (route) => {
+      void route.fulfill({ json: { data: [EventAwaitingAcknowledgementSchema.parse({
+        eventId: EVENT, truncated: false,
+        changes: acknowledged ? [] : [{
+          id: CHANGE, eventId: EVENT, venueId: VENUE, configurationId: null, proposalId: null, handoffPackId: null,
+          actorUserId: null, actorRole: "staff", actorLabel: "Diary desk", sourceKind: "event", sourceId: DINNER,
+          title: "Times moved", summary: "Grand Hall: 1 h later.",
+          beforeSummary: "Grand Hall, Sat 3 Oct, 17:00 to 22:00", afterSummary: "Grand Hall, Sat 3 Oct, 18:00 to 23:00",
+          affectedSurfaces: ["timings"], audienceRoles: ["staff", "hallkeeper"], riskLevel: "attention",
+          requiresHallkeeperAcknowledgement: true, createdAt: at("10:00"),
+          movedTo: { spaceId: ROOMS[0][0], startsAt: at("18:00"), endsAt: at("23:00") }, eventWide: false,
+        }],
+        lastAcknowledgement: acknowledged ? { at: at("13:00"), by: "E2E Hallkeeper", byUserId: null } : null,
+      })] } });
+    });
+    // Got it is held at the server until the board has been seen to keep it pressable and focused.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`${API}/events/${EVENT}/change-acknowledgements`, async (route) => {
+      if (route.request().method() !== "POST") { await route.fallback(); return; }
+      await held;
+      acknowledged = true;
+      await route.fulfill({ status: 201, json: { data: HallkeeperAcknowledgementSchema.parse({
+        id: "91000000-0000-4000-8000-000000000001", changeId: CHANGE, eventId: EVENT,
+        acknowledgedBy: "92000000-0000-4000-8000-000000000001", acknowledgedByRole: "hallkeeper", note: null, createdAt: at("13:00"),
+      }) } });
+    });
+    await page.reload();
+
+    // The mark is on the slot, in its spoken name as on its face.
+    const slab = page.getByRole("button", { name: /^Chamber dinner,.*changed, a change to read/u });
+    await expect(slab).toBeVisible();
+    await expect(slab).toContainText("Changed");
+    await slab.click();
+    const changes = page.getByRole("region", { name: "What changed" });
+    await expect(changes.getByText("Times moved")).toBeVisible();
+    await expect(changes.getByText("Grand Hall, Sat 3 Oct, 17:00 to 22:00")).toBeVisible();
+    await expect(changes.getByText("Grand Hall, Sat 3 Oct, 18:00 to 23:00")).toBeVisible();
+
+    // Pressed from the keyboard, Got it says it is sending, stays pressable, and keeps the keyboard.
+    const gotIt = changes.getByRole("button", { name: "Got it" });
+    await gotIt.focus();
+    await page.keyboard.press("Enter");
+    await expect(gotIt).toHaveAttribute("aria-busy", "true");
+    expect(await gotIt.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
+    await expect(gotIt).toBeFocused();
+    release();
+    // Once it lands the changes leave, and the keyboard goes to who has them, not to the page.
+    await expect(changes).toHaveCount(0);
+    const seenBy = page.locator(".dayboard-changes-seen");
+    await expect(seenBy).toContainText("last acknowledged a change to this event");
+    await expect(seenBy).toBeFocused();
+    // The mark leaves the slot, whose spoken name no longer says it has a change to read.
+    await expect(page.locator(".dayboard-slab").filter({ hasText: "Chamber dinner" })).not.toContainText("Changed");
+    expect(await unreadableText(page, ".dayboard", "what changed, acknowledged")).toEqual([]);
   });
 
   test("wears the dark register on the wall, without the day controls, readable from across the room", async ({ page }) => {
