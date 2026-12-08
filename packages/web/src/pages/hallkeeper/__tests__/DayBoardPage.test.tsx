@@ -317,6 +317,20 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
   return { promise, resolve, reject };
 }
 
+/**
+ * Has React's scheduler yield to the host after every task, as it does on a
+ * busy machine when a task overruns its 5 ms slice: each read of its clock,
+ * performance.now, runs 6 ms on. A passive effect then waits for a later
+ * macrotask, so whatever looks at the page as soon as a commit lands sees only
+ * what the commit itself did. Returns the undo.
+ */
+function schedulerYieldingEveryTask(): () => void {
+  const realNow = performance.now.bind(performance);
+  let ahead = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + (ahead += 6));
+  return () => { clock.mockRestore(); };
+}
+
 beforeEach(() => {
   getVenueMock.mockReset();
   getVenueMock.mockResolvedValue({ id: "venue-1", name: "Trades Hall" });
@@ -2547,6 +2561,42 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     act(() => { liveUpdate.current?.(); });
     await screen.findByRole("region", { name: "What changed" });
     expect(screen.queryByText(/It changed again/u)).toBeNull();
+  });
+
+  it("hands the keyboard on in the commit that takes What changed away, even when React yields between its tasks as on a busy machine", async () => {
+    const saloon = "00000000-0000-4000-8000-0000000000b2";
+    calendarOf(() => [
+      bookingWithEvent(),
+      { ...bookingWithEvent(), id: saloon, spaceId: SALOON, title: "Chamber dinner · Saloon" } as CalendarResponse["entries"][number],
+    ]);
+    const undone = timesMoved(20, "00000000-0000-4000-8000-0000000000e7", DINNER_BOOKING);
+    const elsewhere = timesMoved(30, "00000000-0000-4000-8000-0000000000e8", saloon);
+    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [undone, elsewhere], lastAcknowledgement: null }]);
+    floor.acknowledge.mockImplementation(() => {
+      floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [elsewhere], lastAcknowledgement: null }]);
+      return Promise.reject(new ApiError(409, "This change was replaced by a newer one", "CHANGE_SUPERSEDED", { supersededBy: null }));
+    });
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner, .*a change to read/u }));
+    const gotIt = await screen.findByRole("button", { name: "Got it" });
+    act(() => { gotIt.focus(); });
+    // Where the keyboard is the first moment anything outside React can see the section gone.
+    let focusWhenGone: Element | null | undefined;
+    const watcher = new MutationObserver(() => {
+      if (focusWhenGone === undefined && document.querySelector(".dayboard-changes") === null) focusWhenGone = document.activeElement;
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+    const restore = schedulerYieldingEveryTask();
+    try {
+      fireEvent.click(gotIt);
+      await waitFor(() => { expect(screen.queryByRole("region", { name: "What changed" })).toBeNull(); });
+    } finally {
+      restore();
+      watcher.disconnect();
+    }
+    const facts = within(screen.getByRole("group", { name: "Record what the room is doing" })).getAllByRole("button");
+    expect(focusWhenGone).toBe(facts[0]);
+    expect(document.activeElement).toBe(facts[0]);
   });
 
   it("ties 'It changed again' to the change that replaced it, and lets it go once that one is in hand", async () => {
