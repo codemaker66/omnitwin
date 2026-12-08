@@ -467,6 +467,12 @@ export {
   CreateHallkeeperAcknowledgementInputSchema,
   HallkeeperAcknowledgementSchema,
   RecordEventPlanChangeInputSchema,
+  AwaitingAcknowledgementQuerySchema,
+  AWAITING_CHANGES_PER_EVENT,
+  EventAwaitingAcknowledgementSchema,
+  BOOKING_MOVE_TITLES,
+  BookingMovePlaceSchema,
+  FloorChangeSchema,
   type EventPlanChangeId,
   type EventPlanNotificationId,
   type HallkeeperAcknowledgementId,
@@ -486,6 +492,11 @@ export {
   type CreateHallkeeperAcknowledgementInput,
   type HallkeeperAcknowledgement,
   type RecordEventPlanChangeInput,
+  type AwaitingAcknowledgementQuery,
+  type EventAwaitingAcknowledgement,
+  type BookingMoveTitle,
+  type BookingMovePlace,
+  type FloorChange,
 } from "./event-plan-lifecycle.js";
 
 // --- ASPIRATIONAL: Canonical Layout Snapshot v0 evidence subject ---
@@ -2673,3 +2684,5 @@ export * from "./deposits.js";
 export * from "./contracts.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
+// The job list (T-702): Stuck work for platform administrators.
+export * from "./jobs.js";
