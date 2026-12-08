@@ -252,7 +252,7 @@ describe("a batch of set-downs", () => {
     });
   });
 
-  it("holds a cascade in the limiter's first 0.25 s back as a whole, keeping its spacing, as the page does, when the hold leaves each voice within 45 ms of its slot (R63, R75, R118)", () => {
+  it("holds a voice aimed in the limiter's first 0.25 s to 0.25 s on its own, and starts the later voices of its cascade at their own aims (R63, R140)", () => {
     // A Lay out pressed just after arming: the first contact at context time 0.22,
     // a 4.7 ms lead, and voices 0, 95 and 190 ms on, each played at its own slot.
     context.currentTime = 0.22;
@@ -265,13 +265,13 @@ describe("a batch of set-downs", () => {
       expect(batch?.play(voice({ startAt: context.currentTime + lead }))).toBe(true);
     }
     expect(PLANNER_LIMITER_WARMUP_SECONDS).toBe(0.25);
-    // page.ts: now = max(currentTime, 0.25) = 0.25, then start = now + lead + offset: each voice held 30 ms.
+    // The first is held 25.3 ms, inside its window; the others were aimed after the warm-up and start there.
     const starts = context.started.map((source) => source.startedAt ?? Number.NaN);
     expect(starts).toHaveLength(3);
-    [0.2547, 0.3497, 0.4447].forEach((expected, index) => { expect(starts[index]).toBeCloseTo(expected, 9); });
+    [0.25, 0.3197, 0.4147].forEach((expected, index) => { expect(starts[index]).toBeCloseTo(expected, 9); });
   });
 
-  it("drops, never holds late, a batch that begins at clock 0.05 on a running fresh context: the warm-up would hold it 200 ms past its slots (R118)", () => {
+  it("drops the voices of a batch that begins at clock 0.05 the warm-up would hold more than 45 ms, never holding them late, and holds the one it would not (R118, R140)", () => {
     window.history.replaceState(null, "", "/plan/stub?soundtap=1");
     context.currentTime = 0.05;
     armPlannerSound();
@@ -282,8 +282,9 @@ describe("a batch of set-downs", () => {
       nowMs = 10_000 + offset * 1000;
       expect(batch?.play(voice({ startAt: context.currentTime + lead }))).toBe(true);
     }
-    expect(context.started, "nothing is heard 200 ms after its slot").toHaveLength(0);
-    expect(window.__venSoundTap?.log.map((entry) => entry.miss)).toEqual(["warm-up", "warm-up", "warm-up"]);
+    // Aimed at 0.0547, 0.1497 and 0.2447 s: held 195, 100 and 5 ms.
+    expect(window.__venSoundTap?.log.map((entry) => entry.miss)).toEqual(["warm-up", "warm-up", undefined]);
+    expect(context.started.map((source) => source.startedAt)).toEqual([0.25]);
   });
 
   it("drops a made-suspended context's set-downs whose resume settles 300 ms after the first, past every deadline, rather than play them about 550 ms late (R118)", async () => {
@@ -792,6 +793,88 @@ describe("a set handed over early in the limiter's warm-up (R132)", () => {
       expect(batch?.play(scheduled.voice)).toBe(true);
     }
     expectNoneLate();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The limiter's warm-up, voice by voice (R140, revising R63): each voice is
+// held to its own aim or 0.25 s on the context's clock, whichever is later, and
+// dropped if that hold would start it more than 45 ms after its slot, its
+// frame's lead excluded (R132). A voice aimed after the warm-up plays at its
+// aim, however early in it its batch began.
+// ---------------------------------------------------------------------------
+
+describe("the limiter's warm-up, voice by voice (R140)", () => {
+  const FRAME_LEAD_MS = 4.7;
+
+  /** A cascade's voices, each handed over at its slot on a running clock reading `clock0` at the first slot; their starts and misses. */
+  function cascade(clock0: number, gapsMs: readonly number[]): { readonly starts: number[]; readonly misses: (string | undefined)[] } {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    context.currentTime = clock0;
+    armPlannerSound();
+    const batch = beginSetDownBatch(gapsMs.length + 1);
+    let slotMs = 10_000;
+    for (let k = 0; k <= gapsMs.length; k += 1) {
+      if (k > 0) slotMs += gapsMs[k - 1] ?? 0;
+      nowMs = slotMs;
+      context.currentTime = clock0 + (slotMs - 10_000) / 1000;
+      expect(batch?.play(voice({ startAt: context.currentTime + FRAME_LEAD_MS / 1000, frameLeadMs: FRAME_LEAD_MS, deadlinePerfMs: slotMs + 45 }))).toBe(true);
+    }
+    return {
+      starts: context.started.map((source) => source.startedAt ?? Number.NaN),
+      misses: (window.__venSoundTap?.log ?? []).map((entry) => entry.miss),
+    };
+  }
+
+  it("holds at most one voice of a cascade, its gaps 85 ms at the least, so no two start together, wherever its first contact falls in the warm-up", () => {
+    for (let clock0 = 0; clock0 <= 0.3; clock0 += 0.005) {
+      __resetPlannerSoundForTests();
+      context = new FakeContext();
+      nowMs = 10_000;
+      const { starts } = cascade(clock0, [85, 85, 85, 85, 85, 85, 85]);
+      const held = starts.filter((start) => start === PLANNER_LIMITER_WARMUP_SECONDS);
+      expect(held.length, `first contact at clock ${clock0.toFixed(3)}`).toBeLessThanOrEqual(1);
+      for (let k = 1; k < starts.length; k += 1) {
+        expect((starts[k] ?? 0) - (starts[k - 1] ?? 0), `gap ${String(k)} at clock ${clock0.toFixed(3)}`).toBeGreaterThanOrEqual(0.04 - 1e-9);
+      }
+    }
+  });
+
+  it("starts the later voices of a Lay out pressed as the page's first gesture at their own aims, holding or dropping the early ones", () => {
+    const { starts, misses } = cascade(0.15, [92, 87, 100, 108, 89, 85, 102]);
+    // Aimed at 0.1547 (held 95 ms: dropped) and 0.2467 (held 3 ms), then after the warm-up.
+    expect(misses).toEqual(["warm-up", undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect(starts[0]).toBe(PLANNER_LIMITER_WARMUP_SECONDS);
+    const aims = [0.2467, 0.3337, 0.4337, 0.5417, 0.6307, 0.7157, 0.8177];
+    aims.forEach((aim, k) => { expect(starts[k], `voice ${String(k + 1)}`).toBeCloseTo(k === 0 ? 0.25 : aim, 9); });
+  });
+
+  it("starts the later voices of a set placed as the page's first gesture at their own aims: a table and five chairs, first contact at clock 0.10 s", () => {
+    const { starts, misses } = cascade(0.1, [95, 95, 95, 95, 95]);
+    // Aimed at 0.1047 and 0.1997: held 145 and 50 ms, so dropped; the rest after the warm-up.
+    expect(misses).toEqual(["warm-up", "warm-up", undefined, undefined, undefined, undefined]);
+    [0.2947, 0.3897, 0.4847, 0.5797].forEach((aim, k) => { expect(starts[k]).toBeCloseTo(aim, 9); });
+  });
+
+  it("starts the later voices of a touch's first gesture at their own aims: the context made suspended at the press, resumed at the release", async () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    context.state = "suspended";
+    context.currentTime = 0;
+    armPlannerSound();
+    // The release arms again: the resume settles with the clock at 0.
+    armPlannerSound();
+    context.finishResume();
+    await flushPromises();
+    // A Lay out lands, its first contact 83 ms after the release, its voices 95 ms apart.
+    const batch = beginSetDownBatch(5);
+    for (let k = 0; k < 5; k += 1) {
+      nowMs = 10_083 + 95 * k;
+      context.currentTime = (nowMs - 10_000) / 1000;
+      expect(batch?.play(voice({ startAt: context.currentTime + FRAME_LEAD_MS / 1000, frameLeadMs: FRAME_LEAD_MS, deadlinePerfMs: nowMs + 45 }))).toBe(true);
+    }
+    // Aimed at 0.0877 and 0.1827 s (held 162 and 67 ms: dropped), then 0.2777, 0.3727 and 0.4677 s.
+    expect((window.__venSoundTap?.log ?? []).map((entry) => entry.miss)).toEqual(["warm-up", "warm-up", undefined, undefined, undefined]);
+    [0.2777, 0.3727, 0.4677].forEach((aim, k) => { expect(context.started[k]?.startedAt).toBeCloseTo(aim, 9); });
   });
 });
 

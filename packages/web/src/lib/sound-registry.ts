@@ -628,9 +628,10 @@ export function useRoomTone(): RoomTone {
 // into the room bus that distance never scales (R58). The room bus feeds the
 // room's own tail on a convolver of its own (setPlannerRoomTail), cross-faded
 // over 0.1 s when the room or its dressing changes (R62); the palette's hall is
-// untouched. No voice starts before the limiter has run 0.25 s (R63), and one
-// that finds the context suspended waits for it to resume and starts on the
-// resumed clock. Every voice carries its deadline, its slot + 45 ms on the
+// untouched. No voice starts before the limiter has run 0.25 s (R63): each
+// is held to its own aim or 0.25 s on the context's clock, whichever is later
+// (R140), and one that finds the context suspended waits for it to resume and
+// starts on the resumed clock. Every voice carries its deadline, its slot + 45 ms on the
 // page's clock, and its frame's lead (R118, R132): one whose committed start,
 // less that lead, would come after its deadline, for the resume, the
 // limiter's warm-up or a late voice before it, is dropped and logged, never
@@ -1182,8 +1183,8 @@ export interface SetDownVoice {
   /** A unit-gain SetDownRender (R57): the distance is directGain's alone. */
   readonly render: Stereo & { readonly onsetSeconds: number };
   /**
-   * Context seconds (setDownStartTime). A batch that begins inside the
-   * limiter's first 0.25 s is held back as a whole, its spacing kept (R63).
+   * Context seconds (setDownStartTime). A voice aimed inside the limiter's
+   * first 0.25 s is held to 0.25 s, on its own (R63, R140).
    */
   readonly startAt: number;
   /** The cascade's step, dB; the registry adds the session's fatigue (R26). */
@@ -1282,46 +1283,16 @@ export function beginSetDownBatch(count: number): SetDownBatch | null {
   restartPlannerSilenceTimer();
   const lapsesAtMs = nowMs + SET_DOWN_BATCH_MS;
   let left = allowed;
-  // A batch that begins inside the limiter's warm-up waits it out as a whole,
-  // as the listening page does (page.ts playVoices), so a cascade keeps its
-  // spacing (R63, R75). The shift is measured once, when the batch's first
-  // voice can actually start: at its play on a running clock, exactly as the
-  // page does, or, when that play found the clock stopped (a context made
-  // suspended, as Safari makes it), once the resume has settled. Then the
-  // resumed clock is read back to the first play, as if it had run through the
-  // wait, so a slow first resume does not bunch the early voices at 0.25 s. A
-  // clock already past 0.25 s at the first play has nothing to wait out. A
-  // voice the shift would start more than 45 ms after its slot, its frame's
-  // lead excluded, is dropped as "warm-up", never played late (R118, R132).
-  let firstPlay: { readonly atMs: number; readonly clock: number } | null = null;
-  let warmupShift: number | null = null;
-  const warmup: BatchWarmup = {
-    shiftAt(currentTime: number, atMs: number): number {
-      if (warmupShift === null) {
-        const first = firstPlay ?? { atMs, clock: currentTime };
-        const clockAtFirstPlay = currentTime - (atMs - first.atMs) / 1000;
-        warmupShift = first.clock >= PLANNER_LIMITER_WARMUP_SECONDS ? 0 : Math.max(0, PLANNER_LIMITER_WARMUP_SECONDS - clockAtFirstPlay);
-      }
-      return warmupShift;
-    },
-  };
   return {
     play(voice: SetDownVoice): boolean {
       const playMs = performance.now();
       if (left <= 0 || playMs > lapsesAtMs || plannerLive !== live) return false;
       if (getPlannerSoundSettings().mode === "off" || plannerSoundHidden()) return false;
       left -= 1;
-      firstPlay ??= { atMs: playMs, clock: live.context.currentTime };
-      playSetDownVoice(live, voice, warmup, playMs);
+      playSetDownVoice(live, voice, playMs);
       return true;
     },
   };
-}
-
-/** A batch's one warm-up shift (R63), measured when its first voice can start. */
-interface BatchWarmup {
-  /** The shift, measured now (context seconds `currentTime`, page time `atMs`) unless it is measured already. */
-  shiftAt(currentTime: number, atMs: number): number;
 }
 
 /** Every wake and every waiting play share one resume. */
@@ -1350,16 +1321,16 @@ function waitingVoiceMiss(): SetDownMiss | null {
  * Why a voice cannot start in step, if it cannot (R118, R132): its lateness,
  * its committed start on the page's clock less its frame's lead less its
  * slot, would pass 45 ms. `at` is its start on the context's clock, read at
- * page time `atMs` when the clock reads `currentTime`, and `unheld` that
- * start without its batch's warm-up shift. Late with the shift but not without
- * it, it is a "warm-up" miss; late either way, "expired". This counts a voice
+ * page time `atMs` when the clock reads `currentTime`; the limiter's warm-up
+ * holds it to 0.25 s at the earliest (R63, R140). Late only because of that
+ * hold, it is a "warm-up" miss; late anyway, "expired". This counts a voice
  * handed over early by the start it will have, never by its play, and replaces
  * R115's 45 ms from its aim.
  */
-function lateVoiceMiss(voice: SetDownVoice, atMs: number, currentTime: number, at: number, unheld: number): SetDownMiss | null {
+function lateVoiceMiss(voice: SetDownVoice, atMs: number, currentTime: number, at: number): SetDownMiss | null {
   const heardMs = (seconds: number): number => atMs + (seconds - currentTime) * 1000 - voice.frameLeadMs;
   if (heardMs(Math.max(at, PLANNER_LIMITER_WARMUP_SECONDS)) <= voice.deadlinePerfMs) return null;
-  return heardMs(unheld) <= voice.deadlinePerfMs ? "warm-up" : "expired";
+  return heardMs(at) <= voice.deadlinePerfMs ? "warm-up" : "expired";
 }
 
 /** The context's clock epoch: one more for each context made, and each time it runs again after not running (R114). */
@@ -1389,32 +1360,30 @@ export function plannerClockEpoch(): number {
 }
 
 /**
- * Plays one admitted voice at its startAt plus its batch's warm-up shift, or
- * drops it if it cannot start in step (R118, R132); `nowMs` is when it was
- * played.
+ * Plays one admitted voice at its startAt, held to 0.25 s on the context's
+ * clock at the earliest (R63, R140), or drops it if it cannot start in step
+ * (R118, R132); `nowMs` is when it was played. Each voice is held alone: one
+ * whose aim falls after the warm-up plays at it, though a voice before it in
+ * its batch was held or dropped. A cascade's 85-110 ms gaps let at most one of
+ * its voices fall in the 45 ms the hold may take, so none start together.
  */
-function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, warmup: BatchWarmup, nowMs: number): void {
+function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, nowMs: number): void {
   restartPlannerSilenceTimer();
   const { context } = live;
   if (context.state === "running") {
-    const at = voice.startAt + warmup.shiftAt(context.currentTime, nowMs);
-    startOrDropSetDownVoice(live, voice, nowMs, at, at, lateVoiceMiss(voice, nowMs, context.currentTime, at, voice.startAt), nowMs);
+    startOrDropSetDownVoice(live, voice, nowMs, voice.startAt, voice.startAt, lateVoiceMiss(voice, nowMs, context.currentTime, voice.startAt), nowMs);
     return;
   }
   // A stopped clock (the 20 s silence rule, or a context made suspended): wait
-  // for it to run again, then keep what is left of the voice's lead, and its
-  // batch's warm-up shift, on the resumed clock (Review Focus 1). A voice the
-  // answer comes too late for, or finds Off or hidden, is dropped and logged on
-  // the tap as a miss.
+  // for it to run again, then keep what is left of the voice's lead on the
+  // resumed clock (Review Focus 1). A voice the answer comes too late for, or
+  // finds Off or hidden, is dropped and logged on the tap as a miss.
   const leadSeconds = voice.startAt - context.currentTime;
   resumePlannerContext(context).then(() => {
     if (plannerLive !== live) return;
     const settledMs = performance.now();
-    const shift = warmup.shiftAt(context.currentTime, settledMs);
-    const waitedSeconds = (settledMs - nowMs) / 1000;
-    const at = context.currentTime + Math.max(0, leadSeconds + shift - waitedSeconds);
-    const unheld = context.currentTime + Math.max(0, leadSeconds - waitedSeconds);
-    startOrDropSetDownVoice(live, voice, nowMs, at, voice.startAt + shift, waitingVoiceMiss() ?? lateVoiceMiss(voice, settledMs, context.currentTime, at, unheld), settledMs);
+    const at = context.currentTime + Math.max(0, leadSeconds - (settledMs - nowMs) / 1000);
+    startOrDropSetDownVoice(live, voice, nowMs, at, voice.startAt, waitingVoiceMiss() ?? lateVoiceMiss(voice, settledMs, context.currentTime, at), settledMs);
   }, () => {
     // The device would not resume, so nothing can play: the miss is logged where the voice was aimed, with no start (N4).
     if (plannerLive === live) logSetDownMiss(voice, voice.startAt, "resume-rejected", null);
