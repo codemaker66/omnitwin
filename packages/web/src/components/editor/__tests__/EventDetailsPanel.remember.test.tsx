@@ -361,6 +361,35 @@ describe("taking it back", () => {
     expect(await screen.findByText(/Saved at/u)).toBeTruthy();
   });
 
+  it("says only that the remembered note was not removed when the box alone changed and removing it fails", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    removeMock.mockRejectedValueOnce(new ApiError(503, "The service is busy.", "UNAVAILABLE"));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    // This save wrote nothing to the layout, so it says nothing of saving it.
+    expect(alert.textContent).toBe("The remembered note was not removed. The service is busy. Save again to try once more.");
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it("says the layout is saved when it was, and that the remembered note was not removed", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    removeMock.mockRejectedValueOnce(new ApiError(503, "The service is busy.", "UNAVAILABLE"));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    fireEvent.change(await screen.findByDisplayValue(NOTE), { target: { value: `${NOTE} One vegan.` } });
+
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Your layout is saved, but the remembered note was not removed. The service is busy. Save again to try once more.");
+    expect(patchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("ticking the box on a note already saved remembers it and writes nothing to the layout", async () => {
     getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
     rememberMock.mockResolvedValue(remembered({ sourceLayout: { id: "cfg-now", name: "This year" } }));

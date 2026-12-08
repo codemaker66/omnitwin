@@ -258,7 +258,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       const next = retry ? " Save again to try once more." : "";
       // A save that wrote nothing to the layout (it passed `unwrittenNote`)
       // must not say the layout is saved: it may not even have been read.
-      if (step === "remember" && unwrittenNote !== null) return `The note was not remembered. ${reason}${next}`;
+      if (unwrittenNote !== null) {
+        return step === "remember"
+          ? `The note was not remembered. ${reason}${next}`
+          : `The remembered note was not removed. ${reason}${next}`;
+      }
       return step === "remember"
         ? `Your layout is saved, but the note was not remembered. ${reason}${next}`
         : `Your layout is saved, but the remembered note was not removed. ${reason}${next}`;
