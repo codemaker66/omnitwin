@@ -322,12 +322,13 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
  * busy machine when a task overruns its 5 ms slice: each read of its clock,
  * performance.now, runs 6 ms on. A passive effect then waits for a later
  * macrotask, so whatever looks at the page as soon as a commit lands sees only
- * what the commit itself did. Returns the undo.
+ * what the commit itself did. The clock counts on from one reading and never
+ * calls the one it replaces, so it holds under another spy on it too. Returns
+ * the undo.
  */
 function schedulerYieldingEveryTask(): () => void {
-  const realNow = performance.now.bind(performance);
-  let ahead = 0;
-  const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + (ahead += 6));
+  let now = performance.now();
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 6));
   return () => { clock.mockRestore(); };
 }
 
