@@ -61,22 +61,30 @@ For each thing, in this order:
            triangle of the thing that reaches behind the cut is cut ON it and only its part
            before it kept, so that behind the cut nothing of the scan is left. What the kept
            part has in the cut's plane is the thing's outline there: the sides of its triangles
-           that lie in the plane, their corners welded. The step refuses an outline that is not
+           that lie in the plane, each a side of the outline however short, two of them joined
+           where they share a corner of the mesh. The step refuses an outline that is not
            one line with an end near the floor on either side: one that forks (a second skin of
            the mesh stands in the cut, or the skin folds on itself), one in pieces (the skin has
-           a hole where the cut crosses it) and a closed ring. Where two sides of the line meet
-           on two corners of the scan that stand apart (the weld joined them: a texture cut's
-           two copies of a corner, or the two ends of a side shorter than the weld), a side of
-           its own joins the two, so that the line is unbroken. An end the scan left above the
+           a hole where the cut crosses it) and a closed ring. Where the mesh has two corners
+           for one (a texture cut's two copies of a corner), two runs of sides end on corners
+           that no side joins: two such loose ends within WELD of each other are one place of
+           the outline, and where they stand apart a side of its own joins the two, so that
+           the line is unbroken. So a join is never longer than WELD, and nothing else is
+           welded: corners that stand close along a finely made curve stay the corners they
+           are. An end the scan left above the
            floor's plane, by no more than REAR_FOOT, is taken straight down to the plane, so
            that the drawn sides stand on the floor; one left higher is refused. Then the outline
            is drawn straight back, square to the wall, to d = `back`: one flat strip on each of
            its sides, which begins ON the scan's own corners in the cut's plane (none is moved;
            a join and a foot each have one corner of their own there), and a fan that closes
            the outline in the plane d = `back`, one triangle on each side, meeting on the
-           floor's plane midway between the outline's two feet. An outline that cannot be
-           closed so (a side of it cannot be seen from that place: it hangs over itself) is
-           refused. No underside is drawn, and nothing in the cut's own plane.
+           floor's plane midway between the outline's two feet. Seen from that place the
+           outline must run one way round: up, over and down. A scan's skin wanders by
+           millimetres, so a corner may stand back from the way the outline has come round by
+           REAR_KINK and no more, and there the fan lies over itself by that much; further
+           back, the outline hangs over itself and is refused, as is a side that lies in the
+           floor's own plane. No underside is drawn, and nothing in the cut's own plane. The
+           corners drawn are held to the thing's own boxes (rear_in_boxes).
            So the drawn part is the thing's own outline where the scan last saw it whole,
            carried back: it has no measure of its own but `back`, and it begins without a step.
            It wears the picture the scan's skin has along the cut, drawn out: a strip's two
@@ -174,6 +182,8 @@ LEG_GRID = 0.01             # metres: the heights at which a template face is as
 LEG_ASKED = (LEG_SHARES[0], 0.5, LEG_SHARES[1])   # the shares of its width at which it is asked at each: the two the legs read, and the middle
 ONE_PICTURE = 0.02          # metres on the face: how far a texture position read on a template may lie from one flat picture of the face. A scan lays a face's picture over its triangles to within a texel (a texel of the Saloon's is 12 mm on its legs, and its template's positions lie within 5 mm); where its texture is cut across the face, or a second skin is read, a position lies several texels to a whole page away
 REAR_FOOT = 0.05            # metres: an end of a thing's outline in a `rear` cut's plane that the scan left no higher than this above the floor's plane is taken down to the plane
+REAR_KINK = 0.005           # metres: how far a corner of that outline may stand back from the way the outline has come round, seen from the middle of its foot: a scan's skin wanders by millimetres, and what hangs over is centimetres
+IN_BOX = 1e-6               # metres: how far outside one of its thing's boxes a corner that a `rear` draws may stand and still be in it (check_room's own slack for `back`)
 GUTTER = 8                  # texels of a page's own edge repeated round it in the packed picture (the atlas's and the detail tiles' gutter)
 OWN_REACH = 1.0             # texels: a texel whose centre lies this near a triangle's place in its page, each way, is one a sample on the triangle reads
 PICTURE_QUALITY = 90        # WebP, as the page pictures were encoded once already
@@ -774,6 +784,11 @@ def clear_legs(mesh, wall, floor_z, legs, plane=None):
     kept (clip): from the floor to `top` nothing of it is left, in the rebuilt leg or beside it.
     Nothing else is touched: not a triangle that reaches into a box from outside, and not one in
     a box whose lowest corner is at `clearBelow` or above it, though it begins under `top`.
+    A corner counts as ON the cut only within ON_PLANE of it (as in clip), and a scan's
+    positions are float32, rounded by tenths of a micrometre: a corner that stands above `top`
+    by less than that is not on the cut, its triangle is cut, and what stays is a sliver that
+    thin, counted among the triangles cut and kept in part. So `top` is set clear of the
+    scan's own corners, never at a height read off one of them.
     The mesh is the thing as the stages before left it, so what is taken is the scan's
     triangles and, with them, the mirror's reflections and the hole closing's fans that lie
     there: the count says how many triangles, not how many of the scan's.
@@ -872,78 +887,135 @@ def clear_rear(mesh, wall, rear):
 def rear_outline(mesh, on, wall, floor_z, rear, name):
     """The thing's outline in the plane of a `rear` entry's cut, read off the cleared mesh (`on`:
     which of its corners lie on the plane; clear_rear), made one unbroken line and stood on the
-    floor. The outline is made of the sides the mesh's triangles have in the plane (both corners
-    on it); corners are joined as welded() joins them, and a side the weld closes up is left
-    out. It is walked from its end with the lesser u to the other.
+    floor.
 
-    Where one side ends and the next begins on two corners that stand apart (further than
-    ON_PLANE: the weld joined them, so no further than its reach from each other through the
-    corners between), a side joins the two: from the first, to a new corner at the second's
-    place that wears the first's picture, so that the join's triangles read one page. What the
-    scan has between two such corners, inside the weld's reach, is not followed. An end that
+    The outline is made of the sides the mesh's triangles have in the plane (both corners on
+    it). Each is a side of the outline however short, and two of them are joined where they
+    share a corner of the mesh; a side of no length (its two corners at one place, to within
+    ON_PLANE) is left out. Where the mesh has two corners for one (a scan repeats a corner
+    wherever its texture is cut, each page's copy rounded on that page's own steps), two runs
+    of sides end on corners that no side joins, each a loose end. Two loose ends within WELD
+    of each other are one place of the outline, and it runs on from the one into the other;
+    where they stand apart (further than ON_PLANE), a side of its own joins them: from the
+    first, to a new corner at the second's place that wears the first's picture, so that the
+    join's triangles read one page. So a join is never longer than WELD, and nothing else is
+    welded: corners that stand close along the outline (a finely made curve) stay the corners
+    they are, each side between them a side.
+
+    The loose ends that nothing else of the skin stands near are the outline's ends, and
+    there must be two. It is walked from the one with the lesser u to the other. An end that
     lies above the floor's plane, by no more than REAR_FOOT, gets a new corner straight below
     it on the plane, with its own picture, and a side down to it.
 
+    Seen from the place on the floor midway between its feet, where the fan that closes it at
+    the back meets, the outline must run one way round: up, over and down. A scan's skin
+    wanders by millimetres, so a corner may stand back from the way the outline has come round
+    so far, but by no more than REAR_KINK: its distance from the line of sight to the corner
+    furthest round before it. There the fan's triangles lie over one another by that much.
+
     Returns (the mesh with the new corners added: the joins' in the order walked, then the
     feet's; the outline as a list of sides (a, b), corners of that mesh, in the order walked,
-    each side run that way; how many ends were taken down; how many joins were made). Refuses,
-    by the thing's id: a cut that meets nothing of the thing, or has one of its triangles lying
-    in its plane; an outline that forks, is in pieces, or is a ring; an end under the floor's
-    plane or more than REAR_FOOT above it; two ends at one place along the wall; and an outline
-    with a side that cannot be seen from the place on the floor midway between its feet, where
-    the fan that closes it at the back meets. A join is not held to that: which way it runs is
-    the scan's noise, and it is shorter than the weld."""
+    each side run that way; how many ends were taken down; how many joins were made; how far
+    the corner that stands furthest back does, metres). Refuses, by the thing's id: a cut that
+    meets nothing of the thing, or has one of its triangles lying in its plane; an outline
+    that forks (three sides or more of the mesh at one corner, a loose end that stands on
+    another part of the skin, three loose ends or more at one place); one in pieces, and a
+    closed ring, alone or beside the line; an end under the floor's plane or more than
+    REAR_FOOT above it; two ends at one place along the wall; a side that lies in the floor's
+    own plane; and an outline that hangs over itself, a corner of it standing further back
+    than REAR_KINK."""
+    from scipy.spatial import cKDTree  # noqa: PLC0415 - only this step needs scipy
     said = f"thing {name}: rear: the cut (d {float(rear['cut']):g} on wall {rear['wall']})"
     lies = on[mesh.tris]
     if lies.all(axis=1).any():
         raise SystemExit(f"{said} has {int(lies.all(axis=1).sum())} of the thing's triangles lying in its own plane: the thing's outline there is not a line. Move the cut a millimetre")
-    sides = [(int(mesh.tris[i, k]), int(mesh.tris[i, (k + 1) % 3])) for k in range(3) for i in np.flatnonzero(lies[:, k] & lies[:, (k + 1) % 3])]
-    if sides:
-        joined = welded(mesh.P, np.array([(a, b, b) for a, b in sides], np.int64))
-        sides = [(a, b, int(ja), int(jb)) for (a, b), (ja, jb, _) in zip(sides, joined) if ja != jb]
-    if not sides:
+    found = [(int(mesh.tris[i, k]), int(mesh.tris[i, (k + 1) % 3])) for k in range(3) for i in np.flatnonzero(lies[:, k] & lies[:, (k + 1) % 3])]
+    if not found:
         raise SystemExit(f"{said} meets none of the thing's skin: the thing lies wholly before it, or wholly behind")
+    sides = [(a, b) for a, b in found if np.abs(mesh.P[a] - mesh.P[b]).max() > ON_PLANE]
+    if not sides:
+        raise SystemExit(f"{said} meets the thing's skin only in sides of no length ({len(found)}): there is no outline there to carry back. Move the cut")
     u, _ = wall_coordinates(wall, mesh.P)
     y = mesh.P[:, 2] - floor_z
-    first = {}                                                        # a joined corner's place: that of the first corner met there
-    for a, b, ja, jb in sides:
-        first.setdefault(ja, a)
-        first.setdefault(jb, b)
 
     def place(corner):
         return f"u {u[corner]:.3f}, {y[corner]:.3f} m above the floor"
 
-    def by_place(j):
-        return (float(u[first[j]]), float(y[first[j]]))
+    def by_place(corner):
+        return (float(u[corner]), float(y[corner]), corner)
 
-    meets = collections.Counter(j for _, _, ja, jb in sides for j in (ja, jb))
-    forks = sorted((j for j, n in meets.items() if n > 2), key=by_place)
+    def apart(a, b):
+        """How far apart two corners stand: plain sums and one root, as wall_coordinates() gives its reason."""
+        dx, dy, dz = (float(v) for v in mesh.P[a] - mesh.P[b])
+        return float(np.sqrt(dx * dx + dy * dy + dz * dz))
+
+    at = collections.defaultdict(list)                                  # each corner's sides, by their numbers
+    for k, (a, b) in enumerate(sides):
+        at[a].append(k)
+        at[b].append(k)
+    corners = sorted(at)
+    loose = [corner for corner in corners if len(at[corner]) == 1]
+    tree = cKDTree(mesh.P[corners])
+
+    def own_run(corner):
+        """A loose end, and the corners its own run of sides has within WELD of it, measured along the run."""
+        run, here, gone = [corner], corner, 0.0
+        while True:
+            onward = [end for k in at[here] for end in sides[k] if end not in run]
+            if len(onward) != 1:
+                return run
+            gone += apart(here, onward[0])
+            if gone > WELD:
+                return run
+            run.append(onward[0])
+            here = onward[0]
+
+    others, partners = {}, {}                                           # for each loose end: what else of the skin stands within WELD of it; and which of that are loose ends
+    for corner in loose:
+        mine = own_run(corner)
+        others[corner] = [corners[i] for i in sorted(tree.query_ball_point(mesh.P[corner], WELD)) if corners[i] not in mine]
+        partners[corner] = [other for other in others[corner] if len(at[other]) == 1]
+    forks = [corner for corner in corners if len(at[corner]) > 2]
+    forks += [corner for corner in loose if len(partners[corner]) > 1 or (others[corner] and not partners[corner])]
     if forks:
-        raise SystemExit(f"{said}: the thing's skin forks in the cut's plane at {place(first[forks[0]])} ({meets[forks[0]]} sides meet there): a second skin "
+        first = min(forks, key=by_place)
+        meet = len({k for corner in [first] + others.get(first, []) for k in at[corner]})
+        raise SystemExit(f"{said}: the thing's skin forks in the cut's plane at {place(first)} ({meet} sides meet there): a second skin "
                          "of the mesh stands in the cut, or the skin folds on itself. Move the cut to where the skin is one sheet")
-    ends = sorted((j for j, n in meets.items() if n == 1), key=by_place)
+    joined = {corner: partners[corner][0] for corner in loose if partners[corner]}
+    ends = sorted((corner for corner in loose if corner not in joined), key=by_place)
+    piece = {corner: corner for corner in corners}                      # the pieces the skin is in, in the cut's plane: two corners a side or a join ties are in one
+
+    def of(corner):
+        while piece[corner] != corner:
+            piece[corner] = piece[piece[corner]]
+            corner = piece[corner]
+        return corner
+
+    for a, b in sides + sorted(joined.items()):
+        piece[of(a)] = of(b)
+    whole = len({of(corner) for corner in corners})
     if not ends:
-        raise SystemExit(f"{said}: the thing's skin in the cut's plane is a closed ring of {len(sides)} sides, with no end at the floor: `rear` draws a thing "
+        ring = f"a closed ring of {len(sides)} sides" if whole == 1 else f"{whole} closed rings, of {len(sides)} sides together"
+        raise SystemExit(f"{said}: the thing's skin in the cut's plane is {ring}, with no end at the floor: `rear` draws a thing "
                          "that stands on the floor and has no underside")
     if len(ends) != 2:
-        raise SystemExit(f"{said}: the thing's skin in the cut's plane is in {len(ends) // 2} pieces (it ends at {'; at '.join(place(first[j]) for j in ends)}): "
+        raise SystemExit(f"{said}: the thing's skin in the cut's plane is in {len(ends) // 2} pieces (it ends at {'; at '.join(place(corner) for corner in ends)}): "
                          "the skin has a hole where the cut crosses it. Move the cut to where the skin is whole")
-    at = collections.defaultdict(list)
-    for k, (_, _, ja, jb) in enumerate(sides):
-        at[ja].append(k)
-        at[jb].append(k)
-    walk, here, walked = [], ends[0], set()
+    walk, walked, here = [], set(), ends[0]
     while True:
         onward = [k for k in at[here] if k not in walked]
         if not onward:
             break
-        a, b, ja, jb = sides[onward[0]]
         walked.add(onward[0])
-        walk.append((a, b) if ja == here else (b, a))
-        here = jb if ja == here else ja
+        a, b = sides[onward[0]]
+        there = b if a == here else a
+        walk.append((here, there))
+        here = joined.get(there, there)                                 # from a loose end the outline runs on into the one beside it
     if len(walk) != len(sides):
+        rings = "a ring" if whole == 2 else f"{whole - 1} rings"
         raise SystemExit(f"{said}: the thing's skin in the cut's plane is in more than one piece: beside the line from the floor to the floor, "
-                         f"{len(sides) - len(walk)} sides make a ring joined to nothing. Move the cut to where the skin is one sheet")
+                         f"{len(sides) - len(walk)} sides make {rings} joined to nothing. Move the cut to where the skin is one sheet")
     low, high = walk[0][0], walk[-1][1]
     if not u[high] - u[low] > WELD:
         raise SystemExit(f"{said}: the outline's two ends stand at one place along the wall ({place(low)}; {place(high)}): it encloses nothing to draw back")
@@ -956,12 +1028,12 @@ def rear_outline(mesh, on, wall, floor_z, rear, name):
         page.append(mesh.page[like][None])
         return len(mesh.P) + len(P) - 2
 
-    line, joins = [], set()
+    line, joins = [], 0
     for k, (a, b) in enumerate(walk):
         line.append((a, b))
         if k + 1 < len(walk) and walk[k + 1][0] != b and np.abs(mesh.P[walk[k + 1][0]] - mesh.P[b]).max() > ON_PLANE:
             line.append((b, new(mesh.P[walk[k + 1][0]], b)))
-            joins.add(line[-1])
+            joins += 1
     feet = 0
     for end in (low, high):
         if y[end] < -ON_PLANE:
@@ -977,13 +1049,31 @@ def rear_outline(mesh, on, wall, floor_z, rear, name):
     u, _ = wall_coordinates(wall, stood.P)
     y = stood.P[:, 2] - floor_z
     middle = (u[line[0][0]] + u[line[-1][1]]) / 2
+
+    def sight(corner):
+        """Where a corner stands from the middle of the foot: along the wall, and above the floor (never under it)."""
+        return float(u[corner] - middle), max(float(y[corner]), 0.0)
+
+    # Walked from the lesser u, the outline runs up, over and down: seen from the middle of its foot, each corner
+    # stands further round than the one before. `furthest` is the corner furthest round so far.
+    furthest, kink = line[0][0], 0.0
     for a, b in line:
-        # Walked from the lesser u, the outline runs up, over and down: seen from a place inside it, every side runs
-        # the same way round. Twice the area of the side's fan triangle, signed, with the meeting place on the floor:
-        if (a, b) not in joins and not (u[a] - middle) * y[b] - y[a] * (u[b] - middle) < -1e-12:
-            raise SystemExit(f"{said}: the outline cannot be closed at the back from the middle of its foot (u {middle:.3f} on the floor): its side from "
-                             f"{place(a)} to {place(b)} cannot be seen from there. The outline hangs over itself, or lies along the floor")
-    return stood, line, feet, len(joins)
+        if abs(y[a]) <= ON_PLANE and abs(y[b]) <= ON_PLANE:
+            raise SystemExit(f"{said}: the outline's side from {place(a)} to {place(b)} lies in the floor's own plane: the thing's skin runs along the floor "
+                             "there, and a side drawn back from it would lie in the floor. Move the cut to where the skin stands up from the floor")
+        (fu, fy), (bu, by) = sight(furthest), sight(b)
+        turn = fu * by - fy * bu                                        # twice the area of the triangle from the middle of the foot to the two, signed: more than nothing where b stands back
+        if not turn > 0:
+            furthest = b
+            continue
+        # how far b stands from the line of sight to `furthest`; a corner more than a quarter turn back, its whole distance from the middle
+        back_by = turn / float(np.sqrt(fu * fu + fy * fy)) if fu * bu + fy * by > 0 else float(np.sqrt(bu * bu + by * by))
+        kink = max(kink, back_by)
+        if back_by > REAR_KINK:
+            raise SystemExit(f"{said}: the outline cannot be closed at the back from the middle of its foot (u {middle:.3f} on the floor): seen from there its corner at "
+                             f"{place(b)} stands {back_by * 1000:.1f} mm back from where the outline had come round to, at {place(furthest)}, and no more than "
+                             f"{REAR_KINK * 1000:g} mm is taken for a scan's own wandering. The outline hangs over itself")
+    return stood, line, feet, joins, kink
 
 
 def rear_mesh(mesh, line, wall, floor_z, rear):
@@ -1046,19 +1136,45 @@ def draw_rear(mesh, thing, wmap, floor_z):
     in the cut's plane is read, made one line and stood on the floor (rear_outline); it is
     carried back and closed (rear_mesh). `sides` counts the outline's sides, the joins' and the
     feet's among them; `feet` its ends taken down to the floor; `joins` the places where two of
-    the scan's corners that stand apart were joined; `u` and `top` say where the outline
-    stands, to the millimetre."""
+    the scan's corners that stand apart were joined; `kink` how far the corner of the outline
+    that stands furthest back does, seen from the middle of its foot, to a tenth of a
+    millimetre (nothing where the outline runs one way round throughout); `u` and `top` say
+    where the outline stands, to the millimetre. The corners added are the mesh's last
+    `cornersAdded`: the joins', the feet's, then rear_mesh's."""
     rear = thing["rear"]
     wall = wmap[rear["wall"]]
     cleared, on, taken, parted = clear_rear(mesh, wall, rear)
-    stood, line, feet, joins = rear_outline(cleared, on, wall, floor_z, rear, thing["id"])
+    stood, line, feet, joins, kink = rear_outline(cleared, on, wall, floor_z, rear, thing["id"])
     built = rear_mesh(stood, line, wall, floor_z, rear)
     out = Mesh(np.concatenate([stood.P, built.P]), np.concatenate([stood.UV, built.UV]), np.concatenate([stood.page, built.page]), np.concatenate([stood.tris, built.tris]))
     corners = sorted({corner for side in line for corner in side})
     u, _ = wall_coordinates(wall, stood.P[corners])
     return out, dict(wall=rear["wall"], cut=rear["cut"], back=rear["back"], trianglesCleared=taken, trianglesCut=parted, sides=len(line), feet=feet, joins=joins,
-                     u=[round(float(u.min()), 3), round(float(u.max()), 3)], top=round(float((stood.P[corners, 2] - floor_z).max()), 3),
+                     kink=round(kink, 4), u=[round(float(u.min()), 3), round(float(u.max()), 3)], top=round(float((stood.P[corners, 2] - floor_z).max()), 3),
                      trianglesAdded=int(len(built.tris)), cornersAdded=feet + joins + int(len(built.P)))
+
+
+def rear_in_boxes(drawn, thing, boxes, floor_z):
+    """Refuses a `rear` whose drawn corners (`drawn`: their positions) leave the thing's own
+    heights or one of its boxes (`boxes`, as build() makes them of the thing's walls), by more
+    than IN_BOX. What is drawn is a part of the thing, and the thing's boxes are what
+    check_room held to the room's outline. The checker holds `back` to the box on the rear's
+    own wall; where the outline stands in a box on another wall it cannot know (a thing before
+    two walls: carried back, a corner of the outline may pass that box's end)."""
+    said = f"thing {thing['id']}: rear:"
+    y = drawn[:, 2] - floor_z
+    low, high = thing["y"]
+    off = (y < low - IN_BOX) | (y > high + IN_BOX)
+    if off.any():
+        raise SystemExit(f"{said} what it draws leaves the thing's own heights (y {low:g}..{high:g}): {int(off.sum())} of its corners, one at {float(y[off][0]):.3f} m "
+                         "above the floor. What is drawn is a part of the thing")
+    for box, (wall, (u0, u1), (d0, d1)) in zip(thing["walls"], boxes):
+        u, d = wall_coordinates(wall, drawn)
+        off = (u < u0 - IN_BOX) | (u > u1 + IN_BOX) | (d < d0 - IN_BOX) | (d > d1 + IN_BOX)
+        if off.any():
+            raise SystemExit(f"{said} what it draws leaves the thing's own box on wall {box['wall']} (u {u0:g}..{u1:g}, d {d0:g}..{d1:g}): {int(off.sum())} of its corners, "
+                             f"one at u {float(u[off][0]):.3f}, d {float(d[off][0]):.3f}. What is drawn is a part of the thing, and its boxes are what was held to "
+                             "the room's outline. Widen that box, or move `back`")
 
 
 # --- one thing -------------------------------------------------------------------------------------------
@@ -1070,8 +1186,9 @@ def build(cfg, scan, thing, usual=None):
     a metre (usual_density), worked out here when it is not given. Refuses, by the thing's id,
     a box that holds none of the mesh, a thing none of whose pieces is as large as its
     `leastArea`, a `rear` entry whose cut does not meet the thing's skin in one line that stands
-    on the floor (rear_outline), and a `legs` entry whose template is not one whole picture on a
-    face of the scan (leg_picture)."""
+    on the floor (rear_outline) or whose drawn corners leave the thing's own boxes
+    (rear_in_boxes), and a `legs` entry whose template is not one whole picture on a face of
+    the scan (leg_picture)."""
     wmap = roomlib.wall_map(cfg)
     floor_z = cfg["transform"]["floorZ"]
     if usual is None:
@@ -1129,6 +1246,7 @@ def build(cfg, scan, thing, usual=None):
         mesh, repair["holes"] = close_holes(mesh, thing["closeHoles"])
     if "rear" in thing:           # after the holes, and only for a thing that asks: a thing without one has no such key in its report, which is as it was
         mesh, repair["rear"] = draw_rear(mesh, thing, wmap, floor_z)
+        rear_in_boxes(mesh.P[len(mesh.P) - repair["rear"]["cornersAdded"]:], thing, boxes, floor_z)
     if "legs" in thing:           # last, and only for a thing that asks: a thing without legs has no such key in its report, which is as it was
         mesh, repair["legs"] = rebuild_legs(mesh, thing, wmap, floor_z)
     facts["repair"] = repair

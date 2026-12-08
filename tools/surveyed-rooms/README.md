@@ -153,28 +153,41 @@ steps.
   the thing's walls and two planes of that wall's frame: `cut`, where the scan's skin is still
   whole and true, and `back`, where the thing's back stands. Behind the cut the thing's
   triangles are cleared, each one that crosses it cut ON it and only its part before it kept.
-  What the kept part has in the cut's plane is the thing's outline there (the sides its
-  triangles have in the plane, corners joined within 2 mm as everywhere); an end of it that the
-  scan left up to 5 cm above the floor is taken straight down to the floor's plane, and where two
-  of its sides meet on two corners of the scan that stand apart (the weld joined them: a texture
-  cut's two copies of a corner, or the two ends of a side shorter than 2 mm) a side of its own
-  joins the two, so that no hairline runs back between them. That outline
+  What the kept part has in the cut's plane is the thing's outline there: the sides its
+  triangles have in the plane, each a side of the outline however short, two of them joined
+  where they share a corner of the mesh. Where the mesh has two corners for one (a scan repeats
+  a corner wherever its texture is cut), two runs of sides end on corners that no side joins.
+  Two such loose ends within 2 mm of each other are one place of the outline, and where they
+  stand apart a side of its own joins the two, so that no hairline runs back between them. So a
+  join is never longer than 2 mm, and nothing else is welded: corners that stand close along a
+  finely made curve stay the corners they are. An end of the outline that the scan left up to
+  5 cm above the floor is taken straight down to the floor's plane. That outline
   is then carried straight back, square to the wall, to `back`: a flat strip on each of its
   sides, which begins ON the scan's own corners in the cut's plane, and a fan that closes it in
   the plane `back`, one triangle a side, meeting on the floor midway between the outline's two
   feet. No underside is drawn. So the drawn part has no shape of its own: it is the thing's own
   outline where the scan last saw it whole, and it begins without a step. (A plain box drawn to
   measured planes was tried first on the Saloon's loudspeaker: at the cut its square rim stood
-  up to 2.3 cm outside the scan's own rounded shoulders, a ledge that nobody surveyed.) The drawn
+  up to 2.3 cm outside the scan's own chamfered shoulders, a ledge that nobody surveyed.) The drawn
   faces wear the picture the scan's skin has along the cut, drawn out: every drawn triangle reads
   one line of the picture, on its own side's page. The step refuses a cut that does not meet the
   thing's skin in one line that stands on the floor, and says which of these it found, by the
-  thing's id and the cut: nothing of the thing at the cut; a triangle lying in the cut's own
-  plane; a fork (a second skin of the mesh in the cut, or a fold); pieces (a hole in the skin
-  where the cut crosses it); a closed ring, alone or beside the line; an end under the floor's
-  plane or more than 5 cm above it; two ends at one place along the wall; and an outline that
-  cannot be closed from the middle of its foot, because it hangs over itself or lies along the
-  floor. The stage comes after the mirror and the holes and before the legs. What `rear` costs:
+  thing's id and the cut: nothing of the thing at the cut, or only sides of no length; a
+  triangle lying in the cut's own plane; a fork (three sides of the mesh at one corner, a loose
+  end that stands on another part of the skin, or three loose ends at one place: a second skin
+  of the mesh in the cut, or a fold); pieces (a hole in the skin where the cut crosses it, or
+  two sheets that miss each other by more than 2 mm); a closed ring, or several, alone or beside
+  the line; an end under the floor's plane or more than 5 cm above it; two ends at one place
+  along the wall; a side that lies in the floor's own plane; and an outline that hangs over
+  itself. Seen from the middle of its foot, where the fan meets, the outline must run one way
+  round: up, over and down. A scan's skin wanders by millimetres, so a corner may stand back
+  from the way the outline has come round by 5 mm and no more (its distance from the line of
+  sight to the corner furthest round before it); there the fan lies over itself by that much,
+  and the record gives the most any corner stands back (`kink`). Further back is an overhang,
+  and is refused, whether it is one side or many short ones. What the stage draws is then held
+  to the thing's own boxes and heights: a thing before two walls whose outline, carried back,
+  passes its second box's end is refused. The stage comes after the mirror and the holes and
+  before the legs. What `rear` costs:
   behind the cut the thing is no longer the scan's own triangles but its outline at the cut
   carried back as far as `back` says. The scan knows nothing of how the thing's sides run
   there, of where its back stands, or of what is on them, and neither the checker nor the step
@@ -182,8 +195,8 @@ steps.
   in the entry's note what it rests on. The record says so: the thing's `repair.rear` gives
   the wall, the cut and the back, how many triangles were cleared and how many of those were
   cut and kept in part, how many sides the outline has, how many of its ends were taken down to
-  the floor and how many joins were made, where the outline stands (`u` along the wall and its
-  `top`), and how many
+  the floor and how many joins were made, how far the corner that stands furthest back does
+  (`kink`, metres), where the outline stands (`u` along the wall and its `top`), and how many
   triangles and corners were added. A thing without `rear` is built without the stage, and its
   files and its record are what they were before there was such an entry.
   `legs` is for thin legs the scan drew badly: a few large triangles each, their sides smeared
@@ -214,7 +227,11 @@ steps.
   under the body. A `d` taken at the foot of a leg that leans back leaves the top standing
   before the body with nothing above it (the Saloon's outer front leg, whose note has the
   numbers). `top` is the author's to hold under the thing's body: neither the checker nor the
-  step looks, and legs given a `top` above it are built up through it. A leg that stands in the
+  step looks, and legs given a `top` above it are built up through it. Set `top` clear of the
+  scan's own corners too, never at a height read off one of them: a corner counts as on a cut
+  only within a nanometre of it, and a scan's positions are rounded by tenths of a micrometre,
+  so a corner that stands above `top` by less than that has its triangle cut, and what stays is
+  a sliver that thin, counted among the triangles cut and kept in part. A leg that stands in the
   mirror's own plane (a middle leg) is not supported: its clear box lies across the plane and is
   refused, and given as its kept half it is built as two legs side by side. A mirrored thing
   lists the legs of the side its mirror keeps, and each is cleared and built again as its
@@ -245,7 +262,8 @@ steps.
   reflection of a mirror's kept side), the mirror's plane to its wall's box and each drop box to
   the thing; a thing's `rear` to the thing: the wall it names one of the thing's, `back` behind
   `cut`, the cut inside the thing's box on that wall and the back no nearer the wall than the box
-  begins, the thing's heights beginning at the floor, and no `legs` beside it;
+  begins, the thing's heights beginning at the floor, and no `legs` beside it (whether what is
+  drawn stays inside the thing's other boxes is the step's to tell, on the mesh);
   and a thing's `legs` to each other and to the thing: the wall they name one of the
   thing's, `clearBelow` under `top` and `top` inside the thing's heights, no width over 0.3 m,
   the template one of the legs listed with its heights in order between the floor and `top`,

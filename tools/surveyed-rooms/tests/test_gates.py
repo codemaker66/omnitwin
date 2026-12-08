@@ -2118,7 +2118,7 @@ class Things(unittest.TestCase):
         # the top four and four (16), and the shard whole (24); the 32 the cut crosses are cut and their parts before it
         # kept. The outline: twelve sides up the left side, eight across the top, twelve down the right side and one
         # from where it stops to the floor; 36 corners with the foot, each sheet with its own where two meet.
-        self.assertEqual(entry["repair"]["rear"], dict(wall="window", cut=0.65, back=0.15, trianglesCleared=88, trianglesCut=32, sides=33, feet=1, joins=0, u=[1.6, 2.0], top=0.6,
+        self.assertEqual(entry["repair"]["rear"], dict(wall="window", cut=0.65, back=0.15, trianglesCleared=88, trianglesCut=32, sides=33, feet=1, joins=0, kink=0.0, u=[1.6, 2.0], top=0.6,
                                                        trianglesAdded=3 * 33, cornersAdded=1 + 2 * 36 + 33))
         self.assertEqual((entry["config"], sorted(entry["repair"])), (cabinet, ["holes", "mirror", "rear"]))
         positions, uv, tris = things.read_mesh(first["thing-cabinet.bin"])

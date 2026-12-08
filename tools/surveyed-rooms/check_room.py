@@ -769,8 +769,11 @@ def check_rear(rep, t, label, wmap, sound):
     thing on legs has an underside, and a rear's sides stand on the floor. `sound`: whether the
     thing's boxes passed their own checks; the cut and the back are not held to a box that did not.
     Whether the cut meets the thing's skin in one line that stands on the floor is the step's to
-    tell, on the mesh (rear_outline); whether the skin is whole and true where the cut stands, and
-    how far back the thing reaches, are the config's author's, on the scan and the photographs."""
+    tell, on the mesh (rear_outline), as is whether what it draws stays inside the thing's other
+    boxes (rear_in_boxes: the back is held here to the box on the rear's own wall, and a thing
+    before two walls has a second, in a frame this check does not carry the outline into);
+    whether the skin is whole and true where the cut stands, and how far back the thing reaches,
+    are the config's author's, on the scan and the photographs."""
     rear = t["rear"]
     named = [b["wall"] for b in t["walls"]]
     framed = rear["wall"] in named

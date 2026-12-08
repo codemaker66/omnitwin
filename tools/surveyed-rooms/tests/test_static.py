@@ -1398,7 +1398,7 @@ class SurveyRecord(unittest.TestCase):
         # the file's 29 triangles on 31 corners, 18 and 20 are drawn. Not mirrored, no hole closed, no legs.
         self.assertEqual((speaker["name"], speaker["vertices"], speaker["triangles"]), ("Loudspeaker", 31, 29))
         self.assertEqual(speaker["repair"], dict(mirror=None, holes=None, rear=dict(wall="front", cut=0.57, back=0.11, trianglesCleared=6, trianglesCut=6, sides=6, feet=0,
-                                                                                    joins=0, u=[3.393, 3.737], top=0.47, trianglesAdded=18, cornersAdded=20)))
+                                                                                    joins=0, kink=0.0, u=[3.393, 3.737], top=0.47, trianglesAdded=18, cornersAdded=20)))
         self.assertTrue(all(abs(a - b) < 1e-5 for a, b in zip([speaker["bounds"]["min"][1], speaker["bounds"]["max"][1]], [0.0, 0.67 - 0.2])))
         self.assertAlmostEqual(speaker["bounds"]["max"][2] - speaker["bounds"]["min"][2], 0.8 * (3.78 - 3.35), places=5)
         # in depth: from its back, 0.11 m before the front wall's plane, to its front, 5 cm before the cut
