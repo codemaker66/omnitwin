@@ -83,12 +83,14 @@ import {
 // outcome, and the cuts in two parts that end otherwise than the ring written whole are written again. And a deal, or a proposal, that would put a
 // proposal and its deal on two events is listed instead, whenever its records were written.
 //
-// Three more shapes whose outcome turns on their records' ages are written in every order, each with its
-// outcome: an enquiry that waits on an enquiry a last round lists (alone, and beside another venue's records
-// settled by the same runs), a closed enquiry's two open deals, and the occasion of an event made for an enquiry
-// that names none. And a seeded sample of shapes nobody chose, each written three times into one database, is
-// checked for what holds for every shape: the runs add no disagreeing link, every record the rules still owe an
-// event is accounted for, and the copies of a shape, settled together, end the same.
+// Three more shapes whose outcome turns on their records' ages are written in the orders their cases name, each
+// with its outcome: an enquiry that waits on an enquiry a last round lists (alone, and beside another venue's
+// records settled by the same runs), a closed enquiry's two open deals, and the occasion of an event made for an
+// enquiry that names none. One more is a chain in which an event is made for an enquiry that waits on a closed
+// enquiry's deal, though one more round would have joined it. And a seeded sample of shapes, each written three
+// times into one database, is checked for three things: the runs add no disagreeing link, every record the rules
+// still owe an event is accounted for, and the copies of a shape, settled together, end the same. Nobody drew its
+// shapes, but nine of its twenty-nine seeds were picked so that the checks fire.
 //
 // The same cases then show the undo (spine_undo_joins): after a person moves
 // one joined record and links a floor plan to one event the join made, the
@@ -2782,13 +2784,76 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     expect({ rows, silent }).toEqual({ rows: OCCASION_ROWS, silent: {} });
   }, 180_000);
 
+  /** A chain, no ring: R waits on the deal of C, which waits on the deal of W, which waits on a deal that can get
+   *  no event. W is a worked enquiry with a lost deal DW and a sent proposal P0 under D0, a lost deal of no
+   *  enquiry. C is an enquiry (withdrawn, unless `stateOfC` says otherwise) with a lost deal DC and a sent proposal
+   *  PC under DW. R is a worked enquiry with a sent proposal PR under DC. `ages` is W, C and R, oldest first; the
+   *  three deals and then the three proposals are written after them, in one order. */
+  async function waiterOnAClosedEnquiry(label: string, ages: readonly string[], stateOfC = "withdrawn"): Promise<AgedRow> {
+    const row = await agedRow(label), p = row.place;
+    const three = new Map<string, string>();
+    for (const one of ages) three.set(one, told(row, one, await enquiry(p, one === "C" ? { state: stateOfC } : { replied: true })));
+    const w = three.get("W"), c = three.get("C"), r = three.get("R");
+    if (w === undefined || c === undefined || r === undefined) throw new Error("The ages name W, C and R");
+    const d0 = told(row, "D0", await deal(p, { stage: "lost" }));
+    const dw = told(row, "DW", await deal(p, { stage: "lost", enquiryId: w })), dc = told(row, "DC", await deal(p, { stage: "lost", enquiryId: c }));
+    const p0 = told(row, "P0", await proposal(p, { dealId: d0, enquiryId: w }));
+    const pc = told(row, "PC", await proposal(p, { dealId: dw, enquiryId: c })), pr = told(row, "PR", await proposal(p, { dealId: dc, enquiryId: r }));
+    show(row, "enquiry", w, c, r);
+    show(row, "opportunity", d0, dw, dc);
+    show(row, "proposal", p0, pc, pr);
+    return row;
+  }
+
+  /** The two ways a row of waiterOnAClosedEnquiry ends in the case below (ringLine). */
+  const CLOSED_CHAIN_TWO_EVENTS = "made R, W | W=W new_event, C=W proposal, R=R new_event, D0=-, DW=W enquiry, DC=-, P0=W enquiry, PC=W deal, PR=R enquiry | listed DC paths_disagree (R, W) | count zero";
+  const OPEN_CHAIN_ONE_EVENT = "made W | W=W new_event, C=W proposal, R=W proposal, D0=-, DW=W enquiry, DC=W enquiry, P0=W enquiry, PC=W deal, PR=W deal | listed none | count zero";
+
+  /** Every row of the case below, as the join leaves it once runs change nothing more. The last round makes W an
+   *  event, DW follows W into it, and the first pass of step 3 joins P0 and PC there. With C closed, the second
+   *  pass of that same round then reads C as an enquiry that can get no event (a closed enquiry is waited for
+   *  through a proposal of its own with no event under another's deal, and PC has just been joined), so it makes R
+   *  an event through PR. The round after, C follows PC into W's event, and DC, which would follow C there beside
+   *  PR in R's event, is listed instead. With C open, R waits that round out, and C, DC, PR and R all join W's
+   *  event in the rounds after. The closed chain is written in the six orders of its three enquiries' ages; the
+   *  open one in one. */
+  const CLOSED_CHAIN_ROWS: Readonly<Record<string, string>> = {
+    "C withdrawn, ages C<R<W": CLOSED_CHAIN_TWO_EVENTS,
+    "C withdrawn, ages C<W<R": CLOSED_CHAIN_TWO_EVENTS,
+    "C withdrawn, ages R<C<W": CLOSED_CHAIN_TWO_EVENTS,
+    "C withdrawn, ages R<W<C": CLOSED_CHAIN_TWO_EVENTS,
+    "C withdrawn, ages W<C<R": CLOSED_CHAIN_TWO_EVENTS,
+    "C withdrawn, ages W<R<C": CLOSED_CHAIN_TWO_EVENTS,
+    "C under review, ages W<C<R": OPEN_CHAIN_ONE_EVENT,
+  };
+
+  it("makes an event for an enquiry that waits on a closed enquiry's deal in the last round that joins the closed enquiry's own waiting proposal, and lists that deal: the six orders of the three enquiries' ages as written here, and one event when that enquiry is open", async () => {
+    if (before === undefined) throw new Error("The database before the spine was not made");
+    await before.migrateToHead();
+    const rows: Record<string, string> = {}, silent: Record<string, string[]> = {};
+    const settled = async (row: AgedRow): Promise<void> => {
+      await settleRings(`on ${row.label}`);
+      await readAged(rows, silent, row);
+    };
+    for (const ages of everyOrder(["W", "C", "R"])) await settled(await waiterOnAClosedEnquiry(`C withdrawn, ages ${ages.join("<")}`, ages));
+    await settled(await waiterOnAClosedEnquiry("C under review, ages W<C<R", ["W", "C", "R"], "under_review"));
+    console.log(`rows of a waiter on a closed enquiry: ${JSON.stringify(rows, null, 1)}`);
+    // Every row ends as written above, and nothing is left silently (silentIn): no disagreeing link, and no record
+    // with no event that nothing accounts for.
+    expect({ rows, silent }).toEqual({ rows: CLOSED_CHAIN_ROWS, silent: {} });
+    expect(await joinsWithoutRecord()).toBe(0);
+  }, 180_000);
+
   // -- A seeded sample of shapes ---------------------------------------------------------------------------------
-  // The cases above pin shapes somebody thought of. This one writes shapes nobody chose. Each seed below gives one
+  // The cases above pin shapes somebody thought of. This one writes shapes nobody drew (its seeds were chosen:
+  // SAMPLE_SEEDS, below). Each seed gives one
   // shape (events, floor plans, enquiries, held dates, deals, proposals, deposit requests, a writer's links) and
   // what a later night brings (held dates, deleted events, a writer's links, new records, deals moved to another
-  // enquiry and proposals to another deal). Every number comes from the seed (no clock, no random source), every
-  // enquiry, deal and proposal is written with a created_at of its own, and each shape is written three times, in
-  // three venues of one database, settled by the same runs: the three differ in their ids and in nothing else.
+  // enquiry and proposals to another deal). Every number of a shape comes from the seed, and every enquiry, deal
+  // and proposal is written with a created_at of its own (an event, a held date and a deposit request take the
+  // moment they are written, which none of the join's three loops orders by; ids are random). Each shape is
+  // written three times, in three venues of one database, settled by the same runs. The three differ in their ids;
+  // no two records of a shape are of one age, so no id breaks a tie between them, and the copies end the same.
 
   /** Numbers in [0, 1) from a seed, the same on every machine (Park and Miller's generator, in whole numbers). */
   function numbersFrom(seed: number): () => number {
@@ -3024,9 +3089,11 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     return ends;
   }
 
-  /** The seeds of the sample: the first twenty, and nine more taken from the first three hundred because their
-   *  shapes meet one of the join's two guards (34 and 38 a deal's; 143, 185 and 234 a proposal's) or hold enquiries
-   *  that only a cycle round settles (49, 100, 124 and 133). */
+  /** The seeds of the sample: the first twenty, and nine more picked from the first three hundred so that the
+   *  checks fire. 34 and 38 meet the join's guard on a deal, and 143, 185 and 234 its guard on a proposal (4, 8 and
+   *  13 of the first twenty meet the deal's too): the case pins those. 49, 100, 124 and 133 hold enquiries that
+   *  wait on each other's deals; when they were picked, records of theirs were left unaccounted for with the cycle
+   *  round taken out of the function. Nothing here pins that. */
   const SAMPLE_SEEDS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 34, 38, 49, 100, 124, 133, 143, 185, 234];
   /** The seeds whose shape meets each of the join's two guards (a question with the guard's words is written in one
    *  of its nights): without them the sample would not reach what it is there to defend. */
