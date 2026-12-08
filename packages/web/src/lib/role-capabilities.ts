@@ -21,6 +21,15 @@ import { VENUE_TEAM_INVITER_ROLES } from "@omnitwin/types/venue-team";
 /** Mirrors `canManageVenue` — the base "works this venue's floor" capability. */
 export const VENUE_FLOOR_ROLES = ["admin", "manager", "staff", "hallkeeper"] as const;
 
+/**
+ * The Reference loadouts tab: both reads behind it, a room's loadouts and one
+ * loadout with its photos (`GET /venues/:venueId/spaces/:spaceId/loadouts[/:id]`),
+ * gate on `canManageVenue` (`routes/reference-loadouts.ts`), as every loadout
+ * write already did. The venue floor and a platform admin are offered it;
+ * sales and planners are not, since a tab the API refuses is a dead end.
+ */
+export const LOADOUT_ROLES = VENUE_FLOOR_ROLES;
+
 /** Mirrors `canAdministerVenue` — the venue record, its spaces and its
  *  changeover times — from the one list in @omnitwin/types the API reads.
  *  Pricing-rule writes are narrower (`PRICING_WRITE_ROLES` below: admin and

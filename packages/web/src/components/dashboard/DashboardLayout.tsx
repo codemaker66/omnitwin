@@ -20,7 +20,7 @@ import { forgetPushAlertsThen } from "../../lib/push-alerts.js";
 import { getDefaultRoute } from "../../lib/role-routing.js";
 import {
   ANALYTICS_ROLES, awaitsVenue, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
-  diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, opensDiary, PLANNER_ROLES,
+  diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, opensDiary, PLANNER_ROLES,
   PRICING_READ_ROLES, REVIEW_QUEUE_ROLES, ROTA_TAB_ROLES, TEAM_TAB_ROLES, VENUE_DAY_ROLES, WORKSPACE_ROLES,
 } from "../../lib/role-capabilities.js";
 import "./DashboardLayout.css";
@@ -29,7 +29,7 @@ import "./DashboardLayout.css";
 // DashboardLayout — shared venue navigation and a single workspace landmark
 // ---------------------------------------------------------------------------
 
-type DashboardView = "enquiries" | "pipeline" | "reviews" | "analytics" | "proposals" | "pricing" | "search" | "loadouts" | "settings" | "team" | "inventory" | "rota" | "onboarding" | "admin";
+type DashboardView = "enquiries" | "pipeline" | "reviews" | "analytics" | "proposals" | "pricing" | "search" | "loadouts" | "settings" | "team" | "inventory" | "rota" | "onboarding" | "admin" | "stuckWork";
 
 interface DashboardLayoutProps {
   /** Present only on /dashboard, which owns the view switch itself. Every
@@ -63,7 +63,7 @@ interface DashboardLayoutProps {
 // that answers 403.
 type NavCapability =
   | "workspace" | "commercial" | "crmPipeline" | "analytics" | "clientSearch"
-  | "reviewQueue" | "venueAdmin" | "rota" | "pricing" | "team" | "platformAdmin";
+  | "reviewQueue" | "venueAdmin" | "rota" | "pricing" | "team" | "loadouts" | "platformAdmin";
 
 const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavCapability }[] = [
   { view: "enquiries", label: "Enquiries", capability: "workspace" },
@@ -83,7 +83,7 @@ const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavC
   // Clients is the Clients desk, reading api/clients.js — its search and
   // lists gate on canManageVenue, so sales and planner are refused.
   { view: "search", label: "Clients", capability: "clientSearch" },
-  { view: "loadouts", label: "Reference loadouts", capability: "workspace" },
+  { view: "loadouts", label: "Reference loadouts", capability: "loadouts" },
   { view: "settings", label: "Venue settings", capability: "workspace" },
   // The Team is TeamView, reading api/venue-team.js — routes/venue-team.ts
   // gates on canManageVenueTeam: the venue's administrators, and platform
@@ -95,6 +95,9 @@ const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavC
   { view: "rota", label: "Rota", capability: "rota" },
   { view: "onboarding", label: "Clients & access", capability: "platformAdmin" },
   { view: "admin", label: "Admin", capability: "platformAdmin" },
+  // Stuck work is StuckWork, reading api/jobs.js — routes/admin-jobs.ts
+  // answers platform administrators alone.
+  { view: "stuckWork", label: "Stuck work", capability: "platformAdmin" },
 ];
 
 /** Venue names already read, by venue. Every page wears its own copy of the
@@ -147,6 +150,7 @@ export function canShowNavItem(
   if (item.capability === "rota") return hasRole(ROTA_TAB_ROLES, role);
   if (item.capability === "pricing") return hasRole(PRICING_READ_ROLES, role);
   if (item.capability === "team") return hasRole(TEAM_TAB_ROLES, role);
+  if (item.capability === "loadouts") return hasRole(LOADOUT_ROLES, role);
   return hasRole(WORKSPACE_ROLES, role);
 }
 
