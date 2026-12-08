@@ -7,7 +7,7 @@ import { DayBoardPage, DayBoardSlotRequestsContext } from "../DayBoardPage.js";
 import { CHANGEOVER_REFRESH_MS } from "../DayBoardChangeover.js";
 import { SLOT_SHEET_REFRESH_MS } from "../lib/use-slot-sheet.js";
 import { DAY_BOARD_LEGEND, DAY_BOARD_RING_LEGEND } from "../lib/day-board-state.js";
-import { boardRange, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+import { boardRange, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { CALENDAR_REUSE_MS } from "../../diary/hooks/useCalendar.js";
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext } from "../../../components/requests/requests-context.js";
@@ -116,6 +116,17 @@ vi.mock("../../../api/supplier-arrivals.js", () => ({
   updateSupplierArrival: () => Promise.reject(new Error("not in this test")),
   removeSupplierArrival: () => Promise.reject(new Error("not in this test")),
   undoSupplierArrivalStep: (venueId: string, id: string, step: string) => arrivalsApi.undo(venueId, id, step),
+}));
+// The building's own checks: none unless a case feeds them.
+const checksApi = vi.hoisted(() => ({
+  get: vi.fn<(venueId: string, day: string) => Promise<unknown>>(),
+  mark: vi.fn<(venueId: string, checkId: string, day: string) => Promise<unknown>>(),
+}));
+vi.mock("../../../api/building-checks.js", () => ({
+  getBuildingChecks: (venueId: string, day: string) => checksApi.get(venueId, day),
+  markBuildingCheck: (venueId: string, checkId: string, day: string) => checksApi.mark(venueId, checkId, day),
+  unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
+  replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
 }));
 // Who is on setup for each turn-round, from the published rota: a week with
 // no setup planned unless a case feeds one.
@@ -320,6 +331,9 @@ beforeEach(() => {
   floor.acknowledge.mockReset();
   floor.acknowledge.mockResolvedValue({});
   changeoverMock.mockReset();
+  checksApi.get.mockReset();
+  checksApi.get.mockImplementation((_venueId, day) => Promise.resolve({ day, opening: [], lockup: [] }));
+  checksApi.mark.mockReset();
   arrivalsApi.list.mockReset();
   arrivalsApi.list.mockResolvedValue([]);
   arrivalsApi.listBooking.mockReset();
@@ -2564,6 +2578,238 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
   });
 });
 
+describe("DayBoardPage: the building", () => {
+  // The dinner is this evening's: past by 23:00, when the wall would drop it.
+  beforeEach(atMidday);
+  afterEach(() => { vi.useRealTimers(); });
+
+  const ALARM = "00000000-0000-4000-8000-0000000006c1";
+  const KEYS = "00000000-0000-4000-8000-0000000006c2";
+  const CONFERENCE_EVENT = "00000000-0000-4000-8000-0000000000e9";
+  const tonight = (hours: number): string => new Date(Date.parse(dayRange(0).from) + hours * 3_600_000).toISOString();
+  /** The board's own words for an instant: its hour and minute on the venue's clock. */
+  const at = (iso: string): string => formatWallTime(Date.parse(iso), "Europe/London");
+
+  function day(): CalendarResponse["entries"] {
+    return [
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b8", title: "Dinner", eventId: "00000000-0000-4000-8000-0000000000e8", startsAt: tonight(18), endsAt: tonight(22) },
+    ] as CalendarResponse["entries"];
+  }
+
+  /** Today's lunch, and tomorrow's conference's setup on today's read, as the calendar returns a phase:
+   *  saying how its event is booked, or, from an older server, not. */
+  function lunchAndSetup(setupFrom: number, setupTo: number, eventBooking?: "ink" | "hold" | null): CalendarResponse["entries"] {
+    return [
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b9", title: "Trades lunch", eventId: "00000000-0000-4000-8000-0000000000ea", startsAt: tonight(12), endsAt: tonight(15) },
+      { entryType: "phase", id: "00000000-0000-4000-8000-0000000007a1", spaceId: GRAND_HALL, eventId: CONFERENCE_EVENT, eventName: "Trades conference",
+        name: "Setup", startsAt: tonight(setupFrom), endsAt: tonight(setupTo), sortOrder: 0, ...(eventBooking === undefined ? {} : { eventBooking }) },
+    ] as CalendarResponse["entries"];
+  }
+
+  /** The building's one line, once it reads `words`. */
+  async function line(words: string): Promise<HTMLElement> {
+    const section = await screen.findByRole("region", { name: "The building" });
+    return await waitFor(() => within(section).getByText(words));
+  }
+
+  it("says when the building opens and locks up, and lets the floor tick its own checks", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    checksApi.get.mockImplementation((_venueId, shown) => Promise.resolve({
+      day: shown, opening: [{ id: ALARM, kind: "opening", label: "Alarm unset", retired: false, mark: null }], lockup: [],
+    }));
+    checksApi.mark.mockImplementation(() => Promise.resolve({
+      id: ALARM, kind: "opening", label: "Alarm unset", retired: false, mark: { doneAt: new Date().toISOString(), doneByUserId: null, doneByName: "Elaine" },
+    }));
+    renderBoard();
+    // The dinner's own hours: no setup phase and no turn-round rule, so it opens at its doors and locks up at its end.
+    await line(`Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))} · opening 0 of 1`);
+    const section = screen.getByRole("region", { name: "The building" });
+    fireEvent.click(within(section).getByText("The building"));
+    expect(within(section).getByText(`· Dinner begins`, { exact: false })).toBeTruthy();
+    fireEvent.click(within(section).getByRole("checkbox", { name: "Alarm unset" }));
+    await waitFor(() => { expect(checksApi.mark).toHaveBeenCalled(); });
+    // Ticked against the board's own day (the tests' venue keeps midnight).
+    expect(checksApi.mark.mock.calls[0]).toEqual([VENUE, ALARM, msToWallInput(Date.now(), "Europe/London").slice(0, 10)]);
+    expect(await within(section).findByText(/^Elaine · \d{2}:\d{2}$/u)).toBeTruthy();
+    // Suppliers are read from a day and a half before the day too, for whoever is still in.
+    expect(arrivalsApi.list).toHaveBeenCalledWith(VENUE, Date.parse(dayRange(0).from) - 36 * 3_600_000, Date.parse(dayRange(0).to));
+  });
+
+  it("offers the office the lists' editor on today's board and later ones, never on a past day's", async () => {
+    const user = useAuthStore.getState().user;
+    if (user === null) throw new Error("Expected test user");
+    useAuthStore.getState().setUser({ ...user, role: "admin" });
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    renderBoard();
+    /** The building's section on the day now shown, opened. */
+    const opened = async (): Promise<HTMLElement> => {
+      const section = await screen.findByRole("region", { name: "The building" });
+      if (section.querySelector("details")?.open !== true) fireEvent.click(within(section).getByText("The building"));
+      return section;
+    };
+    expect(await within(await opened()).findByRole("button", { name: "Write the opening checks" })).toBeTruthy();
+    const shown = screen.getByLabelText<HTMLInputElement>("Day");
+    const today = shown.value;
+    // Yesterday's lists are a record: read, never written.
+    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    expect(shown.value < today).toBe(true);
+    await waitFor(() => { expect(checksApi.get).toHaveBeenCalledWith(VENUE, shown.value); });
+    const past = await opened();
+    expect(await within(past).findByText("No opening checks were set up for this day.")).toBeTruthy();
+    expect(within(past).queryByRole("button", { name: /^(Write|Change) the / })).toBeNull();
+    // Tomorrow's list is the venue's list now: the office writes it there too.
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    expect(shown.value > today).toBe(true);
+    expect(await within(await opened()).findByRole("button", { name: "Write the opening checks" })).toBeTruthy();
+  });
+
+  it("reads no checks on the wall, which ticks nothing", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);
+    expect(await screen.findByText("Dinner")).toBeTruthy();
+    expect(checksApi.get).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "The building" })).toBeNull();
+  });
+
+  it("means no lock-up tonight when tomorrow's setup on today's read runs through the night", async () => {
+    serveToday(calendarFixture(lunchAndSetup(22, 33)));
+    renderBoard();
+    await line(`Open by ${at(tonight(12))} · No lock-up tonight`);
+    fireEvent.click(screen.getByText("The building"));
+    expect(screen.getByText("No lock-up tonight: Trades conference setup runs through the night.")).toBeTruthy();
+    // Tomorrow's booking is not on today's board: only its setup tonight counts here.
+    expect(screen.queryByText("Trades conference")).toBeNull();
+  });
+
+  it("locks up after tomorrow's setup this evening, not after the day's own last booking", async () => {
+    serveToday(calendarFixture(lunchAndSetup(18, 21)));
+    renderBoard();
+    await line(`Open by ${at(tonight(12))} · Lock up after ${at(tonight(21))}`);
+    fireEvent.click(screen.getByText("The building"));
+    expect(screen.getByText("· Trades conference setup ends", { exact: false })).toBeTruthy();
+  });
+
+  it("holds the lock-up for a long booking's breakdown on its last day, read as the calendar gives it", async () => {
+    const FAIR_EVENT = "00000000-0000-4000-8000-0000000000eb";
+    serveToday(calendarFixture([
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000ba", title: "Print fair", eventId: FAIR_EVENT, startsAt: tonight(-38), endsAt: tonight(17) },
+      { entryType: "phase", id: "00000000-0000-4000-8000-0000000007a2", spaceId: GRAND_HALL, eventId: FAIR_EVENT, eventName: "Print fair",
+        name: "Breakdown", startsAt: tonight(17), endsAt: tonight(21), sortOrder: 0, eventBooking: "ink" },
+    ] as CalendarResponse["entries"]));
+    renderBoard();
+    const section = await screen.findByRole("region", { name: "The building" });
+    await waitFor(() => { expect(section.querySelector(".dayboard-building-line")?.textContent ?? "").toContain(`Lock up after ${at(tonight(21))}`); });
+    fireEvent.click(within(section).getByText("The building"));
+    expect(within(section).getByText("· Print fair breakdown ends", { exact: false })).toBeTruthy();
+    // Its breakdown opens the building at 17:00, which says nothing of the hour the fair itself opened today.
+    expect(within(section).getByText(/^Print fair runs from .*; its opening hour today is not on the Diary\.$/u)).toBeTruthy();
+  });
+
+  it("sets no lock-up from a long booking's phases on a day it runs on past, and opens for them, read as the calendar gives it", async () => {
+    const FAIR_EVENT = "00000000-0000-4000-8000-0000000000eb";
+    const fair = (startsAt: string, endsAt: string): CalendarResponse["entries"][number] =>
+      ({ ...liveBooking(), id: "00000000-0000-4000-8000-0000000000ba", title: "Print fair", eventId: FAIR_EVENT, startsAt, endsAt }) as CalendarResponse["entries"][number];
+    const fairPhase = (name: string, from: number, to: number): CalendarResponse["entries"][number] =>
+      ({ entryType: "phase", id: "00000000-0000-4000-8000-0000000007a3", spaceId: GRAND_HALL, eventId: FAIR_EVENT, eventName: "Print fair",
+        name, startsAt: tonight(from), endsAt: tonight(to), sortOrder: 0, eventBooking: "ink" }) as CalendarResponse["entries"][number];
+    /** The building's line and body, opened, once the line has read the open-by. */
+    const opened = async (openBy: string): Promise<HTMLElement> => {
+      const section = await screen.findByRole("region", { name: "The building" });
+      await waitFor(() => { expect(section.querySelector(".dayboard-building-line")?.textContent ?? "").toContain(`Open by ${openBy}`); });
+      fireEvent.click(within(section).getByText("The building"));
+      return section;
+    };
+    // Its first day: a setup this morning before its doors, and nothing else on.
+    serveToday(calendarFixture([fair(tonight(10), tonight(24 * 3 + 17)), fairPhase("Setup", 8, 10)]));
+    renderBoard();
+    const first = await opened(at(tonight(8)));
+    expect(first.querySelector(".dayboard-building-line")?.textContent ?? "").not.toMatch(/Lock up/u);
+    expect(within(first).getByText("· Print fair sets up", { exact: false })).toBeTruthy();
+    expect(within(first).getByText(/^Print fair runs from .*; its closing hour today is not on the Diary\.$/u)).toBeTruthy();
+    cleanup();
+    // A day in between: a trade preview this morning, and a dinner this evening.
+    serveToday(calendarFixture([
+      fair(tonight(-38), tonight(24 + 17)), fairPhase("Trade preview", 8, 10),
+      { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b8", title: "Dinner", eventId: "00000000-0000-4000-8000-0000000000e8", startsAt: tonight(18), endsAt: tonight(22) },
+    ] as CalendarResponse["entries"]));
+    renderBoard();
+    const between = await opened(at(tonight(8)));
+    expect(between.querySelector(".dayboard-building-line")?.textContent ?? "").toContain(`Open by ${at(tonight(8))} · Lock up after ${at(tonight(22))} · Print fair runs all day`);
+    expect(within(between).getByText("· Print fair trade preview begins", { exact: false })).toBeTruthy();
+    expect(within(between).getByText(/^Print fair runs from .*; its daily hours are not on the Diary\.$/u)).toBeTruthy();
+  });
+
+  it("says tomorrow's setup is provisional when its event is only held, and leaves out one booked nowhere", async () => {
+    serveToday(calendarFixture(lunchAndSetup(22, 33, "hold")));
+    renderBoard();
+    await line(`Open by ${at(tonight(12))} · No lock-up tonight`);
+    fireEvent.click(screen.getByText("The building"));
+    expect(screen.getByText("No lock-up tonight: Trades conference setup (provisional) runs through the night.")).toBeTruthy();
+    cleanup();
+    // Interest only, or an event with no booking: its setup keeps nobody in.
+    serveToday(calendarFixture(lunchAndSetup(22, 33, null)));
+    renderBoard();
+    await line(`Open by ${at(tonight(12))} · Lock up after ${at(tonight(15))}`);
+    expect(screen.queryByText(/Trades conference/u)).toBeNull();
+  });
+
+  it("says on the line when the suppliers could not be read, so its times may leave someone out", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    arrivalsApi.list.mockRejectedValue(new Error("offline"));
+    renderBoard();
+    await line(`Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))} · suppliers could not be read`);
+    fireEvent.click(screen.getByText("The building"));
+    expect(screen.getByText("The suppliers could not be read just now, so these times, and who is marked in, may leave someone out.")).toBeTruthy();
+    // Try again reads the suppliers now.
+    const reads = arrivalsApi.list.mock.calls.length;
+    arrivalsApi.list.mockResolvedValue([]);
+    fireEvent.click(within(screen.getByRole("region", { name: "The building" })).getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(arrivalsApi.list.mock.calls.length).toBeGreaterThan(reads); });
+    await line(`Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))}`);
+  });
+
+  it("says while the building's checks are being read", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    const read = deferred<unknown>();
+    checksApi.get.mockReturnValue(read.promise);
+    renderBoard();
+    const section = await screen.findByRole("region", { name: "The building" });
+    fireEvent.click(within(section).getByText("The building"));
+    expect(within(section).getByText("Reading the building’s checks…")).toBeTruthy();
+    await act(async () => {
+      read.resolve({ day: msToWallInput(Date.now(), "Europe/London").slice(0, 10), opening: [{ id: ALARM, kind: "opening", label: "Alarm unset", retired: false, mark: null }], lockup: [] });
+      await read.promise;
+    });
+    expect(within(section).queryByText("Reading the building’s checks…")).toBeNull();
+    expect(within(section).getByRole("checkbox", { name: "Alarm unset" })).toBeTruthy();
+  });
+
+  it("stands last night's lock-up on the board in the morning, ticked against last night", async () => {
+    // 05:00: the board shows today, and last night may still be ticked until 08:00.
+    const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+    vi.setSystemTime(wallInputToMs(`${today}T05:00`, "Europe/London") ?? Date.now());
+    const lastNight = new Date(Date.parse(`${today}T12:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    checksApi.get.mockImplementation((_venueId, shown) => Promise.resolve(shown === lastNight
+      ? { day: shown, opening: [], lockup: [{ id: KEYS, kind: "lockup", label: "Keys in the safe", retired: false, mark: null }] }
+      : { day: shown, opening: [], lockup: [] }));
+    checksApi.mark.mockImplementation(() => Promise.resolve({
+      id: KEYS, kind: "lockup", label: "Keys in the safe", retired: false, mark: { doneAt: new Date().toISOString(), doneByUserId: null, doneByName: "Elaine" },
+    }));
+    renderBoard();
+    await line(`Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))} · last night’s lock-up 0 of 1`);
+    fireEvent.click(screen.getByText("The building"));
+    const list = screen.getByRole("group", { name: /^Last night’s lock-up, / });
+    fireEvent.click(within(list).getByRole("checkbox", { name: "Keys in the safe" }));
+    await waitFor(() => { expect(checksApi.mark).toHaveBeenCalled(); });
+    expect(checksApi.mark.mock.calls[0]).toEqual([VENUE, KEYS, lastNight]);
+    // Done, last night leaves the board, and the board says so.
+    await waitFor(() => { expect(screen.queryByRole("group", { name: /^Last night’s lock-up, / })).toBeNull(); });
+    expect(screen.getByText("Last night’s lock-up is done.")).toBeTruthy();
+  });
+});
+
 describe("DayBoardPage: who comes to the building", () => {
   // A supplier due twenty minutes ago is yesterday's just after midnight.
   beforeEach(atMidday);
@@ -2781,7 +3027,7 @@ describe("DayBoardPage: who comes to the building", () => {
     getCalendarMock.mockImplementation((_venueId, from) => Promise.resolve(from === tomorrow.from
       ? calendarFixture([{ ...liveBooking(), id: AWARDS, spaceId: SALOON, title: "Awards lunch", startsAt: new Date(noon).toISOString(), endsAt: new Date(noon + 3 * 3_600_000).toISOString() } as CalendarResponse["entries"][number]])
       : calendarFixture([liveBooking()])));
-    arrivalsApi.list.mockImplementation((_venueId, fromMs) => Promise.resolve(fromMs === Date.parse(tomorrow.from)
+    arrivalsApi.list.mockImplementation((_venueId, _fromMs, toMs) => Promise.resolve(toMs === Date.parse(tomorrow.to)
       ? [{ ...arrival(FLOWERS, "Thistle & Fern Flowers", 0), bookingId: AWARDS, arrivesAt: new Date(noon - 2 * 3_600_000).toISOString() }]
       : []));
     renderBoard();
@@ -2850,6 +3096,33 @@ describe("DayBoardPage: who comes to the building", () => {
     render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);
     expect(await screen.findByText("Dinner")).toBeTruthy();
     expect(arrivalsApi.list).not.toHaveBeenCalled();
+  });
+
+  it("keeps a supplier marked gone from the building's list, with Undo, once a read leaves them out as their booking is cancelled", async () => {
+    // Clyde Staging, in since this morning for a wedding cancelled since: on no panel of this board.
+    const CLYDE = "00000000-0000-4000-8000-0000000005a3";
+    const clyde = arrival(CLYDE, "Clyde Staging", -300, { bookingId: "00000000-0000-4000-8000-0000000000b6", arrivedAt: at(-295), arrivedByName: "Ngozi" });
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    arrivalsApi.list.mockResolvedValue([clyde]);
+    arrivalsApi.step.mockResolvedValue({ ...clyde, leftAt: at(0), leftByName: "Elaine" });
+    arrivalsApi.undo.mockResolvedValue(clyde);
+    renderBoard();
+    const section = await screen.findByRole("region", { name: "The building" });
+    fireEvent.click(within(section).getByText("The building"));
+    fireEvent.click(await within(section).findByRole("button", { name: "Mark Clyde Staging gone" }));
+    expect(await within(section).findByRole("button", { name: "Undo: Clyde Staging marked gone" })).toBeTruthy();
+    expect(arrivalsApi.step).toHaveBeenCalledWith(VENUE, CLYDE, "left");
+    expect(within(section).getByText(/· Clyde Staging due$/u)).toBeTruthy();
+    // The server now leaves them out: gone, from a booking off the Diary. Once
+    // that read is on the board, Clyde no longer opens the building.
+    arrivalsApi.list.mockResolvedValue([]);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    expect(await within(section).findByText(/· Lunch begins$/u)).toBeTruthy();
+    fireEvent.click(within(section).getByRole("button", { name: "Undo: Clyde Staging marked gone" }));
+    await waitFor(() => { expect(arrivalsApi.undo).toHaveBeenCalledWith(VENUE, CLYDE, "left"); });
+    // In again, and the floor can mark them gone when they do go.
+    expect(await within(section).findByRole("button", { name: "Mark Clyde Staging gone" })).toBeTruthy();
+    expect(within(section).getByText(/· 1 marked in, not out$/u)).toBeTruthy();
   });
 });
 

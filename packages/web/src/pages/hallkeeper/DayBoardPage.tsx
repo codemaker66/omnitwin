@@ -32,6 +32,10 @@ import { anyTurnRound, crewBySlot, crewOnPanel, turnRoundFrom, unstaffedTurnRoun
 import { useRotaDay } from "./lib/use-rota-day.js";
 import { arrivalNotices, arrivalParts } from "./lib/supplier-notices.js";
 import { useSupplierArrivals } from "./lib/use-supplier-arrivals.js";
+import { SUPPLIER_ARRIVAL_STAY_MS, buildingTickDays, type CalendarPhaseEntry } from "@omnitwin/types";
+import { buildingDay } from "./lib/building-day.js";
+import { useBuildingChecks } from "./lib/use-building-checks.js";
+import { BuildingSection } from "./DayBoardBuilding.js";
 import { ChimeToggle } from "../../components/requests/ChimeToggle.js";
 import { ShiftHandover } from "../../components/requests/ShiftHandover.js";
 import { PushAlertsToggle } from "../../components/requests/PushAlertsToggle.js";
@@ -129,6 +133,7 @@ function keyboardFocus(target: EventTarget): boolean {
 const NO_DAYS: readonly BoardRange[] = [];
 /** The board before its day has landed: no lanes, one stable value. */
 const NO_LANES: readonly DayBoardLane[] = [];
+const NO_PHASES: readonly CalendarPhaseEntry[] = [];
 const DAY_MS = 86_400_000;
 /** The phone: the rooms in one column, everything a thumb's width. */
 const PHONE_QUERY = "(max-width: 760px)";
@@ -562,20 +567,43 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     [lanes, rotaShifts, rotaPeople, range, nowMs],
   );
   // Who comes to the building for each booking: the office plans them, the
-  // floor marks the door. The wall shows no contacts, so it reads none. The
-  // open booking's are read by its id too, so its panel names any due on a
+  // floor marks the door. The wall shows no contacts, so it reads none.
+  // The look-back reads who was marked in before the day began and is not out yet.
+  // The open booking's are read by its id too, so its panel names any due on a
   // day it does not cover: while its slot is open on the day shown.
   const openBookingId = useMemo(
     () => (wall || selectedId === null || board === null
       || !board.lanes.some((lane) => lane.slots.some((slot) => slot.bookingId === selectedId)) ? null : selectedId),
     [wall, selectedId, board],
   );
-  const suppliers = useSupplierArrivals(venueId, range, venueId !== null && !wall, { bookingId: openBookingId });
+  const suppliers = useSupplierArrivals(venueId, range, venueId !== null && !wall, { lookBackMs: SUPPLIER_ARRIVAL_STAY_MS, bookingId: openBookingId });
   const refreshSuppliers = suppliers.refresh;
   useEffect(() => { if (data !== null) refreshSuppliers(); }, [data, refreshSuppliers]);
   const plansSuppliers = !wall && administersVenue(user, venueId);
   // The door is marked as it happens: on today's board, never another day's.
   const marksDoor = browsingToday && !wall && user !== null && venueId !== null && user.venueId === venueId && hasRole(VENUE_FLOOR_ROLES, user.role);
+  // The building: when it must be open, when it can be locked up, and the
+  // venue's own checks for each, on the shown day. The wall ticks nothing.
+  const checks = useBuildingChecks(venueId, shownDate, venueId !== null && !wall);
+  // Ticks are for the venue's own board day, and last night's for a few hours
+  // after the board rolls: a lock-up may run past the boundary hour. While
+  // last night may still be ticked, today's board reads its lock-up too.
+  const tickDays = buildingTickDays(nowMs, dayBoundaryHour, timeZone);
+  const onFloor = !wall && user !== null && venueId !== null && user.venueId === venueId && hasRole(VENUE_FLOOR_ROLES, user.role);
+  const lastNightDate = browsingToday && tickDays.length > 1 ? tickDays[0] ?? "" : "";
+  const lastNightChecks = useBuildingChecks(venueId, lastNightDate, venueId !== null && !wall && lastNightDate !== "");
+  const dayArrivals = suppliers.arrivals;
+  const earlierArrivals = suppliers.earlier;
+  // The day's read holds every phase that falls on the day, whichever day its
+  // booking is: tomorrow's setup tonight keeps the building open tonight.
+  const dayPhases = useMemo(
+    () => (data === null ? NO_PHASES : data.entries.filter((entry): entry is CalendarPhaseEntry => entry.entryType === "phase")),
+    [data],
+  );
+  const building = useMemo(
+    () => buildingDay(lanes, [...earlierArrivals, ...dayArrivals], { date: shownDate, dayBoundaryHour, timeZone }, dayPhases),
+    [lanes, earlierArrivals, dayArrivals, shownDate, dayBoundaryHour, timeZone, dayPhases],
+  );
   const acknowledgesChanges = !wall && user !== null && (user.role === "hallkeeper" || user.role === "staff" || user.role === "admin");
   const view = useMemo(() => boardWindow(range, lanes, nowMs, timeZone), [range, lanes, nowMs, timeZone]);
   const ticks = useMemo(() => rulerTicks(view, timeZone, phone ? 4 : 2), [view, timeZone, phone]);
@@ -1085,6 +1113,26 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           {!beside && rail}
 
           {notices}
+
+          {/* The building's day: open by, lock up after, and its own checks. */}
+          {board !== null && (
+            <BuildingSection
+              building={building}
+              api={checks}
+              lastNight={lastNightDate === "" ? null : { api: lastNightChecks, canTick: onFloor && tickDays.includes(lastNightDate) }}
+              boardDate={shownDate}
+              dayBoundaryHour={dayBoundaryHour}
+              timeZone={timeZone}
+              nowMs={nowMs}
+              userId={user?.id ?? null}
+              canTick={onFloor && tickDays.includes(shownDate)}
+              tickNote={onFloor ? "Checks are ticked on the day itself, and last night’s the morning after." : "Checks are ticked by the venue’s own team."}
+              canPlan={plansSuppliers}
+              current={shownDate >= today}
+              canMark={marksDoor}
+              suppliers={suppliers}
+            />
+          )}
 
           {/* The rooms, what they show and the hours across them; a room
               can be chosen on its own from the list beside. */}

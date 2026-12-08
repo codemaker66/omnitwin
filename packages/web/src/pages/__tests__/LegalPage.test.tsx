@@ -430,6 +430,25 @@ describe("the privacy policy", () => {
     }
   });
 
+  it("says what the opening and lock-up checks keep of the staff who tick them, on what basis, and that the names stay", () => {
+    render(<LegalPage type="privacy" />);
+    const section = (id: string): string => document.getElementById(id)?.textContent ?? "";
+    // What is held: the name, the staff account and the time on each tick and each tick taken back.
+    expect(section("other-information")).toContain("Opening and lock-up checks");
+    expect(section("other-information")).toContain("When a member of its staff ticks a check, or takes a tick back, we record their name, their staff account and the time with it.");
+    // Who sees them: the venue's staff, and Venviewer's operators, whom the API admits too.
+    const held = [...(document.getElementById("other-information")?.querySelectorAll("dt") ?? [])].find((dt) => dt.textContent === "Opening and lock-up checks");
+    expect(held?.nextElementSibling?.textContent).toMatch(/These are seen by the venue's staff and by the people at Venviewer who run the service\.$/u);
+    // Its own lawful basis, on the venue's record of who did each check (Blake, 12 November 2026).
+    expect(section("why-we-use-it")).toContain("Opening and lock-up checks");
+    expect(section("why-we-use-it")).toContain("Article 6(1)(f), legitimate interests: keeping the building safe and secure, and keeping the venue's record of who did each opening and lock-up check, and when.");
+    expect(section("why-we-use-it")).toContain("the record holds their name, their staff account and the time");
+    // How long: the names stay after a member of staff's account is deleted.
+    expect(section("how-long")).toContain("Opening and lock-up checks");
+    expect(section("how-long")).toContain("is kept with the name and staff account of the member of staff who made it and the time");
+    expect(section("how-long")).toContain("it is the venue's record of who did each check, so it is kept after a member of staff's account is deleted.");
+  });
+
   it("names the ICO with a route to complain", () => {
     const text = textOf("privacy");
     expect(text).toContain("Information Commissioner's Office");

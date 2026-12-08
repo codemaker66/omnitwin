@@ -28,7 +28,8 @@ import {
 // so it is still there to read once the arrival has gone. So is a change form
 // the panel had open on an arrival a read no longer holds (noteUnsaved), and
 // a refusal kept against an arrival the panel no longer draws, naming the
-// supplier (sayAgainstBooking).
+// supplier (sayAgainstBooking). A look-back also reads the hours before the
+// day, for whoever is still marked in from then.
 //
 // The open booking's arrivals are read as well, by its id, whatever day each
 // is due, so its panel can name one due on a day the booking does not cover.
@@ -73,8 +74,11 @@ export interface SupplierArrivalsApi {
   readonly status: "idle" | "loading" | "ready" | "failed";
   /** A read of the day is on its way. */
   readonly reading: boolean;
+  /** The arrivals due on the day, earliest first. */
   readonly arrivals: readonly SupplierArrival[];
-  /** Each booking's arrivals, earliest first. */
+  /** Arrivals due in the look-back before the day, earliest first. */
+  readonly earlier: readonly SupplierArrival[];
+  /** Each booking's arrivals on the day, earliest first. */
   readonly byBooking: ReadonlyMap<string, readonly SupplierArrival[]>;
   /** The open booking's arrivals, whatever day each is due; null while no booking is open. */
   readonly ofBooking: BookingArrivals | null;
@@ -139,10 +143,11 @@ export function useSupplierArrivals(
   venueId: string | null,
   range: { readonly fromMs: number; readonly toMs: number },
   enabled: boolean,
-  /** The booking whose panel is open, if any: its arrivals are read too, whatever day each is due. */
-  options: { readonly bookingId?: string | null } = {},
+  /** How far before the day to read as well, for whoever is still marked in from then; and the booking whose panel is open, if any, whose arrivals are read too, whatever day each is due. */
+  options: { readonly lookBackMs?: number; readonly bookingId?: string | null } = {},
 ): SupplierArrivalsApi {
-  const key = venueId === null || !enabled ? "" : `${venueId}|${String(range.fromMs)}|${String(range.toMs)}`;
+  const readFromMs = range.fromMs - (options.lookBackMs ?? 0);
+  const key = venueId === null || !enabled ? "" : `${venueId}|${String(readFromMs)}|${String(range.toMs)}`;
   const bookingId = options.bookingId ?? null;
   const bookingKey = key === "" || bookingId === null ? "" : `${venueId ?? ""}|${bookingId}`;
   const [held, setHeld] = useState<{
@@ -173,7 +178,7 @@ export function useSupplierArrivals(
     const reading = new AbortController();
     const landedBefore = landed.current;
     setHeld((current) => (current?.key === key ? { ...current, reading: true } : { key, status: "loading", arrivals: NONE, reading: true }));
-    listSupplierArrivals(venueId, range.fromMs, range.toMs, reading.signal)
+    listSupplierArrivals(venueId, readFromMs, range.toMs, reading.signal)
       .then((arrivals) => {
         if (reading.signal.aborted) return;
         // A change landed while this read was out: it may predate the change.
@@ -185,7 +190,7 @@ export function useSupplierArrivals(
         setHeld((current) => (current?.key === key ? { ...current, status: "failed", reading: false } : { key, status: "failed", arrivals: NONE, reading: false }));
       });
     return () => { reading.abort(); };
-  }, [venueId, key, range.fromMs, range.toMs, attempt, refresh]);
+  }, [venueId, key, readFromMs, range.toMs, attempt, refresh]);
 
   // The open booking's own read, beside the day's and at its rhythm.
   useEffect(() => {
@@ -227,8 +232,8 @@ export function useSupplierArrivals(
       if (current?.key !== forKey) return current;
       const others = current.arrivals.filter((item) => item.id !== (arrival?.id ?? goneId));
       const dueMs = arrival === null ? Number.NaN : Date.parse(arrival.arrivesAt);
-      const onDay = arrival !== null && dueMs >= range.fromMs && dueMs < range.toMs;
-      return { ...current, arrivals: onDay ? [...others, arrival].sort(byStart) : others };
+      const read = arrival !== null && dueMs >= readFromMs && dueMs < range.toMs;
+      return { ...current, arrivals: read ? [...others, arrival].sort(byStart) : others };
     });
     setOfBookingHeld((current) => {
       if (current === null) return current;
@@ -236,7 +241,7 @@ export function useSupplierArrivals(
       const mine = arrival !== null && arrival.bookingId === current.bookingId;
       return { ...current, arrivals: mine ? [...others, arrival].sort(byStart) : others };
     });
-  }, [range.fromMs, range.toMs]);
+  }, [readFromMs, range.toMs]);
 
   /** Keeps why something failed (or, with null, forgets it) against an arrival or a booking's add form, for the day read under `forKey`. */
   const noteFor = useCallback((forKey: string, at: string, words: string | null, aboutWords?: RefusalAbout): void => {
@@ -326,7 +331,9 @@ export function useSupplierArrivals(
     run(arrival.id, "remove that", async () => { await removeSupplierArrival(place, arrival); return null; }, aboutOf(arrival), { goneId: arrival.id }), [run, place]);
 
   const mine = key !== "" && held?.key === key ? held : null;
-  const arrivals = mine?.arrivals ?? NONE;
+  const read = mine?.arrivals ?? NONE;
+  const arrivals = useMemo(() => read.filter((arrival) => Date.parse(arrival.arrivesAt) >= range.fromMs), [read, range.fromMs]);
+  const earlier = useMemo(() => read.filter((arrival) => Date.parse(arrival.arrivesAt) < range.fromMs), [read, range.fromMs]);
   const byBooking = useMemo(() => {
     const grouped = new Map<string, SupplierArrival[]>();
     for (const arrival of arrivals) grouped.set(arrival.bookingId, [...(grouped.get(arrival.bookingId) ?? []), arrival]);
@@ -345,6 +352,7 @@ export function useSupplierArrivals(
     status: key === "" ? "idle" : mine?.status ?? "loading",
     reading: mine?.reading ?? false,
     arrivals,
+    earlier,
     byBooking,
     ofBooking,
     busy,
