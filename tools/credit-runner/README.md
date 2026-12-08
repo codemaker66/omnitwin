@@ -29,14 +29,14 @@ interrupts the session (the at-once interrupt, and the deadline path's) and exit
 within 2 s (in a probe in a real console, the process was gone about 0.3 s after
 a close, almost all of it the probe's fake platform holding each interrupt for
 300 ms, so the launcher's own share was a few milliseconds; Windows allows about
-5 s); a session the interrupts do not reach runs on until it stops or reaches its budget. `sandbox run` runs the launcher in
-one node process, so nothing between pnpm and the launcher can end it first, but
-on Windows pnpm may give the prompt back before the launcher has finished: keep
-the window open until it says the run has stopped, and do not press Ctrl-C at
-that prompt, which still reaches the launcher. A launcher started from a
-process that has Ctrl-C turned off (one started in a new process group, as some
-IDE terminals and schedulers do) never sees Ctrl-C; Ctrl-Break and closing the
-window still work.
+5 s); a session the interrupts do not reach runs on until it stops or reaches
+its budget. `sandbox run` runs the launcher in one node process, so nothing
+between pnpm and the launcher can end it first, but on Windows pnpm may give the
+prompt back before the launcher has finished: keep the window open until it says
+the run has stopped, and do not press Ctrl-C at that prompt, which still reaches
+the launcher. A launcher started from a process that has Ctrl-C turned off (one
+started in a new process group, as some IDE terminals and schedulers do) never
+sees Ctrl-C; Ctrl-Break and closing the window still work.
 
 A hard kill (`taskkill /F`, SIGKILL, a crash, a power cut, or Windows shutting
 down, restarting or signing out) reaches no handler and books nothing; Windows has
@@ -423,13 +423,14 @@ within its budget: within it or over it by the platform's final figure, booked
 at its whole budget because the figure was not final, or not known because no
 cost was recorded. It never holds a dollar figure, since the drafts together
 would publish the account's spend, nor the session id; the figure stays on the
-board, and both stay in the run's `result.json`. That is the design's rule (its Delivery section).
-To put the figure back, change `budgetLine` in `src/shift/publish.ts`; to put
-the session id back, add it in `prBody` there as one more code span; and change
-the two `prBody` tests in `shift-publish.test.ts` that pin that neither appears,
-and this paragraph. A draft stays a draft: the tick only reads what GitHub says
-of it and follows it to merged or closed. **CI on the pull request is the
-acceptance authority**; the in-sandbox verifier is advisory.
+board, and both stay in the run's `result.json`. That is the design's rule
+(its Delivery section). To put the figure back, change `budgetLine` in
+`src/shift/publish.ts`; to put the session id back, add it in `prBody` there as
+one more code span; and change the two `prBody` tests in `shift-publish.test.ts`
+that pin that neither appears, and this paragraph. A draft stays a draft: the
+tick only reads what GitHub says of it and follows it to merged or closed. **CI
+on the pull request is the acceptance authority**; the in-sandbox verifier is
+advisory.
 
 ### Limits of the night shift
 
@@ -450,12 +451,21 @@ acceptance authority**; the in-sandbox verifier is advisory.
   lock written at the right time as one from the future. A reservation dated in
   the future still counts against today while it may pay for a session (its job
   holds a place, its folder cannot be read, or its job is not in the queue,
-  since it is then less than a day old), so it is not lost; one a job made
-  after the clock went back can look older than the job's admission, and then
-  counts as an earlier job's, against that job too, for a day. Settles and the
-  cycle are reset.
+  since it is then less than a day old), so it is not lost, except an earlier
+  job's when its brief was added again before the clock caught up: that one is
+  taken for the new job's own, so the new job is weighed without it. One a job
+  made after the clock went back can look older than the job's admission, and
+  then counts as an earlier job's, against that job too, for a day. Settles and
+  the cycle are reset.
 - A reservation whose job left the queue counts against the day for 24 hours,
-  and the pot's sum still counts it after that.
+  and the pot's sum still counts it after that, until its cycle ends; one made
+  before its job's brief was added again counts the same way until that job
+  reserves, since its reserve supersedes the old one (the last item below). The
+  24 hours cover the reservation's session only while the sweep lists that pot
+  within the day: otherwise the session's spend reaches the day only when a
+  later sweep books it. Once the sweep books the session as an extra, the extra
+  and the reservation both count, against the day for the rest of the 24 hours
+  and in the pot as above: too much, never too little.
 - `taskkill` (to end a stuck child of delivery) and `icacls` (to read a key or
   token file's permissions) are started by bare name, not by absolute path. They
   start from the tick's own folder, never from an agent's working tree.
