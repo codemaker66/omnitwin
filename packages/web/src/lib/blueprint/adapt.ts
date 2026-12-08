@@ -274,7 +274,8 @@ function resolveBlueprintRoom(space: PlanSpace | null, tradesHallVenue: boolean 
 
   // The walls the 3D planner draws the room from, by the one rule it uses (resolveRoomGeometry, which
   // hooks/use-planner-room-dimensions hands to lib/room-floor plannerRoomOf): the space's stored outline,
-  // and Trades Hall's Grand Hall at its measured walls. The ceiling's height is not the plan's concern.
+  // and Trades Hall's Grand Hall at its measured walls while its row is the recorded hall. The ceiling's
+  // height is not the plan's concern.
   const walls = resolveRoomGeometry({
     ...(space.id === undefined ? {} : { id: space.id }),
     name: space.name, heightM: space.heightM ?? "", floorPlanOutline: space.floorPlanOutline ?? [],
@@ -312,12 +313,12 @@ export interface AdaptInput {
   readonly layoutName?: string;
   /** Review status for the header chip. */
   readonly status?: "draft" | "submitted" | "approved";
-  /** The venue read (useTradesHallVenue): false keeps another venue's room from Trades Hall's named walls. */
-  readonly tradesHallVenue?: boolean | null;
+  /** The venue read (useTradesHallVenue), which every caller passes: null while unread, false keeps another venue's room from Trades Hall's named presentation and walls. */
+  readonly tradesHallVenue: boolean | null;
 }
 
 export function adaptEditorStateToBlueprintScene(input: AdaptInput): BlueprintScene {
-  const room = resolveBlueprintRoom(input.space, input.tradesHallVenue ?? null);
+  const room = resolveBlueprintRoom(input.space, input.tradesHallVenue);
 
   // Pre-pass: collect chair positions per groupId so each round table can
   // receive its actual chairs on the `chairs` field. Chairs are otherwise

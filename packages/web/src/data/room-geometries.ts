@@ -1,4 +1,4 @@
-import { TRADES_HALL_ROOM_FLOORS, type TradesHallShapedRoomSlug } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, type TradesHallShapedRoomSlug } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Room geometry data — accurate wall polygons for Trades Hall Glasgow
@@ -131,15 +131,22 @@ export const roomGeometries: Readonly<Record<string, RoomGeometry>> = {
 // named Trades Hall room keeps only its presentation here (ceiling, dome,
 // features), and only while the venue is not known to be another.
 //
-// The one named entry that keeps its walls is the Grand Hall's, again only
-// while the venue is not known to be another: its stored row is the measured
-// hall rounded up to the centimetre so that it contains these walls
-// (packages/api/src/db/grand-hall-e57.ts), and the planner draws the hall
-// where the scan measured it.
+// One exception: the scan's walls above are drawn for a room named "Grand
+// Hall" only while the venue is not known to be another AND its stored row
+// is the recorded hall, the outline Trades Hall stores for it (migration
+// 0106, TRADES_HALL_ROOMS in @omnitwin/types), point for point and in the
+// same order. That row is the measured hall rounded up to the centimetre so
+// that it contains these walls (packages/api/src/db/grand-hall-e57.ts), so the
+// planner draws the hall where the scan measured it, 2.5 mm inside the row
+// at each end. Any other row named "Grand Hall" (an admin's edit, a second
+// space of that name, another venue's hall) is drawn from its row, with the
+// hall's presentation while the venue is not known to be another.
 //
-// A space's converted walls are kept by its id and its outline's exact text,
-// so a space read again draws with the same arrays and the floor built from
-// them (lib/room-floor) is the same object.
+// A space's converted walls are kept by its id, name, stored height, whether
+// its named presentation applies and its outline's exact text, so a space read
+// again draws with the same arrays and the floor built from them
+// (lib/room-floor) is the same object, while it is among the last KEPT_ROOMS
+// rooms read.
 // ---------------------------------------------------------------------------
 
 export interface SpaceLike {
@@ -152,8 +159,8 @@ export interface SpaceLike {
 
 const MIN_POLYGON_POINTS = 3;
 
-/** How many converted rooms are kept; a planner opens a handful. */
-const KEPT_ROOMS = 32;
+/** How many converted rooms are kept, the least recently read dropped first; a planner opens a handful. */
+export const KEPT_ROOMS = 32;
 const keptGeometries = new Map<string, RoomGeometry>();
 
 /** An outline's exact text: equal outlines give equal text, any change of any point another. */
@@ -161,22 +168,51 @@ export function outlineDigest(outline: readonly { readonly x: number; readonly y
   return outline.map((point) => `${String(point.x)},${String(point.y)}`).join(";");
 }
 
+/** Within this, two corners of an outline are the same point: a record's literals as a stored row's JSON gives them back. */
+const SAME_POINT_M = 1e-9;
+
+/**
+ * Whether an outline is a recorded one: as many corners as the record, each
+ * within SAME_POINT_M of the record's along both axes, in the record's order.
+ * A rotated start, the reversed winding or a repeated closing point is another
+ * outline. The one comparison for the Grand Hall's walls (below) and the pier
+ * runs (lib/room-floor pierRunsFor).
+ */
+export function isRecordedOutline(
+  record: readonly { readonly x: number; readonly y: number }[],
+  outline: readonly { readonly x: number; readonly y: number }[],
+): boolean {
+  return outline.length === record.length && record.every((point, i) => {
+    const corner = outline[i];
+    return corner !== undefined && Math.abs(corner.x - point.x) <= SAME_POINT_M && Math.abs(corner.y - point.y) <= SAME_POINT_M;
+  });
+}
+
+/** Trades Hall's Grand Hall as its row stores it (migration 0106): TRADES_HALL_ROOMS lists it first, and this type holds it to that. */
+const STORED_GRAND_HALL: { readonly name: "Grand Hall"; readonly floorPlanOutline: readonly { readonly x: number; readonly y: number }[] } = TRADES_HALL_ROOMS[0];
+
 /**
  * The room the planner draws for a space. `tradesHallVenue` is the venue
- * read: true for Trades Hall, false for another venue, null while unread
- * (named presentation and the Grand Hall's walls apply unless it is false).
- * Null only when the space has no usable outline.
+ * read, which every caller passes: true for Trades Hall, false for another
+ * venue, null while unread (named presentation, and the Grand Hall's walls
+ * on its recorded row, apply unless it is false). Null only when the space
+ * has no usable outline.
  */
-export function resolveRoomGeometry(space: SpaceLike, tradesHallVenue: boolean | null = null): RoomGeometry | null {
+export function resolveRoomGeometry(space: SpaceLike, tradesHallVenue: boolean | null): RoomGeometry | null {
   const named = tradesHallVenue === false ? undefined : roomGeometries[space.name];
-  if (space.name === "Grand Hall" && named !== undefined) return named;
+  if (space.name === STORED_GRAND_HALL.name && named !== undefined && isRecordedOutline(STORED_GRAND_HALL.floorPlanOutline, space.floorPlanOutline)) return named;
   if (space.floorPlanOutline.length < MIN_POLYGON_POINTS) return null;
 
   const height = parseFloat(space.heightM);
   const key = space.id === undefined ? null
     : [space.id, named === undefined ? "own" : "named", space.name, space.heightM, outlineDigest(space.floorPlanOutline)].join("|");
   const kept = key === null ? undefined : keptGeometries.get(key);
-  if (kept !== undefined) return kept;
+  if (key !== null && kept !== undefined) {
+    // Read again: now the most recently read, so the least recently read room is the one dropped.
+    keptGeometries.delete(key);
+    keptGeometries.set(key, kept);
+    return kept;
+  }
 
   const geometry: RoomGeometry = {
     wallPolygon: space.floorPlanOutline.map((point) => [point.x, point.y] as const),

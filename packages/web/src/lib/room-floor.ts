@@ -1,6 +1,6 @@
 import { TRADES_HALL_ROOM_FLOORS, isTradesHallShapedRoomSlug, type SpaceDimensions } from "@omnitwin/types";
 import { scaleForRendering, toRenderSpace } from "../constants/scale.js";
-import { computeBoundingBox, isPointInPolygon } from "../data/room-geometries.js";
+import { computeBoundingBox, isPointInPolygon, isRecordedOutline } from "../data/room-geometries.js";
 
 // ---------------------------------------------------------------------------
 // A room's floor: where furniture may stand.
@@ -386,9 +386,6 @@ export const INNER_CORNER_CLEARANCE_M = 0.15;
 /** A room with no pier runs. */
 export const NO_PIER_RUNS: readonly number[] = [];
 
-/** Within this, two corners of an outline are the same point: the record's literals as the stored row's JSON gives them back. */
-const SAME_POINT_M = 1e-9;
-
 /**
  * The runs of wall that count as piers along their whole length: they keep
  * INNER_CORNER_CLEARANCE_M from end to end, not only within a band's width of
@@ -407,10 +404,12 @@ const SAME_POINT_M = 1e-9;
  * to corner i + 1. They are recorded with the room's floor in @omnitwin/types
  * (trades-hall-room-floors, `planner.pierRuns`) and travel with that outline:
  * a room has them only while it is that Trades Hall room (by its slug, and
- * not a venue known to be another) and its stored outline is the record's,
- * point for point. An edited outline, T-662's surveyed one until its record
- * says otherwise, or another venue's room of the same slug has none, and every
- * run keeps the band beyond its corners' stretch.
+ * not a venue known to be another: true or still unread) and its stored
+ * outline is the record's, point for point in the record's order
+ * (isRecordedOutline, the comparison the Grand Hall's walls use). An edited
+ * outline, T-662's surveyed one until its record says otherwise, or another
+ * venue's room of the same slug has none, and every run keeps the band beyond
+ * its corners' stretch.
  */
 export function pierRunsFor(
   spaceSlug: string | null | undefined,
@@ -419,14 +418,8 @@ export function pierRunsFor(
 ): readonly number[] {
   if (tradesHallVenue === false || spaceSlug === null || spaceSlug === undefined || !isTradesHallShapedRoomSlug(spaceSlug)) return NO_PIER_RUNS;
   const record = TRADES_HALL_ROOM_FLOORS[spaceSlug];
-  if (record.outline.length !== wallPolygon.length) return NO_PIER_RUNS;
-  const same = record.outline.every((point, i) => {
-    const corner = wallPolygon[i];
-    return corner !== undefined && Math.abs(corner[0] - point.x) <= SAME_POINT_M && Math.abs(corner[1] - point.y) <= SAME_POINT_M;
-  });
-  return same ? record.planner.pierRuns : NO_PIER_RUNS;
+  return isRecordedOutline(record.outline, wallPolygon.map(([x, z]) => ({ x, y: z }))) ? record.planner.pierRuns : NO_PIER_RUNS;
 }
-
 
 /** The least turn back into the room that makes a vertex an inner corner. */
 const INNER_CORNER_TURN_RAD = Math.PI / 4;
