@@ -618,6 +618,36 @@ describe("a rate for particular dates in place of the template's entry", () => {
     const applied = applyTemplate(both, dated, NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(applied.draft.lines.map(({ description, pounds }) => [description, pounds])).toEqual([["Grand Hall — Evening, Hogmanay", "4000"]]);
     expect(applied.said).toEqual([TAKES_THE_PLACE]);
+
+    const reversed = template({ message: "", lines: [priceList(HOGMANAY, "Grand Hall — Evening, Hogmanay", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1)] });
+    const appliedReversed = applyTemplate(reversed, dated, NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+    expect(appliedReversed.draft.lines.map(({ description, pounds }) => [description, pounds])).toEqual([["Grand Hall — Evening, Hogmanay", "4000"]]);
+    expect(appliedReversed.said).toEqual([TAKES_THE_PLACE]);
+  });
+
+  it("keeps both charges when the template holds the everyday rate twice, priced by the dated rate on its date", () => {
+    const twice = template({ message: "", lines: [priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1)] });
+    const applied = applyTemplate(twice, dated, NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+    expect(applied.draft.lines.map(({ description, pounds }) => [description, pounds])).toEqual([
+      ["Grand Hall — Evening, Hogmanay", "4000"],
+      ["Grand Hall — Evening, Hogmanay", "4000"],
+    ]);
+    expect(applied.said).toEqual([TAKES_THE_PLACE]);
+    expect(applied.summary).toBe("Started from Grand Hall wedding: its 2 lines.");
+
+    const added = applyTemplate(twice, dated, NEW_YEARS_EVE, EMPTY_DRAFT, "add", nameOfRoom);
+    expect(added.draft.lines).toHaveLength(2);
+    expect(added.summary).toBe("Added Grand Hall wedding's 2 lines.");
+
+    // The dated rate saved beside them is one of those charges, whichever line comes first.
+    for (const lines of [
+      [priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(HOGMANAY, "Grand Hall — Evening, Hogmanay", "flat_rate", 1)],
+      [priceList(HOGMANAY, "Grand Hall — Evening, Hogmanay", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1)],
+    ]) {
+      const withDated = applyTemplate(template({ message: "", lines }), dated, NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+      expect(withDated.draft.lines.map((line) => line.description)).toEqual(["Grand Hall — Evening, Hogmanay", "Grand Hall — Evening, Hogmanay"]);
+      expect(withDated.summary).toBe("Started from Grand Hall wedding: 2 of its 3 lines.");
+    }
   });
 
   it("prices the everyday rate, and says nothing of the dated one, on an ordinary date", () => {
