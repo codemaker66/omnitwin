@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 448 cases. Four hosted CPU shards execute
-443 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 449 cases. Four hosted CPU shards execute
+444 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -250,6 +250,14 @@ guest list with no guests, the same list seated, and the paper's table plan
 (`accessibility-route-audit.spec.ts`, whose 33 earlier cases keep their
 identities); this changes the inventory from 432 to 448 and the CPU partition
 from 427 to 443.
+
+On 7 December 2026 one ordinary case is admitted to the Day Board's spec for
+what changed (the release lead's re-review of #361), placed after the planner's
+kit's two admissions: a Diary move's waiting change marks its slot, the panel
+says its Was and Now, and Got it pressed from the keyboard stays pressable and
+keeps the keyboard while it sends, then hands it to the line saying who has the
+changes (`day-board.spec.ts`); this changes the inventory from 448 to 449 and
+the CPU partition from 443 to 444.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

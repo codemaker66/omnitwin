@@ -64,7 +64,7 @@ test('full448 union requires443 CPU and all5 GPU with original54 skips and4 exec
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 448, cpu: 443, gpu: 5, ordinaryPasses: 390,
+  assert.deepEqual(result.totals, { inventory: 449, cpu: 444, gpu: 5, ordinaryPasses: 391,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -74,9 +74,9 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 443);
+  assert.equal(result.totals.cpu, 444);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 385);
+  assert.equal(result.totals.ordinaryPasses, 386);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -103,7 +103,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 60);
+  assert.equal(baseline.inventoryAdmissions.length, 61);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -934,7 +934,8 @@ test("the living-timetable admission restates the Day Board's two cases one for 
     assert.equal(row?.expectedStatus, 'passed');
   }
   for (const id of livingTimetableRetirements) assert.equal(baseline.cases.find((entry) => entry.id === id), undefined);
-  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 4);
+  // Five since the what-changed admission (7 December 2026) added one more.
+  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 5);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 const threeIdentityCases = [
@@ -1432,7 +1433,8 @@ test("the rooms admission restates the Day Board phone case one for one", () => 
   assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
   assert.equal(row?.expectedStatus, 'passed');
   assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneRetired), false);
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 4);
+  // Five since the what-changed admission (7 December 2026) added one more.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 5);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the retired Day Board phone identity cannot come back', (input) => {
@@ -1624,3 +1626,23 @@ test('the guest list route audit admission adds nine ordinary cases to the audit
 rejected('a guest list audit case cannot go missing from the listed suite', (input) => {
   specs(input.inventory).find((row) => row.id === guestListAuditCases[0]).id = `${'0'.repeat(20)}-${'0'.repeat(20)}`;
 }, /missing or extra/);
+
+const whatChangedCase = '1b07f1b6eeb3a7bdbe8c-261a9a2c3db7fdea89db';
+test('the Day Board what-changed admission adds one ordinary case to its spec', () => {
+  const admission = baseline.inventoryAdmissions[60];
+  assert.equal(admission.date, '2026-12-07');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/day-board.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [whatChangedCase]);
+  const row = baseline.cases.find((entry) => entry.id === whatChangedCase);
+  assert.equal(row?.file, 'day-board.spec.ts');
+  assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
