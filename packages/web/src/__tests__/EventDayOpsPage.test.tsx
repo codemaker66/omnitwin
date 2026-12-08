@@ -3186,10 +3186,19 @@ describe("EventDayOpsPage", () => {
       const region = document.querySelector(".event-day-sync [role='status']");
       expect(region).not.toBeNull();
       expect(region?.textContent).toBe("");
+      // Empty, it is hidden, and keeps none of the pill's padding or border
+      // (happy-dom applies no stylesheet, so the rule is read from it).
+      expect(region?.classList.contains("vv-sr-only")).toBe(true);
+      const css = readFileSync(resolve("src/pages/EventDayOpsPage.css"), "utf8");
+      const hidden = /\.event-day-sync span\.vv-sr-only \{[^}]*\}/u.exec(css)?.[0] ?? "";
+      expect(hidden).toContain("padding: 0;");
+      expect(hidden).toContain("border: 0;");
 
       await comeBackOnline();
       expect(await screen.findByText(SIGN_IN_AGAIN)).toBe(region);
       expect(region?.isConnected).toBe(true);
+      // Holding the sentence, it is seen, as a pill.
+      expect(region?.classList.contains("vv-sr-only")).toBe(false);
     });
 
     it("stops asking for a sign-in once a later sync gets any other answer, while the change still waits", async () => {
