@@ -15,7 +15,7 @@ import type {
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import { getVenue } from "../api/spaces.js";
-import { useAuthStore } from "../stores/auth-store.js";
+import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.js";
 import { ZodError } from "zod";
 import type { QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
@@ -124,6 +124,22 @@ const HASH = "b".repeat(64);
 const EVENT_ID = "00000000-0000-4000-8000-000000003001";
 const TASK_ID = "00000000-0000-4000-8000-000000003002";
 const PACK_ID = "00000000-0000-4000-8000-000000003003";
+
+// Two people on shift with one tablet.
+const FIRST_PERSON = { id: "00000000-0000-4000-8000-0000000000b1", email: "first@hall.test", name: "First Hallkeeper" };
+const SECOND_PERSON = { id: "00000000-0000-4000-8000-0000000000b2", email: "second@hall.test", name: "Second Hallkeeper" };
+
+function signInAs(person: Pick<AuthUser, "id" | "email" | "name">): void {
+  useAuthStore.setState({
+    user: { ...person, role: "hallkeeper", platformRole: "none", venueId: "00000000-0000-4000-8000-000000003004" },
+    isAuthenticated: true,
+    isLoading: false,
+  });
+}
+
+function signOut(): void {
+  useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
+}
 
 function task(status: OpsTask["status"] = "todo"): OpsTask {
   return {
@@ -1279,6 +1295,72 @@ describe("EventDayOpsPage", () => {
     });
   });
 
+  // An ended session (401) on a change pressed now is not queued: the page
+  // says at once that it was not saved, and nothing waits to be sent later
+  // under whoever signs in next. A replay meeting a 401 keeps its row; a
+  // live press is judged by the stricter rule.
+  it("takes back a task status the server answers 401 when pressed, and queues nothing", async () => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByText("Saving event-day changes…")).toBeTruthy();
+    await waitFor(() => { expect(screen.queryByText("Saving event-day changes…")).toBeNull(); });
+
+    expect(mockEnqueueEventDayTaskStatus).not.toHaveBeenCalled();
+    expect(screen.getByText("Task update was rejected by the server.")).toBeTruthy();
+    expect(document.querySelector(".event-day-task span")?.textContent).toBe("To do");
+    expect(screen.getByText("Synced")).toBeTruthy();
+  });
+
+  it("keeps an issue the server answers 401 when logged out of the queue, and keeps what was typed", async () => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    renderPage();
+    await screen.findByText("Issue report");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supplier late" } });
+    fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
+    const submit = screen.getByRole("button", { name: "Log issue" });
+    fireEvent.click(submit);
+    expect(submit.getAttribute("aria-busy")).toBe("true");
+    await waitFor(() => { expect(submit.getAttribute("aria-busy")).toBe("false"); });
+
+    expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+    expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Supplier late");
+    expect(screen.getByLabelText("Detail")).toHaveProperty("value", "Ten minutes behind the planning window.");
+    expect(screen.getByText("Synced")).toBeTruthy();
+  });
+
+  // Who queued a change is read when it is pressed, not when its failure
+  // comes back: on a shared tablet the next person may have signed in by then.
+  it("names the person who pressed Log issue on the queued issue, even when another is signed in by the time it fails", async () => {
+    signInAs(FIRST_PERSON);
+    try {
+      let failIssue: ((reason: ApiError) => void) | undefined;
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockReturnValue(new Promise<never>((_resolve, reject) => { failIssue = reject; }));
+      renderPage();
+      await screen.findByText("Issue report");
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supplier late" } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+      signInAs(SECOND_PERSON);
+      await act(async () => { failIssue?.(new ApiError(0, "Network error", "NETWORK_ERROR")); await Promise.resolve(); });
+      await waitFor(() => { expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledTimes(1); });
+      expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(
+        EVENT_ID,
+        expect.objectContaining({ title: "Supplier late" }),
+        { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name },
+      );
+    } finally {
+      signOut();
+    }
+  });
+
   // hallkeeper-web-6: a status queued after a failure is an older word on the
   // task than any status pressed after it. The device's real queue stands
   // behind the module's mocks here, so what the page queues, lists, replays
@@ -1287,7 +1369,8 @@ describe("EventDayOpsPage", () => {
     async function realQueue(): Promise<ReturnType<typeof createEventDayQueue>> {
       const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
       const queue = actual.createEventDayQueue(withBackend<QueuedEventDayOp>(memoryBackend()));
-      mockEnqueueEventDayTaskStatus.mockImplementation((opsTaskId: string, input: UpdateOpsTaskStatusInput) => queue.enqueueTaskStatus(opsTaskId, input));
+      // Everything the page hands the module goes to the row, who pressed it included.
+      mockEnqueueEventDayTaskStatus.mockImplementation((...pressed: Parameters<typeof queue.enqueueTaskStatus>) => queue.enqueueTaskStatus(...pressed));
       mockListPendingEventDayOps.mockImplementation(queue.list);
       mockAckEventDayOp.mockImplementation(queue.ack);
       mockAckEventDayOpIf.mockImplementation(queue.ackIf);
@@ -1680,6 +1763,36 @@ describe("EventDayOpsPage", () => {
       await replayQueue();
       expect(statusesSent()).toEqual(["in_progress", "in_progress", "done", "done"]);
       expect(await queue.list()).toEqual([]);
+    });
+
+    // A press put back in the queue because a later one was refused is still
+    // the earlier person's: on a shared tablet the next person may have
+    // pressed the later one.
+    it("puts a press back in the queue under its own author when a later press by someone else is refused", async () => {
+      const queue = await realQueue();
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus
+        .mockRejectedValueOnce(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"))
+        .mockRejectedValueOnce(new ApiError(403, "Forbidden", "FORBIDDEN"));
+      signInAs(FIRST_PERSON);
+      try {
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        fireEvent.click(screen.getByRole("button", { name: "Start" }));
+        await screen.findByText("Task saved on this device and will sync when the connection returns.");
+
+        signInAs(SECOND_PERSON);
+        fireEvent.click(screen.getByRole("button", { name: "Done" }));
+        await screen.findByText("Task update was rejected by the server.");
+        // Start goes back in the queue, as the one with the last word.
+        await waitFor(() => { expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledTimes(2); });
+
+        expect((await queue.list()).map((op) => (op.kind === "task_status"
+          ? { status: op.input.status, authorUserId: op.authorUserId, authorName: op.authorName }
+          : op.kind))).toEqual([{ status: "in_progress", authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name }]);
+      } finally {
+        signOut();
+      }
     });
 
     // #418 B1: two pages (two tabs on one device) over one queue. A page
