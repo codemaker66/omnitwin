@@ -54,6 +54,24 @@ const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
 const MAX_REUSABLE_CONFIG_PROBES = 5;
 /** How long an empty plan of one's own is offered again before a fresh one. */
 const OWN_EMPTY_PLAN_REUSE_MS = 7 * 24 * 60 * 60_000;
+/**
+ * The most plans the start-up asks for in one stay at an address that names no
+ * layout. Asking again in the same stay takes the account changing while a
+ * plan's request is out (it signs in while a guest's plan is being made): two.
+ * A start-up that would ask for a third shows that the planner could not open.
+ */
+const MAX_PLAN_REQUESTS_PER_STAY = 2;
+
+/**
+ * The plan each start-up opened, by the key of the history entry it ran at (an
+ * address that names no layout). The page can be mounted again at that entry,
+ * or come back to it, before or after it moved to the plan's own address: an
+ * access check stood in for it, or Back and Forward. It then finds that plan
+ * still open, leaves it as it leaves any layout it did not open itself, and
+ * opens it again by its address instead of asking for another. Kept for the
+ * document's life: there is one per plan started, and no key is used twice.
+ */
+const planStartedAtEntry = new Map<string, string>();
 
 interface TrackedPlannerConfig {
   readonly configId: string;
@@ -301,6 +319,17 @@ export function EditorPage(): React.ReactElement {
   useEffect(() => {
     if (urlConfigId !== undefined || requestedEventId !== null) openedHere.current = null;
   }, [requestedEventId, urlConfigId]);
+  // Where the page is, for the start-up, which outlives renders: the history
+  // entry, and whether its address asks the planner to open a layout (it names
+  // no layout and no event).
+  const opensLayout = urlConfigId === undefined && requestedEventId === null;
+  const pageAt = useRef({ entry: location.key, opensLayout });
+  useLayoutEffect(() => { pageAt.current = { entry: location.key, opensLayout }; }, [location.key, opensLayout]);
+  // The layout the page last left (below), and the entry it left it at.
+  const leftAt = useRef<{ readonly entry: string; readonly configId: string } | null>(null);
+  // Plans the start-up has asked for since the page arrived at this entry.
+  const planRequestsThisStay = useRef(0);
+  useEffect(() => { planRequestsThisStay.current = 0; }, [location.key]);
 
   // An address that names no layout and no event asks the planner to open one:
   // /plan, "Start a new plan" (?new=1), a room (?space=), a venue's planner and
@@ -315,21 +344,29 @@ export function EditorPage(): React.ReactElement {
   // chance to save first. The layout closes once its work is saved or kept on
   // this device (the note about anything left behind survives). Work that
   // could be neither is never dropped unasked: the layout stays open, at the
-  // address that names it. The ref is current for every render that shows the
-  // start-up's layout: it is written as the store opens that layout, before
-  // the page renders it (see the start-up).
+  // address that names it. In the page that ran the start-up, the ref is
+  // current for every render that shows the start-up's layout: it is written as
+  // the store opens that layout, before the page renders it (see the start-up).
+  // A page mounted again at that entry starts with the ref empty, so it leaves
+  // that layout too, and its start-up then opens it again by its address
+  // (planStartedAtEntry) rather than asking for another.
   const roomSwitch = roomSwitchFrom(location.state);
   const switchLeaves = roomSwitch?.leavingLayout ?? null;
   const roomSwitchApproval = roomSwitch?.approval ?? "";
-  const leavingLayout = urlConfigId === undefined && requestedEventId === null && storeConfigId !== null
+  const leavingLayout = opensLayout && storeConfigId !== null
     && (storeConfigId !== openedHere.current || storeConfigId === switchLeaves)
     ? storeConfigId
     : null;
   const leftLayoutSearch = layoutAddressSearch(carriedSearch);
+  const entryKey = location.key;
   useEffect(() => {
     if (leavingLayout === null) return;
-    if (leavingLayout === switchLeaves && takeRoomSwitchApproval({ leavingLayout, approval: roomSwitchApproval })) {
+    const leave = (): void => {
+      leftAt.current = { entry: entryKey, configId: leavingLayout };
       closeLayout();
+    };
+    if (leavingLayout === switchLeaves && takeRoomSwitchApproval({ leavingLayout, approval: roomSwitchApproval })) {
+      leave();
       return;
     }
     let cancelled = false;
@@ -340,9 +377,12 @@ export function EditorPage(): React.ReactElement {
         case "saved":
         case "clear-refused":
         case "kept":
-          closeLayout();
+          leave();
           return;
         case "not-kept":
+          // A load error still in the store is another layout's (its address
+          // asked for that one); at its own address this layout shows.
+          if (useEditorStore.getState().error !== null) useEditorStore.setState({ error: null });
           void navigate({ pathname: `/plan/${leavingLayout}`, search: leftLayoutSearch }, { replace: true });
           return;
         default: {
@@ -352,7 +392,7 @@ export function EditorPage(): React.ReactElement {
       }
     });
     return () => { cancelled = true; };
-  }, [leavingLayout, leftLayoutSearch, navigate, roomSwitchApproval, switchLeaves]);
+  }, [entryKey, leavingLayout, leftLayoutSearch, navigate, roomSwitchApproval, switchLeaves]);
 
   // DEV-only session-replay bridge (G4 slice 4, the __venPerf pattern):
   // window.__venReplay() replays the open config's audit trail and diffs
@@ -387,10 +427,29 @@ export function EditorPage(): React.ReactElement {
     const isCurrent = (): boolean => !cancelled && ownsRoute();
     // Draft lookups this bootstrap no longer needs are cancelled, not left running.
     const draftLookups = new AbortController();
+    // The entry this start-up runs for, and the plan a start-up opened there
+    // when the page has just left that very plan at it (above).
+    const startEntry = pageAt.current.entry;
+    const left = leftAt.current;
+    const startedHere = planStartedAtEntry.get(startEntry);
+    const reopening = startedHere !== undefined && left?.entry === startEntry && left.configId === startedHere
+      ? startedHere
+      : null;
+    // Preserve generic planner options on the canonical draft route.
+    // Event-linked entry is resolved separately above.
+    const search = layoutAddressSearch(carriedSearch);
     setAutoCreateBlocker(null);
     setOpeningRoomName(null);
     void (async () => {
       try {
+        if (reopening !== null) {
+          // This entry's own plan opens by its address, as a reused draft does,
+          // made the signed-in person's first; the load then reads who owns it.
+          if (isAuthenticated) await claimOwnDraft(reopening);
+          if (!isCurrent()) return;
+          void navigate({ pathname: `/plan/${reopening}`, search }, { replace: true });
+          return;
+        }
         // The venue lookup leads the critical path, so it is requested first.
         const venuesRequest = spacesApi.listVenues();
         const reusableDrafts = startNew ? [] : probeReusableDrafts(draftLookups.signal, isAuthenticated);
@@ -425,9 +484,6 @@ export function EditorPage(): React.ReactElement {
         setOpeningRoomName(space.name);
         // Whichever draft opens, it opens in this room; start the room read now.
         prefetchPlannerSpace(space.venueId, space.id);
-        // Preserve generic planner options on the canonical draft route.
-        // Event-linked entry is resolved separately above.
-        const search = layoutAddressSearch(carriedSearch);
         const reusable = await findReusableDraft(reusableDrafts, space.id, isAuthenticated ? authUserId : null, isCurrent);
         if (!isCurrent()) return;
         if (reusable !== null) {
@@ -443,13 +499,26 @@ export function EditorPage(): React.ReactElement {
           void navigate({ pathname: `/plan/${reusableConfig.id}`, search }, { replace: true });
           return;
         }
+        // A layout another read opened while the room was being found is the
+        // leaving's (above), not this start-up's: it is left first, and the
+        // start-up then runs again.
+        if (useEditorStore.getState().configId !== null) return;
+        if (planRequestsThisStay.current >= MAX_PLAN_REQUESTS_PER_STAY) {
+          setAutoCreateBlocker({ kind: "network" });
+          return;
+        }
+        planRequestsThisStay.current += 1;
         // Once the draft is asked for, no earlier read can open a layout in
-        // this page (the store's request supersedes them), so the next layout
-        // the store opens is this start-up's own, and may stay on screen at
-        // this address until the page moves to its own. It is noted as the
-        // store opens it, before that renders the page (the leaving above).
-        const noteOpenedHere = useEditorStore.subscribe((state) => {
-          if (state.configId !== null) openedHere.current = state.configId;
+        // this page (the store's request supersedes them). A layout the store
+        // opens while the page still asks for one at this address is therefore
+        // this start-up's: it may stay on screen here until the page moves to
+        // its own (the leaving above). It is noted as the store opens it,
+        // before that renders the page. A layout opened because the page went
+        // to an address naming it is not noted.
+        const noteOpenedHere = useEditorStore.subscribe((state, previous) => {
+          if (state.configId === null || state.configId === previous.configId || !pageAt.current.opensLayout) return;
+          openedHere.current = state.configId;
+          planStartedAtEntry.set(startEntry, state.configId);
         });
         let newConfigId: string;
         try {
