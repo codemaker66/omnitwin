@@ -28,14 +28,17 @@ import { isLayoutTimelineMutationLocked } from "./layout-timeline-preview-lock.j
 // borrows a layer (the sign-in dialog) gets the same order for free.
 //
 // It also keeps which arrow keys are held down (arrowKeyHeld), and for each
-// whether it went to the view (arrowHeldOnTheView): the room received it (a
-// pan, a nudge of what is selected), not a focused widget that owns the arrows
-// (a caret, a slider, a menu), as decided at each keydown. An arrow on a select
-// or a picker is not kept: its own popup may take the keyup.
+// whether it went to the view (arrowHeldOnTheView): decided at each keydown by
+// whether the keydown's target owns the arrows (focusOwnsArrows), so a pan or
+// a nudge of what is selected counts and a caret, a slider or a menu does not.
+// A select or a picker's own popup may take an arrow's keyup: a keydown on one
+// lets that arrow go, and a press that opens one lets every arrow go.
 // That record is kept in the capture phase, so a widget that stops a keyup
 // cannot hide the release; it is let go when the window loses focus and when
 // the listener goes, and Command's keyup lets go of every arrow, as macOS
-// sends no keyup for a key let go while Command is down (T-806).
+// sends no keyup for a key let go while Command is down. The price: an arrow
+// still held through a tap of Command reads as let go until its next
+// auto-repeat (T-806).
 // ---------------------------------------------------------------------------
 
 /**
@@ -169,11 +172,11 @@ export function lastInputWasKeys(): boolean {
 
 /**
  * The arrow keys held down now, by code (see the header: kept in the capture
- * phase), each with whether it went to the view: true where the room received
- * it (a pan, a nudge of what is selected), false where the focused widget owns
- * the arrows (a caret, a slider, a menu: focusOwnsArrows). Decided at each
- * keydown that reaches the page, auto-repeat included, as the bindings decide
- * who gets the key; never by where focus is later.
+ * phase), each with whether it went to the view: true where the keydown's
+ * target does not own the arrows (a pan, a nudge of what is selected), false
+ * where it does (a caret, a slider, a menu: focusOwnsArrows). Decided at each
+ * keydown that reaches the page, auto-repeat included, a select's or picker's
+ * keydown letting the arrow go; never by where focus is later.
  */
 const arrowsHeld = new Map<string, boolean>();
 
@@ -184,7 +187,8 @@ export function arrowKeyHeld(): boolean {
 
 /**
  * Whether an arrow key held down now went to the view (see arrowsHeld): a hand
- * on the view to CameraRig's capture recovery and to the hall's stage.
+ * on the view to CameraRig's capture recovery (and, once T-829 lands, to the
+ * hall's stage).
  */
 export function arrowHeldOnTheView(): boolean {
   for (const onTheView of arrowsHeld.values()) if (onTheView) return true;
@@ -212,9 +216,10 @@ function opensItsOwnPopup(target: EventTarget | null): boolean {
 }
 
 function onArrowDown(event: Event): void {
-  // An arrow on a field that opens its own popup may never send its keyup here: it is not kept.
-  if (!isKeyEvent(event) || !event.code.startsWith("Arrow") || opensItsOwnPopup(event.target)) return;
-  arrowsHeld.set(event.code, !focusOwnsArrows(event.target));
+  if (!isKeyEvent(event) || !event.code.startsWith("Arrow")) return;
+  // An arrow on a field that opens its own popup may never send its keyup here: it is let go.
+  if (opensItsOwnPopup(event.target)) arrowsHeld.delete(event.code);
+  else arrowsHeld.set(event.code, !focusOwnsArrows(event.target));
 }
 
 function onArrowUp(event: Event): void {
@@ -370,6 +375,8 @@ function onKeyDown(event: KeyboardEvent): void {
 function onPointerDown(event: PointerEvent): void {
   lastInputKeys = false;
   lastPointerPress = event.target instanceof Node ? event.target : null;
+  // A press that opens a field's own popup takes the keys from here on: no arrow's keyup may reach the page.
+  if (opensItsOwnPopup(event.target)) arrowsHeld.clear();
 }
 
 /** Whether a keyup lets go of this chord's key (Shift may have changed the character since). */

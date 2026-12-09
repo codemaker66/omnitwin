@@ -245,6 +245,15 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   const opened = useRef<{ readonly dimensions: SpaceDimensions; readonly pose: CameraRigProps["defaultPose"]; readonly position: Vector3 } | null>(null);
   /** The view as of the camera's last change: what a resize keeps once the camera has left the opening pose. */
   const heldTarget = useRef<Vector3 | null>(null);
+  /**
+   * Whether a person or a glide has moved the camera since this room arrived: a
+   * gesture's move, the wheel's zoom, the arrow pan, a glide. The capture's
+   * recovery reads it beside the position compare, so a room whose opening was
+   * skipped (Walk, a person's-eye view or a tour held the camera as it arrived)
+   * does not count as unmoved however the camera has been turned since (T-806).
+   */
+  const movedSinceArrival = useRef(false);
+  useEffect(() => { movedSinceArrival.current = false; }, [stableDimensions]);
   useEffect(() => {
     if (suspendedRef.current || previouslySuspended.current || captureUnavailableKey !== null) return;
     if (humanPovActiveRef.current || walkActiveRef.current || useBookmarkStore.getState().tour !== null) return;
@@ -277,6 +286,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       (heldTarget.current ??= new Vector3()).copy(controls.target);
     }
     opened.current = { dimensions: stableDimensions, pose: defaultPose, position: camera.position.clone() };
+    // The room opens here: nothing has moved the camera since (the drain above included).
+    movedSinceArrival.current = false;
     // A glide under way still owns where the camera ends up.
     if (useBookmarkStore.getState().transition === null) onOpeningPoseRef.current?.(openingPose !== null);
     invalidate();
@@ -594,6 +605,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     // Held first, so the view kept for a resize is the held one.
     if (controls !== null) holdPan(controls);
     if (suspendedRef.current) return;
+    // A move under the camera's own gesture (a drag, a finger, its coast): a person moved it.
+    if (useCockpitStore.getState().cameraInteractionActive) movedSinceArrival.current = true;
     if (controls !== null) (heldTarget.current ??= new Vector3()).copy(controls.target);
     dampingFrames.current = smoothControls ? DAMPING_SETTLE_FRAMES : 0;
     invalidate();
@@ -645,14 +658,15 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     // the view (a pointer pressed on it, a wheel a moment ago, an arrow key
     // held that went to the view, a pan or a nudge, not a caret's or a slider's:
     // lib/planner-keys.ts decides that at each keydown), or with the camera
-    // moved since this room opened (by a hand, a glide or the hall's stage), the
+    // moved since this room arrived (by a person or a glide: movedSinceArrival;
+    // or by anything, the hall's stage too, since its opening placed it), the
     // recovery moves nothing. It gives only the overview's reach
     // (its distance from the overview's aim, and a twentieth) and far plane,
     // where those exceed the ordinary ones. Walk's exit has just put the
     // orbit's own pose back in place of the walk, so the overview follows it there.
     const last = opened.current;
-    const movedSinceOpening = last !== null && last.dimensions === stableDimensions
-      && camera.position.distanceToSquared(last.position) > 1e-8;
+    const movedSinceOpening = movedSinceArrival.current || (last !== null && last.dimensions === stableDimensions
+      && camera.position.distanceToSquared(last.position) > 1e-8);
     const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || arrowHeldOnTheView()
       || movedSinceOpening);
     if (taken) {
@@ -934,6 +948,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     if (transitionClockOwner.current !== store.transition.fromPosition) {
       drainOrbitCoast(controls);
       zoomVelocity.current = 0;
+      movedSinceArrival.current = true;
     }
 
     const { position: interpPos, target: interpTarget, done } = sampleTransition(store.transition);
@@ -1011,6 +1026,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
 
       // ~60 fps feel, capped so an idle demand-render frame cannot lurch.
       const move = zoomVelocity.current * computeZoomFrameScale(delta);
+      const zoomFrom = camera.position.distanceTo(controls.target);
       camera.position.addScaledVector(dir, move);
 
       // Clamp distance to limits
@@ -1024,6 +1040,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
         camera.position.copy(controls.target).addScaledVector(dir, limits.maxDistance);
         zoomVelocity.current = 0;
       }
+      // The wheel moved the camera (not at a limit it already stood on): a person moved it.
+      if (Math.abs(camera.position.distanceTo(controls.target) - zoomFrom) > 1e-9) movedSinceArrival.current = true;
 
       // Friction: decay velocity each frame
       zoomVelocity.current *= (1 - ZOOM_FRICTION);
@@ -1071,6 +1089,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     camera.position.x += moveX;
     camera.position.z += moveZ;
     holdOrbitTarget(controls.target, camera.position, boundsRef.current, keyPanFrom.current);
+    // The step moved the view (not held still on a bound): a person moved it.
+    if (controls.target.distanceToSquared(keyPanFrom.current) > 1e-12) movedSinceArrival.current = true;
 
     controls.update();
     invalidate();
