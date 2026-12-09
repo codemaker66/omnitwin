@@ -256,6 +256,8 @@ panel again.
   `services/people-erasure.ts`), their full name and addresses are taken out
   of the contact and note of every arrival on their bookings, and the
   revision moves with them; the supplier's name, the times, the door and the
-  staff names on the door's marks stay, as above. A phone number in that text,
-  and a supplier's own contact who asks, are by hand
-  ([erasure requests](../operations/erasure-requests.md) lists the store).
+  staff names on the door's marks stay, as above, and so does the door
+  history's copy of the supplier's name, also when the office entered the
+  client as the supplier. A phone number in that text, a supplier's own
+  contact who asks, and a client's name typed into what they do are by hand
+  ([erasure requests](../operations/erasure-requests.md) lists them).
