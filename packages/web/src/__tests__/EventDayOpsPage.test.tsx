@@ -2897,9 +2897,11 @@ describe("EventDayOpsPage", () => {
       });
 
       // The drain sends a press that waited for its replay once that replay
-      // settles; a page that has gone by then sends nothing, and the press
-      // waits in the queue for the next page's sync.
-      it("sends nothing once the page has gone, not even a press that waited for a replay on its way", async () => {
+      // settles. When the page has gone by then, the drain that ends starts
+      // no other: the press stays in the queue for the next sync that is
+      // asked for (a tap on Sync, or the connection coming back). A board
+      // does not sync by itself when it is opened.
+      it("starts no other sync once the page has gone: a press that waited for a replay on its way stays queued", async () => {
         const queue = await realQueue();
         const server = fakeServer({ fateOf: (status) => (status === "done" ? "fails" : "lands"), lateReplay: true });
         renderPage();
