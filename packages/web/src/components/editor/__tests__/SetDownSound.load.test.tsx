@@ -42,8 +42,11 @@ async function settle(): Promise<void> {
   });
 }
 
+/** Lets `ms` pass, then the task after it, where the driver starts once its chunk has loaded (R146). */
 async function wait(ms: number): Promise<void> {
   act(() => { vi.advanceTimersByTime(ms); });
+  await settle();
+  act(() => { vi.advanceTimersByTime(0); });
   await settle();
 }
 
@@ -67,6 +70,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   localStorage.clear();
+});
+
+describe("the driver's start (R146)", () => {
+  it("starts the driver in a task of its own after its chunk has loaded, never in the import's continuation", async () => {
+    mounted = mountInStubRoot(<SetDownSound />);
+    // The idle fallback's 1 s: the import is asked and its chunk evaluates.
+    act(() => { vi.advanceTimersByTime(1_000); });
+    await settle();
+    expect(load.starts, "not in the import's continuation").toBe(0);
+    act(() => { vi.advanceTimersByTime(0); });
+    await settle();
+    expect(load.starts, "in the next task").toBe(1);
+  });
+
+  it("yields with scheduler.yield where the browser has it", async () => {
+    let resumeTask: () => void = () => undefined;
+    const yieldTask = vi.fn(() => new Promise<void>((resolve) => { resumeTask = resolve; }));
+    vi.stubGlobal("scheduler", { yield: yieldTask });
+    mounted = mountInStubRoot(<SetDownSound />);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    await settle();
+    expect(yieldTask).toHaveBeenCalledOnce();
+    act(() => { vi.advanceTimersByTime(0); });
+    await settle();
+    expect(load.starts, "only when the yield's task runs").toBe(0);
+    resumeTask();
+    await settle();
+    expect(load.starts).toBe(1);
+  });
+
+  it("does not start a driver for a shell that unmounted while it yielded", async () => {
+    mounted = mountInStubRoot(<SetDownSound />);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    await settle();
+    mounted.unmount();
+    mounted = null;
+    act(() => { vi.advanceTimersByTime(0); });
+    await settle();
+    expect(load.starts).toBe(0);
+  });
 });
 
 describe("a failed load of the set-down driver (R123)", () => {

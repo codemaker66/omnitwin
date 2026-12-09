@@ -13,7 +13,8 @@ import type { SetDownDriver } from "./set-down-driver.js";
 // (T-700, ruling R78). It hears the motion's landings from its mount, and
 // loads the driver, which brings the engine, only when it may be needed: at
 // the planner's first idle while sound is on, and at the first gesture at the
-// latest (the registry's arming). The driver starts the Worker at arming.
+// latest (the registry's arming), and starts it in the task after its chunk
+// evaluates (R146). The driver starts the Worker at arming.
 // Until it has loaded, a landing that reaches its contact frame is dropped and
 // counted on the tap. Mounted after FurnitureMotion, its frame runs after the
 // motion's, so the contacts a frame heard are played in that same frame. It
@@ -31,6 +32,21 @@ const RETRY_AFTER_MS = 2_000;
 interface IdleHost {
   requestIdleCallback?: (callback: () => void, options?: { readonly timeout: number }) => number;
   cancelIdleCallback?: (handle: number) => void;
+}
+
+interface YieldingScheduler {
+  yield?: () => Promise<void>;
+}
+
+/**
+ * Resolves in a task of its own: scheduler.yield where the browser has it,
+ * else a 0 ms timer. The driver's chunk evaluates in one task and the driver
+ * starts in the next, two short tasks rather than one long one (R146).
+ */
+function nextTask(): Promise<void> {
+  const { scheduler } = globalThis as { scheduler?: YieldingScheduler };
+  if (scheduler?.yield !== undefined) return scheduler.yield.call(scheduler);
+  return new Promise((resolve) => { window.setTimeout(resolve, 0); });
 }
 
 /** Runs `work` when the browser is next idle; returns the cancel. */
@@ -77,7 +93,8 @@ export function SetDownSound(): null {
       loading = true;
       cancelIdle?.();
       cancelIdle = null;
-      import("./set-down-driver.js").then((driver) => {
+      import("./set-down-driver.js").then(async (driver) => {
+        await nextTask();
         if (!disposed) driverRef.current = driver.startSetDownDriver(() => cameraRef.current, venueRef.current);
       }).catch((error: unknown) => {
         // A failed import (a deploy's chunks swapped under an open page) is tried once more, at the first idle at

@@ -489,15 +489,18 @@ function mount(): void {
 }
 
 /**
- * The first gesture: the registry makes its context and tells its listeners the rate. The driver makes its Worker
- * in the task after the gesture's (R136), which the browser runs at once: so does this.
+ * The first gesture: the registry makes its context and tells its listeners the rate. The driver starts in the task
+ * after its chunk has loaded (R146), and makes its Worker in the task after the gesture's (R136), which the browser
+ * runs at once: so does this.
  */
 async function arm(rate = 48000): Promise<void> {
   registry.rate = rate;
   act(() => { for (const listener of [...registry.armed]) listener(rate); });
   await settle();
-  act(() => { vi.advanceTimersByTime(0); });
-  await settle();
+  for (let task = 0; task < 2; task++) {
+    act(() => { vi.advanceTimersByTime(0); });
+    await settle();
+  }
 }
 
 async function mountArmed(): Promise<void> {
@@ -728,6 +731,9 @@ describe("the shell and its driver (R78)", () => {
     mount();
     const shellOnly = subscriptions.get("placement") ?? 0;
     pass(2_000);
+    await settle();
+    expect(subscriptions.get("placement") ?? 0, "its chunk has loaded; the driver starts in the next task (R146)").toBe(shellOnly);
+    pass(0);
     await settle();
     expect(subscriptions.get("placement") ?? 0, "the driver now watches the room").toBeGreaterThan(shellOnly);
     expect(made).toBe(0);
