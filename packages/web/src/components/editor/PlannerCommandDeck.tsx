@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import {
   Armchair,
   Camera,
@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { getCatalogueItem } from "../../lib/catalogue.js";
 import { useAutoFillRequestStore } from "../../stores/auto-fill-request-store.js";
-import { pressPlannerPresent, presentName, usePlannerPresent } from "./planner-present.js";
+import { ignoreHeldEnter, pressPlannerPresent, presentName, usePlannerPresent } from "./planner-present.js";
 import { canRedo, canUndo, redoLabel, undoLabel } from "../../lib/editor-history.js";
 import { dispatchPlannerToolbarCommand } from "../../lib/planner-toolbar-events.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
@@ -47,6 +47,7 @@ interface CommandAction {
   readonly tone?: "primary" | "danger";
   readonly icon: ReactNode;
   readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   readonly disabled?: boolean;
 }
 
@@ -95,6 +96,7 @@ function makeButton(action: CommandAction): React.ReactElement {
       data-testid={`planner-command-action-${action.id}`}
       className={`planner-command-deck__button planner-command-deck__button--${action.tone ?? "default"}`}
       onClick={action.onClick}
+      onKeyDown={action.onKeyDown}
       disabled={action.disabled === true}
       title={action.disabled === true ? action.ariaLabel : undefined}
     >
@@ -394,7 +396,8 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
         icon: <Clapperboard size={16} aria-hidden="true" />,
         disabled: present.kind === "unavailable",
         // A click from the keys (Enter or Space) has no pointer behind it: detail 0.
-        onClick: (event) => { pressPlannerPresent(event.detail === 0); },
+        onClick: (event) => { pressPlannerPresent(event.detail === 0, event.timeStamp); },
+        onKeyDown: ignoreHeldEnter,
       },
     ];
 

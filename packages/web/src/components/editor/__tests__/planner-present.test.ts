@@ -79,22 +79,34 @@ describe("what Present plays", () => {
     expect(plannerPresent(AT_REST)).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
   });
 
-  it("plays neither the Assembly nor a tour on a device that asks for reduced motion", () => {
-    const still = plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, furnished: true, tour: TOUR });
-    expect(still).toEqual({ kind: "unavailable", reason: PRESENT_KEPT_STILL });
+  it("replays the Assembly even on a device that asks for reduced motion, since a press on Present asks to see it; a tour stays off there", () => {
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, furnished: true, tour: TOUR })).toEqual({ kind: "assembly" });
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, furnished: true, tour: TOUR })).toEqual({ kind: "unavailable", reason: PRESENT_KEPT_STILL });
+    // Over the drawn hall an empty floor asks for a layout there too: with one, Present would play.
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, tour: TOUR })).toEqual({ kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT });
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true })).toEqual({ kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT });
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true })).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
+    // The reason speaks of this view only: Present itself is not off on such a device.
+    expect(PRESENT_KEPT_STILL).toContain("this view");
+    expect(PRESENT_KEPT_STILL).not.toMatch(/Present is off/u);
   });
 
   it("is the show under way while the Assembly holds the room or plays", () => {
-    expect(plannerPresent({ ...AT_REST, assemblyOnStage: true, assemblyActive: true, furnished: true })).toEqual({ kind: "playing", fast: false });
+    expect(plannerPresent({ ...AT_REST, assemblyOnStage: true, assemblyActive: true, furnished: true }))
+      .toEqual({ kind: "playing", fast: false, pressEnds: false });
     expect(plannerPresent({ ...AT_REST, assemblyOnStage: true, assemblyActive: true, assemblyFast: true, furnished: true }))
-      .toEqual({ kind: "playing", fast: true });
+      .toEqual({ kind: "playing", fast: true, pressEnds: true });
+    // Where the device asks for reduced motion the first press ends it: it is never played on at speed.
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, assemblyActive: true, furnished: true }))
+      .toEqual({ kind: "playing", fast: false, pressEnds: true });
   });
 
   it("names what a press does, always with the word on the button, and writes a line where there is no tooltip", () => {
     const every: readonly PlannerPresent[] = [
       { kind: "assembly" },
-      { kind: "playing", fast: false },
-      { kind: "playing", fast: true },
+      { kind: "playing", fast: false, pressEnds: false },
+      { kind: "playing", fast: true, pressEnds: true },
+      { kind: "playing", fast: false, pressEnds: true },
       { kind: "tour", tour: TOUR },
       { kind: "unavailable", reason: PRESENT_NOT_READY },
     ];
@@ -102,12 +114,14 @@ describe("what Present plays", () => {
       "Present: watch the room set itself",
       "Present is playing: press to hurry it",
       "Present is hurrying: press to go to the end",
+      "Present is playing: press to go to the end",
       "Present: play the room as your guests will see it",
       PRESENT_NOT_READY,
     ]);
     for (const reason of [PRESENT_KEPT_STILL, PRESENT_NEEDS_A_LAYOUT, PRESENT_NOT_READY]) expect(reason).toMatch(/^Present /u);
     expect(every.map(presentLine)).toEqual([
       "Watch the room set itself",
+      "The room is setting itself",
       "The room is setting itself",
       "The room is setting itself",
       "Play the room as your guests will see it",
@@ -158,11 +172,38 @@ describe("Present, pressed", () => {
     expect(useBookmarkStore.getState().tour).toBeNull();
   });
 
-  it("plays nothing on a device that asks for reduced motion", () => {
+  it("takes a doubled press from the keys as one press, by the presses' own times: the show it asked for is left alone", () => {
+    assemblyOnStageOverFurniture();
+    // Times far from the test's own clock: only the times passed in can decide this.
+    const first = 1_000_000_000;
+    expect(pressPlannerPresent(true, first)).toBe("assembly");
+    // The Assembly takes the request up and is on.
+    act(() => { useAssemblyRecallStore.setState({ request: null, active: true }); });
+    const before = useAssemblyRecallStore.getState().skipNonce;
+    expect(pressPlannerPresent(true, first + 150)).toBeNull();
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before, request: null });
+    // Half a second on it is a new press, and hurries the show.
+    expect(pressPlannerPresent(true, first + 500)).toBeNull();
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: true, skipNonce: before });
+  });
+
+  it("ends a show under way on the first press from the keys where the device asks for reduced motion", () => {
     asksForReducedMotion();
     assemblyOnStageOverFurniture();
+    act(() => { useAssemblyRecallStore.setState({ active: true }); });
+    const before = useAssemblyRecallStore.getState().skipNonce;
+    expect(pressPlannerPresent(true)).toBeNull();
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before + 1, request: null });
+  });
+
+  it("replays the Assembly on a device that asks for reduced motion, and starts no tour there", () => {
+    asksForReducedMotion();
+    assemblyOnStageOverFurniture();
+    expect(pressPlannerPresent(false)).toBe("assembly");
+    expect(useAssemblyRecallStore.getState().request).toMatchObject({ configId: "config-a", reason: "replay", asked: true });
+    // Off its stage (Walk, Capture), Present would fly a tour: that stays still on such a device.
+    act(() => { useAssemblyRecallStore.setState({ request: null, onStage: false }); });
     expect(pressPlannerPresent(false)).toBeNull();
-    expect(useAssemblyRecallStore.getState().request).toBeNull();
     expect(useBookmarkStore.getState().tour).toBeNull();
   });
 });
@@ -174,9 +215,9 @@ describe("Present, kept current", () => {
     assemblyOnStageOverFurniture();
     expect(result.current).toEqual({ kind: "assembly" });
     act(() => { useAssemblyRecallStore.setState({ active: true }); });
-    expect(result.current).toEqual({ kind: "playing", fast: false });
+    expect(result.current).toEqual({ kind: "playing", fast: false, pressEnds: false });
     act(() => { useAssemblyRecallStore.setState({ fast: true }); });
-    expect(result.current).toEqual({ kind: "playing", fast: true });
+    expect(result.current).toEqual({ kind: "playing", fast: true, pressEnds: true });
     act(() => { useAssemblyRecallStore.setState({ active: false, fast: false, onStage: false }); });
     expect(result.current.kind).toBe("tour");
   });
@@ -190,10 +231,14 @@ describe("Present, kept current", () => {
     expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT });
   });
 
-  it("is kept still on a device that asks for reduced motion", () => {
+  it("offers the Assembly on a device that asks for reduced motion, and keeps a tour still there", () => {
     asksForReducedMotion();
-    assemblyOnStageOverFurniture();
     const { result } = renderHook(() => usePlannerPresent());
     expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_KEPT_STILL });
+    assemblyOnStageOverFurniture();
+    expect(result.current).toEqual({ kind: "assembly" });
+    // While it plays there, the next press ends it.
+    act(() => { useAssemblyRecallStore.setState({ active: true }); });
+    expect(result.current).toEqual({ kind: "playing", fast: false, pressEnds: true });
   });
 });
