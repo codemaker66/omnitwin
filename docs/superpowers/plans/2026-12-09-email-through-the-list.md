@@ -38,17 +38,21 @@ reviewer should check these first.
    1 to 256 characters and the send's key is unbounded text; and the provider refuses a key that comes back with
    other contents, which today's path could do on a replay (it rewrites the recipient and subject). On the list
    the words are fixed on the row, so this is the same as keying by the send.
-2. **Today's path is given the key only after the rehearsal.** The spec has today's path give the provider the
-   key before any caller moves, and leaves one thing to a rehearsal against the provider itself: whether a
-   refused try uses the key up. One key on today's five quick tries, before that is known, could make four of
-   them useless. So the order here is: the rehearsal's script (Task 6), the owner's rehearsal, today's path's key
-   (Task 17), then the switch. Its quick tries share one key; a later replay that takes over a `failed` row
-   starts a new epoch, as today, where a replay is a new send. Today's path also learns the one new answer a key
-   brings: "another request with this key is in progress" is a try to repeat, not a refusal.
-3. **On the list a send keeps one key for all its tries.** If the rehearsal shows that a refused try uses the
-   key up, the rule to add, on both paths, is the spec's: a try after a plain refusal carries a fresh key, and
-   only a try whose outcome is unknown repeats the same one. The row already says which it was (decision 13).
-   It is not built now.
+2. **Today's path is given the key first, as the spec has it** (Task 6). The spec leaves one thing to a
+   rehearsal against the provider itself: whether a refused try uses the key up. The provider's documentation
+   answers it: "A failed request isn't stored, so you can retry it with the same key" (the `Idempotency-Key`
+   header in its API reference, and `resend.com/docs/dashboard/emails/idempotency-keys`; read on 9 December
+   2026). So one key on today's quick tries cannot make them useless, and giving it first guards today's
+   replays against a double send soonest. The owner's rehearsal (Task 18) then confirms the documented
+   behaviour before the switch, where it would otherwise have had to discover it. Today's quick tries share
+   one key; a later replay that takes over a `failed` row starts a new epoch, as today, where a replay is a new
+   send. Today's path also learns the one new answer a key brings: "another request with this key is in
+   progress" is a try to repeat, not a refusal.
+3. **On the list a send keeps one key for all its tries.** That rests on the same documentation. Should the
+   rehearsal show the opposite, that a refused try does use the key up, the rule to add on both paths is the
+   spec's: a try after a plain refusal carries a fresh key, and only a try whose outcome is unknown repeats
+   the same one (the row already says which it was, decision 13). It is a guard the rehearsal is expected not
+   to trigger, and it is not built.
 4. **The list path calls the provider with a plain request.** The installed library (6.12.2) takes the key but
    no stop signal, and the list's rule is that a handler passes its signal to every outside call. Today's path
    keeps the library.
@@ -134,7 +138,7 @@ reviewer should check these first.
   `VENVIEWER_JOBS_TEST_DATABASE_URL`, through `__tests__/helpers/jobs-db.ts`, and is added to
   `REQUIRED_POSTGRES_TEST_FILES` in that group. An existing suite this plan extends keeps the throwaway target
   it already names. Never `DATABASE_URL`, never `.env`.
-- **No test reaches the real provider.** Tests use the stand-in of Task 6. Only the rehearsal's script does,
+- **No test reaches the real provider.** Tests use the stand-in of Task 7. Only the rehearsal's script does,
   when the owner runs it (Task 18), with a key of a rehearsal account, to the provider's own test recipient.
 - **Addresses in tests** are on reserved example domains only (`example.com`, `example.org`, a name ending
   `.test`).
@@ -146,7 +150,7 @@ reviewer should check these first.
 - **The repository is public.** No real address, local path, session id or venue-private fact in code, tests,
   logs, commit messages or pull request text.
 - **Commits** name their files explicitly and end with the project's co-author line.
-- **Another lane's file.** `services/people-erasure.ts` has an owner: tell them before Task 10 starts, and merge
+- **Another lane's file.** `services/people-erasure.ts` has an owner: tell them before Task 11 starts, and merge
   master first.
 
 ## Review Focus
@@ -155,18 +159,18 @@ Inputs and failures the spec implies but does not test, most likely first. Each 
 owns the code.
 
 1. **The switch at `team` or `on` and no worker running.** Email would queue and nobody would know. The server
-   refuses to start with either unless `JOBS_WORKER=on`. (Task 9.)
+   refuses to start with either unless `JOBS_WORKER=on`. (Task 10.)
 2. **A person erased, or an enquiry removed, while its email waits.** The job finds no row, ends quietly and
-   raises nothing; a link from a send never leaves a send behind a removed enquiry. (Tasks 8 and 10.)
+   raises nothing; a link from a send never leaves a send behind a removed enquiry. (Tasks 9 and 11.)
 3. **Words the table cannot hold, or far too many of them:** half an emoji left by a field's length limit, a
    null character, a megabyte of markup. Half a pair is repaired. The others are refused for that email alone,
-   before any statement. Either way the enquiry is stored, and the log says which email was left out. (Tasks 7,
-   9 and 13.)
+   before any statement. Either way the enquiry is stored, and the log says which email was left out. (Tasks 8,
+   10 and 14.)
 4. **An answer from the provider nobody listed:** a new error name, a proxy's HTML page under any status, a 200
    that is not the provider's JSON. It is read as "no answer", never as accepted, refused or a crash, and the
-   same key is used again. So is a 200 that carries no message id. (Task 6.)
+   same key is used again. So is a 200 that carries no message id. (Task 7.)
 5. **The same email asked for twice at the same moment** by two requests. One row, one job, and neither
-   request's transaction fails. (Task 7.)
+   request's transaction fails. (Task 8.)
 
 ---
 
@@ -189,25 +193,26 @@ owns the code.
 | `packages/api/src/scripts/send-queued-email.ts` | The way back's command: what is queued, sent without the worker |
 | `packages/api/src/services/public-enquiry-emails.ts` | A public enquiry's emails, read and rendered before it is stored, never failing it |
 | `packages/api/src/routes/enquiries.ts`, `public-enquiries.ts`, `configuration-reviews.ts`, `venue-team.ts` | The senders that move |
-| `packages/api/src/services/email.ts` | Today's path: one helper exported (Task 7); the provider's key, after the rehearsal (Task 17) |
+| `packages/api/src/services/email.ts` | Today's path: the provider's key (Task 6); one helper exported (Task 8) |
 | `packages/types/src/jobs.ts`, `venue-team.ts` | Stuck work's row and Try again's body; the invitation's fourth outcome |
 | `packages/web/src/components/dashboard/StuckJobRow.tsx`, `TeamView.tsx` | The confirmation; the one new phrase |
 | `docs/engineering/the-job-list.md` | Email on the list: states, key, times, switch, way back |
 
 ## The order: six pull requests
 
-Each is shippable alone. No email changes path in production until the switch is set.
+Each is shippable alone. No email changes path in production until the switch is set; pull request 2 changes
+what today's path sends with each email, and nothing else.
 
 | Pull request | Tasks | What it changes in production when merged |
 |---|---|---|
 | 1. What the list owes first | 1 to 4 | Alert grouping; stored reasons; Try again and Close bounded and recorded; `/health/worker`'s body |
-| 2. The provider, its key and the rehearsal's script | 5, 6 | Nothing: new modules and a script that nothing calls |
-| 3. The outbox and the kind | 7 to 12 | No email changes path. The daily job settles sends and counts stale ones by their own limit; an erasure also deletes sends by their enquiry link; Stuck work's response gains one member |
-| 4. Senders move | 13, 14 | With the switch unset every sender takes today's path. Two differences either way: a public enquiry whose email cannot be rendered, or whose venue or recipients cannot be read, is stored and answered 201, where today it is stored and answered 500; a decision whose email cannot be rendered, or whose room or venue cannot be read, is refused before it is recorded, where today it is recorded and answered 500. And a public enquiry's emails start when it is stored, before its in-app notice is written, where today they follow it |
-| 5. The invitation, the boundary, the notes | 15, 16 | Nothing with the switch unset. With it `on`, the invitation's reply may say "on its way" |
-| 6. Today's path gives the provider the key | 17 | Today's sends carry a key: a retry after a lost answer no longer sends twice. Held: not sent on for merging before the rehearsal's record is attached |
+| 2. Today's path gives the provider the key | 5, 6 | Today's sends carry a key: a retry after a lost answer no longer sends twice |
+| 3. The provider by a plain request, and the rehearsal's script | 7 | Nothing: new modules and a script that nothing calls |
+| 4. The outbox and the kind | 8 to 13 | No email changes path. The daily job settles sends and counts stale ones by their own limit; an erasure also deletes sends by their enquiry link; Stuck work's response gains one member |
+| 5. Senders move | 14, 15 | With the switch unset every sender takes today's path. Two differences either way: a public enquiry whose email cannot be rendered, or whose venue or recipients cannot be read, is stored and answered 201, where today it is stored and answered 500; a decision whose email cannot be rendered, or whose room or venue cannot be read, is refused before it is recorded, where today it is recorded and answered 500. And a public enquiry's emails start when it is stored, before its in-app notice is written, where today they follow it |
+| 6. The invitation, the boundary, the notes | 16, 17 | Nothing with the switch unset. With it `on`, the invitation's reply may say "on its way" |
 
-Task 18 is the owner's: the rehearsal (any time after pull request 2), then the worker, then the switch.
+Task 18 is the owner's: the rehearsal (any time after pull request 3), then the worker, then the switch.
 
 ---
 
@@ -406,13 +411,13 @@ it("tells the public only whether the worker is on, started and well", () => {
   (`grep -rn "health/worker" packages .github docs`) and bring each in line; the production receipt reads the
   status code only, so it needs no change.
 - [ ] **Step 4: Run both test files.** Expected: PASS.
-- [ ] **Step 5: Commit.** Then open pull request 1 as a draft (see Task 16 for what every pull request states).
+- [ ] **Step 5: Commit.** Then open pull request 1 as a draft (see Task 17 for what every pull request states).
 
 ---
 
-## Part 2: the provider: its key, a plain request, and the rehearsal's script
+## Part 2: the provider: its key, today's path, a plain request, and the rehearsal's script
 
-Nothing in this part is called by production code yet.
+Task 6 changes what production sends with each email. Tasks 5 and 7 are called by nothing yet.
 
 ### Task 5: The key the provider is given
 
@@ -446,7 +451,44 @@ it("does not hold the send's own key", …);                  // the key does no
 - [ ] **Step 4: Run the file.** Expected: PASS.
 - [ ] **Step 5: Commit.**
 
-### Task 6: The provider by a plain request, what its answers mean, and the rehearsal's script
+### Task 6: Today's path gives the provider the key
+
+This is the first of the spec's three guards between the two paths, and it also ends today's rare double send:
+a retry after a lost answer is answered with the first result. The quick tries of one run can share one key
+because the provider documents that a failed request is not stored (decision 2).
+
+**Files:**
+- Modify: `packages/api/src/services/email.ts` (`recordSend`, `reclaimFailedSend`, `isTransientError`, the call
+  to `client.emails.send`)
+- Test: `packages/api/src/__tests__/email.test.ts` (its mock of the library records the second argument)
+
+**Interfaces:**
+- Consumes: `providerIdempotencyKey` (Task 5).
+- Produces: `recordSend` and `reclaimFailedSend` return the row's epoch with its status: 0 for a first write;
+  `reclaimFailedSend` sets `attempt_epoch = attempt_epoch + 1` in its own UPDATE and returns the new value.
+  Every provider call in one run of `sendEmail` passes `{ idempotencyKey: providerIdempotencyKey({ … }) }` as
+  the library's second argument. A 409 whose error name is `concurrent_idempotent_requests` is a try to repeat;
+  every other 4xx but 429 stays final, as now.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+it("gives every try of one run the same key", …);           // two 500s then accepted: three calls, one key
+it("gives a replay that takes over a failed send a new key", …);
+it("repeats a try the provider says is still in progress, and records sent when it then answers", …);
+  // The first call's answer is lost after the provider took it; the second is 409 concurrent_idempotent_requests;
+  // the third is accepted with the first id. One row, "sent".
+it("still records any other 4xx as failed at once", …);
+```
+
+- [ ] **Step 2: Run the file.** Expected: FAIL; the library is called with one argument, and a 409 is final.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run the file, then the suites that run today's path on a database**
+  (`venue-team-postgres.test.ts`, `requests-postgres.test.ts`). Expected: PASS.
+- [ ] **Step 5: Commit,** and open pull request 2 as a draft. It says that it changes what production sends
+  with each email, and how to undo it: revert it, and today's path sends no key, as now.
+
+### Task 7: The provider by a plain request, what its answers mean, and the rehearsal's script
 
 **Files:**
 - Create: `packages/api/src/services/email-provider.ts`,
@@ -559,13 +601,13 @@ export async function startProviderStandIn(options?: { readonly rememberRefusals
   comes; case 3 is recorded as failed against one started with `rememberRefusals`; the script refuses to run
   with no rehearsal key, with one equal to `RESEND_API_KEY`, and with no sender; its record holds no key. Run
   it: FAIL.
-- [ ] **Step 7: Implement the script.** Run the file: PASS. Commit, and open pull request 2 as a draft.
+- [ ] **Step 7: Implement the script.** Run the file: PASS. Commit, and open pull request 3 as a draft.
 
 ---
 
 ## Part 3: the outbox and the kind, with the switch unset
 
-### Task 7: `queueEmail`: a send and its job, written together
+### Task 8: `queueEmail`: a send and its job, written together
 
 **Files:**
 - Create: `packages/api/src/services/email-outbox.ts`, `packages/api/src/services/jobs/kinds/email-send.ts`
@@ -582,7 +624,7 @@ export async function startProviderStandIn(options?: { readonly rememberRefusals
 export const EMAIL_SEND_KIND = "email.send";
 export const EMAIL_SEND_MAX_ATTEMPTS = 6;
 export interface EmailSendPayload { readonly sendId: string }           // z.object({ sendId: z.uuid() }).strict()
-export interface EmailSendDeps { /* Task 8 */ }
+export interface EmailSendDeps { /* Task 9 */ }
 /** scope "venue", version 1, timeoutMs 15_000, maxAttempts EMAIL_SEND_MAX_ATTEMPTS. With null it can be written, not run. */
 export function emailSendKind(deps: EmailSendDeps | null): JobKind<EmailSendPayload>;
 export const emailSendWrite: JobKind<EmailSendPayload>;                 // emailSendKind(null)
@@ -631,7 +673,7 @@ export async function queueEmail(tx: EmailTransaction, email: OutgoingEmail): Pr
 
   One refusal it cannot make: a venue or enquiry that does not exist, or an enquiry of another venue, fails the
   table's key, and that failed statement aborts the transaction it ran in. A caller passes ids it read in that
-  transaction, and a caller whose own work must survive uses `tryAdd` (Task 9).
+  transaction, and a caller whose own work must survive uses `tryAdd` (Task 10).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -654,12 +696,12 @@ it("cannot refuse an enquiry of another venue: the database does, and the transa
 ```
 
 - [ ] **Step 2: Run the file.** Expected: FAIL, the modules do not exist.
-- [ ] **Step 3: Implement.** `emailSendKind(null)`'s handler throws `PermanentJobError`: Task 8 gives it its
+- [ ] **Step 3: Implement.** `emailSendKind(null)`'s handler throws `PermanentJobError`: Task 9 gives it its
   handler.
 - [ ] **Step 4: Run the file.** Expected: PASS. Add it to `REQUIRED_POSTGRES_TEST_FILES`.
 - [ ] **Step 5: Commit.**
 
-### Task 8: The `email.send` kind
+### Task 9: The `email.send` kind
 
 **Files:**
 - Modify: `packages/api/src/services/jobs/kinds/email-send.ts`, `packages/api/src/services/jobs/alerts.ts`,
@@ -668,7 +710,7 @@ it("cannot refuse an enquiry of another venue: the database does, and the transa
 - Test: `packages/api/src/__tests__/email-send-job-postgres.test.ts`, `jobs-alerts.test.ts`
 
 **Interfaces:**
-- Consumes: `EmailProvider` and `ProviderAnswer` (Task 6), `providerIdempotencyKey` (Task 5),
+- Consumes: `EmailProvider` and `ProviderAnswer` (Task 7), `providerIdempotencyKey` (Task 5),
   `ManualRetryAsk` and `ManualRetryRefused` (Task 3), `inBoundedTransaction`, `RETRY_SECONDS`,
   `PermanentJobError`, `RetryJobIn`, `JobLogger`.
 - Produces:
@@ -679,7 +721,7 @@ export interface EmailSendDeps {
   readonly provider: () => EmailProvider | null;
   readonly alerts: Pick<JobAlerts, "providerNeedsUs">;
 }
-/** One try of one queued send: steps 1 to 5 below. The handler and the way back's command (Task 11) share it. */
+/** One try of one queued send: steps 1 to 5 below. The handler and the way back's command (Task 12) share it. */
 export interface TryResult {
   /** "not_queued": the send is sent, suppressed or dev_mode already, or is a row of today's path. Nothing to do. */
   readonly outcome: "sent" | "dev_mode" | "waiting" | "not_sent" | "not_queued" | "gone";
@@ -845,7 +887,7 @@ it("names no recipient and no subject in any log line or alert", …);
   Add the new suite to `REQUIRED_POSTGRES_TEST_FILES`.
 - [ ] **Step 5: Commit.**
 
-### Task 9: The switch, the two doors, and the kind in the registry
+### Task 10: The switch, the two doors, and the kind in the registry
 
 **Files:**
 - Create: `packages/api/src/services/email-purposes.ts`
@@ -855,7 +897,7 @@ it("names no recipient and no subject in any log line or alert", …);
   `email-two-paths-postgres.test.ts`, `jobs-runtime-postgres.test.ts`
 
 **Interfaces:**
-- Consumes: `queueEmail` (Task 7), `emailSendKind` (Task 8), `resendProvider` and `RESEND_API_BASE` (Task 6),
+- Consumes: `queueEmail` (Task 8), `emailSendKind` (Task 9), `resendProvider` and `RESEND_API_BASE` (Task 7),
   `handlerFailureText` (Task 2), `sendEmail` and `sendEmailAsync` as they are today.
 - Produces:
 
@@ -937,6 +979,8 @@ it("loads, and hands over through sendEmailAsync with today's two arguments, whe
 // email-two-paths-postgres.test.ts (today's path pointed at the stand-in by the library's own base-URL setting,
 // set before the library is first imported)
 it.each(["queued", "not_sent"])("today's path sends nothing for a key the list holds as %s", …);   // no request; row unchanged
+it("today's path and the list give the provider the same key for the same send", …);
+  // The same key, words and settings through each path (Task 6 and Task 9), against one stand-in: one entry in accepted.
 it("direct: sends through today's path after the commit, and nothing when the work throws", …);
 it("list: writes the send and its job in the caller's transaction, and a running worker sends it without waiting", …);
 it("list: leaves no send when the work throws", …);
@@ -956,7 +1000,7 @@ it("lists email.send in the registry with the worker off and on", …);
   `REQUIRED_POSTGRES_TEST_FILES`.
 - [ ] **Step 5: Commit.**
 
-### Task 10: Sends past their time, words no longer needed, the daily check, and erasure by link
+### Task 11: Sends past their time, words no longer needed, the daily check, and erasure by link
 
 **Files:**
 - Modify: `packages/api/src/services/email-outbox.ts`, `packages/api/src/services/jobs/kinds/daily.ts`,
@@ -983,7 +1027,7 @@ export async function settleLateSends(db: Database): Promise<{ readonly notSent:
   them one thing: whether an erasure holds each enquiry's row (`FOR UPDATE`) before `receiptsFor` runs. A
   decision's transaction updates the enquiry's row before it links a send, so with that lock no send can
   appear in between. Without it, an erasure that meets a decision in flight fails on the link and changes
-  nothing; it never leaves a send behind. Task 13, where a decision first links a send, pins whichever is true.
+  nothing; it never leaves a send behind. Task 14, where a decision first links a send, pins whichever is true.
 - [ ] **Step 2: Write the failing tests**
 
 ```ts
@@ -998,7 +1042,7 @@ it("removes a send linked to an erased enquiry whatever its key, and the enquiry
 - [ ] **Step 4: Implement,** and run them. Expected: PASS. Add the new suite to `REQUIRED_POSTGRES_TEST_FILES`.
 - [ ] **Step 5: Commit.**
 
-### Task 11: The command that sends what is queued without the worker
+### Task 12: The command that sends what is queued without the worker
 
 The spec's way back for this stage has two parts: the switch, and, when the worker itself is at fault, a command
 that sends what is queued with the same keys. This is the command (decision 15).
@@ -1009,7 +1053,7 @@ that sends what is queued with the same keys. This is the command (decision 15).
 - Test: `packages/api/src/__tests__/send-queued-email-postgres.test.ts`
 
 **Interfaces:**
-- Consumes: `tryQueuedSend` and `EmailSendDeps` (Task 8), `resendProvider` and `RESEND_API_BASE` (Task 6).
+- Consumes: `tryQueuedSend` and `EmailSendDeps` (Task 9), `resendProvider` and `RESEND_API_BASE` (Task 7).
 - Produces:
 
 ```ts
@@ -1032,7 +1076,7 @@ export async function sendQueuedEmail(db: Database, deps: EmailSendDeps,
   line of JSON, and exits 1 when a send is still queued after `--send`. With `--send` and no provider key it
   changes nothing, says the key is not set, and exits 2 (decision 17). It is
   safe beside a running worker: both use the row's own key, so the provider takes a message once, and neither
-  overwrites what the other settled (Task 8, step 5). A send it could not send says Not sent, and its job ends
+  overwrites what the other settled (Task 9, step 5). A send it could not send says Not sent, and its job ends
   dead, on Stuck work, when a worker next runs it. Running it against production needs the owner's approval,
   as any such script does.
 
@@ -1054,7 +1098,7 @@ it("afterwards a worker ends dead, on Stuck work, the job of a send it could not
 - [ ] **Step 4: Run it.** Expected: PASS. Add the suite to `REQUIRED_POSTGRES_TEST_FILES`.
 - [ ] **Step 5: Commit.**
 
-### Task 12: Stuck work names an email, and asks before a send that could be a second one
+### Task 13: Stuck work names an email, and asks before a send that could be a second one
 
 **Files:**
 - Modify: `packages/types/src/jobs.ts` (`StuckJobSchema`), `packages/api/src/services/jobs/store.ts`
@@ -1065,8 +1109,8 @@ it("afterwards a worker ends dead, on Stuck work, the job of a send it could not
   `packages/web/src/components/dashboard/__tests__/StuckWork.test.tsx`
 
 **Interfaces:**
-- Consumes: `emailPurpose` (Task 9), `RetryStuckJobSchema` and the retry route's 409s (Task 3), the kind's
-  refusal `EMAIL_SECOND_SEND_NOT_CONFIRMED` (Task 8).
+- Consumes: `emailPurpose` (Task 10), `RetryStuckJobSchema` and the retry route's 409s (Task 3), the kind's
+  refusal `EMAIL_SECOND_SEND_NOT_CONFIRMED` (Task 9).
 - Produces:
 
 ```ts
@@ -1123,7 +1167,7 @@ email: z.object({
 - [ ] **Step 3: Implement.** Follow the row's existing Close form for layout, focus and the working state.
 - [ ] **Step 4: Run both files, and the web package's typecheck and lint.** Expected: PASS.
 - [ ] **Step 5: Look at it in a browser** at 1366x641 and 1920x953, in the rendered flow, and keep the captures
-  for the pull request. Commit, and open pull request 3 as a draft.
+  for the pull request. Commit, and open pull request 4 as a draft.
 
 ---
 
@@ -1132,7 +1176,7 @@ email: z.object({
 Every sender keeps its key, its words and its recipient. With the switch unset each takes today's path, through
 the new doors.
 
-### Task 13: The enquiry's decision and the public enquiry write their email with their own change
+### Task 14: The enquiry's decision and the public enquiry write their email with their own change
 
 **Files:**
 - Create: `packages/api/src/services/public-enquiry-emails.ts`
@@ -1143,7 +1187,7 @@ the new doors.
   new; the second on the jobs test database), and the existing suites named in step 4
 
 **Interfaces:**
-- Consumes: `withEmailOutbox`, `OutgoingEmail` (Tasks 7 and 9).
+- Consumes: `withEmailOutbox`, `OutgoingEmail` (Tasks 8 and 10).
 - Produces:
 
 ```ts
@@ -1244,7 +1288,7 @@ it("an erasure and a decision on one enquiry, started together, leave no send be
   is sent on until CI shows it green. Add the new database suite to `REQUIRED_POSTGRES_TEST_FILES`.
 - [ ] **Step 5: Commit.**
 
-### Task 14: Plan reviews hand their email over after the commit
+### Task 15: Plan reviews hand their email over after the commit
 
 **Files:**
 - Modify: `packages/api/src/routes/configuration-reviews.ts` (`fireEmail` and its five callers)
@@ -1253,7 +1297,7 @@ it("an erasure and a decision on one enquiry, started together, leave no send be
   `hallkeeper-long-notes-postgres.test.ts` and `placed-object-batch-postgres.test.ts`, unedited
 
 **Interfaces:**
-- Consumes: `handOverEmailAsync`, `OutgoingEmail` (Task 9).
+- Consumes: `handOverEmailAsync`, `OutgoingEmail` (Task 10).
 
   `fireEmail` takes the configuration's venue with the recipient and the key, and calls
   `handOverEmailAsync(db, { to, subject, html, idempotencyKey, venueId }, logger)`. A payload that rejects (a
@@ -1272,9 +1316,9 @@ it("an erasure and a decision on one enquiry, started together, leave no send be
   `services/email.js` with
   `sendEmailAsync` alone, and one counts its calls: they must pass unedited. If one fails, the direct branch is
   wrong, not the suite.
-- [ ] **Step 5: Commit,** and open pull request 4 as a draft.
+- [ ] **Step 5: Commit,** and open pull request 5 as a draft.
 
-### Task 15: The team invitation says "on its way"
+### Task 16: The team invitation says "on its way"
 
 **Files:**
 - Modify: `packages/types/src/venue-team.ts` (`VENUE_TEAM_EMAIL_DELIVERIES`),
@@ -1284,7 +1328,7 @@ it("an erasure and a decision on one enquiry, started together, leave no send be
   `packages/web/src/components/dashboard/__tests__/TeamView.test.tsx`
 
 **Interfaces:**
-- Consumes: `handOverEmail`, `readSendOutcome`, `emailRoute` (Task 9).
+- Consumes: `handOverEmail`, `readSendOutcome`, `emailRoute` (Task 10).
 - Produces: `VENUE_TEAM_EMAIL_DELIVERIES = ["sent", "not_sent", "not_configured", "on_its_way"]`.
 
   `deliverInvitation` renders as now, then calls `handOverEmail` with the invitation's venue and the key
@@ -1312,7 +1356,7 @@ it("an erasure and a decision on one enquiry, started together, leave no send be
 - [ ] **Step 5: Look at the four outcomes in a browser** at 1366x641 and 1920x953, keep the captures for the
   pull request, and commit.
 
-### Task 16: No route reaches the provider; the notes; the whole check
+### Task 17: No route reaches the provider; the notes; the whole check
 
 **Files:**
 - Create: `packages/api/src/__tests__/email-provider-boundary.test.ts`
@@ -1328,7 +1372,7 @@ it("imports sendEmail only in services/email-outbox.ts, services/hold-reminders.
 it("imports nothing from services/email-provider.ts under routes/ or ws/", …);
 ```
 
-  Run it. Expected: PASS after Tasks 13 to 15; if it fails, a sender was missed.
+  Run it. Expected: PASS after Tasks 14 to 16; if it fails, a sender was missed.
 - [ ] **Step 2: Write the notes.** In `the-job-list.md`: a section "Email on the list" (the states, the key and
   its epoch, the time limits, what each of the provider's answers does, the note that it may have gone, when a
   send's words are removed, the switch and its three positions, the two doors, what Try again does to an
@@ -1338,79 +1382,35 @@ it("imports nothing from services/email-provider.ts under routes/ or ws/", …);
   the session log say what merged and what is not yet proved. Check every link and every path named.
 - [ ] **Step 3: The whole check on the branch.** `pnpm --filter @omnitwin/types build`, then for the API
   `typecheck`, `lint` and `test`; for the web `typecheck`, `lint` and the two pages' tests. Expected: all pass,
-  and the required-suites check names every suite this plan added. Commit, and open pull request 5 as a draft.
+  and the required-suites check names every suite this plan added. Commit, and open pull request 6 as a draft.
 - [ ] **Step 4: Every pull request of this plan states:** what it changes in production when merged (the table
   under The order); what was tested and on what; what was not; that no table changes; and how to undo it. Send
   each tested head to the merge coordinator and the release lead. Do not push again. Do not merge.
 
 ---
 
-## Part 5: today's path, held for the rehearsal
-
-### Task 17: Today's path gives the provider the key
-
-This is the first of the spec's three guards between the two paths, and it also ends today's rare double send.
-It can be built at any time after Task 9, whose suite its last test joins. **Its pull request is not sent on for merging until the rehearsal's
-record (Task 18, step 1) shows cases 1 to 4 passed.** If case 3 failed, stop: decision 3's rule is designed and
-reviewed first, for both paths.
-
-**Files:**
-- Modify: `packages/api/src/services/email.ts` (`recordSend`, `reclaimFailedSend`, `isTransientError`, the call
-  to `client.emails.send`)
-- Test: `packages/api/src/__tests__/email.test.ts` (its mock of the library records the second argument)
-
-**Interfaces:**
-- Consumes: `providerIdempotencyKey` (Task 5).
-- Produces: `recordSend` and `reclaimFailedSend` return the row's epoch with its status: 0 for a first write;
-  `reclaimFailedSend` sets `attempt_epoch = attempt_epoch + 1` in its own UPDATE and returns the new value.
-  Every provider call in one run of `sendEmail` passes `{ idempotencyKey: providerIdempotencyKey({ … }) }` as
-  the library's second argument. A 409 whose error name is `concurrent_idempotent_requests` is a try to repeat;
-  every other 4xx but 429 stays final, as now.
-
-- [ ] **Step 1: Write the failing tests**
-
-```ts
-it("gives every try of one run the same key", …);           // two 500s then accepted: three calls, one key
-it("gives a replay that takes over a failed send a new key", …);
-it("repeats a try the provider says is still in progress, and records sent when it then answers", …);
-  // The first call's answer is lost after the provider took it; the second is 409 concurrent_idempotent_requests;
-  // the third is accepted with the first id. One row, "sent".
-it("still records any other 4xx as failed at once", …);
-// email-two-paths-postgres.test.ts
-it("gives the provider the key the list would give the same send", …);
-  // The same key, words and settings through each path, against one stand-in: one entry in accepted.
-```
-
-- [ ] **Step 2: Run the file.** Expected: FAIL; the library is called with one argument, and a 409 is final.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run the file, then the suites that run today's path on a database**
-  (`venue-team-postgres.test.ts`, `requests-postgres.test.ts`, `email-two-paths-postgres.test.ts`). Expected:
-  PASS.
-- [ ] **Step 5: Commit,** and open pull request 6 as a draft whose first line says it is held for the rehearsal.
-
----
-
-## Part 6: the owner's steps
+## Part 5: the owner's steps
 
 ### Task 18: The rehearsal against the provider itself, then the switch
 
 No code. Each step is the owner's decision, in this order.
 
-- [ ] **Step 1 (the owner): the rehearsal.** Any time after pull request 2 has merged. With a rehearsal
-  account's key in the environment, run `rehearse-email-provider.ts` once and keep its record with pull request
-  6. If case 3 fails, stop here.
-- [ ] **Step 2 (the release lead and the merge coordinator): pull request 6 merges,** with the record attached.
-- [ ] **Step 3 (the owner): switch the worker on,** by the five steps of `the-job-list.md`. Email cannot move
+- [ ] **Step 1 (the owner): the rehearsal.** Any time after pull request 3 has merged. With a rehearsal
+  account's key and sender in the environment, run `rehearse-email-provider.ts` once and keep its record (it
+  holds no key) in the day's session log. It is expected to pass: it confirms, against the provider itself,
+  what the provider's documentation says (decision 2). If case 3 fails, stop here: pull request 2 is reverted,
+  and decision 3's rule is designed and reviewed, for both paths, before any switch.
+- [ ] **Step 2 (the owner): switch the worker on,** by the five steps of `the-job-list.md`. Email cannot move
   before the list runs in production.
-- [ ] **Step 4 (the owner): the alert rule.** Dead jobs are one group for each kind (decision 11), so a rule
+- [ ] **Step 3 (the owner): the alert rule.** Dead jobs are one group for each kind (decision 11), so a rule
   that tells a person only about a new issue would tell them about the first email Not sent and no later one.
   Before the switch, the rule for `job.dead` notifies on every event, or at least once an hour while events
   arrive. Check it with one alert raised on purpose.
-- [ ] **Step 5 (the owner, with the release lead): set `EMAIL_THROUGH_LIST=team`.** After the restart and the
+- [ ] **Step 4 (the owner, with the release lead): set `EMAIL_THROUGH_LIST=team`.** After the restart and the
   next enquiry or plan review: its notice to the team arrives once; Stuck work lists no email; the next
   morning the daily check found nothing stuck.
-- [ ] **Step 6 (the owner, with the release lead): set `EMAIL_THROUGH_LIST=on`,** no sooner than a day after
-  pull request 5 is live (Task 15). After the restart: invite an address the owner controls and see "sent" on
+- [ ] **Step 5 (the owner, with the release lead): set `EMAIL_THROUGH_LIST=on`,** no sooner than a day after
+  pull request 6 is live (Task 16). After the restart: invite an address the owner controls and see "sent" on
   the page and one email arrive; Stuck work lists no email; the next morning the daily check found nothing
   stuck.
 
@@ -1418,10 +1418,10 @@ No code. Each step is the owner's decision, in this order.
 
 Set `EMAIL_THROUGH_LIST` back to `team`, or unset it, and restart. Every sender it covered takes today's path
 again, and the worker finishes what is already queued; a replay through today's path of a key the list holds
-sends nothing. If the worker itself is at fault, `send-queued-email.ts` (Task 11) sends what is queued without
+sends nothing. If the worker itself is at fault, `send-queued-email.ts` (Task 12) sends what is queued without
 it, with the same keys; a send it could not send is on Stuck work when the worker next runs. Turn the switch
 off before the worker, and before rolling back to a release that does not know `email.send`: such a release
-leaves queued sends waiting, and the daily check reports them. Pull request 6 is undone by reverting it: today's
+leaves queued sends waiting, and the daily check reports them. Pull request 2 is undone by reverting it: today's
 path then sends no key, as now. Nothing needs to be dropped.
 
 ## What comes after this plan
