@@ -146,9 +146,10 @@ steps.
   stands on something of its own that is not the floor (the piano's steel trolley), hold each
   triangle to its own picture and to the survey's photographs before naming it, and leave what
   neither settles: the piano's note says what was named and what was left.
-  `rear` is for a thing that stands with its back to a wall, of which the scan saw the front
-  only: every station's view of its back, of the halves of its sides by the wall and of much of
-  its top was shut off, and behind its front few centimetres the mesh draws it caved in, in
+  `rear` is for a thing that stands with its back to a wall, of which the scan holds the front
+  only: no station saw its back, and of the halves of its sides by the wall and of much of its
+  top the scan made too little (in the shade, at a slant, or shut off), so behind its front few
+  centimetres the mesh draws it caved in, in
   shards, or not at all (the Saloon's loudspeaker, under its sideboard). The entry names one of
   the thing's walls and two planes of that wall's frame: `cut`, where the scan's skin is still
   whole and true, and `back`, where the thing's back stands. Behind the cut the thing's
@@ -158,7 +159,10 @@ steps.
   where they share a corner of the mesh. Where the mesh has two corners for one (a scan repeats
   a corner wherever its texture is cut), two runs of sides end on corners that no side joins.
   Two such loose ends within 2 mm of each other are one place of the outline, and where they
-  stand apart a side of its own joins the two, so that no hairline runs back between them. So a
+  stand apart a side of its own joins the two, so that no hairline runs back between them. A run
+  no longer than 2 mm between two such places (a strip of texture that tapers to nothing at the
+  cut) is walked through like any other: its two ends are never each other's, and the loose
+  ends at one place are paired the way that joins most of them and bridges least. So a
   join is never longer than 2 mm, and nothing else is welded: corners that stand close along a
   finely made curve stay the corners they are. An end of the outline that the scan left up to
   5 cm above the floor is taken straight down to the floor's plane. That outline
@@ -173,9 +177,11 @@ steps.
   one line of the picture, on its own side's page. The step refuses a cut that does not meet the
   thing's skin in one line that stands on the floor, and says which of these it found, by the
   thing's id and the cut: nothing of the thing at the cut, or only sides of no length; a
-  triangle lying in the cut's own plane; a fork (three sides of the mesh at one corner, a loose
-  end that stands on another part of the skin, or three loose ends at one place: a second skin
-  of the mesh in the cut, or a fold); pieces (a hole in the skin where the cut crosses it, or
+  triangle lying in the cut's own plane; a fork (three sides of the mesh at one corner; a loose
+  end within 2 mm of a corner of another part of the skin, with no other loose end by it; or
+  three runs that end at one place: a second skin of the mesh in the cut, or a fold. A second
+  skin that only crosses the outline between its corners is told as pieces, or by the run one
+  way round); pieces (a hole in the skin where the cut crosses it, or
   two sheets that miss each other by more than 2 mm); a closed ring, or several, alone or beside
   the line; an end under the floor's plane or more than 5 cm above it; two ends at one place
   along the wall; a side that lies in the floor's own plane; and an outline that hangs over
@@ -185,8 +191,11 @@ steps.
   sight to the corner furthest round before it); there the fan lies over itself by that much,
   and the record gives the most any corner stands back (`kink`). Further back is an overhang,
   and is refused, whether it is one side or many short ones. What the stage draws is then held
-  to the thing's own boxes and heights: a thing before two walls whose outline, carried back,
-  passes its second box's end is refused. The stage comes after the mirror and the holes and
+  to the thing's own heights and to where the checker held the thing to the room: its boxes
+  and, for a mirrored thing, the reflection of the side of them its mirror keeps (the stage
+  comes after the mirror, so a mirrored thing's rear is drawn on both sides of its plane). A
+  thing before two walls whose outline, carried back, passes its second box's end is refused.
+  The stage comes after the mirror and the holes and
   before the legs. What `rear` costs:
   behind the cut the thing is no longer the scan's own triangles but its outline at the cut
   carried back as far as `back` says. The scan knows nothing of how the thing's sides run
