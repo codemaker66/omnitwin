@@ -14,6 +14,7 @@ const { useCockpitStore } = await import("../../../../stores/cockpit-store.js");
 const { usePlacementStore } = await import("../../../../stores/placement-store.js");
 const { useLightingRigStore } = await import("../../../../stores/lighting-rig-store.js");
 const fixtures = await import("./planner-truth-fixtures.js");
+const { formatMinorAsCurrency } = await import("../../../../lib/money-input.js");
 
 beforeEach(() => {
   venue.status = "trades-hall";
@@ -239,27 +240,70 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     }
   });
 
-  it("drops a stray key or a word beside the figure, so 2800# is 2,800 pounds", () => {
+  it("counts a figure followed by words after a space, a slash, a plus or pp, and nothing after any other mark", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
     const hire = (): number => useCostStore.getState().roomHireMinor;
-    expect(typeOver(field, "2800#", hire)).toEqual([200, 2800, 28000, 280000, 280000]);
+    expect(typeOver(field, "2800#", hire)).toEqual([200, 2800, 28000, 280000, 75000]);
     expect(field.value).toBe("2800#");
-    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
     fireEvent.blur(field);
-    expect(field.value).toBe("2800");
+    expect(field.value).toBe("750");
 
     fireEvent.focus(field);
-    for (const [typed, minor] of [["2800 + VAT", 280000], ["45/head", 4500], ["-3", 300]] as const) {
+    for (const [typed, minor] of [["2800 + VAT", 280000], ["2800+VAT", 280000], ["45/head", 4500], ["2800 p.a.", 280000], ["55pp", 5500]] as const) {
       fireEvent.change(field, { target: { value: typed } });
       expect(hire(), typed).toBe(minor);
+      expect(field.getAttribute("aria-invalid"), typed).toBeNull();
+      expect(screen.queryByTestId("cost-room-hire-unread"), typed).toBeNull();
     }
-    // Text with no digit stands for no figure: the rate is as the edit began.
-    for (const typed of ["£", ".", "VAT"]) {
+    // A sign, or text with no digit, stands for no figure: the rate is as the edit began.
+    for (const typed of ["-3", "£", ".", "VAT"]) {
       fireEvent.change(field, { target: { value: typed } });
-      expect(hire(), typed).toBe(280000);
-      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(hire(), typed).toBe(75000);
+      expect(field.getAttribute("aria-invalid"), typed).toBe("true");
     }
+  });
+
+  it("says under the field, for text it cannot read, which rate the totals use, and keeps that rate", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const unreadable = [
+      "12:30", "19:00", "12/30", "9/12/26", "12/6/27", "40-50", "40–50", "45 to 50", "42p", "50p", "2k", "1.5k",
+      "-42", "-£42.50", "+45", "(42.50)", "€42.50", "$42.50", "1e3", "c.40", "3x42", "2800#", "£42.50 + £5",
+      "42.50\t10.00", "1\u00a0234", "1\u00a0234.56", "42 50", ".", "£",
+    ];
+    for (const pasted of unreadable) {
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: pasted } });
+      const line = screen.getByTestId("cost-room-hire-unread");
+      expect(field.value, pasted).toBe(pasted);
+      expect(field.getAttribute("aria-invalid"), pasted).toBe("true");
+      expect(field.getAttribute("aria-describedby"), pasted).toBe(line.id);
+      expect(line.textContent, pasted).toBe("Not read as pounds: the totals use £750.00");
+      expect(useCostStore.getState().roomHireMinor, pasted).toBe(75000);
+      expect(screen.getByTestId("cost-total").textContent, pasted).toMatch(/£750\.00/);
+      fireEvent.blur(field);
+      expect(field.value, pasted).toBe("750");
+      expect(field.getAttribute("aria-invalid"), pasted).toBeNull();
+      expect(field.getAttribute("aria-describedby"), pasted).toBeNull();
+      expect(screen.queryByTestId("cost-room-hire-unread"), pasted).toBeNull();
+    }
+
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "2800 p.a." } });
+    expect(useCostStore.getState().roomHireMinor).toBe(280000);
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByTestId("cost-room-hire-unread")).toBeNull();
+  });
+
+  it("names a rate changed elsewhere in the line under the field", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-catering");
+    typeOver(field, "abc");
+    expect(screen.getByTestId("cost-catering-unread").textContent).toBe("Not read as pounds: the totals use £45.00");
+    act(() => { useCostStore.getState().setCateringPerCoverMinor(5099); });
+    expect(screen.getByTestId("cost-catering-unread").textContent).toBe("Not read as pounds: the totals use £50.99");
   });
 
   it("forgets where an edit began once the field is left", () => {
@@ -319,16 +363,12 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-catering");
     fireEvent.focus(field);
-    for (const pasted of ["abc", "45,00"]) {
+    for (const pasted of ["abc", "45,00", "42.50p"]) {
       fireEvent.change(field, { target: { value: pasted } });
       expect(field.value).toBe(pasted);
       expect(field.getAttribute("aria-invalid")).toBe("true");
       expect(useCostStore.getState().cateringPerCoverMinor).toBe(4500);
     }
-    // A stray letter after the figure is dropped, as on master when typed.
-    fireEvent.change(field, { target: { value: "42.50p" } });
-    expect(field.getAttribute("aria-invalid")).toBeNull();
-    expect(useCostStore.getState().cateringPerCoverMinor).toBe(4250);
     fireEvent.change(field, { target: { value: "£42.50" } });
     expect(field.value).toBe("£42.50");
     expect(useCostStore.getState().cateringPerCoverMinor).toBe(4250);
@@ -396,109 +436,155 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
 });
 
 // ---------------------------------------------------------------------------
-// The figure a Room hire rate ends at, for texts staff might type or paste,
-// against the planner before this field was changed ("master"). The corpus is
-// a reviewer's list of what people might enter; each figure is counted after
-// the field is left, starting from the example 750 pounds. A text is entered
+// A record of what a Room hire rate does with texts staff might type or
+// paste, set beside the field before this change ("master"). It records
+// figures; it does not judge which figure is right. The corpus is a
+// reviewer's list of what people might enter, with times, dates, ranges,
+// signs, other currencies and joined cells added. Each text starts from the
+// example 750 pounds and is entered
 // S: typed key by key over the selected figure; P: pasted over it;
 // D: typed key by key after emptying the field; E: typed after the figure.
-// Every text that ends at a figure other than master's is listed below with
-// the reason: as better than master, as neither right (no worse than master,
-// and not claimed as better), or as the owner's to decide.
+// For each, the record holds master's figure and this field's after leaving
+// it, and whether this field was marked while it held the text. Every figure
+// that differs from master's is listed with what each field did: here the
+// figure as written is counted; or here nothing is counted, the field is
+// marked and the line under it names the rate the totals use; or the text
+// waits for the owner's decision.
 // ---------------------------------------------------------------------------
 
 type Entry = "S" | "P" | "D" | "E";
 const ENTRIES = ["S", "P", "D", "E"] as const;
 
-/** Text, then for each way it is entered: [master's figure, this field's], in pence. */
-const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number, number]>>])[] = [
-  ["5", { S: [500, 500], P: [500, 500], D: [500, 500] }],
-  ["45", { S: [4500, 4500], P: [4500, 4500], D: [4500, 4500] }],
-  ["750", { S: [75000, 75000], P: [75000, 75000], D: [75000, 75000] }],
-  ["2800", { S: [280000, 280000], P: [280000, 280000], D: [280000, 280000] }],
-  ["12500", { S: [1250000, 1250000], P: [1250000, 1250000], D: [1250000, 1250000] }],
-  ["1234567", { S: [123456700, 123456700], P: [123456700, 123456700], D: [123456700, 123456700] }],
-  ["12345678", { S: [123456700, 75000], P: [75000, 75000], D: [123456700, 75000] }],
-  ["0", { S: [0, 0], P: [0, 0], D: [0, 0], E: [750000, 750000] }],
-  ["42.5", { S: [42500, 4250], P: [4250, 4250], D: [42500, 4250] }],
-  ["42.50", { S: [425000, 4250], P: [4250, 4250], D: [425000, 4250] }],
-  ["0.5", { S: [500, 50], P: [50, 50], D: [500, 50] }],
-  ["0.50", { S: [5000, 50], P: [50, 50], D: [5000, 50] }],
-  [".5", { S: [750500, 50], P: [75000, 50], D: [500, 50] }],
-  [".50", { S: [7505000, 50], P: [75000, 50], D: [5000, 50], E: [7505000, 75050] }],
-  ["2800.00", { S: [28000000, 280000], P: [280000, 280000], D: [28000000, 280000] }],
-  ["750.5", { S: [750500, 75050], P: [75050, 75050], D: [750500, 75050] }],
-  ["42.", { S: [4200, 4200], P: [75000, 4200], D: [4200, 4200] }],
-  ["42.505", { S: [4250500, 75000], P: [75000, 75000], D: [4250500, 75000] }],
-  ["42.50.", { S: [425000, 75000], P: [75000, 75000], D: [425000, 75000] }],
-  ["42..5", { S: [42500, 75000], P: [75000, 75000], D: [42500, 75000] }],
-  ["£45", { S: [7504500, 4500], P: [4500, 4500], D: [4500, 4500] }],
-  ["£42.50", { S: [750425000, 4250], P: [4250, 4250], D: [425000, 4250] }],
-  ["£2800", { S: [750280000, 280000], P: [280000, 280000], D: [280000, 280000] }],
-  ["£2,800", { S: [750280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["£2,800.00", { S: [750280000, 280000], P: [75000, 280000], D: [28000000, 280000] }],
-  ["£.50", { S: [7505000, 50], P: [75000, 50], D: [5000, 50] }],
-  ["£ 45", { S: [7504500, 4500], P: [75000, 4500], D: [4500, 4500] }],
-  ["2,800", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["1,250", { S: [125000, 125000], P: [75000, 125000], D: [125000, 125000] }],
-  ["1,250.50", { S: [12505000, 125050], P: [75000, 125050], D: [12505000, 125050] }],
-  ["12,500", { S: [1250000, 1250000], P: [75000, 1250000], D: [1250000, 1250000] }],
-  ["2,800.00", { S: [28000000, 280000], P: [75000, 280000], D: [28000000, 280000] }],
-  ["1,234,567", { S: [123456700, 123456700], P: [75000, 123456700], D: [123456700, 123456700] }],
-  ["10,000.5", { S: [10000500, 1000050], P: [75000, 1000050], D: [10000500, 1000050] }],
-  ["2,80", { S: [28000, 75000], P: [75000, 75000], D: [28000, 75000] }],
-  ["28,00", { S: [280000, 75000], P: [75000, 75000], D: [280000, 75000] }],
-  ["2,8000", { S: [2800000, 75000], P: [75000, 75000], D: [2800000, 75000] }],
-  ["2,800,", { S: [280000, 75000], P: [75000, 75000], D: [280000, 75000] }],
-  ["42,50", { S: [425000, 75000], P: [75000, 75000], D: [425000, 75000] }],
-  ["0,50", { S: [5000, 75000], P: [75000, 75000], D: [5000, 75000] }],
-  ["42,5", { S: [42500, 75000], P: [75000, 75000], D: [42500, 75000] }],
-  ["2 800", { S: [280000, 75000], P: [75000, 75000], D: [280000, 75000] }],
-  ["45 ", { S: [4500, 4500], P: [4500, 4500], D: [4500, 4500] }],
-  [" 45", { S: [4500, 4500], P: [4500, 4500], D: [4500, 4500] }],
-  ["1 250.50", { S: [12505000, 75000], P: [75000, 75000], D: [12505000, 75000] }],
-  ["45p", { S: [4500, 4500], P: [75000, 4500], D: [4500, 4500] }],
-  ["50p", { S: [5000, 5000], P: [75000, 5000], D: [5000, 5000] }],
-  ["55pp", { S: [5500, 5500], P: [75000, 5500], D: [5500, 5500] }],
-  ["£55pp", { S: [7505500, 5500], P: [75000, 5500], D: [5500, 5500] }],
-  ["2800+VAT", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800 + VAT", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800 inc VAT", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2.8k", { S: [2800, 280], P: [75000, 280], D: [2800, 280] }],
-  ["2k", { S: [200, 200], P: [75000, 200], D: [200, 200] }],
-  ["45/head", { S: [4500, 4500], P: [75000, 4500], D: [4500, 4500] }],
-  ["10%", { S: [1000, 1000], P: [75000, 1000], D: [1000, 1000] }],
-  ["2800p", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800#", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800+", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800-", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["28p00", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["p2800", { S: [750280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800'", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["280o", { S: [28000, 28000], P: [75000, 28000], D: [28000, 28000] }],
-  ["28o0", { S: [28000, 28000], P: [75000, 28000], D: [28000, 28000] }],
-  ["2800]", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800/", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["2800=", { S: [280000, 280000], P: [75000, 280000], D: [280000, 280000] }],
-  ["-45", { S: [7504500, 4500], P: [75000, 4500], D: [4500, 4500] }],
-  ["+45", { S: [7504500, 4500], P: [75000, 4500], D: [4500, 4500] }],
-  ["£", { S: [75000, 75000], P: [75000, 75000], D: [0, 75000] }],
-  [".", { S: [75000, 75000], P: [75000, 75000], D: [0, 75000] }],
-  ["", { S: [0, 0], P: [0, 0], D: [0, 0] }],
-  [" ", { S: [0, 0], P: [0, 0], D: [0, 0], E: [75000, 75000] }],
-  ["p", { S: [75000, 75000], P: [75000, 75000], D: [0, 75000], E: [75000, 75000] }],
-  [",000", { E: [75000000, 75000000] }],
-  [".5.", { E: [750500, 75000] }],
-  ["#", { E: [75000, 75000] }],
-  ["00", { E: [7500000, 7500000] }],
+/** Text, then for each way it is entered: [master's figure, this field's, 1 when this field is marked], figures in pence. */
+const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number, number, 0 | 1]>>])[] = [
+  ["5", { S: [500, 500, 0], P: [500, 500, 0], D: [500, 500, 0] }],
+  ["45", { S: [4500, 4500, 0], P: [4500, 4500, 0], D: [4500, 4500, 0] }],
+  ["750", { S: [75000, 75000, 0], P: [75000, 75000, 0], D: [75000, 75000, 0] }],
+  ["2800", { S: [280000, 280000, 0], P: [280000, 280000, 0], D: [280000, 280000, 0] }],
+  ["12500", { S: [1250000, 1250000, 0], P: [1250000, 1250000, 0], D: [1250000, 1250000, 0] }],
+  ["1234567", { S: [123456700, 123456700, 0], P: [123456700, 123456700, 0], D: [123456700, 123456700, 0] }],
+  ["12345678", { S: [123456700, 75000, 1], P: [75000, 75000, 1], D: [123456700, 75000, 1] }],
+  ["0", { S: [0, 0, 0], P: [0, 0, 0], D: [0, 0, 0], E: [750000, 750000, 0] }],
+  ["42.5", { S: [42500, 4250, 0], P: [4250, 4250, 0], D: [42500, 4250, 0] }],
+  ["42.50", { S: [425000, 4250, 0], P: [4250, 4250, 0], D: [425000, 4250, 0] }],
+  ["0.5", { S: [500, 50, 0], P: [50, 50, 0], D: [500, 50, 0] }],
+  ["0.50", { S: [5000, 50, 0], P: [50, 50, 0], D: [5000, 50, 0] }],
+  [".5", { S: [750500, 50, 0], P: [75000, 50, 0], D: [500, 50, 0] }],
+  [".50", { S: [7505000, 50, 0], P: [75000, 50, 0], D: [5000, 50, 0], E: [7505000, 75050, 0] }],
+  ["2800.00", { S: [28000000, 280000, 0], P: [280000, 280000, 0], D: [28000000, 280000, 0] }],
+  ["750.5", { S: [750500, 75050, 0], P: [75050, 75050, 0], D: [750500, 75050, 0] }],
+  ["42.", { S: [4200, 4200, 0], P: [75000, 4200, 0], D: [4200, 4200, 0] }],
+  ["42.505", { S: [4250500, 75000, 1], P: [75000, 75000, 1], D: [4250500, 75000, 1] }],
+  ["42.50.", { S: [425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["42..5", { S: [42500, 75000, 1], P: [75000, 75000, 1], D: [42500, 75000, 1] }],
+  ["£45", { S: [7504500, 4500, 0], P: [4500, 4500, 0], D: [4500, 4500, 0] }],
+  ["£42.50", { S: [750425000, 4250, 0], P: [4250, 4250, 0], D: [425000, 4250, 0] }],
+  ["£2800", { S: [750280000, 280000, 0], P: [280000, 280000, 0], D: [280000, 280000, 0] }],
+  ["£2,800", { S: [750280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["£2,800.00", { S: [750280000, 280000, 0], P: [75000, 280000, 0], D: [28000000, 280000, 0] }],
+  ["£.50", { S: [7505000, 50, 0], P: [75000, 50, 0], D: [5000, 50, 0] }],
+  ["£ 45", { S: [7504500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["2,800", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["1,250", { S: [125000, 125000, 0], P: [75000, 125000, 0], D: [125000, 125000, 0] }],
+  ["1,250.50", { S: [12505000, 125050, 0], P: [75000, 125050, 0], D: [12505000, 125050, 0] }],
+  ["12,500", { S: [1250000, 1250000, 0], P: [75000, 1250000, 0], D: [1250000, 1250000, 0] }],
+  ["2,800.00", { S: [28000000, 280000, 0], P: [75000, 280000, 0], D: [28000000, 280000, 0] }],
+  ["1,234,567", { S: [123456700, 123456700, 0], P: [75000, 123456700, 0], D: [123456700, 123456700, 0] }],
+  ["10,000.5", { S: [10000500, 1000050, 0], P: [75000, 1000050, 0], D: [10000500, 1000050, 0] }],
+  ["2,80", { S: [28000, 75000, 1], P: [75000, 75000, 1], D: [28000, 75000, 1] }],
+  ["28,00", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2,8000", { S: [2800000, 75000, 1], P: [75000, 75000, 1], D: [2800000, 75000, 1] }],
+  ["2,800,", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["42,50", { S: [425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["0,50", { S: [5000, 75000, 1], P: [75000, 75000, 1], D: [5000, 75000, 1] }],
+  ["42,5", { S: [42500, 75000, 1], P: [75000, 75000, 1], D: [42500, 75000, 1] }],
+  ["2 800", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["45 ", { S: [4500, 4500, 0], P: [4500, 4500, 0], D: [4500, 4500, 0] }],
+  [" 45", { S: [4500, 4500, 0], P: [4500, 4500, 0], D: [4500, 4500, 0] }],
+  ["1 250.50", { S: [12505000, 75000, 1], P: [75000, 75000, 1], D: [12505000, 75000, 1] }],
+  ["45p", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["50p", { S: [5000, 75000, 1], P: [75000, 75000, 1], D: [5000, 75000, 1] }],
+  ["55pp", { S: [5500, 5500, 0], P: [75000, 5500, 0], D: [5500, 5500, 0] }],
+  ["£55pp", { S: [7505500, 5500, 0], P: [75000, 5500, 0], D: [5500, 5500, 0] }],
+  ["2800+VAT", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800 + VAT", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800 inc VAT", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2.8k", { S: [2800, 75000, 1], P: [75000, 75000, 1], D: [2800, 75000, 1] }],
+  ["2k", { S: [200, 75000, 1], P: [75000, 75000, 1], D: [200, 75000, 1] }],
+  ["45/head", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["10%", { S: [1000, 75000, 1], P: [75000, 75000, 1], D: [1000, 75000, 1] }],
+  ["2800p", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2800#", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2800+", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800-", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["28p00", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["p2800", { S: [750280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2800'", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["280o", { S: [28000, 75000, 1], P: [75000, 75000, 1], D: [28000, 75000, 1] }],
+  ["28o0", { S: [28000, 75000, 1], P: [75000, 75000, 1], D: [28000, 75000, 1] }],
+  ["2800]", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2800/", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800=", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["-45", { S: [7504500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["+45", { S: [7504500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["£", { S: [75000, 75000, 1], P: [75000, 75000, 1], D: [0, 75000, 1] }],
+  [".", { S: [75000, 75000, 1], P: [75000, 75000, 1], D: [0, 75000, 1] }],
+  ["", { S: [0, 0, 0], P: [0, 0, 0], D: [0, 0, 0] }],
+  [" ", { S: [0, 0, 0], P: [0, 0, 0], D: [0, 0, 0], E: [75000, 75000, 0] }],
+  ["p", { S: [75000, 75000, 1], P: [75000, 75000, 1], D: [0, 75000, 1], E: [75000, 75000, 1] }],
+  [",000", { E: [75000000, 75000000, 0] }],
+  [".5.", { E: [750500, 75000, 1] }],
+  ["#", { E: [75000, 75000, 1] }],
+  ["00", { E: [7500000, 7500000, 0] }],
+  ["12:30", { S: [123000, 75000, 1], P: [75000, 75000, 1], D: [123000, 75000, 1] }],
+  ["19:00", { S: [190000, 75000, 1], P: [75000, 75000, 1], D: [190000, 75000, 1] }],
+  ["12/30", { S: [123000, 75000, 1], P: [75000, 75000, 1], D: [123000, 75000, 1] }],
+  ["9/12/26", { S: [9122600, 75000, 1], P: [75000, 75000, 1], D: [9122600, 75000, 1] }],
+  ["12/6/27", { S: [1262700, 75000, 1], P: [75000, 75000, 1], D: [1262700, 75000, 1] }],
+  ["40-50", { S: [405000, 75000, 1], P: [75000, 75000, 1], D: [405000, 75000, 1] }],
+  ["40–50", { S: [405000, 75000, 1], P: [75000, 75000, 1], D: [405000, 75000, 1] }],
+  ["45-50", { S: [455000, 75000, 1], P: [75000, 75000, 1], D: [455000, 75000, 1] }],
+  ["45 to 50", { S: [455000, 75000, 1], P: [75000, 75000, 1], D: [455000, 75000, 1] }],
+  ["3x42", { S: [34200, 75000, 1], P: [75000, 75000, 1], D: [34200, 75000, 1] }],
+  ["42+20%", { S: [422000, 75000, 1], P: [75000, 75000, 1], D: [422000, 75000, 1] }],
+  ["£42/30mins", { S: [750423000, 75000, 1], P: [75000, 75000, 1], D: [423000, 75000, 1] }],
+  ["1e3", { S: [1300, 75000, 1], P: [75000, 75000, 1], D: [1300, 75000, 1] }],
+  ["42p", { S: [4200, 75000, 1], P: [75000, 75000, 1], D: [4200, 75000, 1] }],
+  ["1.5k", { S: [1500, 75000, 1], P: [75000, 75000, 1], D: [1500, 75000, 1] }],
+  ["£2.8k", { S: [7502800, 75000, 1], P: [75000, 75000, 1], D: [2800, 75000, 1] }],
+  ["c.40", { S: [7504000, 75000, 1], P: [75000, 75000, 1], D: [4000, 75000, 1] }],
+  ["c.2800", { S: [750280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["-42", { S: [7504200, 75000, 1], P: [75000, 75000, 1], D: [4200, 75000, 1] }],
+  ["-£42.50", { S: [750425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["(42.50)", { S: [750425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["€42.50", { S: [750425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["$42.50", { S: [750425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["€45", { S: [7504500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["1.234,56", { S: [12345600, 75000, 1], P: [75000, 75000, 1], D: [12345600, 75000, 1] }],
+  ["12,50", { S: [125000, 75000, 1], P: [75000, 75000, 1], D: [125000, 75000, 1] }],
+  ["42 50", { S: [425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["1 234", { S: [123400, 75000, 1], P: [75000, 75000, 1], D: [123400, 75000, 1] }],
+  ["1\u00a0234", { S: [123400, 75000, 1], P: [75000, 75000, 1], D: [123400, 75000, 1] }],
+  ["1\u00a0234.56", { S: [12345600, 75000, 1], P: [75000, 75000, 1], D: [12345600, 75000, 1] }],
+  ["42.50\t10.00", { S: [425010000, 75000, 1], P: [75000, 75000, 1], D: [425010000, 75000, 1] }],
+  ["10,000,000", { S: [100000000, 75000, 1], P: [75000, 75000, 1], D: [100000000, 75000, 1] }],
+  ["2800 p.a.", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800 pa", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800 (ex VAT)", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["£2,800 + VAT", { S: [750280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["£45pp", { S: [7504500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["£42.50 + £5", { S: [750425000, 75000, 1], P: [75000, 75000, 1], D: [4250500, 75000, 1] }],
+  ["45PP", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["2,800.5", { S: [2800500, 280050, 0], P: [75000, 280050, 0], D: [2800500, 280050, 0] }],
 ];
 
-const PILED = "master refused the first key and piled the rest onto the old figure, or refused the paste";
 const MULTIPLIED = "master dropped the point and multiplied the pence";
-const STRAY_PASTED = "master refused the paste; typed, master counted this same figure";
+const PILED = "master refused the first key and piled the rest onto the old figure, or refused the paste";
+const THOUSANDS_PASTED = "master refused a pasted figure in thousands form and kept the old rate";
+const WORDS_PASTED = "master refused the paste and kept the old rate; typed, it counted the same figure";
 
-/** [text, the ways it is entered, why this field's figure is better than master's]. */
-const BETTER_THAN_MASTER: readonly (readonly [string, string, string])[] = [
+/** [text, the ways it is entered, what master did]: here the figure as written is counted. */
+const COUNTS_THE_FIGURE_WRITTEN: readonly (readonly [string, string, string])[] = [
   ["42.5", "SD", MULTIPLIED],
   ["42.50", "SD", MULTIPLIED],
   ["0.5", "SD", MULTIPLIED],
@@ -515,60 +601,97 @@ const BETTER_THAN_MASTER: readonly (readonly [string, string, string])[] = [
   ["£2,800.00", "SPD", `${PILED}; emptied first, ${MULTIPLIED}`],
   ["£.50", "SPD", `${PILED}; emptied first, ${MULTIPLIED}`],
   ["£ 45", "SP", PILED],
-  ["2,800", "P", "master refused a pasted figure in thousands form"],
-  ["1,250", "P", "master refused a pasted figure in thousands form"],
-  ["12,500", "P", "master refused a pasted figure in thousands form"],
-  ["1,234,567", "P", "master refused a pasted figure in thousands form"],
+  ["2,800", "P", THOUSANDS_PASTED],
+  ["1,250", "P", THOUSANDS_PASTED],
   ["1,250.50", "SPD", `${MULTIPLIED}, or refused the paste`],
+  ["12,500", "P", THOUSANDS_PASTED],
   ["2,800.00", "SPD", `${MULTIPLIED}, or refused the paste`],
+  ["1,234,567", "P", THOUSANDS_PASTED],
   ["10,000.5", "SPD", `${MULTIPLIED}, or refused the paste`],
-  ["55pp", "P", STRAY_PASTED],
+  ["55pp", "P", WORDS_PASTED],
   ["£55pp", "SP", PILED],
-  ["2800+VAT", "P", STRAY_PASTED],
-  ["2800 + VAT", "P", STRAY_PASTED],
-  ["2800 inc VAT", "P", STRAY_PASTED],
-  ["45/head", "P", STRAY_PASTED],
-  ["2800p", "P", STRAY_PASTED],
-  ["2800#", "P", STRAY_PASTED],
-  ["2800+", "P", STRAY_PASTED],
-  ["2800-", "P", STRAY_PASTED],
-  ["28p00", "P", STRAY_PASTED],
-  ["2800'", "P", STRAY_PASTED],
-  ["2800]", "P", STRAY_PASTED],
-  ["2800/", "P", STRAY_PASTED],
-  ["2800=", "P", STRAY_PASTED],
-  ["p2800", "SP", PILED],
-  ["+45", "SP", PILED],
+  ["2800+VAT", "P", WORDS_PASTED],
+  ["2800 + VAT", "P", WORDS_PASTED],
+  ["2800 inc VAT", "P", WORDS_PASTED],
+  ["45/head", "P", WORDS_PASTED],
+  ["2800+", "P", WORDS_PASTED],
+  ["2800/", "P", WORDS_PASTED],
+  ["2800 p.a.", "P", WORDS_PASTED],
+  ["2800 pa", "P", WORDS_PASTED],
+  ["2800 (ex VAT)", "P", WORDS_PASTED],
+  ["£2,800 + VAT", "SP", PILED],
+  ["£45pp", "SP", PILED],
+  ["2,800.5", "SPD", `${MULTIPLIED}, or refused the paste`],
 ];
 
-const COUNTS_NONE = "neither is right: master counted a figure nobody typed, and this counts none, so the rate is as the edit began";
-const DROPPED = "neither is right: a letter or sign is dropped and the digits count; typed, master counts this same figure, and pasted it ignored the text";
-const NO_FIGURE = "a judgement call: no digit is no figure, so the rate goes back to where the edit began, which undoes the emptying; master kept the 0";
+const SEVEN_DIGITS = "master counted only the first seven digits";
+const EXTRA_POINT = "master dropped a second point or counted a third decimal place";
+const MARK_DROPPED = "master refused the letter or sign and counted the digits around it";
+const LEADING_MARK = "master refused the leading mark and counted the digits after it, onto the old figure when it was selected";
+const JOINED = "master joined the digits of a time, a date, a range or a second figure into one figure";
+const NO_DIGIT_EMPTIED = "emptied first, then text with no digit: master kept the 0 of the emptying, and here the rate goes back to where the edit began";
 
-/** [text, the ways it is entered, why neither figure is right]. No worse than master, and not claimed as better. */
-const NEITHER_RIGHT: readonly (readonly [string, string, string])[] = [
-  ["12345678", "SD", `${COUNTS_NONE} (master counted the first seven digits)`],
-  ["42.505", "SD", `${COUNTS_NONE} (master counted a third decimal place as pounds)`],
-  ["42.50.", "SD", `${COUNTS_NONE} (master dropped a second point and multiplied)`],
-  ["42..5", "SD", `${COUNTS_NONE} (master dropped a second point and multiplied)`],
-  [".5.", "E", `${COUNTS_NONE} (master dropped both points and multiplied)`],
-  ["45p", "P", `${DROPPED}; forty-five pence counts as 45 pounds`],
-  ["50p", "P", `${DROPPED}; fifty pence counts as 50 pounds`],
-  ["2k", "P", `${DROPPED}; two thousand counts as 2 pounds`],
-  ["10%", "P", DROPPED],
-  ["280o", "P", DROPPED],
-  ["28o0", "P", DROPPED],
-  ["2.8k", "SPD", "neither is right: master counted 28 pounds typed and ignored the paste, and this counts 2.80"],
-  ["-45", "SP", "neither is right: the minus sign is dropped and 45 counts; master piled the keys onto the old figure, or ignored the paste"],
-  ["£", "D", NO_FIGURE],
-  [".", "D", NO_FIGURE],
-  ["p", "D", NO_FIGURE],
+/** [text, the ways it is entered, what master did]: here nothing is counted, and the field says so. */
+const COUNTS_NOTHING_MARKED: readonly (readonly [string, string, string])[] = [
+  ["12345678", "SD", SEVEN_DIGITS],
+  ["42.505", "SD", EXTRA_POINT],
+  ["42.50.", "SD", EXTRA_POINT],
+  ["42..5", "SD", EXTRA_POINT],
+  ["45p", "SD", MARK_DROPPED],
+  ["50p", "SD", MARK_DROPPED],
+  ["2.8k", "SD", MARK_DROPPED],
+  ["2k", "SD", MARK_DROPPED],
+  ["10%", "SD", MARK_DROPPED],
+  ["2800p", "SD", MARK_DROPPED],
+  ["2800#", "SD", MARK_DROPPED],
+  ["2800-", "SD", MARK_DROPPED],
+  ["28p00", "SD", MARK_DROPPED],
+  ["p2800", "SD", LEADING_MARK],
+  ["2800'", "SD", MARK_DROPPED],
+  ["280o", "SD", MARK_DROPPED],
+  ["28o0", "SD", MARK_DROPPED],
+  ["2800]", "SD", MARK_DROPPED],
+  ["2800=", "SD", MARK_DROPPED],
+  ["-45", "SD", LEADING_MARK],
+  ["+45", "SD", LEADING_MARK],
+  ["£", "D", NO_DIGIT_EMPTIED],
+  [".", "D", NO_DIGIT_EMPTIED],
+  ["p", "D", NO_DIGIT_EMPTIED],
+  [".5.", "E", EXTRA_POINT],
+  ["12:30", "SD", JOINED],
+  ["19:00", "SD", JOINED],
+  ["12/30", "SD", JOINED],
+  ["9/12/26", "SD", JOINED],
+  ["12/6/27", "SD", JOINED],
+  ["40-50", "SD", JOINED],
+  ["40–50", "SD", JOINED],
+  ["45-50", "SD", JOINED],
+  ["45 to 50", "SD", JOINED],
+  ["3x42", "SD", JOINED],
+  ["42+20%", "SD", JOINED],
+  ["£42/30mins", "SD", JOINED],
+  ["1e3", "SD", JOINED],
+  ["42p", "SD", MARK_DROPPED],
+  ["1.5k", "SD", MARK_DROPPED],
+  ["£2.8k", "SD", LEADING_MARK],
+  ["c.40", "SD", LEADING_MARK],
+  ["c.2800", "SD", LEADING_MARK],
+  ["-42", "SD", LEADING_MARK],
+  ["-£42.50", "SD", LEADING_MARK],
+  ["(42.50)", "SD", LEADING_MARK],
+  ["€42.50", "SD", LEADING_MARK],
+  ["$42.50", "SD", LEADING_MARK],
+  ["€45", "SD", LEADING_MARK],
+  ["42.50\t10.00", "SD", JOINED],
+  ["10,000,000", "SD", SEVEN_DIGITS],
+  ["£42.50 + £5", "SD", JOINED],
+  ["45PP", "SD", MARK_DROPPED],
 ];
 
 const COMMA = "a comma out of thousands form: whether it is a decimal comma is the owner's to decide";
 const SPACE = "a space inside the figure: whether it is part of the figure is the owner's to decide";
 
-/** [text, the ways it is entered, why the figure waits for the owner]. */
+/** [text, the ways it is entered, why it waits]: here nothing is counted, and the field says so. */
 const OWNERS_TO_DECIDE: readonly (readonly [string, string, string])[] = [
   ["2,80", "SD", COMMA],
   ["28,00", "SD", COMMA],
@@ -579,10 +702,27 @@ const OWNERS_TO_DECIDE: readonly (readonly [string, string, string])[] = [
   ["42,5", "SD", COMMA],
   ["2 800", "SD", SPACE],
   ["1 250.50", "SD", SPACE],
+  ["1.234,56", "SD", COMMA],
+  ["12,50", "SD", COMMA],
+  ["42 50", "SD", SPACE],
+  ["1 234", "SD", SPACE],
+  ["1\u00a0234", "SD", SPACE],
+  ["1\u00a0234.56", "SD", SPACE],
 ];
 
-/** The Room hire rate after entering the text one way, once the field is left. */
-function enterRoomHire(entry: Entry, text: string): number {
+interface Entered {
+  /** What the field shows while it holds the text, and whether it is marked. */
+  readonly shown: string;
+  readonly marked: boolean;
+  /** The line under the field, if any, and the rate stored meanwhile. */
+  readonly line: string | null;
+  readonly focusedMinor: number;
+  /** The rate once the field is left. */
+  readonly counted: number;
+}
+
+/** Enters the text one way into the Room hire field, then leaves it. */
+function enterRoomHire(entry: Entry, text: string): Entered {
   useCostStore.getState().reset();
   const view = render(<CostsLensPanel />);
   const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
@@ -597,20 +737,24 @@ function enterRoomHire(entry: Entry, text: string): number {
       first = false;
     }
   }
+  const shown = field.value;
+  const marked = field.getAttribute("aria-invalid") === "true";
+  const line = screen.queryByTestId("cost-room-hire-unread")?.textContent ?? null;
+  const focusedMinor = useCostStore.getState().roomHireMinor;
   fireEvent.blur(field);
   const counted = useCostStore.getState().roomHireMinor;
   view.unmount();
-  return counted;
+  return { shown, marked, line, focusedMinor, counted };
 }
 
-describe("CostsLensPanel — rates as staff might enter them, against master", () => {
+describe("CostsLensPanel — a record of rates as staff might enter them, beside the field before this change", () => {
   beforeEach(() => { fixtures.viewAsStaff(); });
 
-  it("ends no text worse than master, except the comma and space forms the owner decides", () => {
-    const tally = { same: 0, better: 0, neitherRight: 0, owners: 0 };
-    const listedAs = new Map<string, "better" | "neitherRight" | "owners">();
+  it("records each text's figure and marking, and lists what each field did where the figures differ", () => {
+    const tally = { same: 0, written: 0, refused: 0, owners: 0 };
+    const listedAs = new Map<string, "written" | "refused" | "owners">();
     const listedTwice: string[] = [];
-    for (const [kind, list] of [["better", BETTER_THAN_MASTER], ["neitherRight", NEITHER_RIGHT], ["owners", OWNERS_TO_DECIDE]] as const) {
+    for (const [kind, list] of [["written", COUNTS_THE_FIGURE_WRITTEN], ["refused", COUNTS_NOTHING_MARKED], ["owners", OWNERS_TO_DECIDE]] as const) {
       for (const [text, entries] of list) {
         for (const entry of entries) {
           const row = `${entry} ${JSON.stringify(text)}`;
@@ -620,19 +764,26 @@ describe("CostsLensPanel — rates as staff might enter them, against master", (
       }
     }
     const miscounted: string[] = [];
+    const misshown: string[] = [];
     const unexplained: string[] = [];
     const listedButSame: string[] = [];
+    const listedAgainstItsMark: string[] = [];
     const entered = new Set<string>();
     for (const [text, entries] of CORPUS) {
       for (const entry of ENTRIES) {
         const figures = entries[entry];
         if (figures === undefined) continue;
-        const [master, expected] = figures;
+        const [master, expected, mark] = figures;
         const row = `${entry} ${JSON.stringify(text)}`;
         entered.add(row);
-        const counted = enterRoomHire(entry, text);
+        const result = enterRoomHire(entry, text);
         const kind = listedAs.get(row);
-        if (counted !== expected) miscounted.push(`${row}: ${String(counted)}, not ${String(expected)}`);
+        if (result.counted !== expected) miscounted.push(`${row}: ${String(result.counted)}, not ${String(expected)}`);
+        const words = mark === 1 ? `Not read as pounds: the totals use ${formatMinorAsCurrency(result.focusedMinor)}` : null;
+        if (result.shown !== (entry === "E" ? `750${text}` : text) || result.marked !== (mark === 1) || result.line !== words) {
+          misshown.push(`${row}: shows ${JSON.stringify(result.shown)}, ${result.marked ? "marked" : "unmarked"}, line ${JSON.stringify(result.line)}`);
+        }
+        if ((kind === "written" && mark === 1) || ((kind === "refused" || kind === "owners") && mark === 0)) listedAgainstItsMark.push(row);
         if (expected === master) {
           tally.same += 1;
           if (kind !== undefined) listedButSame.push(row);
@@ -644,12 +795,14 @@ describe("CostsLensPanel — rates as staff might enter them, against master", (
       }
     }
     expect(miscounted).toEqual([]);
+    expect(misshown).toEqual([]);
     expect(unexplained).toEqual([]);
     expect(listedButSame).toEqual([]);
+    expect(listedAgainstItsMark).toEqual([]);
     expect(listedTwice).toEqual([]);
     // A listed row for a text the corpus does not hold would explain nothing.
     expect([...listedAs.keys()].filter((row) => !entered.has(row))).toEqual([]);
-    // How the corpus divides. Moving a row between lists changes this count too.
-    expect(tally).toEqual({ same: 125, better: 67, neitherRight: 23, owners: 18 });
+    // How the record divides. Moving a row between lists changes this count too.
+    expect(tally).toEqual({ same: 155, written: 66, refused: 102, owners: 30 });
   });
 });

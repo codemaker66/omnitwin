@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
+import { useId, useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { CircleDollarSign } from "lucide-react";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -35,39 +35,45 @@ function minorAsPoundsText(minor: number): string {
   return (minor / 100).toFixed(2).replace(/\.00$/u, "");
 }
 
-/** Whole pounds in full thousands form, "2,800" or "1,250.50" ("2,800." too,
- *  while the pence are still to come). */
-const FULL_THOUSANDS = /^\d{1,3}(?:,\d{3})+(?:\.\d{0,2})?$/u;
+/**
+ * One figure at the start of a rate's text, after one optional "£" and
+ * spaces, then whatever follows it. The figure is whole pounds, plain or in
+ * full thousands form ("2,800"), with a point and up to two decimals or a
+ * trailing point while the pence are still to come ("42."), or a point and
+ * one or two decimals alone (".5").
+ */
+const LEADING_FIGURE = /^(?:£\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{0,2})?|\.\d{1,2})(.*)$/su;
 
-/** Every character that can be no part of a figure. */
-const NOT_OF_A_FIGURE = /[^\d.,£\s]/gu;
+/** What may follow the figure: nothing, or words with no digit that begin
+ *  with a space, "/", "+" or "pp" ("2800 + VAT", "45/head", "55pp"). */
+function isWordsAfterAFigure(tail: string): boolean {
+  return tail === "" || (/^(?:\s|\/|\+|pp)/u.test(tail) && !/\d/u.test(tail));
+}
 
 /**
  * The pence a rate field's text stands for, or null when it stands for none.
- * Empty text is 0; text with no digit stands for none. Otherwise every
- * character that can be no part of a figure (anything but digits, points,
- * commas, pound signs and spaces) is dropped, as a stray key ("2800#") or a
- * word ("2800 + VAT"). Then one leading "£" is dropped, and a second "£"
- * stands for none. Commas are read only in full thousands form ("2,800");
- * any other comma, or a space inside the figure, stands for none. A leading
- * point is read as "0." (".5" is 50 pence); whole pounds with one trailing
- * point ("42.") are those pounds; anything else is the pounds parser's to
- * read, so the field and the parser cannot drift apart.
+ * Empty text is 0. Otherwise the text must be one figure at its start (see
+ * LEADING_FIGURE) followed only by words a rate is written with; anything
+ * else stands for no amount, so a time ("12:30"), a date ("12/6/27"), a range
+ * ("40-50"), pence ("50p"), a sign ("-42"), brackets, another currency, an
+ * exponent ("1e3"), a stray key ("2800#") or a second figure ("42 50") is not
+ * read as some other number of pounds. The figure is the pounds parser's to
+ * read, so its limits (seven digits of pounds) hold here too.
  */
 function rateFieldMinor(text: string): number | null {
   const trimmed = text.trim();
   if (trimmed === "") return 0;
-  if (!/\d/u.test(trimmed)) return null;
-  const kept = trimmed.replace(NOT_OF_A_FIGURE, "").trim();
-  const bare = kept.startsWith("£") ? kept.slice(1).trim() : kept;
-  if (bare.startsWith("£")) return null;
-  const plain = FULL_THOUSANDS.test(bare) ? bare.replace(/,/gu, "") : bare;
-  if (plain.includes(",")) return null;
-  const figure = plain.startsWith(".") ? `0${plain}` : plain;
-  const read = parsePoundsToMinor(figure);
-  if (read !== null || !figure.endsWith(".")) return read;
-  const pounds = figure.slice(0, -1);
-  return pounds.includes(".") ? null : parsePoundsToMinor(pounds);
+  const match = LEADING_FIGURE.exec(trimmed);
+  const figure = match?.[1];
+  if (figure === undefined || !isWordsAfterAFigure(match?.[2] ?? "")) return null;
+  const plain = figure.replace(/,/gu, "");
+  const pounds = plain.startsWith(".") ? `0${plain}` : plain.endsWith(".") ? plain.slice(0, -1) : plain;
+  return parsePoundsToMinor(pounds);
+}
+
+/** What the line under a rate field says while its text stands for no amount. */
+function unreadRateWords(minor: number): string {
+  return `Not read as pounds: the totals use ${formatMinorAsCurrency(minor)}`;
 }
 
 /**
@@ -81,6 +87,11 @@ function rateFieldMinor(text: string): number | null {
  * the edit last set it, which is then left alone. The typed text is shown
  * while it stands for no amount or for exactly the stored amount; otherwise,
  * and once the field is left, the field shows the stored amount.
+ *
+ * Text that stands for no amount is shown as such: the field is marked
+ * invalid (an amber border) and a line under it, which the field names as its
+ * description, says which rate the totals use. The line is not a live region,
+ * so it is not read out on every key.
  */
 function RateField({
   label, minor, onMinor, testId,
@@ -91,6 +102,7 @@ function RateField({
   readonly testId: string;
 }): ReactElement {
   const [typed, setTyped] = useState<string | null>(null);
+  const unreadId = useId();
   /** The rate when this edit began, and the last rate the edit set. */
   const edit = useRef<{ readonly began: number; lastSet: number | null } | null>(null);
   const onChange = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -112,21 +124,28 @@ function RateField({
   };
   const typedMinor = typed === null ? null : rateFieldMinor(typed);
   const showTyped = typed !== null && (typedMinor === null || typedMinor === minor);
+  const unread = showTyped && typedMinor === null;
   return (
-    <label className="lens-panel__field lens-panel__field--inline">
-      <span className="lens-panel__field-label">{label}</span>
-      <input
-        className="lens-panel__input"
-        type="text"
-        inputMode="decimal"
-        value={showTyped ? typed : minorAsPoundsText(minor)}
-        aria-invalid={showTyped && typedMinor === null ? true : undefined}
-        onChange={onChange}
-        onBlur={leave}
-        data-testid={testId}
-        aria-label={label}
-      />
-    </label>
+    <>
+      <label className="lens-panel__field lens-panel__field--inline">
+        <span className="lens-panel__field-label">{label}</span>
+        <input
+          className="lens-panel__input"
+          type="text"
+          inputMode="decimal"
+          value={showTyped ? typed : minorAsPoundsText(minor)}
+          aria-invalid={unread ? true : undefined}
+          aria-describedby={unread ? unreadId : undefined}
+          onChange={onChange}
+          onBlur={leave}
+          data-testid={testId}
+          aria-label={label}
+        />
+      </label>
+      {unread && (
+        <p className="lens-panel__field-hint" id={unreadId} data-testid={`${testId}-unread`}>{unreadRateWords(minor)}</p>
+      )}
+    </>
   );
 }
 

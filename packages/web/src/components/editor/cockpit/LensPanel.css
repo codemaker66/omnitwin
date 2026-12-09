@@ -183,6 +183,9 @@
 .lens-panel__input:hover { border-color: rgba(201, 138, 91, 0.42); }
 .lens-panel__input::placeholder { color: rgba(244, 239, 230, 0.42); font-weight: 500; }
 .lens-panel__input:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+/* Text the field cannot read: the house amber, as the Pricing desk marks it
+   (PricingDesk.css). After :hover, so hovering does not hide it. */
+.lens-panel__input[aria-invalid="true"] { border-color: var(--house-amber-lit); }
 .lens-panel__field-hint { color: rgba(244, 239, 230, 0.5); font-size: 13px; line-height: 1.4; }
 
 /* Inline field: label left, compact input right (dense rate rows). */
