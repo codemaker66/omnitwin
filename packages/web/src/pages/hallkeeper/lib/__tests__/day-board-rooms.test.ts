@@ -43,6 +43,11 @@ function booking(id: string, startOffsetMin: number, endOffsetMin: number, overr
   } as CalendarResponse["entries"][number];
 }
 
+/** An option on the room: a hold at the given rank, which may not happen. */
+function hold(id: string, startOffsetMin: number, endOffsetMin: number, rank: number, title: string): CalendarResponse["entries"][number] {
+  return { ...booking(id, startOffsetMin, endOffsetMin, { title }), kind: "hold", state: "hold", rank } as CalendarResponse["entries"][number];
+}
+
 function request(id: string, bookingId: string, minutesAgo: number, ownerUserId: string | null = null): DayBoardSlotRequest {
   return {
     id, bookingId, roomId: GRAND_HALL, kind: "chairs", quantity: 4, urgency: "soon",
@@ -199,6 +204,46 @@ describe("a room's day", () => {
       const found = deriveDayBoard(response(order), NOW, TZ).lanes[0]?.slots.find((slot) => slot.bookingId === "talk");
       expect([found?.previousBookingId, found?.gapBefore]).toEqual([null, null]);
     }
+  });
+
+  it("runs each option from the booking before them at any hours, the shorter one inside the longer included", () => {
+    // Lunch to 14:00; a wedding 16:00–22:00 and a guild dinner 15:00–23:00
+    // hold the evening as alternatives, either rank inside the other's hours.
+    const lunch = booking("lunch", -60, 120, { title: "Lunch" });
+    for (const [wedding, guild] of [
+      [hold("wedding", 240, 600, 1, "Wedding"), hold("guild", 180, 660, 2, "Guild dinner")],
+      [hold("wedding", 240, 600, 2, "Wedding"), hold("guild", 180, 660, 1, "Guild dinner")],
+    ] as const) {
+      const slots = deriveDayBoard(response([lunch, guild, wedding]), NOW, TZ).lanes[0]?.slots ?? [];
+      const of = (id: string) => slots.find((slot) => slot.bookingId === id);
+      expect([of("wedding")?.previousBookingId, of("guild")?.previousBookingId]).toEqual(["lunch", "lunch"]);
+      expect(of("wedding")?.gapBefore).toEqual({ minutes: 120, neededMinutes: 60, short: false });
+      expect(of("guild")?.gapBefore).toEqual({ minutes: 60, neededMinutes: 60, short: false });
+    }
+  });
+
+  it("keeps a confirmed dinner's turn-round and its warning under a longer option held behind it", () => {
+    // Lunch until noon, marked done, not cleaned. A 2nd-option hold has the
+    // room 13:00–00:00; the confirmed dinner inside it, 14:00–23:00, is the
+    // booking that will happen, and the lunch is still in its way.
+    const seen: DayBoardSlotObservation[] = [{ bookingId: "lunch", spaceId: GRAND_HALL, kind: "done", observedAt: new Date(NOW + 5 * MIN).toISOString() }];
+    const day = response([
+      booking("lunch", -120, 0, { title: "Lunch" }), hold("option", 60, 12 * 60, 2, "Option"), booking("dinner", 120, 11 * 60, { title: "Dinner" }),
+    ]);
+    const dinner = deriveDayBoard(day, NOW + 70 * MIN, TZ, [], seen).lanes[0]?.slots.find((slot) => slot.bookingId === "dinner");
+    expect(dinner?.previousBookingId).toBe("lunch");
+    expect(dinner?.gapBefore).toEqual({ minutes: 120, neededMinutes: 60, short: false });
+    expect([dinner?.stateLabel, dinner?.exceptionDetail]).toEqual(["Changeover at risk", "Lunch not yet cleared · 50 min until setup, 1 h needed"]);
+  });
+
+  it("still runs no turn-round for an option inside a confirmed booking that took the room after the one before it", () => {
+    // Breakfast leaves; a confirmed exhibition runs on; a talk held as a 1st
+    // option sits inside it. A booking that will happen still holds an option.
+    const board = deriveDayBoard(response([
+      booking("breakfast", -5 * 60, -3 * 60), booking("exhibition", -2 * 60, 52 * 60), hold("talk", 60, 120, 1, "Talk"),
+    ]), NOW, TZ);
+    const talk = board.lanes[0]?.slots.find((slot) => slot.bookingId === "talk");
+    expect([talk?.previousBookingId, talk?.gapBefore]).toEqual([null, null]);
   });
 
   it("runs a turn-round from the booking still in the room when setup starts, not an earlier one", () => {

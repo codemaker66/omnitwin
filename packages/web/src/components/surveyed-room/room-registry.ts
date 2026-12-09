@@ -58,7 +58,7 @@ const LISTED: readonly SurveyedRoomEntry[] = [
   {
     slug: "saloon",
     base: "/rooms/saloon/survey-2026-07-11",
-    revision: 1,
+    revision: 2,
     // Straight on from the fireplace side, the three windows centred.
     opening: { position: [0, 8.741, 10.317], target: [0, 1.1, -0.2] },
   },
@@ -71,6 +71,17 @@ export function surveyedRoomsBySlug(listed: readonly SurveyedRoomEntry[]): Reado
 
 /** Trades Hall's surveyed rooms by space slug. */
 export const SURVEYED_ROOMS: ReadonlyMap<string, SurveyedRoomEntry> = surveyedRoomsBySlug(LISTED);
+
+/**
+ * The revision the registry lists for a survey's folder, or null where it
+ * lists none. A development page takes it where its address names a listed
+ * room's folder and no revision, so an address or a capture script written
+ * before a set was built again still asks for the set that is there.
+ */
+export function listedRevision(base: string, rooms: ReadonlyMap<string, SurveyedRoomEntry> = SURVEYED_ROOMS): number | null {
+  for (const entry of rooms.values()) if (entry.base === base) return entry.revision;
+  return null;
+}
 
 /** A public folder on this origin: a path of plain segments, nothing that climbs or leaves. */
 const PUBLIC_FOLDER = /^(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)+$/;

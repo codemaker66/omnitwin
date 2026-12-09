@@ -19,7 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import { pointOnWall, type RoomFrame, type Vec3 } from "./room-frame.js";
-import { publicSurveyFolder, type SurveyedRoomEntry } from "./room-registry.js";
+import { listedRevision, publicSurveyFolder, type SurveyedRoomEntry } from "./room-registry.js";
 
 export interface RoomLabQuery {
   /** The room asked for, or null when the query does not name one. */
@@ -39,7 +39,8 @@ const ROOM_FOLDER = /^\/rooms\/([^/]+)(?:\/|$)/;
  * Reads `?base=<public folder>&r=<revision>[&slug=<room>][&photos=full|half]`.
  * The room the folder should hold is `slug`, or where that is left out the
  * room a folder under /rooms/<room>/ is filed under; the load refuses a
- * folder that holds another room's survey.
+ * folder that holds another room's survey. A revision left out is the
+ * registry's where the folder is a listed room's, and 1 for any other.
  */
 export function parseRoomLabQuery(search: string): RoomLabQuery {
   const params = new URLSearchParams(search);
@@ -47,13 +48,13 @@ export function parseRoomLabQuery(search: string): RoomLabQuery {
   const photoQuality = photos === "half" ? 0.5 : photos === "full" ? 1 : null;
   const none = (problem: string): RoomLabQuery => ({ entry: null, problem, photoQuality });
   const asked = params.get("base");
-  if (asked === null || asked === "") return none("Add ?base=<public folder>&r=<revision>, for example ?base=/rooms/saloon/survey-2026-07-11&r=1.");
+  if (asked === null || asked === "") return none("Add ?base=<public folder>&r=<revision>, for example ?base=/rooms/saloon/survey-2026-07-11&r=2.");
   const base = publicSurveyFolder(asked);
   if (base === null) return none(`"${asked}" is not a public folder: give a path on this site, such as /rooms/saloon/survey-2026-07-11.`);
   const slug = params.get("slug") ?? ROOM_FOLDER.exec(base)?.[1] ?? null;
   if (slug === null) return none(`Add &slug=<room>: "${base}" is not under /rooms/<room>/, so the room it should hold must be named.`);
   if (!ROOM_SLUG.test(slug)) return none(`"${slug}" is not a room: give its slug, such as saloon.`);
-  const r = params.get("r") ?? "1";
+  const r = params.get("r") ?? String(listedRevision(base) ?? 1);
   const revision = Number(r);
   if (!/^[1-9][0-9]*$/.test(r) || !Number.isSafeInteger(revision)) return none(`"${r}" is not a revision: give a whole number from 1.`);
   return { entry: { slug, base, revision }, problem: null, photoQuality };
