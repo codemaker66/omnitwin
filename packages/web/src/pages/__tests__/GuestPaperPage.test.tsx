@@ -36,6 +36,7 @@ const PRINT_OF_OLDER_COPY_WORDS = "That printout was made from an older copy of 
 const REMOVED_BY_RULE_WORDS ="This list was removed from this browser: a list is removed 30 days after its event, or 90 days after its last change.";
 const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
 const PRINT_HELD_WORDS = "Another tab is busy with this list, so nothing was printed. Press Print again in a moment.";
+const PRINT_HELD_CHANGE_KEPT_WORDS = "Your last change is kept. Nothing was printed: press Print again.";
 const OTHER_TAB_BUSY_PRINT_HELD_WORDS = "Another tab is busy with this list, so your last change is not kept yet and nothing was printed. Stay on this page until it is kept, then press Print again.";
 const BROWSER_PRINT_OF_OLDER_COPY_WORDS = "A printout made with the browser's own Print during this print may be from an older copy of this list. Do not use it: print it again.";
 const SHEET_LINKS = [
@@ -1921,7 +1922,9 @@ describe("the guest paper page: the Print button holds its print while another t
     expect(state().changeWaiting()).toBe(false);
     const kept = await memoryStore(backend).open(PLAN_ID);
     expect(kept.kind === "ready" ? [kept.list.title, kept.list.paperVersion] : null).toEqual(["Ours", 0]);
-    expect(within(tools()).getByText(PRINT_HELD_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
+    // No tab is busy any more: the words say the change is kept and that nothing was printed, and name no busy tab.
+    expect(within(tools()).getByText(PRINT_HELD_CHANGE_KEPT_WORDS).closest("[data-notice]")?.getAttribute("data-notice")).toBe("print-held");
+    expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
     expect(within(tools()).queryByText(OTHER_TAB_BUSY_PRINT_HELD_WORDS)).toBeNull();
     expect(printSpy).not.toHaveBeenCalled();
   });
@@ -2746,10 +2749,11 @@ describe("the guest paper page: the Print button holds its print while another t
 });
 
 // ---------------------------------------------------------------------------
-// Two notices have a second form, with words of its own: the busy words when
-// a press of the Print button was stopped by the same busy tab, and the word
-// of an older printout when it is about a printout made with the browser's
-// own Print command during a press.
+// Three notices have a second form, with words of its own: the busy words when
+// a press of the Print button was stopped by the same busy tab, the word of
+// an older printout when it is about a printout made with the browser's own
+// Print command during a press, and the word that nothing was printed when it
+// is said as the planner's own change is kept.
 // ---------------------------------------------------------------------------
 
 describe("the guest paper page: the notices that have a second form", () => {
@@ -2760,6 +2764,9 @@ describe("the guest paper page: the notices that have a second form", () => {
     expect(noticeWords({ kind: "print-of-older-copy" })).toBe(PRINT_OF_OLDER_COPY_WORDS);
     expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: false })).toBe(PRINT_OF_OLDER_COPY_WORDS);
     expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: true })).toBe(BROWSER_PRINT_OF_OLDER_COPY_WORDS);
+    expect(noticeWords({ kind: "print-held" })).toBe(PRINT_HELD_WORDS);
+    expect(noticeWords({ kind: "print-held", changeKept: false })).toBe(PRINT_HELD_WORDS);
+    expect(noticeWords({ kind: "print-held", changeKept: true })).toBe(PRINT_HELD_CHANGE_KEPT_WORDS);
   });
 
   it("after a dialog during whose press the browser's own Print command printed, the word of an older printout names that printout, so the sheet just printed is not doubted", async () => {

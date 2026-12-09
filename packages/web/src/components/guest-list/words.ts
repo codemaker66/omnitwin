@@ -148,7 +148,7 @@ export const OTHER_TAB_BUSY =
 /**
  * The same, when the Print button was stopped by it too: the planner's own change waits on the
  * busy tab, no print's record waits with it, and no save is on its way. One sentence says the
- * consequence and the next step. Once the change is kept, `PRINT_HELD` takes its place: unless a
+ * consequence and the next step. Once the change is kept, `PRINT_HELD_CHANGE_KEPT` takes its place: unless a
  * press of this plan is going then (it is about to print), or that save went over another tab's
  * copy (the words that this tab's version was kept are said then).
  */
@@ -161,6 +161,13 @@ export const OTHER_TAB_BUSY_PRINT_HELD =
  * for in this tab was still going. No sheet went out; the next press prints.
  */
 export const PRINT_HELD = "Another tab is busy with this list, so nothing was printed. Press Print again in a moment.";
+
+/**
+ * The same, said as the planner's own change is kept after `OTHER_TAB_BUSY_PRINT_HELD`. The save
+ * could only land because the other tab had let go, so these words name no busy tab: the change
+ * is kept, no sheet went out, and the next press prints.
+ */
+export const PRINT_HELD_CHANGE_KEPT = "Your last change is kept. Nothing was printed: press Print again.";
 
 /** The page left this list with a change waiting while another tab was busy with it: that change was dropped. */
 export const LAST_CHANGE_NOT_KEPT =
@@ -190,7 +197,7 @@ export function noticeWords(notice: Exclude<KitNotice, null>): string {
     case "other-tab-busy":
       return notice.printHeld === true ? OTHER_TAB_BUSY_PRINT_HELD : OTHER_TAB_BUSY;
     case "print-held":
-      return PRINT_HELD;
+      return notice.changeKept === true ? PRINT_HELD_CHANGE_KEPT : PRINT_HELD;
     case "last-change-not-kept":
       return LAST_CHANGE_NOT_KEPT;
     case "changes-not-kept-on-leaving":

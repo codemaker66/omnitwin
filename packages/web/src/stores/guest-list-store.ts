@@ -54,8 +54,14 @@ export type KitNotice =
    * record waits with it and no save is on its way.
    */
   | { readonly kind: "other-tab-busy"; readonly printHeld?: boolean }
-  /** The Print button stopped before the dialog, as another tab was busy with the list or kept changing it, or a delete asked for here was still going: nothing was printed, and nothing of the press is left waiting. */
-  | { readonly kind: "print-held" }
+  /**
+   * The Print button stopped before the dialog, as another tab was busy with the list or kept
+   * changing it, or a delete asked for here was still going: nothing was printed, and nothing of
+   * the press is left waiting. With `changeKept`, it is said in place of the busy words that also
+   * said nothing was printed, as the planner's change they spoke of is kept: no tab is busy any
+   * more, so its words say that the change is kept and that nothing was printed.
+   */
+  | { readonly kind: "print-held"; readonly changeKept?: boolean }
   /** The page left this plan with a change waiting while another tab was busy with the list: that change was not kept. */
   | { readonly kind: "last-change-not-kept" }
   /** The page left this plan for another plan's list while the device was not keeping the list: what had been changed here was not kept. */
@@ -772,7 +778,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             set({ kept: true });
             // The change that was waiting on another tab is kept now, and the busy words go. When
             // they also said that nothing was printed, that half still holds: the word that a print
-            // was held takes their place, so the cue to press Print again is kept. Unless a press
+            // was held takes their place, in the form that says the change is kept (no tab is busy
+            // any more), so the cue to press Print again is kept. Unless a press
             // of this plan is going now: it is about to print. The word that a print was held, when
             // it is the one showing, is left: it still says what to do, and the next print puts it away.
             // Either way that word gives place, just below, when this save went over another tab's
@@ -780,7 +787,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             const said = get().notice;
             if (said?.kind === "other-tab-busy") {
               const pressGoing = Array.from(pressesGoing).some((press) => pressSession.get(press) === session);
-              set({ notice: said.printHeld === true && !pressGoing ? { kind: "print-held" } : null });
+              set({ notice: said.printHeld === true && !pressGoing ? { kind: "print-held", changeKept: true } : null });
             }
             // This save went over a copy another tab had kept, and the page says so. The word that
             // a printout was made from an older copy is never put away for it: it still holds, and

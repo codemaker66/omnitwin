@@ -3557,7 +3557,8 @@ describe("guest list page state: a press of the Print button", () => {
     await state().flush();
     expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Waiting");
     expect(state().changeWaiting()).toBe(false);
-    expect(state().notice).toEqual({ kind: "print-held" });
+    // No tab is busy any more, so the word is in the form that says the change is kept.
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
     noticed.stop();
   });
 
@@ -4006,6 +4007,39 @@ describe("guest list page state: a press of the Print button", () => {
   });
 
   /** A change as the list page makes one: it also marks the list changed since its print. */
+  it("the word that the change is kept and nothing was printed is that ending's alone: a later press stopped with nothing waiting says the plain held words, and a sheet of the browser's own Print puts it away", async () => {
+    const { store } = device();
+    const { waits, say } = answering(store);
+    await openedWith(waits);
+
+    await heldByThePlannersOwnChange(say);
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
+
+    // A later press is stopped by a busy tab with nothing of the planner's waiting: the plain held words, which name the busy tab.
+    say("busy");
+    const press = state().beginPrint();
+    state().recordPress(press, printAt(PRESSED_AT));
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(press, true, true);
+    expect(state().notice).toEqual({ kind: "print-held" });
+
+    // The kept ending once more, and then the browser's own Print prints: nothing says "nothing was printed" any more.
+    state().apply(titled("Waiting again"));
+    const second = state().beginPrint();
+    expect(await state().flush()).toEqual({ busy: true });
+    await state().printNotMade(second, true, true);
+    expect(state().notice).toEqual({ kind: "other-tab-busy", printHeld: true });
+    say("as-kept");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
+    state().browserPrinting();
+    expect(state().notice).toBeNull();
+  });
+
   const typed = (title: string) => (list: GuestList): GuestList => ({ ...list, title, changedSincePrint: true });
 
   it("takes only the print out of a record an ordinary change was made on top of: the change stays, is still tried again, and is kept with no print", async () => {
@@ -4038,8 +4072,8 @@ describe("guest list page state: a press of the Print button", () => {
     const stored = await reopened(backend, PLAN_A);
     expect(stored.kind === "ready" ? [stored.list.title, stored.list.paperVersion, stored.list.printedAt, stored.list.changedSincePrint] : null)
       .toEqual(["Typed during the press", 0, null, true]);
-    // The change is kept, and the page still says to press Print again.
-    expect(state().notice).toEqual({ kind: "print-held" });
+    // The change is kept: the page says so, and still says to press Print again.
+    expect(state().notice).toEqual({ kind: "print-held", changeKept: true });
     noticed.stop();
   });
 
