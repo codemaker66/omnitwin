@@ -101,8 +101,9 @@ function isCameraKeyboardPanSuspended(): boolean {
 /**
  * Applies at once whatever an earlier drag or turn left the orbit coasting
  * through, so that its next update adds nothing. OrbitControls' update()
- * applies that coast whether or not the controls are on, so code that takes
- * the camera over drains it first, as the hall's stage and the tour do (T-806).
+ * applies that coast whether or not the controls are on, so a takeover drains
+ * it first, as a glide, a room's opening, Walk's exit, the hall's stage and the
+ * tour do; docs/engineering/planner-camera.md names those that do not yet (T-806).
  */
 function drainOrbitCoast(controls: OrbitControlsImpl): void {
   const damping = controls.enableDamping;
