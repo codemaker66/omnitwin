@@ -2371,8 +2371,10 @@ describe("a room heard as Trades Hall's surveyed room only in Trades Hall (R121)
     const box = roomAcousticsFor(GRAND_HALL, false);
     const surveyed = roomAcousticsFor(GRAND_HALL, true);
     expect(box).not.toBe(surveyed);
+    // The oracle is the same box under a slug nobody surveyed: held to the surveyed range like any box (R77, R157).
+    const plain = roomState(roomAcousticsFor({ ...GRAND_HALL, slug: "another-venue-hall" }, false), []);
     const [tail] = renderer.tails();
-    expect(tail?.rt).toEqual(roomState(box, []).rt);
+    expect(tail?.rt).toEqual(plain.rt);
     expect(tail?.rt).not.toEqual(roomState(surveyed, []).rt);
     await place("chiavari-chair", 2, 1);
     const surfaces = renderer.renders("exact")[0]?.input?.surfaces ?? [];
@@ -2381,7 +2383,7 @@ describe("a room heard as Trades Hall's surveyed room only in Trades Hall (R121)
     await answerAll();
     await frames(5);
     const voice = plays()[0]?.voice;
-    expect(voice?.send).toBe(roomState(box, []).send);
+    expect(voice?.send).toBe(plain.send);
     expect(voice?.tap?.surface).toBe("timber-on-slab");
   });
 

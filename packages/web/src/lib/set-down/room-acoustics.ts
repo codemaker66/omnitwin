@@ -345,14 +345,16 @@ function within(value: number, low: number, high: number): number {
  * times, gain and send, each held to the range of the six surveyed rooms
  * empty and calibrated: no finish is invented for a room nobody has measured,
  * and a bare box no longer rings for 6.5 s. The surveyed rooms are as their
- * surfaces and calibration give them.
+ * surfaces and calibration give them. A room is surveyed by what it is, one of
+ * the six ROOM_ACOUSTICS objects, never by its slug: another venue's box named
+ * like a surveyed room is clamped like any box (R157).
  */
 export function roomState(room: RoomAcoustics, items: readonly PlacedItem[]): RoomState {
   const contents = contentsAbsorption(items.map(absorberFor));
   let rt = reverberationTimes(room, contents);
   let gain = reverberantGain(room, contents);
   let send = roomSend(room, contents);
-  if (!isRoomSlug(room.slug)) {
+  if (!(isRoomSlug(room.slug) && ROOM_ACOUSTICS[room.slug] === room)) {
     const range = surveyedEmptyRange();
     rt = bandMap(rt, (t, band) => within(t, range.rtLow[band] ?? t, range.rtHigh[band] ?? t));
     gain = within(gain, range.gainLow, range.gainHigh);

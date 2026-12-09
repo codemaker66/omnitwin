@@ -586,6 +586,22 @@ describe("room state", () => {
     expect(new Set(elsewhere.surfaces.map((surface) => surface.material))).toEqual(new Set(["timber-on-slab", "plaster-masonry"]));
   });
 
+  it("clamps by the room, not its slug: another venue's box named as a surveyed room is held like any box, and the six surveyed rooms are as they were (R157)", () => {
+    for (const slug of ROOM_SLUGS) {
+      const surveyed = ROOM_ACOUSTICS[slug];
+      const state = roomState(surveyed, []);
+      expect(state.rt, slug).toEqual(reverberationTimes(surveyed, NO_CONTENTS));
+      expect(state.send, slug).toBe(roomSend(surveyed, NO_CONTENTS));
+      // The same box under a slug nobody surveyed is the oracle: the slug alone must not change how it is heard.
+      const space = { widthM: "21", lengthM: "10.5", heightM: "7.5" };
+      const named = roomState(roomAcousticsFor({ slug, ...space }, false), []);
+      const unnamed = roomState(roomAcousticsFor({ slug: "another-venue-room", ...space }, false), []);
+      expect(named.rt, slug).toEqual(unnamed.rt);
+      expect(named.reverberantGain, slug).toBe(unnamed.reverberantGain);
+      expect(named.send, slug).toBe(unnamed.send);
+    }
+  });
+
   it("holds the empty Grand Hall's reverberant gain at 1", () => {
     expect(Math.abs(reverberantGain(GRAND_HALL, NO_CONTENTS) - 1)).toBeLessThan(1e-9);
   });
@@ -679,6 +695,11 @@ describe("the room send, and a space with no survey (T-700 Task 12)", () => {
       { room: roomAcousticsFor(null, null), items: [] },
       { room: roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }, true), items: [] },
       { room: roomAcousticsFor({ slug: "lady-convenors-room", widthM: "6", lengthM: "9", heightM: "3.5" }, true), items: referenceDinner("saloon") },
+      // Another venue's rooms named as Trades Hall's four sizes of room: boxes like any other, clamped (R157).
+      { room: roomAcousticsFor({ slug: "grand-hall", widthM: "21", lengthM: "10.5", heightM: "7.5" }, false), items: [] },
+      { room: roomAcousticsFor({ slug: "saloon", widthM: "7", lengthM: "12", heightM: "5.4" }, false), items: [] },
+      { room: roomAcousticsFor({ slug: "north-gallery", widthM: "4.1", lengthM: "11.5", heightM: "2.8" }, false), items: [] },
+      { room: roomAcousticsFor({ slug: "robert-adam-room", widthM: "7.6", lengthM: "11.2", heightM: "6" }, false), items: [] },
     ];
     // The bare default box, as Eyring gives it, rings past every surveyed room.
     const bare = reverberationTimes(roomAcousticsFor(null, null), NO_CONTENTS);
