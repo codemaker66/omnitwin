@@ -128,4 +128,21 @@ describe.skipIf(target === undefined)("pricing rule dates on the migrated dispos
     expect(changed.statusCode, changed.body).toBe(200);
     expect(changed.json<{ data: { validFrom: string } }>().data.validFrom).toBe(validTo);
   });
+
+  it("keeps the stored other date when a change sends one date alone", async () => {
+    const made = await create({ validFrom: "2027-06-01", validTo: "2027-06-30" });
+    expect(made.statusCode, made.body).toBe(201);
+    const ruleId = made.json<{ data: { id: string } }>().data.id;
+    const patch = (payload: { validFrom?: string; validTo?: string }) =>
+      server.inject({ method: "PATCH", url: `/venues/${venueId}/pricing/${ruleId}`, headers, payload });
+    const stored = async () => (await db.select().from(schema.pricingRules).where(eq(schema.pricingRules.id, ruleId)))[0];
+
+    const first = await patch({ validFrom: "2027-06-08" });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(await stored()).toMatchObject({ validFrom: "2027-06-08", validTo: "2027-06-30" });
+
+    const last = await patch({ validTo: "2027-06-20" });
+    expect(last.statusCode, last.body).toBe(200);
+    expect(await stored()).toMatchObject({ validFrom: "2027-06-08", validTo: "2027-06-20" });
+  });
 });
