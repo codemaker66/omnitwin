@@ -92,6 +92,32 @@ if (target !== undefined) {
 /** The environment this suite sets, restored afterwards. */
 const SET_HERE = ["TWIN_PUBLIC_VENUE_SLUGS", "RESEND_API_KEY", "ENQUIRY_FALLBACK_EMAIL"] as const;
 
+/** When set, the public route's read of its venue's name fails as it runs, as a passing database error would. */
+const venueNameRead = { fails: false };
+
+/**
+ * The database the public route is given: the real one, except that while
+ * `venueNameRead.fails` is set, a select of a venue's name alone (the read the
+ * route makes after the enquiry is stored, and no other) is refused when it
+ * runs. Every other call is the real database's own.
+ */
+function withFailingVenueNameRead<T extends object>(db: T): T {
+  return new Proxy(db, {
+    get(target, property, receiver): unknown {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (property !== "select" || typeof value !== "function") return value;
+      const select = value as (fields?: Readonly<Record<string, unknown>>) => unknown;
+      return (fields?: Readonly<Record<string, unknown>>): unknown => {
+        const venueNameAlone = fields !== undefined && Object.keys(fields).length === 1 && fields["name"] === schema.venues.name;
+        if (!venueNameRead.fails || !venueNameAlone) return select.call(target, fields);
+        return { from: () => ({ where: () => ({
+          limit: () => Promise.reject(new Error("TEST ONLY: the venue's name could not be read")),
+        }) }) };
+      };
+    },
+  });
+}
+
 interface LogLine {
   readonly level: number;
   readonly msg?: string;
@@ -144,7 +170,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     const options = apiLoggerOptions("production");
     if (options === false) throw new Error("production must log");
     server = Fastify({ logger: { ...options, stream: { write: (line: string) => { logged.push(line); } } } });
-    await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
+    await server.register(publicEnquiryRoutes, { db: withFailingVenueNameRead(db), prefix: "/public" });
     await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
     await server.ready();
   }, 120_000);
@@ -152,6 +178,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
   beforeEach(() => {
     failing.named.clear();
     failing.unreadable.clear();
+    venueNameRead.fails = false;
     sdk.captureException.mockReset();
     sdk.captureException.mockImplementation(() => "test-only-event");
   });
@@ -349,6 +376,30 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     const everything = logged.join("\n").toLowerCase();
     expect(everything).not.toContain(guest);
     expect(everything).not.toContain("test only decision note");
+  }, 60_000);
+
+  // The venue's name is read after the enquiry is stored, for the notice and
+  // the emails. A read that fails there is reported and logged as the email
+  // failures are, and the name falls back to the words used when a venue has
+  // none: the enquiry is answered 201, once, and the emails still go.
+  it("keeps the enquiry and answers 201 when its venue's name cannot be read after it is stored; reported and logged as the others", async () => {
+    venueNameRead.fails = true;
+    const payload = asked("venue-name");
+    const response = await enquire(payload);
+
+    expect(response.statusCode, response.body).toBe(201);
+    const kept = await storedFrom(String(payload.email));
+    expect(kept.map((row) => row.state)).toEqual(["submitted"]);
+    const enquiryId = kept[0]?.id ?? "";
+    expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
+      { event: "enquiry.venue_name_failed", venueId: venue, error: "TEST ONLY: the venue's name could not be read" },
+    ]);
+    expect(reports(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
+      error: "TEST ONLY: the venue's name could not be read",
+      tags: { "enquiry.event": "enquiry.venue_name_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
+    }]);
+    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-acknowledged:(id)": "sent", "enquiry-new:(id):fallback": "sent" });
+    expectNoGuestDetailsFromTheRoute(payload);
   }, 60_000);
 
   // An error that cannot be read (its message getter throws) makes the log's

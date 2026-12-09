@@ -495,11 +495,25 @@ export async function publicEnquiryRoutes(
     // The occasion as a person reads it: "a corporate event", never "a corporate".
     const occasion = occasionPhrase(parsed.data.eventType);
     const eventTypeWords = accessRequest ? "Access request" : pricingEnquiry ? "Venviewer enquiry" : occasionLabel(parsed.data.eventType);
-    const [venueRow] = await db.select({ name: venues.name })
-      .from(venues)
-      .where(eq(venues.id, anchor.venueId))
-      .limit(1);
-    const venueName = venueRow?.name ?? "our venue";
+    // The venue's name, for the notice and the emails below. The enquiry is
+    // already stored, so a read that fails here is reported and logged, never
+    // answered as a failed enquiry the guest would send again; the name then
+    // falls back to the words used when the venue has none.
+    let venueName = "our venue";
+    try {
+      const [venueRow] = await db.select({ name: venues.name })
+        .from(venues)
+        .where(eq(venues.id, anchor.venueId))
+        .limit(1);
+      venueName = venueRow?.name ?? "our venue";
+    } catch (err) {
+      reportFailureAfterWrite(request.log, err, {
+        event: "enquiry.venue_name_failed",
+        message: "enquiry stored but its venue's name could not be read",
+        fields: { enquiryId: enquiry.id, venueId: anchor.venueId },
+        tags: { "enquiry.event": "enquiry.venue_name_failed", "enquiry.id": enquiry.id, "enquiry.venue": anchor.venueId },
+      });
+    }
 
     // In-app notification for the commercial team (staff, venue admin, sales).
     // Email alone was the whole announcement path: a hallkeeper who never
