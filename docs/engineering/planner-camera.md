@@ -81,12 +81,26 @@ room stands in for it and the rig recovers once:
   a view aimed elsewhere, a pull back to that reach may not take in the whole room.
 - Under `?chrome=hud` in the Grand Hall, the hall's stage mounts once the drawn
   hall appears, and takes the camera to its own picture only if nobody has taken it
-  (T-829). From the room's opening, `HallViewHand` ends Room as the view when the
-  camera moves while a hand is on the view or an arrow key is held; a move no hand
-  made, this recovery's overview among them, leaves Room the view. With a hand on
-  the view or an arrow key held as the stage mounts, the stage passes over its
-  arrival and does not take the camera once the hand has gone: Room, the stage's
-  picture, is one press away.
+  (T-829; its cases are in `HallStage.test.tsx` and `PlannerScene.test.tsx`).
+  `HallViewHand` watches the view from when the HUD's scene code arrives (fetched as
+  the HUD asks for the stage, normally with the room's opening), and is absent during
+  a frozen layout preview and the Grand Assembly, which have the camera. It ends
+  Room as the view when the camera moves while a hand is on the view, or one was put
+  on since the last frame (a press, a wheel or the camera's gesture, between two
+  frames), or while an arrow key is held where focus does not keep the arrows. A
+  move no hand made, this recovery's overview among them, leaves Room the view; so
+  does a move that lands exactly in the rig's Room view, where only the rig and the
+  views' director put the camera; a walk, a glide, a tour and the stage answer for
+  their own moves. With a hand on the view as the stage mounts, the stage passes over
+  its arrival: Room is no longer the view, and a camera standing in the rig's Room
+  view is left there once the hand has gone, for the rest of that mount. Room, the
+  stage's picture, is one press away.
+- Two limits remain under the HUD. A camera a hand moved and let go before the HUD's
+  scene code arrived, or a press held from before then, is not known to the watch,
+  so the stage still takes the camera if Room was the view. A touch whose release
+  never reaches the page (an app switch mid-touch) keeps the hand on until the room
+  is left, and the stage then passes over its arrival; a mouse clears it at its next
+  move over the page.
 
 The capture-failure report of 7 September 2026
 (`docs/reports/t596-capture-failure-recovery-2026-09-07.md`, its 20:20 UTC camera
