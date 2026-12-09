@@ -1039,6 +1039,214 @@ describe("dispose", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Cancels settle (R171 limit c). A cancelled job stays outstanding until the
+// Worker answers it, so every way the Worker can stop answering must settle it
+// too: an error, a dispose, a hang (bounded by the answer watch, or the load
+// watch before the Worker is ready, both in visible time, ruling R99).
+// ---------------------------------------------------------------------------
+
+describe("a cancel settles however the Worker stops answering (R171 limit c)", () => {
+  /** The ids a cancel message carried, in the order posted. */
+  const cancelledIds = (worker: FakeSetDownWorker): number[] =>
+    worker.messages.flatMap((message) => (message.kind === "cancel" ? message.ids : []));
+
+  it("an error from the Worker rejects a job whose cancel is pending, with every other job, as broken", async () => {
+    const { renderer, worker } = made();
+    const cancelled = track(renderer.render(INPUT, "ahead", "deck|1"));
+    const alsoCancelled = track(renderer.tail(RT, TAIL, "room"));
+    const kept = track(renderer.render(INPUT, "exact", "chair"));
+    renderer.cancel((key) => key === "deck|1" || key === "room");
+    expect(cancelledIds(worker)).toEqual([worker.job("deck|1").id, worker.job("room").id]);
+
+    const event = new ErrorEvent("error", { message: "out of memory" });
+    worker.onerror?.(event);
+    await flush();
+    for (const job of [cancelled, alsoCancelled, kept]) {
+      expect(job.status).toBe("rejected");
+      expect(job.reason).toBeInstanceOf(SetDownRendererBroken);
+      expect(causeOf(job.reason)).toBe(event);
+    }
+    expect(worker.terminated).toBe(true);
+    // The Worker's late answer to the cancel changes nothing.
+    expect(() => { worker.batch({ kind: "drop", id: worker.job("deck|1").id, reason: "cancelled" }); }).not.toThrow();
+    expect(cancelled.reason).toBeInstanceOf(SetDownRendererBroken);
+  });
+
+  it("an error with only cancelled jobs outstanding settles them all", async () => {
+    const { renderer, worker } = made();
+    const only = track(renderer.render(INPUT, "ahead", "deck|1"));
+    renderer.cancel(() => true);
+    worker.onerror?.(new ErrorEvent("error", { message: "boom" }));
+    await flush();
+    expect(only.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(String(only.reason)).toMatch(/boom/);
+  });
+
+  it("a message the Worker's answers could not be read from rejects a job whose cancel is pending, as broken", async () => {
+    const { renderer, worker } = made();
+    const cancelled = track(renderer.render(INPUT, "ahead", "deck|1"));
+    renderer.cancel((key) => key === "deck|1");
+    const event = new MessageEvent("messageerror");
+    worker.onmessageerror?.(event);
+    await flush();
+    expect(cancelled.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(causeOf(cancelled.reason)).toBe(event);
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("dispose rejects a job whose cancel is pending with SetDownCancelled naming disposed and its key, and ignores the Worker's late answer", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    worker.ready();
+    const cancelled = track(renderer.render(INPUT, "ahead", "deck|1"));
+    const kept = track(renderer.render(INPUT, "exact", "chair"));
+    renderer.cancel((key) => key === "deck|1");
+    renderer.dispose();
+    await flush();
+    expect(cancelled.status).toBe("rejected");
+    expect(cancelled.reason).toBeInstanceOf(SetDownCancelled);
+    expect(cancelled.reason).toMatchObject({ reason: "disposed", key: "deck|1" });
+    expect(kept.reason).toMatchObject({ reason: "disposed", key: "chair" });
+    expect(worker.terminated).toBe(true);
+    expect(() => { worker.batch({ kind: "drop", id: worker.job("deck|1").id, reason: "cancelled" }); }).not.toThrow();
+    expect(cancelled.reason).toMatchObject({ reason: "disposed" });
+    // Nothing is left to break the renderer afterwards.
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(ANSWER_WITHIN_MS * 2);
+    expect(renderer.broken).toBe(false);
+  });
+
+  it("a Worker that never answers a cancelled job, the only one outstanding, is broken after 10 s and the job rejects as broken", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    worker.ready();
+    const only = track(renderer.render(INPUT, "ahead", "deck|1"));
+    renderer.cancel((key) => key === "deck|1");
+    // The cancel gives the Worker no more time and none less.
+    vi.advanceTimersByTime(ANSWER_WITHIN_MS - 1);
+    await flush();
+    expect(only.status).toBe("pending");
+    expect(renderer.broken).toBe(false);
+    vi.advanceTimersByTime(1);
+    await flush();
+    expect(only.status).toBe("rejected");
+    expect(only.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(String(only.reason)).toMatch(/did not answer render "deck\|1" within 10 s/);
+    expect(worker.terminated).toBe(true);
+    expect(renderer.broken).toBe(true);
+  });
+
+  it("once the others are answered, a cancelled job left alone is watched from the last answer, and the watch breaks the Worker", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    worker.ready();
+    const cancelled = track(renderer.render(INPUT, "ahead", "deck|1"));
+    const kept = track(renderer.render(INPUT, "exact", "chair"));
+    renderer.cancel((key) => key === "deck|1");
+    vi.advanceTimersByTime(4_000);
+    worker.answer(worker.job("chair"));
+    await flush();
+    expect(kept.status).toBe("resolved");
+    expect(cancelled.status).toBe("pending");
+    vi.advanceTimersByTime(ANSWER_WITHIN_MS - 1);
+    await flush();
+    expect(cancelled.status).toBe("pending");
+    vi.advanceTimersByTime(1);
+    await flush();
+    expect(cancelled.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(renderer.broken).toBe(true);
+  });
+
+  it("a Worker that never delivers a started job whose cancel came too late is bounded the same way", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = madeOnQueue();
+    worker.ready();
+    const running = track(renderer.render(INPUT, "ahead", "deck|1"));
+    worker.work();
+    renderer.cancel((key) => key === "deck|1");
+    // The Worker has the render ready, but the answer is never taken.
+    expect(worker.outbox).toHaveLength(1);
+    vi.advanceTimersByTime(ANSWER_WITHIN_MS);
+    await flush();
+    expect(running.reason).toBeInstanceOf(SetDownRendererBroken);
+  });
+
+  it("an answer to the cancel in time settles the job and stops the watch: the Worker is not broken afterwards", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    worker.ready();
+    const cancelled = track(renderer.render(INPUT, "ahead", "deck|1"));
+    renderer.cancel((key) => key === "deck|1");
+    vi.advanceTimersByTime(ANSWER_WITHIN_MS - 1);
+    worker.batch({ kind: "drop", id: worker.job("deck|1").id, reason: "cancelled" });
+    await flush();
+    expect(cancelled.reason).toMatchObject({ name: "SetDownCancelled", reason: "cancelled", key: "deck|1" });
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10 * ANSWER_WITHIN_MS);
+    expect(renderer.broken).toBe(false);
+    expect(worker.terminated).toBe(false);
+  });
+
+  it("a Worker that never loads, with only a cancelled job outstanding, is broken by the 30 s load watch", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    const cancelled = track(renderer.render(INPUT, "ahead", "deck|1"));
+    renderer.cancel((key) => key === "deck|1");
+    vi.advanceTimersByTime(LOAD_WITHIN_MS - 1);
+    await flush();
+    expect(cancelled.status).toBe("pending");
+    vi.advanceTimersByTime(1);
+    await flush();
+    expect(cancelled.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(String(cancelled.reason)).toMatch(/did not load within 30 s/);
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("a hang while the page is hidden is bounded in visible time (R99): a cancelled job waits out the hiding, then 10 s of a visible page", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    worker.ready();
+    const only = track(renderer.render(INPUT, "ahead", "deck|1"));
+    renderer.cancel((key) => key === "deck|1");
+    vi.advanceTimersByTime(3_000);
+    changeVisibility("hidden");
+    // A frozen Worker looks like a hung one: neither is broken for the time the page was hidden.
+    vi.advanceTimersByTime(60 * 60_000);
+    await flush();
+    expect(only.status).toBe("pending");
+    expect(renderer.broken).toBe(false);
+
+    changeVisibility("visible");
+    vi.advanceTimersByTime(ANSWER_WITHIN_MS - 1);
+    await flush();
+    expect(only.status).toBe("pending");
+    vi.advanceTimersByTime(1);
+    await flush();
+    expect(only.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(worker.terminated).toBe(true);
+  });
+
+  it("a Worker that was only frozen with a hidden page answers its cancel when the page is visible again, and is not broken", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    worker.ready();
+    const dropped = track(renderer.render(INPUT, "ahead", "deck|1"));
+    const started = track(renderer.render(INPUT, "ahead", "deck|2"));
+    renderer.cancel(() => true);
+    changeVisibility("hidden");
+    vi.advanceTimersByTime(60 * 60_000);
+    changeVisibility("visible");
+    vi.advanceTimersByTime(ANSWER_WITHIN_MS - 1);
+    worker.batch({ kind: "drop", id: worker.job("deck|1").id, reason: "cancelled" }, answerFor(worker.job("deck|2")));
+    await flush();
+    expect(dropped.reason).toMatchObject({ reason: "cancelled", key: "deck|1" });
+    expect(started.status).toBe("resolved");
+    expect(renderer.broken).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The palette's hall impulse (T-700, ruling R147): a job like a tail, queued
 // Worker-side with the tails behind every exact render and render ahead, never
 // replaced, cancelled by key.
