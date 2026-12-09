@@ -809,25 +809,18 @@ export function EventDayOpsPage(): ReactElement {
 
   // One drain at a time, guarded here rather than by the rendered `syncing`,
   // which a call made before the next render would not yet see. A drain
-  // asked for by a press that settled while one was running (DQ3) runs once
-  // that one ends.
+  // asked for while one was running, by a press that settled (DQ3) or for a
+  // press held back behind that drain's own replay, runs once that one ends,
+  // whether or not the board is still on screen: a board does not sync when
+  // it is opened, so a take-back left queued would wait for a tap. Such a
+  // drain is asked for only by a press settling, or while the task's row
+  // still holds a press held back here (rowHolds), so they stay bounded.
   const draining = useRef(false);
   const drainAgain = useRef(false);
   const flushQueueRef = useRef<() => void>(() => undefined);
   // The tasks whose queued row the drain is replaying now: a press made on
   // one of them meanwhile waits for that replay (setTaskStatus, R5Q1).
   const replaying = useRef<Set<string>>(new Set());
-  // Whether the board is still on screen. A sync under way when it goes still
-  // finishes, and a press that settles after it has gone, with no sync under
-  // way, still starts one that sends the press held back behind it
-  // (releaseHeldBack). But a drain that ends once the board has gone starts
-  // no other, so a press still held back then waits in the queue for the
-  // next sync.
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
   const flushQueue = useCallback(() => {
     if (draining.current) return;
     draining.current = true;
@@ -835,7 +828,7 @@ export function EventDayOpsPage(): ReactElement {
     const drained = (): void => {
       draining.current = false;
       setSyncing(false);
-      if (!drainAgain.current || !mounted.current) return;
+      if (!drainAgain.current) return;
       drainAgain.current = false;
       flushQueueRef.current();
     };

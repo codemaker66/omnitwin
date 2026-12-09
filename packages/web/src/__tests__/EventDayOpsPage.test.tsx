@@ -2897,11 +2897,10 @@ describe("EventDayOpsPage", () => {
       });
 
       // The drain sends a press that waited for its replay once that replay
-      // settles. When the page has gone by then, the drain that ends starts
-      // no other: the press stays in the queue for the next sync that is
-      // asked for (a tap on Sync, or the connection coming back). A board
-      // does not sync by itself when it is opened.
-      it("starts no other sync once the page has gone: a press that waited for a replay on its way stays queued", async () => {
+      // settles, even when the page has gone by then: a board does not sync
+      // by itself when it is opened, so a press left queued would wait for a
+      // tap. It goes once, and nothing more follows.
+      it("sends a press that waited for a replay on its way once, even when the page has gone, and nothing more", async () => {
         const queue = await realQueue();
         const server = fakeServer({ fateOf: (status) => (status === "done" ? "fails" : "lands"), lateReplay: true });
         renderPage();
@@ -2920,9 +2919,12 @@ describe("EventDayOpsPage", () => {
         await answer(server.answerReplay);
         await answer(server.answerAll);
 
-        expect(statusesSent()).toEqual(["in_progress", "done", "done"]);
-        expect(server.status()).toBe("done");
-        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+        expect(statusesSent()).toEqual(["in_progress", "done", "done", "in_progress"]);
+        expect(server.status()).toBe("in_progress");
+        expect(await queue.list()).toEqual([]);
+        // Nothing more is sent over five further answers.
+        for (let turn = 0; turn < 5; turn += 1) await answer(server.answerAll);
+        expect(statusesSent()).toEqual(["in_progress", "done", "done", "in_progress"]);
       });
 
       // This page's own press, held back behind one still on its way, goes
@@ -3011,8 +3013,9 @@ describe("EventDayOpsPage", () => {
 
     // The board does not sync when it is opened, so whatever a sync leaves
     // behind waits for someone to tap Sync. A sync under way when the board is
-    // left therefore finishes, and a press that settles after it has gone
-    // still sends the press held back behind it.
+    // left therefore finishes, and a press that settles after it has gone, or
+    // a sync that ends after it has gone, still sends the press held back
+    // behind it.
     describe("a sync under way when the board is left", () => {
       it("finishes a sync under way after the board is left: every queued issue is sent once and nothing stays queued", async () => {
         const queue = await realQueue();
@@ -3064,10 +3067,60 @@ describe("EventDayOpsPage", () => {
         expect(await queue.list()).toEqual([]);
       });
 
+      // A take-back tapped while an earlier press of the task is being saved
+      // waits for it, queued. Here a sync is under way when that press settles
+      // and has already gone past the take-back's row, so that sync asks for
+      // another; the board has gone by the time it ends, in either order.
+      it.each([
+        ["the board is left, then the earlier press settles", true],
+        ["the earlier press settles, then the board is left", false],
+      ])("sends a take-back once, and nothing more, when a sync under way had passed it as the press ahead of it settled (%s)", async (_order, leaveFirst) => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-06-12T09:00:00.000Z"));
+        try {
+          const queue = await realQueue();
+          const server = fakeServer({ lateFirst: true });
+          const landing: ((issue: EventDayIssue) => void)[] = [];
+          mockCreateEventDayIssue.mockImplementation(() => new Promise<EventDayIssue>((resolve) => { landing.push(resolve); }));
+          renderPage();
+          await screen.findByText("Set 12 x Round Table");
+          await pressOn("Start");
+          await answer(server.answerAll);
+          // Done is on its way; Start, pressed to take it back, waits for it, queued.
+          await pressOn("Done");
+          await pressOn("Start");
+          // An issue queued a minute later, and the connection returns: the
+          // sync passes the take-back, still held behind Done, and waits on
+          // the issue.
+          vi.setSystemTime(new Date("2026-06-12T09:01:00.000Z"));
+          await queue.enqueueIssueCreate(EVENT_ID, { title: "Logged after", detail: "Queued behind the take-back.", severity: "attention" });
+          act(() => { window.dispatchEvent(new Event("online")); });
+          await settle();
+          expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+          expect(statusesSent()).toEqual(["in_progress", "done"]);
+
+          if (leaveFirst) cleanup();
+          await answer(() => { server.answerPress("done"); });
+          if (!leaveFirst) cleanup();
+          // The issue lands, and the sync ends with the board gone.
+          await answer(() => { for (const land of landing.splice(0)) land(openIssueFixture()); });
+          await answer(server.answerAll);
+
+          expect(statusesSent()).toEqual(["in_progress", "done", "in_progress"]);
+          expect(server.status()).toBe("in_progress");
+          expect(await queue.list()).toEqual([]);
+          // Nothing more is sent over five further answers.
+          for (let turn = 0; turn < 5; turn += 1) await answer(server.answerAll);
+          expect(statusesSent()).toEqual(["in_progress", "done", "in_progress"]);
+          expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       // The app renders under StrictMode (main.tsx), which mounts the board,
-      // takes it down and mounts it again at once. The board is on screen
-      // after that, so a drain that ends still starts the one that sends a
-      // press held back behind its replay.
+      // takes it down and mounts it again at once. A drain that ends still
+      // starts the one that sends a press held back behind its replay.
       it("under StrictMode, still sends a press that waited for a replay once that replay settles", async () => {
         const queue = await realQueue();
         const server = fakeServer({ fateOf: (status) => (status === "done" ? "fails" : "lands"), lateReplay: true });
