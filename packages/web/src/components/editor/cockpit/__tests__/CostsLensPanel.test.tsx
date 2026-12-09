@@ -490,6 +490,51 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     }
   });
 
+  it("announces, politely and once, when the field judges text it cannot read, and never while it is typed", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const region = screen.getByTestId("cost-rate-announcement");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+    const words = "Room hire (£). Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.";
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.className).toBe("vv-sr-only");
+    expect(region.textContent, "empty at rest").toBe("");
+
+    // Nothing while text on its way is typed, nor while text marked at once is typed.
+    typeOver(field, "2,80", hire);
+    expect(region.textContent).toBe("");
+    fireEvent.change(field, { target: { value: "12:" } });
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(region.textContent).toBe("");
+
+    // Leaving with it judges it: announced.
+    fireEvent.blur(field);
+    expect(region.textContent).toBe(words);
+    const first = region.firstElementChild;
+
+    // The same judgement again is announced again: new words in the region, not the old ones left standing.
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+    expect(region.textContent).toBe(words);
+    expect(region.firstElementChild, "a fresh announcement").not.toBe(first);
+
+    // Typing clears it; Enter on unread text announces.
+    typeOver(field, "2,80", hire);
+    expect(region.textContent).toBe("");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(region.textContent).toBe(words);
+
+    // Leaving with text it reads announces nothing.
+    typeOver(field, "2,800", hire);
+    fireEvent.blur(field);
+    expect(region.textContent).toBe("");
+
+    // A change that reaches the field without focus is judged, and announced, at once.
+    fireEvent.change(field, { target: { value: "12:30" } });
+    expect(region.textContent).toBe("Room hire (£). Not read as pounds: the totals use £2,800.00. Type the amount, like 42.50 or 42.50/hr.");
+  });
+
   it("judges at once a change that reaches the field while it does not have focus", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
