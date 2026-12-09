@@ -141,7 +141,9 @@ describe("action-log routes: ingestion bounds run before any db touch", () => {
     // per-action cap is the same figure, so a body limit lowered below it
     // would refuse whole batches the planner believes it may send.
     expect(ACTION_MAX_BYTES).toBe(ACTION_LOG_MAX_REQUEST_BYTES);
-    expect(ACTION_LOG_MAX_REQUEST_BYTES).toBeLessThan(server.initialConfig.bodyLimit);
+    const bodyLimit = server.initialConfig.bodyLimit;
+    expect(bodyLimit).toBeDefined();
+    expect(ACTION_LOG_MAX_REQUEST_BYTES).toBeLessThan(bodyLimit ?? 0);
   });
 
   it("bounds the read query (limit and cursor)", async () => {
