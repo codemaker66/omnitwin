@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildRoomFrame, type PlanPoint } from "../room-frame.js";
 import { parseRoomLabQuery, resolveRoomPose, ROOM_POSE_NAMES, roomPoses, wallPose } from "../room-lab.js";
+import { SURVEYED_ROOMS } from "../room-registry.js";
 import { parseSurveyRecord } from "../survey-record.js";
 
 const SALOON = parseSurveyRecord(JSON.parse(
@@ -30,8 +31,13 @@ describe("the surveyed-room lab's query", () => {
     expect(parseRoomLabQuery("?base=/rooms/saloon/survey-2026-07-11&r=3")).toEqual({
       entry: { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 3 }, problem: null, photoQuality: null,
     });
-    // Revision 1 when left out; a trailing slash is not part of the folder.
-    expect(parseRoomLabQuery("?base=/rooms/saloon/survey-2026-07-11/").entry).toEqual({ slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 1 });
+    // A revision left out is the registry's where the folder is a listed room's (the Saloon's is), so an address
+    // written before the set was built again asks for the set that is there; a trailing slash is not part of the folder.
+    const listed = SURVEYED_ROOMS.get("saloon")?.revision;
+    expect(listed).toBeGreaterThanOrEqual(2);
+    expect(parseRoomLabQuery("?base=/rooms/saloon/survey-2026-07-11/").entry).toEqual({ slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: listed });
+    // ... and 1 for a folder the registry does not list
+    expect(parseRoomLabQuery("?base=/rooms/saloon/survey-2026-07-12").entry).toEqual({ slug: "saloon", base: "/rooms/saloon/survey-2026-07-12", revision: 1 });
   });
 
   it("names the room the folder should hold: the one it is filed under, or the one it is told", () => {
