@@ -255,6 +255,8 @@ class FakeCompressor extends FakeNode {
 class FakeContext {
   /** "interrupted" is Safari's: a call or another app took the audio. */
   state: "running" | "suspended" | "interrupted" = "running";
+  /** Set by the registry: it hears the state change. */
+  onstatechange: ((event: Event) => void) | null = null;
   currentTime = 2;
   readonly sampleRate = 48000;
   readonly destination = new FakeNode();
@@ -483,6 +485,102 @@ describe("the engine", () => {
     settleSuspend();
     for (let i = 0; i < 10; i += 1) await Promise.resolve();
     expect(context.state, "sound is on: the context runs").toBe("running");
+  });
+
+  describe("a suspension asked while a resume or a start is still settling (R151)", () => {
+    /** The context's resume settles only when the test says: its state reads "suspended" until then. */
+    function slowResume(): () => void {
+      let settle: () => void = () => undefined;
+      context.resume = (): Promise<void> => new Promise((resolve) => {
+        settle = () => {
+          context.state = "running";
+          resolve();
+        };
+      });
+      return () => { settle(); };
+    }
+
+    async function flush(): Promise<void> {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    }
+
+    it("keeps Off's suspension when Shift M's key woke the context after the 20 s rule, its resume settling 150 ms later", async () => {
+      vi.useFakeTimers();
+      armPlannerSound();
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      expect(context.state).toBe("suspended");
+      const settle = slowResume();
+      // M's keydown arms first, then the shortcut turns sound Off in the same task.
+      armPlannerSound();
+      expect(togglePlannerSoundMute()).toBe("off");
+      vi.advanceTimersByTime(100);
+      settle();
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+      expect(vi.getTimerCount(), "no timer left behind").toBe(0);
+    });
+
+    it("keeps Off's suspension chosen from the menu while a new context's start is settling", async () => {
+      vi.useFakeTimers();
+      context.state = "suspended";
+      const settle = slowResume();
+      armPlannerSound();
+      setPlannerSoundMode("off");
+      vi.advanceTimersByTime(100);
+      settle();
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("keeps the planner-leaving suspension when the planner unmounts as a press's resume is settling", async () => {
+      vi.useFakeTimers();
+      const { unmount } = renderHook(() => { usePlannerSoundArming(); });
+      window.dispatchEvent(new Event("pointerdown"));
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      expect(context.state).toBe("suspended");
+      const settle = slowResume();
+      window.dispatchEvent(new Event("pointerdown"));
+      unmount();
+      settle();
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("suspends a context whose interruption ends while sound is Off", async () => {
+      vi.useFakeTimers();
+      armPlannerSound();
+      context.state = "interrupted";
+      setPlannerSoundMode("off");
+      vi.advanceTimersByTime(100);
+      // The browser ends the interruption by itself: the context runs again.
+      context.state = "running";
+      context.onstatechange?.(new Event("statechange"));
+      await flush();
+      vi.runOnlyPendingTimers();
+      await flush();
+      expect(context.state).toBe("suspended");
+    });
+
+    it("restarts the 20 s timer when a resume settles with sound on, so the context is suspended again after silence", async () => {
+      vi.useFakeTimers();
+      armPlannerSound();
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      const settle = slowResume();
+      armPlannerSound();
+      settle();
+      await flush();
+      expect(context.state).toBe("running");
+      vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+      expect(context.state).toBe("suspended");
+    });
   });
 
   it("handles a resume or a suspend the browser refuses, so no rejection goes unhandled (N1)", async () => {

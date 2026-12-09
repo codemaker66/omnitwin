@@ -860,6 +860,10 @@ const plannerSources = new Set<AudioScheduledSourceNode>();
 let plannerSuspending: Promise<void> | null = null;
 /** How many arming surfaces are mounted: the context is suspended when the last one goes (N5). */
 let plannerArmingMounts = 0;
+/** The last arming surface has unmounted: the planner was left, and the context is to stay suspended (R151). */
+let plannerLeft = false;
+/** Each voice waiting for the context to run, by the cancel of its expiry (R155). */
+const plannerWaitingExpiries = new Set<() => void>();
 const plannerArmedListeners = new Set<(sampleRate: number) => void>();
 
 /**
@@ -978,21 +982,16 @@ function startPlannerSound(graph: PlannerGraph, recipe: PlannerSoundRecipe, atSe
 }
 
 /** Suspends the context `afterMs` from now if it is running then: 20 s of silence by default (R119). */
-function restartPlannerSilenceTimer(afterMs = PLANNER_SOUND_SILENCE_SUSPEND_MS): void {
+function restartPlannerSilenceTimer(afterMs = PLANNER_SOUND_SILENCE_SUSPEND_MS, then: () => void = suspendPlannerContext): void {
   if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
-  plannerSilenceTimer = window.setTimeout(suspendPlannerContext, afterMs);
+  plannerSilenceTimer = window.setTimeout(() => {
+    plannerSilenceTimer = null;
+    then();
+  }, afterMs);
 }
 
-/**
- * Suspends the context now if it is running, and lets go of the silence timer.
- * Every sound not yet ended is stopped first: a clock suspended with a voice
- * still scheduled would play its rest at the next resume, in step with nothing
- * (R133). A browser that refuses is let go (N1).
- */
-function suspendPlannerContext(): void {
-  if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
-  plannerSilenceTimer = null;
-  if (plannerLive === null || plannerLive.context.state !== "running") return;
+/** Stops every sound started on the context and not yet ended (R133). */
+function stopPlannerSources(): void {
   for (const source of plannerSources) {
     try {
       source.stop();
@@ -1001,10 +1000,80 @@ function suspendPlannerContext(): void {
     }
   }
   plannerSources.clear();
+}
+
+/**
+ * Suspends the context, and lets go of the silence timer. Every sound not yet
+ * ended is stopped first: a clock suspended with a voice still scheduled would
+ * play its rest at the next resume, in step with nothing (R133). It suspends
+ * whatever the state reads but closed: a resume or a start still settling
+ * reads "suspended", and Safari's interruption "interrupted", and a
+ * suspension asked then must hold once they settle (control messages run in
+ * order; R151). A browser that refuses is let go (N1).
+ */
+function suspendPlannerContext(): void {
+  if (plannerSilenceTimer !== null) window.clearTimeout(plannerSilenceTimer);
+  plannerSilenceTimer = null;
+  if (plannerLive === null || plannerLive.context.state === "closed") return;
+  stopPlannerSources();
   const suspending: Promise<void> = plannerLive.context.suspend().catch(letGo).finally(() => {
-    if (plannerSuspending === suspending) plannerSuspending = null;
+    if (plannerSuspending !== suspending) return;
+    plannerSuspending = null;
+    // A resume that landed after it leaves the context running: held to what is wanted again (R151).
+    holdPlannerIntent();
   });
   plannerSuspending = suspending;
+}
+
+/** The convolvers that may ring: the hall, and each room tail fed or fading out (R153). */
+function plannerRingingConvolvers(graph: PlannerGraph): ConvolverNode[] {
+  const ringing = [...graph.tails.values()].filter((wet) => wet.fed).map((wet) => wet.convolver);
+  return graph.hallConvolver === null ? ringing : [...ringing, graph.hallConvolver];
+}
+
+/**
+ * How long the room's tail and the hall ring after their last sound, ms: the
+ * longest impulse on the graph's convolvers, 0 with none.
+ */
+function plannerRingMs(): number {
+  if (plannerLive === null) return 0;
+  let seconds = 0;
+  for (const convolver of plannerRingingConvolvers(plannerLive.graph)) {
+    const { buffer } = convolver;
+    if (buffer !== null) seconds = Math.max(seconds, buffer.length / buffer.sampleRate);
+  }
+  return Math.ceil(seconds * 1000);
+}
+
+/**
+ * Off's and the planner-leaving suspension (R119): every sound is stopped now,
+ * and the context suspended once the room's tail and the hall have rung out
+ * under it, so no ring frozen by the suspension plays at the next resume
+ * (R153). With nothing ringing it is suspended at once.
+ */
+function suspendPlannerAfterRing(): void {
+  if (plannerLive === null) return;
+  stopPlannerSources();
+  const ringMs = plannerRingMs();
+  if (ringMs > 0) restartPlannerSilenceTimer(ringMs);
+  else suspendPlannerContext();
+}
+
+/**
+ * Holds a context that runs to what is wanted (R151): suspended while sound is
+ * Off or the planner is left, unless that suspension is already on its way;
+ * otherwise under the 20 s silence rule. Heard when a resume or a start
+ * settles and whenever the context is seen running (a state change, a read of
+ * its clock), as when an interruption ends by itself; never while a
+ * suspension is still on its way.
+ */
+function holdPlannerIntent(): void {
+  if (plannerLive?.context.state !== "running" || plannerSuspending !== null) return;
+  if (getPlannerSoundSettings().mode === "off" || plannerLeft) {
+    if (plannerSilenceTimer === null) suspendPlannerAfterRing();
+  } else if (plannerSilenceTimer === null) {
+    restartPlannerSilenceTimer();
+  }
 }
 
 /** A resume or a suspension the browser refuses: the context keeps the state it has, and the next gesture tries again (N1). */
@@ -1018,12 +1087,8 @@ function letGo(): void {
  * resumed once it has, unless sound is Off by then (N6). True when it resumes.
  */
 function resumePlannerSoon(context: AudioContext): boolean {
-  const resume = (): void => {
-    if (plannerLive?.context === context && getPlannerSoundSettings().mode !== "off") void context.resume().catch(letGo);
-  };
-  if (context.state !== "running") resume();
-  else if (plannerSuspending !== null) void plannerSuspending.then(resume);
-  else return false;
+  if (context.state === "running" && plannerSuspending === null) return false;
+  void resumePlannerContext(context, true).catch(letGo);
   return true;
 }
 
@@ -1140,10 +1205,17 @@ export function usePlannerSoundArming(): void {
     };
     for (const type of PLANNER_ARMING_EVENTS) window.addEventListener(type, arm, { capture: true });
     plannerArmingMounts += 1;
+    if (plannerLeft) {
+      plannerLeft = false;
+      // Back before the leave's suspension: the context runs on under the silence rule, unless sound is Off.
+      if (plannerSilenceTimer !== null && getPlannerSoundSettings().mode !== "off") restartPlannerSilenceTimer();
+    }
     return () => {
       for (const type of PLANNER_ARMING_EVENTS) window.removeEventListener(type, arm, { capture: true });
       plannerArmingMounts -= 1;
-      if (plannerArmingMounts <= 0) suspendPlannerContext();
+      if (plannerArmingMounts > 0) return;
+      plannerLeft = true;
+      suspendPlannerAfterRing();
     };
   }, []);
 }
@@ -1170,7 +1242,7 @@ export function setPlannerSoundMode(mode: PlannerSoundMode): void {
   fadeMasterTo(mode === "off" ? 0 : current.level);
   if (plannerLive === null) return;
   if (mode === "off") {
-    restartPlannerSilenceTimer(PLANNER_OFF_SUSPEND_MS);
+    restartPlannerSilenceTimer(PLANNER_OFF_SUSPEND_MS, suspendPlannerAfterRing);
     return;
   }
   resumePlannerSoon(plannerLive.context);
@@ -1353,12 +1425,23 @@ export function beginSetDownBatch(count: number): SetDownBatch | null {
   };
 }
 
-/** Every wake and every waiting play share one resume. */
-function resumePlannerContext(context: AudioContext): Promise<void> {
-  if (plannerResuming === null) {
-    const resuming = context.resume().finally(() => {
+/**
+ * Every wake and waiting play share one resume; a gesture (`fresh`) sends one
+ * of its own. One asked while a suspension is still settling, the state still
+ * reading "running" as Safari and Firefox keep it until then, is sent once the
+ * suspension has settled (R152): a voice must not be scheduled on a clock
+ * about to stop. Once it settles the context is held to what is wanted: a
+ * suspension asked meanwhile, by Off or by leaving the planner, is not lost
+ * (R151).
+ */
+function resumePlannerContext(context: AudioContext, fresh = false): Promise<void> {
+  if (plannerResuming === null || fresh) {
+    const pending = plannerSuspending;
+    const asked = pending !== null && context.state === "running" ? pending.then(() => context.resume()) : context.resume();
+    const resuming = asked.finally(() => {
       observePlannerContext();
       if (plannerResuming === resuming) plannerResuming = null;
+      if (plannerLive?.context === context) holdPlannerIntent();
     });
     plannerResuming = resuming;
   }
@@ -1368,10 +1451,10 @@ function resumePlannerContext(context: AudioContext): Promise<void> {
 /** R80's heard window, ms (as set-down/timing.ts's HEARD_WINDOW_S): a voice's deadline is its slot + this (R118). */
 const SET_DOWN_HEARD_WINDOW_MS = 45;
 
-/** Why a voice that waited for the context may not play now that it runs: sound Off, or the tab hidden. */
+/** Why a voice that waited for the context may not play now that it runs: sound Off, or the tab hidden or the planner left. */
 function waitingVoiceMiss(): SetDownMiss | null {
   if (getPlannerSoundSettings().mode === "off") return "off";
-  if (plannerSoundHidden()) return "hidden";
+  if (plannerSoundHidden() || plannerLeft) return "hidden";
   return null;
 }
 
@@ -1414,6 +1497,7 @@ function observePlannerContext(): void {
   const running = plannerLive.context.state === "running";
   if (running && !plannerContextRan) plannerEpoch += 1;
   plannerContextRan = running;
+  if (running) holdPlannerIntent();
 }
 
 /**
@@ -1440,23 +1524,52 @@ export function plannerClockEpoch(): number {
 function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDownStarts, nowMs: number): void {
   restartPlannerSilenceTimer();
   const { context } = live;
-  if (context.state === "running") {
+  if (context.state === "running" && plannerSuspending === null) {
     startOrDropSetDownVoice(live, voice, starts, nowMs, voice.startAt, null, nowMs);
     return;
   }
-  // A stopped clock (the 20 s silence rule, or a context made suspended): wait
-  // for it to run again, then keep what is left of the voice's lead on the
-  // resumed clock (Review Focus 1). A voice the answer comes too late for, or
-  // finds Off or hidden, is dropped and logged on the tap as a miss.
+  // A stopped clock (the 20 s silence rule, or a context made suspended), or
+  // one about to stop (a suspension still settling, R152): wait for it to run
+  // again, then keep what is left of the voice's lead on the resumed clock
+  // (Review Focus 1). A voice the answer comes too late for, or finds Off or
+  // hidden, is dropped and logged on the tap as a miss. Its drop is certain
+  // once it could no longer be heard by its deadline, its deadline and frame's
+  // lead passed: it is dropped then, though the resume never settles, and its
+  // render let go (R155).
   const leadSeconds = voice.startAt - context.currentTime;
+  let waiting: SetDownVoice | null = voice;
+  let expiry: number | null = null;
+  const stopWaiting = (): SetDownVoice | null => {
+    if (expiry !== null) window.clearTimeout(expiry);
+    expiry = null;
+    plannerWaitingExpiries.delete(stopWaiting);
+    const given = waiting;
+    waiting = null;
+    return given;
+  };
+  const expire = (): void => {
+    expiry = null;
+    if (waiting === null) return;
+    const leftMs = waiting.deadlinePerfMs + waiting.frameLeadMs - performance.now();
+    if (leftMs > 0) {
+      expiry = window.setTimeout(expire, leftMs);
+      return;
+    }
+    const given = stopWaiting();
+    if (given !== null && plannerLive === live) logSetDownMiss(given, given.startAt, "expired", null);
+  };
+  plannerWaitingExpiries.add(stopWaiting);
+  expire();
   resumePlannerContext(context).then(() => {
-    if (plannerLive !== live) return;
+    const given = stopWaiting();
+    if (given === null || plannerLive !== live) return;
     const settledMs = performance.now();
     const at = context.currentTime + Math.max(0, leadSeconds - (settledMs - nowMs) / 1000);
-    startOrDropSetDownVoice(live, voice, starts, nowMs, at, waitingVoiceMiss(), settledMs);
+    startOrDropSetDownVoice(live, given, starts, nowMs, at, waitingVoiceMiss(), settledMs);
   }, () => {
     // The device would not resume, so nothing can play: the miss is logged where the voice was aimed, with no start (N4).
-    if (plannerLive === live) logSetDownMiss(voice, voice.startAt, "resume-rejected", null);
+    const given = stopWaiting();
+    if (given !== null && plannerLive === live) logSetDownMiss(given, given.startAt, "resume-rejected", null);
   });
 }
 
@@ -1748,7 +1861,7 @@ function plannerOutputLatency(context: AudioContext): number {
 export function wakePlannerSound(): void {
   if (plannerLive === null || getPlannerSoundSettings().mode === "off") return;
   const { context } = plannerLive;
-  if (context.state !== "running") void resumePlannerContext(context).catch(() => undefined);
+  if (context.state !== "running" || plannerSuspending !== null) void resumePlannerContext(context).catch(() => undefined);
   restartPlannerSilenceTimer();
 }
 
@@ -1941,6 +2054,9 @@ export function __resetPlannerSoundForTests(): void {
   plannerBufferCache.clear();
   plannerSources.clear();
   plannerSuspending = null;
+  for (const stop of [...plannerWaitingExpiries]) stop();
+  plannerWaitingExpiries.clear();
+  plannerLeft = false;
   plannerFatigue = new SetDownFatigue();
   plannerResuming = null;
   plannerArmedListeners.clear();

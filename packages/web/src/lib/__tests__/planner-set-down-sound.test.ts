@@ -217,9 +217,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Suite-wide: no two voices of one batch start at the same time (R113, R142).
+  // Suite-wide: no two voices of one batch start within R113's 12 ms stagger of each other (R113, R142, R156).
   for (const [index, starts] of batchStarts.entries()) {
-    expect(new Set(starts).size, `batch ${String(index + 1)}'s starts ${starts.join(", ")}`).toBe(starts.length);
+    const sorted = [...starts].sort((a, b) => a - b);
+    for (let k = 1; k < sorted.length; k += 1) {
+      expect((sorted[k] ?? 0) - (sorted[k - 1] ?? 0), `batch ${String(index + 1)}'s starts ${starts.join(", ")}`).toBeGreaterThanOrEqual(SET_STAGGER - 1e-6);
+    }
   }
   vi.unstubAllGlobals();
   __resetPlannerSoundForTests();
@@ -1008,6 +1011,128 @@ describe("the limiter's warm-up, voice by voice (R140, R142)", () => {
     // Aimed at 0.0877 and 0.1827 s (held 162 and 67 ms: dropped), then 0.2777, 0.3727 and 0.4677 s.
     expect((window.__venSoundTap?.log ?? []).map((entry) => entry.miss)).toEqual(["warm-up", "warm-up", undefined, undefined, undefined]);
     [0.2777, 0.3727, 0.4677].forEach((aim, k) => { expect(context.started[k]?.startedAt).toBeCloseTo(aim, 9); });
+  });
+});
+
+describe("a voice handed over after later voices of its batch (R142's third reading, R156)", () => {
+  it("starts at its own aim when no voice that started is within 12 ms of it, spaced from every started voice, not only the last", () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    // A warm clock: page 10,000 ms is clock 2 s. The set's later voices were handed over first, as variants rendered ahead
+    // can be; the first voice's exact render is handed over at its slot, aimed 4.7 ms on.
+    const clockAt = (pageMs: number): number => 2 + (pageMs - 10_000) / 1000;
+    nowMs = 9_980;
+    context.currentTime = clockAt(nowMs);
+    armPlannerSound();
+    const batch = beginSetDownBatch(3);
+    const hand = (pageMs: number, startAt: number, slotMs: number, frameLeadMs: number): void => {
+      nowMs = pageMs;
+      context.currentTime = clockAt(pageMs);
+      expect(batch?.play(voice({ startAt, frameLeadMs, deadlinePerfMs: slotMs + 45 }))).toBe(true);
+    };
+    hand(9_980, 2.04, 10_040, 0);
+    hand(9_990, 2.08, 10_080, 0);
+    hand(10_000, 2.0047, 10_000, 4.7);
+    expect((window.__venSoundTap?.log ?? []).map((entry) => entry.miss)).toEqual([undefined, undefined, undefined]);
+    expect(context.started.map((source) => source.startedAt)).toEqual([2.04, 2.08, 2.0047]);
+  });
+});
+
+describe("a voice handed over while a suspension is still settling (R152)", () => {
+  it("is not scheduled on the clock about to stop: it waits for the suspension, then the resume, and is judged there", async () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let settleSuspend: () => void = () => undefined;
+    context.suspend = (): Promise<void> => new Promise((resolve) => {
+      settleSuspend = () => {
+        context.state = "suspended";
+        resolve();
+      };
+    });
+    armPlannerSound();
+    // The 20 s rule asks for the suspension; Safari and Firefox read "running" until it settles.
+    vi.advanceTimersByTime(PLANNER_SOUND_SILENCE_SUSPEND_MS);
+    expect(context.state).toBe("running");
+    const batch = beginSetDownBatch(1);
+    expect(batch?.play(voice({ startAt: context.currentTime + 0.02 }))).toBe(true);
+    expect(context.started, "nothing is scheduled on a clock about to stop").toHaveLength(0);
+    settleSuspend();
+    await flushPromises();
+    expect(context.resumes, "resumed only once the suspension has settled").toBe(1);
+    nowMs += 10;
+    context.finishResume();
+    await flushPromises();
+    const log = window.__venSoundTap?.log ?? [];
+    expect(log.map((entry) => entry.miss)).toEqual([undefined]);
+    expect(context.started).toHaveLength(1);
+    expect((log[0]?.startPerfMs ?? Number.NaN) - (log[0]?.frameLeadMs ?? Number.NaN) - (log[0]?.slotPerfMs ?? Number.NaN)).toBeLessThanOrEqual(45);
+  });
+});
+
+describe("the rings when the context is suspended (R153)", () => {
+  it("lets the room's tail ring out under Off before suspending, so no ring frozen by the suspension plays at the next On", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    armPlannerSound();
+    // A 0.5 s tail.
+    expect(setPlannerRoomTail(stereo(48000, 5, 24_000), "grand-hall/empty")).toBe(true);
+    expect(beginSetDownBatch(1)?.play(voice())).toBe(true);
+    const [sounding] = context.started;
+    setPlannerSoundMode("off");
+    vi.advanceTimersByTime(80);
+    expect(sounding?.stopped, "every sound stops once the master has faded").toBe(true);
+    expect(context.state, "the tail rings out under the silent master").toBe("running");
+    vi.advanceTimersByTime(499);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(1);
+    expect(context.state).toBe("suspended");
+  });
+
+  it("lets the rings die before the planner-leaving suspension, and a return before then keeps the context running", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const first = renderHook(() => { usePlannerSoundArming(); });
+    window.dispatchEvent(new Event("pointerdown"));
+    expect(setPlannerRoomTail(stereo(48000, 5, 24_000), "grand-hall/empty")).toBe(true);
+    expect(beginSetDownBatch(1)?.play(voice())).toBe(true);
+    const [sounding] = context.started;
+    first.unmount();
+    expect(sounding?.stopped, "every sound stops as the planner is left").toBe(true);
+    expect(context.state).toBe("running");
+    vi.advanceTimersByTime(500);
+    expect(context.state).toBe("suspended");
+    // Back again, and left again: a return before the rings have died keeps the context running.
+    const second = renderHook(() => { usePlannerSoundArming(); });
+    window.dispatchEvent(new Event("pointerdown"));
+    context.finishResume();
+    await flushPromises();
+    expect(context.state).toBe("running");
+    second.unmount();
+    const third = renderHook(() => { usePlannerSoundArming(); });
+    vi.advanceTimersByTime(500);
+    expect(context.state, "back in the planner").toBe("running");
+    third.unmount();
+  });
+});
+
+describe("a voice waiting for its context (R155)", () => {
+  it("is dropped, and its render let go, once it can no longer be heard by its deadline, though the resume never settles", async () => {
+    window.history.replaceState(null, "", "/plan/stub?soundtap=1");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    context.state = "suspended";
+    armPlannerSound();
+    const batch = beginSetDownBatch(1);
+    expect(batch?.play(voice({ startAt: context.currentTime + 0.0047, frameLeadMs: 4.7 }))).toBe(true);
+    // Its deadline, 10,045 ms, plus its frame's lead: until then it could still be heard in time.
+    nowMs = 10_048;
+    vi.advanceTimersByTime(48);
+    expect(window.__venSoundTap?.log ?? []).toEqual([]);
+    nowMs = 10_050;
+    vi.advanceTimersByTime(5);
+    const log = window.__venSoundTap?.log ?? [];
+    expect(log.map((entry) => entry.miss)).toEqual(["expired"]);
+    expect(log[0]?.startPerfMs, "it never had a start").toBeUndefined();
+    context.finishResume();
+    await flushPromises();
+    expect(context.started, "nothing plays at the resume").toHaveLength(0);
+    expect(window.__venSoundTap?.log, "logged once").toHaveLength(1);
   });
 });
 
