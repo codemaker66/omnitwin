@@ -52,13 +52,25 @@ describe("loadouts response validation", () => {
   const validDetail = {
     id: "l1", spaceId: "s1", venueId: "v1", name: "Gala", description: null,
     createdAt: "2026-06-06T10:00:00.000Z", updatedAt: "2026-06-06T10:00:00.000Z",
-    photos: [{ id: "p1", fileId: "f1", caption: null, sortOrder: 0, fileKey: "k", filename: "a.jpg", contentType: "image/jpeg" }],
+    photos: [{ id: "p1", fileId: "f1", caption: null, sortOrder: 0, fileKey: "k", filename: "a.jpg", contentType: "image/jpeg", readUrl: null }],
   };
 
   it("parses a valid loadout detail", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: validDetail }));
     const result = await loadouts.getLoadout("v1", "s1", "l1");
     expect(result.photos[0]?.filename).toBe("a.jpg");
+  });
+
+  it("parses a photo with no readUrl key as readUrl null (web deployed ahead of the API)", async () => {
+    const { readUrl: _omitted, ...photoWithoutReadUrl } = validDetail.photos[0] as Record<string, unknown>;
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ...validDetail, photos: [photoWithoutReadUrl] } }));
+    const result = await loadouts.getLoadout("v1", "s1", "l1");
+    expect(result.photos[0]?.readUrl).toBeNull();
+  });
+
+  it("rejects a photo whose readUrl is present but not a URL", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ...validDetail, photos: [{ ...validDetail.photos[0], readUrl: "not a url" }] } }));
+    await expectValidationError(loadouts.getLoadout("v1", "s1", "l1"));
   });
 
   it("rejects a loadout list whose photoCount drifted to a string", async () => {
