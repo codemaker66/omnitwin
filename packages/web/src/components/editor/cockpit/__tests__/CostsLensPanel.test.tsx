@@ -490,6 +490,33 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     }
   });
 
+  it("judges at once a change that reaches the field while it does not have focus", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+    // A drop, an assistive set-value or an extension can change a field nobody is in.
+    fireEvent.change(field, { target: { value: "2,80" } });
+    expect(field.value).toBe("2,80");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+    expect(hire()).toBe(75000);
+
+    // With focus, the same text is still on its way and is not marked.
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "2,8" } });
+    fireEvent.change(field, { target: { value: "2,80" } });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.blur(field);
+
+    // Kept text returned to and changed behaves as it does for any edit.
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "2,8" } });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.change(field, { target: { value: "2,800" } });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(hire()).toBe(280000);
+  });
+
   it("does not judge the text on an Enter that an input method is composing with", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");

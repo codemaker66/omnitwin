@@ -78,15 +78,20 @@ function RateField({
 }): ReactElement {
   const [typed, setTyped] = useState<string | null>(null);
   /** Whether the text is judged whole: set by Enter (not one that ends an input
-   *  method's composition) and by leaving the field with text it does not read;
-   *  cleared by the next change. */
+   *  method's composition), by leaving the field with text it does not read, and
+   *  by a change that reaches the field without focus; cleared by a change made
+   *  with focus. */
   const [judged, setJudged] = useState(false);
+  /** Whether the field has focus: only then is text on its way left unmarked. */
+  const focused = useRef(false);
   const unreadId = useId();
   /** The rate when this edit began, and the last rate the edit set. */
   const edit = useRef<{ readonly began: number; lastSet: number | null } | null>(null);
   const onChange = (event: ChangeEvent<HTMLInputElement>): void => {
     setTyped(event.target.value);
-    setJudged(false);
+    // A change that arrives without focus (a drop, an assistive set-value) has
+    // no person typing it to wait for, so it is judged at once.
+    setJudged(!focused.current);
     const current = edit.current ?? { began: minor, lastSet: null };
     edit.current = current;
     const next = rateFieldMinor(event.target.value);
@@ -99,6 +104,7 @@ function RateField({
     }
   };
   const leave = (): void => {
+    focused.current = false;
     edit.current = null;
     // Text the field does not read stays as typed, judged whole and so marked,
     // until it is changed: leaving must not drop it without a word. The rate is
@@ -130,6 +136,7 @@ function RateField({
           aria-describedby={unread ? unreadId : undefined}
           onChange={onChange}
           onKeyDown={onKeyDown}
+          onFocus={() => { focused.current = true; }}
           onBlur={leave}
           data-testid={testId}
           aria-label={label}
