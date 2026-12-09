@@ -63,7 +63,7 @@ describe("the Day Board on a crowded day, at its busiest moment (14:20)", () => 
 
   it("says each room's moment in its own words", () => {
     expect(slotTitled(busiest, "Morrison–Adeyemi wedding · ceremony")).toMatchObject({ state: "live", stateLabel: "Live" });
-    expect(slotTitled(busiest, "Morrison–Adeyemi wedding · ceremony").countdown).toBe("LIVE · 1 h 20 elapsed");
+    expect(slotTitled(busiest, "Morrison–Adeyemi wedding · ceremony").countdown).toBe("LIVE · 1\u00a0h\u00a020 elapsed");
     expect(slotTitled(busiest, "Digital skills workshop (afternoon)").state).toBe("live");
     expect(slotTitled(busiest, "Morrison–Adeyemi wedding · drinks reception")).toMatchObject({
       state: "organisers-due", countdown: "Setting up · doors 15:00",
@@ -75,7 +75,7 @@ describe("the Day Board on a crowded day, at its busiest moment (14:20)", () => 
   it("calls the prize giving's changeover at risk: the AGM was seen done and nobody has cleared it", () => {
     const prizeGiving = slotTitled(busiest, "Glasgow Schools Prize Giving");
     expect(prizeGiving).toMatchObject({ state: "exception", exception: "turnaround-at-risk", stateLabel: "Changeover at risk" });
-    expect(prizeGiving.countdown).toBe("Changeover at risk · Doors · 10 min");
+    expect(prizeGiving.countdown).toBe("Changeover at risk · Doors · 10\u00a0min");
     // Setup was due at two; the words say so rather than "0 min until setup".
     expect(prizeGiving.exceptionDetail).toBe("Bridgewrights' Society AGM not yet cleared · setup was due 14:00, doors 14:30");
     expect(prizeGiving.gapBefore).toEqual({ minutes: 30, neededMinutes: 60, short: true });
@@ -95,8 +95,8 @@ describe("the Day Board on a crowded day, at its busiest moment (14:20)", () => 
     expect(new Set(busiest.unowned.map((request) => request.id))).toEqual(new Set(unowned.map((request) => request.id)));
     const urgent = open.find((request) => request.urgency === "now" && request.ownerUserId === null);
     expect(busiest.nextAction).toMatchObject({ kind: "request", requestId: urgent?.id, label: "URGENT", urgent: true });
-    expect(busiest.nextAction.words).toBe("Chairs × 6 · Saloon · waiting 8 min");
-    expect(busiest.nextAction.line).toBe("URGENT: Chairs × 6 · Saloon · waiting 8 min");
+    expect(busiest.nextAction.words).toBe("Chairs × 6 · Saloon · waiting 8\u00a0min");
+    expect(busiest.nextAction.line).toBe("URGENT: Chairs × 6 · Saloon · waiting 8\u00a0min");
   });
 
   it("rings the slots that have work open, and owns what is owned", () => {
@@ -193,7 +193,7 @@ describe("the rooms board on a crowded day, at its busiest moment (14:20)", () =
     const parts = boardSummary({ lanes: busiest.lanes, unowned: busiest.unowned, today: true, nowMs: day.busiestAtMs });
     expect(parts).not.toBeNull();
     expect(summaryText(parts ?? [])).toBe(
-      `Two rooms need you now: Grand Hall and South Gallery. ${String(busiest.unowned.length)} requests have no one on them; the longest has waited 1 h 50. Three functions are live and one is getting ready.`,
+      `Two rooms need you now: Grand Hall and South Gallery. ${String(busiest.unowned.length)} requests have no one on them; the longest has waited 1\u00a0h\u00a050. Three functions are live and one is getting ready.`,
     );
     expect(parts?.filter((part) => typeof part !== "string" && "strong" in part && part.tone === "risk")).toEqual([{ strong: "Two rooms", tone: "risk" }]);
     // Each room it names can take a phone to its card.

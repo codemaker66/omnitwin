@@ -141,11 +141,11 @@ describe("the turn-round's words", () => {
 
   it("says a short turn-round whose setup is still ahead, and what the rule needs", () => {
     const day = ruled([booking("a", 60, 120), booking("b", 165, 240)]);
-    expect(turnRound(slotOf(day, "b"), NOW)).toBe("Turn-round 45 min · needs 1 h 30");
+    expect(turnRound(slotOf(day, "b"), NOW)).toBe("Turn-round 45\u00a0min · needs 1\u00a0h\u00a030");
   });
 
   it("gives a turn-round the rule covers by its length alone", () => {
-    expect(turnRound(slotOf(ruled([booking("a", 60, 120), booking("b", 240, 300)]), "b"), NOW)).toBe("Turn-round 2 h");
+    expect(turnRound(slotOf(ruled([booking("a", 60, 120), booking("b", 240, 300)]), "b"), NOW)).toBe("Turn-round 2\u00a0h");
   });
 
   it("says nothing before a room's first function, once setup is due, or when the changeover is at risk and says why itself", () => {
@@ -153,7 +153,7 @@ describe("the turn-round's words", () => {
     expect(turnRound(slotOf(day, "a"), NOW)).toBeNull();
     // Setup is due at 165 minutes: by then the turn-round has been spent.
     expect(turnRound(slotOf(day, "b"), NOW + 165 * MIN)).toBeNull();
-    expect(turnRound(slotOf(day, "b"), NOW + 164 * MIN)).toBe("Turn-round 45 min · needs 1 h 30");
+    expect(turnRound(slotOf(day, "b"), NOW + 164 * MIN)).toBe("Turn-round 45\u00a0min · needs 1\u00a0h\u00a030");
     const atRisk = slotOf(ruled([booking("a", 60, 120), booking("b", 165, 240)], [["a", "b"]]), "b");
     expect(atRisk.exception).not.toBeNull();
     expect(atRisk.exceptionDetail).toBe("45 minutes between events; this changeover needs 90.");
@@ -234,7 +234,7 @@ describe("the sentence under the title", () => {
   });
 
   it("names one request and how long it has waited, or that every request is in hand", () => {
-    expect(today([booking("a", -60, 60)], [request("r1", "a", 7)])).toBe("One request has no one on it, waiting 7 min. One function is live.");
+    expect(today([booking("a", -60, 60)], [request("r1", "a", 7)])).toBe("One request has no one on it, waiting 7\u00a0min. One function is live.");
     expect(today([booking("a", -60, 60)], [request("r1", "a", 7, "00000000-0000-4000-8000-0000000000ff")]))
       .toBe("Every request is in hand. One function is live.");
   });

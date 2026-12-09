@@ -445,14 +445,20 @@ function minutesUntil(ms: number, nowMs: number): number {
   return Math.ceil((ms - nowMs) / MIN_MS);
 }
 
-/** "48 min", "1 h 12", "2 h": the house's duration words. */
+/** Holds a number to its unit so no line ends between them. Without it the
+ *  phone's large type and the wall's narrow chips left "min" alone on the
+ *  next line ("waiting 8" above "min"). U+00A0 is in the slim fonts' core. */
+const NO_BREAK_SPACE = "\u00a0";
+
+/** "48 min", "1 h 12", "2 h": the house's duration words, each number held
+ *  to its unit by a no-break space. */
 export function formatMinutes(totalMinutes: number): string {
   const minutes = Math.max(0, Math.round(totalMinutes));
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)} min`;
-  if (rest === 0) return `${String(hours)} h`;
-  return `${String(hours)} h ${String(rest).padStart(2, "0")}`;
+  if (hours === 0) return `${String(rest)}${NO_BREAK_SPACE}min`;
+  if (rest === 0) return `${String(hours)}${NO_BREAK_SPACE}h`;
+  return `${String(hours)}${NO_BREAK_SPACE}h${NO_BREAK_SPACE}${String(rest).padStart(2, "0")}`;
 }
 
 /** The venue's turnaround for a booking: the most specific active rule for
@@ -572,13 +578,13 @@ function deriveTimedState(segments: SlotSegments, nowMs: number, timeZone: strin
     const minutes = minutesUntil(doorsAtMs, nowMs);
     return {
       state: "imminent", stateLabel: "Doors soon", tone: "amber-deep", motion: "breath-2s", icon: "door-open",
-      countdown: minutes <= 0 ? "Doors · now" : `Doors · ${String(minutes)} min`, nextBoundaryMs: doorsAtMs,
+      countdown: minutes <= 0 ? "Doors · now" : `Doors · ${String(minutes)}${NO_BREAK_SPACE}min`, nextBoundaryMs: doorsAtMs,
     };
   }
   if (nowMs >= guestsAtMs) {
     return {
       state: "guests-due", stateLabel: "Guests due", tone: "amber", motion: "breath-3s", icon: "users",
-      countdown: `Guests · ${String(minutesUntil(doorsAtMs, nowMs))} min`, nextBoundaryMs: imminentAtMs,
+      countdown: `Guests · ${String(minutesUntil(doorsAtMs, nowMs))}${NO_BREAK_SPACE}min`, nextBoundaryMs: imminentAtMs,
     };
   }
   if (nowMs >= organisersAtMs) {
@@ -587,7 +593,7 @@ function deriveTimedState(segments: SlotSegments, nowMs: number, timeZone: strin
       state: "organisers-due", stateLabel: "Organisers due", tone: "green", motion: "breath-4s", icon: "wrench",
       countdown: setupIn <= 0
         ? `Setting up · doors ${formatWallTime(doorsAtMs, timeZone)}`
-        : `Organisers · ${String(setupIn)} min`,
+        : `Organisers · ${String(setupIn)}${NO_BREAK_SPACE}min`,
       nextBoundaryMs: setupIn <= 0 ? guestsAtMs : Math.min(guestsAtMs, setupStartsAtMs),
     };
   }

@@ -445,12 +445,12 @@ describe("DayBoardPage", () => {
     const slab = within(room).getByRole("button", { name: /^Chamber dinner,/u });
     const now = slab.querySelector(".dayboard-verb");
     expect(now?.querySelector(".dayboard-dot")).not.toBeNull();
-    expect(now?.textContent).toMatch(/^LIVE · \d+ min elapsed$/u);
+    expect(now?.textContent).toMatch(/^LIVE · \d+\u00a0min elapsed$/u);
     expect(slab.querySelector(".dayboard-slab-time")?.textContent).toMatch(/^\d\d:\d\d – \d\d:\d\d · 120 guests$/u);
     expect(now !== null && slab.querySelector(".dayboard-slab-title") !== null
       && (now.compareDocumentPosition(slab.querySelector(".dayboard-slab-title") as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
     // The function line keeps its name: the title first, then everything it shows.
-    expect(slab.getAttribute("aria-label")).toMatch(/^Chamber dinner, \d\d:\d\d – \d\d:\d\d · 120 guests, LIVE · \d+ min elapsed$/u);
+    expect(slab.getAttribute("aria-label")).toMatch(/^Chamber dinner, \d\d:\d\d – \d\d:\d\d · 120 guests, LIVE · \d+\u00a0min elapsed$/u);
     // Why the room is at risk, though what is at risk comes later, then what comes next.
     // (The folded line of the late bar says it too, on its own slot.)
     expect(room.querySelector(".dayboard-room-why")?.textContent).toBe("5 minutes between events; this changeover needs 60.");
@@ -677,7 +677,7 @@ describe("DayBoardPage", () => {
   it("puts this hallkeeper's next action in one line at the top, and a tap on it opens the slot", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
     const { container } = render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardPage /></MemoryRouter>);
-    const line = await screen.findByRole("button", { name: /^Grand Hall · LIVE · \d+ min elapsed$/u });
+    const line = await screen.findByRole("button", { name: /^Grand Hall · LIVE · \d+\u00a0min elapsed$/u });
     // The visible line is not a live region (its minutes tick); a hidden one says the action once.
     expect(line.closest("[role='status']")).toBeNull();
     await waitFor(() => { expect(container.querySelector(".dayboard-announcer")?.textContent).toMatch(/^Grand Hall · LIVE/u); });
@@ -703,11 +703,11 @@ describe("DayBoardPage", () => {
       for (let round = 0; round < 6; round += 1) await act(async () => { await Promise.resolve(); });
       const announcer = container.querySelector(".dayboard-announcer");
       expect(announcer?.getAttribute("aria-live")).toBe("polite");
-      expect(announcer?.textContent).toMatch(/^Take now: .*waiting 3 min$/u);
+      expect(announcer?.textContent).toMatch(/^Take now: .*waiting 3\u00a0min$/u);
       // Two minutes pass: the visible line moves on, the announcement does not.
       await act(async () => { await vi.advanceTimersByTimeAsync(125_000); });
-      expect(container.querySelector(".dayboard-next-line")?.textContent).toMatch(/waiting [45] min$/u);
-      expect(announcer?.textContent).toMatch(/waiting 3 min$/u);
+      expect(container.querySelector(".dayboard-next-line")?.textContent).toMatch(/waiting [45]\u00a0min$/u);
+      expect(announcer?.textContent).toMatch(/waiting 3\u00a0min$/u);
     } finally {
       vi.useRealTimers();
     }
@@ -746,7 +746,7 @@ describe("DayBoardPage", () => {
     expect(screen.queryByRole("button", { name: "Take it" })).toBeNull();
     const rail = screen.getByRole("complementary", { name: "Unclaimed requests" });
     expect(within(rail).getByText("Today’s requests.")).toBeTruthy();
-    fireEvent.click(within(rail).getByRole("button", { name: /× 10 · Grand Hall · waiting 3 min$/u }));
+    fireEvent.click(within(rail).getByRole("button", { name: /× 10 · Grand Hall · waiting 3\u00a0min$/u }));
     expect(screen.getByRole("button", { name: "Today", pressed: true })).toBeTruthy();
     expect(await screen.findByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeTruthy();
   });
@@ -763,7 +763,7 @@ describe("DayBoardPage", () => {
     expect(slab.querySelector(".dayboard-ring")).toBeNull();
     const next = container.querySelector(".dayboard-next");
     expect(next?.querySelector(".dayboard-next-label")?.textContent).toBe("Take now");
-    expect(next?.querySelector(".dayboard-next-line")?.textContent).toBe("Chairs × 10 · Grand Hall · waiting 3 min");
+    expect(next?.querySelector(".dayboard-next-line")?.textContent).toBe("Chairs × 10 · Grand Hall · waiting 3\u00a0min");
     // The line's one action is Take it; it is not repeated on the panel.
     const rail = screen.getByRole("complementary", { name: "Unclaimed requests" });
     expect(within(rail).queryByRole("button", { name: /Chairs × 10/u })).toBeNull();
@@ -809,7 +809,7 @@ describe("DayBoardPage", () => {
     renderWithRequests(requestsLane([request], { move }));
     await screen.findByText("Chamber dinner");
     expect(screen.queryByRole("button", { name: "Take it" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Chairs × 10 · Grand Hall · waiting 3 min" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chairs × 10 · Grand Hall · waiting 3\u00a0min" }));
     expect(screen.getByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeTruthy();
     expect(move).not.toHaveBeenCalled();
   });
@@ -827,16 +827,16 @@ describe("DayBoardPage", () => {
     const { container } = renderWithRequests(lane);
     await screen.findByText("Chamber dinner");
     // The oldest urgent one is the next action.
-    expect(container.querySelector(".dayboard-next-line")?.textContent).toBe("Cleaning · Grand Hall · waiting 4 min");
+    expect(container.querySelector(".dayboard-next-line")?.textContent).toBe("Cleaning · Grand Hall · waiting 4\u00a0min");
     const rail = screen.getByRole("complementary", { name: "Unclaimed requests" });
     expect(within(rail).getByRole("heading", { name: "Unclaimed requests" })).toBeTruthy();
     expect(within(rail).getByText("4 waiting")).toBeTruthy();
     const items = (): string[] => within(rail).getAllByRole("listitem").map((item) => item.textContent ?? "");
     // Urgent first while one remains, then the longest wait; never the one above.
     expect(items()).toEqual([
-      "Urgent Chairs × 6 · Grand Hall · waiting 2 min",
-      "Sound and screens · Grand Hall · waiting 9 min",
-      "Tables × 2 · Grand Hall · waiting 5 min",
+      "Urgent Chairs × 6 · Grand Hall · waiting 2\u00a0min",
+      "Sound and screens · Grand Hall · waiting 9\u00a0min",
+      "Tables × 2 · Grand Hall · waiting 5\u00a0min",
     ]);
     expect(within(rail).getByText("urgent first, then the longest wait")).toBeTruthy();
     cleanup();
@@ -850,7 +850,7 @@ describe("DayBoardPage", () => {
     await screen.findByText("Chamber dinner");
     const calm = screen.getByRole("complementary", { name: "Unclaimed requests" });
     expect(within(calm).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Sound and screens · Grand Hall · waiting 9 min", "Tables × 2 · Grand Hall · waiting 5 min",
+      "Sound and screens · Grand Hall · waiting 9\u00a0min", "Tables × 2 · Grand Hall · waiting 5\u00a0min",
     ]);
     expect(within(calm).getByText("longest wait first")).toBeTruthy();
   });
@@ -1539,7 +1539,7 @@ describe("DayBoardPage", () => {
       const title = screen.getByRole("heading", { level: 1, name: "The Day Board" });
       expect(title.className).toContain("dayboard-sr");
       const sentence = container.querySelector(".dayboard-summary");
-      expect(sentence?.textContent).toBe("One request has no one on it, waiting 7 min. One function is live.");
+      expect(sentence?.textContent).toBe("One request has no one on it, waiting 7\u00a0min. One function is live.");
       expect(sentence?.querySelector("strong[data-tone='copper']")?.textContent).toBe("One request");
       // The day controls and how fresh the day is sit on the overline's line.
       const row = overline?.parentElement;
@@ -1658,7 +1658,7 @@ describe("DayBoardPage", () => {
     const lateBar = await screen.findByRole("button", { name: /^Late bar,/u });
     expect(lateBar.className).toContain("is-line");
     expect(within(lateBar).getByText("Turn-round 5 min · needs 1 h")).toBeTruthy();
-    expect(lateBar.getAttribute("aria-label")).toContain(", Turn-round 5 min · needs 1 h");
+    expect(lateBar.getAttribute("aria-label")).toContain(", Turn-round 5\u00a0min · needs 1\u00a0h");
     cleanup();
 
     // The Diary holds the pair blocking: the line says why, in its words.
@@ -1778,7 +1778,7 @@ describe("DayBoardPage", () => {
     // Nothing opens on the wall: the counts are words, and so is the next action.
     expect([...(band?.querySelectorAll(".dayboard-count") ?? [])].map((count) => count.textContent)).toEqual(["1 live", "1 still to come"]);
     expect(band?.querySelector(".dayboard-next-label")?.textContent).toBe("URGENT");
-    expect(band?.querySelector(".dayboard-next-line")?.textContent).toBe("Chairs × 10 · Grand Hall · waiting 7 min");
+    expect(band?.querySelector(".dayboard-next-line")?.textContent).toBe("Chairs × 10 · Grand Hall · waiting 7\u00a0min");
     expect(within(band as HTMLElement).queryByRole("button")).toBeNull();
     // The card says the room, what it is doing and then what; no request is counted there.
     const room = screen.getByRole("region", { name: "Grand Hall" });

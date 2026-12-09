@@ -317,10 +317,10 @@ try {
   // by CSS; the words themselves are what matter.
   const text = await page.locator(".dayboard").evaluate((board) => board.textContent ?? "");
 
-  check("live verb", /LIVE · \d+ (?:min|h(?: \d{2})?) elapsed/u.test(text));
-  check("guests-due verb", /Guests · \d+ min/u.test(text));
-  check("organisers-due verb", /Organisers · \d+ min/u.test(text));
-  check("doors-soon verb", /Doors · \d+ min/u.test(text));
+  check("live verb", /LIVE · \d+\u00a0(?:min|h(?:\u00a0\d{2})?) elapsed/u.test(text));
+  check("guests-due verb", /Guests · \d+\u00a0min/u.test(text));
+  check("organisers-due verb", /Organisers · \d+\u00a0min/u.test(text));
+  check("doors-soon verb", /Doors · \d+\u00a0min/u.test(text));
   check("scheduled verb", /Scheduled \d{1,2}:\d{2}/u.test(text));
   check("done verb", /Ended \d{1,2}:\d{2}/u.test(text));
   check("exception verb says why", /Changeover at risk · /u.test(text));
@@ -343,7 +343,7 @@ try {
   check("a card says what comes then", /^then \d{2}:\d{2} · Turnover pair A$/u.test((await saloon.locator(".dayboard-then").innerText()).trim()));
   check("a card says why it is at risk when what is at risk comes later", /this changeover needs 60/u.test(await saloon.locator(".dayboard-room-why").innerText()));
   // A short turn-round is said in words under All of today.
-  check("a short turn-round says how long it has and what the rule needs", /Turn-round 30 min · needs 1 h/u.test(text));
+  check("a short turn-round says how long it has and what the rule needs", /Turn-round 30\u00a0min · needs 1\u00a0h/u.test(text));
   const laterAtRisk = page.locator(".dayboard-slab.is-line", { hasText: "Turnover pair B" });
   check("a later function at risk says why on its line, and in the words a screen reader hears", (await laterAtRisk.count()) === 1
     && /this changeover needs 60/u.test(await laterAtRisk.innerText())

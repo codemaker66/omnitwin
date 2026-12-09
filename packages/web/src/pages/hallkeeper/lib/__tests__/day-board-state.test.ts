@@ -134,7 +134,7 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
     expect(slot.state).toBe("organisers-due");
     expect(slot.tone).toBe("green");
     expect(slot.motion).toBe("breath-4s");
-    expect(slot.countdown).toBe("Organisers · 45 min");
+    expect(slot.countdown).toBe("Organisers · 45\u00a0min");
   });
 
   it("once setup has begun the verb says so and names the doors", () => {
@@ -159,7 +159,7 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
     expect(slot.state).toBe("guests-due");
     expect(slot.tone).toBe("amber");
     expect(slot.motion).toBe("breath-3s");
-    expect(slot.countdown).toBe("Guests · 28 min");
+    expect(slot.countdown).toBe("Guests · 28\u00a0min");
   });
 
   it("imminent: inside 10 min of doors the amber deepens and the breath quickens", () => {
@@ -169,7 +169,7 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
     expect(slot.state).toBe("imminent");
     expect(slot.tone).toBe("amber-deep");
     expect(slot.motion).toBe("breath-2s");
-    expect(slot.countdown).toBe("Doors · 9 min");
+    expect(slot.countdown).toBe("Doors · 9\u00a0min");
   });
 
   it("live: the house ink, calm, the room's heartbeat, with time elapsed", () => {
@@ -180,7 +180,7 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
     expect(slot.tone).toBe("live");
     expect(slot.motion).toBe("live-breath");
     expect(slot.icon).toBe("radio");
-    expect(slot.countdown).toBe("LIVE · 1 h 12 elapsed");
+    expect(slot.countdown).toBe("LIVE · 1\u00a0h\u00a012 elapsed");
   });
 
   it("clear-down: sage and still, for the venue's turnaround after the end", () => {
@@ -191,7 +191,7 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
     expect(slot.state).toBe("clear-down");
     expect(slot.tone).toBe("sage");
     expect(slot.motion).toBe("none");
-    expect(slot.countdown).toBe("Clear-down · 50 min");
+    expect(slot.countdown).toBe("Clear-down · 50\u00a0min");
     expect(slot.segments.turnaroundMinutes).toBe(90);
     expect(slot.segments.clearDownEndsAtMs).toBe(NOW + 50 * MIN);
   });
@@ -221,7 +221,7 @@ describe("deriveDayBoard — the ramp, in Blake's words", () => {
     // The second booking's setup phase opens at +10; the first's clear-down ends there, not at +50.
     const first = deriveDayBoard(response, NOW).lanes[0]?.slots[0];
     expect(first?.segments.clearDownEndsAtMs).toBe(NOW + 10 * MIN);
-    expect(first?.countdown).toBe("Clear-down · 10 min");
+    expect(first?.countdown).toBe("Clear-down · 10\u00a0min");
   });
 });
 
@@ -467,11 +467,11 @@ describe("deriveDayBoard — shape and hygiene", () => {
   });
 
   it("says durations the way the house does", () => {
-    expect(formatMinutes(0)).toBe("0 min");
-    expect(formatMinutes(48)).toBe("48 min");
-    expect(formatMinutes(60)).toBe("1 h");
-    expect(formatMinutes(72)).toBe("1 h 12");
-    expect(formatMinutes(125)).toBe("2 h 05");
+    expect(formatMinutes(0)).toBe("0\u00a0min");
+    expect(formatMinutes(48)).toBe("48\u00a0min");
+    expect(formatMinutes(60)).toBe("1\u00a0h");
+    expect(formatMinutes(72)).toBe("1\u00a0h\u00a012");
+    expect(formatMinutes(125)).toBe("2\u00a0h\u00a005");
   });
 
   it("holds across the clocks going back: a booking over the October fold keeps its real length", () => {
@@ -482,7 +482,7 @@ describe("deriveDayBoard — shape and hygiene", () => {
     response.range = { from: "2026-10-23T23:00:00.000Z", to: "2026-10-25T00:00:00.000Z" };
     response.entries = [booking(0, 0, { startsAt: new Date(starts).toISOString(), endsAt: new Date(ends).toISOString() })];
     const slot = soleSlot(response, starts + 72 * MIN);
-    expect(slot.countdown).toBe("LIVE · 1 h 12 elapsed");
+    expect(slot.countdown).toBe("LIVE · 1\u00a0h\u00a012 elapsed");
     // The wall shows two hours between the ends; three passed. The verb
     // counts the real ones; the range reads the wall, as the sheet does.
     expect(slot.timeRange).toBe("01:30 – 03:30");
@@ -590,11 +590,11 @@ describe("the UNOWNED rail and the next action", () => {
       request({ id: "owned", state: "accepted", ownerUserId: "u1", ownerName: "Elaine" }),
     ]);
     expect(board.unowned.map((item) => item.id)).toEqual(["now-new", "routine-old"]);
-    expect(board.unowned[0]?.line).toBe("Chairs × 10 · Saloon · waiting 3 min");
+    expect(board.unowned[0]?.line).toBe("Chairs × 10 · Saloon · waiting 3\u00a0min");
     // Urgent says so in capitals before the words; the line says both, once.
     expect(board.nextAction).toEqual({
-      kind: "request", label: "URGENT", words: "Chairs × 10 · Saloon · waiting 3 min", urgent: true,
-      line: "URGENT: Chairs × 10 · Saloon · waiting 3 min", bookingId: BOOKING_2, requestId: "now-new",
+      kind: "request", label: "URGENT", words: "Chairs × 10 · Saloon · waiting 3\u00a0min", urgent: true,
+      line: "URGENT: Chairs × 10 · Saloon · waiting 3\u00a0min", bookingId: BOOKING_2, requestId: "now-new",
     });
     // Without the urgent one, the oldest is taken now.
     const routine = deriveDayBoard(response, NOW, "Europe/London", [
@@ -608,11 +608,11 @@ describe("the UNOWNED rail and the next action", () => {
     const response = baseResponse();
     response.entries = [booking(200, 400), booking(9, 100, { id: BOOKING_2, spaceId: SALOON })];
     expect(deriveDayBoard(response, NOW).nextAction).toEqual({
-      kind: "slot", label: null, words: "Saloon · Doors · 9 min", urgent: false, line: "Saloon · Doors · 9 min", bookingId: BOOKING_2, requestId: null,
+      kind: "slot", label: null, words: "Saloon · Doors · 9\u00a0min", urgent: false, line: "Saloon · Doors · 9\u00a0min", bookingId: BOOKING_2, requestId: null,
     });
     const onlyLater = baseResponse();
     onlyLater.entries = [booking(200, 400)];
-    expect(deriveDayBoard(onlyLater, NOW).nextAction.line).toBe("Next: Grand Hall · Chamber dinner · setup 16:20 (3 h 20)");
+    expect(deriveDayBoard(onlyLater, NOW).nextAction.line).toBe("Next: Grand Hall · Chamber dinner · setup 16:20 (3\u00a0h\u00a020)");
     expect(deriveDayBoard(baseResponse(), NOW).nextAction).toEqual({ kind: "quiet", label: null, words: "Nothing scheduled.", urgent: false, line: "Nothing scheduled.", bookingId: null, requestId: null });
   });
 });
