@@ -78,7 +78,11 @@ room stands in for it and the rig recovers once:
   arrived nor further than 0.1 mm from where its opening placed it (moved by
   anything: a hand, a glide, the hall's stage). The first half also covers a room
   whose opening was skipped while Walk, a person's-eye view or a tour held the
-  camera. A room whose capture fails as it opens counts as unmoved.
+  camera. A room whose capture fails as it opens counts as unmoved. A failure
+  whose key comes back (the Grand Hall's layer choice clears it on Model and
+  brings it back on Capture) finds the camera where the first overview left it,
+  or where the ordinary reach pulled it in meanwhile: that counts as moved, so the
+  view stays and only the reach is given again.
 - What counts as a person's move: a change of the controls only while the orbit's
   own gesture or its settle is under way (from the controls' start, or the touch
   arbiter's orbit or pinch, until the rig's settle timer ends it, or Walk or a

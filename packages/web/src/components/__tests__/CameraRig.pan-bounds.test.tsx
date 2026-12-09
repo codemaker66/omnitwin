@@ -1215,6 +1215,21 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     }
   });
 
+  it("keeps the view a failure's key comes back to: the rig's own overview counts as moved, and only the reach is given again", () => {
+    // The Grand Hall's layer choice clears the key on Model and brings it back on Capture.
+    const rerender = mount(true);
+    framesUntilRest(400);
+    expectOverviewPlaced(rerender);
+    rerender(<CameraRig dimensions={dimensions} smoothControls />);
+    framesUntilRest(400);
+    const between = camera().position.clone();
+    const again = overviewReach();
+    failCapture(rerender);
+    framesUntilRest(400);
+    expect(camera().position.distanceTo(between), "the key came back: the view it has stays").toBeLessThan(1e-9);
+    expectReachGiven(again);
+  });
+
   it("leaves the view to a finger held on the canvas while the touch arbiter still decides: the held pointer is the hand", () => {
     const rerender = mount(true);
     framesUntilRest(400);
