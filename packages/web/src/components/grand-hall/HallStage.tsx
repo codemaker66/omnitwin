@@ -18,11 +18,11 @@
 //     A click of the right button is not a drag: it puts the card in hand
 //     down (lib/right-click-put-down.ts), and the picture does not stir.
 //   - A camera a hand moved, or is on, before the stage was drawn (while a
-//     capture showed, which then failed) is left to it: HallViewHand watches
-//     the view from when the HUD's scene code arrives and ends Room as the
-//     view when a hand moves the camera; with a hand on the view as the stage
-//     is drawn, the stage passes over its arrival, and does not take the
-//     camera once the hand has gone.
+//     capture showed, which then failed) is left to it: HallViewHand, handed
+//     in by the HUD's room, watches the view from the room's first frame and
+//     ends Room as the view when a hand moves the camera; with a hand on the
+//     view as the stage is drawn, the stage passes over its arrival, and does
+//     not take the camera once the hand has gone.
 //
 // The orbit's own limits are left alone but one: level is past its lowest
 // angle, so that limit is opened while the stage is held and closed again as

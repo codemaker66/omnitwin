@@ -298,13 +298,22 @@ const WHEEL_INTERACTION_SETTLE_MS = 450;
  * system (room geometry, furniture, selection, markup, circulation, camera).
  * Extracted from App so the planner cockpit can host it in its stage cell.
  */
-export function PlannerScene({ inCanvas }: {
+export function PlannerScene({ inCanvas, viewWatch }: {
   /**
    * Mounted inside the canvas beside the editing systems: the new chrome's
    * screen anchors (its caption follows its piece), handed in by its
    * RoomStage so today's planner never loads them (T-671 slice 11′).
    */
   readonly inCanvas?: ReactNode;
+  /**
+   * The HUD's watch on the hall's view (T-829), handed in by the HUD's own
+   * room, whose code arrives before there is a canvas to touch: so it watches
+   * from the room's first frame, however late the HUD's scene code (and the
+   * stage in it) arrives. Mounted after the rig, whose frame must run first,
+   * in the real hall while the HUD asks for the stage, and away while a
+   * frozen layout preview or the Grand Assembly has the camera.
+   */
+  readonly viewWatch?: ReactNode;
 }): ReactElement {
   const space = useEditorStore((s) => s.space);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
@@ -790,7 +799,7 @@ export function PlannerScene({ inCanvas }: {
             onOpeningPose={realHall ? markHallOpeningPose : undefined}
             captureUnavailableKey={captureFailed && captureInUse ? `${arrivalKey ?? "unassigned"}:${splatUrls.join("|")}` : null} />
           {/* From the room's opening, before the stage can be drawn: a hand that takes the camera keeps it (T-829). */}
-          {realHall && hallStageAsked && !timelinePreviewActive && !assemblyCamera && hudScene !== null && <hudScene.HallViewHand />}
+          {realHall && hallStageAsked && !timelinePreviewActive && !assemblyCamera && viewWatch}
           {/* After the rig: it sets the lens and squares the camera up once the rig has moved it. */}
           {hallStage && hudScene !== null && <hudScene.HallStage />}
           {walkMode && interiorWalk !== null && !walkCameraDisabled && (!captureFailed || !captureInUse) && (

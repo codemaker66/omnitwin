@@ -1,5 +1,6 @@
 import { type ReactElement } from "react";
 import { PlannerScene } from "../editor/PlannerScene.js";
+import { HallViewHand } from "../grand-hall/HallViewHand.js";
 import { MarkupPersistence } from "../MarkupPersistence.js";
 import { usePlannerRoomDimensions } from "../../hooks/use-planner-room-dimensions.js";
 
@@ -13,13 +14,18 @@ import { usePlannerRoomDimensions } from "../../hooks/use-planner-room-dimension
 // This screen says a chosen piece's verbs once, on the shelf, and marks the
 // piece on the floor (the design note, "Each fact is said once"), so it
 // frames the scene itself: the scene, and nothing over it.
+//
+// It hands the scene the watch on the hall's view (T-829). The HUD's code
+// arrives before there is a canvas to touch, so the watch sees every hand from
+// the room's first frame; the stage, in the HUD's scene code fetched later,
+// asks it whenever it arrives.
 // ---------------------------------------------------------------------------
 
 export function HudRoom(): ReactElement {
   usePlannerRoomDimensions();
   return (
     <div className="hud-room-stage venviewer-planner-shell" data-testid="planner-hud-room">
-      <PlannerScene />
+      <PlannerScene viewWatch={<HallViewHand />} />
       <MarkupPersistence />
     </div>
   );

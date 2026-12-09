@@ -1,14 +1,16 @@
 // ---------------------------------------------------------------------------
 // HallViewHand — a hand on the hall's view, watched before the stage is drawn
 //
-// Mounted for a planner screen that asked for the stage (hall-view-store
-// `stage`) once the HUD's scene code has arrived (fetched as that screen asks
-// for the stage, normally with the room's opening), whether or not the stage
-// can be held yet; absent during a frozen layout preview and the Grand
-// Assembly, which have the camera. HallStage itself is mounted only once the
-// modelled hall is drawn (components/editor/PlannerScene.tsx): after a capture
-// fails, that can be long after a hand took the camera (T-829). This watches
-// the view for the stage:
+// Handed to the scene by the HUD's room (planner-hud/HudRoom.tsx), whose code
+// arrives before there is a canvas to touch, and mounted after the rig from
+// the room's first frame while the screen asks for the stage (hall-view-store
+// `stage`), whether or not the stage can be held yet, and however late the
+// HUD's scene code (with the stage in it) arrives; absent during a frozen
+// layout preview and the Grand Assembly, which have the camera. HallStage
+// itself is mounted only once the modelled hall is drawn and that code is in
+// (components/editor/PlannerScene.tsx): after a capture fails, that can be
+// long after a hand took the camera (T-829). This watches the view for the
+// stage:
 //
 //   - A person moving the camera ends the named view (hall-view-store
 //     `activePreset`), as the stage's own hand does once it is there: the
