@@ -76,6 +76,26 @@ function rateFieldMinor(text: string): number | null {
   return parsePoundsToMinor(pounds);
 }
 
+/**
+ * What a rate's text may still be on its way to: one more digit, two or
+ * three for a thousands group, or the second "p" of "pp". With these, every
+ * proper beginning of a text the field reads is itself read or completed by
+ * one of them ("£" and "." by a digit, "2," by "000", "2,8" by "00", "45p" by
+ * "p"); without any one of them that stops being so.
+ */
+const FIGURE_ENDINGS = ["0", "00", "000", "p"] as const;
+
+/**
+ * Whether text that stands for no amount is still on its way to a figure:
+ * one of FIGURE_ENDINGS added would make it read ("2,8" on the way to
+ * "2,800"). The field already reads "42." as a figure in progress; this
+ * extends that to text that cannot be read yet. It is judged by the reader
+ * itself, so there is no second grammar to drift from it.
+ */
+function isFigureInProgress(text: string): boolean {
+  return rateFieldMinor(text) === null && FIGURE_ENDINGS.some((ending) => rateFieldMinor(`${text}${ending}`) !== null);
+}
+
 /** What the line under a rate field says while its text stands for no
  *  amount: the rate the totals use, and the form the field reads. */
 function unreadRateWords(minor: number): string {
@@ -97,7 +117,10 @@ function unreadRateWords(minor: number): string {
  * Text that stands for no amount is shown as such: the field is marked
  * invalid (an amber border) and a line under it, which the field names as its
  * description, says which rate the totals use. The line is not a live region,
- * so it is not read out on every key.
+ * so it is not read out on every key. While the field has focus, text still on
+ * its way to a figure (isFigureInProgress: "2,8", "£", "45p") is not marked,
+ * so typing a good figure never flashes the mark; it still counts no amount,
+ * so the totals keep the rate the edit began with, as for any unread text.
  */
 function RateField({
   label, minor, onMinor, testId,
@@ -130,7 +153,7 @@ function RateField({
   };
   const typedMinor = typed === null ? null : rateFieldMinor(typed);
   const showTyped = typed !== null && (typedMinor === null || typedMinor === minor);
-  const unread = showTyped && typedMinor === null;
+  const unread = showTyped && typedMinor === null && !isFigureInProgress(typed);
   return (
     <>
       <label className="lens-panel__field lens-panel__field--inline">

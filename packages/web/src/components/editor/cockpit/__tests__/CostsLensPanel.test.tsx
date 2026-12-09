@@ -203,7 +203,8 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     const stored = typeOver(field, "42,50");
     expect(stored).toEqual([400, 4200, 4500, 4500, 4500]);
     expect(field.value).toBe("42,50");
-    expect(field.getAttribute("aria-invalid")).toBe("true");
+    // "42,50" could still become "42,500", so while the field has focus it is not marked.
+    expect(field.getAttribute("aria-invalid")).toBeNull();
     fireEvent.blur(field);
     expect(field.value).toBe("45");
   });
@@ -268,11 +269,12 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
       }
     }
     // A sign, or text with no digit, stands for no figure: the rate is as the edit began.
+    // A lone pound sign or point is on its way to a figure, so it is not marked while focused.
     fireEvent.focus(field);
-    for (const typed of ["-3", "£", ".", "VAT"]) {
+    for (const [typed, mark] of [["-3", "true"], ["£", null], [".", null], ["VAT", "true"]] as const) {
       fireEvent.change(field, { target: { value: typed } });
       expect(hire(), typed).toBe(5500);
-      expect(field.getAttribute("aria-invalid"), typed).toBe("true");
+      expect(field.getAttribute("aria-invalid"), typed).toBe(mark);
     }
   });
 
@@ -280,9 +282,9 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
     const unreadable = [
-      "12:30", "19:00", "12/30", "9/12/26", "12/6/27", "40-50", "40–50", "45 to 50", "42p", "50p", "2k", "1.5k",
+      "12:30", "19:00", "12/30", "9/12/26", "12/6/27", "40-50", "40–50", "45 to 50", "2k", "1.5k",
       "-42", "-£42.50", "+45", "(42.50)", "€42.50", "$42.50", "1e3", "c.40", "3x42", "2800#", "£42.50 + £5",
-      "42.50\t10.00", "1\u00a0234", "1\u00a0234.56", "42 50", ".", "£",
+      "42.50\t10.00", "1\u00a0234", "1\u00a0234.56", "42 50",
       // A word after a space, whatever the word.
       "7.30 pm", "50 pence", "12 June", "45 euros", "2 thousand", "10 %", "120 guests", "3 nights",
       "2800 p.a.", "2800 inc VAT", "45 per head",
@@ -336,6 +338,96 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(invalid?.index ?? -1, "the marked rule comes after hover, so it wins").toBeGreaterThan(hover?.index ?? Number.MAX_SAFE_INTEGER);
     const tokens = readFileSync("src/styles/house-tokens.css", "utf8");
     expect(tokens, "the amber token is declared").toMatch(/--house-amber-lit:\s*#[0-9a-f]{6};/iu);
+  });
+
+  it("does not mark, while the field has focus, text still on its way to a figure, and counts it as it always has", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+    const figures = [
+      ["2,800", [200, 75000, 75000, 75000, 280000]],
+      ["£2,800", [75000, 200, 75000, 75000, 75000, 280000]],
+      ["12,345.50", [100, 1200, 75000, 75000, 75000, 1234500, 1234500, 1234550, 1234550]],
+      [".5", [75000, 50]],
+      ["£.5", [75000, 75000, 50]],
+      ["45pp", [400, 4500, 75000, 4500]],
+    ] as const;
+    for (const [figure, stored] of figures) {
+      fireEvent.focus(field);
+      const seen: number[] = [];
+      let first = true;
+      for (const key of figure) {
+        fireEvent.change(field, { target: { value: first ? key : `${field.value}${key}` } });
+        first = false;
+        seen.push(hire());
+        expect(field.getAttribute("aria-invalid"), field.value).toBeNull();
+        expect(field.getAttribute("aria-describedby"), field.value).toBeNull();
+        expect(screen.queryByTestId("cost-room-hire-unread"), field.value).toBeNull();
+      }
+      expect(seen, figure).toEqual(stored);
+      fireEvent.blur(field);
+      act(() => { useCostStore.getState().reset(); });
+    }
+  });
+
+  it("marks at once, while the field has focus, text that cannot become a figure", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    for (const pasted of ["12:", "12:30", "2,8000", "0,5", "2,80/hr", "-", "1,234,567,"]) {
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: pasted } });
+      expect(field.getAttribute("aria-invalid"), pasted).toBe("true");
+      expect(screen.getByTestId("cost-room-hire-unread").textContent, pasted).toBe("Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+      expect(useCostStore.getState().roomHireMinor, pasted).toBe(75000);
+      fireEvent.blur(field);
+    }
+    typeOver(field, "12", () => useCostStore.getState().roomHireMinor);
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.change(field, { target: { value: "12:" } });
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("reads 42. as 42 pounds, never marked", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    fireEvent.focus(field);
+    const seen: number[] = [];
+    let first = true;
+    for (const key of "42.") {
+      fireEvent.change(field, { target: { value: first ? key : `${field.value}${key}` } });
+      first = false;
+      seen.push(useCostStore.getState().roomHireMinor);
+      expect(field.getAttribute("aria-invalid"), field.value).toBeNull();
+    }
+    expect(seen).toEqual([400, 4200, 4200]);
+    fireEvent.blur(field);
+    expect(field.value).toBe("42");
+  });
+
+  it("never marks, while the field has focus, a proper beginning of a figure it reads", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const readable = [
+      "5", "45", "751", "2800", "12500", "1234567", "0", "42.5", "42.50", "0.5", ".5", ".50", "2800.00", "750.5", "42.",
+      "£45", "£42.50", "£2800", "£2,800", "£2,800.00", "£.50", "£ 45", "2,800", "1,250", "1,250.50", "12,500", "2,800.00",
+      "1,234,567", "10,000.5", "2,800.5", "9,999,999.99", "45/hr", "45 / hour", "2800/yr", "45/head", "45 + VAT", "45+VAT",
+      "2800 + VAT", "45+", "45/", "45pp", "45 pp", "45PP", "45 Pp", "55pp", "£55pp", "£45pp", "£2,800 + VAT", "£ 1,234,567.5 pp",
+    ];
+    const marked: string[] = [];
+    for (const figure of readable) {
+      fireEvent.focus(field);
+      let first = true;
+      for (const key of figure) {
+        fireEvent.change(field, { target: { value: first ? key : `${field.value}${key}` } });
+        first = false;
+        if (field.getAttribute("aria-invalid") !== null) marked.push(`${JSON.stringify(field.value)} of ${JSON.stringify(figure)}`);
+      }
+      expect(field.value, figure).toBe(figure);
+      fireEvent.blur(field);
+      expect(useCostStore.getState().roomHireMinor, figure).not.toBe(75000);
+      act(() => { useCostStore.getState().reset(); });
+    }
+    expect(marked).toEqual([]);
   });
 
   it("forgets where an edit began once the field is left", () => {
@@ -395,11 +487,19 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-catering");
     fireEvent.focus(field);
-    for (const pasted of ["abc", "45,00", "42.50p"]) {
+    for (const pasted of ["abc", "45,00x", "42.50px"]) {
       fireEvent.change(field, { target: { value: pasted } });
       expect(field.value).toBe(pasted);
       expect(field.getAttribute("aria-invalid")).toBe("true");
       expect(useCostStore.getState().cateringPerCoverMinor).toBe(4500);
+    }
+    // Text still on its way to a figure ("45,000", "42.50pp") counts nothing and is not marked while focused.
+    for (const pasted of ["45,00", "42.50p", "42p", "50p", "42,50", "£", "."]) {
+      fireEvent.change(field, { target: { value: pasted } });
+      expect(field.value, pasted).toBe(pasted);
+      expect(field.getAttribute("aria-invalid"), pasted).toBeNull();
+      expect(screen.queryByTestId("cost-catering-unread"), pasted).toBeNull();
+      expect(useCostStore.getState().cateringPerCoverMinor, pasted).toBe(4500);
     }
     fireEvent.change(field, { target: { value: "£42.50" } });
     expect(field.value).toBe("£42.50");
@@ -523,19 +623,19 @@ const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number
   ["2,800.00", { S: [28000000, 280000, 0], P: [75000, 280000, 0], D: [28000000, 280000, 0] }],
   ["1,234,567", { S: [123456700, 123456700, 0], P: [75000, 123456700, 0], D: [123456700, 123456700, 0] }],
   ["10,000.5", { S: [10000500, 1000050, 0], P: [75000, 1000050, 0], D: [10000500, 1000050, 0] }],
-  ["2,80", { S: [28000, 75000, 1], P: [75000, 75000, 1], D: [28000, 75000, 1] }],
-  ["28,00", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2,80", { S: [28000, 75000, 0], P: [75000, 75000, 0], D: [28000, 75000, 0] }],
+  ["28,00", { S: [280000, 75000, 0], P: [75000, 75000, 0], D: [280000, 75000, 0] }],
   ["2,8000", { S: [2800000, 75000, 1], P: [75000, 75000, 1], D: [2800000, 75000, 1] }],
-  ["2,800,", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
-  ["42,50", { S: [425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
+  ["2,800,", { S: [280000, 75000, 0], P: [75000, 75000, 0], D: [280000, 75000, 0] }],
+  ["42,50", { S: [425000, 75000, 0], P: [75000, 75000, 0], D: [425000, 75000, 0] }],
   ["0,50", { S: [5000, 75000, 1], P: [75000, 75000, 1], D: [5000, 75000, 1] }],
-  ["42,5", { S: [42500, 75000, 1], P: [75000, 75000, 1], D: [42500, 75000, 1] }],
+  ["42,5", { S: [42500, 75000, 0], P: [75000, 75000, 0], D: [42500, 75000, 0] }],
   ["2 800", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
   ["45 ", { S: [4500, 4500, 0], P: [4500, 4500, 0], D: [4500, 4500, 0] }],
   [" 45", { S: [4500, 4500, 0], P: [4500, 4500, 0], D: [4500, 4500, 0] }],
   ["1 250.50", { S: [12505000, 75000, 1], P: [75000, 75000, 1], D: [12505000, 75000, 1] }],
-  ["45p", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
-  ["50p", { S: [5000, 75000, 1], P: [75000, 75000, 1], D: [5000, 75000, 1] }],
+  ["45p", { S: [4500, 75000, 0], P: [75000, 75000, 0], D: [4500, 75000, 0] }],
+  ["50p", { S: [5000, 75000, 0], P: [75000, 75000, 0], D: [5000, 75000, 0] }],
   ["55pp", { S: [5500, 5500, 0], P: [75000, 5500, 0], D: [5500, 5500, 0] }],
   ["£55pp", { S: [7505500, 5500, 0], P: [75000, 5500, 0], D: [5500, 5500, 0] }],
   ["2800+VAT", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
@@ -545,7 +645,7 @@ const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number
   ["2k", { S: [200, 75000, 1], P: [75000, 75000, 1], D: [200, 75000, 1] }],
   ["45/head", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
   ["10%", { S: [1000, 75000, 1], P: [75000, 75000, 1], D: [1000, 75000, 1] }],
-  ["2800p", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2800p", { S: [280000, 75000, 0], P: [75000, 75000, 0], D: [280000, 75000, 0] }],
   ["2800#", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
   ["2800+", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
   ["2800-", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
@@ -559,11 +659,11 @@ const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number
   ["2800=", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
   ["-45", { S: [7504500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
   ["+45", { S: [7504500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
-  ["£", { S: [75000, 75000, 1], P: [75000, 75000, 1], D: [0, 75000, 1] }],
-  [".", { S: [75000, 75000, 1], P: [75000, 75000, 1], D: [0, 75000, 1] }],
+  ["£", { S: [75000, 75000, 0], P: [75000, 75000, 0], D: [0, 75000, 0] }],
+  [".", { S: [75000, 75000, 0], P: [75000, 75000, 0], D: [0, 75000, 0] }],
   ["", { S: [0, 0, 0], P: [0, 0, 0], D: [0, 0, 0] }],
   [" ", { S: [0, 0, 0], P: [0, 0, 0], D: [0, 0, 0], E: [75000, 75000, 0] }],
-  ["p", { S: [75000, 75000, 1], P: [75000, 75000, 1], D: [0, 75000, 1], E: [75000, 75000, 1] }],
+  ["p", { S: [75000, 75000, 1], P: [75000, 75000, 1], D: [0, 75000, 1], E: [75000, 75000, 0] }],
   [",000", { E: [75000000, 75000000, 0] }],
   [".5.", { E: [750500, 75000, 1] }],
   ["#", { E: [75000, 75000, 1] }],
@@ -581,7 +681,7 @@ const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number
   ["42+20%", { S: [422000, 75000, 1], P: [75000, 75000, 1], D: [422000, 75000, 1] }],
   ["£42/30mins", { S: [750423000, 75000, 1], P: [75000, 75000, 1], D: [423000, 75000, 1] }],
   ["1e3", { S: [1300, 75000, 1], P: [75000, 75000, 1], D: [1300, 75000, 1] }],
-  ["42p", { S: [4200, 75000, 1], P: [75000, 75000, 1], D: [4200, 75000, 1] }],
+  ["42p", { S: [4200, 75000, 0], P: [75000, 75000, 0], D: [4200, 75000, 0] }],
   ["1.5k", { S: [1500, 75000, 1], P: [75000, 75000, 1], D: [1500, 75000, 1] }],
   ["£2.8k", { S: [7502800, 75000, 1], P: [75000, 75000, 1], D: [2800, 75000, 1] }],
   ["c.40", { S: [7504000, 75000, 1], P: [75000, 75000, 1], D: [4000, 75000, 1] }],
@@ -593,7 +693,7 @@ const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number
   ["$42.50", { S: [750425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
   ["€45", { S: [7504500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
   ["1.234,56", { S: [12345600, 75000, 1], P: [75000, 75000, 1], D: [12345600, 75000, 1] }],
-  ["12,50", { S: [125000, 75000, 1], P: [75000, 75000, 1], D: [125000, 75000, 1] }],
+  ["12,50", { S: [125000, 75000, 0], P: [75000, 75000, 0], D: [125000, 75000, 0] }],
   ["42 50", { S: [425000, 75000, 1], P: [75000, 75000, 1], D: [425000, 75000, 1] }],
   ["1 234", { S: [123400, 75000, 1], P: [75000, 75000, 1], D: [123400, 75000, 1] }],
   ["1\u00a0234", { S: [123400, 75000, 1], P: [75000, 75000, 1], D: [123400, 75000, 1] }],
@@ -877,7 +977,9 @@ describe("CostsLensPanel — a record of rates as staff might enter them, beside
         if (result.shown !== (entry === "E" ? `750${text}` : text) || result.marked !== (mark === 1) || result.line !== words) {
           misshown.push(`${row}: shows ${JSON.stringify(result.shown)}, ${result.marked ? "marked" : "unmarked"}, line ${JSON.stringify(result.line)}`);
         }
-        if ((kind === "written" && mark === 1) || ((kind === "refused" || kind === "owners") && mark === 0)) listedAgainstItsMark.push(row);
+        // A figure counted is never marked. Text that counts nothing is marked while focused unless it is
+        // still on its way to a figure ("2,80", "45p"), which is not marked until the field judges it.
+        if (kind === "written" && mark === 1) listedAgainstItsMark.push(row);
         if (expected === master) {
           tally.same += 1;
           if (kind !== undefined) listedButSame.push(row);
