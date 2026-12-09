@@ -531,6 +531,31 @@ describe("the arrows held down", () => {
     expect(arrowHeldOnTheView(), "a label for a checkbox opens no popup: the arrow stays on the view").toBe(true);
   });
 
+  it("lets every arrow go on the click that opens a label's picker: an auto-repeat between the press and the click is let go too", () => {
+    listen();
+    const around = document.createElement("label");
+    const chip = document.createElement("span");
+    const date = document.createElement("input");
+    date.type = "date";
+    around.append(chip, date);
+    document.body.append(around);
+    down("ArrowRight");
+    chip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(arrowKeyHeld(), "the press let it go").toBe(false);
+    down("ArrowRight", { repeat: true });
+    expect(arrowHeldOnTheView(), "its auto-repeat, before the click, records it again").toBe(true);
+    chip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(arrowKeyHeld(), "the click that opens the picker lets it go").toBe(false);
+    const plain = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    plain.append(box);
+    document.body.append(plain);
+    down("ArrowRight", { repeat: true });
+    plain.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(arrowHeldOnTheView(), "a click on a checkbox's label opens no popup: the arrow stays").toBe(true);
+  });
+
   it("counts an arrow that went to the view whatever else is held, and only while it is", () => {
     listen();
     down("ArrowLeft");

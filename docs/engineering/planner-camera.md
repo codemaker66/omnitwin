@@ -69,7 +69,8 @@ room stands in for it and the rig recovers once:
   has taken: no hand on the view (`lib/view-hand.ts`: a pointer pressed on the
   canvas, a wheel turned in the last 0.3 s, the camera's interaction flag or a
   piece dragged in from the catalogue; in the planner the scene holds that flag
-  for 0.45 s after each wheel tick, so there a wheel holds the view that long), no
+  for up to 0.45 s after each wheel tick, less where another of its timers lets it
+  go first, so there a wheel may hold the view that long), no
   arrow key held that went to the view (`lib/planner-keys.ts` decides at each
   keydown by whether its target owns the arrows, `focusOwnsArrows`, and
   `arrowHeldOnTheView` reads it: a pan or a nudge of what is selected counts, and,
@@ -78,15 +79,21 @@ room stands in for it and the rig recovers once:
   arrived nor further than 0.1 mm from where its opening placed it (moved by
   anything: a hand, a glide, the hall's stage). The first half also covers a room
   whose opening was skipped while Walk, a person's-eye view or a tour held the
-  camera. A room whose capture fails as it opens counts as unmoved. A failure
-  whose key comes back (the Grand Hall's layer choice clears it on Model and
-  brings it back on Capture) finds the camera where the first overview left it,
-  or where the ordinary reach pulled it in meanwhile: that counts as moved, so the
-  view stays and only the reach is given again.
+  camera. A room whose capture fails as it opens counts as unmoved. Should a
+  failure's key come back (no control brings it back today: the Grand Hall's
+  Capture button is off while its capture is unavailable), the camera stands where
+  the first overview left it, or where the ordinary reach pulled it in meanwhile:
+  that counts as moved, so the view stays and only the reach is given again.
+  A failure in the moment after Walk is left, while the scene still holds its
+  interaction flag after Walk's last wheel tick or look, reads that as a hand on
+  the view, so only the reach is given.
 - What counts as a person's move: a change of the controls only while the orbit's
   own gesture or its settle is under way (from the controls' start, or the touch
-  arbiter's orbit or pinch, until the rig's settle timer ends it, or Walk or a
-  suspension takes the camera), never merely while the cockpit's interaction flag
+  arbiter's orbit or pinch while the controls are on, until the rig's settle timer
+  ends it, or Walk or a suspension takes the camera; an orbit handed over while
+  the person's-eye view, a tour or a glide has the controls off moves none of the
+  orbit, and no end would come to close it), never merely while the cockpit's
+  interaction flag
   is on, which the scene also holds after a wheel tick or a button's release when
   the change may be the rig's own (Walk's restore, a room's opening); the wheel's
   zoom and the arrow pan only when they move the camera (not at a limit it already
@@ -95,8 +102,10 @@ room stands in for it and the rig recovers once:
   cutting to the overview).
 - The arrow record has two known limits. A select's or a picker's own popup takes
   the keys while it is open, so any key pressed on one (F4, Alt with an arrow,
-  Space and Enter open it from the keys) lets every held arrow go, and so does a
-  press on one or on a label for one; a native context menu that took a keyup
+  Space and Enter open it from the keys) lets every held arrow go, and so do a
+  press on one or on a label for one and the click after it (a label opens its
+  picker on the click, and an arrow's auto-repeat may come between); a native
+  context menu that took a keyup
   without the window losing focus would still leave its arrow held. Command's
   keyup lets every arrow go (macOS sends no keyup for a key let go under it), so
   an arrow still held through a tap of Command reads as let go until its next

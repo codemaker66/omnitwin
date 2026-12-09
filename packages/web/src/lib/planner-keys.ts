@@ -35,7 +35,7 @@ import { isLayoutTimelineMutationLocked } from "./layout-timeline-preview-lock.j
 // A select's or a picker's own popup takes the keys while it is open, so an
 // arrow let go inside it never sends its keyup here: any key pressed on one
 // (F4, Alt with an arrow, Space and Enter open it from the keys) lets every
-// arrow go, and so does a press on one or on a label for one.
+// arrow go, and so do a press on one or on a label for one and the click after it.
 // That record is kept in the capture phase, so a widget that stops a keyup
 // cannot hide the release; it is let go when the window loses focus and when
 // the listener goes, and Command's keyup lets go of every arrow, as macOS
@@ -211,8 +211,9 @@ function isKeyEvent(event: Event): event is KeyboardEvent {
  * Fields whose own popup takes the keys while it is open: a select, a date or
  * time picker. Keys open one (F4, Alt with an arrow, Space, Enter; on macOS an
  * arrow), and a key let go inside it never sends its keyup to the page. (A
- * colour field is not one: the room receives its arrows, and the planner has
- * none.)
+ * colour field's picker would count too, but it is left out on purpose: a
+ * colour field does not own the arrows, so a pan through one must count, and
+ * the planner has none.)
  */
 const POPUP_INPUT_TYPES = new Set(["date", "datetime-local", "month", "time", "week"]);
 
@@ -393,6 +394,15 @@ function onPointerDown(event: PointerEvent): void {
   if (pressOpensAPopup(event.target)) arrowsHeld.clear();
 }
 
+/**
+ * A label opens its field's picker on the click that follows its press (the sun dial's chip calls showPicker there),
+ * and a held arrow's auto-repeat in between records the arrow again: the click lets every arrow go too. It runs in the
+ * capture phase, before the label's own handler opens the picker.
+ */
+function onClick(event: MouseEvent): void {
+  if (pressOpensAPopup(event.target)) arrowsHeld.clear();
+}
+
 /** Whether a keyup lets go of this chord's key (Shift may have changed the character since). */
 function releases(chord: KeyChord, event: KeyboardEvent): boolean {
   if (chord.code !== undefined) return chord.code === event.code;
@@ -427,6 +437,7 @@ function syncListener(): void {
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("click", onClick, true);
   } else {
     window.removeEventListener("keydown", recordKeyDown, true);
     window.removeEventListener("keyup", recordKeyUp, true);
@@ -434,6 +445,7 @@ function syncListener(): void {
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("pointerdown", onPointerDown, true);
+    window.removeEventListener("click", onClick, true);
     arrowsHeld.clear();
     lastPointerPress = null;
     lastInputKeys = false;

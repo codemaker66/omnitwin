@@ -256,9 +256,10 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   useEffect(() => { movedSinceArrival.current = false; }, [stableDimensions]);
   /**
    * Whether the orbit's own gesture or its settle is under way: from the
-   * controls' start (or the touch arbiter's orbit or pinch) until the settle
-   * timer ends it, or another owner takes the camera (Walk, a suspension). Only
-   * then is a change of the controls a person's move. The cockpit's
+   * controls' start (or the touch arbiter's orbit or pinch, while the controls
+   * are on) until the settle timer ends it, or another owner takes the camera
+   * (Walk, a suspension). Only then is a change of the controls a person's move.
+   * The cockpit's
    * cameraInteractionActive is no proof of that: PlannerScene also holds it for a
    * moment after a wheel tick or a button's release, Walk's look included, when
    * the change may be the rig's own (Walk's restore, a room's opening) (T-806).
@@ -590,7 +591,9 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     // camera's only once the arbiter says orbit or pinch (below).
     if (touchOwnsFinger(useTouchGestureStore.getState().mode)) return;
     clearCameraInteractionTimer();
-    orbitGesture.current = true;
+    // Only an orbit the controls carry out is a person's: with the controls off (the person's-eye view, a tour, a
+    // glide) the arbiter's orbit moves none of the orbit, and no end would come to close the gesture.
+    if (controlsRef.current?.enabled !== false) orbitGesture.current = true;
     useCockpitStore.getState().setCameraInteractionActive(true);
   }, [clearCameraInteractionTimer]);
 

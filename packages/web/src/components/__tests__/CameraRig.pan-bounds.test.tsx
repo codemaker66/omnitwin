@@ -1216,7 +1216,8 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
   });
 
   it("keeps the view a failure's key comes back to: the rig's own overview counts as moved, and only the reach is given again", () => {
-    // The Grand Hall's layer choice clears the key on Model and brings it back on Capture.
+    // No control brings a failed key back today (the Grand Hall's Capture button is off while its capture is
+    // unavailable); should one, the rule stands: the view is kept.
     const rerender = mount(true);
     framesUntilRest(400);
     expectOverviewPlaced(rerender);
@@ -1292,17 +1293,28 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     pressAndLetGo();
     rerender(<CameraRig dimensions={dimensions} smoothControls suspended />);
     rerender(<CameraRig dimensions={dimensions} smoothControls />);
-    // Code moves the camera away and back: no person's move, and it ends where the room opened it.
-    act(() => {
-      camera().position.x += 1;
-      controls().update();
-      camera().position.x -= 1;
-      controls().update();
-    });
+    codeMoveAwayAndBack();
     act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
     framesUntilRest(400);
     expectOverviewPlaced(rerender);
   });
+
+  /**
+   * Code moves the view a metre aside and back (camera and aim together, so no angle or reach of the orbit's clamps it):
+   * changes no person made, ending where the room opened it, so only a stale gesture could count them.
+   */
+  function codeMoveAwayAndBack(): void {
+    const from = camera().position.clone();
+    act(() => {
+      camera().position.x += 1;
+      controls().target.x += 1;
+      controls().update();
+      camera().position.x -= 1;
+      controls().target.x -= 1;
+      controls().update();
+    });
+    expect(camera().position.distanceTo(from), "back where the room opened it").toBeLessThan(1e-9);
+  }
 
   it("places the overview after a press let go, its settle over, and a later code move away and back: the orbit's gesture ends with its settle", () => {
     const rerender = mount(true);
@@ -1310,12 +1322,7 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     pressAndLetGo();
     act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
     expect(useCockpitStore.getState().cameraInteractionActive, "the settle is over").toBe(false);
-    act(() => {
-      camera().position.x += 1;
-      controls().update();
-      camera().position.x -= 1;
-      controls().update();
-    });
+    codeMoveAwayAndBack();
     framesUntilRest(400);
     expectOverviewPlaced(rerender);
   });
@@ -1425,6 +1432,60 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     pressArrow("ArrowRight", 12);
     coastOut();
     expect(controls().target.distanceTo(stood), "held still on the bound it stands beyond").toBeLessThan(1e-9);
+    failNextRoomLater(rerender);
+    expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
+  });
+
+  it("leaves a camera a finger turned once the touch arbiter handed it the orbit: the arbiter's orbit is a person's move", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    arriveUnderWalk(rerender);
+    const FINGER: PointerInit = { pointerId: 9, pointerType: "touch", button: 0, buttons: 1 };
+    act(() => { useTouchGestureStore.setState({ mode: "pending" }); });
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", FINGER, 700, 500)); });
+    try {
+      expect(useCockpitStore.getState().cameraInteractionActive, "the arbiter holds the finger").toBe(false);
+      // The finger turns out to be looking round: the arbiter hands the orbit over, and it turns as the finger moves.
+      act(() => { useTouchGestureStore.setState({ mode: "orbit" }); });
+      for (let step = 1; step <= 6; step++) {
+        act(() => { document.dispatchEvent(pointer("pointermove", FINGER, 700 - step * 20, 500)); });
+        frame();
+      }
+    } finally {
+      act(() => {
+        document.dispatchEvent(pointer("pointerup", { ...FINGER, buttons: 0 }, 580, 500));
+        window.dispatchEvent(pointer("pointerup", { ...FINGER, buttons: 0 }, 580, 500));
+      });
+      act(() => { useTouchGestureStore.setState({ mode: "idle" }); });
+    }
+    coastOut();
+    const at = camera().position.clone();
+    failNextRoomLater(rerender);
+    expect(camera().position.distanceTo(at), "the finger turned it: it stays").toBeLessThan(1e-9);
+  });
+
+  it("places the overview after a person's-eye view held through a finger's look and a room's arrival is left: an orbit the controls could not carry out is no person's move", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    // A saved viewpoint: the person's-eye view takes the camera, and the orbit is off.
+    chooseSavedView({ ...hopFromHere("eye"), kind: "reference" });
+    for (let index = 0; index < 600 && useBookmarkStore.getState().transition !== null; index++) frame();
+    framesUntilRest(400);
+    expect(controls().enabled, "the person's-eye view has the camera: the orbit is off").toBe(false);
+    // A finger looks round there: the arbiter hands it the orbit, which the controls, off, never see start or end.
+    const FINGER: PointerInit = { pointerId: 9, pointerType: "touch", button: 0, buttons: 1 };
+    act(() => { useTouchGestureStore.setState({ mode: "pending" }); });
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", FINGER, 700, 500)); });
+    act(() => { useTouchGestureStore.setState({ mode: "orbit" }); });
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...FINGER, buttons: 0 }, 700, 500)); });
+    act(() => { useTouchGestureStore.setState({ mode: "idle" }); });
+    // The planner's scene lets its interaction flag go a moment after the lift.
+    act(() => { useCockpitStore.getState().setCameraInteractionActive(false); });
+    // The next room arrives while the person's-eye view still holds the camera, and Escape then leaves that view.
+    rerender(<CameraRig dimensions={NEXT} smoothControls />);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })); });
+    expect(useBookmarkStore.getState().activeReferenceId, "Escape left the person's-eye view").toBeNull();
+    framesUntilRest(400);
     failNextRoomLater(rerender);
     expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
   });
