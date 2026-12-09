@@ -71,10 +71,30 @@ const ENQUIRY_CHUNK_BUDGET_GZIP_BYTES = 2_560;
 // batch's later voices; R117, a batch anchored again at every use while the clock is stopped) measured 33,631 B
 // (Worker 11,773, driver 21,858): +84 B, with 161 B of headroom.
 // Of the driver's 21,858 B, 1,377 B are Rollup's 81 hoisted bare imports of chunks the planner has loaded
-// already (output.hoistTransitiveImports, a global setting left alone here). Growth past 33 KB needs a
-// new ruling.
+// already (output.hoistTransitiveImports, a global setting left alone here; T-827 is to remove them, about
+// 1.4 KB, as its own measured change across every lazy chunk).
+// The master merge of 8 Dec 2026 (49172d61) measured 33,654 B (Worker 11,773, driver 21,881), 138 B under it.
+// R141 (the release lead, 8 Dec 2026) set the budget at 34,048 B (33.25 KiB) with #485, for the correctness fixes
+// the review of #485 and the lead's rulings required. Each commit was built on its own; the Worker stayed 11,773 B.
+// Fix round 8, 33,654 -> 33,871 B (+217 B):
+//   R118 and R129, a voice dropped past its slot + 45 ms, and the tap's times: +48 B;
+//   R119 and R122, the context and the Worker run only while sound may play, and a broken Worker made again: +101 B;
+//   R120, R125 and R127, one render ahead per class per pickup, a finished voice's queued render cancelled: -8 B;
+//   R121, Trades Hall's surveyed rooms heard only in Trades Hall (the venue keying): +80 B;
+//   R123, a failed driver load tried once more: -4 B.
+// Fix round 8b, 33,871 -> 33,976 B (+105 B):
+//   R132, R135, N2 and N4, lateness judged at a voice's start less its frame's lead, and the frame lead on the tap: +21 B;
+//   R133, R136, N1, N5 and N6, scheduled sounds stopped before a suspension, and arming on a real key: +26 B;
+//   R134 and N8, one render ahead per class per carry gesture: +60 B;
+//   R140, each voice held to its own aim or 0.25 s (in the registry; a hashed name moved): -2 B.
+// Fix round 8c: R142, no two voices of a batch closer than R113's stagger, is in the registry alone: 33,971 B
+// (a hashed name moved: -5 B).
+// The ratchet (R141): when T-827 lands, this budget drops by T-827's measured saving.
+// The registry's own chunk, outside this budget, went from 7,689 B to 7,880 B over fix round 8, then to 8,013 B
+// over fix round 8b and 8,092 B with R142.
+// Growth past 34,048 B needs a new ruling with the same evidence.
 const SET_DOWN_WORKER_CHUNK = /^set-down\.worker-[\w-]{8}\.js$/u;
-const SET_DOWN_TOTAL_BUDGET_GZIP_BYTES = 33 * 1024;
+const SET_DOWN_TOTAL_BUDGET_GZIP_BYTES = 34_048;
 
 /**
  * The chunks a built chunk imports statically, in every form Rollup writes:
@@ -205,10 +225,10 @@ describe("twin chunk budgets", () => {
 
   // The set-down sound (T-700): the engine and its data load lazily with the
   // planner, in two chunks, which together stay within the plan's budget for
-  // "engine and data", 33 KB gzip (R101, R103, R106). The Worker's chunk renders
+  // "engine and data", 34,048 B gzip (R101, R103, R106, R141). The Worker's chunk renders
   // every set-down and tail; the driver's is the scene's half, imported at the
   // planner's first idle (R78). Growth past the budget needs a new ruling.
-  it.skipIf(!hasTwinBuild)("keeps the set-down engine's Worker chunk and its driver's chunk within 33 KB gzip together", async () => {
+  it.skipIf(!hasTwinBuild)("keeps the set-down engine's Worker chunk and its driver's chunk within 34,048 B gzip together", async () => {
     const workers = readdirSync(ASSETS_DIR).filter((name) => SET_DOWN_WORKER_CHUNK.test(name));
     const drivers = jsChunks("set-down-driver");
     // Exactly one of each: with none the module has moved, and this would measure nothing.
@@ -222,6 +242,16 @@ describe("twin chunk budgets", () => {
       totalGzippedBytes,
       `${[...workers, ...drivers].join(" + ")} must stay within the set-down engine's gzip budget together`,
     ).toBeLessThanOrEqual(SET_DOWN_TOTAL_BUDGET_GZIP_BYTES);
+  });
+
+  // The driver's own chunk is all the set-down sound adds when it loads: every chunk it imports statically is one the
+  // planner (EditorPage) has loaded already, so the budget above is the whole of the lazy cost (R128).
+  it.skipIf(!hasTwinBuild)("loads nothing with the set-down driver that the planner has not loaded already (R128)", async () => {
+    const drivers = jsChunks("set-down-driver");
+    expect(drivers).toHaveLength(1);
+    const editor = await staticChunkClosure(jsChunks("EditorPage"));
+    const withDriver = await staticChunkClosure(drivers);
+    expect([...withDriver].filter((chunk) => !editor.has(chunk))).toEqual(drivers);
   });
 
   it.skipIf(!hasTwinBuild)("keeps the set-down driver out of the planner's static chunks (R78)", async () => {
