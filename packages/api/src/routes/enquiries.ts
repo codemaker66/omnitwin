@@ -403,39 +403,50 @@ export async function enquiryRoutes(
     });
     if (updated === null) return reply.status(409).send(ENQUIRY_STATUS_CHANGED);
 
-    // Send notification emails on approval/rejection
+    // Send notification emails on approval/rejection. The decision is
+    // recorded above and is what the request is for: an email that cannot be
+    // prepared is logged, never answered as a decision that failed (a retry
+    // would be refused, the decision having been made).
     if (parsed.data.status === "approved" || parsed.data.status === "rejected") {
-      const recipientEmail = enquiry.guestEmail ?? enquiry.email;
-      // A guest who named no room is never told they asked for the room the
-      // enquiry is filed under; nor for a room that can no longer be read.
-      const [space] = enquiry.roomChosen
-        ? await db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, enquiry.spaceId)).limit(1)
-        : [];
-      const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);
-      const roomName = space?.name ?? null;
-      const venueName = venue?.name ?? "Unknown venue";
+      try {
+        const recipientEmail = enquiry.guestEmail ?? enquiry.email;
+        // A guest who named no room is never told they asked for the room the
+        // enquiry is filed under; nor for a room that can no longer be read.
+        const [space] = enquiry.roomChosen
+          ? await db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, enquiry.spaceId)).limit(1)
+          : [];
+        const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);
+        const roomName = space?.name ?? null;
+        const venueName = venue?.name ?? "Unknown venue";
 
-      if (parsed.data.status === "approved") {
-        const configUrl = enquiry.configurationId !== null
-          ? `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/plan/${enquiry.configurationId}`
-          : null;
-        const emailData = await enquiryApproved({ venueName, roomName, eventDate: enquiry.preferredDate, configUrl });
-        // Idempotency: one approved notification per enquiry, regardless
-        // of how many times the transition handler re-fires. An accidental
-        // double-click, a client retry, or a replayed webhook all converge
-        // to a single email.
-        sendEmailAsync({ to: recipientEmail, ...emailData }, {
-          db,
-          idempotencyKey: `enquiry-approved:${enquiry.id}`,
-          logger: request.log,
-        });
-      } else {
-        const emailData = await enquiryRejected({ venueName, roomName, eventDate: enquiry.preferredDate, note: parsed.data.note ?? null });
-        sendEmailAsync({ to: recipientEmail, ...emailData }, {
-          db,
-          idempotencyKey: `enquiry-rejected:${enquiry.id}`,
-          logger: request.log,
-        });
+        if (parsed.data.status === "approved") {
+          const configUrl = enquiry.configurationId !== null
+            ? `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/plan/${enquiry.configurationId}`
+            : null;
+          const emailData = await enquiryApproved({ venueName, roomName, eventDate: enquiry.preferredDate, configUrl });
+          // Idempotency: one approved notification per enquiry, regardless
+          // of how many times the transition handler re-fires. An accidental
+          // double-click, a client retry, or a replayed webhook all converge
+          // to a single email.
+          sendEmailAsync({ to: recipientEmail, ...emailData }, {
+            db,
+            idempotencyKey: `enquiry-approved:${enquiry.id}`,
+            logger: request.log,
+          });
+        } else {
+          const emailData = await enquiryRejected({ venueName, roomName, eventDate: enquiry.preferredDate, note: parsed.data.note ?? null });
+          sendEmailAsync({ to: recipientEmail, ...emailData }, {
+            db,
+            idempotencyKey: `enquiry-rejected:${enquiry.id}`,
+            logger: request.log,
+          });
+        }
+      } catch (err) {
+        request.log.error(
+          // Under `err`: the logger's error serializer owns what of it is written.
+          { event: "enquiry.decision_email_failed", enquiryId: enquiry.id, venueId: enquiry.venueId, status: parsed.data.status, err },
+          "enquiry decision recorded but its email to the guest could not be prepared",
+        );
       }
     }
 

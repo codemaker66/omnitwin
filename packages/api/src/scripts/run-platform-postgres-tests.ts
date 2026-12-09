@@ -114,6 +114,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/public-enquiry-intake-postgres.test.ts",
   // ...and the public forms' hidden trap: a hit is kept, answered as any other and told in the app, never emailed.
   "src/__tests__/public-enquiry-trap-postgres.test.ts",
+  // ...and an enquiry email that cannot be rendered: the enquiry is kept and the decision recorded, answered as ever, the failure logged.
+  "src/__tests__/enquiry-email-failure-postgres.test.ts",
   // Sixty guest plans and ten enquiries an hour from one address, through the whole app's limiter.
   "src/__tests__/public-intake-limits-postgres.test.ts",
   // The reference loadouts list: photo count and cover subqueries name their loadout (VENVIEWER-API-1).

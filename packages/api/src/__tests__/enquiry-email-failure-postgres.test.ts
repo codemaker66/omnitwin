@@ -1,0 +1,284 @@
+import { randomUUID } from "node:crypto";
+import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "../db/schema.js";
+import { apiLoggerOptions } from "../observability/health-redaction.js";
+import { enquiryRoutes } from "../routes/enquiries.js";
+import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
+import { __resetResendClientForTests } from "../services/email.js";
+
+// ---------------------------------------------------------------------------
+// An enquiry email that cannot be rendered (whole-repository audit, December
+// 2026). The guest's acknowledgement was rendered, and awaited, after the
+// enquiry and its notice were stored: a render that failed answered the guest
+// 500 although their enquiry was kept, so a second Send stored it twice. The
+// team's email and the venue's decision email to the guest were awaited the
+// same way, after their writes.
+//
+// An email is not what the request is for. Its failure is logged once, by the
+// enquiry, and the request is answered as it would be with the email: the
+// enquiry is kept and answered 201, the decision recorded and answered 200,
+// and every other email still goes.
+//
+// The routes run on the migrated database with the real email service and the
+// production logger; one template at a time is made to fail, and the mail
+// provider's client is a stand-in. Opt-in, disposable PostgreSQL only. Never
+// consults DATABASE_URL or .env.
+// ---------------------------------------------------------------------------
+
+/** The templates this suite makes fail, by the name the error gives. */
+const failing = vi.hoisted(() => new Set<string>());
+
+vi.mock("../services/email-templates.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/email-templates.js")>();
+  function failable<A extends unknown[], R>(name: string, render: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+    return (...args: A) => failing.has(name)
+      ? Promise.reject(new Error(`TEST ONLY: the ${name} email could not be rendered`))
+      : render(...args);
+  }
+  return {
+    ...actual,
+    enquiryAcknowledgement: failable("acknowledgement", actual.enquiryAcknowledgement),
+    newEnquiryNotification: failable("team", actual.newEnquiryNotification),
+    enquiryApproved: failable("approved", actual.enquiryApproved),
+    enquiryRejected: failable("rejected", actual.enquiryRejected),
+  };
+});
+
+vi.mock("resend", () => ({
+  Resend: class {
+    readonly emails = {
+      send: () => Promise.resolve({ data: { id: `test-only-${randomUUID()}` }, error: null }),
+    };
+  },
+}));
+
+const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
+if (target !== undefined) {
+  const parsed = new URL(target);
+  if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || parsed.port !== "55477"
+    || parsed.pathname !== "/venviewer_platform_test" || parsed.search || parsed.hash) {
+    throw new Error("Enquiry email failure tests require the explicit disposable platform database");
+  }
+}
+
+/** The environment this suite sets, restored afterwards. */
+const SET_HERE = ["TWIN_PUBLIC_VENUE_SLUGS", "RESEND_API_KEY", "ENQUIRY_FALLBACK_EMAIL"] as const;
+
+interface LogLine {
+  readonly level: number;
+  readonly msg?: string;
+  readonly event?: string;
+  readonly enquiryId?: string;
+  readonly venueId?: string;
+  readonly err?: { readonly message?: string };
+  readonly [field: string]: unknown;
+}
+
+describe.skipIf(target === undefined)("an enquiry email that cannot be rendered, on the migrated disposable database", () => {
+  let pool: Pool;
+  let server: FastifyInstance;
+  const venue = randomUUID();
+  const room = randomUUID();
+  const staff = randomUUID();
+  // Guest leads and people are found by email, so each address is this run's own.
+  const run = randomUUID().slice(0, 8);
+  const team = `test-only-email-failure-team-${run}@example.test`;
+  const saved = new Map(SET_HERE.map((name) => [name, process.env[name]]));
+  const logged: string[] = [];
+
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    pool = new Pool({ connectionString: target, max: 4, options: "-c statement_timeout=30000 -c lock_timeout=20000" });
+    expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name).toBe("venviewer_platform_test");
+    await pool.query(
+      "INSERT INTO venues (id, name, slug, address) VALUES ($1::uuid, 'TEST ONLY Email Failure Hall', $1::text, 'Test only')",
+      [venue],
+    );
+    await pool.query(
+      `INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline, sort_order)
+       VALUES ($1, $2, 'TEST ONLY Saloon', 'saloon', 10, 10, 3, '[]', 0)`,
+      [room, venue],
+    );
+    await pool.query(
+      "INSERT INTO users (id, venue_id, name, email, role) VALUES ($1, $2, 'TEST ONLY Staff', $3, 'staff')",
+      [staff, venue, `test-only-email-failure-staff-${run}@example.test`],
+    );
+    // The venue publishes its walkthrough (its slug is its id), and has no
+    // one to email but the fallback address, which is this suite's own.
+    process.env["TWIN_PUBLIC_VENUE_SLUGS"] = venue;
+    process.env["ENQUIRY_FALLBACK_EMAIL"] = team;
+    // A test value: the provider's client above is a stand-in, so nothing leaves the process.
+    process.env["RESEND_API_KEY"] = "re_test_only_not_a_key";
+    __resetResendClientForTests();
+
+    const db = drizzle(pool, { schema });
+    const options = apiLoggerOptions("production");
+    if (options === false) throw new Error("production must log");
+    server = Fastify({ logger: { ...options, stream: { write: (line: string) => { logged.push(line); } } } });
+    await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
+    await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+    await server.ready();
+  }, 120_000);
+
+  beforeEach(() => { failing.clear(); });
+
+  afterAll(async () => {
+    try {
+      if (pool !== undefined) await sendsSettled();
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
+        else process.env[name] = value;
+      }
+      __resetResendClientForTests();
+      await server?.close();
+      await pool?.end();
+    }
+  }, 60_000);
+
+  /** Every email this suite's enquiries queued has been decided and recorded
+   *  (the routes queue them after answering). */
+  async function sendsSettled(): Promise<void> {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const { rows } = await pool.query<{ waiting: number }>(
+        `SELECT count(*)::int AS waiting FROM email_sends s JOIN enquiries e
+           ON s.idempotency_key LIKE 'enquiry-%' || e.id::text || '%'
+         WHERE e.venue_id = $1::uuid AND s.status = 'pending'`,
+        [venue],
+      );
+      if (rows[0]?.waiting === 0) return;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    }
+    throw new Error("An email this suite queued never settled");
+  }
+
+  /** What became of each email recorded for an enquiry, once all are decided. */
+  async function emailsOf(enquiryId: string): Promise<Record<string, string>> {
+    await sendsSettled();
+    // A send is queued on the next turn after the answer: give one that was
+    // queued time to be recorded before reading that none was.
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    await sendsSettled();
+    const { rows } = await pool.query<{ idempotency_key: string; status: string }>(
+      "SELECT idempotency_key, status FROM email_sends WHERE idempotency_key LIKE 'enquiry-%' || $1 || '%' ORDER BY idempotency_key",
+      [enquiryId],
+    );
+    return Object.fromEntries(rows.map((row) => [row.idempotency_key.replace(enquiryId, "(id)"), row.status]));
+  }
+
+  /** What a guest fills in on the front door, as the form posts it. */
+  function asked(label: string): Record<string, string | number> {
+    return {
+      venueSlug: venue,
+      source: "website",
+      email: `test-only-email-failure-${label}-${run}@example.test`,
+      name: `TEST ONLY ${label} Guest`,
+      phone: "0141 000 0000",
+      eventType: "wedding",
+      eventDate: "2027-06-12",
+      guestCount: 80,
+      message: `TEST ONLY ${label}: a Saturday in June`,
+    };
+  }
+
+  /** The enquiries this venue holds from one address. */
+  async function storedFrom(email: string): Promise<{ id: string; state: string }[]> {
+    const { rows } = await pool.query<{ id: string; state: string }>(
+      "SELECT id, state FROM enquiries WHERE venue_id = $1 AND email = $2 ORDER BY created_at",
+      [venue, email],
+    );
+    return rows;
+  }
+
+  /** The error lines naming an enquiry. */
+  function errorsAbout(enquiryId: string): LogLine[] {
+    return logged.map((line) => JSON.parse(line) as LogLine)
+      .filter((line) => line.level >= 50 && line.enquiryId === enquiryId);
+  }
+
+  /** The guest's own words and details, none of which a log may hold. */
+  function expectNothingPersonal(payload: Record<string, string | number>): void {
+    const everything = logged.join("\n").toLowerCase();
+    for (const field of ["email", "name", "phone", "message"]) {
+      expect(everything, `a log line holds the guest's ${field}`).not.toContain(String(payload[field]).toLowerCase());
+    }
+  }
+
+  function enquire(payload: Record<string, string | number>): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "POST", url: "/public/enquiries", payload });
+  }
+
+  it("keeps the enquiry and answers 201 when the guest's acknowledgement cannot be rendered; the team is still emailed", async () => {
+    failing.add("acknowledgement");
+    const payload = asked("acknowledgement");
+    const response = await enquire(payload);
+
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.json<{ data: { message: string } }>().data.message).toBe("Your enquiry has been sent to the events team");
+    const kept = await storedFrom(String(payload.email));
+    expect(kept.map((row) => row.state)).toEqual(["submitted"]);
+    const enquiryId = kept[0]?.id ?? "";
+    expect(response.json<{ data: { enquiryId: string } }>().data.enquiryId).toBe(enquiryId);
+
+    // No acknowledgement was recorded; the team's email went as ever.
+    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-new:(id):fallback": "sent" });
+    expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
+      { event: "enquiry.acknowledgement_failed", venueId: venue, error: "TEST ONLY: the acknowledgement email could not be rendered" },
+    ]);
+    expectNothingPersonal(payload);
+  }, 60_000);
+
+  it("keeps the enquiry and answers 201 when the team's email cannot be rendered; the guest is still acknowledged", async () => {
+    failing.add("team");
+    const payload = asked("team");
+    const response = await enquire(payload);
+
+    expect(response.statusCode, response.body).toBe(201);
+    const kept = await storedFrom(String(payload.email));
+    expect(kept.map((row) => row.state)).toEqual(["submitted"]);
+    const enquiryId = kept[0]?.id ?? "";
+
+    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-acknowledged:(id)": "sent" });
+    expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
+      { event: "enquiry.team_email_failed", venueId: venue, error: "TEST ONLY: the team email could not be rendered" },
+    ]);
+    expectNothingPersonal(payload);
+  }, 60_000);
+
+  it.each([
+    ["approved", "approved"],
+    ["rejected", "rejected"],
+  ] as const)("records the decision and answers 200 when the guest's %s email cannot be rendered", async (status, template) => {
+    const enquiryId = randomUUID();
+    const guest = `test-only-email-failure-decision-${status}-${run}@example.test`;
+    await pool.query(
+      `INSERT INTO enquiries (id, venue_id, space_id, state, name, email, guest_email, event_type, preferred_date)
+       VALUES ($1, $2, $3, 'under_review', 'TEST ONLY Decision Guest', $4, $5, 'wedding', '2027-06-12')`,
+      [enquiryId, venue, room, guest, guest],
+    );
+    failing.add(template);
+
+    const response = await server.inject({
+      method: "POST", url: `/enquiries/${enquiryId}/transition`,
+      headers: { authorization: `Bearer ${JSON.stringify({ id: staff, email: `test-only-email-failure-staff-${run}@example.test`,
+        role: "staff", platformRole: "none", venueId: venue })}` },
+      payload: { status, from: "under_review", note: "TEST ONLY decision note" },
+    });
+
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json<{ data: { state: string } }>().data.state).toBe(status);
+    const { rows: history } = await pool.query<{ from_status: string; to_status: string }>(
+      "SELECT from_status, to_status FROM enquiry_status_history WHERE enquiry_id = $1", [enquiryId],
+    );
+    expect(history).toEqual([{ from_status: "under_review", to_status: status }]);
+
+    expect(await emailsOf(enquiryId)).toEqual({});
+    expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, error: line.err?.message }))).toEqual([
+      { event: "enquiry.decision_email_failed", error: `TEST ONLY: the ${template} email could not be rendered` },
+    ]);
+    expect(logged.join("\n").toLowerCase()).not.toContain(guest);
+  }, 60_000);
+});

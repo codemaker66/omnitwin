@@ -551,79 +551,99 @@ export async function publicEnquiryRoutes(
     // or a replayed webhook cannot thank the same person twice, and at most
     // one a day to one address (oneAcknowledgementADay). One that hit the
     // trap is recorded as held back and never handed to the provider.
+    // Like the notice above, it is not what the request is for: the enquiry
+    // is kept, so an acknowledgement that cannot be prepared is logged, never
+    // answered as a failed enquiry the guest would send again.
     if (!accessRequest && !pricingEnquiry) {
-      const acknowledgement = await enquiryAcknowledgement({
-        venueName,
-        roomName,
-        // Greeted by only when it reads as a name; never the address it goes to.
-        organiserName: parsed.data.name ?? null,
-        eventType: offeredOccasionLabel(parsed.data.eventType),
-        eventDate: parsed.data.eventDate ?? null,
-        guestCount: parsed.data.guestCount ?? null,
-        replyToEmail: resolveEmailReplyTo(),
-      });
-      sendEmailAsync({ to: parsed.data.email, ...acknowledgement }, {
-        db,
-        idempotencyKey: `${ACKNOWLEDGEMENT_KEY}${enquiry.id}`,
-        logger: request.log,
-        limit: trapped === null ? oneAcknowledgementADay(parsed.data.email) : heldBack(oneAcknowledgementADay(parsed.data.email)),
-      });
+      try {
+        const acknowledgement = await enquiryAcknowledgement({
+          venueName,
+          roomName,
+          // Greeted by only when it reads as a name; never the address it goes to.
+          organiserName: parsed.data.name ?? null,
+          eventType: offeredOccasionLabel(parsed.data.eventType),
+          eventDate: parsed.data.eventDate ?? null,
+          guestCount: parsed.data.guestCount ?? null,
+          replyToEmail: resolveEmailReplyTo(),
+        });
+        sendEmailAsync({ to: parsed.data.email, ...acknowledgement }, {
+          db,
+          idempotencyKey: `${ACKNOWLEDGEMENT_KEY}${enquiry.id}`,
+          logger: request.log,
+          limit: trapped === null ? oneAcknowledgementADay(parsed.data.email) : heldBack(oneAcknowledgementADay(parsed.data.email)),
+        });
+      } catch (err) {
+        request.log.error(
+          // Under `err`, as the notice's failure above is: the serializer owns what of it is written.
+          { event: "enquiry.acknowledgement_failed", enquiryId: enquiry.id, venueId: anchor.venueId, err },
+          "enquiry stored but its acknowledgement could not be prepared",
+        );
+      }
     }
 
     // ENQUIRY_EMAIL_ROLES at this venue, one email per inbox. An enquiry that
-    // hit the trap is emailed to nobody; the in-app notice above has it.
+    // hit the trap is emailed to nobody; the in-app notice above has it. The
+    // emails are not what the request is for either: should they fail, the
+    // enquiry is kept, the notice above stands, and the failure is logged.
     if (trapped === null) {
-      const venueRecipients = await db.select({ id: users.id, email: users.email })
-        .from(users)
-        .where(and(eq(users.venueId, anchor.venueId), inArray(users.role, [...ENQUIRY_EMAIL_ROLES])));
-      const seenInboxes = new Set<string>();
-      const announced = venueRecipients.filter((user) => {
-        const inbox = user.email.trim().toLowerCase();
-        if (seenInboxes.has(inbox)) return false;
-        seenInboxes.add(inbox);
-        return true;
-      });
+      try {
+        const venueRecipients = await db.select({ id: users.id, email: users.email })
+          .from(users)
+          .where(and(eq(users.venueId, anchor.venueId), inArray(users.role, [...ENQUIRY_EMAIL_ROLES])));
+        const seenInboxes = new Set<string>();
+        const announced = venueRecipients.filter((user) => {
+          const inbox = user.email.trim().toLowerCase();
+          if (seenInboxes.has(inbox)) return false;
+          seenInboxes.add(inbox);
+          return true;
+        });
 
-      // A venue with none of those users is the silent-revenue-leak case: the
-      // enquiry is stored, this loop runs zero times, and the guest still gets a
-      // 201 saying the events team has it. Fall back to a configured address so a
-      // lead can never reach nobody, and log loudly when there is no one at all.
-      const fallbackRaw = process.env["ENQUIRY_FALLBACK_EMAIL"] ?? "";
-      const fallback = fallbackRaw.trim();
-      const recipients: readonly { id: string; email: string }[] =
-        announced.length > 0
-          ? announced
-          : fallback !== ""
-            ? [{ id: "fallback", email: fallback }]
-            : [];
+        // A venue with none of those users is the silent-revenue-leak case: the
+        // enquiry is stored, this loop runs zero times, and the guest still gets a
+        // 201 saying the events team has it. Fall back to a configured address so a
+        // lead can never reach nobody, and log loudly when there is no one at all.
+        const fallbackRaw = process.env["ENQUIRY_FALLBACK_EMAIL"] ?? "";
+        const fallback = fallbackRaw.trim();
+        const recipients: readonly { id: string; email: string }[] =
+          announced.length > 0
+            ? announced
+            : fallback !== ""
+              ? [{ id: "fallback", email: fallback }]
+              : [];
 
-      if (recipients.length === 0) {
+        if (recipients.length === 0) {
+          request.log.error(
+            { enquiryId: enquiry.id, venueId: anchor.venueId },
+            "enquiry stored but NOT announced: venue has no sales, manager or hallkeeper user and ENQUIRY_FALLBACK_EMAIL is unset",
+          );
+        }
+
+        for (const hk of recipients) {
+          const emailData = await newEnquiryNotification({
+            roomName,
+            source,
+            eventType: eventTypeWords,
+            contactName: displayName,
+            contactEmail: parsed.data.email,
+            contactPhone: parsed.data.phone ?? null,
+            eventDate: parsed.data.eventDate ?? null,
+            guestCount: parsed.data.guestCount ?? null,
+            message: parsed.data.message ?? null,
+            dashboardUrl: `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/dashboard`,
+          });
+          // Idempotency key scoped to (enquiry, recipient) so a webhook replay
+          // or retry of the POST doesn't double-notify any one hallkeeper.
+          sendEmailAsync({ to: hk.email, ...emailData }, {
+            db,
+            idempotencyKey: `enquiry-new:${enquiry.id}:${hk.id}`,
+            logger: request.log,
+          });
+        }
+      } catch (err) {
         request.log.error(
-          { enquiryId: enquiry.id, venueId: anchor.venueId },
-          "enquiry stored but NOT announced: venue has no sales, manager or hallkeeper user and ENQUIRY_FALLBACK_EMAIL is unset",
+          { event: "enquiry.team_email_failed", enquiryId: enquiry.id, venueId: anchor.venueId, err },
+          "enquiry stored but the team's email could not be prepared",
         );
-      }
-
-      for (const hk of recipients) {
-        const emailData = await newEnquiryNotification({
-          roomName,
-          source,
-          eventType: eventTypeWords,
-          contactName: displayName,
-          contactEmail: parsed.data.email,
-          contactPhone: parsed.data.phone ?? null,
-          eventDate: parsed.data.eventDate ?? null,
-          guestCount: parsed.data.guestCount ?? null,
-          message: parsed.data.message ?? null,
-          dashboardUrl: `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/dashboard`,
-        });
-        // Idempotency key scoped to (enquiry, recipient) so a webhook replay
-        // or retry of the POST doesn't double-notify any one hallkeeper.
-        sendEmailAsync({ to: hk.email, ...emailData }, {
-          db,
-          idempotencyKey: `enquiry-new:${enquiry.id}:${hk.id}`,
-          logger: request.log,
-        });
       }
     }
 
