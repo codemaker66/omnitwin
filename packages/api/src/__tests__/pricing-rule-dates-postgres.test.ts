@@ -145,4 +145,21 @@ describe.skipIf(target === undefined)("pricing rule dates on the migrated dispos
     expect(last.statusCode, last.body).toBe(200);
     expect(await stored()).toMatchObject({ validFrom: "2027-06-08", validTo: "2027-06-20" });
   });
+
+  // The web turns this sentence into the form's own words by matching it
+  // exactly, so the sentence is pinned here.
+  it("refuses one date sent alone that would run backwards against the stored other, in its own sentence", async () => {
+    const made = await create({ validFrom: "2027-06-01", validTo: "2027-06-30" });
+    expect(made.statusCode, made.body).toBe(201);
+    const ruleId = made.json<{ data: { id: string } }>().data.id;
+    const [before] = await db.select().from(schema.pricingRules).where(eq(schema.pricingRules.id, ruleId));
+
+    for (const payload of [{ validFrom: "2027-07-01" }, { validTo: "2027-05-31" }]) {
+      const refused = await server.inject({ method: "PATCH", url: `/venues/${venueId}/pricing/${ruleId}`, headers, payload });
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(refused.json<{ error: string; code: string }>()).toMatchObject({ error: "validFrom comes on or before validTo", code: "VALIDATION_ERROR" });
+    }
+    const [after] = await db.select().from(schema.pricingRules).where(eq(schema.pricingRules.id, ruleId));
+    expect(after).toEqual(before);
+  });
 });
