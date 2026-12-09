@@ -171,6 +171,21 @@ describe("Present, pressed", () => {
     expect(useBookmarkStore.getState().tour).toBeNull();
   });
 
+  it("takes a doubled press from the keys as one press, by the presses' own times: the show it asked for is left alone", () => {
+    assemblyOnStageOverFurniture();
+    // Times far from the test's own clock: only the times passed in can decide this.
+    const first = 1_000_000_000;
+    expect(pressPlannerPresent(true, first)).toBe("assembly");
+    // The Assembly takes the request up and is on.
+    act(() => { useAssemblyRecallStore.setState({ request: null, active: true }); });
+    const before = useAssemblyRecallStore.getState().skipNonce;
+    expect(pressPlannerPresent(true, first + 150)).toBeNull();
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before, request: null });
+    // Half a second on it is a new press, and hurries the show.
+    expect(pressPlannerPresent(true, first + 500)).toBeNull();
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: true, skipNonce: before });
+  });
+
   it("ends a show under way on the first press from the keys where the device asks for reduced motion", () => {
     asksForReducedMotion();
     assemblyOnStageOverFurniture();

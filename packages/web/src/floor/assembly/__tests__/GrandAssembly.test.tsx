@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The director in react-dom with R3F's hooks faked, as the cockpit scene suites do: useFrame hands its callback to
@@ -42,6 +42,7 @@ const { AssemblyReplay, REPLAY_SETTLE_MS } = await import("../AssemblyReplay.js"
 const { GrandAssembly } = await import("../GrandAssembly.js");
 const { holdRoomEmpty, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../recall.js");
 const { grandHallDinner180 } = await import("../fixture.js");
+const { pressPlannerPresent } = await import("../../../components/editor/planner-present.js");
 
 // Three rounds of twelve from the 180-seat dinner, as the e2e opens them.
 const SEATED = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
@@ -58,11 +59,27 @@ function control(): HTMLElement {
   return screen.getByRole("button");
 }
 
+/** An event that happened now, by the test's clock: a press is judged by its own time (recall.ts). */
+function now<E extends Event>(event: E): E {
+  Object.defineProperty(event, "timeStamp", { value: r3f.now });
+  return event;
+}
+
+/** A pointer going down: the window's capture listener sees it before anything else does. */
+function pressDown(target: HTMLElement): boolean {
+  return fireEvent(target, now(createEvent.pointerDown(target)));
+}
+
+/** The pointer letting go: its click is a pointer's (detail 1). */
+function pressUp(target: HTMLElement): void {
+  fireEvent(target, now(createEvent.pointerUp(target)));
+  fireEvent(target, now(createEvent.click(target, { detail: 1 })));
+}
+
 /** A real press: the window's capture listener sees its pointerdown before the control sees its click. */
 function press(target: HTMLElement): boolean {
-  const down = fireEvent.pointerDown(target);
-  fireEvent.pointerUp(target);
-  fireEvent.click(target);
+  const down = pressDown(target);
+  pressUp(target);
   return down;
 }
 
@@ -318,5 +335,63 @@ describe("the Grand Assembly on a device that asks for reduced motion", () => {
     openLayoutOnStage(false);
     expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: true });
     expect(playToRest()).toBeGreaterThan(120);
+  });
+});
+
+/** The planner with the Assembly, its Skip and a Present wired as the command deck wires it. */
+function plannerWithPresent(): HTMLElement {
+  render(<>
+    <GrandAssembly onCamera={() => undefined} />
+    <AssemblyReplay />
+    <button type="button" onClick={(event) => { pressPlannerPresent(event.detail === 0, event.timeStamp); }}>Present</button>
+  </>);
+  return screen.getByRole("button", { name: "Present" });
+}
+
+describe("a press on Present, through the director", () => {
+  for (const reduced of [true, false]) {
+    const where = reduced ? "on a device that asks for reduced motion" : "where motion is allowed";
+    it(`plays the whole show for a double-click ${where}: its second click is the press that asked`, () => {
+      if (reduced) asksForReducedMotion();
+      const present = plannerWithPresent();
+      press(present);
+      expect(useAssemblyRecallStore.getState().request).toMatchObject({ reason: "replay" });
+      // 150 ms later, the second click of the same double-click.
+      for (let i = 0; i < 9; i += 1) frame();
+      press(present);
+      expect(useAssemblyRecallStore.getState()).toMatchObject({ active: true, fast: false });
+      // At its own pace, to its end.
+      expect(playToRest()).toBeGreaterThan(300);
+    });
+  }
+
+  it("takes a press as the Skip again once that double-click's moment has passed", () => {
+    asksForReducedMotion();
+    const present = plannerWithPresent();
+    press(present);
+    for (let i = 0; i < 5; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    press(present);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+  });
+
+  it("does not start the show again as a long press that ended it lets go", () => {
+    asksForReducedMotion();
+    const present = plannerWithPresent();
+    press(present);
+    for (let i = 0; i < 6; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    // A slow press on Present ends the show on its way down...
+    pressDown(present);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+    // ...and, held for longer than the Skip's settle, asks for nothing on its way up.
+    r3f.now += REPLAY_SETTLE_MS * 2;
+    pressUp(present);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
+    // A new press plays it.
+    r3f.now += 100;
+    press(present);
+    expect(useAssemblyRecallStore.getState().request).toMatchObject({ reason: "replay" });
   });
 });

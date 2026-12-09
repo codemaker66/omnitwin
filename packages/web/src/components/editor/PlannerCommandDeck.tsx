@@ -394,7 +394,7 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
         icon: <Clapperboard size={16} aria-hidden="true" />,
         disabled: present.kind === "unavailable",
         // A click from the keys (Enter or Space) has no pointer behind it: detail 0.
-        onClick: (event) => { pressPlannerPresent(event.detail === 0); },
+        onClick: (event) => { pressPlannerPresent(event.detail === 0, event.timeStamp); },
       },
     ];
 

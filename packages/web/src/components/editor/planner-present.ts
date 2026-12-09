@@ -119,16 +119,17 @@ export function currentPlannerPresent(): PlannerPresent {
  * Present, pressed. It plays what the room allows now, not what the last frame drew: a show can start or end in
  * between. While the Assembly plays, a press from the keys (Enter or Space) hurries it as the Skip does; a
  * pointer's press has hurried it already, since GrandAssembly takes every press during the show as the Skip.
+ * `at` is the press's own time (its event's timeStamp): a doubled press is told from a new one by it (recall.ts).
  * Returns what it started, if anything.
  */
-export function pressPlannerPresent(fromKeys: boolean): "assembly" | "tour" | null {
+export function pressPlannerPresent(fromKeys: boolean, at: number = performance.now()): "assembly" | "tour" | null {
   const present = currentPlannerPresent();
-  if (present.kind === "assembly") return requestAssemblyReplay() ? "assembly" : null;
+  if (present.kind === "assembly") return requestAssemblyReplay({ at, fromKeys }) ? "assembly" : null;
   if (present.kind === "tour") {
     useBookmarkStore.getState().startTour(present.tour);
     return "tour";
   }
-  if (present.kind === "playing" && fromKeys) hurryAssembly();
+  if (present.kind === "playing" && fromKeys) hurryAssembly(at);
   return null;
 }
 

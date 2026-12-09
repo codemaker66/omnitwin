@@ -72,7 +72,7 @@ export function AssemblyReplay(): ReactElement | null {
         if (event.relatedTarget instanceof HTMLElement) cameFrom.current = event.relatedTarget;
       }}
       // At rest a press does nothing: hurryAssembly reads that the show is over.
-      onClick={hurryAssembly}
+      onClick={(event) => { hurryAssembly(event.timeStamp); }}
     >
       {settling ? lastWords : skipWords(pressEnds)}
     </button>

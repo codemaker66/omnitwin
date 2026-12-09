@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEditorStore } from "../../../stores/editor-store.js";
@@ -9,9 +10,12 @@ import {
   HOLD_CAP_MS,
   HOLD_LIMIT_MS,
   REPLAY_SETTLE_MS,
+  SAME_PRESS_MS,
   hasSeenLayout,
   hurryAssembly,
   markLayoutSeen,
+  notePressOverShow,
+  pressBelongsToTheAsking,
   pressEndsAssembly,
   requestAssemblyReplay,
   resetAssemblyRecallForTests,
@@ -126,7 +130,63 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     expect(request()).toMatchObject({ configId: "config-c", reason: "open" });
   });
 
-  it("announces another layout that loads while the planner has given way to the loading screen", () => {
+  it("does not replay that reload in development either, where React mounts the planner twice", () => {
+    const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); }, { wrapper: StrictMode });
+    openLayout("config-a");
+    expect(request()).toMatchObject({ configId: "config-a", reason: "open", asked: true });
+    act(() => { useAssemblyRecallStore.setState({ request: null }); });
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    first.unmount();
+    act(() => { useEditorStore.setState({ configId: "config-a", objects, isLoading: false, error: null }); });
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); }, { wrapper: StrictMode });
+    expect(request()).toBeNull();
+    expect(currentFurniturePresentation()).toBeNull();
+  });
+
+  it("does not take that reload as an opening for a layout that opened empty and was furnished here", () => {
+    // A new plan: there is nothing to announce as it opens, and furnishing it is not an opening.
+    useEditorStore.setState({ configId: "config-new", objects: [], isLoading: false, error: null });
+    const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); });
+    act(() => { useEditorStore.setState({ objects }); });
+    expect(request()).toBeNull();
+    // Its save meets a conflict and the other version is shown.
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    first.unmount();
+    act(() => { useEditorStore.setState({ configId: "config-new", objects, isLoading: false, error: null }); });
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); });
+    expect(request()).toBeNull();
+    expect(currentFurniturePresentation()).toBeNull();
+  });
+
+  it("forgets the reload once the planner is back: leaving after it and returning is an opening", async () => {
+    const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    openLayout("config-a");
+    act(() => { useAssemblyRecallStore.setState({ request: null }); });
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    first.unmount();
+    act(() => { useEditorStore.setState({ configId: "config-a", objects, isLoading: false, error: null }); });
+    const back = renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    expect(request()).toBeNull();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    back.unmount();
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    expect(request()).toMatchObject({ configId: "config-a", reason: "open" });
+  });
+
+  it("forgets a reload the planner never came back to: the next load of that layout is an opening", () => {
+    const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    openLayout("config-a");
+    act(() => { useAssemblyRecallStore.setState({ request: null }); });
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    first.unmount();
+    act(() => { useEditorStore.setState({ configId: "config-a", objects, isLoading: false, error: null }); });
+    // The page was left while its loading screen was up. Later the layout is loaded afresh.
+    openLayout("config-a");
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    expect(request()).toMatchObject({ configId: "config-a", reason: "open" });
+  });
+
+  it("takes another layout as an opening, even one that loads while the planner has given way to the loading screen", () => {
     const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
     openLayout("config-a");
     act(() => { useAssemblyRecallStore.setState({ request: null }); });
@@ -350,6 +410,35 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: true, skipNonce: before });
     hurryAssembly();
     expect(useAssemblyRecallStore.getState().skipNonce).toBe(before + 1);
+  });
+
+  it("leaves the show alone for a press within half a second of the press that asked for it: a doubled press is one press", () => {
+    renderHook(() => { useAssemblyRecall(true, true, false); });
+    onStageOverFurniture();
+    expect(requestAssemblyReplay({ at: 10_000, fromKeys: true })).toBe(true);
+    // The Assembly has taken it up and is on.
+    act(() => { useAssemblyRecallStore.setState({ request: null, active: true }); });
+    const before = useAssemblyRecallStore.getState().skipNonce;
+    expect(pressBelongsToTheAsking(10_000 + SAME_PRESS_MS - 1)).toBe(true);
+    hurryAssembly(10_000 + SAME_PRESS_MS - 1);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before });
+    expect(pressBelongsToTheAsking(10_000 + SAME_PRESS_MS)).toBe(false);
+    hurryAssembly(10_000 + SAME_PRESS_MS);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: true, skipNonce: before });
+  });
+
+  it("asks for nothing as a pointer lets go if it went down while the show had the room; the keys have no pointer", () => {
+    renderHook(() => { useAssemblyRecall(true, true, false); });
+    onStageOverFurniture();
+    // The Assembly's listener saw this press begin over the show (it ended the show on its way down).
+    notePressOverShow(true);
+    expect(requestAssemblyReplay({ at: 20_000, fromKeys: false })).toBe(false);
+    expect(request()).toBeNull();
+    expect(requestAssemblyReplay({ at: 20_000, fromKeys: true })).toBe(true);
+    act(() => { useAssemblyRecallStore.setState({ request: null }); });
+    // A press that went down with the room at rest asks.
+    notePressOverShow(false);
+    expect(requestAssemblyReplay({ at: 30_000, fromKeys: false })).toBe(true);
   });
 
   it("ends the show on the first press where the device asks for reduced motion: it is never played on at speed there", () => {

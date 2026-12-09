@@ -23,7 +23,7 @@ export function HallPresent({ onPresented }: { readonly onPresented: () => void 
         disabled={present.kind === "unavailable"}
         data-testid="hall-view-present"
         // A press from the keys (Enter or Space) has no pointer behind it: detail 0.
-        onClick={(event) => { if (pressPlannerPresent(event.detail === 0) !== null) onPresented(); }}
+        onClick={(event) => { if (pressPlannerPresent(event.detail === 0, event.timeStamp) !== null) onPresented(); }}
       >
         <Clapperboard size={14} aria-hidden="true" />
         Present

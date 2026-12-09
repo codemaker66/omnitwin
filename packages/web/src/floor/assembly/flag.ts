@@ -41,8 +41,9 @@ export function assemblyMode(search: string): AssemblyMode {
  * Whether this open's own link asks for the show (`?assembly=accio` in its
  * address): someone sent or followed a link that says "play it". The choice a
  * device remembers from such a link plays later opens too, but those links ask
- * for nothing themselves, so a device that asks for reduced motion keeps them
- * still (GrandAssembly.tsx).
+ * for nothing themselves, so on a device that asks for reduced motion nothing
+ * is announced for them (recall.ts, `announce`; GrandAssembly.tsx keeps a
+ * second guard for a preference that changes in between).
  */
 export function assemblyAskedByLink(search: string): boolean {
   return new URLSearchParams(search).get("assembly") === "accio";
