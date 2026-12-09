@@ -2,7 +2,7 @@ import { rateReplacements, type PricingAdvice, type PricingAdviceItem } from "@o
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
-import { clockFace, describeWindow, readWindowDraft } from "../pricing-rule-window.js";
+import { clockFace, DATES_COPY, describeWindow, readWindowDraft } from "../pricing-rule-window.js";
 
 // ---------------------------------------------------------------------------
 // The Pricing desk's words and arithmetic, kept pure so they are tested
@@ -315,7 +315,7 @@ export function readDraft(draft: RateDraft): DraftReading {
     }
   }
   if (validFrom !== null && validTo !== null && validFrom > validTo) {
-    return { ok: false, field: "dates", problem: "The first date comes on or before the last." };
+    return { ok: false, field: "dates", problem: DATES_COPY.outOfOrder };
   }
   const minimumText = draft.minimum.trim();
   const counted = draft.type === "per_hour" || draft.type === "per_head";
