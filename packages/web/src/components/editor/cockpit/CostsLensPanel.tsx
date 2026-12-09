@@ -62,8 +62,9 @@ function unreadRateWords(minor: number): string {
  * its way to a figure (isFigureInProgress: "2,8", "£", "45p") is not marked,
  * so typing a good figure never flashes the mark; it still counts no amount,
  * so the totals keep the rate the edit began with, as for any unread text.
- * Enter says the text is done: it is then judged whole and marked if unread,
- * until the next change. Leaving the field judges it the same way: text the
+ * Enter says the text is done: unread text is then judged whole and marked,
+ * until the next change, and the field keeps focus so it can be fixed; with
+ * nothing to fix, Enter leaves the field, as the planner's other fields do. Leaving the field judges it the same way: text the
  * field does not read stays in it, marked, with the line naming the rate the
  * totals use, until it is changed; it is the field's own state and is not
  * saved, so the lens opened again shows the stored rate. Each judgement that
@@ -133,8 +134,14 @@ function RateField({
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     // An Enter that an input method is composing with only ends the composition.
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    setJudged(true);
-    if (typed !== null && rateFieldMinor(typed) === null) judgedUnread(minor);
+    // Text it cannot read stays, judged and marked, so the person can fix it;
+    // with nothing to fix, Enter leaves the field, as the planner's other fields do.
+    if (typed !== null && rateFieldMinor(typed) === null) {
+      setJudged(true);
+      judgedUnread(minor);
+      return;
+    }
+    event.currentTarget.blur();
   };
   const typedMinor = typed === null ? null : rateFieldMinor(typed);
   const showTyped = typed !== null && (typedMinor === null || typedMinor === minor);

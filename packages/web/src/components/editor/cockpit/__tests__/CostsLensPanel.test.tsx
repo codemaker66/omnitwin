@@ -562,6 +562,37 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(hire()).toBe(280000);
   });
 
+  it("leaves the field on Enter when there is nothing to fix, as the planner's other fields do, and stays to mark text it cannot read", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+
+    act(() => { field.focus(); });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "an untouched field is left").not.toBe(field);
+    expect(field.value).toBe("750");
+
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "a figure it reads is left").not.toBe(field);
+    expect(field.value, "and shows the stored amount").toBe("2800");
+    expect(hire()).toBe(280000);
+
+    act(() => { field.focus(); });
+    fireEvent.change(field, { target: { value: "2,80" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement, "text it cannot read keeps focus, to be fixed").toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.value).toBe("2,80");
+
+    // An Enter that ends an input method's composition does neither.
+    fireEvent.change(field, { target: { value: "2,800" } });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+  });
+
   it("does not judge the text on an Enter that an input method is composing with", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
