@@ -282,13 +282,28 @@ export function ChairCountDialog({
   // focused button, and assistive technology's press, come as a click with no
   // pointer and a count of 0: those answer. Each question starts afresh.
   const pressBeganHere = useRef(false);
-  useLayoutEffect(() => { pressBeganHere.current = false; }, [request]);
+  // The second press of a double press on the floor does begin here, on the
+  // question its first press opened. The browser counts it with that first
+  // press (a count of 2, by the system's own time and distance), and it is the
+  // first press this question has had: that press is no answer either. The
+  // press after it answers whatever its count, so nobody is left pressing a
+  // button that will not take a press.
+  const pressedHereBefore = useRef(false);
+  useLayoutEffect(() => {
+    pressBeganHere.current = false;
+    pressedHereBefore.current = false;
+  }, [request]);
   const pressBegins = useCallback(() => { pressBeganHere.current = true; }, []);
   const dropPressBegunElsewhere = useCallback((event: React.MouseEvent) => {
     const began = pressBeganHere.current;
-    if (event.type === "click") pressBeganHere.current = false;
+    const secondOfADoublePress = event.detail > 1 && !pressedHereBefore.current;
+    if (event.type === "click") {
+      pressBeganHere.current = false;
+      if (began) pressedHereBefore.current = true;
+    }
     // A browser with no pointer events gives nothing to tell by: every press counts, as before.
-    if (began || event.detail === 0 || typeof window.PointerEvent === "undefined") return;
+    if (event.detail === 0 || typeof window.PointerEvent === "undefined") return;
+    if (began && !secondOfADoublePress) return;
     // Stopped before any button hears it; its mousedown is kept from moving focus into the count.
     event.preventDefault();
     event.stopPropagation();

@@ -558,6 +558,10 @@ test.describe("Small phone canvas placement", () => {
         return { left, top, right, bottom };
       }));
     expect(answers).toHaveLength(3);
+    // An answer is tapped only once the browser's double-tap window has passed. A second tap inside it, close to
+    // the first, is the second half of a double tap, and the question takes no answer from that either.
+    const pastTheDoubleTapWindow = 800;
+    await page.waitForTimeout(pastTheDoubleTapWindow);
     await chairs.getByRole("button", { name: "Cancel", exact: true }).tap();
     await expect(chairs).toBeHidden();
     await expect(page.getByText("Tap to place 6ft Round Table")).toBeVisible();
@@ -567,8 +571,8 @@ test.describe("Small phone canvas placement", () => {
     await page.touchscreen.tap(underAnAnswer.x, underAnAnswer.y);
     await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
     // Had the tap's click answered, the question would be gone by now: a placed table closes it at once, and a
-    // cancel fades it over 90 ms.
-    await page.waitForTimeout(400);
+    // cancel fades it over 90 ms. The wait also takes the next tap out of the double-tap window.
+    await page.waitForTimeout(pastTheDoubleTapWindow);
     await expect(chairs.getByRole("button", { name: "Table only", exact: true })).toBeVisible();
 
     await chairs.getByRole("button", { name: "Table only", exact: true }).tap();
