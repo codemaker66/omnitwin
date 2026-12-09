@@ -286,9 +286,9 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
       // A word after a space, whatever the word.
       "7.30 pm", "50 pence", "12 June", "45 euros", "2 thousand", "10 %", "120 guests", "3 nights",
       "2800 p.a.", "2800 inc VAT", "45 per head",
-      // A number in the tail, of any kind (after a slash or a plus too); pp that is not a whole word;
+      // A number in the tail, of any kind (after a slash, a plus or pp too); pp that is not a whole word;
       // a thousands figure that starts with 0.
-      "45/30", "45 + 10", "45/５０", "45 + ½", "45 ５０", "45 ½", "45ppm", "45ppp", "45ppx", "0,800", "000,800",
+      "45/30", "45 + 10", "45pp x 2", "45 pp, 90 guests", "45/５０", "45 + ½", "45 ５０", "45 ½", "45ppm", "45ppp", "45ppx", "0,800", "000,800",
     ];
     for (const entered of unreadable) {
       for (const typed of [false, true]) {
