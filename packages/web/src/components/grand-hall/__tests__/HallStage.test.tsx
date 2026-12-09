@@ -17,19 +17,31 @@ interface Scene {
   invalidate: () => void;
   size: { width: number; height: number };
 }
-const three = vi.hoisted(() => ({ state: null as unknown, frame: null as unknown }));
-vi.mock("@react-three/fiber", () => ({
-  useThree: (select: (state: unknown) => unknown) => select(three.state),
-  useFrame: (callback: unknown) => { three.frame = callback; },
-}));
+const three = vi.hoisted(() => ({ state: null as unknown, frames: [] as { current: unknown }[] }));
+vi.mock("@react-three/fiber", async () => {
+  const { useEffect, useRef } = await import("react");
+  return {
+    useThree: (select: (state: unknown) => unknown) => select(three.state),
+    // As the renderer calls them: each mounted part's latest callback, in the order they mounted, until it unmounts.
+    useFrame: (callback: unknown) => {
+      const latest = useRef(callback);
+      latest.current = callback;
+      useEffect(() => {
+        three.frames.push(latest);
+        return () => { three.frames.splice(three.frames.indexOf(latest), 1); };
+      }, []);
+    },
+  };
+});
 const { HallStage } = await import("../HallStage.js");
+const { HallViewHand } = await import("../HallViewHand.js");
 const { HALL_VIEW_POSES } = await import("../HallViewDirector.js");
 
 const SKY = 48;
 const [WIDTH, HEIGHT] = [1440, 748];
 
 function scene(): Scene { return three.state as Scene; }
-function frame(delta = 1 / 60): void { act(() => { (three.frame as Frame)(null, delta); }); }
+function frame(delta = 1 / 60): void { act(() => { for (const one of [...three.frames]) (one.current as Frame)(null, delta); }); }
 
 function stage(): HallStageFraming {
   const framing = hallStageFraming(WIDTH, HEIGHT, SKY);
@@ -505,5 +517,158 @@ describe("the stage's hold on the camera", () => {
     expectAt(controls.target, stage().freeTarget);
     expect(useHallViewStore.getState().stagePhase).toBe("off");
     expect(useHallViewStore.getState().stagePoses).toBeNull();
+  });
+});
+
+describe("a hand that took the camera while the capture showed, before the hall was drawn (T-829)", () => {
+  // The screen that asks for the stage watches the room's view from its opening (HallViewHand, PlannerScene). The stage
+  // itself is drawn only with the modelled hall, which after a capture fails can be long after a hand took the camera.
+
+  it("leaves a camera a hand is holding as the drawn hall appears: no stage, and Room is not the view", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    // The right button held on the room, the camera not yet turned.
+    pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    render(<HallStage />);
+    expectAt(camera.position, HALL_VIEW_POSES.room.position);
+    expectAt(controls.target, HALL_VIEW_POSES.room.target);
+    expect(useHallViewStore.getState().stagePhase).toBe("off");
+    expect(useHallViewStore.getState().activePreset).toBeNull();
+    // Nor does a frame take the Room view while the hand is on it.
+    frame();
+    expectAt(camera.position, HALL_VIEW_POSES.room.position);
+    expect(useHallViewStore.getState().stagePhase).toBe("off");
+    pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
+  });
+
+  it("stands on the stage once that hand lets go of a camera still in the Room view, and asks for the frame that does it", () => {
+    const invalidate = vi.fn();
+    scene().invalidate = invalidate;
+    render(<HallViewHand />);
+    const { camera } = scene();
+    pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    render(<HallStage />);
+    invalidate.mockClear();
+    // A right click with no drag: it put the card in hand down, and the camera never moved.
+    pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
+    expect(invalidate).toHaveBeenCalled();
+    frame();
+    expectAt(camera.position, stage().position);
+    expect(useHallViewStore.getState().stagePhase).toBe("held");
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it("leaves a camera a person turned while the capture showed where they left it", () => {
+    render(<HallViewHand />);
+    const { camera } = scene();
+    frame();
+    // A right drag turns the camera (the orbit hears it), and is let go.
+    pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    pointer("pointermove", { buttons: 2, clientX: 460, clientY: 300 });
+    frame();
+    pointer("pointerup", { button: 2, clientX: 460, clientY: 300 });
+    expect(useHallViewStore.getState().activePreset).toBeNull();
+    const left = camera.position.clone();
+    expect(left.distanceTo(new Vector3(...HALL_VIEW_POSES.room.position))).toBeGreaterThan(0.1);
+    render(<HallStage />);
+    expectAt(camera.position, [left.x, left.y, left.z]);
+    expect(useHallViewStore.getState().stagePhase).toBe("off");
+  });
+
+  it("ends Room as the view when an arrow key pans the camera", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    frame();
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft", bubbles: true })); });
+    // The rig slides the camera and what it looks at together.
+    camera.position.x -= 0.5;
+    controls.target.x -= 0.5;
+    frame();
+    act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", bubbles: true })); });
+    expect(useHallViewStore.getState().activePreset).toBeNull();
+  });
+
+  it("keeps Room as the view through a move no hand made, as the rig's recovery from a failed capture: the stage takes the camera", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    frame();
+    // The rig's overview of the drawn hall, put there with no hand on the view.
+    camera.position.set(0, 16, 30);
+    controls.target.set(0, 3, 0);
+    controls.update();
+    frame();
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+    render(<HallStage />);
+    expectAt(camera.position, stage().position);
+    expect(useHallViewStore.getState().stagePhase).toBe("held");
+  });
+
+  it.each([
+    ["a walk", () => { useCockpitStore.getState().setWalkMode(true); }],
+    ["a glide", () => {
+      useBookmarkStore.getState().startTransition(
+        { id: "hall-view-plan", name: "Plan", position: [0, 30, 1], target: [0, 0, 0], kind: "default" },
+        HALL_VIEW_POSES.room.position, HALL_VIEW_POSES.room.target,
+      );
+    }],
+    ["a tour", () => { useBookmarkStore.setState({ tour: { legs: [], elapsedSec: 0, totalSec: 1 } }); }],
+    ["the stage", () => { useHallViewStore.getState().setStagePhase("held"); }],
+  ])("keeps Room as the view through the moves of %s, which answers for them, with a hand on the view", (_owner, take) => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    frame();
+    act(take);
+    // A press that selects, held while the camera is moved.
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    camera.position.set(2, 8, 12);
+    controls.target.set(0, 1, 0);
+    frame();
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it("keeps Room as the view through the step a glide lands with, taken in the frame that ends it", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    frame();
+    act(() => {
+      useBookmarkStore.getState().startTransition(
+        { id: "hall-view-plan", name: "Plan", position: [0, 30, 1], target: [0, 0, 0], kind: "default" },
+        HALL_VIEW_POSES.room.position, HALL_VIEW_POSES.room.target,
+      );
+    });
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    camera.position.set(1, 20, 6);
+    frame();
+    // The rig's frame takes the last step and ends the glide; this frame is the first to see neither under way.
+    act(() => { useBookmarkStore.setState({ transition: null }); });
+    camera.position.set(0, 30, 1);
+    controls.target.set(0, 0, 0);
+    frame();
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it("ends Room as the view for a hand's move in the frame after the one a glide ended in", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    frame();
+    act(() => {
+      useBookmarkStore.getState().startTransition(
+        { id: "hall-view-plan", name: "Plan", position: [0, 30, 1], target: [0, 0, 0], kind: "default" },
+        HALL_VIEW_POSES.room.position, HALL_VIEW_POSES.room.target,
+      );
+    });
+    frame();
+    act(() => { useBookmarkStore.setState({ transition: null }); });
+    camera.position.set(0, 30, 1);
+    controls.target.set(0, 0, 0);
+    frame();
+    // Landed: a hand moves the camera from there.
+    pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    camera.position.set(3, 26, 9);
+    frame();
+    pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
+    expect(useHallViewStore.getState().activePreset).toBeNull();
   });
 });

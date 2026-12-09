@@ -789,6 +789,8 @@ export function PlannerScene({ inCanvas }: {
             defaultPose={realHall ? HALL_VIEW_POSES.room : surveyedRoom.opening}
             onOpeningPose={realHall ? markHallOpeningPose : undefined}
             captureUnavailableKey={captureFailed && captureInUse ? `${arrivalKey ?? "unassigned"}:${splatUrls.join("|")}` : null} />
+          {/* From the room's opening, before the stage can be drawn: a hand that takes the camera keeps it (T-829). */}
+          {realHall && hallStageAsked && !timelinePreviewActive && !assemblyCamera && hudScene !== null && <hudScene.HallViewHand />}
           {/* After the rig: it sets the lens and squares the camera up once the rig has moved it. */}
           {hallStage && hudScene !== null && <hudScene.HallStage />}
           {walkMode && interiorWalk !== null && !walkCameraDisabled && (!captureFailed || !captureInUse) && (

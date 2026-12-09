@@ -17,6 +17,10 @@
 //     that one frame, so the hand finds an ordinary orbit and nothing jumps.
 //     A click of the right button is not a drag: it puts the card in hand
 //     down (lib/right-click-put-down.ts), and the picture does not stir.
+//   - A hand that took the camera before the stage was drawn (while a capture
+//     showed, which then failed) keeps it: HallViewHand watches the view from
+//     the room's opening, ends Room as the view when a hand moves the camera,
+//     and is asked whether a hand is on the view before the stage takes it.
 //
 // The orbit's own limits are left alone but one: level is past its lowest
 // angle, so that limit is opened while the stage is held and closed again as
@@ -37,6 +41,7 @@ import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useTouchGestureStore } from "../../stores/touch-gesture-store.js";
 import { hallStageFraming, mixLens, STAGE_SQUARING_SPRING, stageLens, stagePoseAt, type HallStageFraming, type StageLens } from "./hall-stage.js";
 import { HALL_VIEW_POSES } from "./HallViewDirector.js";
+import { hallViewHandOn } from "./HallViewHand.js";
 
 type Vec3 = readonly [number, number, number];
 
@@ -296,8 +301,15 @@ export function HallStage(): null {
         hold(own, camera, orbit, stage);
       } else if (!own.opened && !walking && bookmarks.transition === null && bookmarks.tour === null
         && useHallViewStore.getState().activePreset === "room") {
-        // Arriving in the Room view, the planner opens on the stage.
-        hold(own, camera, orbit, stage);
+        if (hallViewHandOn(canvas, performance.now())) {
+          // A hand is on the view as the drawn hall appears: it took the camera while the capture showed (T-829), so
+          // the camera is its, and Room is no longer the view. Let go with the camera still in the Room view, the frame
+          // loop takes the stage then (below).
+          useHallViewStore.getState().setActivePreset(null);
+        } else {
+          // Arriving in the Room view, the planner opens on the stage.
+          hold(own, camera, orbit, stage);
+        }
       }
     }
     own.opened = true;
@@ -378,9 +390,10 @@ export function HallStage(): null {
       }
     }
 
-    // The rig opens on its own Room view for each arrival in the room: the stage takes it.
+    // The rig opens on its own Room view for each arrival in the room: the stage takes it, once no hand is on the view.
     if ((own.mode === "free" || own.mode === "held")
-      && near(camera.position, HALL_VIEW_POSES.room.position) && near(controls.target, HALL_VIEW_POSES.room.target)) {
+      && near(camera.position, HALL_VIEW_POSES.room.position) && near(controls.target, HALL_VIEW_POSES.room.target)
+      && !hallViewHandOn(canvas, performance.now())) {
       hold(own, camera, controls, stage);
       useHallViewStore.getState().setActivePreset("room");
       invalidate();
