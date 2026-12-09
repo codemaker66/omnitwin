@@ -12,10 +12,13 @@ import {
   armPlannerSound,
   beginSetDownBatch as beginRegistryBatch,
   clearPlannerRoomTail,
+  plannerHallWanted,
   logSetDownDrop,
   logSetDownReanchor,
   plannerAudioClock,
   plannerClockEpoch,
+  reusePlannerRoomTail,
+  setPlannerHallImpulse,
   setPlannerRoomTail,
   setPlannerSoundMode,
   subscribePlannerSoundArmed,
@@ -258,7 +261,7 @@ describe("a batch of set-downs", () => {
   it("starts each voice as a two-channel source at its startAt, through its level, a dry gain to the master and a send to the room bus", () => {
     armPlannerSound();
     expect(setPlannerRoomTail(stereo(48000, 7, 256), "grand-hall/empty")).toBe(true);
-    const roomBus = feeding(context.convolvers[1]);
+    const roomBus = feeding(context.convolvers[0]);
     const batch = beginSetDownBatch(3);
     expect(batch).not.toBeNull();
     const voices = [
@@ -1065,106 +1068,211 @@ describe("a long session's fatigue (R26, N2)", () => {
   });
 });
 
+/**
+ * Checks a fade's automation never steps (R147): every value it is set to is
+ * the level its curve had reached at that moment, from `initial`.
+ */
+function expectNoStep(param: FakeParam, initial: number, label: string): void {
+  let curve = { from: initial, to: initial, start: Number.NEGATIVE_INFINITY, end: Number.NEGATIVE_INFINITY };
+  const at = (time: number): number => {
+    if (time >= curve.end) return curve.to;
+    if (time <= curve.start) return curve.from;
+    return curve.from + ((curve.to - curve.from) * (time - curve.start)) / (curve.end - curve.start);
+  };
+  let last = Number.NEGATIVE_INFINITY;
+  for (const event of param.events) {
+    if (event.kind === "cancel") continue;
+    if (event.kind === "set") {
+      expect(event.value, `${label}: set at ${String(event.at)}`).toBeCloseTo(at(event.at), 9);
+      curve = { from: event.value, to: event.value, start: event.at, end: event.at };
+    } else {
+      curve = { from: at(last), to: event.value, start: last, end: event.at };
+    }
+    last = event.at;
+  }
+}
+
 describe("the room's tail", () => {
   it("is refused before the first gesture", () => {
     expect(setPlannerRoomTail(stereo(48000, 1), "grand-hall/empty")).toBe(false);
+    expect(reusePlannerRoomTail("grand-hall/empty")).toBe(false);
     expect(context.convolvers).toHaveLength(0);
   });
 
-  it("goes on its own convolver beside the palette's hall, cross-faded over 0.1 s, the old one let go after 0.15 s (R62)", () => {
+  it("goes on its own convolver, faded in from silence and cross-faded over 0.1 s, the old one fed no more once its fade is over (R62, R147)", () => {
     vi.useFakeTimers();
     armPlannerSound();
-    expect(context.convolvers, "the palette's own hall").toHaveLength(1);
+    expect(context.convolvers, "arming builds no convolver: the hall's impulse comes from the Worker (R147)").toHaveLength(0);
     const first = stereo(48000, 5, 128);
+    context.currentTime = 2;
     expect(setPlannerRoomTail(first, "grand-hall/empty")).toBe(true);
-    const firstConvolver = context.convolvers[1];
+    const firstConvolver = context.convolvers[0];
     expect(firstConvolver?.normalize).toBe(false);
     expect(firstConvolver?.buffer?.numberOfChannels).toBe(2);
     expect(firstConvolver?.buffer?.getChannelData(0)).toEqual(first.left);
     expect(firstConvolver?.buffer?.getChannelData(1)).toEqual(first.right);
     const firstFade = fadeAfter(firstConvolver);
-    expect(firstFade.gain.value, "the first tail is in at once").toBe(1);
+    expect(firstFade.gain.events.map((event) => [event.kind, event.value]), "the first tail fades in, never steps in").toEqual([["cancel", Number.NaN], ["set", 0], ["ramp", 1]]);
     expect(firstFade.connections).toContain(master());
     const roomBus = feeding(firstConvolver);
 
     context.currentTime = 3;
     expect(setPlannerRoomTail(stereo(48000, 6, 128), "saloon/empty")).toBe(true);
-    const secondConvolver = context.convolvers[2];
-    expect(secondConvolver?.normalize).toBe(false);
+    const secondConvolver = context.convolvers[1];
     expect(roomBus.connections).toContain(secondConvolver);
     const secondFade = fadeAfter(secondConvolver);
     expect(secondFade.connections).toContain(master());
     expect(PLANNER_ROOM_CROSSFADE_SECONDS).toBe(0.1);
     expect(PLANNER_ROOM_RELEASE_SECONDS).toBe(0.15);
-    expect(secondFade.gain.events.map((event) => [event.kind, event.value])).toEqual([["set", 0], ["ramp", 1]]);
-    expect(secondFade.gain.events[0]?.at).toBe(3);
-    expect(secondFade.gain.events[1]?.at).toBeCloseTo(3.1, 12);
-    const firstRamp = firstFade.gain.events.filter((event) => event.kind === "ramp");
-    expect(firstRamp.map((event) => event.value)).toEqual([0]);
-    expect(firstRamp[0]?.at).toBeCloseTo(3.1, 12);
+    const secondRamp = secondFade.gain.events.filter((event) => event.kind !== "cancel");
+    expect(secondRamp.map((event) => [event.kind, event.value])).toEqual([["set", 0], ["ramp", 1]]);
+    expect(secondRamp[0]?.at).toBe(3);
+    expect(secondRamp[1]?.at).toBeCloseTo(3.1, 12);
+    const firstOut = firstFade.gain.events.filter((event) => event.kind === "ramp").at(-1);
+    expect(firstOut?.value).toBe(0);
+    expect(firstOut?.at).toBeCloseTo(3.1, 12);
 
     vi.advanceTimersByTime(149);
-    expect(firstConvolver?.disconnections).toEqual([]);
     expect(roomBus.disconnections).toEqual([]);
+    context.currentTime = 3.15;
     vi.advanceTimersByTime(1);
-    expect(roomBus.disconnections).toEqual([firstConvolver]);
-    expect(firstConvolver?.disconnections).toEqual(["all"]);
-    expect(firstFade.disconnections).toEqual(["all"]);
+    expect(roomBus.disconnections, "the room bus feeds it no more").toEqual([firstConvolver]);
+    expect(firstConvolver?.disconnections, "kept built, to play again").toEqual([]);
+    expect(firstFade.disconnections).toEqual([]);
     expect(secondConvolver?.disconnections).toEqual([]);
-    expect(secondFade.disconnections).toEqual([]);
+  });
+
+  it("waits for the context's clock to pass the fade before it stops feeding the old tail", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    context.currentTime = 2;
+    setPlannerRoomTail(stereo(48000, 5, 128), "grand-hall/empty");
+    const firstConvolver = context.convolvers[0];
+    const roomBus = feeding(firstConvolver);
+    context.currentTime = 3;
+    setPlannerRoomTail(stereo(48000, 6, 128), "saloon/empty");
+    // The page's 150 ms pass while the audio clock has moved 50 ms: the fade is not over on the clock that plays it.
+    context.currentTime = 3.05;
+    vi.advanceTimersByTime(150);
+    expect(roomBus.disconnections).toEqual([]);
+    context.currentTime = 3.1;
+    vi.advanceTimersByTime(50);
+    expect(roomBus.disconnections).toEqual([firstConvolver]);
+  });
+
+  it("plays a tail it built before again under its key, with no new convolver, faded from where it stands (R147)", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    context.currentTime = 2;
+    expect(setPlannerRoomTail(stereo(48000, 5, 128), "grand-hall/a")).toBe(true);
+    context.currentTime = 3;
+    expect(setPlannerRoomTail(stereo(48000, 6, 128), "grand-hall/b")).toBe(true);
+    context.currentTime = 3.2;
+    vi.advanceTimersByTime(200);
+    const [a, b] = context.convolvers;
+    const roomBus = feeding(a);
+    expect(roomBus.disconnections).toEqual([a]);
+    context.currentTime = 4;
+    expect(reusePlannerRoomTail("grand-hall/a")).toBe(true);
+    expect(context.convolvers, "no convolver built").toHaveLength(2);
+    expect(roomBus.connections.filter((node) => node === a), "fed again").toHaveLength(2);
+    expect(fadeAfter(a).gain.events.at(-1)).toMatchObject({ kind: "ramp", value: 1 });
+    expect(fadeAfter(b).gain.events.at(-1)).toMatchObject({ kind: "ramp", value: 0 });
+    // The same key put again builds nothing either.
+    context.currentTime = 5;
+    expect(setPlannerRoomTail(stereo(48000, 6, 128), "grand-hall/b")).toBe(true);
+    expect(context.convolvers).toHaveLength(2);
+    expect(reusePlannerRoomTail("grand-hall/never")).toBe(false);
+    expectNoStep(fadeAfter(a).gain, 0, "a");
+    expectNoStep(fadeAfter(b).gain, 0, "b");
+  });
+
+  it("keeps three tails built and lets go of the least recently played, disconnecting it (R147)", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    for (const [index, key] of ["a", "b", "c", "d"].entries()) {
+      context.currentTime = 2 + index;
+      expect(setPlannerRoomTail(stereo(48000, 5 + index, 128), key)).toBe(true);
+      context.currentTime = 2.5 + index;
+      vi.advanceTimersByTime(500);
+    }
+    const [a, b] = context.convolvers;
+    expect(a?.disconnections, "the oldest is let go").toEqual(["all"]);
+    expect(fadeAfter(a).disconnections).toEqual(["all"]);
+    expect(b?.disconnections).toEqual([]);
+    expect(reusePlannerRoomTail("a")).toBe(false);
+    expect(reusePlannerRoomTail("b")).toBe(true);
+  });
+
+  it("never steps a fade, even when a swap comes in the middle of another's cross-fade (R147)", () => {
+    vi.useFakeTimers();
+    armPlannerSound();
+    context.currentTime = 2;
+    setPlannerRoomTail(stereo(48000, 5, 128), "a");
+    context.currentTime = 3;
+    setPlannerRoomTail(stereo(48000, 6, 128), "b");
+    // Half-way through b's fade in: b goes out from 0.5, c comes in.
+    context.currentTime = 3.05;
+    setPlannerRoomTail(stereo(48000, 7, 128), "c");
+    context.currentTime = 3.08;
+    clearPlannerRoomTail();
+    context.currentTime = 3.12;
+    expect(reusePlannerRoomTail("b")).toBe(true);
+    const [a, b, c] = context.convolvers;
+    const out = fadeAfter(b).gain.events.find((event) => event.kind === "set" && event.at === 3.05);
+    expect(out?.value, "b leaves from where its fade in stood").toBeCloseTo(0.5, 9);
+    for (const [label, convolver] of [["a", a], ["b", b], ["c", c]] as const) expectNoStep(fadeAfter(convolver).gain, 0, label);
   });
 
   it("swaps the tail at once while the context is suspended, with no fade or timer on its stopped clock", () => {
     vi.useFakeTimers();
     armPlannerSound();
+    context.state = "suspended";
     expect(setPlannerRoomTail(stereo(48000, 5, 128), "grand-hall/empty")).toBe(true);
-    const firstConvolver = context.convolvers[1];
+    const firstConvolver = context.convolvers[0];
     const firstFade = fadeAfter(firstConvolver);
     const roomBus = feeding(firstConvolver);
-    context.state = "suspended";
+    expect(firstFade.gain.value).toBe(1);
     // Arming keeps the 20 s silence timer (R119); the swap adds none.
     const timers = vi.getTimerCount();
     expect(setPlannerRoomTail(stereo(48000, 6, 128), "saloon/empty")).toBe(true);
-    const secondFade = fadeAfter(context.convolvers[2]);
+    const secondFade = fadeAfter(context.convolvers[1]);
     expect(secondFade.gain.value, "the new tail is in at once").toBe(1);
-    expect(secondFade.gain.events, "no ramp on a stopped clock").toEqual([]);
-    expect(firstFade.gain.events).toEqual([]);
-    expect(roomBus.disconnections, "the old tail is let go at once").toEqual([firstConvolver]);
-    expect(firstConvolver?.disconnections).toEqual(["all"]);
-    expect(firstFade.disconnections).toEqual(["all"]);
+    expect(secondFade.gain.events.filter((event) => event.kind !== "cancel"), "no ramp on a stopped clock").toEqual([]);
+    expect(firstFade.gain.value).toBe(0);
+    expect(roomBus.disconnections, "the old tail is fed no more at once").toEqual([firstConvolver]);
     expect(vi.getTimerCount(), "no release timer").toBe(timers);
   });
 
-  it("takes the tail off the bus, fading it out over the cross-fade, so the room is dry until the next tail, which goes in at once", () => {
+  it("takes the tail off the bus, fading it out over the cross-fade, so the room is dry until the next tail, which fades in", () => {
     vi.useFakeTimers();
     expect(() => { clearPlannerRoomTail(); }, "nothing to clear before the first gesture").not.toThrow();
     armPlannerSound();
     clearPlannerRoomTail();
-    expect(context.convolvers, "no tail yet: nothing to clear").toHaveLength(1);
+    expect(context.convolvers, "no tail yet: nothing to clear").toHaveLength(0);
+    context.currentTime = 3;
     expect(setPlannerRoomTail(stereo(48000, 5, 128), "grand-hall/empty")).toBe(true);
-    const firstConvolver = context.convolvers[1];
+    const firstConvolver = context.convolvers[0];
     const firstFade = fadeAfter(firstConvolver);
     const roomBus = feeding(firstConvolver);
     context.currentTime = 4;
     clearPlannerRoomTail();
     const ramp = firstFade.gain.events.filter((event) => event.kind === "ramp");
-    expect(ramp.map((event) => event.value)).toEqual([0]);
-    expect(ramp[0]?.at).toBeCloseTo(4 + PLANNER_ROOM_CROSSFADE_SECONDS, 12);
+    expect(ramp.map((event) => event.value)).toEqual([1, 0]);
+    expect(ramp[1]?.at).toBeCloseTo(4 + PLANNER_ROOM_CROSSFADE_SECONDS, 12);
+    context.currentTime = 4.2;
     vi.advanceTimersByTime(PLANNER_ROOM_RELEASE_SECONDS * 1000);
     expect(roomBus.disconnections).toEqual([firstConvolver]);
-    expect(firstFade.disconnections).toEqual(["all"]);
-    // The next tail finds the bus dry: in at once, nothing to cross-fade from.
     expect(setPlannerRoomTail(stereo(48000, 6, 128), "saloon/empty")).toBe(true);
-    const secondFade = fadeAfter(context.convolvers[2]);
-    expect(secondFade.gain.value).toBe(1);
-    expect(secondFade.gain.events).toEqual([]);
+    const secondFade = fadeAfter(context.convolvers[1]);
+    expect(secondFade.gain.events.filter((event) => event.kind !== "cancel").map((event) => [event.kind, event.value])).toEqual([["set", 0], ["ramp", 1]]);
   });
 
   it("takes the tail off at once while the context is suspended", () => {
     vi.useFakeTimers();
     armPlannerSound();
     expect(setPlannerRoomTail(stereo(48000, 5, 128), "grand-hall/empty")).toBe(true);
-    const firstConvolver = context.convolvers[1];
+    const firstConvolver = context.convolvers[0];
     const roomBus = feeding(firstConvolver);
     context.state = "suspended";
     // Arming keeps the 20 s silence timer (R119); taking the tail off adds none.
@@ -1177,11 +1285,38 @@ describe("the room's tail", () => {
   it("refuses a tail at another rate than the context's and keeps the one it has", () => {
     armPlannerSound();
     expect(setPlannerRoomTail(stereo(48000, 5), "grand-hall/empty")).toBe(true);
-    const kept = context.convolvers[1];
+    const kept = context.convolvers[0];
+    const events = fadeAfter(kept).gain.events.length;
     expect(setPlannerRoomTail(stereo(44100, 6), "grand-hall/dressed")).toBe(false);
-    expect(context.convolvers).toHaveLength(2);
-    expect(fadeAfter(kept).gain.events, "no fade begins").toEqual([]);
+    expect(context.convolvers).toHaveLength(1);
+    expect(fadeAfter(kept).gain.events, "no fade begins").toHaveLength(events);
     expect(kept?.disconnections).toEqual([]);
+  });
+});
+
+describe("the palette's hall (R147)", () => {
+  it("is wanted at the context's rate after arming, until the Worker's impulse is put behind the hall bus, faded in", () => {
+    expect(plannerHallWanted(), "nothing before the first gesture").toBeNull();
+    expect(setPlannerHallImpulse(new Float32Array(480).fill(0.01), 48000)).toBe(false);
+    armPlannerSound();
+    expect(context.convolvers, "arming renders no hall impulse on the main thread").toHaveLength(0);
+    expect(plannerHallWanted()).toBe(48000);
+    expect(setPlannerHallImpulse(new Float32Array(480).fill(0.01), 44100), "another rate").toBe(false);
+    expect(setPlannerHallImpulse(new Float32Array(0), 48000), "no samples").toBe(false);
+    context.currentTime = 2;
+    const impulse = Float32Array.from({ length: 480 }, (_, i) => Math.sin(i) / 10);
+    expect(setPlannerHallImpulse(impulse, 48000)).toBe(true);
+    const [hall] = context.convolvers;
+    expect(hall?.normalize).toBe(false);
+    expect(hall?.buffer?.numberOfChannels).toBe(1);
+    expect(hall?.buffer?.getChannelData(0)).toEqual(impulse);
+    const wet = fadeAfter(hall);
+    expect(wet.connections).toContain(master());
+    expect(wet.gain.events.map((event) => [event.kind, event.value])).toEqual([["set", 0], ["ramp", expect.closeTo(dbToGain(-14), 9)]]);
+    expectNoStep(wet.gain, 0, "the hall's wet");
+    expect(plannerHallWanted(), "the hall has its impulse").toBeNull();
+    expect(setPlannerHallImpulse(impulse, 48000), "only once").toBe(false);
+    expect(context.convolvers).toHaveLength(1);
   });
 });
 

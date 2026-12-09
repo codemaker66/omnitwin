@@ -21,7 +21,7 @@ import { renderSetDown, type SetDownInput } from "../../../lib/set-down/render.j
 import { panGains } from "../../../lib/set-down/respatialize.js";
 import { bodyFor } from "../../../lib/set-down/bodies.js";
 import { planCascade, type CascadePiece } from "../../../lib/set-down/cascade.js";
-import { roomState, roomAcousticsFor } from "../../../lib/set-down/room-acoustics.js";
+import { referenceDinner, roomState, roomAcousticsFor } from "../../../lib/set-down/room-acoustics.js";
 import { renderRoomTail, tailOnsetSeconds } from "../../../lib/set-down/tail.js";
 import { presentDelayFor, setDownStartTime, type AudioClock } from "../../../lib/set-down/timing.js";
 import { landingHeard, settleSpeedFor, voiceInput } from "../../../lib/set-down/voice.js";
@@ -31,6 +31,7 @@ import {
   type SetDownPriority,
   type SetDownRendered,
   type SetDownRenderer,
+  type SetDownHall,
   type SetDownTail,
 } from "../../../lib/set-down/renderer.js";
 import type { BandValues } from "../../../lib/set-down/bands.js";
@@ -87,6 +88,10 @@ const registry = vi.hoisted(() => ({
   /** Page times of the plays admitted in the last second, as the registry's eight-a-second rule keeps them. */
   admitted: [] as number[],
   tails: [] as string[],
+  /** Tails played again from the registry's built ones, with no render (R147). */
+  reused: [] as string[],
+  /** The rates hall impulses were put on the graph at (R147). */
+  halls: [] as number[],
   /** Times the room's tail was taken off the bus. */
   cleared: 0,
   /** The context's clock read in steps of this many ms, as a browser's main thread sees it, apart from the page's; null for smooth. */
@@ -159,6 +164,16 @@ vi.mock("../../../lib/sound-registry.js", async (importOriginal) => {
       return true;
     },
     clearPlannerRoomTail: (): void => { registry.cleared += 1; },
+    reusePlannerRoomTail: (key: string): boolean => {
+      if (!registry.tails.includes(key)) return false;
+      registry.reused.push(key);
+      return true;
+    },
+    plannerHallWanted: (): number | null => (registry.rate === null || registry.halls.length > 0 ? null : registry.rate),
+    setPlannerHallImpulse: (_samples: Float32Array, sampleRate: number): boolean => {
+      registry.halls.push(sampleRate);
+      return true;
+    },
     plannerAudioClock: (): RegistryModule.PlannerAudioClock | null => registry.rate === null
       ? null
       : { currentTime: audioNow(), outputLatency: registry.outputLatency, sampleRate: registry.rate, running: !registry.suspended },
@@ -234,7 +249,7 @@ vi.mock("../../../api/action-log.js", () => ({ postActionBatch: vi.fn(() => Prom
 // --- A renderer whose answers the test gives -------------------------------------------------
 
 interface FakeJob {
-  readonly kind: "render" | "tail";
+  readonly kind: "render" | "tail" | "hall";
   readonly priority: SetDownPriority | "tail";
   readonly key: string;
   readonly input: SetDownInput | null;
@@ -359,6 +374,31 @@ class FakeRenderer implements SetDownRenderer {
       this.rejectors.set(job, reject);
       this.pump();
     });
+  }
+
+  /** The palette's hall impulse, rendered in the Worker behind every render (R147). */
+  hall(sampleRate: number, key: string): Promise<SetDownHall> {
+    if (this.brokenBy !== null) return Promise.reject(new SetDownRendererBroken("The set-down renderer is broken", { cause: this.brokenBy }));
+    return new Promise((resolve, reject) => {
+      const job: FakeJob = {
+        kind: "hall", priority: "tail", key, input: null, rt: null, options: null, state: "pending",
+        fail: () => undefined,
+        answer: (workMs = 20) => {
+          if (job.state !== "pending") return;
+          job.state = "answered";
+          this.rejectors.delete(job);
+          this.pump();
+          resolve({ samples: new Float32Array(64).fill(0.01), sampleRate, workMs });
+        },
+      };
+      this.jobs.push(job);
+      this.rejectors.set(job, reject);
+      this.pump();
+    });
+  }
+
+  halls(): FakeJob[] {
+    return this.jobs.filter((job) => job.kind === "hall");
   }
 
   cancel(matches: (key: string) => boolean): void {
@@ -577,7 +617,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
   Object.assign(registry, {
-    mode: "quiet", rate: null, outputLatency: 0.005, batches: [], admitted: [], tails: [], cleared: 0, audioStepMs: null, audioPause: null, suspended: false, policy: null, wakes: 0, drops: [], clockEpoch: 0, reanchors: [], frame: 0, startMs: 1_000,
+    mode: "quiet", rate: null, outputLatency: 0.005, batches: [], admitted: [], tails: [], reused: [], halls: [], cleared: 0, audioStepMs: null, audioPause: null, suspended: false, policy: null, wakes: 0, drops: [], clockEpoch: 0, reanchors: [], frame: 0, startMs: 1_000,
   });
   registry.armed.clear();
   registry.settings.clear();
@@ -2306,6 +2346,70 @@ describe("a variant heard from where its piece lands (R104)", () => {
 // --- The room ---------------------------------------------------------------------------------
 
 describe("the room's tail", () => {
+  /** The room as the placement settles it: the room's 250 ms, then the tail it asks for, if any. */
+  async function settleRoom(): Promise<void> {
+    pass(300);
+    await settle();
+  }
+
+  it("keeps the tail through a placement, its undo and the placement again that move the room's times less than 5 %, with no new render (R147)", async () => {
+    const acoustics = roomAcousticsFor(GRAND_HALL, true);
+    const empty = roomState(acoustics, []);
+    // A piece whose placement flipped the old key, quantised to 0.02 s, and moves no band by 5 %.
+    const piece = ["round-table-6ft", "trestle-6ft", "round-cafe-table-white", "chiavari-chair"].find((slug) => {
+      const placed = roomState(acoustics, [createPlacedItem(catalogueId(slug), 2, 1)]);
+      return placed.key !== empty.key && placed.rt.every((time, band) => Math.abs(time - (empty.rt[band] ?? time)) <= 0.05 * time);
+    });
+    if (piece === undefined) throw new Error("no piece moves the room's 0.02 s key by less than 5 %");
+    await mountArmed();
+    renderer.tails()[0]?.answer();
+    await settle();
+    stand(piece, 2, 1);
+    await settleRoom();
+    usePlacementStore.setState({ placedItems: [] });
+    await settleRoom();
+    stand(piece, 2, 1);
+    await settleRoom();
+    expect(renderer.tails(), "one tail, made at arming").toHaveLength(1);
+    expect(registry.tails).toHaveLength(1);
+  });
+
+  it("makes a new tail when the times move more than 5 %, and plays the one built before again, with no render, when they come back (R147)", async () => {
+    const acoustics = roomAcousticsFor(GRAND_HALL, true);
+    const dinner = referenceDinner("grand-hall");
+    const empty = roomState(acoustics, []);
+    const dressed = roomState(acoustics, dinner);
+    expect(dressed.rt.some((time, band) => Math.abs(time - (empty.rt[band] ?? time)) > 0.05 * (empty.rt[band] ?? time)), "the dinner moves a band more than 5 %").toBe(true);
+    await mountArmed();
+    renderer.tails()[0]?.answer();
+    await settle();
+    usePlacementStore.setState({ placedItems: [...dinner] });
+    await settleRoom();
+    expect(renderer.tails()).toHaveLength(2);
+    expect(renderer.tails()[1]?.rt).toEqual(dressed.rt);
+    renderer.tails()[1]?.answer();
+    await settle();
+    usePlacementStore.setState({ placedItems: [] });
+    await settleRoom();
+    expect(renderer.tails(), "no render for the empty room again").toHaveLength(2);
+    expect(registry.reused).toEqual([registry.tails[0]]);
+  });
+
+  it("asks the Worker for the palette's hall impulse at the context's rate once, and puts it on the graph (R147)", async () => {
+    await mountArmed();
+    expect(renderer.halls()).toHaveLength(1);
+    expect(registry.halls).toEqual([]);
+    renderer.halls()[0]?.answer();
+    await settle();
+    expect(registry.halls).toEqual([48000]);
+    registry.mode = "off";
+    act(() => { for (const listener of [...registry.settings]) listener(); });
+    registry.mode = "quiet";
+    act(() => { for (const listener of [...registry.settings]) listener(); });
+    await settle();
+    expect(renderer.halls(), "the hall has its impulse: not asked again").toHaveLength(1);
+  });
+
   it("is rendered in the Worker at the context's rate on arming, then put on the room bus", async () => {
     await mountArmed();
     const [tail] = renderer.tails();
@@ -2343,26 +2447,34 @@ describe("the room's tail", () => {
     expect(next?.rt).toEqual(roomState(roomAcousticsFor(SALOON, true), []).rt);
   });
 
-  it("gets a new tail 250 ms after a dressed round changes the room's key, put on the bus once", async () => {
+  it("keeps the Saloon's tail when a dressed round moves its times less than 5 %, and gets a new one 250 ms after the room is dressed for dinner, put on the bus once (R147)", async () => {
     useEditorStore.setState({ space: SALOON });
     await mountArmed();
     renderer.tails()[0]?.answer();
     await settle();
     expect(registry.tails).toHaveLength(1);
+    const acoustics = roomAcousticsFor(SALOON, true);
     const round = createPlacedItem(catalogueId("round-table-6ft-white"), 1, 1);
-    const before = roomState(roomAcousticsFor(SALOON, true), []);
-    const after = roomState(roomAcousticsFor(SALOON, true), [round]);
-    expect(after.key, "a dressed round is enough to change the Saloon's key").not.toBe(before.key);
+    const before = roomState(acoustics, []);
+    const after = roomState(acoustics, [round]);
+    expect(after.key, "a dressed round changed the Saloon's old 0.02 s key").not.toBe(before.key);
     act(() => { usePlacementStore.setState({ placedItems: [round] }); });
+    pass(300);
+    await settle();
+    expect(renderer.tails(), "less than 5 %: the tail stays").toHaveLength(1);
+    const dinner = referenceDinner("saloon");
+    const dressed = roomState(acoustics, dinner);
+    act(() => { usePlacementStore.setState({ placedItems: [...dinner] }); });
     pass(200);
     expect(renderer.tails()).toHaveLength(1);
     pass(60);
     await settle();
     expect(renderer.tails()).toHaveLength(2);
+    expect(renderer.tails()[1]?.rt).toEqual(dressed.rt);
     renderer.tails()[1]?.answer();
     await settle();
     expect(registry.tails).toHaveLength(2);
-    expect(registry.tails[1]).toContain(after.key);
+    expect(registry.tails[1]).toContain(dressed.rt.map((time) => time.toFixed(3)).join(","));
   });
 });
 

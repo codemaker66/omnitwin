@@ -1,17 +1,18 @@
 // ---------------------------------------------------------------------------
 // The set-down renderer (T-700): the main thread's client of the set-down
-// Worker (set-down.worker.ts). Rulings R48 and R15: every set-down, and every
-// room's tail, is rendered in the Worker, never here, so this module imports
-// only the engine's types.
+// Worker (set-down.worker.ts). Rulings R48, R15 and R147: every set-down, every
+// room's tail and the palette's hall impulse is rendered in the Worker, never
+// here, so this module imports only the engine's types.
 //
 // - One job runs at a time. An "exact" render (a set-down at its drop) goes
 //   before every queued "ahead" render (a variant rendered before it is
-//   needed) and tail, so it waits for at most the job already running, which
-//   is never pre-empted. Exact renders run in the order asked; so do ahead
-//   renders and tails, after them.
+//   needed), tail and hall impulse, so it waits for at most the job already
+//   running, which is never pre-empted. Exact renders run in the order asked;
+//   so do ahead renders, tails and hall impulses, after them, in one queue.
 // - A room has one tail: a newer tail takes a queued older one's place in the
 //   queue (latest wins), and the older rejects as replaced. A running tail
-//   finishes.
+//   finishes. A hall impulse is not a tail: it is never replaced, and replaces
+//   nothing; only `cancel` and `dispose` drop one.
 // - Every promise settles. A job dropped by `cancel`, replaced, or pending at
 //   `dispose` rejects with SetDownCancelled, so a caller can tell a
 //   cancellation from a failure. A Worker error, a Worker that has not said it
@@ -31,12 +32,14 @@
 //   next job runs. One job runs at a time, so an answer is the running job's,
 //   except one naming another job by its id: that is ignored, and the running
 //   job keeps its watch.
-// - The channels come back as the Worker's own buffers, transferred, and the
-//   Float32Arrays handed out are views on exactly those buffers: no copy.
+// - The channels (the hall impulse's one buffer) come back as the Worker's own
+//   buffers, transferred, and the Float32Arrays handed out are views on
+//   exactly those buffers: no copy.
 //
 // There is no main-thread fallback, for the tail either (ruling R95). Where
 // module Workers are refused there are no set-downs (R83), and a room's tail
-// is heard only through set-downs, so createSetDownRenderer answers null.
+// is heard only through set-downs, so createSetDownRenderer answers null. What
+// the hall impulse's caller does without a renderer is the caller's to say.
 // ---------------------------------------------------------------------------
 
 import type { BandValues } from "./bands.js";
@@ -46,6 +49,8 @@ import {
   isSetDownAnswer,
   isSetDownReady,
   setDownAnswerProblem,
+  type SetDownHallAnswer,
+  type SetDownHallJob,
   type SetDownJob,
   type SetDownRenderAnswer,
   type SetDownRenderJob,
@@ -76,6 +81,9 @@ export type SetDownRendered = SetDownRender & { readonly workMs: number };
 /** A room's tail as rendered, with the Worker's time for it. */
 export type SetDownTail = Stereo & { readonly workMs: number };
 
+/** The palette's hall impulse as rendered, at the rate asked, with the Worker's time for it. */
+export type SetDownHall = { readonly samples: Float32Array; readonly sampleRate: number; readonly workMs: number };
+
 /** What the client needs of a Worker: a real module Worker, or a test's stand-in. */
 export interface WorkerLike {
   onmessage: ((event: MessageEvent<unknown>) => void) | null;
@@ -90,6 +98,12 @@ export interface SetDownRenderer {
   render(input: SetDownInput, priority: SetDownPriority, key: string): Promise<SetDownRendered>;
   /** Renders a room's tail in the Worker, behind exact renders. Latest wins: a newer tail replaces a queued one. */
   tail(rt: BandValues, options: TailOptions, key: string): Promise<SetDownTail>;
+  /**
+   * Renders the palette's hall impulse (renderHallImpulse) in the Worker at
+   * `sampleRate`, behind exact renders and in turn with tails. Never replaced:
+   * every call is rendered, unless cancelled by its key.
+   */
+  hall(sampleRate: number, key: string): Promise<SetDownHall>;
   /** Drops every queued job whose key matches, never the running one. */
   cancel(matches: (key: string) => boolean): void;
   /** Drops every pending job and terminates the Worker. */
@@ -422,6 +436,25 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
       });
     },
 
+    hall(sampleRate, key) {
+      const refused = refusal();
+      if (refused !== null) return Promise.reject(refused);
+      const job: SetDownHallJob = { kind: "hall", id: nextId(), key, sampleRate };
+      return new Promise<SetDownHall>((resolve, reject) => {
+        // In the queue the tails wait in, first come first served; only a tail replaces a tail, so never this.
+        ahead.push({
+          job,
+          reject,
+          answered: (data) => {
+            const read = readHall(job, data);
+            if (read instanceof Error) reject(read);
+            else resolve(read);
+          },
+        });
+        pump();
+      });
+    },
+
     cancel(matches) {
       // Every match is asked before anything is dropped, so a match that throws changes nothing.
       const dropExact = exact.map((waiting) => matches(waiting.job.key));
@@ -452,11 +485,22 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
  * whatever its id; a refusal with no id (of a message the Worker could not
  * read as a job) is the running job's.
  */
-function answerTo(job: SetDownJob, data: unknown): SetDownRenderAnswer | SetDownTailAnswer | Error {
+function answerTo(job: SetDownJob, data: unknown): SetDownRenderAnswer | SetDownTailAnswer | SetDownHallAnswer | Error {
   if (!isSetDownAnswer(data)) return new Error(`The set-down Worker's answer to ${named(job)} is malformed: ${setDownAnswerProblem(data) ?? "unreadable"}`);
   const answer = data;
   if (!answer.ok) return new Error(`The set-down Worker refused ${named(job)}: ${answer.error}`, { cause: answer.error });
   return answer;
+}
+
+/** An answer of a kind the job did not ask for, as a job's error names it. */
+function wrongKind(job: SetDownJob, answer: SetDownRenderAnswer | SetDownTailAnswer | SetDownHallAnswer): Error {
+  const what = { render: "a render", tail: "a tail", hall: "a hall impulse" }[answer.kind];
+  return new Error(`The set-down Worker answered ${named(job)} with ${what}`);
+}
+
+/** The error for an answer at a rate other than the job's, or null when it is at the rate asked. */
+function wrongRate(job: SetDownJob, answered: number, asked: number): Error | null {
+  return answered === asked ? null : new Error(`The set-down Worker answered ${named(job)} at ${String(answered)} Hz, not the ${String(asked)} Hz asked`);
 }
 
 /** Views on the answer's own buffers, after checking they hold one whole sample per frame each, at the rate asked. */
@@ -468,16 +512,15 @@ function channelsOf(job: SetDownJob, answer: SetDownRenderAnswer | SetDownTailAn
   if (left.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) {
     return new Error(`The set-down Worker answered ${named(job)} with channels that are not whole 4-byte samples (${String(left.byteLength)} bytes)`);
   }
-  if (answer.sampleRate !== sampleRate) {
-    return new Error(`The set-down Worker answered ${named(job)} at ${String(answer.sampleRate)} Hz, not the ${String(sampleRate)} Hz asked`);
-  }
+  const wrong = wrongRate(job, answer.sampleRate, sampleRate);
+  if (wrong !== null) return wrong;
   return { left: new Float32Array(left), right: new Float32Array(right), sampleRate };
 }
 
 function readRender(job: SetDownRenderJob, data: unknown): SetDownRendered | Error {
   const answer = answerTo(job, data);
   if (answer instanceof Error) return answer;
-  if (answer.kind !== "render") return new Error(`The set-down Worker answered ${named(job)} with a tail`);
+  if (answer.kind !== "render") return wrongKind(job, answer);
   const stereo = channelsOf(job, answer, job.input.sampleRate);
   if (stereo instanceof Error) return stereo;
   return { ...stereo, peakDb: answer.peakDb, onsetSeconds: answer.onsetSeconds, limitDb: answer.limitDb, workMs: answer.workMs };
@@ -486,8 +529,23 @@ function readRender(job: SetDownRenderJob, data: unknown): SetDownRendered | Err
 function readTail(job: SetDownTailJob, data: unknown): SetDownTail | Error {
   const answer = answerTo(job, data);
   if (answer instanceof Error) return answer;
-  if (answer.kind !== "tail") return new Error(`The set-down Worker answered ${named(job)} with a render`);
+  if (answer.kind !== "tail") return wrongKind(job, answer);
   const stereo = channelsOf(job, answer, job.sampleRate);
   if (stereo instanceof Error) return stereo;
   return { ...stereo, workMs: answer.workMs };
+}
+
+/** A view on the answer's own buffer, after checking it holds whole samples, at least one, at the rate asked. */
+function readHall(job: SetDownHallJob, data: unknown): SetDownHall | Error {
+  const answer = answerTo(job, data);
+  if (answer instanceof Error) return answer;
+  if (answer.kind !== "hall") return wrongKind(job, answer);
+  const { samples } = answer;
+  if (samples.byteLength === 0) return new Error(`The set-down Worker answered ${named(job)} with no samples`);
+  if (samples.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) {
+    return new Error(`The set-down Worker answered ${named(job)} with samples that are not whole 4-byte samples (${String(samples.byteLength)} bytes)`);
+  }
+  const wrong = wrongRate(job, answer.sampleRate, job.sampleRate);
+  if (wrong !== null) return wrong;
+  return { samples: new Float32Array(samples), sampleRate: job.sampleRate, workMs: answer.workMs };
 }

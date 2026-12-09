@@ -12,12 +12,16 @@ import {
   SET_DOWN_RATES_HZ,
   isSetDownAnswer,
   isSetDownJob,
+  setDownAnswerProblem,
   setDownJobProblem,
+  type SetDownHallAnswer,
+  type SetDownHallJob,
   type SetDownRenderAnswer,
   type SetDownRenderJob,
   type SetDownTailAnswer,
   type SetDownTailJob,
 } from "../worker-protocol.js";
+import { renderHallImpulse } from "../../planner-sound-render.js";
 import { inputFor, sameSamples } from "./set-down-kit.js";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +66,23 @@ vi.mock("../render.js", async (importOriginal) => {
   };
 });
 
+// The hall impulse is rendered by planner-sound-render.ts: the same switches reach it. "subarray" makes it a view into
+// the middle of a larger buffer; the engine failing makes it throw.
+vi.mock("../../planner-sound-render.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../planner-sound-render.js")>();
+  return {
+    ...real,
+    renderHallImpulse: (sampleRate?: number, seconds?: number) => {
+      if (engine.fail) throw new RangeError("Array buffer allocation failed");
+      const impulse = real.renderHallImpulse(sampleRate, seconds);
+      if (engine.layout !== "subarray") return impulse;
+      const padded = new Float32Array(impulse.length + 8);
+      padded.set(impulse, 4);
+      return padded.subarray(4, 4 + impulse.length);
+    },
+  };
+});
+
 const SR = 48000;
 
 /** The Grand Hall's early reflections for a source 2 m off its centre and a listener 1.6 m up near it (render-figures.test.ts's cost case). */
@@ -95,6 +116,10 @@ function grandHallTailJob(id = 5): SetDownTailJob {
   };
 }
 
+function hallJob(id = 12, sampleRate = SR): SetDownHallJob {
+  return { kind: "hall", id, key: "palette-hall", sampleRate };
+}
+
 /** The job as the Worker receives it: through the structured clone postMessage makes. */
 function inWorker(job: unknown): SetDownJobResult {
   return runSetDownJob(structuredClone(job));
@@ -109,6 +134,12 @@ function renderAnswer(result: SetDownJobResult): SetDownRenderAnswer {
 function tailAnswer(result: SetDownJobResult): SetDownTailAnswer {
   const { answer } = result;
   if (answer.kind !== "tail" || !answer.ok) throw new Error(`expected a rendered tail, got ${JSON.stringify(answer)}`);
+  return answer;
+}
+
+function hallAnswer(result: SetDownJobResult): SetDownHallAnswer {
+  const { answer } = result;
+  if (answer.kind !== "hall" || !answer.ok) throw new Error(`expected a rendered hall impulse, got ${JSON.stringify(answer)}`);
   return answer;
 }
 
@@ -149,6 +180,7 @@ describe("runSetDownJob renders what the engine renders", () => {
       const result = inWorker(job);
       const { answer, transfer } = result;
       if (!answer.ok) throw new Error(answer.error);
+      if (answer.kind === "hall") throw new Error("expected two channels, got a hall impulse");
       expect(transfer).toHaveLength(2);
       expect(transfer[0]).toBe(answer.left);
       expect(transfer[1]).toBe(answer.right);
@@ -174,6 +206,7 @@ describe("runSetDownJob renders what the engine renders", () => {
     try {
       const { answer, transfer } = inWorker(job);
       if (!answer.ok) throw new Error(answer.error);
+      if (answer.kind === "hall") throw new Error("expected two channels, got a hall impulse");
       expect(answer.left.byteLength).toBe(expected.left.byteLength);
       expect(answer.right.byteLength).toBe(expected.right.byteLength);
       expect(sameSamples(new Float32Array(answer.left), expected.left)).toBe(true);
@@ -192,6 +225,7 @@ describe("runSetDownJob renders what the engine renders", () => {
     try {
       const { answer, transfer } = inWorker(job);
       if (!answer.ok) throw new Error(answer.error);
+      if (answer.kind === "hall") throw new Error("expected two channels, got a hall impulse");
       expect(answer.left).not.toBe(answer.right);
       expect(sameSamples(new Float32Array(answer.left), expected.left)).toBe(true);
       expect(sameSamples(new Float32Array(answer.right), expected.left)).toBe(true);
@@ -211,6 +245,114 @@ describe("runSetDownJob renders what the engine renders", () => {
     const answer = renderAnswer(inWorker(render));
     expect(answer.sampleRate).toBe(96000);
     expect(sameSamples(new Float32Array(answer.left), renderSetDown(render.input).left)).toBe(true);
+  });
+});
+
+describe("runSetDownJob renders the palette's hall impulse (R147)", () => {
+  it("renders what renderHallImpulse renders on the main thread today, sample for sample, at 48 kHz", () => {
+    const expected = renderHallImpulse(SR);
+    expect(expected).toHaveLength(Math.ceil(1.2 * SR));
+
+    const answer = hallAnswer(inWorker(hallJob()));
+
+    expect(answer.kind).toBe("hall");
+    expect(answer.id).toBe(12);
+    expect(answer.sampleRate).toBe(SR);
+    expect(answer.samples.byteLength).toBe(expected.byteLength);
+    expect(sameSamples(new Float32Array(answer.samples), expected)).toBe(true);
+    expect(Number.isFinite(answer.workMs) && answer.workMs >= 0).toBe(true);
+  });
+
+  it("answers at the rate asked, 44.1 and 96 kHz, each as long as renderHallImpulse makes it", () => {
+    for (const sampleRate of [44100, 96000]) {
+      const answer = hallAnswer(inWorker(hallJob(13, sampleRate)));
+      expect(answer.sampleRate).toBe(sampleRate);
+      expect(answer.samples.byteLength).toBe(Math.ceil(1.2 * sampleRate) * Float32Array.BYTES_PER_ELEMENT);
+      expect(sameSamples(new Float32Array(answer.samples), renderHallImpulse(sampleRate))).toBe(true);
+    }
+  });
+
+  it("hands the samples' own buffer over to transfer, and the transfer moves it without a copy", () => {
+    const { answer, transfer } = inWorker(hallJob());
+    if (!answer.ok || answer.kind !== "hall") throw new Error("expected a hall impulse");
+    expect(transfer).toHaveLength(1);
+    expect(transfer[0]).toBe(answer.samples);
+    const bytes = answer.samples.byteLength;
+    expect(bytes).toBeGreaterThan(0);
+
+    // Posting with this transfer list moves the buffer: the sender's is detached, the receiver's holds the samples.
+    const sent = new Float32Array(answer.samples).slice();
+    const received = structuredClone(answer, { transfer });
+    expect(answer.samples.byteLength).toBe(0);
+    expect(received.samples.byteLength).toBe(bytes);
+    expect(sameSamples(new Float32Array(received.samples), sent)).toBe(true);
+  });
+
+  it("copies samples that are a view into part of a larger buffer, so only its own samples are transferred", () => {
+    const expected = renderHallImpulse(SR);
+    engine.layout = "subarray";
+    try {
+      const { answer, transfer } = inWorker(hallJob());
+      if (!answer.ok || answer.kind !== "hall") throw new Error("expected a hall impulse");
+      expect(answer.samples.byteLength).toBe(expected.byteLength);
+      expect(sameSamples(new Float32Array(answer.samples), expected)).toBe(true);
+      expect(transfer).toEqual([answer.samples]);
+      expect(() => structuredClone(answer, { transfer })).not.toThrow();
+    } finally {
+      engine.layout = "own";
+    }
+  });
+});
+
+describe("the hall job and its answer in the protocol", () => {
+  it("takes a hall job at the lowest, a usual and the highest rate", () => {
+    for (const sampleRate of [SET_DOWN_RATES_HZ.lowest, 44100, 48000, 96000, SET_DOWN_RATES_HZ.highest]) {
+      expect(setDownJobProblem(hallJob(1, sampleRate))).toBeNull();
+    }
+  });
+
+  it("names the first field at fault in a hall job", () => {
+    const cases: readonly (readonly [unknown, RegExp])[] = [
+      [{ ...hallJob(), id: 1.5 }, /job\.id/],
+      [{ ...hallJob(), key: 7 }, /job\.key/],
+      [{ kind: "hall", id: 4, sampleRate: SR }, /job\.key/],
+      [{ ...hallJob(), sampleRate: Number.NaN }, /job\.sampleRate/],
+      [{ ...hallJob(), sampleRate: "fast" }, /job\.sampleRate/],
+      [{ ...hallJob(), sampleRate: SET_DOWN_RATES_HZ.lowest - 1 }, /job\.sampleRate/],
+      [{ ...hallJob(), sampleRate: 1e9 }, /job\.sampleRate/],
+    ];
+    for (const [value, field] of cases) {
+      expect(setDownJobProblem(value)).toMatch(field);
+      expect(isSetDownJob(value)).toBe(false);
+    }
+  });
+
+  it("names the three kinds when the kind is none of them", () => {
+    expect(setDownJobProblem({ kind: "chime", id: 1, key: "x" })).toMatch(/"render", "tail" or "hall"/);
+    expect(setDownAnswerProblem({ kind: "chime", id: 1, ok: true })).toMatch(/"render", "tail" or "hall"/);
+  });
+
+  it("takes a hall answer, and names the first field at fault in one that is not sound", () => {
+    const sound: SetDownHallAnswer = { kind: "hall", id: 3, ok: true, samples: new Float32Array(8).buffer, sampleRate: SR, workMs: 4.5 };
+    expect(setDownAnswerProblem(sound)).toBeNull();
+    expect(isSetDownAnswer(sound)).toBe(true);
+    const cases: readonly (readonly [unknown, RegExp])[] = [
+      [{ ...sound, id: 0.5 }, /answer\.id/],
+      [{ ...sound, samples: new Float32Array(8) }, /answer\.samples/],
+      [{ ...sound, samples: undefined }, /answer\.samples/],
+      [{ ...sound, sampleRate: 100 }, /answer\.sampleRate/],
+      [{ ...sound, workMs: Number.NaN }, /answer\.workMs/],
+    ];
+    for (const [value, field] of cases) {
+      expect(setDownAnswerProblem(value)).toMatch(field);
+      expect(isSetDownAnswer(value)).toBe(false);
+    }
+  });
+
+  it("takes a refusal that names a hall job, so the client reads it as the Worker's refusal", () => {
+    const refusal = { kind: "hall", id: 3, ok: false, error: "job.sampleRate is not a sample rate" };
+    expect(setDownAnswerProblem(refusal)).toBeNull();
+    expect(isSetDownAnswer(refusal)).toBe(true);
   });
 });
 
@@ -250,6 +392,16 @@ describe("runSetDownJob refuses what is malformed, and never throws", () => {
     expect(isSetDownJob({ ...grandHallTailJob(), sampleRate: SET_DOWN_RATES_HZ.highest })).toBe(true);
   });
 
+  it("refuses a malformed hall job by its kind and id, naming the field at fault, with nothing to transfer", () => {
+    const nan = refused({ ...hallJob(14), sampleRate: Number.NaN });
+    expect(nan).toMatchObject({ kind: "hall", id: 14 });
+    expect(nan.error).toMatch(/job\.sampleRate/);
+    expect(refused({ ...hallJob(15), sampleRate: 1e9 })).toMatchObject({ kind: "hall", id: 15 });
+    expect(refused({ ...hallJob(16), key: 3 }).error).toMatch(/job\.key/);
+    // The client takes this refusal as the Worker's own, not as a malformed message.
+    expect(isSetDownAnswer(nan)).toBe(true);
+  });
+
   it("refuses what is not a job at all, with no id to answer to", () => {
     for (const value of [null, undefined, "render", 42, [], [chiavariJob()]]) {
       expect(refused(value)).toMatchObject({ kind: null, id: null });
@@ -284,6 +436,10 @@ describe("runSetDownJob refuses what is malformed, and never throws", () => {
       const answer = refused(chiavariJob(9));
       expect(answer).toMatchObject({ kind: "render", id: 9 });
       expect(answer.error).toMatch(/RangeError: Array buffer allocation failed/);
+
+      const hall = refused(hallJob(18));
+      expect(hall).toMatchObject({ kind: "hall", id: 18 });
+      expect(hall.error).toMatch(/RangeError: Array buffer allocation failed/);
     } finally {
       engine.fail = false;
     }
@@ -340,10 +496,19 @@ describe("the Worker's shell (set-down.worker.ts)", () => {
       handler.call(self, new MessageEvent("message", { data: structuredClone(chiavariJob(11)) }));
       expect(posted).toHaveLength(2);
       const [answer, options] = posted[1] ?? [];
-      if (!isSetDownAnswer(answer) || !answer.ok) throw new Error(`expected an answer, got ${JSON.stringify(answer)}`);
+      if (!isSetDownAnswer(answer) || !answer.ok || answer.kind === "hall") throw new Error(`expected a render's answer, got ${JSON.stringify(answer)}`);
       expect(answer).toMatchObject({ kind: "render", id: 11 });
       const transfer: unknown = Reflect.get(Object(options), "transfer");
       expect(Array.isArray(transfer) && transfer.length === 2 && transfer[0] === answer.left && transfer[1] === answer.right).toBe(true);
+
+      // A hall job is answered the same way, with its one buffer transferred.
+      handler.call(self, new MessageEvent("message", { data: structuredClone(hallJob(12)) }));
+      expect(posted).toHaveLength(3);
+      const [hall, hallOptions] = posted[2] ?? [];
+      if (!isSetDownAnswer(hall) || !hall.ok || hall.kind !== "hall") throw new Error(`expected a hall answer, got ${JSON.stringify(hall)}`);
+      expect(hall).toMatchObject({ kind: "hall", id: 12, sampleRate: SR });
+      const hallTransfer: unknown = Reflect.get(Object(hallOptions), "transfer");
+      expect(Array.isArray(hallTransfer) && hallTransfer.length === 1 && hallTransfer[0] === hall.samples).toBe(true);
     } finally {
       post.mockRestore();
       self.onmessage = null;

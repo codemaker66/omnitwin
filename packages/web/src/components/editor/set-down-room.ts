@@ -14,7 +14,7 @@ import { tailOnsetSeconds } from "../../lib/set-down/tail.js";
 import type { SetDownDirect } from "../../lib/set-down/respatialize.js";
 import type { SurfaceResponse } from "../../lib/set-down/surface-data.js";
 import { landingHeard, landingRender, voiceInput } from "../../lib/set-down/voice.js";
-import { clearPlannerRoomTail, setPlannerRoomTail } from "../../lib/sound-registry.js";
+import { clearPlannerRoomTail, reusePlannerRoomTail, setPlannerRoomTail } from "../../lib/sound-registry.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import type { Gathered } from "./set-down-ahead.js";
@@ -85,6 +85,22 @@ export interface RoomHost {
   camera(): Camera;
 }
 
+/**
+ * A room's tail is made again only when one band's time moves more than this
+ * share from the tail playing: about reverberation time's just-noticeable
+ * difference. Measured from the tail playing, not from fixed steps, a
+ * placement and its undo that move the times less than that leave the tail
+ * as it is (R147).
+ */
+const TAIL_RT_STEP = 0.05;
+/** How many built tails the room remembers, to play again with no render: as many as the registry keeps. */
+const TAILS_REMEMBERED = 3;
+
+/** Whether every band of `times` is within TAIL_RT_STEP of the tail's `held` times. */
+function nearTail(held: readonly number[], times: readonly number[]): boolean {
+  return held.every((time, band) => Math.abs((times[band] ?? time) - time) <= TAIL_RT_STEP * time);
+}
+
 export class SetDownRoom {
   private space: Space | null;
   /** Whether its venue is Trades Hall: true, false, or null while it is read (R121). */
@@ -98,6 +114,10 @@ export class SetDownRoom {
   private tailKey: string | null = null;
   /** The tail asked for and not yet answered. */
   private tailWaiting: string | null = null;
+  /** The times of the tail playing or asked for: a room state within 5 % of them keeps it (R147). */
+  private tailTimes: readonly number[] | null = null;
+  /** The tails built on the context, by key and times, the most recent last: one near enough plays again (R147). */
+  private builtTails: { readonly key: string; readonly times: readonly number[] }[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
@@ -140,6 +160,7 @@ export class SetDownRoom {
     this.geometry = next === null ? null : resolveRoomGeometry(next);
     this.tailKey = null;
     this.tailWaiting = null;
+    this.tailTimes = null;
     this.clearTimer();
     clearPlannerRoomTail();
     this.compute();
@@ -163,24 +184,46 @@ export class SetDownRoom {
     }, ROOM_SETTLE_MS);
   }
 
-  /** Asks the Worker for the room's tail, unless it has it, or sound is Off or the page hidden. */
+  /**
+   * Asks the Worker for the room's tail, unless sound is Off or the page
+   * hidden, or the tail playing or asked for is near enough: every band within
+   * 5 % of its times (R147). A tail built before on the context that is near
+   * enough plays again with no render; otherwise a new one is asked for.
+   */
   askTail(): void {
     const worker = this.host.working();
     const { sampleRate, room, acoustics } = this;
     if (worker === null || sampleRate === null || room === null || acoustics === null || !this.host.soundAllowed()) return;
-    const key = `tail|${this.key}|${room.key}|${String(sampleRate)}`;
-    if (key === this.tailKey) return;
+    const prefix = `tail|${this.key}|`;
+    const suffix = `|${String(sampleRate)}`;
+    const ours = (key: string): boolean => key.startsWith(prefix) && key.endsWith(suffix);
+    const held = this.tailTimes;
+    if (this.tailKey !== null && ours(this.tailKey) && held !== null && nearTail(held, room.rt)) return;
+    const built = this.builtTails.find((tail) => ours(tail.key) && nearTail(tail.times, room.rt));
+    if (built !== undefined && reusePlannerRoomTail(built.key)) {
+      this.tailKey = built.key;
+      this.tailTimes = built.times;
+      this.tailWaiting = null;
+      this.remember(built);
+      return;
+    }
+    const times = room.rt;
+    const key = `${prefix}${times.map((time) => time.toFixed(3)).join(",")}${suffix}`;
     // Asked first, then kept as asked: a client that throws leaves it to be asked again at the next chance.
-    const asked = worker.tail(room.rt, { sampleRate, seed: TAIL_SEED, onsetSeconds: tailOnsetSeconds(acoustics) }, key);
+    const asked = worker.tail(times, { sampleRate, seed: TAIL_SEED, onsetSeconds: tailOnsetSeconds(acoustics) }, key);
     this.tailKey = key;
+    this.tailTimes = times;
     this.tailWaiting = key;
     asked.then((tail) => {
       if (this.tailWaiting === key) this.tailWaiting = null;
-      if (!this.disposed && this.tailKey === key) setPlannerRoomTail(tail, key);
+      if (!this.disposed && this.tailKey === key && setPlannerRoomTail(tail, key)) this.remember({ key, times });
     }, (error: unknown) => {
       if (this.tailWaiting === key) this.tailWaiting = null;
       // A failed tail is asked for again at the next chance; a replaced or cancelled one already was.
-      if (this.tailKey === key && !(error instanceof SetDownCancelled)) this.tailKey = null;
+      if (this.tailKey === key && !(error instanceof SetDownCancelled)) {
+        this.tailKey = null;
+        this.tailTimes = null;
+      }
       this.host.failed(error);
     }).catch(reportAsync);
   }
@@ -191,7 +234,13 @@ export class SetDownRoom {
     if (waiting === null) return;
     this.tailWaiting = null;
     this.tailKey = null;
+    this.tailTimes = null;
     this.host.working()?.cancel((key) => key === waiting);
+  }
+
+  /** Remembers a built tail as the most recent, forgetting the oldest past three. */
+  private remember(tail: { readonly key: string; readonly times: readonly number[] }): void {
+    this.builtTails = [...this.builtTails.filter((other) => other.key !== tail.key), tail].slice(-TAILS_REMEMBERED);
   }
 
   /**

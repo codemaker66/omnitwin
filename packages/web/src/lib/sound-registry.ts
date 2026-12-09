@@ -800,11 +800,15 @@ export class PlannerSoundPolicy {
 // The audio itself. The context and its graph exist only once someone has
 // chosen sound and made a deliberate gesture.
 
-/** The room's tail as it plays: its convolver and the fade after it. */
+/** A room's tail built on the context: its convolver and the fade after it. */
 interface PlannerRoomWet {
   readonly convolver: ConvolverNode;
   readonly fade: GainNode;
   readonly key: string;
+  /** The fade's last ramp, so its level can be read at any moment of the context's clock (R147). */
+  ramp: { readonly from: number; readonly to: number; readonly start: number; readonly end: number };
+  /** The room bus feeds it: only the tail playing, and one still fading out. */
+  fed: boolean;
 }
 
 interface PlannerGraph {
@@ -812,11 +816,18 @@ interface PlannerGraph {
   readonly master: GainNode;
   readonly dry: GainNode;
   readonly hall: GainNode;
+  /** The hall's convolver, once its impulse has come from the set-down Worker (R147); null until then. */
+  hallConvolver: ConvolverNode | null;
   /** The room bus: every set-down's send, into the current room tail. */
   readonly room: GainNode;
   /** The room tail now playing, null until the first arrives. */
   wet: PlannerRoomWet | null;
+  /** The room tails built on this context, by key, the most recently played last: kept to play again (R147). */
+  readonly tails: Map<string, PlannerRoomWet>;
 }
+
+/** How many room tails a context keeps built: a placement and its undo, and a room returned to (R147). */
+const PLANNER_ROOM_TAILS_KEPT = 3;
 
 type PlannerContextFactory = () => AudioContext | null;
 
@@ -851,7 +862,14 @@ let plannerSuspending: Promise<void> | null = null;
 let plannerArmingMounts = 0;
 const plannerArmedListeners = new Set<(sampleRate: number) => void>();
 
-function buildPlannerGraph(context: BaseAudioContext, level: number): PlannerGraph {
+/**
+ * The graph: the master through the limiter, a dry bus, the hall bus and the
+ * room bus. The hall's convolver is built from `hallImpulse` when one is given
+ * (an offline render); a live graph gets its impulse from the set-down Worker
+ * later (setPlannerHallImpulse), so arming renders none on the main thread
+ * (R147).
+ */
+function buildPlannerGraph(context: BaseAudioContext, level: number, hallImpulse: Float32Array | null): PlannerGraph {
   const limiter = context.createDynamicsCompressor();
   limiter.threshold.value = PLANNER_LIMITER.thresholdDb;
   limiter.ratio.value = PLANNER_LIMITER.ratio;
@@ -868,21 +886,58 @@ function buildPlannerGraph(context: BaseAudioContext, level: number): PlannerGra
   master.connect(limiter);
   const dry = context.createGain();
   dry.connect(master);
-  const impulse = renderHallImpulse(context.sampleRate);
-  const impulseBuffer = context.createBuffer(1, impulse.length, context.sampleRate);
-  impulseBuffer.getChannelData(0).set(impulse);
-  const convolver = context.createConvolver();
-  convolver.normalize = false;
-  convolver.buffer = impulseBuffer;
-  const wet = context.createGain();
-  wet.gain.value = dbToGain(PLANNER_HALL_WET_DB);
-  convolver.connect(wet);
-  wet.connect(master);
   const hall = context.createGain();
-  hall.connect(convolver);
   // The room bus feeds nothing until a room's tail arrives (setPlannerRoomTail).
   const room = context.createGain();
-  return { context, master, dry, hall, room, wet: null };
+  const graph: PlannerGraph = { context, master, dry, hall, hallConvolver: null, room, wet: null, tails: new Map() };
+  if (hallImpulse !== null) putHallImpulse(graph, hallImpulse, false);
+  return graph;
+}
+
+/** Puts the hall's impulse behind the hall bus, faded in over the cross-fade when the clock runs, so nothing steps (R147). */
+function putHallImpulse(graph: PlannerGraph, impulse: Float32Array, fadeIn: boolean): void {
+  const { context } = graph;
+  const buffer = context.createBuffer(1, impulse.length, context.sampleRate);
+  buffer.getChannelData(0).set(impulse);
+  const convolver = context.createConvolver();
+  convolver.normalize = false;
+  convolver.buffer = buffer;
+  const wet = context.createGain();
+  const level = dbToGain(PLANNER_HALL_WET_DB);
+  if (fadeIn) {
+    const now = context.currentTime;
+    wet.gain.setValueAtTime(0, now);
+    wet.gain.linearRampToValueAtTime(level, now + PLANNER_ROOM_CROSSFADE_SECONDS);
+  } else {
+    wet.gain.value = level;
+  }
+  convolver.connect(wet);
+  wet.connect(graph.master);
+  graph.hall.connect(convolver);
+  graph.hallConvolver = convolver;
+}
+
+/**
+ * The rate the planner's hall impulse is wanted at, or null: before the first
+ * gesture, or once the hall has one. The set-down driver asks its Worker for
+ * it (R147).
+ */
+export function plannerHallWanted(): number | null {
+  if (plannerLive === null || plannerLive.graph.hallConvolver !== null) return null;
+  return plannerLive.context.sampleRate;
+}
+
+/**
+ * Puts the hall's impulse, rendered in the set-down Worker, behind the hall
+ * bus (R147). False before the first gesture, at another rate than the
+ * context's, or once the hall has one.
+ */
+export function setPlannerHallImpulse(samples: Float32Array, sampleRate: number): boolean {
+  if (plannerLive === null) return false;
+  const { context, graph } = plannerLive;
+  if (sampleRate !== context.sampleRate || graph.hallConvolver !== null || samples.length === 0) return false;
+  putHallImpulse(graph, samples, context.state === "running");
+  return true;
 }
 
 function plannerBuffer(context: BaseAudioContext, recipe: PlannerSoundRecipe, cacheKey: string | null, seed: number): AudioBuffer {
@@ -1014,7 +1069,7 @@ export function armPlannerSound(): boolean {
   if (plannerLive === null) {
     const context = plannerContextFactory();
     if (context === null) return false;
-    const graph = buildPlannerGraph(context, level);
+    const graph = buildPlannerGraph(context, level, null);
     plannerLive = { context, graph };
     // A new context's clock starts again at 0: a new epoch, so no batch keeps an anchor from an earlier context.
     plannerEpoch += 1;
@@ -1515,38 +1570,50 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
 }
 
 /**
- * Puts a room's tail on the room bus, fading it in over 0.1 s while the tail
- * before it fades out, and letting that one go after 0.15 s (R62). While the
- * context is not running nothing rings and its clock has stopped, so the new
- * tail goes in at once and the old one is let go at once. False before the
- * first gesture, or for a tail at another rate than the context's (a
- * ConvolverNode takes no other): the room keeps the tail it has.
+ * Puts a room's tail on the room bus. One built before on this context under
+ * the same key is played again, with no new convolver (R147); a new one is
+ * built, and the context keeps the last three. The tail playing fades out over
+ * 0.1 s while this one fades in, each from where its fade stands, so no swap
+ * steps (R62, R147); the old one stops being fed once its fade is over. While
+ * the context is not running nothing rings and its clock has stopped, so the
+ * swap is at once. False before the first gesture, or for a tail at another
+ * rate than the context's (a ConvolverNode takes no other): the room keeps the
+ * tail it has.
  */
 export function setPlannerRoomTail(tail: Stereo, key: string): boolean {
   if (plannerLive === null) return false;
   const { context, graph } = plannerLive;
   if (tail.sampleRate !== context.sampleRate) return false;
-  const buffer = context.createBuffer(2, tail.left.length, tail.sampleRate);
-  buffer.getChannelData(0).set(tail.left);
-  buffer.getChannelData(1).set(tail.right);
-  const convolver = context.createConvolver();
-  convolver.normalize = false;
-  convolver.buffer = buffer;
-  const fade = context.createGain();
-  graph.room.connect(convolver);
-  convolver.connect(fade);
-  fade.connect(graph.master);
-  const old = graph.wet;
-  const now = context.currentTime;
-  if (old === null || context.state !== "running") {
-    fade.gain.value = 1;
-    if (old !== null) releaseRoomWet(graph, old);
-  } else {
-    fade.gain.setValueAtTime(0, now);
-    fade.gain.linearRampToValueAtTime(1, now + PLANNER_ROOM_CROSSFADE_SECONDS);
-    fadeOutRoomWet(graph, old, now);
+  let wet = graph.tails.get(key);
+  if (wet === undefined) {
+    const buffer = context.createBuffer(2, tail.left.length, tail.sampleRate);
+    buffer.getChannelData(0).set(tail.left);
+    buffer.getChannelData(1).set(tail.right);
+    const convolver = context.createConvolver();
+    convolver.normalize = false;
+    convolver.buffer = buffer;
+    const fade = context.createGain();
+    fade.gain.value = 0;
+    convolver.connect(fade);
+    fade.connect(graph.master);
+    const now = context.currentTime;
+    wet = { convolver, fade, key, ramp: { from: 0, to: 0, start: now, end: now }, fed: false };
   }
-  graph.wet = { convolver, fade, key };
+  playRoomWet(graph, wet);
+  return true;
+}
+
+/**
+ * Plays again the room tail this context built under `key`, as
+ * setPlannerRoomTail would put it, with no render and no new convolver
+ * (R147). False when it has none: before the first gesture, or a tail it
+ * never built or has let go.
+ */
+export function reusePlannerRoomTail(key: string): boolean {
+  if (plannerLive === null) return false;
+  const wet = plannerLive.graph.tails.get(key);
+  if (wet === undefined) return false;
+  playRoomWet(plannerLive.graph, wet);
   return true;
 }
 
@@ -1554,32 +1621,97 @@ export function setPlannerRoomTail(tail: Stereo, key: string): boolean {
  * Takes the room's tail off the room bus, so a set-down sent there is dry
  * until the next tail is put on: at every change of room, as the set-down
  * driver asks (fix-1 Minor 4). A tail that may be ringing fades out over the
- * cross-fade's 0.1 s and is let go after 0.15 s (R62); while the context is
- * not running it is let go at once. Nothing before the first gesture, or with
- * no tail on the bus.
+ * cross-fade's 0.1 s from where it stands (R62, R147); while the context is
+ * not running it goes at once. It stays built, to play again. Nothing before
+ * the first gesture, or with no tail on the bus.
  */
 export function clearPlannerRoomTail(): void {
   if (plannerLive === null) return;
-  const { context, graph } = plannerLive;
+  const { graph } = plannerLive;
   const old = graph.wet;
   if (old === null) return;
   graph.wet = null;
-  if (context.state === "running") fadeOutRoomWet(graph, old, context.currentTime);
-  else releaseRoomWet(graph, old);
+  fadeRoomWet(graph, old, 0);
 }
 
-/** Fades a tail out over the cross-fade from `now`, and lets it go once that has passed (R62). */
-function fadeOutRoomWet(graph: PlannerGraph, wet: PlannerRoomWet, now: number): void {
-  wet.fade.gain.cancelScheduledValues(now);
-  wet.fade.gain.setValueAtTime(wet.fade.gain.value, now);
-  wet.fade.gain.linearRampToValueAtTime(0, now + PLANNER_ROOM_CROSSFADE_SECONDS);
-  window.setTimeout(() => { releaseRoomWet(graph, wet); }, PLANNER_ROOM_RELEASE_SECONDS * 1000);
+/** Makes `wet` the room's tail, the one playing fading out, and keeps it as the most recently played. */
+function playRoomWet(graph: PlannerGraph, wet: PlannerRoomWet): void {
+  graph.tails.delete(wet.key);
+  graph.tails.set(wet.key, wet);
+  const old = graph.wet;
+  if (old !== wet) {
+    graph.wet = wet;
+    if (!wet.fed) {
+      graph.room.connect(wet.convolver);
+      wet.fed = true;
+    }
+    fadeRoomWet(graph, wet, 1);
+    if (old !== null) fadeRoomWet(graph, old, 0);
+  }
+  letGoOfRoomTails(graph);
 }
 
-function releaseRoomWet(graph: PlannerGraph, wet: PlannerRoomWet): void {
+/** A tail's fade level at `at` on the context's clock, from its last ramp. */
+function roomWetLevel(wet: PlannerRoomWet, at: number): number {
+  const { from, to, start, end } = wet.ramp;
+  if (at >= end) return to;
+  if (at <= start) return from;
+  return from + ((to - from) * (at - start)) / (end - start);
+}
+
+/**
+ * Fades a tail to `to`: over the cross-fade from the level it has now on a
+ * clock that runs, with no step (R147), or at once on one that does not. One
+ * faded out stops being fed once its fade is over on the context's clock.
+ */
+function fadeRoomWet(graph: PlannerGraph, wet: PlannerRoomWet, to: number): void {
+  const { context } = graph;
+  const now = context.currentTime;
+  const param = wet.fade.gain;
+  param.cancelScheduledValues(now);
+  if (context.state !== "running") {
+    param.value = to;
+    wet.ramp = { from: to, to, start: now, end: now };
+    if (to === 0) unfeedRoomWet(graph, wet);
+    return;
+  }
+  const from = roomWetLevel(wet, now);
+  const end = now + PLANNER_ROOM_CROSSFADE_SECONDS;
+  param.setValueAtTime(from, now);
+  param.linearRampToValueAtTime(to, end);
+  wet.ramp = { from, to, start: now, end };
+  if (to === 0) window.setTimeout(() => { unfeedWhenFaded(graph, wet); }, PLANNER_ROOM_RELEASE_SECONDS * 1000);
+}
+
+/** Stops feeding a tail faded out once its fade is over on the context's clock, unless it plays again meanwhile. */
+function unfeedWhenFaded(graph: PlannerGraph, wet: PlannerRoomWet): void {
+  if (graph.wet === wet || wet.ramp.to !== 0) return;
+  const { context } = graph;
+  const leftMs = (wet.ramp.end - context.currentTime) * 1000;
+  if (context.state === "running" && leftMs > 0) {
+    window.setTimeout(() => { unfeedWhenFaded(graph, wet); }, leftMs);
+    return;
+  }
+  unfeedRoomWet(graph, wet);
+  letGoOfRoomTails(graph);
+}
+
+/** The room bus no longer feeds `wet`; it rings out what it had, into its fade at 0. */
+function unfeedRoomWet(graph: PlannerGraph, wet: PlannerRoomWet): void {
+  if (!wet.fed) return;
   graph.room.disconnect(wet.convolver);
-  wet.convolver.disconnect();
-  wet.fade.disconnect();
+  wet.fed = false;
+}
+
+/** Lets go of the least recently played tails past three, among those no longer fed (R147). */
+function letGoOfRoomTails(graph: PlannerGraph): void {
+  for (const [key, wet] of graph.tails) {
+    if (graph.tails.size <= PLANNER_ROOM_TAILS_KEPT) return;
+    if (wet === graph.wet || wet.fed) continue;
+    graph.tails.delete(key);
+    wet.convolver.disconnect();
+    wet.fade.disconnect();
+  }
 }
 
 /** The context's clock for timing a set-down to its frame, and whether it runs (R117). */
@@ -1788,7 +1920,7 @@ export async function renderPlannerSoundOffline(id: PlannerSoundId, sampleRate =
   const tailSeconds = recipe.hallSendDb === null ? 0.05 : 1.3;
   const seconds = PLANNER_LIMITER_WARMUP_SECONDS + recipe.lengthMs / 1000 + tailSeconds;
   const context = new OfflineAudioContext(1, Math.ceil(seconds * sampleRate), sampleRate);
-  const graph = buildPlannerGraph(context, 1);
+  const graph = buildPlannerGraph(context, 1, renderHallImpulse(sampleRate));
   startPlannerSound(graph, recipe, PLANNER_LIMITER_WARMUP_SECONDS, 0, null, 0x5eed);
   const rendered = await context.startRendering();
   return rendered.getChannelData(0).slice(Math.round(PLANNER_LIMITER_WARMUP_SECONDS * sampleRate));

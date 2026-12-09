@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderHallImpulse } from "../../planner-sound-render.js";
 import type { BandValues } from "../bands.js";
 import { renderSetDown } from "../render.js";
 import {
@@ -58,19 +59,24 @@ class FakeSetDownWorker implements WorkerLike {
     this.send({ kind: "ready" });
   }
 
-  /** Answers the running job as the Worker would, with buffers of `frames` samples. */
+  /**
+   * Answers the running job as the Worker would, with buffers of `frames` samples. A hall impulse has one buffer,
+   * which is both `left` and `right` here.
+   */
   answer(frames = 4): { readonly left: ArrayBuffer; readonly right: ArrayBuffer } {
     const data = answerFor(this.running(), frames);
     this.send(data);
     if (!data.ok) throw new Error("expected an answer with channels");
+    if (data.kind === "hall") return { left: data.samples, right: data.samples };
     return { left: data.left, right: data.right };
   }
 }
 
-/** A sound answer to `job`, with ramps of `frames` samples in each channel. */
+/** A sound answer to `job`, with ramps of `frames` samples in each channel (a hall impulse's one buffer is the left ramp). */
 function answerFor(job: SetDownJob, frames = 4): SetDownAnswer {
   const left = Float32Array.from({ length: frames }, (_, i) => i / frames).buffer;
   const right = Float32Array.from({ length: frames }, (_, i) => -i / frames).buffer;
+  if (job.kind === "hall") return { kind: "hall", id: job.id, ok: true, samples: left, sampleRate: job.sampleRate, workMs: 33 };
   if (job.kind === "render") {
     return { kind: "render", id: job.id, ok: true, left, right, sampleRate: job.input.sampleRate, peakDb: -18, onsetSeconds: 0.002, limitDb: 0, workMs: 9.5 };
   }
@@ -290,6 +296,7 @@ describe("answers", () => {
     const faults: readonly (readonly [string, () => unknown, RegExp])[] = [
       ["not an object", () => "rendered", /malformed/],
       ["the other kind", () => answerFor({ kind: "tail", id: job().id, key: "x", rt: RT, ...TAIL }), /tail/],
+      ["a hall impulse", () => answerFor({ kind: "hall", id: job().id, key: "x", sampleRate: 48000 }), /hall impulse/],
       ["channels of unequal length", () => ({ ...answerFor(job()), right: new Float32Array(3).buffer }), /length/],
       ["a channel that is not an ArrayBuffer", () => ({ ...answerFor(job()), left: new Float32Array(4) }), /answer\.left/],
       ["a channel not whole samples", () => ({ ...answerFor(job()), left: new ArrayBuffer(10), right: new ArrayBuffer(10) }), /whole/],
@@ -675,6 +682,307 @@ describe("dispose", () => {
     expect(renderer.broken).toBe(false);
     expect(() => { worker.send(answerFor(worker.running())); }).not.toThrow();
     expect(() => { renderer.dispose(); }).not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The palette's hall impulse (T-700, ruling R147): a job like a tail, queued
+// with the tails behind every exact render, never replaced, cancelled by key.
+// ---------------------------------------------------------------------------
+
+describe("the hall impulse: a job for the Worker, not the main thread (R147)", () => {
+  const HALL_RATE = 48000;
+
+  describe("its place in the queue", () => {
+    it("posts a hall impulse behind every exact render, in turn with tails and ahead renders, with at most one in flight", async () => {
+      const { renderer, worker } = made();
+      const ahead1 = track(renderer.render(INPUT, "ahead", "ahead-1"));
+      const hall = track(renderer.hall(HALL_RATE, "hall"));
+      const tail = track(renderer.tail(RT, TAIL, "room"));
+      const ahead2 = track(renderer.render(INPUT, "ahead", "ahead-2"));
+      expect(worker.posted.map((job) => job.key)).toEqual(["ahead-1"]);
+
+      // Queued after the hall impulse, an exact render still goes first.
+      const exact1 = track(renderer.render(INPUT, "exact", "exact-1"));
+      const exact2 = track(renderer.render(INPUT, "exact", "exact-2"));
+      expect(worker.posted.map((job) => job.key)).toEqual(["ahead-1"]);
+
+      const order: string[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        order.push(worker.running().key);
+        worker.answer();
+        expect(worker.posted).toHaveLength(Math.min(6, i + 2));
+      }
+      expect(order).toEqual(["ahead-1", "exact-1", "exact-2", "hall", "room", "ahead-2"]);
+      await flush();
+      for (const job of [ahead1, hall, tail, ahead2, exact1, exact2]) expect(job.status).toBe("resolved");
+    });
+
+    it("never pre-empts a running hall impulse: an exact render queued behind it waits for it, then goes next", async () => {
+      const { renderer, worker } = made();
+      const hall = track(renderer.hall(HALL_RATE, "hall"));
+      const ahead = track(renderer.render(INPUT, "ahead", "ahead"));
+      const exact = track(renderer.render(INPUT, "exact", "exact"));
+      expect(worker.posted.map((job) => job.key)).toEqual(["hall"]);
+      worker.answer();
+      expect(worker.posted.map((job) => job.key)).toEqual(["hall", "exact"]);
+      worker.answer();
+      worker.answer();
+      await flush();
+      expect([hall.status, exact.status, ahead.status]).toEqual(["resolved", "resolved", "resolved"]);
+      expect(worker.posted.map((job) => job.key)).toEqual(["hall", "exact", "ahead"]);
+    });
+
+    it("posts the job with its own id, its key and the rate asked", () => {
+      const { renderer, worker } = made();
+      track(renderer.render(INPUT, "exact", "chair"));
+      worker.answer();
+      track(renderer.hall(44100, "palette-hall"));
+      const [render, hall] = worker.posted;
+      expect(hall).toEqual({ kind: "hall", id: hall?.id, key: "palette-hall", sampleRate: 44100 });
+      expect(hall?.id).not.toBe(render?.id);
+    });
+  });
+
+  describe("replacing and cancelling", () => {
+    it("is not replaced by a tail, nor a tail by it: a newer tail takes its older tail's place and the hall impulse keeps its own", async () => {
+      const { renderer, worker } = made();
+      track(renderer.render(INPUT, "ahead", "busy"));
+      const olderTail = track(renderer.tail(RT, TAIL, "room-1"));
+      const hall = track(renderer.hall(HALL_RATE, "hall"));
+      const newerTail = track(renderer.tail([1, 1, 1, 1, 1, 1, 1], TAIL, "room-2"));
+      await flush();
+      expect(olderTail.status).toBe("rejected");
+      expect(olderTail.reason).toMatchObject({ name: "SetDownCancelled", reason: "replaced", key: "room-1" });
+      expect(hall.status).toBe("pending");
+
+      worker.answer();
+      expect(worker.running()).toMatchObject({ kind: "tail", key: "room-2" });
+      worker.answer();
+      expect(worker.running()).toMatchObject({ kind: "hall", key: "hall" });
+      worker.answer();
+      await flush();
+      expect([hall.status, newerTail.status]).toEqual(["resolved", "resolved"]);
+    });
+
+    it("replaces no queued tail when it is asked for", async () => {
+      const { renderer, worker } = made();
+      track(renderer.render(INPUT, "ahead", "busy"));
+      const tail = track(renderer.tail(RT, TAIL, "room"));
+      const hall = track(renderer.hall(HALL_RATE, "hall"));
+      await flush();
+      expect([tail.status, hall.status]).toEqual(["pending", "pending"]);
+      worker.answer();
+      expect(worker.running().key).toBe("room");
+      worker.answer();
+      expect(worker.running().key).toBe("hall");
+      worker.answer();
+      await flush();
+      expect([tail.status, hall.status]).toEqual(["resolved", "resolved"]);
+    });
+
+    it("is not latest-wins: two hall impulses queued both render, in the order asked, even at different rates", async () => {
+      const { renderer, worker } = made();
+      const first = track(renderer.hall(HALL_RATE, "hall-1"));
+      const second = track(renderer.hall(44100, "hall-2"));
+      const third = track(renderer.hall(96000, "hall-2"));
+      await flush();
+      expect([first.status, second.status, third.status]).toEqual(["pending", "pending", "pending"]);
+      for (let i = 0; i < 3; i += 1) worker.answer();
+      await flush();
+      expect(worker.posted.map((job) => job.key)).toEqual(["hall-1", "hall-2", "hall-2"]);
+      expect(worker.posted.map((job) => (job.kind === "hall" ? job.sampleRate : null))).toEqual([48000, 44100, 96000]);
+      expect([first.value?.sampleRate, second.value?.sampleRate, third.value?.sampleRate]).toEqual([48000, 44100, 96000]);
+    });
+
+    it("cancel drops a queued hall impulse by its key with SetDownCancelled, and keeps the rest", async () => {
+      const { renderer, worker } = made();
+      track(renderer.render(INPUT, "ahead", "busy"));
+      const dropped = track(renderer.hall(HALL_RATE, "palette|hall"));
+      const kept = track(renderer.hall(HALL_RATE, "other|hall"));
+      const tail = track(renderer.tail(RT, TAIL, "room"));
+      renderer.cancel((key) => key.startsWith("palette|"));
+      await flush();
+      expect(dropped.status).toBe("rejected");
+      expect(dropped.reason).toBeInstanceOf(SetDownCancelled);
+      expect(dropped.reason).toMatchObject({ name: "SetDownCancelled", reason: "cancelled", key: "palette|hall" });
+      expect([kept.status, tail.status]).toEqual(["pending", "pending"]);
+
+      worker.answer();
+      expect(worker.running().key).toBe("other|hall");
+      worker.answer();
+      expect(worker.running().key).toBe("room");
+      worker.answer();
+      await flush();
+      expect([kept.status, tail.status]).toEqual(["resolved", "resolved"]);
+      expect(worker.posted.map((job) => job.key)).toEqual(["busy", "other|hall", "room"]);
+    });
+
+    it("cancel never drops the running hall impulse", async () => {
+      const { renderer, worker } = made();
+      const hall = track(renderer.hall(HALL_RATE, "palette|hall"));
+      renderer.cancel(() => true);
+      await flush();
+      expect(hall.status).toBe("pending");
+      const sent = worker.answer(5);
+      await flush();
+      expect(hall.status).toBe("resolved");
+      expect(hall.value?.samples.buffer).toBe(sent.left);
+    });
+  });
+
+  describe("its answer", () => {
+    it("resolves as a Float32Array view on exactly the buffer the Worker transferred, with the rate and the Worker's time", async () => {
+      const { renderer, worker } = made();
+      const hall = track(renderer.hall(44100, "hall"));
+      const sent = worker.answer(6);
+      await flush();
+      const value = hall.value;
+      if (value === undefined) throw new Error("no hall impulse");
+      expect(value.samples).toBeInstanceOf(Float32Array);
+      expect(value.samples.buffer).toBe(sent.left);
+      expect(Array.from(value.samples)).toEqual([0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6].map(Math.fround));
+      expect(value).toMatchObject({ sampleRate: 44100, workMs: 33 });
+    });
+
+    it("carries the Worker's own impulse through, sample for sample as renderHallImpulse makes it", async () => {
+      const { renderer, worker } = made();
+      const hall = track(renderer.hall(HALL_RATE, "hall"));
+      const { answer, transfer } = runSetDownJob(structuredClone(worker.running()));
+      worker.send(structuredClone(answer, { transfer }));
+      await flush();
+      const value = hall.value;
+      if (value === undefined) throw new Error("no hall impulse");
+      expect(sameSamples(value.samples, renderHallImpulse(HALL_RATE))).toBe(true);
+      expect(value.sampleRate).toBe(HALL_RATE);
+      expect(value.workMs).toBeGreaterThanOrEqual(0);
+    });
+
+    it("rejects only its own job when its answer fails a check, and the next job runs", async () => {
+      const { renderer, worker } = made();
+      const job = (): SetDownJob => worker.running();
+      const faults: readonly (readonly [string, () => unknown, RegExp])[] = [
+        ["not an object", () => "rendered", /answer to hall "hall" is malformed/],
+        ["a tail", () => answerFor({ kind: "tail", id: job().id, key: "x", rt: RT, ...TAIL }), /answered hall "hall" with a tail/],
+        ["a render", () => answerFor({ kind: "render", id: job().id, key: "x", input: INPUT }), /answered hall "hall" with a render/],
+        ["another sample rate", () => ({ ...answerFor(job()), sampleRate: 44100 }), /44100 Hz, not the 48000 Hz asked/],
+        ["samples that are not whole 4-byte samples", () => ({ ...answerFor(job()), samples: new ArrayBuffer(10) }), /whole/],
+        ["no samples at all", () => ({ ...answerFor(job()), samples: new ArrayBuffer(0) }), /no samples/],
+        ["samples that are not an ArrayBuffer", () => ({ ...answerFor(job()), samples: new Float32Array(4) }), /answer\.samples/],
+        ["a refusal", () => ({ kind: "hall", id: job().id, ok: false, error: "job.sampleRate is not a sample rate" }), /refused hall "hall": job\.sampleRate/],
+        ["a refusal of what was not a job, with no id", () => ({ kind: null, id: null, ok: false, error: "the job is not an object: null" }), /refused hall "hall": the job is not an object/],
+      ];
+      const outcomes: Tracked<unknown>[] = [];
+      for (const [, makeAnswer] of faults) {
+        const outcome = track(renderer.hall(HALL_RATE, "hall"));
+        outcomes.push(outcome);
+        worker.send(makeAnswer());
+      }
+      const last = track(renderer.hall(HALL_RATE, "last"));
+      worker.answer();
+      await flush();
+      faults.forEach(([what, , message], i) => {
+        const outcome = outcomes[i];
+        expect(outcome?.status, what).toBe("rejected");
+        expect(outcome?.reason, what).toBeInstanceOf(Error);
+        expect(outcome?.reason, what).not.toBeInstanceOf(SetDownCancelled);
+        expect(outcome?.reason, what).not.toBeInstanceOf(SetDownRendererBroken);
+        expect(String(outcome?.reason), what).toMatch(message);
+      });
+      expect(last.status).toBe("resolved");
+      expect(renderer.broken).toBe(false);
+      expect(worker.terminated).toBe(false);
+    });
+
+    it("rejects a tail whose answer is a hall impulse", async () => {
+      const { renderer, worker } = made();
+      const tail = track(renderer.tail(RT, TAIL, "room"));
+      worker.send(answerFor({ kind: "hall", id: worker.running().id, key: "x", sampleRate: TAIL.sampleRate }));
+      await flush();
+      expect(tail.status).toBe("rejected");
+      expect(String(tail.reason)).toMatch(/answered tail "room" with a hall impulse/);
+      expect(renderer.broken).toBe(false);
+    });
+
+    it("rejects the running hall impulse when its answer cannot be read, or it cannot be sent, and the next job runs", async () => {
+      const { renderer, worker } = made();
+      worker.refuseKey = "uncloneable";
+      const refused = track(renderer.hall(HALL_RATE, "uncloneable"));
+      const lost = track(renderer.hall(HALL_RATE, "lost"));
+      const next = track(renderer.hall(HALL_RATE, "next"));
+      expect(worker.running().key).toBe("lost");
+      worker.onmessageerror?.(new MessageEvent("messageerror", { data: null }));
+      expect(worker.running().key).toBe("next");
+      worker.answer();
+      await flush();
+      expect(String(refused.reason)).toMatch(/could not be sent hall "uncloneable"/);
+      expect(String(lost.reason)).toMatch(/answer to hall "lost" could not be read/);
+      expect(next.status).toBe("resolved");
+    });
+  });
+
+  describe("a Worker that stops, and dispose", () => {
+    it("a Worker error rejects a running and a queued hall impulse with its cause, and later hall calls reject at once", async () => {
+      const { renderer, worker } = made();
+      const running = track(renderer.hall(HALL_RATE, "hall-1"));
+      const queued = track(renderer.hall(HALL_RATE, "hall-2"));
+      const event = new ErrorEvent("error", { message: "Uncaught SyntaxError: Unexpected token" });
+      worker.onerror?.(event);
+      await flush();
+      for (const job of [running, queued]) {
+        expect(job.status).toBe("rejected");
+        expect(job.reason).toBeInstanceOf(SetDownRendererBroken);
+        expect(String(job.reason)).toMatch(/Unexpected token/);
+        expect(causeOf(job.reason)).toBe(event);
+      }
+      expect(worker.terminated).toBe(true);
+      expect(renderer.broken).toBe(true);
+
+      const later = track(renderer.hall(HALL_RATE, "later"));
+      await flush();
+      expect(later.status).toBe("rejected");
+      expect(later.reason).toBeInstanceOf(SetDownRendererBroken);
+      expect(causeOf(later.reason)).toBe(running.reason);
+      expect(worker.posted).toHaveLength(1);
+    });
+
+    it("no answer within 10 s of posting a hall impulse to a ready Worker breaks it, naming the hall impulse", async () => {
+      vi.useFakeTimers();
+      const { renderer, worker } = made();
+      worker.ready();
+      const hall = track(renderer.hall(HALL_RATE, "hall"));
+      const queued = track(renderer.hall(HALL_RATE, "queued"));
+      vi.advanceTimersByTime(ANSWER_WITHIN_MS - 1);
+      await flush();
+      expect(hall.status).toBe("pending");
+      vi.advanceTimersByTime(1);
+      await flush();
+      for (const job of [hall, queued]) {
+        expect(job.reason).toBeInstanceOf(SetDownRendererBroken);
+        expect(String(job.reason)).toMatch(/did not answer hall "hall" within 10 s/);
+      }
+      expect(renderer.broken).toBe(true);
+      expect(worker.terminated).toBe(true);
+    });
+
+    it("dispose rejects a running and a queued hall impulse with SetDownCancelled, and a later hall call rejects at once", async () => {
+      const { renderer, worker } = made();
+      const running = track(renderer.hall(HALL_RATE, "hall-1"));
+      const queued = track(renderer.hall(HALL_RATE, "hall-2"));
+      renderer.dispose();
+      await flush();
+      for (const job of [running, queued]) {
+        expect(job.status).toBe("rejected");
+        expect(job.reason).toBeInstanceOf(SetDownCancelled);
+        expect(job.reason).toMatchObject({ reason: "disposed" });
+      }
+      expect(worker.terminated).toBe(true);
+
+      const later = track(renderer.hall(HALL_RATE, "later"));
+      await flush();
+      expect(later.reason).toMatchObject({ name: "SetDownCancelled", reason: "disposed", key: null });
+      expect(worker.posted).toHaveLength(1);
+    });
   });
 });
 

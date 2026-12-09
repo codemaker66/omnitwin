@@ -22,6 +22,8 @@ import {
   logSetDownDrop,
   logSetDownReanchor,
   plannerAudioClock,
+  plannerHallWanted,
+  setPlannerHallImpulse,
   subscribePlannerSound,
   subscribePlannerSoundArmed,
   plannerClockEpoch,
@@ -259,6 +261,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
   let armed = false;
   /** Workers broken this page: the first is made again once, after the second none is (R122). */
   let breaks = 0;
+  /** The palette's hall impulse is asked of the Worker and not yet answered or failed (R147). */
+  let hallAsked = false;
   let remake: ReturnType<typeof setTimeout> | null = null;
   /** The task after arming, in which the Worker is made (R136). */
   let arming: ReturnType<typeof setTimeout> | null = null;
@@ -853,13 +857,33 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     }
   });
 
+  /**
+   * Asks the Worker for the palette's hall impulse at the context's rate, once
+   * the registry wants one, so arming renders none on the main thread (R147).
+   * A dispose or a break drops it, and it is asked again of the next Worker.
+   */
+  function askHall(): void {
+    const worker = working();
+    const rate = plannerHallWanted();
+    if (worker === null || rate === null || hallAsked) return;
+    hallAsked = true;
+    worker.hall(rate, `hall|${String(rate)}`).then((hall) => {
+      hallAsked = false;
+      setPlannerHallImpulse(hall.samples, hall.sampleRate);
+    }, (error: unknown) => {
+      hallAsked = false;
+      failed(error);
+    }).catch(reportAsync);
+  }
+
   // Sound Off or the page hidden makes no tail; on again, or shown, makes the Worker if there is none and asks for
-  // the tail. Sound Off disposes the Worker, dropping its jobs (R119).
+  // the tail and the hall's impulse. Sound Off disposes the Worker, dropping its jobs (R119).
   function soundChanged(): void {
     try {
       if (soundAllowed()) {
         make();
         room.askTail();
+        askHall();
         return;
       }
       room.quiet();

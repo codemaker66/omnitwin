@@ -8,13 +8,14 @@
 // answered as a refusal, so every job the client posts is answered once.
 // ---------------------------------------------------------------------------
 
+import { renderHallImpulse } from "../planner-sound-render.js";
 import { renderSetDown } from "./render.js";
 import { renderRoomTail, type Stereo } from "./tail.js";
 import { isSetDownJob, setDownJobProblem, type SetDownAnswer, type SetDownJob, type SetDownRefusal } from "./worker-protocol.js";
 
 export interface SetDownJobResult {
   readonly answer: SetDownAnswer;
-  /** The answer's two channel buffers, to transfer with it: empty for a refusal. */
+  /** The answer's buffers (two channels, or the hall impulse's one), to transfer with it: empty for a refusal. */
   readonly transfer: ArrayBuffer[];
 }
 
@@ -49,6 +50,14 @@ function run(job: SetDownJob): SetDownJobResult {
       transfer: [left, right],
     };
   }
+  if (job.kind === "hall") {
+    // Exactly what the main thread rendered at the first gesture before R147: renderHallImpulse's own seed and length.
+    const samples = ownBuffer(renderHallImpulse(job.sampleRate), null);
+    return {
+      answer: { kind: "hall", id: job.id, ok: true, samples, sampleRate: job.sampleRate, workMs: performance.now() - started },
+      transfer: [samples],
+    };
+  }
   const tail = renderRoomTail(job.rt, { sampleRate: job.sampleRate, seed: job.seed, onsetSeconds: job.onsetSeconds });
   const [left, right] = channels(tail);
   return {
@@ -61,7 +70,8 @@ function run(job: SetDownJob): SetDownJobResult {
  * Each channel's own buffer, to transfer as it is. The engine gives each
  * channel a buffer of its own; a channel that is a view on part of a buffer,
  * on shared memory, or on the other channel's buffer is copied instead, since
- * moving that buffer would hand over the wrong samples or fail the post.
+ * moving that buffer would hand over the wrong samples or fail the post. The
+ * hall impulse's samples are held to the same rule (ownBuffer).
  */
 function channels(stereo: Stereo): readonly [ArrayBuffer, ArrayBuffer] {
   const left = ownBuffer(stereo.left, null);
@@ -82,7 +92,7 @@ function refuse(data: unknown, error: string): SetDownJobResult {
     if (typeof data === "object" && data !== null && !Array.isArray(data)) {
       const named: unknown = Reflect.get(data, "kind");
       const numbered: unknown = Reflect.get(data, "id");
-      if (named === "render" || named === "tail") kind = named;
+      if (named === "render" || named === "tail" || named === "hall") kind = named;
       if (typeof numbered === "number" && Number.isSafeInteger(numbered)) id = numbered;
     }
   } catch {

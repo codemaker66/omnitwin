@@ -2,13 +2,15 @@
 // The set-down Worker's messages (T-700, ruling R48): the jobs the main thread
 // posts, the answers the Worker posts back, and a runtime check of each.
 //
-// A job is a set-down to render (renderSetDown's input) or a room's late tail
-// (renderRoomTail's). An answer carries the two rendered channels as the
-// Worker's own buffers, transferred, never copied, and the Worker's time for
-// the work. A message crosses a thread, so neither side trusts its shape: the
-// Worker checks every job and the client every answer (AGENTS.md). The checks
-// cover every field the engine reads and name the first one at fault, so a
-// job the engine would read as NaN, or throw on, is refused by name.
+// A job is a set-down to render (renderSetDown's input), a room's late tail
+// (renderRoomTail's) or the palette's hall impulse (renderHallImpulse's, ruling
+// R147). An answer carries the two rendered channels (the hall impulse's one
+// buffer) as the Worker's own buffers, transferred, never copied, and the
+// Worker's time for the work. A message crosses a thread, so neither side
+// trusts its shape: the Worker checks every job and the client every answer
+// (AGENTS.md). The checks cover every field the engine reads and name the first
+// one at fault, so a job the engine would read as NaN, or throw on, is refused
+// by name.
 //
 // Each check is written against its type, so a field added to the engine's
 // input fails to compile here until it is checked. Only types are imported,
@@ -25,7 +27,7 @@ import type { ModeBank, SurfaceKind, SurfaceResponse } from "./surfaces.js";
  * The rates a job may ask for, Hz: those renderSetDown renders at as asked
  * (render.ts's saneRate renders any other rate at 48 kHz, so the answer would
  * not be at the rate asked). At the highest, a tail's 5 s cap is 15.4 MB of
- * two channels.
+ * two channels, and the hall impulse's 1.2 s is 1.8 MB.
  */
 export const SET_DOWN_RATES_HZ = { lowest: 8000, highest: 384000 } as const;
 
@@ -52,7 +54,19 @@ export interface SetDownTailJob extends TailOptions {
   readonly rt: BandValues;
 }
 
-export type SetDownJob = SetDownRenderJob | SetDownTailJob;
+/**
+ * The palette's hall impulse to render (renderHallImpulse), at the rate of the
+ * audio context that will play it (ruling R147). It is the same impulse every
+ * time at a rate: nothing else of it varies.
+ */
+export interface SetDownHallJob {
+  readonly kind: "hall";
+  readonly id: number;
+  readonly key: string;
+  readonly sampleRate: number;
+}
+
+export type SetDownJob = SetDownRenderJob | SetDownTailJob | SetDownHallJob;
 
 /** A rendered set-down: renderSetDown's figures, its channels as transferred buffers, and the Worker's time. */
 export interface SetDownRenderAnswer {
@@ -79,6 +93,16 @@ export interface SetDownTailAnswer {
   readonly workMs: number;
 }
 
+/** A rendered hall impulse, its samples as the Worker's own transferred buffer, and the Worker's time. */
+export interface SetDownHallAnswer {
+  readonly kind: "hall";
+  readonly id: number;
+  readonly ok: true;
+  readonly samples: ArrayBuffer;
+  readonly sampleRate: number;
+  readonly workMs: number;
+}
+
 /**
  * A job the Worker refused or failed, and why. Its kind and id are the job's
  * where the job had them: a message that is not a job has neither.
@@ -90,7 +114,7 @@ export interface SetDownRefusal {
   readonly error: string;
 }
 
-export type SetDownAnswer = SetDownRenderAnswer | SetDownTailAnswer | SetDownRefusal;
+export type SetDownAnswer = SetDownRenderAnswer | SetDownTailAnswer | SetDownHallAnswer | SetDownRefusal;
 
 /**
  * The Worker's first message, posted once as its module evaluates: from then
@@ -277,12 +301,15 @@ const renderJob = shape<SetDownRenderJob>({ kind: exactly("render"), id: whole, 
 
 const tailJob = shape<SetDownTailJob>({ kind: exactly("tail"), id: whole, key: text, rt: bands, sampleRate: rate, seed: whole, onsetSeconds: finite });
 
+const hallJob = shape<SetDownHallJob>({ kind: exactly("hall"), id: whole, key: text, sampleRate: rate });
+
 /** What is wrong with a job, naming the first field at fault, or null if it is a sound job. */
 export function setDownJobProblem(value: unknown): string | null {
   if (!isRecord(value)) return `the job is not an object: ${shown(value)}`;
   if (value["kind"] === "render") return renderJob(value, "job");
   if (value["kind"] === "tail") return tailJob(value, "job");
-  return `job.kind is not "render" or "tail": ${shown(value["kind"])}`;
+  if (value["kind"] === "hall") return hallJob(value, "job");
+  return `job.kind is not "render", "tail" or "hall": ${shown(value["kind"])}`;
 }
 
 export function isSetDownJob(value: unknown): value is SetDownJob {
@@ -306,7 +333,9 @@ const renderAnswer = shape<SetDownRenderAnswer>({
 
 const tailAnswer = shape<SetDownTailAnswer>({ kind: exactly("tail"), id: whole, ok: exactly(true), left: buffer, right: buffer, sampleRate: rate, workMs: finite });
 
-const refusal = shape<SetDownRefusal>({ kind: nullable(exactly("render", "tail")), id: nullable(whole), ok: exactly(false), error: text });
+const hallAnswer = shape<SetDownHallAnswer>({ kind: exactly("hall"), id: whole, ok: exactly(true), samples: buffer, sampleRate: rate, workMs: finite });
+
+const refusal = shape<SetDownRefusal>({ kind: nullable(exactly("render", "tail", "hall")), id: nullable(whole), ok: exactly(false), error: text });
 
 /** What is wrong with an answer's shape, naming the first field at fault, or null if it is a sound answer. */
 export function setDownAnswerProblem(value: unknown): string | null {
@@ -314,7 +343,8 @@ export function setDownAnswerProblem(value: unknown): string | null {
   if (value["ok"] === false) return refusal(value, "answer");
   if (value["kind"] === "render") return renderAnswer(value, "answer");
   if (value["kind"] === "tail") return tailAnswer(value, "answer");
-  return `answer.kind is not "render" or "tail": ${shown(value["kind"])}`;
+  if (value["kind"] === "hall") return hallAnswer(value, "answer");
+  return `answer.kind is not "render", "tail" or "hall": ${shown(value["kind"])}`;
 }
 
 export function isSetDownAnswer(value: unknown): value is SetDownAnswer {
