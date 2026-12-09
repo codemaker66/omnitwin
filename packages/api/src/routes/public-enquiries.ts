@@ -521,7 +521,7 @@ export async function publicEnquiryRoutes(
     // told. This is venue-scoped and carries no event, which the notification
     // list route already supports. A failure here must not fail the guest's
     // submission — the enquiry row is already committed and is the record of
-    // truth — so it is logged loudly instead.
+    // truth — so it is reported and logged loudly instead.
     try {
       const notified = await notifyCommercialTeam(db, {
         venueId: anchor.venueId,
@@ -547,18 +547,18 @@ export async function publicEnquiryRoutes(
         "enquiry.notified",
       );
     } catch (err) {
-      request.log.error(
-        {
-          event: "enquiry.notification_failed",
-          enquiryId: enquiry.id,
-          venueId: anchor.venueId,
-          // Under `err` so the logger's error serializer owns the policy: a
-          // drizzle failure's message carries the notification's parameters
-          // (the guest's name or email), which `error: err.message` would log.
-          err,
-        },
-        "enquiry stored but the in-app notification could not be written",
-      );
+      // The error goes under `err` (reportFailureAfterWrite), so the logger's
+      // error serializer owns the policy: a drizzle failure's message carries
+      // the notification's parameters (the guest's name or email), which
+      // `error: err.message` would log. Reported first, and the log line is
+      // guarded, so an error the serializer cannot read never turns the
+      // stored enquiry into a 500.
+      reportFailureAfterWrite(request.log, err, {
+        event: "enquiry.notification_failed",
+        message: "enquiry stored but the in-app notification could not be written",
+        fields: { enquiryId: enquiry.id, venueId: anchor.venueId },
+        tags: { "enquiry.event": "enquiry.notification_failed", "enquiry.id": enquiry.id, "enquiry.venue": anchor.venueId },
+      });
     }
 
     // The venue's own acknowledgement to the organiser. Until this existed a

@@ -4,7 +4,8 @@ import { captureBackgroundError } from "./sentry.js";
 // ---------------------------------------------------------------------------
 // A failure after a write that stood, which the request answers as a success
 // (an email that could not be prepared, a name the email needed that could
-// not be read). The error normaliser sees only what answers 5xx, so the route
+// not be read, the team's in-app notice that could not be written). The
+// error normaliser sees only what answers 5xx, so the route
 // itself reports it to error monitoring and logs it, and neither may change
 // the answer: a throw here would turn a stored enquiry or a recorded decision
 // into a 500, and a guest's second Send would store the enquiry twice.

@@ -29,7 +29,7 @@ import { __resetResendClientForTests } from "../services/email.js";
 // that itself fails changes nothing: the enquiry is still answered 201.
 //
 // The routes run on the migrated database with the real email service and the
-// production logger; one template at a time is made to fail, the mail
+// production logger; one template (or the team's in-app notice) at a time is made to fail, the mail
 // provider's client is a stand-in, and the monitoring library is a stand-in,
 // started as initSentry starts it, that records each report in place of
 // sending it. Opt-in, disposable PostgreSQL only. Never consults DATABASE_URL
@@ -47,19 +47,23 @@ vi.mock("@sentry/node", () => ({
 }));
 
 /** The templates this suite makes fail, by the name the error gives; and those
- *  whose failure is an error that cannot even be read (its message getter
- *  throws, so the log's error serializer throws on it). */
-const failing = vi.hoisted(() => ({ named: new Set<string>(), unreadable: new Set<string>() }));
-
-vi.mock("../services/email-templates.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/email-templates.js")>();
-  function unreadableError(): Error {
+ *  whose failure (a template's, or the in-app notice's, as "notice") is an
+ *  error that cannot even be read (its message getter throws, so the log's
+ *  error serializer throws on it). */
+const failing = vi.hoisted(() => ({
+  named: new Set<string>(),
+  unreadable: new Set<string>(),
+  unreadableError(): Error {
     const error = new Error("TEST ONLY");
     Object.defineProperty(error, "message", { get(): string { throw new Error("TEST ONLY: this error cannot be read"); } });
     return error;
-  }
+  },
+}));
+
+vi.mock("../services/email-templates.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/email-templates.js")>();
   function failable<A extends unknown[], R>(name: string, render: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
-    return (...args: A) => failing.unreadable.has(name) ? Promise.reject(unreadableError())
+    return (...args: A) => failing.unreadable.has(name) ? Promise.reject(failing.unreadableError())
       : failing.named.has(name) ? Promise.reject(new Error(`TEST ONLY: the ${name} email could not be rendered`))
         : render(...args);
   }
@@ -69,6 +73,16 @@ vi.mock("../services/email-templates.js", async (importOriginal) => {
     newEnquiryNotification: failable("team", actual.newEnquiryNotification),
     enquiryApproved: failable("approved", actual.enquiryApproved),
     enquiryRejected: failable("rejected", actual.enquiryRejected),
+  };
+});
+
+/** The in-app notice for the venue's team: the real one, unless "notice" is set to fail with an unreadable error. */
+vi.mock("../services/commercial-notifications.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/commercial-notifications.js")>();
+  return {
+    ...actual,
+    notifyCommercialTeam: (...args: Parameters<typeof actual.notifyCommercialTeam>): ReturnType<typeof actual.notifyCommercialTeam> =>
+      failing.unreadable.has("notice") ? Promise.reject(failing.unreadableError()) : actual.notifyCommercialTeam(...args),
   };
 });
 
@@ -433,6 +447,21 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
       isError: true, tags: { "enquiry.event": "enquiry.acknowledgement_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
     }]);
     await expectEmailsOf(enquiryId, { "enquiry-new:(id):fallback": "sent" });
+  }, 60_000);
+
+  it("keeps the enquiry and answers 201 with one report when its in-app notice fails with an error that cannot be read; both emails still go", async () => {
+    failing.unreadable.add("notice");
+    const payload = asked("notice-unreadable");
+    const response = await enquire(payload);
+
+    expect(response.statusCode, response.body).toBe(201);
+    const kept = await storedFrom(String(payload.email));
+    expect(kept.map((row) => row.state)).toEqual(["submitted"]);
+    const enquiryId = kept[0]?.id ?? "";
+    expect(reportKinds(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
+      isError: true, tags: { "enquiry.event": "enquiry.notification_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
+    }]);
+    await expectEmailsOf(enquiryId, { "enquiry-acknowledged:(id)": "sent", "enquiry-new:(id):fallback": "sent" });
   }, 60_000);
 
   it("records the decision and answers 200 with one report when its email fails with an error that cannot be read", async () => {

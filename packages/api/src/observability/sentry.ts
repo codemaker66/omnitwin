@@ -31,8 +31,9 @@ import { requestUrlOf, scrubBreadcrumb, scrubErrorEvent, scrubTransaction, type 
 //      reported twice: Event Architect's off-floor candidate (T-773), a bug
 //      answered 422; and a failure after a write that stood, answered 200 or
 //      201, through `observability/report-failure.ts`: an enquiry, decision
-//      or review email that could not be prepared, or the venue's name an
-//      enquiry's emails need (routes/public-enquiries.ts, enquiries.ts,
+//      or review email that could not be prepared, the venue's name an
+//      enquiry's emails need, or the team's in-app notice of a new enquiry
+//      (routes/public-enquiries.ts, enquiries.ts,
 //      configuration-reviews.ts). sendEmailAsync reports a send that rejects
 //      after its response. The scrubbing `initSentry` sets up applies to all
 //      of it.
@@ -244,7 +245,8 @@ const CAPTURE_FAILED_NOTICE = "Error monitoring failed to record a report. This 
  *     request's own scope: Event Architect's off-floor candidate (T-773);
  *   - a failure after a write that stood, which its request answers 200 or
  *     201: an enquiry, decision or review email that could not be prepared,
- *     or the venue's name an enquiry's emails need, through
+ *     the venue's name an enquiry's emails need, or the team's in-app notice
+ *     of a new enquiry that could not be written, through
  *     `reportFailureAfterWrite` (observability/report-failure.ts); and an
  *     email send that rejects after its response (sendEmailAsync).
  * It goes through the same scrubbers as a request's error (beforeSend: query
