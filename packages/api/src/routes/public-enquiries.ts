@@ -20,6 +20,7 @@ import { enquiryAcknowledgement, newEnquiryNotification } from "../services/emai
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { acquisitionContextFor, funnelBrowserSignalsEnabled, recordEnquiryEngagement } from "../services/enquiry-funnel.js";
 import { lockGuestLead } from "../services/guest-lead-lock.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 
@@ -574,10 +575,14 @@ export async function publicEnquiryRoutes(
         });
       } catch (err) {
         request.log.error(
-          // Under `err`, as the notice's failure above is: the serializer owns what of it is written.
+          // Under `err`, as the notice's failure above is: the error's own
+          // text is written as the log's error serializer leaves it.
           { event: "enquiry.acknowledgement_failed", enquiryId: enquiry.id, venueId: anchor.venueId, err },
           "enquiry stored but its acknowledgement could not be prepared",
         );
+        // Answered 201, so the error normaliser never sees it: reported here,
+        // as a template that fails acknowledges no guest at all.
+        captureBackgroundError(err, { event: "enquiry.acknowledgement_failed", enquiryId: enquiry.id, venueId: anchor.venueId });
       }
     }
 
@@ -644,6 +649,7 @@ export async function publicEnquiryRoutes(
           { event: "enquiry.team_email_failed", enquiryId: enquiry.id, venueId: anchor.venueId, err },
           "enquiry stored but the team's email could not be prepared",
         );
+        captureBackgroundError(err, { event: "enquiry.team_email_failed", enquiryId: enquiry.id, venueId: anchor.venueId });
       }
     }
 

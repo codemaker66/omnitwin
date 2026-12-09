@@ -40,6 +40,7 @@ import {
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { emit as emitEvent } from "../observability/event-bus.js";
 import {
@@ -309,11 +310,12 @@ function formatEventDate(dateStr: string): string {
  * every template factory.
  *
  * The review move is recorded and answered before the email is ready, so an
- * email that cannot be prepared changes nothing the route says: it is logged
- * once, by its key, and never left as a rejection nobody catches (by Node's
- * default that ends the process, and every venue's requests with it). The
- * error goes under `err`, so the logger's error serializer owns what of it
- * is written; the address and the email's words are not logged.
+ * email that cannot be prepared changes nothing the route says. It is never
+ * left as a rejection nobody catches (by Node's default that ends the
+ * process, and every venue's requests with it): it is logged once by its
+ * key, and reported to error monitoring, as a template that fails renders no
+ * email for anyone. A template that fails is logged as email.render_failed;
+ * an email rendered but not handed on, as email.queue_failed.
  */
 function fireEmail(
   db: Database,
@@ -325,20 +327,38 @@ function fireEmail(
     | Promise<{ subject: string; html: string }>,
 ): void {
   Promise.resolve(payload)
-    .then((resolved) => {
-      sendEmailAsync(
-        { to, subject: resolved.subject, html: resolved.html },
-        { db, idempotencyKey, logger },
-      );
-    })
-    .catch((err: unknown) => {
-      try {
-        logger.error({ event: "email.render_failed", idempotencyKey, err }, "email.render_failed");
-      } catch {
-        // The logger itself failed: there is nowhere left to say so, and
-        // throwing here would leave the very rejection this catch prevents.
-      }
-    });
+    .then(
+      (resolved) => {
+        sendEmailAsync(
+          { to, subject: resolved.subject, html: resolved.html },
+          { db, idempotencyKey, logger },
+        );
+      },
+      (err: unknown) => { reportEmailFailure(logger, "email.render_failed", idempotencyKey, err); },
+    )
+    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); });
+}
+
+/**
+ * A review email that did not go: one error line and one report, named by
+ * the event and the email's key. The route adds no address and none of the
+ * email's words; the error goes under `err`, so its own text is written as
+ * the log's error serializer leaves it. Neither may throw: there would be
+ * nowhere left to say so, and the throw would leave the very rejection the
+ * caller's handler prevents.
+ */
+function reportEmailFailure(
+  logger: FastifyBaseLogger,
+  event: "email.render_failed" | "email.queue_failed",
+  idempotencyKey: string,
+  err: unknown,
+): void {
+  try {
+    logger.error({ event, idempotencyKey, err }, event);
+    captureBackgroundError(err, { event, idempotencyKey });
+  } catch {
+    // Nothing left to report with.
+  }
 }
 
 // ---------------------------------------------------------------------------

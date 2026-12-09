@@ -399,6 +399,13 @@ vi.mock("resend", () => ({
   },
 }));
 
+// What error monitoring was handed, in place of the monitoring library.
+const monitoring = vi.hoisted(() => ({ report: vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>() }));
+vi.mock("../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../observability/sentry.js")>(),
+  captureBackgroundError: monitoring.report,
+}));
+
 // Import AFTER vi.mock so the mocked Resend is used.
 const emailModule = await import("../services/email.js");
 const { sendEmail, sendEmailAsync, __resetResendClientForTests } = emailModule;
@@ -808,7 +815,9 @@ describe("sendEmail — the recipient's address stays out of the API log", () =>
   // Whole-repository audit, December 2026: sendEmailAsync's catch was empty on
   // the word that sendEmail logs every failure, but a send that rejects is one
   // it did not log (here the dev-mode record), and it vanished without a line.
-  it("when a fire-and-forget send fails where sendEmail logs nothing, it is logged by its key, not swallowed", async () => {
+  // It is logged, and reported to error monitoring by its event and key.
+  it("when a fire-and-forget send fails where sendEmail logs nothing, it is logged and reported by its key, not swallowed", async () => {
+    monitoring.report.mockClear();
     delete process.env["RESEND_API_KEY"];
     const failingDb = {
       insert: () => ({ values: () => Promise.resolve() }),
@@ -829,5 +838,8 @@ describe("sendEmail — the recipient's address stays out of the API log", () =>
     expect(threw).toMatchObject({ level: 50, idempotencyKey: "enquiry-acknowledged:e3" });
     expect(threw.error).toContain("params: [redacted]");
     expectNoAddress(logger.lines);
+    expect(monitoring.report.mock.calls.map(([error, tags]) => ({ failed: error instanceof Error, tags })),
+      "the failure is reported to error monitoring once, by its event and key")
+      .toEqual([{ failed: true, tags: { event: "email.send_threw", idempotencyKey: "enquiry-acknowledged:e3" } }]);
   });
 });

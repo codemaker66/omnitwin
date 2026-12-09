@@ -18,15 +18,27 @@ import { __resetResendClientForTests } from "../services/email.js";
 // same way, after their writes.
 //
 // An email is not what the request is for. Its failure is logged once, by the
-// enquiry, and the request is answered as it would be with the email: the
+// enquiry, and reported once to error monitoring under the same names, since
+// a template that fails sends that email to nobody while every answer is a
+// success; the request is answered as it would be with the email: the
 // enquiry is kept and answered 201, the decision recorded and answered 200,
-// and every other email still goes.
+// and every other email still goes. The routes log none of the guest's
+// details of their own; an error's own text is written as the log's
+// serializer leaves it, and the stand-in errors here quote none.
 //
 // The routes run on the migrated database with the real email service and the
-// production logger; one template at a time is made to fail, and the mail
-// provider's client is a stand-in. Opt-in, disposable PostgreSQL only. Never
-// consults DATABASE_URL or .env.
+// production logger; one template at a time is made to fail, the mail
+// provider's client is a stand-in, and error monitoring's report is recorded
+// in place of being sent. Opt-in, disposable PostgreSQL only. Never consults
+// DATABASE_URL or .env.
 // ---------------------------------------------------------------------------
+
+/** What error monitoring was handed, in place of the monitoring library. */
+const monitoring = vi.hoisted(() => ({ report: vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>() }));
+vi.mock("../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../observability/sentry.js")>(),
+  captureBackgroundError: monitoring.report,
+}));
 
 /** The templates this suite makes fail, by the name the error gives. */
 const failing = vi.hoisted(() => new Set<string>());
@@ -123,7 +135,10 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     await server.ready();
   }, 120_000);
 
-  beforeEach(() => { failing.clear(); });
+  beforeEach(() => {
+    failing.clear();
+    monitoring.report.mockClear();
+  });
 
   afterAll(async () => {
     try {
@@ -199,12 +214,19 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
       .filter((line) => line.level >= 50 && line.enquiryId === enquiryId);
   }
 
-  /** The guest's own words and details, none of which a log may hold. */
-  function expectNothingPersonal(payload: Record<string, string | number>): void {
+  /** The guest's own words and details, none of which the route writes to the
+   *  log of its own (the stand-in errors quote none of them either). */
+  function expectNoGuestDetailsFromTheRoute(payload: Record<string, string | number>): void {
     const everything = logged.join("\n").toLowerCase();
     for (const field of ["email", "name", "phone", "message"]) {
       expect(everything, `a log line holds the guest's ${field}`).not.toContain(String(payload[field]).toLowerCase());
     }
+  }
+
+  /** What error monitoring was handed about an enquiry: each error's text and its tags. */
+  function reportsAbout(enquiryId: string): { error: unknown; tags: Readonly<Record<string, string>> }[] {
+    return monitoring.report.mock.calls.filter(([, tags]) => tags["enquiryId"] === enquiryId)
+      .map(([error, tags]) => ({ error: error instanceof Error ? error.message : error, tags }));
   }
 
   function enquire(payload: Record<string, string | number>): Promise<LightMyRequestResponse> {
@@ -228,7 +250,11 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
       { event: "enquiry.acknowledgement_failed", venueId: venue, error: "TEST ONLY: the acknowledgement email could not be rendered" },
     ]);
-    expectNothingPersonal(payload);
+    expect(reportsAbout(enquiryId), "the failure is reported to error monitoring once, by its event and ids").toEqual([{
+      error: "TEST ONLY: the acknowledgement email could not be rendered",
+      tags: { event: "enquiry.acknowledgement_failed", enquiryId, venueId: venue },
+    }]);
+    expectNoGuestDetailsFromTheRoute(payload);
   }, 60_000);
 
   it("keeps the enquiry and answers 201 when the team's email cannot be rendered; the guest is still acknowledged", async () => {
@@ -245,7 +271,11 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
       { event: "enquiry.team_email_failed", venueId: venue, error: "TEST ONLY: the team email could not be rendered" },
     ]);
-    expectNothingPersonal(payload);
+    expect(reportsAbout(enquiryId), "the failure is reported to error monitoring once, by its event and ids").toEqual([{
+      error: "TEST ONLY: the team email could not be rendered",
+      tags: { event: "enquiry.team_email_failed", enquiryId, venueId: venue },
+    }]);
+    expectNoGuestDetailsFromTheRoute(payload);
   }, 60_000);
 
   it.each([
@@ -279,6 +309,13 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, error: line.err?.message }))).toEqual([
       { event: "enquiry.decision_email_failed", error: `TEST ONLY: the ${template} email could not be rendered` },
     ]);
-    expect(logged.join("\n").toLowerCase()).not.toContain(guest);
+    expect(reportsAbout(enquiryId), "the failure is reported to error monitoring once, by its event and ids").toEqual([{
+      error: `TEST ONLY: the ${template} email could not be rendered`,
+      tags: { event: "enquiry.decision_email_failed", enquiryId, venueId: venue, status },
+    }]);
+    // The route writes neither the guest's address nor the staff note for them of its own.
+    const everything = logged.join("\n").toLowerCase();
+    expect(everything).not.toContain(guest);
+    expect(everything).not.toContain("test only decision note");
   }, 60_000);
 });

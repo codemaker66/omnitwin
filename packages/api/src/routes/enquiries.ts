@@ -19,6 +19,7 @@ import { enquiries, enquiryStatusHistory, configurations, generalAuditLog, prici
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { canAccessResource, canManageCommercial, canManageVenue, isVenueCommercialMember } from "../utils/query.js";
 import { canTransition, enquiryKind, ENQUIRY_STATES, isCustomerMove } from "../state-machines/enquiry.js";
 import { calculatePrice, type PricingRuleInput } from "../services/price-calculator.js";
@@ -443,10 +444,14 @@ export async function enquiryRoutes(
         }
       } catch (err) {
         request.log.error(
-          // Under `err`: the logger's error serializer owns what of it is written.
+          // Under `err`: the error's own text is written as the log's error serializer leaves it.
           { event: "enquiry.decision_email_failed", enquiryId: enquiry.id, venueId: enquiry.venueId, status: parsed.data.status, err },
           "enquiry decision recorded but its email to the guest could not be prepared",
         );
+        // Answered 200, so the error normaliser never sees it: reported here.
+        captureBackgroundError(err, {
+          event: "enquiry.decision_email_failed", enquiryId: enquiry.id, venueId: enquiry.venueId, status: parsed.data.status,
+        });
       }
     }
 

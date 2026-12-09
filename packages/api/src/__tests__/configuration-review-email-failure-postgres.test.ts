@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fast
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -15,20 +15,31 @@ import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 // rejected promise nobody caught, and the API process ended for every venue).
 //
 // The review move is recorded and answered exactly as it would be with the
-// email; the failure is logged once, at error level, by the email's key, with
-// neither the recipient's address nor the email's words; and no promise is
-// left rejected with nobody to catch it. Every review email goes through one
-// helper, so the submission (one email per reviewer) and the approval (the
-// planner's and each hallkeeper's) are both driven here.
+// email; the failure is logged once, at error level, by the email's key, and
+// reported once to error monitoring under the same names, since a template
+// that fails sends no email to anyone while every answer is a success; and no
+// promise is left rejected with nobody to catch it. The route adds no address
+// and none of the email's words of its own; an error's own text is written as
+// the log's serializer leaves it, and the stand-in errors here quote none.
+// Every review email goes through one helper, so the submission (one email
+// per reviewer) and the approval (the planner's and each hallkeeper's) are
+// both driven here, and an email that rendered but could not be handed on.
 //
 // The route runs on the migrated disposable platform database through the
-// production logger; only the templates are made to fail, and the send is a
-// stand-in that records what it was handed. Never reads DATABASE_URL or an
-// env file.
+// production logger; only the templates are made to fail, the send is a
+// stand-in that records what it was handed, and error monitoring's report is
+// recorded in place of being sent. Never reads DATABASE_URL or an env file.
 // ---------------------------------------------------------------------------
 
 const email = vi.hoisted(() => vi.fn<(message: unknown, options: { readonly idempotencyKey?: string }) => void>());
 vi.mock("../services/email.js", () => ({ sendEmailAsync: email }));
+
+/** What error monitoring was handed, in place of the monitoring library. */
+const monitoring = vi.hoisted(() => ({ report: vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>() }));
+vi.mock("../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../observability/sentry.js")>(),
+  captureBackgroundError: monitoring.report,
+}));
 
 /** A template whose render fails, as an async template's does: a rejected promise. */
 const unrendered = vi.hoisted(() => (template: string) => (): Promise<never> =>
@@ -90,7 +101,8 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
   }, 60_000);
 
   beforeEach(() => {
-    email.mockClear();
+    email.mockReset();
+    monitoring.report.mockClear();
     unhandled.length = 0;
   });
 
@@ -147,14 +159,24 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     await new Promise((resolve) => { setTimeout(resolve, 150); });
   }
 
-  function expectLoggedOnceEach(keys: readonly string[], template: Record<string, string>): void {
+  /** Each key's failure, logged once and reported once under the event's name, and never left unhandled. */
+  function expectReportedOnceEach(event: string, failures: Readonly<Record<string, string>>): void {
+    const keys = Object.keys(failures);
     expect(unhandled, "a review email's failure was left as a rejection nobody caught").toEqual([]);
     expect(renderFailures(keys).map((line) => ({ level: line.level, event: line.event, key: line.idempotencyKey, error: line.err?.message })))
-      .toEqual(keys.map((key) => ({ level: 50, event: "email.render_failed", key,
-        error: `TEST ONLY: the ${template[key] ?? ""} email could not be rendered` })));
-    // Nobody's address is in the log: not the recipients', not the actor's.
+      .toEqual(keys.map((key) => ({ level: 50, event, key, error: failures[key] })));
+    expect(keys.map((key) => monitoring.report.mock.calls.filter(([, tags]) => tags["idempotencyKey"] === key)
+      .map(([error, tags]) => ({ error: error instanceof Error ? error.message : error, tags }))),
+    "each failure is reported to error monitoring once, by its event and key")
+      .toEqual(keys.map((key) => [{ error: failures[key], tags: { event, idempotencyKey: key } }]));
+    // The route writes no address of its own: not the recipients', not the
+    // actor's (the stand-in errors quote none).
     expect(logged.join("\n"), "a log line holds an email address").not.toContain("@review-email.invalid");
-    expect(email).not.toHaveBeenCalled();
+  }
+
+  /** What a stand-in template's failure says. */
+  function unrenderedError(template: string): string {
+    return `TEST ONLY: the ${template} email could not be rendered`;
   }
 
   /** The planner submits; the answer, and the key of the one reviewer's email, as the route keys it. */
@@ -169,7 +191,7 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     return { response, key: `config-submitted:${snapshotId}:${String(submittedAt.getTime())}:${f.users.staff}` };
   }
 
-  it("a submission whose email cannot be rendered is submitted and answered as ever, and the failure is logged once by its key", async () => {
+  it("a submission whose email cannot be rendered is submitted and answered as ever, and the failure is logged and reported once by its key", async () => {
     const f = await fixture();
     const { response, key } = await submit(f);
 
@@ -183,15 +205,17 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
 
     // The one reviewer's email, under the key it would have been sent with.
     await settled([key]);
-    expectLoggedOnceEach([key], { [key]: "submitted" });
+    expectReportedOnceEach("email.render_failed", { [key]: unrenderedError("submitted") });
+    expect(email).not.toHaveBeenCalled();
   });
 
-  it("an approval whose emails cannot be rendered is approved and answered as ever, and each failure is logged once by its key", async () => {
+  it("an approval whose emails cannot be rendered is approved and answered as ever, and each failure is logged and reported once by its key", async () => {
     const f = await fixture();
     const { key: submittedKey } = await submit(f);
     await settled([submittedKey]);
     expect((await review(f, "staff", "start-review")).statusCode).toBe(200);
     email.mockClear();
+    monitoring.report.mockClear();
     unhandled.length = 0;
     logged.length = 0;
 
@@ -206,6 +230,29 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     const planner = `config-approved:${answer.snapshot.id}:${f.users.planner}`;
     const hallkeeper = `hallkeeper-notified:${answer.snapshot.id}:${f.users.hallkeeper}`;
     await settled([planner, hallkeeper]);
-    expectLoggedOnceEach([planner, hallkeeper], { [planner]: "approved", [hallkeeper]: "hallkeeper" });
+    expectReportedOnceEach("email.render_failed", { [planner]: unrenderedError("approved"), [hallkeeper]: unrenderedError("hallkeeper") });
+    expect(email).not.toHaveBeenCalled();
+  });
+
+  it("a rejection whose email rendered but could not be handed on is answered as ever, and the failure is logged and reported apart", async () => {
+    const f = await fixture();
+    const { key: submittedKey } = await submit(f);
+    await settled([submittedKey]);
+    expect((await review(f, "staff", "start-review")).statusCode).toBe(200);
+    monitoring.report.mockClear();
+    logged.length = 0;
+    // The rejection's template renders (it is the real one); the send refuses it.
+    email.mockImplementationOnce(() => { throw new Error("TEST ONLY: the email could not be queued"); });
+
+    const response = await review(f, "staff", "reject", { note: "TEST ONLY not this layout" });
+
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json<{ data: unknown }>().data).toEqual({ reviewStatus: "rejected" });
+    const [rejected] = await db.select({ id: schema.configurationReviewHistory.id }).from(schema.configurationReviewHistory)
+      .where(and(eq(schema.configurationReviewHistory.configurationId, f.configId), eq(schema.configurationReviewHistory.toStatus, "rejected")));
+    const key = `config-rejected:${rejected?.id ?? ""}:${f.users.planner}`;
+    await settled([key]);
+    expectReportedOnceEach("email.queue_failed", { [key]: "TEST ONLY: the email could not be queued" });
+    expect(email.mock.calls.map(([, options]) => options.idempotencyKey)).toEqual([key]);
   });
 });

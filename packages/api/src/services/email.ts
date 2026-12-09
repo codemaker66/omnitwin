@@ -3,6 +3,7 @@ import { Resend } from "resend";
 import { emailSends } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { scrubErrorMessage } from "../observability/redact.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 
 // ---------------------------------------------------------------------------
 // Email service
@@ -518,9 +519,11 @@ export function sendEmailAsync(payload: EmailPayload, options: SendOptions): voi
     sendEmail(payload, options).catch((err: unknown) => {
       // sendEmail answers false for every failure it logs, so one that
       // rejects is one it did not (the dev-mode record, a throwing logger).
-      // It is logged here, never left as a rejection nobody catches; a
-      // logger that throws again has nowhere left to say so.
+      // It is reported to error monitoring and logged here, never left as a
+      // rejection nobody catches; the report goes first, as the logger may be
+      // what failed, and neither may throw: there is nowhere left to say so.
       try {
+        captureBackgroundError(err, { event: "email.send_threw", idempotencyKey: options.idempotencyKey });
         (options.logger ?? NOOP_LOGGER).error({
           event: "email.send_threw",
           idempotencyKey: options.idempotencyKey,
