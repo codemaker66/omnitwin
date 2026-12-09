@@ -227,14 +227,24 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       || memoryChoiceChanged(memory, allergyNote));
 
   // After the layout is saved: remember its allergy note, or remove the
-  // remembered one, as the box says. A failure here leaves the layout saved
-  // and says so, with what to do next.
-  const applyMemoryStep = async (step: MemoryStep, savedConfigId: string): Promise<string | null> => {
+  // remembered one, as the box says. A failure here says what was not done,
+  // with what to do next.
+  //
+  // The API remembers the note the layout holds when it is asked: it copies
+  // it from the layout. A save that wrote the layout has just put the sheet's
+  // note there. One that wrote nothing (only the box changed, or a retry)
+  // passes the sheet's note as `unwrittenNote`, and the layout is read again
+  // first: if its note is no longer that one, a colleague has saved since the
+  // sheet opened, the client never saw those words, and nothing is remembered.
+  const applyMemoryStep = async (step: MemoryStep, savedConfigId: string, unwrittenNote: string | null): Promise<string | null> => {
     if (step === "none") return null;
     const remembered = memory.remembered;
     const stillHere = (): boolean => useEditorStore.getState().configId === savedConfigId;
     try {
       if (step === "remember") {
+        if (unwrittenNote !== null && await layoutAllergyNoteNow(savedConfigId) !== unwrittenNote) {
+          return NOTE_CHANGED_SINCE_OPENED;
+        }
         const note = await rememberDietaryNote(savedConfigId);
         if (stillHere()) setMemory((m) => ({ ...m, status: "ready", remembered: note, initiallyTicked: true, ticked: true }));
       } else if (remembered !== null) {
@@ -246,6 +256,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       const reason = err instanceof Error ? err.message : "";
       const retry = !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
       const next = retry ? " Save again to try once more." : "";
+      // A save that wrote nothing to the layout (it passed `unwrittenNote`)
+      // must not say the layout is saved: it may not even have been read.
+      if (unwrittenNote !== null) {
+        return step === "remember"
+          ? `The note was not remembered. ${reason}${next}`
+          : `The remembered note was not removed. ${reason}${next}`;
+      }
       return step === "remember"
         ? `Your layout is saved, but the note was not remembered. ${reason}${next}`
         : `Your layout is saved, but the remembered note was not removed. ${reason}${next}`;
@@ -258,31 +275,38 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // Read now, not after the PATCH, because closing and reopening the sheet
     // while the PATCH is in flight starts a fresh load.
     const before = serverStateRef.current;
+    // Scrub a dangling empty-name contact before the PATCH: the server
+    // schema requires dayOfContact.name to be non-empty (min(1)). An
+    // empty draft should be treated as "no contact" rather than a 400.
+    const payload = normalizeForSave(state);
+    const memoryStep = memoryStepOnSave(memory, payload.dietary?.otherAllergies ?? "", configId);
+    // Only what the person changed is written. The PATCH replaces the whole
+    // instructions blob, and this sheet read it once, when it opened: an
+    // untouched sheet sent again would put that copy back over anything a
+    // colleague has saved since, an allergy note included, with no record
+    // of it. So an unchanged sheet writes nothing, and a change to the
+    // "remember" box alone writes only that. Both blobs share
+    // emptyEventInstructions()'s key order, so string comparison is a
+    // faithful deep-equal here.
+    const changed = before === null || JSON.stringify(before) !== JSON.stringify(payload);
+    if (!changed && memoryStep === "none") return;
     setSaving(true);
     setError(null);
     try {
-      // Scrub a dangling empty-name contact before the PATCH: the server
-      // schema requires dayOfContact.name to be non-empty (min(1)). An
-      // empty draft should be treated as "no contact" rather than a 400.
-      const payload = normalizeForSave(state);
-      const memoryStep = memoryStepOnSave(memory, payload.dietary?.otherAllergies ?? "", configId);
-      if (isLayoutTimelineMutationLocked()) return;
-      await patchConfigMetadata(configId, { instructions: payload });
-      // G4: one Action per changed save. A no-change save still PATCHes
-      // (behaviour untouched) but is not a mutation worth logging. Both
-      // blobs share emptyEventInstructions()'s key order, so string
-      // comparison is a faithful deep-equal here.
-      //
-      // Guarded: the panel survives /plan/A → /plan/B navigation (same
-      // route element, no remount), so a PATCH for A can resolve after the
-      // log has switched to B and serverStateRef holds B's hydration. That
-      // continuation must not append to B's log (the record would be
-      // fabricated from B's data) nor clobber B's baseline. Same-config
-      // close/reopen races stay honest without a guard: re-hydration either
-      // refetches the pre-PATCH blob (the logged inverse is exactly that)
-      // or the post-PATCH blob (the comparison dedups the entry).
-      if (useEditorStore.getState().configId === configId) {
-        if (before === null || JSON.stringify(before) !== JSON.stringify(payload)) {
+      if (changed) {
+        if (isLayoutTimelineMutationLocked()) return;
+        await patchConfigMetadata(configId, { instructions: payload });
+        // G4: one Action per changed save.
+        //
+        // Guarded: the panel survives /plan/A → /plan/B navigation (same
+        // route element, no remount), so a PATCH for A can resolve after the
+        // log has switched to B and serverStateRef holds B's hydration. That
+        // continuation must not append to B's log (the record would be
+        // fabricated from B's data) nor clobber B's baseline. Same-config
+        // close/reopen races stay honest without a guard: re-hydration either
+        // refetches the pre-PATCH blob (the logged inverse is exactly that)
+        // or the post-PATCH blob (a later save compares against that).
+        if (useEditorStore.getState().configId === configId) {
           logPlannerAction({
             intent: "event.details.update",
             tool: "event-details",
@@ -291,14 +315,17 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             payload: redactAllergyNote({ instructions: payload }),
             inverse: redactAllergyNote({ instructions: before }),
           });
+          serverStateRef.current = payload;
+          // The note is on this layout now, whether or not it came from memory.
+          setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
         }
-        serverStateRef.current = payload;
-        // The note is on this layout now, whether or not it came from memory.
-        setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
+        setSavedAt(new Date());
       }
-      setSavedAt(new Date());
-      const memoryError = await applyMemoryStep(memoryStep, configId);
+      const memoryError = await applyMemoryStep(memoryStep, configId, changed ? null : payload.dietary?.otherAllergies ?? "");
       if (memoryError !== null) setError(memoryError);
+      // With the layout unwritten, the save was the remembered note alone:
+      // saved once that step is done, never when it was refused.
+      else if (!changed) setSavedAt(new Date());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
     } finally {
@@ -845,6 +872,20 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       </div>
     </div>
   );
+}
+
+/** The remembered-note step found the layout's note changed since the sheet opened. */
+const NOTE_CHANGED_SINCE_OPENED = "This layout's allergy note has changed since you opened it. Reopen the details to see it.";
+
+/**
+ * The allergy note the layout holds now, read as the sheet reads it when it
+ * opens. Null when the layout's details no longer read: the note on the sheet
+ * then cannot be shown to be the one the layout holds.
+ */
+async function layoutAllergyNoteNow(configId: string): Promise<string | null> {
+  const config = await getConfig(configId);
+  const parsed = ConfigurationMetadataSchema.nullable().safeParse(config.metadata ?? null);
+  return parsed.success ? parsed.data?.instructions?.dietary?.otherAllergies ?? "" : null;
 }
 
 // ---------------------------------------------------------------------------

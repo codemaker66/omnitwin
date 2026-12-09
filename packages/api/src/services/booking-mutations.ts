@@ -28,6 +28,7 @@ import { jointlyPromoted, writePromotionNotices, type HoldExit, type PromotionNo
 import { bindBookingToEvent, movePhasesWithBooking, syncEventStatus, syncEventStatuses, type BindTarget } from "./event-binding.js";
 import { lockLiveRoom } from "./room-liveness.js";
 import { recordBookingMove } from "./booking-move-feed.js";
+import { moveArrivalsWithBooking } from "./supplier-arrivals.js";
 
 // ---------------------------------------------------------------------------
 // Booking mutation cores (T-537; Canon §9) — extracted VERBATIM from the
@@ -570,6 +571,10 @@ async function updateBookingLocked(
   const timesChanged = updated.startsAt.getTime() !== row.startsAt.getTime()
     || updated.endsAt.getTime() !== row.endsAt.getTime();
   const roomChanged = updated.spaceId !== row.spaceId;
+  // Its suppliers' planned times follow it: moved whole, they move with it;
+  // a change of length moves none of them; one marked in stays on the day
+  // they came (plannedAfterMove, services/supplier-arrivals.ts).
+  await moveArrivalsWithBooking(conn, row.id, { startsAt: row.startsAt, endsAt: row.endsAt }, { startsAt: updated.startsAt, endsAt: updated.endsAt });
   if (row.eventId !== null && updated.eventId === row.eventId && (timesChanged || roomChanged)) {
     await movePhasesWithBooking(conn, {
       bookingId: row.id,

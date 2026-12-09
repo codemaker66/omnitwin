@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { useEditorStore } from "../../stores/editor-store.js";
+import { currentPieceId, useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
@@ -91,14 +91,30 @@ function DressingSection({ objectId }: { readonly objectId: string }): React.Rea
 
   const [chairDraft, setChairDraft] = useState("");
   const [centerpieceDraft, setCenterpieceDraft] = useState("");
+  // The piece and the saved words the drafts were last seeded from.
+  const seeded = useRef<{ readonly objectId: string; readonly chair: string; readonly centerpiece: string } | null>(null);
 
-  // Same draft law as the note below: re-seed ONLY on selection change so an
-  // in-progress draft survives autosave/drag store ticks.
+  // Same draft law as the note below. Another piece is seeded from its own
+  // words. On the same piece, a draft the person has not changed follows the
+  // saved words, so a colleague's change or an undo shows here and a click in
+  // and out never commits the older words back over it (audit lib-3-2); a
+  // draft they have changed keeps their words until it is committed, through
+  // autosave and drag store ticks alike.
   useEffect(() => {
-    const current = useEditorStore.getState().objects.find((o) => o.id === objectId);
-    setChairDraft(current?.chairStyle ?? "");
-    setCenterpieceDraft(current?.centerpiece ?? "");
-  }, [objectId]);
+    const chair = savedChairStyle ?? "";
+    const centerpiece = savedCenterpiece ?? "";
+    const previous = seeded.current;
+    seeded.current = { objectId, chair, centerpiece };
+    // The same piece under the id a save gave it is not another piece: words
+    // being typed stay and are committed to it (audit editor-save-5).
+    if (previous === null || (previous.objectId !== objectId && currentPieceId(previous.objectId) !== objectId)) {
+      setChairDraft(chair);
+      setCenterpieceDraft(centerpiece);
+      return;
+    }
+    setChairDraft((draft) => (draft.trim() === previous.chair.trim() ? chair : draft));
+    setCenterpieceDraft((draft) => (draft.trim() === previous.centerpiece.trim() ? centerpiece : draft));
+  }, [objectId, savedChairStyle, savedCenterpiece]);
 
   const catalogueItem = assetDefinitionId === null ? undefined : getCatalogueItem(assetDefinitionId);
   if (catalogueItem === undefined || !canApplyTableLinenToItem(catalogueItem)) return null;
@@ -254,10 +270,13 @@ interface PendingNote {
 function writeNote(pending: PendingNote): boolean {
   if (isLayoutTimelineMutationLocked()) return false;
   const editor = useEditorStore.getState();
-  const object = editor.objects.find((candidate) => candidate.id === pending.id);
+  // Typed for a piece a save has since renamed (a new table's local id, now
+  // the server's): the words go to that piece under its new id (audit editor-save-5).
+  const id = editor.objects.some((candidate) => candidate.id === pending.id) ? pending.id : currentPieceId(pending.id);
+  const object = editor.objects.find((candidate) => candidate.id === id);
   if (object === undefined) return true;
   const text = pending.text.trim();
-  if (text !== object.notes) editor.setObjectNotes(pending.id, text);
+  if (text !== object.notes) editor.setObjectNotes(id, text);
   return true;
 }
 
@@ -317,12 +336,34 @@ export function ObjectNotePanel({ embedded = false, mobile = false, viewMode = "
 
   // A new target: the previous target's typing is written first (the effect's
   // cleanup, which also runs on unmount), then the field shows the new note.
-  // Store ticks that only touch the object never re-seed an open draft.
+  // The same piece under the id a save gave it is not a new target: its
+  // words, written by that cleanup to the new id, stay in the field
+  // (audit editor-save-5).
+  const shownFor = useRef<string | null>(null);
   useEffect(() => {
-    const current = selectedId === null ? undefined : useEditorStore.getState().objects.find((o) => o.id === selectedId);
-    setDraft(current?.notes ?? "");
+    const previous = shownFor.current;
+    shownFor.current = selectedId;
+    const renamed = previous !== null && selectedId !== null && previous !== selectedId && currentPieceId(previous) === selectedId;
+    if (!renamed) {
+      const current = selectedId === null ? undefined : useEditorStore.getState().objects.find((o) => o.id === selectedId);
+      setDraft(current?.notes ?? "");
+    }
     return flush;
   }, [selectedId, flush]);
+
+  // The same target's note changed under the field: a colleague's save
+  // adopted in the live room, or an undo. With nothing typed and unsent, the
+  // field shows the note as the layout now holds it, so the next words build
+  // on it and the field never writes back words the person did not type
+  // (audit lib-3-2). Typing still waiting keeps its words. The panel's own
+  // write is the field's words trimmed, so a trailing space being typed stays.
+  // Store ticks that leave the note alone (drag, autosave) change nothing here.
+  useEffect(() => {
+    if (savedNotes === null || selectedId === null || pending.current !== null) return;
+    const held = useEditorStore.getState().objects.find((o) => o.id === selectedId)?.notes;
+    if (held === undefined) return;
+    setDraft((shown) => (shown.trim() === held ? shown : held));
+  }, [savedNotes, selectedId]);
 
   useEffect(() => {
     if (!timelinePreviewActive) flush();

@@ -7,6 +7,7 @@ import { canWriteBookings, ownerWorksAtVenue, PG_UNIQUE_VIOLATION } from "./book
 import { clientHoldsEventLink } from "./conversations.js";
 import { movePhasesWithBooking, syncEventStatus } from "./event-binding.js";
 import { recordBookingMove } from "./booking-move-feed.js";
+import { moveArrivalsWithBooking } from "./supplier-arrivals.js";
 import { lockLiveRoom } from "./room-liveness.js";
 
 // ---------------------------------------------------------------------------
@@ -219,6 +220,11 @@ export async function proposeWindowCore(
           to: { spaceId: space.id, startsAt },
         });
         await syncEventStatus(tx, eventId);
+        // Its suppliers' planned times follow the hold from where it stood
+        // under the lock, not from the read before the transaction, by the
+        // Diary's rule (plannedAfterMove): moved whole, they move with it, a
+        // change of length moves none of them, and one marked in stays put.
+        await moveArrivalsWithBooking(tx, lockedHold.id, { startsAt: lockedHold.startsAt, endsAt: lockedHold.endsAt }, { startsAt, endsAt });
         // And the floor is told, as it is of a Diary move (booking-move-feed.ts).
         await recordBookingMove(tx, {
           bookingId: lockedHold.id,

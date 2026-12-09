@@ -40,7 +40,7 @@ import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useMemo, use
 import type { SpaceDimensions } from "@omnitwin/types";
 import { useSurveyedRoomStore } from "../../stores/surveyed-room-store.js";
 import type { RoomOpening } from "./room-opening-view.js";
-import { publicSurveyFolder, SURVEYED_ROOMS, surveyedRoomsEnabled, type SurveyedRoomEntry } from "./room-registry.js";
+import { listedRevision, publicSurveyFolder, SURVEYED_ROOMS, surveyedRoomsEnabled, type SurveyedRoomEntry } from "./room-registry.js";
 import type { SurveyedRoomModelProps } from "./SurveyedRoomModel.js";
 
 /** What this device has asked for, read once from the page's address. */
@@ -58,14 +58,17 @@ const NO_FILES_COUNTED = { settled: 0, expected: null } as const;
 /**
  * Reads the switch and, where `development` is true, a staged folder. A
  * folder that is not a plain path on this site, or a revision that is not a
- * whole number from 1 (1 when left out), stages nothing.
+ * whole number from 1, stages nothing. A revision left out is the registry's
+ * where the folder is a listed room's, and 1 for any other.
  */
-export function plannerSurveyedRoomAsk(search: string, development: boolean): PlannerSurveyedRoomAsk {
+export function plannerSurveyedRoomAsk(
+  search: string, development: boolean, rooms: ReadonlyMap<string, SurveyedRoomEntry> = SURVEYED_ROOMS,
+): PlannerSurveyedRoomAsk {
   const enabled = surveyedRoomsEnabled(search);
   if (!development) return { enabled, staged: null };
   const params = new URLSearchParams(search);
   const base = publicSurveyFolder(params.get("roomsBase") ?? "");
-  const asked = params.get("roomsRev") ?? "1";
+  const asked = params.get("roomsRev") ?? String((base === null ? null : listedRevision(base, rooms)) ?? 1);
   const revision = Number(asked);
   if (base === null || !/^[1-9][0-9]*$/.test(asked) || !Number.isSafeInteger(revision)) return { enabled, staged: null };
   return { enabled, staged: { base, revision } };

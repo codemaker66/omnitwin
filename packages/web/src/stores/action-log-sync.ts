@@ -53,8 +53,10 @@ async function flushUnsent(options: {
       return;
     }
     // The ack may resolve after a config switch: a stale ack must never
-    // touch the new log (same race class as the slice-2 save guard).
-    if (useActionLogStore.getState().configId !== configId) return;
+    // touch the new log (same race class as the slice-2 save guard). The
+    // old log's remaining chunks are still sent: opening another layout
+    // starts a fresh log, so this snapshot is the only copy of them left.
+    if (useActionLogStore.getState().configId !== configId) continue;
     // Fold-safe ack (reviewer CRITICAL): acks resolve the chunk's last
     // action ID against the CURRENT array — an index accumulated across
     // this await would live in a stale frame once a fold renumbers the

@@ -116,6 +116,13 @@ async function openBoard(page: Page, path = "/hallkeeper/today"): Promise<string
       writable: false,
     });
   }, VENUE);
+  // Every read the board makes that this file does not answer is refused at
+  // once, as by the closed port on the runner, so when the board comes to rest
+  // is the board's own and not the machine's: Windows takes about two seconds
+  // to refuse a closed local port, and queues the rest behind six connections.
+  // Registered first, so it runs last: every answer below, and any a test adds,
+  // wins.
+  await page.route(`${API}/**`, (route) => { void route.abort("connectionrefused"); });
   await page.route(`${API}/calendar?**`, (route) => {
     asked.push(new URL(route.request().url()).searchParams.get("from") ?? "");
     void route.fulfill({ json: { data: DAY } });
@@ -133,6 +140,9 @@ async function openBoard(page: Page, path = "/hallkeeper/today"): Promise<string
 }
 
 interface Breaths {
+  /** No work was under way on the board: none of the house Activity
+   *  loaders, which turn for as long as a read runs and go with it. */
+  readonly atRest: boolean;
   readonly total: number;
   readonly rogue: number;
   readonly delays: readonly string[];
@@ -140,9 +150,11 @@ interface Breaths {
 
 /** Every endless animation inside the board, and whether the attention
  *  system sanctions it: a dot on a slab with a motion, the live slab's
- *  overlay, or a ring. */
+ *  overlay, or a ring. Whether the board was at rest is read in the same
+ *  instant, so a count is never of one moment and its rest of another. */
 async function endlessAnimations(page: Page): Promise<Breaths> {
   return page.evaluate(() => {
+    const atRest = document.querySelector(".dayboard [data-activity-indicator]") === null;
     const seen: { readonly sanctioned: boolean; readonly delay: string }[] = [];
     const lastDelay = (style: CSSStyleDeclaration): string => style.animationDelay.split(", ").pop() ?? "";
     for (const element of Array.from(document.querySelectorAll(".dayboard *"))) {
@@ -161,8 +173,25 @@ async function endlessAnimations(page: Page): Promise<Breaths> {
         });
       }
     }
-    return { total: seen.length, rogue: seen.filter((entry) => !entry.sanctioned).length, delays: [...new Set(seen.map((entry) => entry.delay))] };
+    return { atRest, total: seen.length, rogue: seen.filter((entry) => !entry.sanctioned).length, delays: [...new Set(seen.map((entry) => entry.delay))] };
   });
+}
+
+/** The board's endless animations, counted at rest. A read still under way
+ *  shows its loader, which turns until the read ends: the rota, which this
+ *  file refuses, is read again as the day lands if its first read has
+ *  already failed (T-838). Only the rest is waited for: the count is the one
+ *  taken in that instant, and a board that never comes to rest fails. */
+async function endlessAnimationsAtRest(page: Page): Promise<Breaths> {
+  const atRest: Breaths[] = [];
+  await expect.poll(async () => {
+    const seen = await endlessAnimations(page);
+    if (seen.atRest) atRest.push(seen);
+    return seen.atRest;
+  }, { message: "the board comes to rest, with no read under way" }).toBe(true);
+  const [first] = atRest;
+  if (first === undefined) throw new Error("the board was never seen at rest");
+  return first;
 }
 
 test.describe("Day Board", () => {
@@ -173,7 +202,7 @@ test.describe("Day Board", () => {
 
     // Three dots breathe (doors soon, live, guests due) and the live slab's
     // overlay; nothing else moves, and every breath shares one epoch phase.
-    const breaths = await endlessAnimations(page);
+    const breaths = await endlessAnimationsAtRest(page);
     expect(breaths.rogue).toBe(0);
     expect(breaths.total).toBe(4);
     expect(breaths.delays).toHaveLength(1);
@@ -205,7 +234,8 @@ test.describe("Day Board", () => {
     await expect(page.locator(".dayboard-next")).toHaveText("Grand Hall · Doors · 5 min");
 
     // A finished booking keeps its words; a room with nothing on is one name.
-    await expect(page.getByText("Hammermen lunch")).toBeVisible();
+    // (Its title, exactly: the building's line may name it too.)
+    await expect(page.getByText("Hammermen lunch", { exact: true })).toBeVisible();
     expect(await page.locator(".dayboard-tone-faded").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
     await expect(page.locator(".dayboard-free")).toHaveText("Also free today: South Gallery.");
     await expect(page.getByRole("region", { name: "South Gallery" })).toHaveCount(0);

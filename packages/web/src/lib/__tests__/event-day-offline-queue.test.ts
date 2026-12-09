@@ -354,3 +354,47 @@ describe("event-day offline queue", () => {
     });
   });
 });
+
+// A queued issue or status is sent under whoever is signed in when it
+// replays, which on a shared tablet may be the next person on shift. Its row
+// keeps who queued it and when, so the record can say so.
+describe("who queued a change", () => {
+  const MORAG = { authorUserId: "00000000-0000-4000-8000-0000000000a1", authorName: "Morag Hallkeeper" };
+  const EUAN = { authorUserId: "00000000-0000-4000-8000-0000000000a2", authorName: "Euan Porter" };
+
+  it("keeps the author's id and name, and the time, with a queued issue and a queued status", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-06T09:15:00.000Z"));
+    const q = queue();
+    await q.enqueueIssueCreate("event-1", { title: "Lift", detail: "Use the stair.", severity: "urgent" }, "issue-a", MORAG);
+    await q.enqueueTaskStatus("task-1", { status: "done", idempotencyKey: "done" }, MORAG);
+
+    expect(await q.list()).toEqual([
+      expect.objectContaining({ kind: "issue_create", ...MORAG, queuedAt: "2026-12-06T09:15:00.000Z" }),
+      expect.objectContaining({ kind: "task_status", ...MORAG, queuedAt: "2026-12-06T09:15:00.000Z" }),
+    ]);
+  });
+
+  it("names the person whose press is the task's row now, when another's press replaces it", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-06T09:15:00.000Z"));
+    const q = queue();
+    await q.enqueueTaskStatus("task-1", { status: "in_progress", idempotencyKey: "start" }, MORAG);
+    vi.setSystemTime(new Date("2026-12-06T09:40:00.000Z"));
+    await q.enqueueTaskStatus("task-1", { status: "done", idempotencyKey: "done" }, EUAN);
+
+    expect(await q.list()).toEqual([
+      expect.objectContaining({ kind: "task_status", ...EUAN, queuedAt: "2026-12-06T09:40:00.000Z" }),
+    ]);
+  });
+
+  it("names nobody when no author is given, as rows queued before rows carried one", async () => {
+    const q = queue();
+    await q.enqueueIssueCreate("event-1", { title: "Lift", detail: "Use the stair.", severity: "urgent" }, "issue-a");
+    await q.enqueueTaskStatus("task-1", { status: "done", idempotencyKey: "done" });
+    for (const op of await q.list()) {
+      expect(op).not.toHaveProperty("authorUserId");
+      expect(op).not.toHaveProperty("authorName");
+    }
+  });
+});

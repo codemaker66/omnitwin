@@ -18,7 +18,7 @@
 //
 // Another Trades Hall room, drawn as surveyed from a staged folder, from the planner's own cameras:
 //   node scripts/planner-lab.mjs --base http://127.0.0.1:5213 --out <folder> --frames 0 \
-//     --space saloon --roomsBase /rooms/saloon/survey-2026-07-11 [--roomsRev 1] \
+//     --space saloon --roomsBase /rooms/saloon/survey-2026-07-11 [--roomsRev <n>] \
 //     [--views opening,plan,from-fireplace,from-windows,from-front,from-rear]
 import { chromium } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -54,10 +54,11 @@ const MOOD = option("mood", "daylight");
 const VIEWS = option("views", "room,plan,eye").split(",").filter((view) => view.length > 0);
 const FRAMES = Number(option("frames", "120"));
 // Another Trades Hall room instead of the Grand Hall (`--space saloon`), and its staged survey
-// (`--roomsBase /rooms/saloon/survey-2026-07-11 [--roomsRev 1]`), drawn as surveyed in the planner's scene.
+// (`--roomsBase /rooms/saloon/survey-2026-07-11 [--roomsRev <n>]`), drawn as surveyed in the planner's scene.
+// A revision left out is left to the page: the registry's where the folder is a listed room's, else 1.
 const SPACE = option("space", "");
 const ROOMS_BASE = option("roomsBase", "");
-const ROOMS_REV = option("roomsRev", "1");
+const ROOMS_REV = option("roomsRev", "");
 const CHANNEL = option("channel", "chromium");
 const GUESTS = Number(option("guests", SPACE === "" ? "160" : "0"));
 
@@ -127,7 +128,7 @@ try {
     if (type === "error" || type === "warning") summary.console.push({ type, text: message.text() });
   });
   const room = SPACE === "" ? "" : `&space=${encodeURIComponent(SPACE)}`;
-  const survey = ROOMS_BASE === "" ? "" : `&rooms=surveyed&roomsBase=${encodeURIComponent(ROOMS_BASE)}&roomsRev=${encodeURIComponent(ROOMS_REV)}`;
+  const survey = ROOMS_BASE === "" ? "" : `&rooms=surveyed&roomsBase=${encodeURIComponent(ROOMS_BASE)}${ROOMS_REV === "" ? "" : `&roomsRev=${encodeURIComponent(ROOMS_REV)}`}`;
   await page.goto(`${BASE}/dev/planner-lab?render=${PROFILE}&guests=${GUESTS}${room}${survey}`, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.__plannerLab?.ready() === true, undefined, { timeout: 240000, polling: 500 });
   if (SPACE !== "") {

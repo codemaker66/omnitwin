@@ -42,7 +42,7 @@ import "../App.css";
 // `?space=saloon` shows another Trades Hall room instead (planner-lab-rooms.ts),
 // and with `&rooms=surveyed&roomsBase=<public folder>&roomsRev=<n>` that room
 // as surveyed, from a staged folder:
-//   /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=1
+//   /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=2
 // ---------------------------------------------------------------------------
 
 const RAD_TO_DEG = 180 / Math.PI;
