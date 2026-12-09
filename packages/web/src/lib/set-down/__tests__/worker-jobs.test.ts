@@ -11,9 +11,18 @@ import { runSetDownJob, type SetDownJobResult } from "../worker-jobs.js";
 import {
   SET_DOWN_RATES_HZ,
   isSetDownAnswer,
+  isSetDownBatchEnvelope,
+  isSetDownDrop,
   isSetDownJob,
+  isSetDownMessage,
+  refusalOf,
+  resultJobId,
   setDownAnswerProblem,
+  setDownBatchProblem,
   setDownJobProblem,
+  setDownMessageProblem,
+  setDownResultProblem,
+  sharedClockMs,
   type SetDownHallAnswer,
   type SetDownHallJob,
   type SetDownRenderAnswer,
@@ -100,7 +109,7 @@ function grandHallReflections(): readonly Reflection[] {
 
 function chiavariJob(id = 3): SetDownRenderJob {
   const reflections = grandHallReflections();
-  return { kind: "render", id, key: "chiavari-chair|oak", input: inputFor("chiavari-chair", "oak-boards-joists", { seed: 7, reflections, sampleRate: SR }) };
+  return { kind: "render", id, key: "chiavari-chair|oak", priority: "exact", cls: null, input: inputFor("chiavari-chair", "oak-boards-joists", { seed: 7, reflections, sampleRate: SR }) };
 }
 
 function grandHallTailJob(id = 5): SetDownTailJob {
@@ -356,6 +365,97 @@ describe("the hall job and its answer in the protocol", () => {
   });
 });
 
+describe("the queue's messages in the protocol (R144, A2)", () => {
+  it("takes a render's priority and its class, a class only as a string or null, and names either at fault", () => {
+    for (const fields of [{ priority: "exact", cls: null }, { priority: "ahead", cls: "chair" }, { priority: "ahead", cls: null }]) {
+      expect(setDownJobProblem({ ...chiavariJob(), ...fields })).toBeNull();
+    }
+    expect(setDownJobProblem({ ...chiavariJob(), priority: "soon" })).toMatch(/job\.priority is not "exact" or "ahead"/);
+    expect(setDownJobProblem({ ...chiavariJob(), priority: undefined })).toMatch(/job\.priority/);
+    expect(setDownJobProblem({ ...chiavariJob(), cls: 7 })).toMatch(/job\.cls/);
+    expect(setDownJobProblem({ kind: "render", id: 1, key: "x", input: chiavariJob().input })).toMatch(/job\.priority/);
+  });
+
+  it("takes a cancel, a deadline and an acknowledgement from the client, and names the field at fault in each", () => {
+    const sound = [
+      { kind: "cancel", ids: [1, 2] },
+      { kind: "cancel", ids: [] },
+      { kind: "deadline", ids: [3], atEpochMs: 1_765_000_000_000.25 },
+      { kind: "ack", seq: 4 },
+      chiavariJob(),
+      grandHallTailJob(),
+      hallJob(),
+    ];
+    for (const message of sound) {
+      expect(setDownMessageProblem(message)).toBeNull();
+      expect(isSetDownMessage(message)).toBe(true);
+    }
+    const cases: readonly (readonly [unknown, RegExp])[] = [
+      [null, /the message is not an object/],
+      [{ kind: "chime" }, /message\.kind is not "render", "tail", "hall", "cancel", "deadline" or "ack"/],
+      [{ kind: "cancel", ids: [1.5] }, /message\.ids\[0\]/],
+      [{ kind: "cancel" }, /message\.ids/],
+      [{ kind: "deadline", ids: [1], atEpochMs: Number.POSITIVE_INFINITY }, /message\.atEpochMs/],
+      [{ kind: "deadline", ids: "1", atEpochMs: 5 }, /message\.ids/],
+      [{ kind: "ack", seq: "1" }, /message\.seq/],
+      [{ ...chiavariJob(), cls: false }, /job\.cls/],
+    ];
+    for (const [value, field] of cases) {
+      expect(setDownMessageProblem(value)).toMatch(field);
+      expect(isSetDownMessage(value)).toBe(false);
+    }
+  });
+
+  it("takes a batch whose results are any list, so each result is read on its own, and names what is wrong with one that is not", () => {
+    expect(setDownBatchProblem({ kind: "batch", seq: 1, results: [] })).toBeNull();
+    expect(isSetDownBatchEnvelope({ kind: "batch", seq: 2, results: ["anything", null] })).toBe(true);
+    const cases: readonly (readonly [unknown, RegExp])[] = [
+      ["rendered", /not an object/],
+      [{ kind: "render", id: 1, ok: true }, /message\.kind is not "batch"/],
+      [{ kind: "batch", seq: 0.5, results: [] }, /message\.seq/],
+      [{ kind: "batch", seq: 1, results: {} }, /message\.results is not a list/],
+    ];
+    for (const [value, field] of cases) {
+      expect(setDownBatchProblem(value)).toMatch(field);
+      expect(isSetDownBatchEnvelope(value)).toBe(false);
+    }
+  });
+
+  it("takes a drop for each reason the queue lets a job go, and an answer as a result, naming the field at fault", () => {
+    for (const reason of ["cancelled", "replaced", "expired", "full"]) {
+      const drop = { kind: "drop", id: 4, reason };
+      expect(setDownResultProblem(drop)).toBeNull();
+      expect(isSetDownDrop(drop)).toBe(true);
+    }
+    expect(setDownResultProblem({ kind: "hall", id: 3, ok: true, samples: new Float32Array(8).buffer, sampleRate: SR, workMs: 4.5 })).toBeNull();
+    expect(setDownResultProblem({ kind: "drop", id: 4, reason: "bored" })).toMatch(/drop\.reason/);
+    expect(setDownResultProblem({ kind: "drop", id: null, reason: "full" })).toMatch(/drop\.id/);
+    expect(setDownResultProblem({ kind: "render", id: 4, ok: true })).toMatch(/answer\.left/);
+    expect(isSetDownDrop({ kind: "drop", id: 4, reason: "bored" })).toBe(false);
+  });
+
+  it("reads the job a result names by its id, or none, without throwing", () => {
+    expect(resultJobId({ kind: "drop", id: 4, reason: "full" })).toBe(4);
+    expect(resultJobId({ kind: "render", id: 9, ok: true })).toBe(9);
+    for (const value of [null, "rendered", { id: null }, { id: 1.5 }, { id: "4" }, [], { kind: null, id: null, ok: false, error: "x" }]) {
+      expect(resultJobId(value)).toBeNull();
+    }
+  });
+
+  it("refuses by the kind and id a message has, where it has them (refusalOf)", () => {
+    expect(refusalOf({ kind: "tail", id: 6 }, "why")).toEqual({ kind: "tail", id: 6, ok: false, error: "why" });
+    expect(refusalOf({ kind: "cancel", ids: [1] }, "why")).toEqual({ kind: null, id: null, ok: false, error: "why" });
+    expect(refusalOf({ kind: "render", id: 1.5 }, "why")).toEqual({ kind: "render", id: null, ok: false, error: "why" });
+    const trap = { get kind(): string { throw new Error("a getter that throws"); }, id: 3 };
+    expect(refusalOf(trap, "why")).toEqual({ kind: null, id: null, ok: false, error: "why" });
+  });
+
+  it("puts a page-clock time on the clock both threads share: performance.timeOrigin + the time", () => {
+    expect(sharedClockMs(0)).toBe(performance.timeOrigin);
+    expect(sharedClockMs(1234.5)).toBe(performance.timeOrigin + 1234.5);
+  });
+});
+
 describe("runSetDownJob refuses what is malformed, and never throws", () => {
   /** The job's answer, which must be a refusal with no buffers to transfer. */
   function refused(job: unknown): { readonly kind: string | null; readonly id: number | null; readonly error: string } {
@@ -462,6 +562,8 @@ describe("isSetDownJob takes every job the planner can ask for", () => {
           kind: "render",
           id: (id += 1),
           key: `${body.slug}|${kind}`,
+          priority: "ahead",
+          cls: body.family,
           input: { body, surfaces: body.feet.map(() => surface), speed: 1, kind: "settle", clothed: true, direct: { gain: 0.4, azimuthRad: -0.7 }, reflections, seed: 3, sampleRate: 44100 },
         };
         expect(setDownJobProblem(job)).toBeNull();
@@ -484,7 +586,14 @@ describe("isSetDownJob takes every job the planner can ask for", () => {
 });
 
 describe("the Worker's shell (set-down.worker.ts)", () => {
-  it("posts one ready message as it evaluates (ruling R99), then answers each job with its two buffers transferred", async () => {
+  /** The one result of a batch the shell posted, with the buffers it transferred. */
+  function batchOf(post: readonly unknown[] | undefined): { readonly seq: number; readonly results: readonly unknown[]; readonly transfer: unknown } {
+    const [batch, options] = post ?? [];
+    if (!isSetDownBatchEnvelope(batch)) throw new Error(`expected a batch, got ${JSON.stringify(batch)}`);
+    return { seq: batch.seq, results: batch.results, transfer: Reflect.get(Object(options), "transfer") };
+  }
+
+  it("posts one ready message as it evaluates (ruling R99), then answers jobs in batches, buffers transferred, one batch per acknowledgement (A2)", async () => {
     const posted: unknown[][] = [];
     const post = vi.spyOn(self, "postMessage").mockImplementation((...args: unknown[]) => { posted.push(args); });
     try {
@@ -493,21 +602,30 @@ describe("the Worker's shell (set-down.worker.ts)", () => {
 
       const handler = self.onmessage;
       if (handler === null) throw new Error("the Worker set no onmessage");
-      handler.call(self, new MessageEvent("message", { data: structuredClone(chiavariJob(11)) }));
-      expect(posted).toHaveLength(2);
-      const [answer, options] = posted[1] ?? [];
+      const send = (data: unknown): void => { handler.call(self, new MessageEvent("message", { data: structuredClone(data) })); };
+      send(chiavariJob(11));
+      // The job runs in a task of its own, never inside the message's.
+      expect(posted).toHaveLength(1);
+      await vi.waitFor(() => { expect(posted).toHaveLength(2); });
+      const first = batchOf(posted[1]);
+      expect(first.results).toHaveLength(1);
+      const [answer] = first.results;
       if (!isSetDownAnswer(answer) || !answer.ok || answer.kind === "hall") throw new Error(`expected a render's answer, got ${JSON.stringify(answer)}`);
       expect(answer).toMatchObject({ kind: "render", id: 11 });
-      const transfer: unknown = Reflect.get(Object(options), "transfer");
+      const { transfer } = first;
       expect(Array.isArray(transfer) && transfer.length === 2 && transfer[0] === answer.left && transfer[1] === answer.right).toBe(true);
 
-      // A hall job is answered the same way, with its one buffer transferred.
-      handler.call(self, new MessageEvent("message", { data: structuredClone(hallJob(12)) }));
+      // A hall job is answered the same way, with its one buffer transferred, once the first batch is acknowledged.
+      send(hallJob(12));
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(posted).toHaveLength(2);
+      send({ kind: "ack", seq: first.seq });
       expect(posted).toHaveLength(3);
-      const [hall, hallOptions] = posted[2] ?? [];
+      const second = batchOf(posted[2]);
+      const [hall] = second.results;
       if (!isSetDownAnswer(hall) || !hall.ok || hall.kind !== "hall") throw new Error(`expected a hall answer, got ${JSON.stringify(hall)}`);
       expect(hall).toMatchObject({ kind: "hall", id: 12, sampleRate: SR });
-      const hallTransfer: unknown = Reflect.get(Object(hallOptions), "transfer");
+      const hallTransfer = second.transfer;
       expect(Array.isArray(hallTransfer) && hallTransfer.length === 1 && hallTransfer[0] === hall.samples).toBe(true);
     } finally {
       post.mockRestore();

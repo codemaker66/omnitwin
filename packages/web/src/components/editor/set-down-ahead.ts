@@ -357,7 +357,7 @@ export class AheadRenders {
     const running: Running = { key: `ahead|${cls}|${spaceKey}|${String(this.serial)}`, cacheKey: request.cacheKey, at: request.at, azimuthRad: request.azimuthRad, spaceKey };
     slot.running = running;
     slot.askedMs = this.host.now();
-    worker.render(request.input, "ahead", running.key).then((render) => {
+    worker.render(request.input, "ahead", running.key, cls).then((render) => {
       if (!this.disposed && running.spaceKey === this.host.spaceKey()) this.keep(running, render);
     }, (error: unknown) => { this.host.failed(error); }).finally(() => {
       if (slot.running !== running) return;

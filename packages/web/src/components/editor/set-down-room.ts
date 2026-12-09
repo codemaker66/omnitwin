@@ -220,7 +220,10 @@ export class SetDownRoom {
     }, (error: unknown) => {
       if (this.tailWaiting === key) this.tailWaiting = null;
       // A failed tail is asked for again at the next chance; a replaced or cancelled one already was.
-      if (this.tailKey === key && !(error instanceof SetDownCancelled)) {
+      // Replaced, cancelled or disposed: already asked again, or not wanted. Dropped by the Worker's queue for room or
+      // past a deadline (R144): asked again at the next chance.
+      const asked = error instanceof SetDownCancelled && error.reason !== "full" && error.reason !== "expired";
+      if (this.tailKey === key && !asked) {
         this.tailKey = null;
         this.tailTimes = null;
       }

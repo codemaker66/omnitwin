@@ -4,34 +4,62 @@
 // room's tail and the palette's hall impulse is rendered in the Worker, never
 // here, so this module imports only the engine's types.
 //
-// - One job runs at a time. An "exact" render (a set-down at its drop) goes
-//   before every queued "ahead" render (a variant rendered before it is
-//   needed), tail and hall impulse, so it waits for at most the job already
-//   running, which is never pre-empted. Exact renders run in the order asked;
-//   so do ahead renders, tails and hall impulses, after them, in one queue.
+// - Every job is posted to the Worker the moment it is asked (R144): the
+//   client keeps no queue and waits for no answer before posting the next, so
+//   a busy main thread cannot leave an idle Worker without work. The Worker's
+//   queue (worker-queue.ts) chooses the order: exact renders (a set-down at its
+//   drop) before renders ahead (variants rendered before they are needed),
+//   both before tails and hall impulses; first come first served within each;
+//   a running job never pre-empted.
 // - A room has one tail: a newer tail takes a queued older one's place in the
-//   queue (latest wins), and the older rejects as replaced. A running tail
-//   finishes. A hall impulse is not a tail: it is never replaced, and replaces
-//   nothing; only `cancel` and `dispose` drop one.
-// - Every promise settles. A job dropped by `cancel`, replaced, or pending at
-//   `dispose` rejects with SetDownCancelled, so a caller can tell a
-//   cancellation from a failure. A Worker error, a Worker that has not said it
-//   is ready within LOAD_WITHIN_MS, or a running job not answered within
-//   ANSWER_WITHIN_MS, rejects every pending job with SetDownRendererBroken
-//   naming the cause; the renderer is then broken, its Worker terminated, and
-//   later calls reject at once. `onBreak` hears the break once, with or
-//   without a job pending, so its owner can make a new one (R122).
-// - The watches count only time the Worker could have worked (ruling R99). A
-//   job's ANSWER_WITHIN_MS starts once the Worker has posted its ready message
-//   (its script loaded and evaluated), so a slow first load on a weak
-//   connection is the load watch's, not the job's. Both watches stop while the
-//   page is hidden (a locked phone, another app or tab, where the Worker may
-//   be frozen with the page), and start afresh when it is visible again.
-// - Each answer is checked, for its shape (worker-protocol.ts) and against the
-//   job it answers. One that fails is an error for that job alone, and the
-//   next job runs. One job runs at a time, so an answer is the running job's,
-//   except one naming another job by its id: that is ignored, and the running
-//   job keeps its watch.
+//   Worker's queue (latest wins), and the older rejects as replaced. A running
+//   tail finishes. A hall impulse is not a tail: it is never replaced, and
+//   replaces nothing.
+// - A render ahead may name its render class (render's fourth argument): the
+//   Worker keeps one per class waiting (R100 condition 2), so a newer one takes
+//   its class's queued one's place, which rejects as replaced; one whose class's
+//   render ahead is running waits behind it.
+// - `cancel` posts the outstanding jobs whose keys match: the Worker drops each
+//   it has not started (rejected as cancelled); one it has started finishes and
+//   resolves (a render ahead is kept as a variant, R127). So a cancelled job's
+//   promise settles when the Worker answers, not at the call.
+// - `deadline` posts a time by which the jobs under a key must have started:
+//   the Worker drops one that has not, unrendered (rejected as expired). Times
+//   cross the threads on the shared clock, performance.timeOrigin + the page
+//   clock (sharedClockMs), since each thread's performance.now() counts from
+//   its own origin.
+// - The Worker holds at most SET_DOWN_QUEUE_CAP jobs waiting: one asked when it
+//   is full displaces the most recently queued job of a lower priority, or is
+//   itself refused; either rejects as full.
+// - Answers come in batches (A2): everything the Worker finished since its
+//   last batch, in one message, buffers transferred, so a busy main thread
+//   takes every render ready in one task. The client acknowledges each batch
+//   as it takes it, before settling its promises, and the Worker posts no
+//   other batch until then.
+// - Every promise settles. A job cancelled, replaced, expired, refused as full,
+//   or outstanding at `dispose`, rejects with SetDownCancelled naming why, so a
+//   caller can tell a cancellation from a failure. A Worker error, a Worker that
+//   has not said it is ready within LOAD_WITHIN_MS, a Worker that answers
+//   nothing for ANSWER_WITHIN_MS while jobs are outstanding, or a message that
+//   leaves jobs it cannot name (a batch that cannot be read or is not a batch, a
+//   result naming no job), rejects every outstanding job with
+//   SetDownRendererBroken naming the cause; the renderer is then broken, its
+//   Worker terminated, and later calls reject at once. `onBreak` hears the
+//   break once, with or without a job outstanding, so its owner can make a new
+//   one (R122). Nothing outstanding is carried to the new Worker: each job was
+//   rejected as broken, and its caller drops it (and logs it) or asks again.
+// - The watches count only time the Worker could have worked (ruling R99). The
+//   answer watch starts once the Worker has posted its ready message (its script
+//   loaded and evaluated), so a slow first load on a weak connection is the load
+//   watch's. It runs while jobs are outstanding, from the first job posted to an
+//   idle Worker and afresh from each batch that settles one; a job asked while
+//   others are outstanding gives no more time, and a batch that settles none
+//   (naming jobs not outstanding) leaves it as it is. Both watches stop while the
+//   page is hidden (a locked phone, another app or tab, where the Worker may be
+//   frozen with the page), and start afresh when it is visible again.
+// - Each result is checked, for its shape (worker-protocol.ts) and against the
+//   job it answers, which it names by id. One that fails is an error for that
+//   job alone. One naming a job not outstanding is ignored.
 // - The channels (the hall impulse's one buffer) come back as the Worker's own
 //   buffers, transferred, and the Float32Arrays handed out are views on
 //   exactly those buffers: no copy.
@@ -47,11 +75,19 @@ import type { SetDownInput, SetDownRender } from "./render.js";
 import type { Stereo } from "./tail.js";
 import {
   isSetDownAnswer,
+  isSetDownBatchEnvelope,
+  isSetDownDrop,
   isSetDownReady,
-  setDownAnswerProblem,
+  resultJobId,
+  setDownBatchProblem,
+  setDownResultProblem,
+  sharedClockMs,
+  type SetDownDropReason,
   type SetDownHallAnswer,
   type SetDownHallJob,
   type SetDownJob,
+  type SetDownMessage,
+  type SetDownPriority,
   type SetDownRenderAnswer,
   type SetDownRenderJob,
   type SetDownTailAnswer,
@@ -59,10 +95,13 @@ import {
   type TailOptions,
 } from "./worker-protocol.js";
 
+export type { SetDownPriority } from "./worker-protocol.js";
+
 /**
- * How long the running job's answer is waited for, milliseconds, before the
- * Worker is taken to have stopped: counted from its post, or from the Worker's
- * ready message if that comes later, and only while the page is visible.
+ * How long the Worker may answer nothing, milliseconds, while jobs are
+ * outstanding, before it is taken to have stopped: counted from the first job
+ * posted to an idle Worker, or from its last batch that settled a job, or from
+ * its ready message if that comes later, and only while the page is visible.
  */
 export const ANSWER_WITHIN_MS = 10_000;
 
@@ -72,8 +111,6 @@ export const ANSWER_WITHIN_MS = 10_000;
  * catches one that never evaluates, with room for a slow first load.
  */
 export const LOAD_WITHIN_MS = 30_000;
-
-export type SetDownPriority = "exact" | "ahead";
 
 /** A set-down as rendered, with the Worker's time for it (for Task 16's evidence and the device day). */
 export type SetDownRendered = SetDownRender & { readonly workMs: number };
@@ -89,26 +126,36 @@ export interface WorkerLike {
   onmessage: ((event: MessageEvent<unknown>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   onmessageerror: ((event: MessageEvent<unknown>) => void) | null;
-  postMessage(job: SetDownJob): void;
+  postMessage(message: SetDownMessage): void;
   terminate(): void;
 }
 
 export interface SetDownRenderer {
-  /** Renders a set-down in the Worker; `key` names it for `cancel`. */
-  render(input: SetDownInput, priority: SetDownPriority, key: string): Promise<SetDownRendered>;
-  /** Renders a room's tail in the Worker, behind exact renders. Latest wins: a newer tail replaces a queued one. */
+  /**
+   * Renders a set-down in the Worker; `key` names it for `cancel` and
+   * `deadline`. A render ahead may name its render class, `cls`: the Worker
+   * keeps one per class waiting (R100 condition 2).
+   */
+  render(input: SetDownInput, priority: SetDownPriority, key: string, cls?: string): Promise<SetDownRendered>;
+  /** Renders a room's tail in the Worker, behind exact renders and renders ahead. Latest wins: a newer tail replaces a queued one. */
   tail(rt: BandValues, options: TailOptions, key: string): Promise<SetDownTail>;
   /**
    * Renders the palette's hall impulse (renderHallImpulse) in the Worker at
-   * `sampleRate`, behind exact renders and in turn with tails. Never replaced:
-   * every call is rendered, unless cancelled by its key.
+   * `sampleRate`, behind exact renders and renders ahead, in turn with tails.
+   * Never replaced: every call is rendered, unless cancelled by its key.
    */
   hall(sampleRate: number, key: string): Promise<SetDownHall>;
-  /** Drops every queued job whose key matches, never the running one. */
+  /** Asks the Worker to drop every outstanding job whose key matches that it has not started; one it has started finishes. */
   cancel(matches: (key: string) => boolean): void;
-  /** Drops every pending job and terminates the Worker. */
+  /**
+   * Asks the Worker to drop, unrendered, every outstanding job under `key`
+   * that has not started by `deadlinePerfMs`, a time on this page's clock
+   * (performance.now()'s basis). It must be finite.
+   */
+  deadline(key: string, deadlinePerfMs: number): void;
+  /** Drops every outstanding job and terminates the Worker. */
   dispose(): void;
-  /** True once a Worker error or a missed answer has stopped it. */
+  /** True once a Worker error, a Worker that stopped answering, or an answer that names no job has stopped it. */
   readonly broken: boolean;
   /**
    * True once the Worker has said it is ready: its script loaded and
@@ -118,9 +165,9 @@ export interface SetDownRenderer {
   readonly ready: boolean;
 }
 
-export type SetDownCancelReason = "cancelled" | "replaced" | "disposed";
+export type SetDownCancelReason = SetDownDropReason | "disposed";
 
-/** A job the caller dropped (cancel), replaced (a newer tail) or disposed of: not a failure. */
+/** A job the caller cancelled or disposed of, or one the Worker's queue let go (replaced, expired, full): not a failure. */
 export class SetDownCancelled extends Error {
   readonly reason: SetDownCancelReason;
   /** The dropped job's key, or null for a call made after dispose. */
@@ -134,7 +181,7 @@ export class SetDownCancelled extends Error {
   }
 }
 
-/** The Worker stopped (an error, or no answer in time): every pending job, and every later call, rejects with this. */
+/** The Worker stopped (an error, no answer in time, or answers that cannot be read): every outstanding job, and every later call, rejects with this. */
 export class SetDownRendererBroken extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -144,9 +191,18 @@ export class SetDownRendererBroken extends Error {
 
 function cancelledMessage(reason: SetDownCancelReason, key: string | null): string {
   if (key === null) return "The set-down renderer was disposed";
-  if (reason === "replaced") return `The set-down tail "${key}" was replaced by a newer one`;
-  if (reason === "disposed") return `The set-down job "${key}" was dropped: the renderer was disposed`;
-  return `The set-down job "${key}" was cancelled`;
+  switch (reason) {
+    case "replaced":
+      return `The set-down job "${key}" was replaced by a newer one`;
+    case "expired":
+      return `The set-down job "${key}" was dropped unrendered: its deadline passed before it started`;
+    case "full":
+      return `The set-down job "${key}" was dropped: the Worker's queue was full`;
+    case "disposed":
+      return `The set-down job "${key}" was dropped: the renderer was disposed`;
+    case "cancelled":
+      return `The set-down job "${key}" was cancelled`;
+  }
 }
 
 /**
@@ -193,10 +249,10 @@ export function createSetDownRenderer(options: {
   return worker === null ? null : rendererOn(worker, options.onBreak);
 }
 
-interface Waiting {
+interface Outstanding {
   readonly job: SetDownJob;
-  /** Settles the job's promise from the Worker's message: resolved from a sound answer, rejected otherwise. */
-  readonly answered: (data: unknown) => void;
+  /** Settles the job's promise from its result: resolved from a sound answer, rejected otherwise (a drop as SetDownCancelled). */
+  readonly answered: (result: unknown) => void;
   readonly reject: (reason: Error) => void;
 }
 
@@ -210,22 +266,17 @@ export function pageHidden(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "hidden";
 }
 
-/**
- * Whether a message from the Worker is a well-formed answer naming, by its id,
- * a job other than the running one, `id`. Only such a stray is ignored: a
- * malformed message, whatever id it carries, is the running job's, and
- * rejects it as malformed (answerTo).
- */
-function answersAnotherJob(data: unknown, id: number): boolean {
-  return isSetDownAnswer(data) && data.id !== null && data.id !== id;
+/** Why a result naming no job could not be taken, for the break it causes. */
+function namelessResult(result: unknown): string {
+  if (isSetDownAnswer(result) && !result.ok) return `refused a message naming no job: ${result.error}`;
+  return `sent a result naming no job: ${setDownResultProblem(result) ?? "it has no id"}`;
 }
 
 function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken) => void): SetDownRenderer {
-  const exact: Waiting[] = [];
-  const ahead: Waiting[] = [];
-  let running: Waiting | null = null;
-  /** The running job's watch: armed only while the Worker is ready and the page visible. */
-  let jobWatch: ReturnType<typeof setTimeout> | null = null;
+  /** Every job posted and not yet settled, by id, in the order posted. */
+  const outstanding = new Map<number, Outstanding>();
+  /** The answer watch: armed only while jobs are outstanding, the Worker ready and the page visible. */
+  let answerWatch: ReturnType<typeof setTimeout> | null = null;
   /** The watch on the Worker's ready message: armed only until it comes, and only while the page is visible. */
   let loadWatch: ReturnType<typeof setTimeout> | null = null;
   let ready = false;
@@ -235,9 +286,9 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
   let lastId = 0;
   const page = typeof document === "undefined" ? null : document;
 
-  const clearJobWatch = (): void => {
-    if (jobWatch !== null) clearTimeout(jobWatch);
-    jobWatch = null;
+  const clearAnswerWatch = (): void => {
+    if (answerWatch !== null) clearTimeout(answerWatch);
+    answerWatch = null;
   };
 
   const clearLoadWatch = (): void => {
@@ -245,13 +296,16 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
     loadWatch = null;
   };
 
-  /** Gives the running job a fresh ANSWER_WITHIN_MS, if it can be watched now: the Worker ready, the page visible. */
-  const watchRunning = (): void => {
-    clearJobWatch();
-    const watched = running;
-    if (watched === null || !ready || pageHidden()) return;
-    jobWatch = setTimeout(() => {
-      if (running === watched) breakDown(new SetDownRendererBroken(`The set-down Worker did not answer ${named(watched.job)} within ${String(ANSWER_WITHIN_MS / 1000)} s`));
+  /** Gives the Worker a fresh ANSWER_WITHIN_MS, if it can be watched now: jobs outstanding, the Worker ready, the page visible. */
+  const watchAnswers = (): void => {
+    clearAnswerWatch();
+    if (outstanding.size === 0 || !ready || pageHidden()) return;
+    answerWatch = setTimeout(() => {
+      // Named by the job waiting longest; the watch is cleared whenever none is outstanding.
+      const oldest = outstanding.values().next().value;
+      if (oldest === undefined) return;
+      const more = outstanding.size - 1;
+      breakDown(new SetDownRendererBroken(`The set-down Worker did not answer ${named(oldest.job)} within ${String(ANSWER_WITHIN_MS / 1000)} s${more > 0 ? ` (${String(more)} more waiting)` : ""}`));
     }, ANSWER_WITHIN_MS);
   };
 
@@ -267,16 +321,16 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
   /** Hidden: no watch runs. Visible again: each starts afresh. */
   const onVisibility = (): void => {
     if (pageHidden()) {
-      clearJobWatch();
+      clearAnswerWatch();
       clearLoadWatch();
       return;
     }
     watchLoad();
-    watchRunning();
+    watchAnswers();
   };
 
   const stopWorker = (): void => {
-    clearJobWatch();
+    clearAnswerWatch();
     clearLoadWatch();
     if (stopped) return;
     stopped = true;
@@ -287,12 +341,10 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
     worker.terminate();
   };
 
-  /** Every pending job, running first, taken off the queues. */
-  const takeAll = (): Waiting[] => {
-    const all = [...(running === null ? [] : [running]), ...exact, ...ahead];
-    running = null;
-    exact.length = 0;
-    ahead.length = 0;
+  /** Every outstanding job, in the order posted, no longer outstanding. */
+  const takeAll = (): Outstanding[] => {
+    const all = [...outstanding.values()];
+    outstanding.clear();
     return all;
   };
 
@@ -300,65 +352,63 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
     if (disposed || brokenBy !== null) return;
     brokenBy = error;
     stopWorker();
-    for (const waiting of takeAll()) waiting.reject(error);
+    for (const job of takeAll()) job.reject(error);
     onBreak?.(error);
   };
 
-  /** The running job is over: its watch is cleared and the next job may run. */
-  const finishRunning = (): Waiting | null => {
-    const current = running;
-    clearJobWatch();
-    running = null;
-    return current;
-  };
-
-  const pump = (): void => {
-    while (running === null && brokenBy === null && !disposed) {
-      const next = exact.shift() ?? ahead.shift();
-      if (next === undefined) return;
-      running = next;
-      try {
-        worker.postMessage(next.job);
-      } catch (error) {
-        // The job cannot be sent (a structured clone that refuses part of it): its own failure, not the Worker's.
-        running = null;
-        next.reject(new Error(`The set-down Worker could not be sent ${named(next.job)}`, { cause: error }));
+  /** Settles each result of a batch by the job it names: how many settled, and why the first that names no job could not be taken. */
+  const settle = (results: readonly unknown[]): { readonly settled: number; readonly nameless: string | null } => {
+    let settled = 0;
+    let nameless: string | null = null;
+    for (const result of results) {
+      const id = resultJobId(result);
+      if (id === null) {
+        nameless ??= namelessResult(result);
         continue;
       }
-      watchRunning();
+      const job = outstanding.get(id);
+      // A result for a job not outstanding (none should come) changes nothing.
+      if (job === undefined) continue;
+      outstanding.delete(id);
+      settled += 1;
+      try {
+        job.answered(result);
+      } catch (error) {
+        job.reject(new Error(`The set-down Worker's answer to ${named(job.job)} could not be taken`, { cause: error }));
+      }
     }
+    return { settled, nameless };
   };
 
   worker.onmessage = (event) => {
     const data = event.data;
-    // The Worker's one ready message comes before any answer and answers no job: from it on, jobs are watched.
+    // The Worker's one ready message comes before any batch and answers no job: from it on, jobs are watched.
     if (isSetDownReady(data)) {
       if (!ready) {
         ready = true;
         clearLoadWatch();
-        watchRunning();
+        watchAnswers();
       }
       return;
     }
-    const current = running;
-    // Nothing runs only once the renderer has stopped listening; no message is expected then.
-    if (current === null) return;
-    // An answer naming another job (none should come) leaves the running job, and its watch, as they are.
-    if (answersAnotherJob(data, current.job.id)) return;
-    finishRunning();
-    try {
-      current.answered(data);
-    } catch (error) {
-      current.reject(new Error(`The set-down Worker's answer to ${named(current.job)} could not be taken`, { cause: error }));
+    if (!isSetDownBatchEnvelope(data)) {
+      breakDown(new SetDownRendererBroken(`The set-down Worker sent a message that is not a batch of answers: ${setDownBatchProblem(data) ?? "unreadable"}`));
+      return;
     }
-    pump();
+    // Acknowledged on receipt, so the Worker may post what it finishes next while these settle (A2).
+    worker.postMessage({ kind: "ack", seq: data.seq });
+    const { settled, nameless } = settle(data.results);
+    // A result that names no job leaves a job that may never settle: the Worker and this client disagree.
+    if (nameless !== null) {
+      breakDown(new SetDownRendererBroken(`The set-down Worker ${nameless}`));
+      return;
+    }
+    if (settled > 0) watchAnswers();
   };
 
+  // A batch that cannot be read carried results for jobs that cannot be named, and cannot be acknowledged.
   worker.onmessageerror = (event) => {
-    const current = finishRunning();
-    if (current === null) return;
-    current.reject(new Error(`The set-down Worker's answer to ${named(current.job)} could not be read`, { cause: event }));
-    pump();
+    breakDown(new SetDownRendererBroken("The set-down Worker's answers could not be read", { cause: event }));
   };
 
   worker.onerror = (event) => {
@@ -384,6 +434,37 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
     return lastId;
   };
 
+  /** Posts `job` now, and settles its promise from its result as `read` reads it. */
+  const ask = <J extends SetDownJob, T>(job: J, read: (job: J, result: unknown) => T | Error): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      try {
+        worker.postMessage(job);
+      } catch (error) {
+        // The job cannot be sent (a structured clone that refuses part of it): its own failure, not the Worker's.
+        reject(new Error(`The set-down Worker could not be sent ${named(job)}`, { cause: error }));
+        return;
+      }
+      const idle = outstanding.size === 0;
+      outstanding.set(job.id, {
+        job,
+        reject,
+        answered: (result) => {
+          const value = read(job, result);
+          if (value instanceof Error) reject(value);
+          else resolve(value);
+        },
+      });
+      // A first job starts the watch; one asked while others are outstanding gives a silent Worker no more time.
+      if (idle) watchAnswers();
+    });
+
+  /** The ids of the outstanding jobs whose keys match, every key asked before anything is done. */
+  const idsOf = (matches: (key: string) => boolean): number[] => {
+    const ids: number[] = [];
+    for (const { job } of outstanding.values()) if (matches(job.key)) ids.push(job.id);
+    return ids;
+  };
+
   return {
     get broken() {
       return brokenBy !== null;
@@ -393,100 +474,58 @@ function rendererOn(worker: WorkerLike, onBreak?: (error: SetDownRendererBroken)
       return ready;
     },
 
-    render(input, priority, key) {
+    render(input, priority, key, cls) {
       const refused = refusal();
       if (refused !== null) return Promise.reject(refused);
-      const job: SetDownRenderJob = { kind: "render", id: nextId(), key, input };
-      return new Promise<SetDownRendered>((resolve, reject) => {
-        (priority === "exact" ? exact : ahead).push({
-          job,
-          reject,
-          answered: (data) => {
-            const read = readRender(job, data);
-            if (read instanceof Error) reject(read);
-            else resolve(read);
-          },
-        });
-        pump();
-      });
+      const job: SetDownRenderJob = { kind: "render", id: nextId(), key, priority, cls: cls ?? null, input };
+      return ask(job, readRender);
     },
 
     tail(rt, options, key) {
       const refused = refusal();
       if (refused !== null) return Promise.reject(refused);
       const job: SetDownTailJob = { kind: "tail", id: nextId(), key, rt, sampleRate: options.sampleRate, seed: options.seed, onsetSeconds: options.onsetSeconds };
-      return new Promise<SetDownTail>((resolve, reject) => {
-        const waiting: Waiting = {
-          job,
-          reject,
-          answered: (data) => {
-            const read = readTail(job, data);
-            if (read instanceof Error) reject(read);
-            else resolve(read);
-          },
-        };
-        const queued = ahead.findIndex((other) => other.job.kind === "tail");
-        if (queued < 0) {
-          ahead.push(waiting);
-          pump();
-          return;
-        }
-        const [older] = ahead.splice(queued, 1, waiting);
-        older?.reject(new SetDownCancelled("replaced", older.job.key));
-      });
+      return ask(job, readTail);
     },
 
     hall(sampleRate, key) {
       const refused = refusal();
       if (refused !== null) return Promise.reject(refused);
       const job: SetDownHallJob = { kind: "hall", id: nextId(), key, sampleRate };
-      return new Promise<SetDownHall>((resolve, reject) => {
-        // In the queue the tails wait in, first come first served; only a tail replaces a tail, so never this.
-        ahead.push({
-          job,
-          reject,
-          answered: (data) => {
-            const read = readHall(job, data);
-            if (read instanceof Error) reject(read);
-            else resolve(read);
-          },
-        });
-        pump();
-      });
+      return ask(job, readHall);
     },
 
     cancel(matches) {
-      // Every match is asked before anything is dropped, so a match that throws changes nothing.
-      const dropExact = exact.map((waiting) => matches(waiting.job.key));
-      const dropAhead = ahead.map((waiting) => matches(waiting.job.key));
-      const dropped = [...exact.filter((_, i) => dropExact[i] === true), ...ahead.filter((_, i) => dropAhead[i] === true)];
-      const keptExact = exact.filter((_, i) => dropExact[i] !== true);
-      const keptAhead = ahead.filter((_, i) => dropAhead[i] !== true);
-      exact.splice(0, exact.length, ...keptExact);
-      ahead.splice(0, ahead.length, ...keptAhead);
-      for (const waiting of dropped) waiting.reject(new SetDownCancelled("cancelled", waiting.job.key));
+      // Every match is asked before anything is posted, so a match that throws changes nothing.
+      const ids = idsOf(matches);
+      if (ids.length > 0) worker.postMessage({ kind: "cancel", ids });
+    },
+
+    deadline(key, deadlinePerfMs) {
+      if (!Number.isFinite(deadlinePerfMs)) throw new RangeError(`A set-down deadline must be a finite time on the page clock, not ${String(deadlinePerfMs)}`);
+      const ids = idsOf((other) => other === key);
+      if (ids.length > 0) worker.postMessage({ kind: "deadline", ids, atEpochMs: sharedClockMs(deadlinePerfMs) });
     },
 
     dispose() {
       if (disposed) return;
       disposed = true;
       stopWorker();
-      for (const waiting of takeAll()) waiting.reject(new SetDownCancelled("disposed", waiting.job.key));
+      for (const { job, reject } of takeAll()) reject(new SetDownCancelled("disposed", job.key));
     },
   };
 }
 
-// --- Reading answers -------------------------------------------------------------------
+// --- Reading results -------------------------------------------------------------------
 
 /**
- * The answer, if its shape is sound and it is not a refusal; otherwise the
- * error that rejects `job`. A well-formed answer naming another job by its id
- * never reaches here (answersAnotherJob), but a malformed message does,
- * whatever its id; a refusal with no id (of a message the Worker could not
- * read as a job) is the running job's.
+ * The answer, if its shape is sound and it is neither a refusal nor a drop;
+ * otherwise the error that rejects `job`: SetDownCancelled for a drop, naming
+ * why. A result reaches here only by naming `job` by its id (resultJobId).
  */
 function answerTo(job: SetDownJob, data: unknown): SetDownRenderAnswer | SetDownTailAnswer | SetDownHallAnswer | Error {
-  if (!isSetDownAnswer(data)) return new Error(`The set-down Worker's answer to ${named(job)} is malformed: ${setDownAnswerProblem(data) ?? "unreadable"}`);
+  if (isSetDownDrop(data)) return new SetDownCancelled(data.reason, job.key);
+  if (!isSetDownAnswer(data)) return new Error(`The set-down Worker's answer to ${named(job)} is malformed: ${setDownResultProblem(data) ?? "unreadable"}`);
   const answer = data;
   if (!answer.ok) return new Error(`The set-down Worker refused ${named(job)}: ${answer.error}`, { cause: answer.error });
   return answer;

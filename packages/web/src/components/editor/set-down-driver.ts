@@ -231,6 +231,8 @@ interface Flight {
   readonly askedReady: boolean;
   exact: SetDownRendered | null;
   failed: boolean;
+  /** How a failed render is logged when its slot is looked at: past its deadline in the Worker (R144), or failed. */
+  failedDrop: "failed" | "too-late";
   contactAtMs: number | null;
   contact: Contact | null;
   done: boolean;
@@ -563,7 +565,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
    */
   const due = (flight: Flight, contact: Contact, clock: PlannerAudioClock): void => {
     if (nowMs() > contact.slotMs + HEARD_WINDOW_MS) {
-      if (flight.failed) drop(flight, "failed");
+      if (flight.failed) drop(flight, flight.failedDrop);
       else missed(flight);
       return;
     }
@@ -575,7 +577,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     }
     if (flight.failed) {
       if (contact.covered) finish(flight);
-      else drop(flight, "failed");
+      else drop(flight, flight.failedDrop);
       return;
     }
     contact.timer = setTimeout(() => {
@@ -589,6 +591,7 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     if (flight.done) return;
     const atMs = flight.contactAtMs ?? nowMs();
     const slotMs = slotFor(flight, atMs);
+    sendDeadline(flight, slotMs);
     const heard = stillHeard(flight);
     if (heard === null) return;
     const { clock } = heard;
@@ -708,14 +711,27 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     failed(error);
     if (flight.done) return;
     flight.failed = true;
-    if (error instanceof SetDownCancelled) {
+    flight.failedDrop = error instanceof SetDownCancelled && error.reason === "expired" ? "too-late" : "failed";
+    // Dropped by its owner (a cancel, a newer job, sound Off): nothing more to do. Dropped by the Worker's queue,
+    // unrendered past its deadline or for room (R144), it is a miss like a failed render, never ended in silence.
+    if (error instanceof SetDownCancelled && error.reason !== "expired" && error.reason !== "full") {
       finish(flight);
       return;
     }
     // Before its slot is looked at, the slot decides: a variant, or nothing.
     if ((flight.contact === null || !flight.contact.dueRan) && !flight.inPlace) return;
     if (flight.contact?.covered === true) finish(flight);
-    else drop(flight, "failed");
+    else drop(flight, flight.failedDrop);
+  };
+
+  /**
+   * Tells the Worker the latest a flight's exact render may start and still be
+   * heard in step: its slot + 45 ms + the longest a frame waits to be shown,
+   * an upper bound on its frame's lead. One not started by then is dropped in
+   * the Worker unrendered (R144).
+   */
+  const sendDeadline = (flight: Flight, slotMs: number): void => {
+    if (flight.exact === null && !flight.failed) working()?.deadline(flight.key, slotMs + HEARD_WINDOW_MS + SLOT_LEAD_MS);
   };
 
   // --- Landings ------------------------------------------------------------------------------
@@ -776,13 +792,16 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
         askedReady: worker.ready,
         exact: null,
         failed: false,
+        failedDrop: "failed",
         contactAtMs: null,
         contact: null,
         done: false,
       };
       batch.live += 1;
       flights.set(flight.id, flight);
-      worker.render(gathered.input, "exact", flight.key)
+      // A piece its variant covers asks for its exact render behind every uncovered piece's: at ahead priority,
+      // outside its class's one render ahead (R145).
+      worker.render(gathered.input, ahead.variantFor(gathered.cacheKey) === null ? "exact" : "ahead", flight.key)
         .then((render) => { answered(flight, render); }, (error: unknown) => { renderFailed(flight, error); })
         .catch(reportAsync);
     }

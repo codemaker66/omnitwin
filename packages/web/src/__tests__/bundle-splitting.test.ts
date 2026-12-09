@@ -505,6 +505,7 @@ describe("the set-down engine stays behind the scene's lazy import (T-700, R78)"
       "src/lib/set-down/tail.ts",
       "src/lib/set-down/worker-jobs.ts",
       "src/lib/set-down/worker-protocol.ts",
+      "src/lib/set-down/worker-queue.ts",
     ]);
     const packageImports: string[] = [];
     for (const file of reached) {

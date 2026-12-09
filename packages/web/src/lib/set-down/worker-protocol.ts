@@ -1,16 +1,26 @@
 // ---------------------------------------------------------------------------
-// The set-down Worker's messages (T-700, ruling R48): the jobs the main thread
-// posts, the answers the Worker posts back, and a runtime check of each.
+// The set-down Worker's messages (T-700, rulings R48 and R144 with A2): what
+// the main thread posts, what the Worker posts back, and a runtime check of
+// each.
 //
-// A job is a set-down to render (renderSetDown's input), a room's late tail
-// (renderRoomTail's) or the palette's hall impulse (renderHallImpulse's, ruling
-// R147). An answer carries the two rendered channels (the hall impulse's one
-// buffer) as the Worker's own buffers, transferred, never copied, and the
-// Worker's time for the work. A message crosses a thread, so neither side
-// trusts its shape: the Worker checks every job and the client every answer
-// (AGENTS.md). The checks cover every field the engine reads and name the first
-// one at fault, so a job the engine would read as NaN, or throw on, is refused
-// by name.
+// The main thread posts jobs, each the moment it is asked (R144): a set-down to
+// render (renderSetDown's input, with its priority and, for a render ahead, its
+// class), a room's late tail (renderRoomTail's) or the palette's hall impulse
+// (renderHallImpulse's, ruling R147). It also posts a cancel (jobs to drop if
+// they have not started), a deadline (jobs to drop if they have not started by
+// then) and an acknowledgement of each batch it takes.
+//
+// The Worker posts one ready message, then batches (A2): every result finished
+// since its last batch, together, then nothing more until that batch is
+// acknowledged. A result is an answer (the rendered channels, or the hall
+// impulse's one buffer, as the Worker's own buffers, transferred, never copied,
+// with the Worker's time for the work), a refusal, or a drop (a job the queue
+// let go unrendered: cancelled, replaced, expired or refused as full).
+//
+// A message crosses a thread, so neither side trusts its shape: the Worker
+// checks every message and the client every batch and result (AGENTS.md). The
+// checks cover every field the engine reads and name the first one at fault, so
+// a job the engine would read as NaN, or throw on, is refused by name.
 //
 // Each check is written against its type, so a field added to the engine's
 // input fails to compile here until it is checked. Only types are imported,
@@ -38,11 +48,25 @@ export interface TailOptions {
   readonly onsetSeconds: number;
 }
 
+/**
+ * A render's place in the Worker's queue: an "exact" render (a set-down at its
+ * drop) goes before every "ahead" render (a variant rendered before it is
+ * needed), and both before tails and hall impulses.
+ */
+export type SetDownPriority = "exact" | "ahead";
+
 /** A set-down to render. `key` is the caller's name for it, for cancelling and caching; `id` is the client's own. */
 export interface SetDownRenderJob {
   readonly kind: "render";
   readonly id: number;
   readonly key: string;
+  readonly priority: SetDownPriority;
+  /**
+   * The render class of a render ahead (R100 condition 2: one render ahead per
+   * class queued at a time), or null where the caller named none. The Worker
+   * reads it only on an "ahead" render.
+   */
+  readonly cls: string | null;
   readonly input: SetDownInput;
 }
 
@@ -67,6 +91,33 @@ export interface SetDownHallJob {
 }
 
 export type SetDownJob = SetDownRenderJob | SetDownTailJob | SetDownHallJob;
+
+/** Drop these jobs if they have not started: each is answered as dropped ("cancelled"); one already started finishes and is answered. */
+export interface SetDownCancel {
+  readonly kind: "cancel";
+  readonly ids: readonly number[];
+}
+
+/**
+ * Drop these jobs, unrendered, if they have not started by `atEpochMs`: each
+ * is then answered as dropped ("expired"). The time is on the clock both
+ * threads share (sharedClockMs), since each thread's performance.now() counts
+ * from its own timeOrigin.
+ */
+export interface SetDownDeadline {
+  readonly kind: "deadline";
+  readonly ids: readonly number[];
+  readonly atEpochMs: number;
+}
+
+/** The client has taken the batch `seq`: the Worker may post its next (A2). */
+export interface SetDownAck {
+  readonly kind: "ack";
+  readonly seq: number;
+}
+
+/** Everything the main thread posts to the Worker. */
+export type SetDownMessage = SetDownJob | SetDownCancel | SetDownDeadline | SetDownAck;
 
 /** A rendered set-down: renderSetDown's figures, its channels as transferred buffers, and the Worker's time. */
 export interface SetDownRenderAnswer {
@@ -117,14 +168,58 @@ export interface SetDownRefusal {
 export type SetDownAnswer = SetDownRenderAnswer | SetDownTailAnswer | SetDownHallAnswer | SetDownRefusal;
 
 /**
+ * Why the Worker's queue let a job go unrendered: a cancel reached it first, a
+ * newer job took its place (a tail's, or a render ahead's of its class), its
+ * deadline passed before it could start, or the queue was full (R144).
+ */
+export type SetDownDropReason = "cancelled" | "replaced" | "expired" | "full";
+
+/** A job the Worker's queue let go, unrendered. */
+export interface SetDownDrop {
+  readonly kind: "drop";
+  readonly id: number;
+  readonly reason: SetDownDropReason;
+}
+
+/** What becomes of one job: its answer (or refusal), or its drop. */
+export type SetDownResult = SetDownAnswer | SetDownDrop;
+
+/**
+ * Every result the Worker finished since its last batch, in the order they
+ * came, with their buffers transferred (A2). It posts no other batch until the
+ * client acknowledges this one by its `seq`.
+ */
+export interface SetDownBatch {
+  readonly kind: "batch";
+  readonly seq: number;
+  readonly results: readonly SetDownResult[];
+}
+
+/** A batch as the client first reads it: each result is checked on its own, so one at fault fails only its own job. */
+export interface SetDownBatchEnvelope {
+  readonly kind: "batch";
+  readonly seq: number;
+  readonly results: readonly unknown[];
+}
+
+/**
  * The Worker's first message, posted once as its module evaluates: from then
- * on it takes jobs, and the client watches each job's answer (ruling R99).
+ * on it takes jobs, and the client watches its answers (ruling R99).
  */
 export interface SetDownReady {
   readonly kind: "ready";
 }
 
 export const SET_DOWN_READY: SetDownReady = { kind: "ready" };
+
+/**
+ * A time on this thread's page clock (performance.now()'s basis), as ms since
+ * the epoch: the clock both threads share. A Worker's timeOrigin is its own, so
+ * the two threads' performance.now() differ; timeOrigin + now() does not (R144).
+ */
+export function sharedClockMs(perfMs: number): number {
+  return performance.timeOrigin + perfMs;
+}
 
 // --- Checks --------------------------------------------------------------------
 
@@ -297,7 +392,16 @@ const input: Check = (value, path) => {
   return `${path}.surfaces has ${String(surfaces.length)} surfaces for ${String(feet.length)} feet`;
 };
 
-const renderJob = shape<SetDownRenderJob>({ kind: exactly("render"), id: whole, key: text, input });
+const PRIORITIES: Readonly<Record<SetDownPriority, true>> = { exact: true, ahead: true };
+
+const renderJob = shape<SetDownRenderJob>({
+  kind: exactly("render"),
+  id: whole,
+  key: text,
+  priority: exactly(...Object.keys(PRIORITIES)),
+  cls: nullable(text),
+  input,
+});
 
 const tailJob = shape<SetDownTailJob>({ kind: exactly("tail"), id: whole, key: text, rt: bands, sampleRate: rate, seed: whole, onsetSeconds: finite });
 
@@ -314,6 +418,50 @@ export function setDownJobProblem(value: unknown): string | null {
 
 export function isSetDownJob(value: unknown): value is SetDownJob {
   return setDownJobProblem(value) === null;
+}
+
+// --- The client's other messages, and the Worker's refusal ---------------------------
+
+const cancelMessage = shape<SetDownCancel>({ kind: exactly("cancel"), ids: list(whole) });
+
+const deadlineMessage = shape<SetDownDeadline>({ kind: exactly("deadline"), ids: list(whole), atEpochMs: finite });
+
+const ackMessage = shape<SetDownAck>({ kind: exactly("ack"), seq: whole });
+
+/** What is wrong with a message from the client (a job, a cancel, a deadline or an acknowledgement), naming the first field at fault, or null. */
+export function setDownMessageProblem(value: unknown): string | null {
+  if (!isRecord(value)) return `the message is not an object: ${shown(value)}`;
+  const kind = value["kind"];
+  if (kind === "cancel") return cancelMessage(value, "message");
+  if (kind === "deadline") return deadlineMessage(value, "message");
+  if (kind === "ack") return ackMessage(value, "message");
+  if (kind === "render" || kind === "tail" || kind === "hall") return setDownJobProblem(value);
+  return `message.kind is not "render", "tail", "hall", "cancel", "deadline" or "ack": ${shown(kind)}`;
+}
+
+export function isSetDownMessage(value: unknown): value is SetDownMessage {
+  return setDownMessageProblem(value) === null;
+}
+
+/**
+ * The Worker's refusal of `data`, a message it could not take, carrying the
+ * kind and id of the job it was where it has them: a message that is no job,
+ * or whose id cannot be read, has neither. Reading them cannot throw out of here.
+ */
+export function refusalOf(data: unknown, error: string): SetDownRefusal {
+  let kind: SetDownRefusal["kind"] = null;
+  let id: number | null = null;
+  try {
+    if (isRecord(data)) {
+      const named: unknown = data["kind"];
+      const numbered: unknown = data["id"];
+      if (named === "render" || named === "tail" || named === "hall") kind = named;
+      if (typeof numbered === "number" && Number.isSafeInteger(numbered)) id = numbered;
+    }
+  } catch {
+    // A message whose kind or id cannot even be read is refused with neither.
+  }
+  return { kind, id, ok: false, error };
 }
 
 // --- Answers --------------------------------------------------------------------------
@@ -349,6 +497,49 @@ export function setDownAnswerProblem(value: unknown): string | null {
 
 export function isSetDownAnswer(value: unknown): value is SetDownAnswer {
   return setDownAnswerProblem(value) === null;
+}
+
+// --- Batches -----------------------------------------------------------------------
+
+const DROP_REASONS: Readonly<Record<SetDownDropReason, true>> = { cancelled: true, replaced: true, expired: true, full: true };
+
+const drop = shape<SetDownDrop>({ kind: exactly("drop"), id: whole, reason: exactly(...Object.keys(DROP_REASONS)) });
+
+export function isSetDownDrop(value: unknown): value is SetDownDrop {
+  return drop(value, "drop") === null;
+}
+
+/** What is wrong with one result of a batch (an answer, a refusal or a drop), naming the first field at fault, or null. */
+export function setDownResultProblem(value: unknown): string | null {
+  if (isRecord(value) && value["kind"] === "drop") return drop(value, "drop");
+  return setDownAnswerProblem(value);
+}
+
+/**
+ * The id of the job a result names, read without trusting anything else of
+ * it, or null where it names none: a refusal of a message that was no job, or
+ * something that is not a result at all.
+ */
+export function resultJobId(value: unknown): number | null {
+  if (!isRecord(value)) return null;
+  const id = value["id"];
+  return typeof id === "number" && Number.isSafeInteger(id) ? id : null;
+}
+
+/** Its results are read one by one (setDownResultProblem), so here only that they are a list. */
+const batchEnvelope = shape<SetDownBatchEnvelope>({
+  kind: exactly("batch"),
+  seq: whole,
+  results: (value, path) => (Array.isArray(value) ? null : `${path} is not a list: ${shown(value)}`),
+});
+
+/** What is wrong with a message from the Worker that should be a batch, naming the first field at fault, or null. */
+export function setDownBatchProblem(value: unknown): string | null {
+  return batchEnvelope(value, "message");
+}
+
+export function isSetDownBatchEnvelope(value: unknown): value is SetDownBatchEnvelope {
+  return setDownBatchProblem(value) === null;
 }
 
 const ready = shape<SetDownReady>({ kind: exactly("ready") });

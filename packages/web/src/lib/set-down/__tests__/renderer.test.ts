@@ -12,40 +12,62 @@ import {
   type WorkerLike,
 } from "../renderer.js";
 import { runSetDownJob } from "../worker-jobs.js";
-import type { SetDownAnswer, SetDownJob } from "../worker-protocol.js";
+import { createSetDownQueue } from "../worker-queue.js";
+import { sharedClockMs, type SetDownAnswer, type SetDownJob, type SetDownMessage } from "../worker-protocol.js";
 import { inputFor, sameSamples } from "./set-down-kit.js";
 
 // ---------------------------------------------------------------------------
-// The main thread's client of the set-down Worker, against a fake Worker
-// (happy-dom has none) that answers when the test says: one job at a time,
-// exact renders first, every promise settled, answers checked, buffers handed
-// out without a copy, a job watched only while the Worker is ready and the
-// page visible (ruling R99), and a broken Worker failing fast.
+// The main thread's client of the set-down Worker (R144 with A2), against fake
+// Workers (happy-dom has none): every job posted the moment it is asked, the
+// Worker's queue deciding the order, answers taken in batches and each batch
+// acknowledged, every promise settled, answers checked, buffers handed out
+// without a copy, the Worker watched only while it is ready and the page
+// visible (ruling R99), and a broken Worker failing fast.
+//
+// FakeSetDownWorker answers what and when the test says. QueueWorker runs the
+// real queue (worker-queue.ts) on a stand-in engine, its two threads stepped
+// by the test, so a busy main thread can be held while the Worker works.
 // ---------------------------------------------------------------------------
 
-/** A module Worker that keeps what it is posted and answers when the test says. */
+function isJob(message: SetDownMessage): message is SetDownJob {
+  return message.kind === "render" || message.kind === "tail" || message.kind === "hall";
+}
+
+/** A module Worker that keeps what it is posted and answers, in batches, when the test says. */
 class FakeSetDownWorker implements WorkerLike {
   onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
   onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null;
   terminated = false;
-  readonly posted: SetDownJob[] = [];
+  /** Every message posted to it, in order: jobs, cancels, deadlines and acknowledgements. */
+  readonly messages: SetDownMessage[] = [];
   /** Throws from postMessage for jobs with this key, as a structured clone refuses what it cannot copy. */
   refuseKey: string | null = null;
+  private seq = 0;
 
-  postMessage(job: SetDownJob): void {
-    if (job.key === this.refuseKey) throw new DOMException("could not be cloned", "DataCloneError");
-    this.posted.push(job);
+  postMessage(message: SetDownMessage): void {
+    if (isJob(message) && message.key === this.refuseKey) throw new DOMException("could not be cloned", "DataCloneError");
+    this.messages.push(message);
   }
 
   terminate(): void {
     this.terminated = true;
   }
 
-  /** The job posted last: the one running. */
-  running(): SetDownJob {
-    const job = this.posted.at(-1);
-    if (job === undefined) throw new Error("nothing posted");
+  /** The jobs posted, in order. */
+  get posted(): SetDownJob[] {
+    return this.messages.filter(isJob);
+  }
+
+  /** The batches acknowledged, by seq, in order. */
+  get acks(): number[] {
+    return this.messages.flatMap((message) => (message.kind === "ack" ? [message.seq] : []));
+  }
+
+  /** The job last posted under `key`. */
+  job(key: string): SetDownJob {
+    const job = this.posted.filter((one) => one.key === key).at(-1);
+    if (job === undefined) throw new Error(`nothing posted as "${key}"`);
     return job;
   }
 
@@ -59,17 +81,29 @@ class FakeSetDownWorker implements WorkerLike {
     this.send({ kind: "ready" });
   }
 
-  /**
-   * Answers the running job as the Worker would, with buffers of `frames` samples. A hall impulse has one buffer,
-   * which is both `left` and `right` here.
-   */
-  answer(frames = 4): { readonly left: ArrayBuffer; readonly right: ArrayBuffer } {
-    const data = answerFor(this.running(), frames);
-    this.send(data);
-    if (!data.ok) throw new Error("expected an answer with channels");
-    if (data.kind === "hall") return { left: data.samples, right: data.samples };
-    return { left: data.left, right: data.right };
+  /** Posts `results` as the Worker's next batch (A2); returns its seq. */
+  batch(...results: unknown[]): number {
+    this.seq += 1;
+    this.send({ kind: "batch", seq: this.seq, results });
+    return this.seq;
   }
+
+  /**
+   * Answers `job` in a batch of its own as the Worker would, with buffers of `frames` samples. A hall impulse has one
+   * buffer, which is both `left` and `right` here.
+   */
+  answer(job: SetDownJob, frames = 4): { readonly left: ArrayBuffer; readonly right: ArrayBuffer } {
+    const data = answerFor(job, frames);
+    this.batch(data);
+    return buffersSent(data);
+  }
+}
+
+/** The buffers an answer carries: a hall impulse's one buffer is both `left` and `right`. */
+function buffersSent(answer: SetDownAnswer): { readonly left: ArrayBuffer; readonly right: ArrayBuffer } {
+  if (!answer.ok) throw new Error("expected an answer with channels");
+  if (answer.kind === "hall") return { left: answer.samples, right: answer.samples };
+  return { left: answer.left, right: answer.right };
 }
 
 /** A sound answer to `job`, with ramps of `frames` samples in each channel (a hall impulse's one buffer is the left ramp). */
@@ -81,6 +115,98 @@ function answerFor(job: SetDownJob, frames = 4): SetDownAnswer {
     return { kind: "render", id: job.id, ok: true, left, right, sampleRate: job.input.sampleRate, peakDb: -18, onsetSeconds: 0.002, limitDb: 0, workMs: 9.5 };
   }
   return { kind: "tail", id: job.id, ok: true, left, right, sampleRate: job.sampleRate, workMs: 61 };
+}
+
+/**
+ * A module Worker with the real queue (worker-queue.ts) inside and a stand-in engine. Its two threads are stepped by
+ * the test: what the client posts waits until the Worker's thread reads it (work), and what the Worker posts waits
+ * until the main thread takes it (take), as a busy thread leaves its messages waiting.
+ */
+class QueueWorker implements WorkerLike {
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null;
+  terminated = false;
+  /** Every message the client posted, in order, as posted. */
+  readonly messages: SetDownMessage[] = [];
+  /** The jobs the stand-in engine rendered, in order. */
+  readonly ran: SetDownJob[] = [];
+  /** Messages the Worker posted that the main thread has not taken. */
+  readonly outbox: unknown[] = [];
+  /** The Worker's clock, ms since the epoch: the shared clock. */
+  clockEpochMs = sharedClockMs(performance.now());
+  /** How many messages the main thread has taken. */
+  taken = 0;
+  private readonly inbox: unknown[] = [];
+  private readonly tasks: (() => void)[] = [];
+  private during: ((job: SetDownJob) => void) | null = null;
+  private readonly queue = createSetDownQueue({
+    run: (job) => {
+      this.ran.push(job);
+      this.during?.(job);
+      const answer = answerFor(job);
+      const { left, right } = buffersSent(answer);
+      return { answer, transfer: left === right ? [left] : [left, right] };
+    },
+    // The batch crosses to the main thread with its buffers moved, as postMessage moves them.
+    post: (batch, transfer) => { this.outbox.push(structuredClone(batch, { transfer: [...transfer] })); },
+    schedule: (task) => { this.tasks.push(task); },
+    nowEpochMs: () => this.clockEpochMs,
+  });
+
+  postMessage(message: SetDownMessage): void {
+    this.messages.push(message);
+    this.inbox.push(structuredClone(message));
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+
+  /** The jobs posted, in order. */
+  get posted(): SetDownJob[] {
+    return this.messages.filter(isJob);
+  }
+
+  /** Something done while the stand-in engine renders a job: what the client posts then waits for the Worker's next read. */
+  whileRunning(act: (job: SetDownJob) => void): void {
+    this.during = act;
+  }
+
+  ready(): void {
+    this.onmessage?.(new MessageEvent("message", { data: { kind: "ready" } }));
+  }
+
+  /** The Worker's thread takes its turn: reads every message waiting, then runs its next task (one job). Whether it ran one. */
+  work(): boolean {
+    for (let message = this.inbox.shift(); message !== undefined; message = this.inbox.shift()) this.queue.receive(message);
+    const task = this.tasks.shift();
+    task?.();
+    return task !== undefined;
+  }
+
+  /** The Worker's thread works until it has nothing left to do. */
+  workAll(): void {
+    for (let ran = this.work(); ran; ran = this.work()) {
+      // Each turn is one job.
+    }
+  }
+
+  /** The main thread takes the Worker's next message. Whether there was one. */
+  take(): boolean {
+    const data = this.outbox.shift();
+    if (data === undefined) return false;
+    this.taken += 1;
+    this.onmessage?.(new MessageEvent("message", { data }));
+    return true;
+  }
+
+  /** Both threads run until neither has anything left: the main thread takes each message as soon as it comes. */
+  settle(): void {
+    do {
+      this.workAll();
+    } while (this.take());
+  }
 }
 
 interface Tracked<T> {
@@ -109,19 +235,30 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 4; i += 1) await Promise.resolve();
 }
 
+const keysOf = (jobs: readonly SetDownJob[]): string[] => jobs.map((job) => job.key);
+
 const INPUT = inputFor("chiavari-chair", "oak-boards-joists", { seed: 7 });
 const RT: BandValues = [1.8, 2.2, 2.6, 2.9, 2.7, 2.0, 1.2];
 const TAIL = { sampleRate: 48000, seed: 7, onsetSeconds: 0.03 } as const;
 
 let renderers: SetDownRenderer[] = [];
 
-/** A renderer on a fresh fake Worker; disposed after the test. */
-function made(): { readonly renderer: SetDownRenderer; readonly worker: FakeSetDownWorker } {
-  const worker = new FakeSetDownWorker();
+/** A renderer on `worker`; disposed after the test. */
+function on<W extends WorkerLike>(worker: W): { readonly renderer: SetDownRenderer; readonly worker: W } {
   const renderer = createSetDownRenderer({ createWorker: () => worker });
   if (renderer === null) throw new Error("expected a renderer");
   renderers.push(renderer);
   return { renderer, worker };
+}
+
+/** A renderer on a fresh fake Worker. */
+function made(): { readonly renderer: SetDownRenderer; readonly worker: FakeSetDownWorker } {
+  return on(new FakeSetDownWorker());
+}
+
+/** A renderer on a Worker running the real queue. */
+function madeOnQueue(): { readonly renderer: SetDownRenderer; readonly worker: QueueWorker } {
+  return on(new QueueWorker());
 }
 
 let visibility: DocumentVisibilityState = "visible";
@@ -148,106 +285,269 @@ afterEach(() => {
   visibility = "visible";
 });
 
-describe("one job at a time, exact renders first", () => {
-  it("posts an exact render before queued ahead renders and tails, with at most one in flight", async () => {
+describe("every job posted when asked (R144)", () => {
+  it("posts several exact renders asked in one task at once, none waiting for another's answer", () => {
     const { renderer, worker } = made();
-    const ahead1 = track(renderer.render(INPUT, "ahead", "ahead-1"));
-    const tail = track(renderer.tail(RT, TAIL, "room"));
-    const ahead2 = track(renderer.render(INPUT, "ahead", "ahead-2"));
-    expect(worker.posted.map((job) => job.key)).toEqual(["ahead-1"]);
-
-    const exact1 = track(renderer.render(INPUT, "exact", "exact-1"));
-    const exact2 = track(renderer.render(INPUT, "exact", "exact-2"));
-    expect(worker.posted.map((job) => job.key)).toEqual(["ahead-1"]);
-
-    const order: string[] = [];
-    for (let i = 0; i < 5; i += 1) {
-      order.push(worker.running().key);
-      worker.answer();
-      expect(worker.posted).toHaveLength(Math.min(5, i + 2));
-    }
-    expect(order).toEqual(["ahead-1", "exact-1", "exact-2", "room", "ahead-2"]);
-    await flush();
-    for (const job of [ahead1, tail, ahead2, exact1, exact2]) expect(job.status).toBe("resolved");
+    const keys = Array.from({ length: 6 }, (_, i) => `chair-${String(i)}`);
+    for (const key of keys) track(renderer.render(INPUT, "exact", key));
+    expect(keysOf(worker.posted)).toEqual(keys);
   });
 
-  it("posts each job with its own id, its key and what it renders", () => {
+  it("posts renders ahead, tails and hall impulses the moment they are asked too, whatever is outstanding", () => {
+    const { renderer, worker } = made();
+    track(renderer.render(INPUT, "ahead", "ahead-1"));
+    track(renderer.tail(RT, TAIL, "room"));
+    track(renderer.hall(48000, "hall"));
+    track(renderer.render(INPUT, "exact", "exact-1"));
+    expect(keysOf(worker.posted)).toEqual(["ahead-1", "room", "hall", "exact-1"]);
+  });
+
+  it("posts each job with its own id, its key, a render's priority and class, and what it renders", () => {
     const { renderer, worker } = made();
     track(renderer.render(INPUT, "exact", "chair"));
-    worker.answer();
+    track(renderer.render(INPUT, "ahead", "ahead|chair|1", "chair"));
     track(renderer.tail(RT, TAIL, "room"));
-    const [render, tail] = worker.posted;
-    expect(render).toEqual({ kind: "render", id: render?.id, key: "chair", input: INPUT });
+    const [render, ahead, tail] = worker.posted;
+    expect(render).toEqual({ kind: "render", id: render?.id, key: "chair", priority: "exact", cls: null, input: INPUT });
+    expect(ahead).toEqual({ kind: "render", id: ahead?.id, key: "ahead|chair|1", priority: "ahead", cls: "chair", input: INPUT });
     expect(tail).toEqual({ kind: "tail", id: tail?.id, key: "room", rt: RT, ...TAIL });
-    expect(render?.id).not.toBe(tail?.id);
+    expect(new Set([render?.id, ahead?.id, tail?.id]).size).toBe(3);
+  });
+
+  it("leaves the order to the Worker: exact renders first, then renders ahead, then tails, never stopping a running job", async () => {
+    const { renderer, worker } = madeOnQueue();
+    const jobs: Tracked<unknown>[] = [track(renderer.render(INPUT, "ahead", "ahead-1"))];
+    // The rest are asked while the Worker renders "ahead-1": they reach it while it runs.
+    worker.whileRunning((job) => {
+      if (job.key !== "ahead-1") return;
+      jobs.push(
+        track(renderer.tail(RT, TAIL, "room")),
+        track(renderer.render(INPUT, "ahead", "ahead-2")),
+        track(renderer.render(INPUT, "exact", "exact-1")),
+        track(renderer.render(INPUT, "exact", "exact-2")),
+      );
+    });
+    worker.settle();
+    await flush();
+    expect(keysOf(worker.ran)).toEqual(["ahead-1", "exact-1", "exact-2", "ahead-2", "room"]);
+    expect(jobs.map((job) => job.status)).toEqual(["resolved", "resolved", "resolved", "resolved", "resolved"]);
+  });
+});
+
+describe("answers in batches (A2)", () => {
+  it("resolves several jobs from one message, and acknowledges each batch as it takes it, before any promise settles", async () => {
+    const { renderer, worker } = made();
+    const jobs = ["a", "b", "c"].map((key) => track(renderer.render(INPUT, "exact", key)));
+    worker.batch(...worker.posted.map((job) => answerFor(job)));
+    expect(worker.acks).toEqual([1]);
+    expect(jobs.map((job) => job.status)).toEqual(["pending", "pending", "pending"]);
+    await flush();
+    expect(jobs.map((job) => job.status)).toEqual(["resolved", "resolved", "resolved"]);
+    worker.batch();
+    expect(worker.acks).toEqual([1, 2]);
+  });
+
+  it("answers held 150 ms on the main thread still give a set's chairs their renders, all in one message", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = madeOnQueue();
+    worker.ready();
+    // The table's render ahead, asked at the tap: the Worker renders it and posts its answer, which the busy main thread
+    // has not taken yet.
+    const table = track(renderer.render(INPUT, "ahead", "ahead|table|1", "table"));
+    worker.workAll();
+    expect(worker.outbox).toHaveLength(1);
+    // The set is placed: every chair's exact render is asked in that task, and every one is posted at once.
+    const keys = Array.from({ length: 6 }, (_, i) => `chair-${String(i + 1)}`);
+    const chairs = keys.map((key) => track(renderer.render(INPUT, "exact", key)));
+    expect(keysOf(worker.posted)).toEqual(["ahead|table|1", ...keys]);
+    // For 150 ms the main thread takes nothing; meanwhile the Worker renders every chair.
+    vi.advanceTimersByTime(150);
+    worker.workAll();
+    expect(keysOf(worker.ran)).toEqual(["ahead|table|1", ...keys]);
+    await flush();
+    expect(chairs.every((chair) => chair.status === "pending")).toBe(true);
+    // The main thread takes the table's answer and acknowledges it: the Worker posts every chair's render together.
+    worker.take();
+    worker.workAll();
+    expect(worker.outbox).toHaveLength(1);
+    worker.take();
+    await flush();
+    expect(worker.taken).toBe(2);
+    expect(table.status).toBe("resolved");
+    expect(chairs.map((chair) => chair.status)).toEqual(keys.map(() => "resolved"));
+    expect(renderer.broken).toBe(false);
+  });
+
+  it("with no batch waiting, the first render finished comes alone, and the rest together once it is acknowledged", async () => {
+    const { renderer, worker } = madeOnQueue();
+    const chairs = ["chair-1", "chair-2", "chair-3", "chair-4"].map((key) => track(renderer.render(INPUT, "exact", key)));
+    worker.workAll();
+    expect(worker.outbox).toHaveLength(1);
+    worker.take();
+    await flush();
+    expect(chairs.map((chair) => chair.status)).toEqual(["resolved", "pending", "pending", "pending"]);
+    worker.workAll();
+    worker.take();
+    await flush();
+    expect(chairs.map((chair) => chair.status)).toEqual(["resolved", "resolved", "resolved", "resolved"]);
+    expect(worker.taken).toBe(2);
   });
 });
 
 describe("cancelling and replacing", () => {
-  it("cancel drops queued jobs, never the running one, and each dropped promise rejects with SetDownCancelled", async () => {
-    const { renderer, worker } = made();
+  it("cancel asks the Worker to drop the matching jobs: one not started rejects with SetDownCancelled, one started finishes and resolves", async () => {
+    const { renderer, worker } = madeOnQueue();
     const running = track(renderer.render(INPUT, "ahead", "deck|seed-1"));
+    // The Worker starts "deck|seed-1" before the cancel reaches it.
+    worker.work();
     const queuedAhead = track(renderer.render(INPUT, "ahead", "deck|seed-2"));
     const queuedExact = track(renderer.render(INPUT, "exact", "deck|exact"));
     const kept = track(renderer.render(INPUT, "exact", "chair|exact"));
     const keptTail = track(renderer.tail(RT, TAIL, "room"));
-
     renderer.cancel((key) => key.startsWith("deck|"));
-    await flush();
-    expect(queuedAhead.status).toBe("rejected");
-    expect(queuedExact.status).toBe("rejected");
-    expect(queuedAhead.reason).toBeInstanceOf(SetDownCancelled);
-    expect(queuedAhead.reason).toMatchObject({ name: "SetDownCancelled", reason: "cancelled", key: "deck|seed-2" });
-    expect(running.status).toBe("pending");
+    const ids = (key: string): number => worker.posted.find((job) => job.key === key)?.id ?? -1;
+    expect(worker.messages.at(-1)).toEqual({ kind: "cancel", ids: [ids("deck|seed-1"), ids("deck|seed-2"), ids("deck|exact")] });
 
-    worker.answer();
-    expect(worker.running().key).toBe("chair|exact");
-    worker.answer();
-    expect(worker.running().key).toBe("room");
-    worker.answer();
+    worker.settle();
     await flush();
+    for (const [dropped, key] of [[queuedAhead, "deck|seed-2"], [queuedExact, "deck|exact"]] as const) {
+      expect(dropped.status).toBe("rejected");
+      expect(dropped.reason).toBeInstanceOf(SetDownCancelled);
+      expect(dropped.reason).toMatchObject({ name: "SetDownCancelled", reason: "cancelled", key });
+    }
     expect([running.status, kept.status, keptTail.status]).toEqual(["resolved", "resolved", "resolved"]);
-    expect(worker.posted.map((job) => job.key)).toEqual(["deck|seed-1", "chair|exact", "room"]);
+    expect(keysOf(worker.ran)).toEqual(["deck|seed-1", "chair|exact", "room"]);
   });
 
-  it("changes nothing when the match throws", async () => {
+  it("a cancel racing a job's start: one that reaches the Worker first drops the job unrendered; one that comes after its start leaves it to be delivered", async () => {
+    const { renderer, worker } = madeOnQueue();
+    const busy = track(renderer.render(INPUT, "exact", "busy"));
+    const before = track(renderer.render(INPUT, "exact", "before"));
+    renderer.cancel((key) => key === "before");
+    const after = track(renderer.render(INPUT, "exact", "after"));
+    worker.whileRunning((job) => { if (job.key === "after") renderer.cancel((key) => key === "after"); });
+    worker.settle();
+    await flush();
+    expect(before.reason).toMatchObject({ name: "SetDownCancelled", reason: "cancelled", key: "before" });
+    expect(String(before.reason)).toMatch(/"before" was cancelled/);
+    expect([busy.status, after.status]).toEqual(["resolved", "resolved"]);
+    expect(keysOf(worker.ran)).toEqual(["busy", "after"]);
+  });
+
+  it("changes nothing when the match throws: nothing is posted", async () => {
     const { renderer, worker } = made();
     track(renderer.render(INPUT, "ahead", "first"));
     const second = track(renderer.render(INPUT, "ahead", "second"));
     expect(() => { renderer.cancel(() => { throw new Error("bad match"); }); }).toThrow("bad match");
-    worker.answer();
-    worker.answer();
+    expect(worker.messages.filter((message) => message.kind === "cancel")).toEqual([]);
+    worker.answer(worker.job("first"));
+    worker.answer(worker.job("second"));
     await flush();
     expect(second.status).toBe("resolved");
   });
 
-  it("a newer tail takes a queued older one's place, and the older rejects as replaced", async () => {
+  it("posts nothing for a cancel that matches no outstanding job", () => {
     const { renderer, worker } = made();
+    track(renderer.render(INPUT, "exact", "chair"));
+    renderer.cancel((key) => key === "table");
+    expect(worker.messages).toHaveLength(1);
+  });
+
+  it("a newer tail takes a queued older one's place, and the older rejects as replaced", async () => {
+    const { renderer, worker } = madeOnQueue();
     track(renderer.render(INPUT, "ahead", "busy"));
+    worker.work();
     const older = track(renderer.tail(RT, TAIL, "room-1"));
     track(renderer.render(INPUT, "ahead", "after"));
     const newer = track(renderer.tail([1, 1, 1, 1, 1, 1, 1], TAIL, "room-2"));
+    worker.settle();
     await flush();
     expect(older.status).toBe("rejected");
     expect(older.reason).toMatchObject({ name: "SetDownCancelled", reason: "replaced", key: "room-1" });
-
-    worker.answer();
-    expect(worker.running()).toMatchObject({ kind: "tail", key: "room-2", rt: [1, 1, 1, 1, 1, 1, 1] });
-    worker.answer();
-    expect(worker.running().key).toBe("after");
-    worker.answer();
-    await flush();
+    expect(String(older.reason)).toMatch(/"room-1" was replaced by a newer one/);
+    expect(keysOf(worker.ran)).toEqual(["busy", "after", "room-2"]);
+    expect(worker.ran.at(-1)).toMatchObject({ kind: "tail", key: "room-2", rt: [1, 1, 1, 1, 1, 1, 1] });
     expect(newer.status).toBe("resolved");
   });
 
   it("never replaces a running tail: both it and the newer one resolve", async () => {
-    const { renderer, worker } = made();
+    const { renderer, worker } = madeOnQueue();
     const first = track(renderer.tail(RT, TAIL, "room-1"));
+    worker.work();
     const second = track(renderer.tail(RT, TAIL, "room-2"));
-    worker.answer();
-    worker.answer();
+    worker.settle();
     await flush();
     expect([first.status, second.status]).toEqual(["resolved", "resolved"]);
+  });
+
+  it("a render ahead asked with its class takes its class's queued one's place, which rejects as replaced (R100 condition 2)", async () => {
+    const { renderer, worker } = madeOnQueue();
+    track(renderer.render(INPUT, "exact", "busy"));
+    worker.work();
+    const older = track(renderer.render(INPUT, "ahead", "ahead|chair|1", "chair"));
+    const other = track(renderer.render(INPUT, "ahead", "ahead|table|2", "table"));
+    const newer = track(renderer.render(INPUT, "ahead", "ahead|chair|3", "chair"));
+    worker.settle();
+    await flush();
+    expect(older.reason).toMatchObject({ name: "SetDownCancelled", reason: "replaced", key: "ahead|chair|1" });
+    expect([other.status, newer.status]).toEqual(["resolved", "resolved"]);
+    expect(keysOf(worker.ran)).toEqual(["busy", "ahead|chair|3", "ahead|table|2"]);
+  });
+});
+
+describe("deadlines and the cap (R144)", () => {
+  it("posts a deadline for every outstanding job under the key, on the shared clock, and nothing for a key with none", () => {
+    const { renderer, worker } = made();
+    track(renderer.render(INPUT, "exact", "chair"));
+    track(renderer.render(INPUT, "exact", "table"));
+    track(renderer.render(INPUT, "exact", "chair"));
+    renderer.deadline("chair", 1234.5);
+    renderer.deadline("nothing", 99);
+    const chairs = worker.posted.filter((job) => job.key === "chair").map((job) => job.id);
+    expect(worker.messages.filter((message) => message.kind === "deadline")).toEqual([{ kind: "deadline", ids: chairs, atEpochMs: performance.timeOrigin + 1234.5 }]);
+  });
+
+  it("refuses a deadline that is not a finite time", () => {
+    const { renderer, worker } = made();
+    track(renderer.render(INPUT, "exact", "chair"));
+    for (const time of [Number.NaN, Number.POSITIVE_INFINITY]) expect(() => { renderer.deadline("chair", time); }).toThrow(RangeError);
+    expect(worker.messages).toHaveLength(1);
+  });
+
+  it("rejects a job the Worker dropped unrendered at its deadline with SetDownCancelled naming expired, and renders one whose deadline holds", async () => {
+    const { renderer, worker } = madeOnQueue();
+    const now = performance.now();
+    worker.clockEpochMs = sharedClockMs(now);
+    const busy = track(renderer.render(INPUT, "exact", "busy"));
+    const late = track(renderer.render(INPUT, "exact", "late"));
+    const onTime = track(renderer.render(INPUT, "exact", "on-time"));
+    renderer.deadline("late", now + 20);
+    renderer.deadline("on-time", now + 500);
+    // "busy" takes 100 ms of the Worker's time.
+    worker.whileRunning((job) => { if (job.key === "busy") worker.clockEpochMs += 100; });
+    worker.settle();
+    await flush();
+    expect(late.status).toBe("rejected");
+    expect(late.reason).toBeInstanceOf(SetDownCancelled);
+    expect(late.reason).toMatchObject({ name: "SetDownCancelled", reason: "expired", key: "late" });
+    expect(String(late.reason)).toMatch(/"late" was dropped unrendered: its deadline passed before it started/);
+    expect([busy.status, onTime.status]).toEqual(["resolved", "resolved"]);
+    expect(keysOf(worker.ran)).toEqual(["busy", "on-time"]);
+  });
+
+  it("rejects a job the Worker's full queue refused, or evicted for a more urgent one, with SetDownCancelled naming full", async () => {
+    const { renderer, worker } = madeOnQueue();
+    const halls = Array.from({ length: 33 }, (_, i) => track(renderer.hall(48000, `hall-${String(i + 1)}`)));
+    const chair = track(renderer.render(INPUT, "exact", "chair"));
+    worker.settle();
+    await flush();
+    for (const [dropped, key] of [[halls[32], "hall-33"], [halls[31], "hall-32"]] as const) {
+      expect(dropped?.reason).toMatchObject({ name: "SetDownCancelled", reason: "full", key });
+      expect(String(dropped?.reason)).toMatch(/the Worker's queue was full/);
+    }
+    expect(chair.status).toBe("resolved");
+    expect(halls.slice(0, 31).every((hall) => hall.status === "resolved")).toBe(true);
+    expect(keysOf(worker.ran)[0]).toBe("chair");
   });
 });
 
@@ -255,7 +555,7 @@ describe("answers", () => {
   it("resolve a render as Float32Array views on exactly the buffers the Worker transferred", async () => {
     const { renderer, worker } = made();
     const render = track(renderer.render(INPUT, "exact", "chair"));
-    const sent = worker.answer(6);
+    const sent = worker.answer(worker.job("chair"), 6);
     await flush();
     const value = render.value;
     if (value === undefined) throw new Error("no render");
@@ -269,7 +569,7 @@ describe("answers", () => {
   it("resolve a tail the same way, with the Worker's time", async () => {
     const { renderer, worker } = made();
     const tail = track(renderer.tail(RT, TAIL, "room"));
-    const sent = worker.answer(8);
+    const sent = worker.answer(worker.job("room"), 8);
     await flush();
     expect(tail.value?.left.buffer).toBe(sent.left);
     expect(tail.value?.right.buffer).toBe(sent.right);
@@ -279,8 +579,8 @@ describe("answers", () => {
   it("carry the Worker's own render through, bytewise", async () => {
     const { renderer, worker } = made();
     const render = track(renderer.render(INPUT, "exact", "chair"));
-    const { answer, transfer } = runSetDownJob(structuredClone(worker.running()));
-    worker.send(structuredClone(answer, { transfer }));
+    const { answer, transfer } = runSetDownJob(structuredClone(worker.job("chair")));
+    worker.send(structuredClone({ kind: "batch", seq: 1, results: [answer] }, { transfer }));
     await flush();
     const expected = renderSetDown(INPUT);
     const value = render.value;
@@ -290,28 +590,23 @@ describe("answers", () => {
     expect(value.peakDb).toBe(expected.peakDb);
   });
 
-  it("reject only their own job when they fail a check, and the next job runs", async () => {
+  it("reject only their own job when they fail a check, each result read on its own within one batch", async () => {
     const { renderer, worker } = made();
-    const job = (): SetDownJob => worker.running();
-    const faults: readonly (readonly [string, () => unknown, RegExp])[] = [
-      ["not an object", () => "rendered", /malformed/],
-      ["the other kind", () => answerFor({ kind: "tail", id: job().id, key: "x", rt: RT, ...TAIL }), /tail/],
-      ["a hall impulse", () => answerFor({ kind: "hall", id: job().id, key: "x", sampleRate: 48000 }), /hall impulse/],
-      ["channels of unequal length", () => ({ ...answerFor(job()), right: new Float32Array(3).buffer }), /length/],
-      ["a channel that is not an ArrayBuffer", () => ({ ...answerFor(job()), left: new Float32Array(4) }), /answer\.left/],
-      ["a channel not whole samples", () => ({ ...answerFor(job()), left: new ArrayBuffer(10), right: new ArrayBuffer(10) }), /whole/],
-      ["another sample rate", () => ({ ...answerFor(job()), sampleRate: 44100 }), /44100/],
-      ["a refusal", () => ({ kind: "render", id: job().id, ok: false, error: "job.input.seed is not a whole number" }), /job\.input\.seed/],
-      ["a refusal of what was not a job, with no id", () => ({ kind: null, id: null, ok: false, error: "the job is not an object: null" }), /refused render "chair": the job is not an object/],
+    const faults: readonly (readonly [string, (job: SetDownJob) => unknown, RegExp])[] = [
+      ["the other kind", (job) => answerFor({ kind: "tail", id: job.id, key: "x", rt: RT, ...TAIL }), /tail/],
+      ["a hall impulse", (job) => answerFor({ kind: "hall", id: job.id, key: "x", sampleRate: 48000 }), /hall impulse/],
+      ["channels of unequal length", (job) => ({ ...answerFor(job), right: new Float32Array(3).buffer }), /length/],
+      ["a channel that is not an ArrayBuffer", (job) => ({ ...answerFor(job), left: new Float32Array(4) }), /answer\.left/],
+      ["a channel not whole samples", (job) => ({ ...answerFor(job), left: new ArrayBuffer(10), right: new ArrayBuffer(10) }), /whole/],
+      ["another sample rate", (job) => ({ ...answerFor(job), sampleRate: 44100 }), /44100/],
+      ["a refusal", (job) => ({ kind: "render", id: job.id, ok: false, error: "job.input.seed is not a whole number" }), /refused render "chair": job\.input\.seed/],
+      ["a malformed answer naming it", (job) => ({ kind: "render", id: job.id, ok: true }), /answer to render "chair" is malformed/],
+      ["a drop for no reason it knows", (job) => ({ kind: "drop", id: job.id, reason: "bored" }), /answer to render "chair" is malformed: drop\.reason/],
     ];
-    const outcomes: Tracked<unknown>[] = [];
-    for (const [, makeAnswer] of faults) {
-      const outcome = track(renderer.render(INPUT, "exact", "chair"));
-      outcomes.push(outcome);
-      worker.send(makeAnswer());
-    }
+    const outcomes = faults.map(() => track(renderer.render(INPUT, "exact", "chair")));
     const last = track(renderer.render(INPUT, "exact", "last"));
-    worker.answer();
+    const posted = worker.posted;
+    worker.batch(...faults.map(([, makeAnswer], i) => makeAnswer(posted[i] ?? worker.job("last"))), answerFor(worker.job("last")));
     await flush();
     faults.forEach(([what, , message], i) => {
       const outcome = outcomes[i];
@@ -326,35 +621,33 @@ describe("answers", () => {
     expect(worker.terminated).toBe(false);
   });
 
-  it("ignore an answer to another job: the running job resolves on its own answer, then the next runs alone", async () => {
+  it("ignore a result naming no outstanding job, sound or not: the job resolves on its own answer", async () => {
     const { renderer, worker } = made();
     const a = track(renderer.render(INPUT, "exact", "a"));
     const b = track(renderer.render(INPUT, "exact", "b"));
-    const jobA = worker.running();
-    worker.send({ ...answerFor(jobA), id: jobA.id + 100 });
+    const jobA = worker.job("a");
+    worker.batch({ ...answerFor(jobA), id: jobA.id + 100 }, { kind: "render", id: jobA.id + 101, ok: true });
     await flush();
-    expect(a.status).toBe("pending");
-    expect(worker.posted.map((job) => job.key)).toEqual(["a"]);
+    expect([a.status, b.status]).toEqual(["pending", "pending"]);
+    expect(renderer.broken).toBe(false);
 
-    const sent = worker.answer(5);
+    const sent = worker.answer(jobA, 5);
     await flush();
     expect(a.status).toBe("resolved");
     expect(a.value?.left.buffer).toBe(sent.left);
-    expect(worker.posted.map((job) => job.key)).toEqual(["a", "b"]);
     expect(b.status).toBe("pending");
-    worker.answer();
+    worker.answer(worker.job("b"));
     await flush();
     expect(b.status).toBe("resolved");
-    expect(worker.posted).toHaveLength(2);
   });
 
-  it("leave the running job under its own watch when another job's answer arrives", async () => {
+  it("leave the watch as it is when a batch settles no outstanding job", async () => {
     vi.useFakeTimers();
     const { renderer, worker } = made();
     worker.ready();
     const a = track(renderer.render(INPUT, "exact", "a"));
     vi.advanceTimersByTime(4_000);
-    worker.send({ ...answerFor(worker.running()), id: worker.running().id + 1 });
+    worker.batch({ ...answerFor(worker.job("a")), id: worker.job("a").id + 1 });
     vi.advanceTimersByTime(ANSWER_WITHIN_MS - 4_000 - 1);
     await flush();
     expect(a.status).toBe("pending");
@@ -364,41 +657,55 @@ describe("answers", () => {
     expect(String(a.reason)).toMatch(/did not answer render "a" within 10 s/);
   });
 
-  it("ignore only a well-formed answer to another job: a malformed message naming another id rejects the running job, and the next runs", async () => {
+  it("break the renderer when a result names no job, since no job can be failed for it, after settling the rest of its batch", async () => {
+    const nameless: readonly (readonly [string, unknown, RegExp])[] = [
+      ["a refusal of what was not a job, with no id", { kind: null, id: null, ok: false, error: "the job is not an object: null" }, /refused a message naming no job: the job is not an object/],
+      ["not an object", "rendered", /sent a result naming no job: the answer is not an object/],
+    ];
+    for (const [what, result, message] of nameless) {
+      const { renderer, worker } = made();
+      const a = track(renderer.render(INPUT, "exact", "a"));
+      const b = track(renderer.render(INPUT, "exact", "b"));
+      worker.batch(answerFor(worker.job("a")), result);
+      await flush();
+      expect(a.status, what).toBe("resolved");
+      expect(b.reason, what).toBeInstanceOf(SetDownRendererBroken);
+      expect(String(b.reason), what).toMatch(message);
+      expect(renderer.broken, what).toBe(true);
+      expect(worker.terminated, what).toBe(true);
+    }
+  });
+
+  it("break the renderer on a message that is neither the ready message nor a batch: which jobs it carried cannot be told", async () => {
     const { renderer, worker } = made();
     const a = track(renderer.render(INPUT, "exact", "a"));
-    const b = track(renderer.render(INPUT, "exact", "b"));
-    const jobA = worker.running();
-    worker.send({ kind: "render", id: jobA.id + 100, ok: true });
+    worker.send(answerFor(worker.job("a")));
     await flush();
-    expect(a.status).toBe("rejected");
-    expect(String(a.reason)).toMatch(/answer to render "a" is malformed/);
-    expect(worker.running().key).toBe("b");
-    worker.answer();
-    await flush();
-    expect(b.status).toBe("resolved");
+    expect(a.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(String(a.reason)).toMatch(/sent a message that is not a batch of answers: message\.kind is not "batch"/);
+    expect(renderer.broken).toBe(true);
   });
 
-  it("reject the running job when its answer cannot be read, and the next job runs", async () => {
+  it("break the renderer when a batch cannot be read: the jobs it carried cannot be told, and it cannot be acknowledged", async () => {
     const { renderer, worker } = made();
     const lost = track(renderer.render(INPUT, "exact", "lost"));
-    const next = track(renderer.render(INPUT, "exact", "next"));
+    const next = track(renderer.hall(48000, "next"));
     worker.onmessageerror?.(new MessageEvent("messageerror", { data: null }));
-    expect(worker.running().key).toBe("next");
-    worker.answer();
     await flush();
-    expect(lost.status).toBe("rejected");
-    expect(String(lost.reason)).toMatch(/could not be read/);
-    expect(next.status).toBe("resolved");
+    for (const job of [lost, next]) {
+      expect(job.reason).toBeInstanceOf(SetDownRendererBroken);
+      expect(String(job.reason)).toMatch(/answers could not be read/);
+    }
+    expect(renderer.broken).toBe(true);
   });
 
-  it("reject a job the Worker cannot be sent, and the next job runs", async () => {
+  it("reject a job the Worker cannot be sent, and post the next", async () => {
     const { renderer, worker } = made();
     worker.refuseKey = "uncloneable";
     const refused = track(renderer.render(INPUT, "exact", "uncloneable"));
     const next = track(renderer.render(INPUT, "exact", "next"));
-    expect(worker.running().key).toBe("next");
-    worker.answer();
+    expect(keysOf(worker.posted)).toEqual(["next"]);
+    worker.answer(worker.job("next"));
     await flush();
     expect(refused.status).toBe("rejected");
     expect(String(refused.reason)).toMatch(/could not be sent render "uncloneable"/);
@@ -432,7 +739,11 @@ describe("a broken Worker fails fast", () => {
     expect(later.reason).toBeInstanceOf(SetDownRendererBroken);
     expect(causeOf(later.reason)).toBe(running.reason);
     expect(laterTail.status).toBe("rejected");
-    expect(worker.posted).toHaveLength(1);
+    expect(worker.posted).toHaveLength(3);
+    // A cancel or a deadline after the break posts nothing.
+    renderer.cancel(() => true);
+    renderer.deadline("later", 5);
+    expect(worker.messages).toHaveLength(3);
   });
 
   it("tells its onBreak once when its Worker breaks, idle or not, with the error that broke it, and never for a dispose (R122)", async () => {
@@ -453,6 +764,33 @@ describe("a broken Worker fails fast", () => {
     disposed?.dispose();
     quiet.onerror?.(new ErrorEvent("error", { message: "after dispose" }));
     expect(breaks).toHaveLength(1);
+  });
+
+  it("a remake carries nothing over: every job the broken Worker held rejects with SetDownRendererBroken, and the new Worker is posted none of them", async () => {
+    const first = new FakeSetDownWorker();
+    const breaks: unknown[] = [];
+    const broken = createSetDownRenderer({ createWorker: () => first, onBreak: (error) => { breaks.push(error); } });
+    if (broken === null) throw new Error("expected a renderer");
+    renderers.push(broken);
+    const held = [
+      track(broken.render(INPUT, "exact", "chair")),
+      track(broken.render(INPUT, "ahead", "ahead|chair|1", "chair")),
+      track(broken.tail(RT, TAIL, "room")),
+      track(broken.hall(48000, "hall")),
+    ];
+    first.onerror?.(new ErrorEvent("error", { message: "out of memory" }));
+    await flush();
+    for (const job of held) expect(job.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(breaks).toHaveLength(1);
+
+    // The owner makes a new one (R122): it starts empty, and takes only what is asked of it.
+    const { renderer, worker } = on(new FakeSetDownWorker());
+    expect(worker.messages).toEqual([]);
+    const again = track(renderer.render(INPUT, "exact", "chair"));
+    expect(keysOf(worker.posted)).toEqual(["chair"]);
+    worker.answer(worker.job("chair"));
+    await flush();
+    expect(again.status).toBe("resolved");
   });
 
   it("names a script that never ran, whose error carries no message, or no message at all", async () => {
@@ -497,25 +835,39 @@ describe("a broken Worker fails fast", () => {
     expect(later.reason).toBeInstanceOf(SetDownRendererBroken);
   });
 
-  it("counts the 10 s from each post, not from the first", async () => {
+  it("counts the 10 s from the Worker's last answer, not from the first post", async () => {
     vi.useFakeTimers();
     const { renderer, worker } = made();
     worker.ready();
     const first = track(renderer.render(INPUT, "exact", "first"));
     const second = track(renderer.render(INPUT, "exact", "second"));
     vi.advanceTimersByTime(9_000);
-    worker.answer();
+    worker.answer(worker.job("first"));
     vi.advanceTimersByTime(9_999);
     await flush();
     expect(first.status).toBe("resolved");
     expect(second.status).toBe("pending");
     expect(renderer.broken).toBe(false);
-    worker.answer();
+    worker.answer(worker.job("second"));
     vi.advanceTimersByTime(60_000);
     await flush();
     expect(second.status).toBe("resolved");
     expect(renderer.broken).toBe(false);
     expect(worker.terminated).toBe(false);
+  });
+
+  it("keeps counting while jobs keep being asked: a new job does not give a silent Worker more time", async () => {
+    vi.useFakeTimers();
+    const { renderer, worker } = made();
+    worker.ready();
+    const first = track(renderer.render(INPUT, "exact", "first"));
+    vi.advanceTimersByTime(9_000);
+    track(renderer.render(INPUT, "exact", "second"));
+    vi.advanceTimersByTime(1_000);
+    await flush();
+    expect(first.reason).toBeInstanceOf(SetDownRendererBroken);
+    expect(String(first.reason)).toMatch(/did not answer render "first" within 10 s \(1 more waiting\)/);
+    expect(worker.terminated).toBe(true);
   });
 });
 
@@ -562,7 +914,7 @@ describe("the watches: a ready Worker, a visible page (ruling R99)", () => {
     expect(job.reason).toBeInstanceOf(SetDownRendererBroken);
   });
 
-  it("stops while the page is hidden, and gives the running job a fresh 10 s when it is visible again", async () => {
+  it("stops while the page is hidden, and gives the outstanding jobs a fresh 10 s when it is visible again", async () => {
     vi.useFakeTimers();
     const { renderer, worker } = made();
     worker.ready();
@@ -580,7 +932,7 @@ describe("the watches: a ready Worker, a visible page (ruling R99)", () => {
     vi.advanceTimersByTime(ANSWER_WITHIN_MS - 1);
     await flush();
     expect(renderer.broken).toBe(false);
-    const sent = worker.answer();
+    const sent = worker.answer(worker.job("chair"));
     await flush();
     expect(job.status).toBe("resolved");
     expect(job.value?.left.buffer).toBe(sent.left);
@@ -676,67 +1028,61 @@ describe("dispose", () => {
     const later = track(renderer.render(INPUT, "exact", "later"));
     await flush();
     expect(later.reason).toMatchObject({ name: "SetDownCancelled", reason: "disposed" });
-    // Its watches went with it: nothing breaks later, and a late answer is ignored.
+    // Its watches went with it: nothing breaks later, and a late batch is ignored.
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(LOAD_WITHIN_MS * 2);
     expect(renderer.broken).toBe(false);
-    expect(() => { worker.send(answerFor(worker.running())); }).not.toThrow();
+    expect(() => { worker.batch(answerFor(worker.job("chair"))); }).not.toThrow();
+    expect(worker.acks).toEqual([]);
     expect(() => { renderer.dispose(); }).not.toThrow();
   });
 });
 
 // ---------------------------------------------------------------------------
 // The palette's hall impulse (T-700, ruling R147): a job like a tail, queued
-// with the tails behind every exact render, never replaced, cancelled by key.
+// Worker-side with the tails behind every exact render and render ahead, never
+// replaced, cancelled by key.
 // ---------------------------------------------------------------------------
 
 describe("the hall impulse: a job for the Worker, not the main thread (R147)", () => {
   const HALL_RATE = 48000;
 
   describe("its place in the queue", () => {
-    it("posts a hall impulse behind every exact render, in turn with tails and ahead renders, with at most one in flight", async () => {
-      const { renderer, worker } = made();
-      const ahead1 = track(renderer.render(INPUT, "ahead", "ahead-1"));
-      const hall = track(renderer.hall(HALL_RATE, "hall"));
-      const tail = track(renderer.tail(RT, TAIL, "room"));
-      const ahead2 = track(renderer.render(INPUT, "ahead", "ahead-2"));
-      expect(worker.posted.map((job) => job.key)).toEqual(["ahead-1"]);
-
-      // Queued after the hall impulse, an exact render still goes first.
-      const exact1 = track(renderer.render(INPUT, "exact", "exact-1"));
-      const exact2 = track(renderer.render(INPUT, "exact", "exact-2"));
-      expect(worker.posted.map((job) => job.key)).toEqual(["ahead-1"]);
-
-      const order: string[] = [];
-      for (let i = 0; i < 6; i += 1) {
-        order.push(worker.running().key);
-        worker.answer();
-        expect(worker.posted).toHaveLength(Math.min(6, i + 2));
-      }
-      expect(order).toEqual(["ahead-1", "exact-1", "exact-2", "hall", "room", "ahead-2"]);
+    it("runs a hall impulse behind every exact render and render ahead, in turn with tails, never stopping a running job", async () => {
+      const { renderer, worker } = madeOnQueue();
+      const jobs: Tracked<unknown>[] = [track(renderer.render(INPUT, "ahead", "ahead-1"))];
+      worker.whileRunning((job) => {
+        if (job.key !== "ahead-1") return;
+        jobs.push(
+          track(renderer.hall(HALL_RATE, "hall")),
+          track(renderer.tail(RT, TAIL, "room")),
+          track(renderer.render(INPUT, "ahead", "ahead-2")),
+          // Asked after the hall impulse, an exact render still goes first.
+          track(renderer.render(INPUT, "exact", "exact-1")),
+          track(renderer.render(INPUT, "exact", "exact-2")),
+        );
+      });
+      worker.settle();
       await flush();
-      for (const job of [ahead1, hall, tail, ahead2, exact1, exact2]) expect(job.status).toBe("resolved");
+      expect(keysOf(worker.ran)).toEqual(["ahead-1", "exact-1", "exact-2", "ahead-2", "hall", "room"]);
+      expect(jobs.every((job) => job.status === "resolved")).toBe(true);
     });
 
-    it("never pre-empts a running hall impulse: an exact render queued behind it waits for it, then goes next", async () => {
-      const { renderer, worker } = made();
+    it("never pre-empts a running hall impulse: an exact render asked while it runs waits for it, then goes next", async () => {
+      const { renderer, worker } = madeOnQueue();
       const hall = track(renderer.hall(HALL_RATE, "hall"));
+      worker.work();
       const ahead = track(renderer.render(INPUT, "ahead", "ahead"));
       const exact = track(renderer.render(INPUT, "exact", "exact"));
-      expect(worker.posted.map((job) => job.key)).toEqual(["hall"]);
-      worker.answer();
-      expect(worker.posted.map((job) => job.key)).toEqual(["hall", "exact"]);
-      worker.answer();
-      worker.answer();
+      worker.settle();
       await flush();
       expect([hall.status, exact.status, ahead.status]).toEqual(["resolved", "resolved", "resolved"]);
-      expect(worker.posted.map((job) => job.key)).toEqual(["hall", "exact", "ahead"]);
+      expect(keysOf(worker.ran)).toEqual(["hall", "exact", "ahead"]);
     });
 
     it("posts the job with its own id, its key and the rate asked", () => {
       const { renderer, worker } = made();
       track(renderer.render(INPUT, "exact", "chair"));
-      worker.answer();
       track(renderer.hall(44100, "palette-hall"));
       const [render, hall] = worker.posted;
       expect(hall).toEqual({ kind: "hall", id: hall?.id, key: "palette-hall", sampleRate: 44100 });
@@ -746,88 +1092,70 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
 
   describe("replacing and cancelling", () => {
     it("is not replaced by a tail, nor a tail by it: a newer tail takes its older tail's place and the hall impulse keeps its own", async () => {
-      const { renderer, worker } = made();
+      const { renderer, worker } = madeOnQueue();
       track(renderer.render(INPUT, "ahead", "busy"));
+      worker.work();
       const olderTail = track(renderer.tail(RT, TAIL, "room-1"));
       const hall = track(renderer.hall(HALL_RATE, "hall"));
       const newerTail = track(renderer.tail([1, 1, 1, 1, 1, 1, 1], TAIL, "room-2"));
+      worker.settle();
       await flush();
       expect(olderTail.status).toBe("rejected");
       expect(olderTail.reason).toMatchObject({ name: "SetDownCancelled", reason: "replaced", key: "room-1" });
-      expect(hall.status).toBe("pending");
-
-      worker.answer();
-      expect(worker.running()).toMatchObject({ kind: "tail", key: "room-2" });
-      worker.answer();
-      expect(worker.running()).toMatchObject({ kind: "hall", key: "hall" });
-      worker.answer();
-      await flush();
+      expect(keysOf(worker.ran)).toEqual(["busy", "room-2", "hall"]);
       expect([hall.status, newerTail.status]).toEqual(["resolved", "resolved"]);
     });
 
     it("replaces no queued tail when it is asked for", async () => {
-      const { renderer, worker } = made();
+      const { renderer, worker } = madeOnQueue();
       track(renderer.render(INPUT, "ahead", "busy"));
+      worker.work();
       const tail = track(renderer.tail(RT, TAIL, "room"));
       const hall = track(renderer.hall(HALL_RATE, "hall"));
-      await flush();
-      expect([tail.status, hall.status]).toEqual(["pending", "pending"]);
-      worker.answer();
-      expect(worker.running().key).toBe("room");
-      worker.answer();
-      expect(worker.running().key).toBe("hall");
-      worker.answer();
+      worker.settle();
       await flush();
       expect([tail.status, hall.status]).toEqual(["resolved", "resolved"]);
+      expect(keysOf(worker.ran)).toEqual(["busy", "room", "hall"]);
     });
 
     it("is not latest-wins: two hall impulses queued both render, in the order asked, even at different rates", async () => {
-      const { renderer, worker } = made();
+      const { renderer, worker } = madeOnQueue();
       const first = track(renderer.hall(HALL_RATE, "hall-1"));
       const second = track(renderer.hall(44100, "hall-2"));
       const third = track(renderer.hall(96000, "hall-2"));
+      worker.settle();
       await flush();
-      expect([first.status, second.status, third.status]).toEqual(["pending", "pending", "pending"]);
-      for (let i = 0; i < 3; i += 1) worker.answer();
-      await flush();
-      expect(worker.posted.map((job) => job.key)).toEqual(["hall-1", "hall-2", "hall-2"]);
-      expect(worker.posted.map((job) => (job.kind === "hall" ? job.sampleRate : null))).toEqual([48000, 44100, 96000]);
+      expect(keysOf(worker.ran)).toEqual(["hall-1", "hall-2", "hall-2"]);
+      expect(worker.ran.map((job) => (job.kind === "hall" ? job.sampleRate : null))).toEqual([48000, 44100, 96000]);
       expect([first.value?.sampleRate, second.value?.sampleRate, third.value?.sampleRate]).toEqual([48000, 44100, 96000]);
     });
 
     it("cancel drops a queued hall impulse by its key with SetDownCancelled, and keeps the rest", async () => {
-      const { renderer, worker } = made();
+      const { renderer, worker } = madeOnQueue();
       track(renderer.render(INPUT, "ahead", "busy"));
+      worker.work();
       const dropped = track(renderer.hall(HALL_RATE, "palette|hall"));
       const kept = track(renderer.hall(HALL_RATE, "other|hall"));
       const tail = track(renderer.tail(RT, TAIL, "room"));
       renderer.cancel((key) => key.startsWith("palette|"));
+      worker.settle();
       await flush();
       expect(dropped.status).toBe("rejected");
       expect(dropped.reason).toBeInstanceOf(SetDownCancelled);
       expect(dropped.reason).toMatchObject({ name: "SetDownCancelled", reason: "cancelled", key: "palette|hall" });
-      expect([kept.status, tail.status]).toEqual(["pending", "pending"]);
-
-      worker.answer();
-      expect(worker.running().key).toBe("other|hall");
-      worker.answer();
-      expect(worker.running().key).toBe("room");
-      worker.answer();
-      await flush();
       expect([kept.status, tail.status]).toEqual(["resolved", "resolved"]);
-      expect(worker.posted.map((job) => job.key)).toEqual(["busy", "other|hall", "room"]);
+      expect(keysOf(worker.ran)).toEqual(["busy", "other|hall", "room"]);
     });
 
-    it("cancel never drops the running hall impulse", async () => {
-      const { renderer, worker } = made();
+    it("cancel never drops a hall impulse the Worker has started", async () => {
+      const { renderer, worker } = madeOnQueue();
       const hall = track(renderer.hall(HALL_RATE, "palette|hall"));
+      worker.work();
       renderer.cancel(() => true);
-      await flush();
-      expect(hall.status).toBe("pending");
-      const sent = worker.answer(5);
+      worker.settle();
       await flush();
       expect(hall.status).toBe("resolved");
-      expect(hall.value?.samples.buffer).toBe(sent.left);
+      expect(hall.value?.samples).toBeInstanceOf(Float32Array);
     });
   });
 
@@ -835,7 +1163,7 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
     it("resolves as a Float32Array view on exactly the buffer the Worker transferred, with the rate and the Worker's time", async () => {
       const { renderer, worker } = made();
       const hall = track(renderer.hall(44100, "hall"));
-      const sent = worker.answer(6);
+      const sent = worker.answer(worker.job("hall"), 6);
       await flush();
       const value = hall.value;
       if (value === undefined) throw new Error("no hall impulse");
@@ -848,8 +1176,8 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
     it("carries the Worker's own impulse through, sample for sample as renderHallImpulse makes it", async () => {
       const { renderer, worker } = made();
       const hall = track(renderer.hall(HALL_RATE, "hall"));
-      const { answer, transfer } = runSetDownJob(structuredClone(worker.running()));
-      worker.send(structuredClone(answer, { transfer }));
+      const { answer, transfer } = runSetDownJob(structuredClone(worker.job("hall")));
+      worker.send(structuredClone({ kind: "batch", seq: 1, results: [answer] }, { transfer }));
       await flush();
       const value = hall.value;
       if (value === undefined) throw new Error("no hall impulse");
@@ -858,28 +1186,21 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
       expect(value.workMs).toBeGreaterThanOrEqual(0);
     });
 
-    it("rejects only its own job when its answer fails a check, and the next job runs", async () => {
+    it("rejects only its own job when its answer fails a check", async () => {
       const { renderer, worker } = made();
-      const job = (): SetDownJob => worker.running();
-      const faults: readonly (readonly [string, () => unknown, RegExp])[] = [
-        ["not an object", () => "rendered", /answer to hall "hall" is malformed/],
-        ["a tail", () => answerFor({ kind: "tail", id: job().id, key: "x", rt: RT, ...TAIL }), /answered hall "hall" with a tail/],
-        ["a render", () => answerFor({ kind: "render", id: job().id, key: "x", input: INPUT }), /answered hall "hall" with a render/],
-        ["another sample rate", () => ({ ...answerFor(job()), sampleRate: 44100 }), /44100 Hz, not the 48000 Hz asked/],
-        ["samples that are not whole 4-byte samples", () => ({ ...answerFor(job()), samples: new ArrayBuffer(10) }), /whole/],
-        ["no samples at all", () => ({ ...answerFor(job()), samples: new ArrayBuffer(0) }), /no samples/],
-        ["samples that are not an ArrayBuffer", () => ({ ...answerFor(job()), samples: new Float32Array(4) }), /answer\.samples/],
-        ["a refusal", () => ({ kind: "hall", id: job().id, ok: false, error: "job.sampleRate is not a sample rate" }), /refused hall "hall": job\.sampleRate/],
-        ["a refusal of what was not a job, with no id", () => ({ kind: null, id: null, ok: false, error: "the job is not an object: null" }), /refused hall "hall": the job is not an object/],
+      const faults: readonly (readonly [string, (job: SetDownJob) => unknown, RegExp])[] = [
+        ["a tail", (job) => answerFor({ kind: "tail", id: job.id, key: "x", rt: RT, ...TAIL }), /answered hall "hall" with a tail/],
+        ["a render", (job) => answerFor({ kind: "render", id: job.id, key: "x", priority: "exact", cls: null, input: INPUT }), /answered hall "hall" with a render/],
+        ["another sample rate", (job) => ({ ...answerFor(job), sampleRate: 44100 }), /44100 Hz, not the 48000 Hz asked/],
+        ["samples that are not whole 4-byte samples", (job) => ({ ...answerFor(job), samples: new ArrayBuffer(10) }), /whole/],
+        ["no samples at all", (job) => ({ ...answerFor(job), samples: new ArrayBuffer(0) }), /no samples/],
+        ["samples that are not an ArrayBuffer", (job) => ({ ...answerFor(job), samples: new Float32Array(4) }), /answer\.samples/],
+        ["a refusal", (job) => ({ kind: "hall", id: job.id, ok: false, error: "job.sampleRate is not a sample rate" }), /refused hall "hall": job\.sampleRate/],
       ];
-      const outcomes: Tracked<unknown>[] = [];
-      for (const [, makeAnswer] of faults) {
-        const outcome = track(renderer.hall(HALL_RATE, "hall"));
-        outcomes.push(outcome);
-        worker.send(makeAnswer());
-      }
+      const outcomes = faults.map(() => track(renderer.hall(HALL_RATE, "hall")));
       const last = track(renderer.hall(HALL_RATE, "last"));
-      worker.answer();
+      const posted = worker.posted;
+      worker.batch(...faults.map(([, makeAnswer], i) => makeAnswer(posted[i] ?? worker.job("last"))), answerFor(worker.job("last")));
       await flush();
       faults.forEach(([what, , message], i) => {
         const outcome = outcomes[i];
@@ -897,32 +1218,28 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
     it("rejects a tail whose answer is a hall impulse", async () => {
       const { renderer, worker } = made();
       const tail = track(renderer.tail(RT, TAIL, "room"));
-      worker.send(answerFor({ kind: "hall", id: worker.running().id, key: "x", sampleRate: TAIL.sampleRate }));
+      worker.batch(answerFor({ kind: "hall", id: worker.job("room").id, key: "x", sampleRate: TAIL.sampleRate }));
       await flush();
       expect(tail.status).toBe("rejected");
       expect(String(tail.reason)).toMatch(/answered tail "room" with a hall impulse/);
       expect(renderer.broken).toBe(false);
     });
 
-    it("rejects the running hall impulse when its answer cannot be read, or it cannot be sent, and the next job runs", async () => {
+    it("rejects a hall impulse the Worker cannot be sent, and posts the next", async () => {
       const { renderer, worker } = made();
       worker.refuseKey = "uncloneable";
       const refused = track(renderer.hall(HALL_RATE, "uncloneable"));
-      const lost = track(renderer.hall(HALL_RATE, "lost"));
       const next = track(renderer.hall(HALL_RATE, "next"));
-      expect(worker.running().key).toBe("lost");
-      worker.onmessageerror?.(new MessageEvent("messageerror", { data: null }));
-      expect(worker.running().key).toBe("next");
-      worker.answer();
+      expect(keysOf(worker.posted)).toEqual(["next"]);
+      worker.answer(worker.job("next"));
       await flush();
       expect(String(refused.reason)).toMatch(/could not be sent hall "uncloneable"/);
-      expect(String(lost.reason)).toMatch(/answer to hall "lost" could not be read/);
       expect(next.status).toBe("resolved");
     });
   });
 
   describe("a Worker that stops, and dispose", () => {
-    it("a Worker error rejects a running and a queued hall impulse with its cause, and later hall calls reject at once", async () => {
+    it("a Worker error rejects every hall impulse it held with its cause, and later hall calls reject at once", async () => {
       const { renderer, worker } = made();
       const running = track(renderer.hall(HALL_RATE, "hall-1"));
       const queued = track(renderer.hall(HALL_RATE, "hall-2"));
@@ -943,7 +1260,7 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
       expect(later.status).toBe("rejected");
       expect(later.reason).toBeInstanceOf(SetDownRendererBroken);
       expect(causeOf(later.reason)).toBe(running.reason);
-      expect(worker.posted).toHaveLength(1);
+      expect(worker.posted).toHaveLength(2);
     });
 
     it("no answer within 10 s of posting a hall impulse to a ready Worker breaks it, naming the hall impulse", async () => {
@@ -965,7 +1282,7 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
       expect(worker.terminated).toBe(true);
     });
 
-    it("dispose rejects a running and a queued hall impulse with SetDownCancelled, and a later hall call rejects at once", async () => {
+    it("dispose rejects every hall impulse it held with SetDownCancelled, and a later hall call rejects at once", async () => {
       const { renderer, worker } = made();
       const running = track(renderer.hall(HALL_RATE, "hall-1"));
       const queued = track(renderer.hall(HALL_RATE, "hall-2"));
@@ -981,7 +1298,7 @@ describe("the hall impulse: a job for the Worker, not the main thread (R147)", (
       const later = track(renderer.hall(HALL_RATE, "later"));
       await flush();
       expect(later.reason).toMatchObject({ name: "SetDownCancelled", reason: "disposed", key: null });
-      expect(worker.posted).toHaveLength(1);
+      expect(worker.posted).toHaveLength(2);
     });
   });
 });

@@ -28,6 +28,7 @@ import { landingHeard, settleSpeedFor, voiceInput } from "../../../lib/set-down/
 import {
   SetDownCancelled,
   SetDownRendererBroken,
+  type SetDownCancelReason,
   type SetDownPriority,
   type SetDownRendered,
   type SetDownRenderer,
@@ -268,6 +269,8 @@ const renderedBy = new WeakMap<object, FakeJob>();
 class FakeRenderer implements SetDownRenderer {
   readonly jobs: FakeJob[] = [];
   readonly cancelled: string[] = [];
+  /** Each job's deadline, as the driver sent it (R144). */
+  readonly deadlines = new Map<string, number>();
   disposed = false;
   /** The Worker has said it is ready; a test may start it not yet ready. */
   ready = true;
@@ -401,6 +404,18 @@ class FakeRenderer implements SetDownRenderer {
     return this.jobs.filter((job) => job.kind === "hall");
   }
 
+  deadline(key: string, deadlinePerfMs: number): void {
+    this.deadlines.set(key, deadlinePerfMs);
+  }
+
+  /** The Worker drops a job unrendered, as its queue does when it expires or the queue is full (R144). */
+  dropJob(job: FakeJob, reason: SetDownCancelReason): void {
+    if (job.state !== "pending") return;
+    job.state = "cancelled";
+    this.rejectors.get(job)?.(new SetDownCancelled(reason, job.key));
+    this.rejectors.delete(job);
+  }
+
   cancel(matches: (key: string) => boolean): void {
     const fault = this.failNext.cancel;
     if (fault !== undefined) {
@@ -430,6 +445,16 @@ class FakeRenderer implements SetDownRenderer {
 
   tails(): FakeJob[] {
     return this.jobs.filter((job) => job.kind === "tail");
+  }
+
+  /** Every exact render asked, at either priority: a piece its variant covers asks at ahead priority (R145). */
+  exactRenders(): FakeJob[] {
+    return this.jobs.filter((job) => job.kind === "render" && job.key.startsWith("exact|"));
+  }
+
+  /** The exact renders still waiting, at either priority (R145). */
+  pendingExact(): FakeJob[] {
+    return this.exactRenders().filter((job) => job.state === "pending");
   }
 
   pending(priority: SetDownPriority, cls?: string): FakeJob[] {
@@ -889,11 +914,11 @@ describe("the Worker's life (R119)", () => {
     expect(made).toHaveLength(1);
     await place("chiavari-chair", 2, 1);
     const first = made[0];
-    expect(first?.pending("exact")).toHaveLength(1);
+    expect(first?.pendingExact()).toHaveLength(1);
     registry.mode = "off";
     soundSettingChanged();
     expect(first?.disposed).toBe(true);
-    expect(first?.renders("exact")[0]?.state).toBe("cancelled");
+    expect(first?.exactRenders()[0]?.state).toBe("cancelled");
     await frames(10);
     expect(plays()).toEqual([]);
     registry.mode = "quiet";
@@ -903,7 +928,7 @@ describe("the Worker's life (R119)", () => {
     const second = made[1];
     expect(second?.tails(), "the room's tail is asked of the new one").toHaveLength(1);
     await place("chiavari-chair", -2, 1);
-    expect(second?.renders("exact")).toHaveLength(1);
+    expect(second?.exactRenders()).toHaveLength(1);
     for (const job of second?.renders() ?? []) job.answer();
     await settle();
     await frames(6);
@@ -995,7 +1020,7 @@ describe("a piece set down", () => {
     const wakes = registry.wakes;
     await place("chiavari-chair", 2, 1);
     expect(renderer.renders()).toHaveLength(1);
-    expect(renderer.renders("exact")).toHaveLength(1);
+    expect(renderer.exactRenders()).toHaveLength(1);
     expect(registry.wakes, "the drop wakes a sleeping context").toBe(wakes + 1);
     await answerAll();
     await frames(4);
@@ -1130,17 +1155,61 @@ describe("a piece set down", () => {
     await frames(3);
     act(() => { releaseFurniture([deck.id]); });
     await settle();
-    expect(renderer.pending("exact")).toHaveLength(1);
+    // Covered by its variant, its exact render waits behind every uncovered one's (R145).
+    expect(renderer.pending("ahead").filter((job) => job.key.startsWith("exact|"))).toHaveLength(1);
     await frames(8);
     expect(plays()).toHaveLength(1);
     expect(plays()[0]?.voice.tap).toMatchObject({ slug: "staging-deck-6x4", played: "variant" });
+  });
+
+  it("asks a piece covered by its variant for its exact render behind every uncovered piece's, at ahead priority (R145)", async () => {
+    await mountArmed();
+    const deck = stand("staging-deck-6x4", 0, 0);
+    act(() => { carryFurniture([deck.id], 0.6, 0); });
+    await settle();
+    renderer.renders("ahead")[0]?.answer(20);
+    await settle();
+    await frames(3);
+    act(() => { releaseFurniture([deck.id]); });
+    await place("chiavari-chair", 4, 1);
+    const exacts = renderer.renders().filter((job) => job.key.startsWith("exact|"));
+    expect(exacts.map((job) => job.priority).sort()).toEqual(["ahead", "exact"]);
+    expect(exacts.find((job) => job.priority === "ahead")?.key).toContain(deck.id);
+  });
+
+  it("tells the Worker each exact render's deadline at its slot, so one not started by then is dropped there, never rendered (R144)", async () => {
+    await mountArmed();
+    await place("chiavari-chair", 2, 1);
+    const [job] = renderer.exactRenders();
+    expect(renderer.deadlines.size, "no deadline before the slot is decided").toBe(0);
+    await frames(6);
+    const deadline = renderer.deadlines.get(job?.key ?? "");
+    expect(deadline, "sent at its slot").toBeDefined();
+    // Never answered: dropped at its slot + 45 ms, which the drop logs.
+    await frames(10);
+    const slotPerfMs = registry.drops[0]?.slotPerfMs ?? Number.NaN;
+    // The slot + 45 ms + at most a frame's present delay, an upper bound on its frame's lead.
+    expect(deadline).toBeGreaterThanOrEqual(slotPerfMs + 45);
+    expect(deadline).toBeLessThanOrEqual(slotPerfMs + 45 + 50);
+  });
+
+  it("logs a voice whose exact render the Worker dropped unrendered past its deadline as a miss, never ending it silently (R144)", async () => {
+    await mountArmed();
+    await place("chiavari-chair", 2, 1);
+    const [job] = renderer.exactRenders();
+    await frames(3);
+    if (job !== undefined) renderer.dropJob(job, "expired");
+    await settle();
+    await frames(10);
+    expect(plays()).toEqual([]);
+    expect(registry.drops.map((drop) => drop.drop)).toEqual(["too-late"]);
   });
 
   it("under reduced motion plays nothing until the render answers, then one voice at once (R84)", async () => {
     reduced = true;
     await mountArmed();
     await place("chiavari-chair", 2, 1);
-    expect(renderer.renders("exact")).toHaveLength(1);
+    expect(renderer.exactRenders()).toHaveLength(1);
     await frames(20);
     expect(plays()).toEqual([]);
     pass(30);
@@ -1156,7 +1225,7 @@ describe("a piece set down", () => {
     await frames(3);
     act(() => { releaseFurniture([chair.id]); });
     await settle();
-    const [exact] = renderer.renders("exact");
+    const [exact] = renderer.exactRenders();
     expect(exact?.input?.kind).toBe("settle");
     expect(exact?.input?.speed).toBeCloseTo(settleSpeedFor(1.2), 12);
     await answerAll();
@@ -1168,7 +1237,7 @@ describe("a piece set down", () => {
 
     // A resting hand sets it down 0.4 s on, its render answered at once; a later release has nothing to land.
     act(() => { carryFurniture([chair.id], 0.2, 0); });
-    await framesUntil(() => renderer.renders("exact").length === 2);
+    await framesUntil(() => renderer.exactRenders().length === 2);
     await answerAll();
     await frames(10);
     expect(plays()).toHaveLength(2);
@@ -1184,7 +1253,7 @@ describe("a piece set down", () => {
     await mountArmed();
     stand("staging-deck-6x4", 0, 0);
     await place("chiavari-chair", 0, 0);
-    const surfaces = renderer.renders("exact")[0]?.input?.surfaces ?? [];
+    const surfaces = renderer.exactRenders()[0]?.input?.surfaces ?? [];
     expect(surfaces.length).toBeGreaterThan(0);
     expect(surfaces.every((surface) => surface.kind === "stage-deck")).toBe(true);
   });
@@ -1207,7 +1276,7 @@ describe("a piece set down", () => {
     usePlacementStore.setState({ placedItems: [imported] });
     act(() => { dropInFurniture(imported.id); });
     await settle();
-    const [job] = renderer.renders("exact");
+    const [job] = renderer.exactRenders();
     expect(job).toBeDefined();
     expect(isFiniteDeep(job?.input)).toBe(true);
     await answerAll();
@@ -1227,7 +1296,7 @@ describe("many pieces", () => {
     await frames(3);
     act(() => { releaseFurniture(ids); });
     await settle();
-    expect(renderer.renders("exact")).toHaveLength(8);
+    expect(renderer.exactRenders()).toHaveLength(8);
     const built = vi.mocked(voiceInput).mock.calls.length;
     await answerAll();
     await frames(60);
@@ -1275,7 +1344,7 @@ describe("many pieces", () => {
     await mountArmed();
     await place("chiavari-chair", -2, 1);
     await place("chiavari-chair", 2, 1);
-    expect(renderer.renders("exact")).toHaveLength(2);
+    expect(renderer.exactRenders()).toHaveLength(2);
     await answerAll();
     await frames(8);
     expect(plays(), "the 45 ms gap holds the second").toHaveLength(1);
@@ -1303,7 +1372,7 @@ describe("many pieces", () => {
     act(() => { added = usePlacementStore.getState().fillSeatShortfall(10)?.addedIds ?? []; });
     expect(added.length, "seats added at the table").toBeGreaterThan(0);
     await settle();
-    const asked = renderer.renders("exact");
+    const asked = renderer.exactRenders();
     expect(asked.length).toBe(Math.min(added.length, 8));
     expect(asked.every((job) => added.some((id) => job.key.includes(`|${id}|`)))).toBe(true);
     await answerAll();
@@ -1317,7 +1386,7 @@ describe("many pieces", () => {
     let mostPending = 0;
     for (let i = 0; i < 10; i++) {
       await place("chiavari-chair", -6 + i * 1.2, 2);
-      mostPending = Math.max(mostPending, renderer.pending("exact").length);
+      mostPending = Math.max(mostPending, renderer.pendingExact().length);
       await answerAll();
       await frames(6);
     }
@@ -1340,7 +1409,7 @@ describe("a voice finished before its exact render answers (R125)", () => {
     await frames(3);
     act(() => { releaseFurniture([deck.id]); });
     await settle();
-    const [exact] = renderer.pending("exact");
+    const [exact] = renderer.pendingExact();
     expect(exact).toBeDefined();
     await frames(8);
     expect(plays().map((played) => played.voice.tap?.played)).toEqual(["variant"]);
@@ -1351,7 +1420,7 @@ describe("a voice finished before its exact render answers (R125)", () => {
   it.each(["the page hidden", "no clock"] as const)("cancels the queued exact render of a landing that cannot sound at its contact: %s", async (why) => {
     await mountArmed();
     await place("chiavari-chair", 2, 1);
-    const [exact] = renderer.pending("exact");
+    const [exact] = renderer.pendingExact();
     expect(exact).toBeDefined();
     if (why === "the page hidden") hiddenState.hidden = true;
     else registry.rate = null;
@@ -1363,7 +1432,7 @@ describe("a voice finished before its exact render answers (R125)", () => {
   it("cancels the queued exact render of a landing the room cannot hear at its contact", async () => {
     await mountArmed();
     await place("chiavari-chair", 2, 1);
-    const [exact] = renderer.pending("exact");
+    const [exact] = renderer.pendingExact();
     expect(exact).toBeDefined();
     vi.spyOn(SetDownRoom.prototype, "contact").mockReturnValueOnce(null);
     await frames(6);
@@ -1382,7 +1451,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
    */
   async function framesAnsweringInTurn(fromMs: number, workMs: number, count: number): Promise<void> {
     for (let i = 0; i < count; i++) {
-      renderer.renders("exact").forEach((job, k) => {
+      renderer.exactRenders().forEach((job, k) => {
         if (job.state === "pending" && now - fromMs >= (k + 1) * workMs) job.answer(workMs);
       });
       await settle();
@@ -1442,7 +1511,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     const ids = setStanding();
     await mountArmed();
     const fromMs = await letGo(ids);
-    expect(renderer.renders("exact")).toHaveLength(8);
+    expect(renderer.exactRenders()).toHaveLength(8);
     await framesAnsweringInTurn(fromMs, workMs, 90);
     expect(plays()).toHaveLength(8);
     expect(registry.drops).toEqual([]);
@@ -1457,7 +1526,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     const fromMs = now;
     act(() => { usePlacementStore.getState().placeTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 10); });
     await settle();
-    expect(renderer.renders("exact")).toHaveLength(8);
+    expect(renderer.exactRenders()).toHaveLength(8);
     await framesAnsweringInTurn(fromMs, workMs, 90);
     expect(plays()).toHaveLength(8);
     expect(registry.drops).toEqual([]);
@@ -1539,7 +1608,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       await arm();
       contact = firstContact();
       await letGo(ids);
-      const exact = renderer.renders("exact");
+      const exact = renderer.exactRenders();
       expect(exact).toHaveLength(8);
       for (const job of exact.slice(0, -1)) job.answer(8);
       await settle();
@@ -1571,7 +1640,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       pass(1_000);
       const contact = firstContact();
       await letGo(ids);
-      const exact = renderer.pending("exact");
+      const exact = renderer.pendingExact();
       expect(exact).toHaveLength(8);
       for (const job of exact.slice(0, -1)) job.answer(8);
       await settle();
@@ -1632,7 +1701,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       for (const chair of chairs) dropInFurniture(chair.id, 0.05, 0.3);
     });
     await settle();
-    expect(renderer.renders("exact")).toHaveLength(5);
+    expect(renderer.exactRenders()).toHaveLength(5);
     await answerAll();
     await framesUntil(() => touchdowns.has(round.id));
     // The main thread stalls: the chairs touch down well after the plan had them.
@@ -1733,7 +1802,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       landedInPlace: () => undefined,
     });
     await letGoInOrder(chairs.map((chair) => chair.id));
-    const asked = renderer.renders("exact");
+    const asked = renderer.exactRenders();
     await answerAll();
     await frames(30);
     stop();
@@ -1769,7 +1838,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
     const chairs = [-1, 0, 1].map((x) => stand("chiavari-chair", x, 2));
     await mountArmed();
     await letGoInOrder(chairs.map((chair) => chair.id));
-    const asked = renderer.renders("exact");
+    const asked = renderer.exactRenders();
     expect(asked).toHaveLength(3);
     await answerAll();
     await frames(30);
@@ -1906,7 +1975,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
           registry.clockEpoch += 1;
           resumedMs = now;
         }
-        renderer.renders("exact").forEach((job, k) => { if (job.state === "pending" && now - fromMs >= (k + 1) * 40) job.answer(40); });
+        renderer.exactRenders().forEach((job, k) => { if (job.state === "pending" && now - fromMs >= (k + 1) * 40) job.answer(40); });
         await settle();
         frame();
         await settle();
@@ -2073,7 +2142,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       await arm();
       const contact = firstContact();
       await letGoWithVariants(ids);
-      expect(renderer.pending("exact")).toHaveLength(8);
+      expect(renderer.pendingExact()).toHaveLength(8);
       await framesUntil(() => !Number.isNaN(contact.atMs()));
       contact.stop();
       now += lateMs;
@@ -2123,7 +2192,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       await arm();
       const contact = firstContact();
       await letGo(ids);
-      const exact = renderer.pending("exact");
+      const exact = renderer.pendingExact();
       expect(exact).toHaveLength(8);
       for (const job of exact.slice(1)) job.fail();
       exact[0]?.answer(8);
@@ -2149,7 +2218,7 @@ describe("a cascade's voices on a Worker running one job at a time (R105)", () =
       await arm();
       const contact = firstContact();
       await letGoWithVariants(ids);
-      const exact = renderer.pending("exact");
+      const exact = renderer.pendingExact();
       expect(exact).toHaveLength(8);
       await framesUntil(() => !Number.isNaN(contact.atMs()));
       contact.stop();
@@ -2214,7 +2283,7 @@ describe("a variant heard from where its piece lands (R104)", () => {
     await mountArmed();
     const ghosted = await chairVariantAt([-6, 0, -3]);
     const chair = await place("chiavari-chair", 6, 3);
-    const [exact] = renderer.pending("exact");
+    const [exact] = renderer.pendingExact();
     await frames(6);
     expect(plays()).toHaveLength(1);
     const variant = plays()[0]?.voice;
@@ -2276,7 +2345,7 @@ describe("a variant heard from where its piece lands (R104)", () => {
       camera.updateMatrixWorld();
     });
     await place("chiavari-chair", 3, 1);
-    const [exact] = renderer.pending("exact");
+    const [exact] = renderer.pendingExact();
     await frames(6);
     expect(plays()).toHaveLength(1);
     const landing = exact?.input?.direct.azimuthRad ?? Number.NaN;
@@ -2327,7 +2396,7 @@ describe("a variant heard from where its piece lands (R104)", () => {
     const pieces = [-0.8, 0, 0.8].flatMap((z) => [createPlacedItem(chair, -6, z), createPlacedItem(chair, 6, z)]);
     act(() => { usePlacementStore.getState().placeSetup(pieces); });
     await settle();
-    const exact = renderer.pending("exact");
+    const exact = renderer.pendingExact();
     expect(exact).toHaveLength(6);
     await frames(90);
     expect(plays()).toHaveLength(6);
@@ -2408,6 +2477,16 @@ describe("the room's tail", () => {
     act(() => { for (const listener of [...registry.settings]) listener(); });
     await settle();
     expect(renderer.halls(), "the hall has its impulse: not asked again").toHaveLength(1);
+  });
+
+  it("asks again for a tail the Worker dropped because its queue was full (R144)", async () => {
+    await mountArmed();
+    const [first] = renderer.tails();
+    if (first !== undefined) renderer.dropJob(first, "full");
+    await settle();
+    act(() => { for (const listener of [...registry.settings]) listener(); });
+    await settle();
+    expect(renderer.tails(), "asked again at the next chance").toHaveLength(2);
   });
 
   it("is rendered in the Worker at the context's rate on arming, then put on the room bus", async () => {
@@ -2495,7 +2574,7 @@ describe("a room heard as Trades Hall's surveyed room only in Trades Hall (R121)
     expect(tail?.rt).toEqual(plain.rt);
     expect(tail?.rt).not.toEqual(roomState(surveyed, []).rt);
     await place("chiavari-chair", 2, 1);
-    const surfaces = renderer.renders("exact")[0]?.input?.surfaces ?? [];
+    const surfaces = renderer.exactRenders()[0]?.input?.surfaces ?? [];
     expect(surfaces.length).toBeGreaterThan(0);
     expect(surfaces.every((surface) => surface.kind === "timber-on-slab"), "the unknown room's floor").toBe(true);
     await answerAll();
@@ -2635,7 +2714,7 @@ describe("the adaptive render policy (R100)", () => {
     act(() => { releaseFurniture([chair.id]); });
     await settle();
     expect(queued?.state, "queued: cancelled").toBe("cancelled");
-    expect(renderer.pending("exact")).toHaveLength(1);
+    expect(renderer.pendingExact()).toHaveLength(1);
     // The tail, then the chair's exact render, run and answer; so does any tail the room asks for as it settles.
     tail?.answer();
     renderer.runningJob?.answer();
@@ -2657,7 +2736,7 @@ describe("the adaptive render policy (R100)", () => {
     act(() => { releaseFurniture([second.id]); });
     await settle();
     expect(running?.state, "running: it is not cancelled").toBe("pending");
-    const [exact] = renderer.pending("exact");
+    const [exact] = renderer.pendingExact();
     expect(exact).toBeDefined();
     running?.answer(15);
     await settle();
@@ -2734,7 +2813,7 @@ describe("the adaptive render policy (R100)", () => {
     ghosted?.answer(15);
     await settle();
     await place("chiavari-chair", 2, 1);
-    expect(renderer.pending("exact")).toHaveLength(1);
+    expect(renderer.pendingExact()).toHaveLength(1);
     await frames(5);
     expect(plays()).toHaveLength(1);
     expect(plays()[0]?.voice.tap).toMatchObject({ played: "variant" });
@@ -2933,7 +3012,7 @@ describe("with the timeline recording, and snap on (R87)", () => {
     await mountWithBridge();
     act(() => { dropInFurniture(chair.id); });
     await settle();
-    expect(renderer.pending("exact")).toHaveLength(1);
+    expect(renderer.pendingExact()).toHaveLength(1);
     vi.mocked(configApi.getPublicConfig).mockResolvedValue(servedLayout([servedObject(CHAIR_ID, chair.catalogueItemId, 2, 1)]));
     await act(async () => { await useEditorStore.getState().loadConfiguration(LAYOUT_ID, false); });
     expect(at(CHAIR_ID)).toMatchObject({ x: 2, z: 1 });
@@ -3023,7 +3102,7 @@ describe("with the timeline recording, and snap on (R87)", () => {
     await frames(3);
     act(() => { releaseFurniture([chair.id]); });
     await settle();
-    expect(renderer.pending("exact")).toHaveLength(1);
+    expect(renderer.pendingExact()).toHaveLength(1);
     // ...and the answer gives it the server's id before it lands.
     act(() => { answers[0]?.(); });
     await settle();
@@ -3069,7 +3148,7 @@ describe("with the timeline recording, and snap on (R87)", () => {
     await settle();
     await frames(10);
     expect(renderer.renders("ahead").length).toBeGreaterThan(0);
-    expect(renderer.renders("exact")).toEqual([]);
+    expect(renderer.exactRenders()).toEqual([]);
     expect(plays()).toEqual([]);
   });
 });
@@ -3354,7 +3433,7 @@ describe("what fails in its listeners and its frame (M-4)", () => {
     const chair = catalogueId("chiavari-chair");
     act(() => { usePlacementStore.getState().placeSetup([createPlacedItem(chair, -2, 1), createPlacedItem(chair, 2, 1)]); });
     await settle();
-    expect(renderer.renders("exact")).toHaveLength(2);
+    expect(renderer.exactRenders()).toHaveLength(2);
     await answerAll();
     const fault = new Error("supports that cannot be read");
     vi.mocked(landingHeard).mockImplementationOnce(() => { throw fault; });

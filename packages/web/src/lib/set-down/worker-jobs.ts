@@ -1,17 +1,20 @@
 // ---------------------------------------------------------------------------
-// The set-down Worker's work (T-700, ruling R48): one job in, one answer out,
-// with the buffers to transfer. set-down.worker.ts is only its onmessage, so
-// this is tested in Node exactly as the Worker runs it.
+// The set-down Worker's work on one job (T-700, ruling R48): one job in, one
+// answer out, with the buffers to transfer. The Worker's queue
+// (worker-queue.ts, R144) chooses which job runs when, and posts the answers
+// back in batches; this is the work of the one it runs. Both are only wired up
+// by set-down.worker.ts, so each is tested in Node exactly as the Worker runs
+// it.
 //
 // It never throws: a job that fails its check (worker-protocol.ts) is refused
 // by name, and an engine that throws (an allocation that fails on a phone) is
-// answered as a refusal, so every job the client posts is answered once.
+// answered as a refusal, so every job the queue runs is answered once.
 // ---------------------------------------------------------------------------
 
 import { renderHallImpulse } from "../planner-sound-render.js";
 import { renderSetDown } from "./render.js";
 import { renderRoomTail, type Stereo } from "./tail.js";
-import { isSetDownJob, setDownJobProblem, type SetDownAnswer, type SetDownJob, type SetDownRefusal } from "./worker-protocol.js";
+import { isSetDownJob, refusalOf, setDownJobProblem, type SetDownAnswer, type SetDownJob } from "./worker-protocol.js";
 
 export interface SetDownJobResult {
   readonly answer: SetDownAnswer;
@@ -19,7 +22,7 @@ export interface SetDownJobResult {
   readonly transfer: ArrayBuffer[];
 }
 
-/** Renders `data`, a message from the client, or says why it cannot. Never throws. */
+/** Renders `data`, a job the queue runs (or anything else), or says why it cannot. Never throws. */
 export function runSetDownJob(data: unknown): SetDownJobResult {
   try {
     if (!isSetDownJob(data)) return refuse(data, setDownJobProblem(data) ?? "the job is malformed");
@@ -84,21 +87,9 @@ function ownBuffer(channel: Float32Array, taken: ArrayBuffer | null): ArrayBuffe
   return channel.slice().buffer;
 }
 
-/** A refusal of `data`, carrying its kind and id where it has them. Reading them cannot throw out of here. */
+/** A refusal of `data`, carrying its kind and id where it has them (refusalOf), with nothing to transfer. */
 function refuse(data: unknown, error: string): SetDownJobResult {
-  let kind: SetDownRefusal["kind"] = null;
-  let id: number | null = null;
-  try {
-    if (typeof data === "object" && data !== null && !Array.isArray(data)) {
-      const named: unknown = Reflect.get(data, "kind");
-      const numbered: unknown = Reflect.get(data, "id");
-      if (named === "render" || named === "tail" || named === "hall") kind = named;
-      if (typeof numbered === "number" && Number.isSafeInteger(numbered)) id = numbered;
-    }
-  } catch {
-    // A job whose kind or id cannot even be read is answered with neither.
-  }
-  return { answer: { kind, id, ok: false, error }, transfer: [] };
+  return { answer: refusalOf(data, error), transfer: [] };
 }
 
 function describe(error: unknown): string {
