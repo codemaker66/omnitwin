@@ -46,15 +46,22 @@ vi.mock("@sentry/node", () => ({
   captureException: sdk.captureException,
 }));
 
-/** The templates this suite makes fail, by the name the error gives. */
-const failing = vi.hoisted(() => new Set<string>());
+/** The templates this suite makes fail, by the name the error gives; and those
+ *  whose failure is an error that cannot even be read (its message getter
+ *  throws, so the log's error serializer throws on it). */
+const failing = vi.hoisted(() => ({ named: new Set<string>(), unreadable: new Set<string>() }));
 
 vi.mock("../services/email-templates.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/email-templates.js")>();
+  function unreadableError(): Error {
+    const error = new Error("TEST ONLY");
+    Object.defineProperty(error, "message", { get(): string { throw new Error("TEST ONLY: this error cannot be read"); } });
+    return error;
+  }
   function failable<A extends unknown[], R>(name: string, render: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
-    return (...args: A) => failing.has(name)
-      ? Promise.reject(new Error(`TEST ONLY: the ${name} email could not be rendered`))
-      : render(...args);
+    return (...args: A) => failing.unreadable.has(name) ? Promise.reject(unreadableError())
+      : failing.named.has(name) ? Promise.reject(new Error(`TEST ONLY: the ${name} email could not be rendered`))
+        : render(...args);
   }
   return {
     ...actual,
@@ -143,7 +150,8 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
   }, 120_000);
 
   beforeEach(() => {
-    failing.clear();
+    failing.named.clear();
+    failing.unreadable.clear();
     sdk.captureException.mockReset();
     sdk.captureException.mockImplementation(() => "test-only-event");
   });
@@ -242,7 +250,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
   }
 
   it("keeps the enquiry and answers 201 when the guest's acknowledgement cannot be rendered; the team is still emailed", async () => {
-    failing.add("acknowledgement");
+    failing.named.add("acknowledgement");
     const payload = asked("acknowledgement");
     const response = await enquire(payload);
 
@@ -266,7 +274,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
   }, 60_000);
 
   it("keeps the enquiry and answers 201 when even the report of its failed acknowledgement throws", async () => {
-    failing.add("acknowledgement");
+    failing.named.add("acknowledgement");
     sdk.captureException.mockImplementationOnce(() => { throw new TypeError("TEST ONLY: the monitoring call threw"); });
     const payload = asked("report-throws");
     const response = await enquire(payload);
@@ -282,7 +290,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
   }, 60_000);
 
   it("keeps the enquiry and answers 201 when the team's email cannot be rendered; the guest is still acknowledged", async () => {
-    failing.add("team");
+    failing.named.add("team");
     const payload = asked("team");
     const response = await enquire(payload);
 
@@ -313,7 +321,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
        VALUES ($1, $2, $3, 'under_review', 'TEST ONLY Decision Guest', $4, $5, 'wedding', '2027-06-12')`,
       [enquiryId, venue, room, guest, guest],
     );
-    failing.add(template);
+    failing.named.add(template);
 
     const response = await server.inject({
       method: "POST", url: `/enquiries/${enquiryId}/transition`,
@@ -341,5 +349,57 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     const everything = logged.join("\n").toLowerCase();
     expect(everything).not.toContain(guest);
     expect(everything).not.toContain("test only decision note");
+  }, 60_000);
+
+  // An error that cannot be read (its message getter throws) makes the log's
+  // error serializer throw. The report goes first and the log line is guarded,
+  // so the answer is still the stored write's, and the failure still reported.
+
+  /** Every report error monitoring was handed, with nothing read of the error but its kind. */
+  function reportKinds(): { isError: boolean; tags: Readonly<Record<string, string>> }[] {
+    return sdk.captureException.mock.calls.map(([error, hint]) => ({ isError: error instanceof Error, tags: hint.tags }));
+  }
+
+  it("keeps the enquiry and answers 201 with one report when its acknowledgement fails with an error that cannot be read", async () => {
+    failing.unreadable.add("acknowledgement");
+    const payload = asked("unreadable");
+    const response = await enquire(payload);
+
+    expect(response.statusCode, response.body).toBe(201);
+    const kept = await storedFrom(String(payload.email));
+    expect(kept.map((row) => row.state)).toEqual(["submitted"]);
+    const enquiryId = kept[0]?.id ?? "";
+    expect(reportKinds(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
+      isError: true, tags: { "enquiry.event": "enquiry.acknowledgement_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
+    }]);
+    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-new:(id):fallback": "sent" });
+  }, 60_000);
+
+  it("records the decision and answers 200 with one report when its email fails with an error that cannot be read", async () => {
+    const enquiryId = randomUUID();
+    await pool.query(
+      `INSERT INTO enquiries (id, venue_id, space_id, state, name, email, guest_email, event_type, preferred_date)
+       VALUES ($1, $2, $3, 'under_review', 'TEST ONLY Decision Guest', $4, $5, 'wedding', '2027-06-12')`,
+      [enquiryId, venue, room, `test-only-email-failure-decision-unreadable-${run}@example.test`,
+        `test-only-email-failure-decision-unreadable-${run}@example.test`],
+    );
+    failing.unreadable.add("approved");
+
+    const response = await server.inject({
+      method: "POST", url: `/enquiries/${enquiryId}/transition`,
+      headers: { authorization: `Bearer ${JSON.stringify({ id: staff, email: `test-only-email-failure-staff-${run}@example.test`,
+        role: "staff", platformRole: "none", venueId: venue })}` },
+      payload: { status: "approved", from: "under_review" },
+    });
+
+    expect(response.statusCode, response.body).toBe(200);
+    const { rows: history } = await pool.query<{ to_status: string }>(
+      "SELECT to_status FROM enquiry_status_history WHERE enquiry_id = $1", [enquiryId],
+    );
+    expect(history).toEqual([{ to_status: "approved" }]);
+    expect(reportKinds(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
+      isError: true,
+      tags: { "enquiry.event": "enquiry.decision_email_failed", "enquiry.id": enquiryId, "enquiry.venue": venue, "enquiry.status": "approved" },
+    }]);
   }, 60_000);
 });

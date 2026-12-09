@@ -40,7 +40,7 @@ import {
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
-import { captureBackgroundError } from "../observability/sentry.js";
+import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { emit as emitEvent } from "../observability/event-bus.js";
 import {
@@ -342,11 +342,9 @@ function fireEmail(
 /**
  * A review email that did not go: one report and one error line, named by
  * the event and the email's key. The route adds no address and none of the
- * email's words; the error goes under `err`, so its own text is written as
- * the log's error serializer leaves it. The report goes first: it never
- * throws, and with a log that cannot be written it is the one channel left.
- * A throwing logger is caught here: the throw would leave the very rejection
- * the caller's handler prevents.
+ * email's words. Reported first, then logged under a guard
+ * (reportFailureAfterWrite): neither may throw, as a throw here would leave
+ * the very rejection the caller's handler prevents.
  */
 function reportEmailFailure(
   logger: FastifyBaseLogger,
@@ -354,12 +352,12 @@ function reportEmailFailure(
   idempotencyKey: string,
   err: unknown,
 ): void {
-  captureBackgroundError(err, { "email.event": event, "email.key": idempotencyKey });
-  try {
-    logger.error({ event, idempotencyKey, err }, event);
-  } catch {
-    // The log cannot be written; the report above has it.
-  }
+  reportFailureAfterWrite(logger, err, {
+    event,
+    message: event,
+    fields: { idempotencyKey },
+    tags: { "email.event": event, "email.key": idempotencyKey },
+  });
 }
 
 // ---------------------------------------------------------------------------
