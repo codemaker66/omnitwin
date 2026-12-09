@@ -1,4 +1,4 @@
-import { useMemo, type ChangeEvent, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { CircleDollarSign } from "lucide-react";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -30,7 +30,58 @@ import { parsePoundsToMinor, formatMinorAsCurrency } from "../../../lib/money-in
 // → canReadInternalEventData). Exact integer-pence arithmetic throughout.
 // ---------------------------------------------------------------------------
 
-/** An editable pounds rate field bound to integer minor units in the store. */
+/** Integer minor units as the field shows them: "750", "42.50". */
+function minorAsPoundsText(minor: number): string {
+  return (minor / 100).toFixed(2).replace(/\.00$/u, "");
+}
+
+/** Whole pounds in full thousands form, "2,800" or "1,250.50" ("2,800." too,
+ *  while the pence are still to come). */
+const FULL_THOUSANDS = /^\d{1,3}(?:,\d{3})+(?:\.\d{0,2})?$/u;
+
+/** Every character that can be no part of a figure. */
+const NOT_OF_A_FIGURE = /[^\d.,£\s]/gu;
+
+/**
+ * The pence a rate field's text stands for, or null when it stands for none.
+ * Empty text is 0; text with no digit stands for none. Otherwise every
+ * character that can be no part of a figure (anything but digits, points,
+ * commas, pound signs and spaces) is dropped, as a stray key ("2800#") or a
+ * word ("2800 + VAT"). Then one leading "£" is dropped, and a second "£"
+ * stands for none. Commas are read only in full thousands form ("2,800");
+ * any other comma, or a space inside the figure, stands for none. A leading
+ * point is read as "0." (".5" is 50 pence); whole pounds with one trailing
+ * point ("42.") are those pounds; anything else is the pounds parser's to
+ * read, so the field and the parser cannot drift apart.
+ */
+function rateFieldMinor(text: string): number | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return 0;
+  if (!/\d/u.test(trimmed)) return null;
+  const kept = trimmed.replace(NOT_OF_A_FIGURE, "").trim();
+  const bare = kept.startsWith("£") ? kept.slice(1).trim() : kept;
+  if (bare.startsWith("£")) return null;
+  const plain = FULL_THOUSANDS.test(bare) ? bare.replace(/,/gu, "") : bare;
+  if (plain.includes(",")) return null;
+  const figure = plain.startsWith(".") ? `0${plain}` : plain;
+  const read = parsePoundsToMinor(figure);
+  if (read !== null || !figure.endsWith(".")) return read;
+  const pounds = figure.slice(0, -1);
+  return pounds.includes(".") ? null : parsePoundsToMinor(pounds);
+}
+
+/**
+ * An editable pounds rate field bound to integer minor units in the store.
+ * While it is being edited it shows exactly what the person typed and never
+ * refuses a key, because a refused key puts the old figure back for the next
+ * keys to land on. The rate only ever changes to an amount the whole text
+ * stands for: each change that stands for one sets the store to it. One that
+ * stands for none marks the field invalid and puts the rate back to what it
+ * was when the edit began, unless the rate has been changed elsewhere since
+ * the edit last set it, which is then left alone. The typed text is shown
+ * while it stands for no amount or for exactly the stored amount; otherwise,
+ * and once the field is left, the field shows the stored amount.
+ */
 function RateField({
   label, minor, onMinor, testId,
 }: {
@@ -39,15 +90,28 @@ function RateField({
   readonly onMinor: (minor: number) => void;
   readonly testId: string;
 }): ReactElement {
+  const [typed, setTyped] = useState<string | null>(null);
+  /** The rate when this edit began, and the last rate the edit set. */
+  const edit = useRef<{ readonly began: number; lastSet: number | null } | null>(null);
   const onChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const raw = event.target.value.trim();
-    if (raw === "") {
-      onMinor(0);
-      return;
+    setTyped(event.target.value);
+    const current = edit.current ?? { began: minor, lastSet: null };
+    edit.current = current;
+    const next = rateFieldMinor(event.target.value);
+    if (next !== null) {
+      onMinor(next);
+      current.lastSet = next;
+    } else if (current.lastSet === null || current.lastSet === minor) {
+      onMinor(current.began);
+      current.lastSet = current.began;
     }
-    const parsed = parsePoundsToMinor(raw);
-    if (parsed !== null) onMinor(parsed);
   };
+  const leave = (): void => {
+    setTyped(null);
+    edit.current = null;
+  };
+  const typedMinor = typed === null ? null : rateFieldMinor(typed);
+  const showTyped = typed !== null && (typedMinor === null || typedMinor === minor);
   return (
     <label className="lens-panel__field lens-panel__field--inline">
       <span className="lens-panel__field-label">{label}</span>
@@ -55,8 +119,10 @@ function RateField({
         className="lens-panel__input"
         type="text"
         inputMode="decimal"
-        value={String(minor / 100)}
+        value={showTyped ? typed : minorAsPoundsText(minor)}
+        aria-invalid={showTyped && typedMinor === null ? true : undefined}
         onChange={onChange}
+        onBlur={leave}
         data-testid={testId}
         aria-label={label}
       />
