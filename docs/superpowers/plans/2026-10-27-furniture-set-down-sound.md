@@ -1263,6 +1263,11 @@ This task does not wait on the gate.
     - If it is heard, the remedy is a follow-up, not built now: a variant kept in two parts (a mono direct sound and stereo reflections, about 1.5 times the memory), so that only the direct sound moves.
   - Variants are a fallback by design.
 
+- **The room's venue and #544 (R121, R158, 9 Dec 2026).** #485 hears a room as one of Trades Hall's six surveyed rooms by its slug, and only while its venue is Trades Hall or still being read. #544 chooses Trades Hall's hand-authored geometry by the room's NAME, which a venue can edit (`roomGeometries[space.name]`, `packages/web/src/data/room-geometries.ts` at #544's head 3006d372). Passing #544's venue flag to set-down-room's two `resolveRoomGeometry` calls is therefore not enough: a room named "Grand Hall" with the slug `main-hall`, whose venue read answers false after the driver started, would keep the dome and features for the session, because the reset keys on the slug. Whichever of #485 and #544 lands second must:
+  1. pass the venue at `set-down-room.ts`'s two `resolveRoomGeometry` calls (the constructor and `setSpace`);
+  2. widen `spaceKeyOf`'s `:plain` predicate to `venue === false && (isRoomSlug(space.slug) || Object.hasOwn(roomGeometries, space.name))`, so the space key, and with it the reset (variants cleared, jobs cancelled, geometry resolved again), also flips when the room's name maps to hand-authored geometry;
+  3. add to `SetDownSound.test.tsx` the ruled walls assertion for another venue's Grand Hall (no hand-authored geometry), and a flip-table case for a room named "Grand Hall" with the slug `main-hall` (null, then false: it starts again);
+  4. measure R106 again.
 
 ## PR 4: live, checked and written down
 
