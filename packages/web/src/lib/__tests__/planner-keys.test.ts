@@ -403,15 +403,60 @@ describe("the arrows held down", () => {
     expect(arrowKeyHeld(), "the arrow, then Command").toBe(false);
   });
 
-  it("forgets the arrows when the listener goes, so none is left held for the next planner", () => {
+  it("forgets the arrows when the listener goes, and hears none until it listens again", () => {
     const stop = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    track(stop);
     down("ArrowDown");
     expect(arrowKeyHeld()).toBe(true);
     stop();
     expect(hasPlannerKeyListener()).toBe(false);
     expect(arrowKeyHeld(), "nothing listens, nothing is held").toBe(false);
+    down("ArrowLeft");
     listen();
-    expect(arrowKeyHeld(), "the next listener starts with none").toBe(false);
+    expect(arrowKeyHeld(), "an arrow pressed while nothing listened is not kept").toBe(false);
+  });
+
+  it("leaves out an arrow on a select, a picker or a suggestion list: its own popup may take the keyup", () => {
+    listen();
+    const fields: HTMLElement[] = [document.createElement("select")];
+    for (const type of ["date", "datetime-local", "month", "time", "week", "color"]) {
+      const picker = document.createElement("input");
+      picker.type = type;
+      fields.push(picker);
+    }
+    const suggesting = document.createElement("input");
+    suggesting.setAttribute("list", "names");
+    fields.push(suggesting);
+    for (const field of fields) {
+      document.body.append(field);
+      down("ArrowDown", {}, field);
+      expect(arrowKeyHeld(), `${field.tagName.toLowerCase()} ${field.getAttribute("type") ?? field.getAttribute("list") ?? ""}`).toBe(false);
+    }
+    const text = document.createElement("input");
+    document.body.append(text);
+    down("ArrowDown", {}, text);
+    expect(arrowKeyHeld(), "a caret's arrow still counts").toBe(true);
+  });
+
+  it("passes over a key event that carries no key or code, as Chrome's autofill sends: nothing throws, nothing is held", () => {
+    listen();
+    // A binding let go by the key's name, as Walk's are: its release reads the keyup's key.
+    track(registerKeyBindings([{ keys: [{ key: "w" }], run: () => undefined, release: () => undefined, repeat: true }]));
+    const errors: unknown[] = [];
+    const heard = (event: ErrorEvent): void => { errors.push(event.error); };
+    window.addEventListener("error", heard);
+    try {
+      const field = document.createElement("input");
+      document.body.append(field);
+      expect(() => {
+        field.dispatchEvent(new Event("keydown", { bubbles: true }));
+        field.dispatchEvent(new Event("keyup", { bubbles: true }));
+      }).not.toThrow();
+      expect(errors, "no listener threw").toEqual([]);
+      expect(arrowKeyHeld()).toBe(false);
+    } finally {
+      window.removeEventListener("error", heard);
+    }
   });
 });
 

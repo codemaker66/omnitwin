@@ -7,8 +7,8 @@ The pan-bounds tests (`components/__tests__/CameraRig.pan-bounds.test.tsx`) driv
 the real three-stdlib controls with real pointer events: the pans, the glides over
 a coast and the recovery with someone on the camera. `CameraRig.showcase.test.tsx`
 and `CameraRig.flow-recovery.test.tsx` run the same real controls, without pointer
-events, for the recovery's owners and framing. The arrow keys held down are kept,
-and tested, in `lib/planner-keys.ts`.
+events, for the recovery's owners and framing. The arrow keys held down are kept
+in `lib/planner-keys.ts` and tested in `lib/__tests__/planner-keys.test.ts`.
 
 ## Every pan is held within the room
 
@@ -23,21 +23,22 @@ glide, a tour, the hall's stage, the opening, a restore) is never held, so a
 target code leaves outside the bounds stays there; a pan may bring it back
 towards the room but carry it no further out (T-724).
 
-## Code that takes the camera starts clean
+## What drains a coast when it takes the camera
 
 `update()` applies whatever an earlier drag or turn left coasting, whether or not
 the controls are on. These takeovers drain that coast first (`drainOrbitCoast`, or
 the same three lines): a glide on its first frame, a room's opening, Walk's exit
 before it gives back the planner's view, the hall's stage (`HallStage.tsx`), the
-tour (`applyCameraTourPose`) and the capture's recovery. A glide's first frame and
-a room's opening also drop the wheel's own zoom coast, which would otherwise carry
-on after a glide that lands at once (under reduced motion). Not yet the others:
-Flow's planning ease and a focus from the minimap move the camera over a coast
-(T-831), and a frozen layout preview or the Grand Assembly's show hands the camera
-back with whatever was coasting. A saved view's glide begins inside the rig's own frame, which
-reads the bookmark store again once the glide has begun, so that frame draws the
-glide's start rather than one more step of the controls or of a glide it replaced
-(T-806).
+tour and a frozen layout preview as it begins (`applyCameraTourPose`), and the
+capture's recovery. A glide's first frame and a room's opening also drop the
+wheel's own zoom coast, which would otherwise carry on after a glide that lands at
+once (under reduced motion). Not yet the others (T-831): Flow's planning ease and a
+focus from the minimap move the camera over a coast, and the Grand Assembly's show
+hands the camera back with whatever drag or turn was still coasting as it began
+(the rig's suspension drops only the wheel's zoom). A saved view's glide begins
+inside the rig's own frame, which reads the bookmark store again once the glide
+has begun, so that frame draws the glide's start rather than one more step of the
+controls or of a glide it replaced (T-806).
 
 ## Who owns the camera
 
@@ -89,8 +90,9 @@ room stands in for it and the rig recovers once:
 
 The capture-failure report of 7 September 2026
 (`docs/reports/t596-capture-failure-recovery-2026-09-07.md`, its 20:20 UTC camera
-paragraph) placed the overview whenever no other owner held the camera, whatever a
-hand was doing or wherever the camera had moved; this note replaces that for a
-camera someone has taken. On production, captures load in the planner only for the Grand
-Hall's device-day cuts named by `?splatBundle=` (`lib/splat-access.ts`), so only
-those can fail there.
+paragraph and the Flow follow-up after it) already left the camera to Model, Flow,
+saved references, glides and tours, and placed the overview once Walk or a frozen
+preview gave the camera back, whatever a hand was doing or wherever the camera had
+moved; this note replaces that for a camera someone has taken. On production,
+captures load in the planner only for the Grand Hall's device-day cuts named by
+`?splatBundle=` (`lib/splat-access.ts`), so only those can fail there.

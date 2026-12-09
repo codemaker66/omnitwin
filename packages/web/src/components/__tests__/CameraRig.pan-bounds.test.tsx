@@ -846,10 +846,13 @@ describe("a capture that fails in a wide window (T-806)", () => {
     const ordinary = computeDistanceLimits(dimensions).maxDistance;
     expect(goal.distance * 1.05, "in this window the ordinary reach is the longer").toBeLessThan(ordinary);
     const LEFT_PRESS: PointerInit = { pointerId: 3, pointerType: "mouse", button: 0, buttons: 1 };
+    const at = camera().position.clone();
     act(() => { canvas().dispatchEvent(pointer("pointerdown", LEFT_PRESS, 800, 500)); });
     try {
       rerender(<CameraRig dimensions={dimensions} smoothControls captureUnavailableKey="room:failed" />);
+      expect(camera().position.distanceTo(at), "a hand is on it: the camera stays").toBeLessThan(1e-9);
       expect(controls().maxDistance, "the ordinary reach stands").toBe(ordinary);
+      expect(camera().far, "and the planner's far plane, which already takes the overview in").toBe(200);
     } finally {
       act(() => { window.dispatchEvent(pointer("pointerup", { ...LEFT_PRESS, buttons: 0 }, 800, 500)); });
     }
