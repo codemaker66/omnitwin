@@ -430,6 +430,36 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(marked).toEqual([]);
   });
 
+  it("judges the whole text on Enter: text still on its way to a figure is then marked, and the next key judges it again", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+    typeOver(field, "2,80", hire);
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field.value).toBe("2,80");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByTestId("cost-room-hire-unread").id);
+    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+    expect(hire()).toBe(75000);
+    fireEvent.change(field, { target: { value: "2,8" } });
+    expect(field.getAttribute("aria-invalid"), "a change judges the new text as it is typed").toBeNull();
+    fireEvent.change(field, { target: { value: "2,80" } });
+    fireEvent.change(field, { target: { value: "2,800" } });
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(hire()).toBe(280000);
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field.getAttribute("aria-invalid"), "a figure it reads is never marked").toBeNull();
+
+    for (const entered of ["45p", "12:30", "£"]) {
+      fireEvent.change(field, { target: { value: entered } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(field.getAttribute("aria-invalid"), entered).toBe("true");
+      expect(field.value, entered).toBe(entered);
+      expect(hire(), entered).toBe(75000);
+    }
+  });
+
   it("forgets where an edit began once the field is left", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");

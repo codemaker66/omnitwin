@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
+import { useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement } from "react";
 import { CircleDollarSign } from "lucide-react";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -121,6 +121,8 @@ function unreadRateWords(minor: number): string {
  * its way to a figure (isFigureInProgress: "2,8", "£", "45p") is not marked,
  * so typing a good figure never flashes the mark; it still counts no amount,
  * so the totals keep the rate the edit began with, as for any unread text.
+ * Enter says the text is done: it is then judged whole and marked if unread,
+ * until the next change.
  */
 function RateField({
   label, minor, onMinor, testId,
@@ -131,11 +133,14 @@ function RateField({
   readonly testId: string;
 }): ReactElement {
   const [typed, setTyped] = useState<string | null>(null);
+  /** Whether the person has said the text is done (Enter), so it is judged whole. */
+  const [judged, setJudged] = useState(false);
   const unreadId = useId();
   /** The rate when this edit began, and the last rate the edit set. */
   const edit = useRef<{ readonly began: number; lastSet: number | null } | null>(null);
   const onChange = (event: ChangeEvent<HTMLInputElement>): void => {
     setTyped(event.target.value);
+    setJudged(false);
     const current = edit.current ?? { began: minor, lastSet: null };
     edit.current = current;
     const next = rateFieldMinor(event.target.value);
@@ -149,11 +154,15 @@ function RateField({
   };
   const leave = (): void => {
     setTyped(null);
+    setJudged(false);
     edit.current = null;
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === "Enter") setJudged(true);
   };
   const typedMinor = typed === null ? null : rateFieldMinor(typed);
   const showTyped = typed !== null && (typedMinor === null || typedMinor === minor);
-  const unread = showTyped && typedMinor === null && !isFigureInProgress(typed);
+  const unread = showTyped && typedMinor === null && (judged || !isFigureInProgress(typed));
   return (
     <>
       <label className="lens-panel__field lens-panel__field--inline">
@@ -166,6 +175,7 @@ function RateField({
           aria-invalid={unread ? true : undefined}
           aria-describedby={unread ? unreadId : undefined}
           onChange={onChange}
+          onKeyDown={onKeyDown}
           onBlur={leave}
           data-testid={testId}
           aria-label={label}
