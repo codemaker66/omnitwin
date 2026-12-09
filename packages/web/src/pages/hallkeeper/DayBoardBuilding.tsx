@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   BUILDING_CHECK_LABEL_MAX,
   BUILDING_CHECKS_MAX,
@@ -607,9 +607,11 @@ export function BuildingSection({
   // Last night's lock-up stands here only while it is not done.
   const lastNightLockup = lastNightDay === null ? [] : onList(lastNightDay.lockup);
   const lastNightOpen = lastNightLockup.some((check) => check.mark === null);
-  // When it is done, the board says so and keeps the keyboard in the section.
+  // When it is done, the board says so and keeps the keyboard in the section,
+  // in the same commit that takes last night's list away, so no frame shows the
+  // list gone without the words, or the keyboard on the document.
   const wasOpen = useRef(lastNightOpen);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const was = wasOpen.current;
     wasOpen.current = lastNightOpen;
     if (!was || lastNightOpen || lastNightDay === null) return;

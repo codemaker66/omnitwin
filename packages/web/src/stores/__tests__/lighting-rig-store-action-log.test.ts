@@ -7,6 +7,7 @@ import {
 } from "../lighting-rig-store.js";
 import { useActionLogStore } from "../action-log-store.js";
 import { useAuthStore } from "../auth-store.js";
+import { useEditorStore } from "../editor-store.js";
 
 // G4 Slice 2: the lighting rig emits Actions. The rig has no undo surface
 // today — these records are pure audit (and the inverses make a future
@@ -38,6 +39,34 @@ beforeEach(() => {
   useLightingRigStore.setState({ counts: { ...DEFAULT_RIG_COUNTS }, imported: [] });
   useActionLogStore.getState().reset();
   useActionLogStore.getState().beginLog("cfg-rig-test");
+});
+
+// Audit web-lib-state-6: the rig is saved nowhere and a plan opens with an
+// empty one, so a rig put in for one layout must not feed the next layout's
+// Costs, Power and Rigging lenses when it opens in the same tab. Emptying it
+// then is no one's change, so nothing is logged against either layout.
+describe("the rig and the layout it was put in", () => {
+  it("empties when another layout opens, and logs nothing", () => {
+    useEditorStore.setState({ configId: "cfg-rig-a" });
+    useLightingRigStore.getState().setCount("wash", 12);
+    useLightingRigStore.getState().addImportedFixture(SPEC, 2);
+    useActionLogStore.getState().reset();
+    useActionLogStore.getState().beginLog("cfg-rig-b");
+
+    useEditorStore.setState({ configId: "cfg-rig-b" });
+    expect(useLightingRigStore.getState().counts).toEqual(DEFAULT_RIG_COUNTS);
+    expect(useLightingRigStore.getState().imported).toEqual([]);
+    expect(loggedIntents()).toEqual([]);
+    useEditorStore.getState().reset();
+  });
+
+  it("stays as it is while the same layout stays open", () => {
+    useEditorStore.setState({ configId: "cfg-rig-a" });
+    useLightingRigStore.getState().setCount("wash", 12);
+    useEditorStore.setState({ configId: "cfg-rig-a", isDirty: true });
+    expect(useLightingRigStore.getState().counts.wash).toBe(12);
+    useEditorStore.getState().reset();
+  });
 });
 
 describe("lighting rig actions", () => {
