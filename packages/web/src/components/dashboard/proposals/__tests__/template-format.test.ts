@@ -639,15 +639,29 @@ describe("a rate for particular dates in place of the template's entry", () => {
     expect(added.draft.lines).toHaveLength(2);
     expect(added.summary).toBe("Added Grand Hall wedding's 2 lines.");
 
-    // The dated rate saved beside them is one of those charges, whichever line comes first.
-    for (const lines of [
-      [priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(HOGMANAY, "Grand Hall — Evening, Hogmanay", "flat_rate", 1)],
-      [priceList(HOGMANAY, "Grand Hall — Evening, Hogmanay", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1)],
-    ]) {
+    // The dated rate saved beside them is one of those charges, whichever line
+    // comes first; the dated rate saved twice beside the everyday one is two.
+    const E = priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1);
+    const D = priceList(HOGMANAY, "Grand Hall — Evening, Hogmanay", "flat_rate", 1);
+    for (const lines of [[E, E, D], [D, E, E], [E, D, D], [D, D, E]]) {
       const withDated = applyTemplate(template({ message: "", lines }), dated, NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
       expect(withDated.draft.lines.map((line) => line.description)).toEqual(["Grand Hall — Evening, Hogmanay", "Grand Hall — Evening, Hogmanay"]);
       expect(withDated.summary).toBe("Started from Grand Hall wedding: 2 of its 3 lines.");
     }
+  });
+
+  it("adds the dated rate once when it takes the place of two different everyday entries the template holds", () => {
+    const MEMBERS = "00000000-0000-4000-8000-0000000000b3";
+    const members = rule({ ...everyday, id: MEMBERS, name: "Grand Hall — Evening, members" });
+    const both = template({
+      message: "",
+      lines: [priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1), priceList(MEMBERS, "Grand Hall — Evening, members", "flat_rate", 1)],
+    });
+    const applied = applyTemplate(both, [everyday, members, hogmanay, DINNER_RULE], NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+    expect(applied.draft.lines.map((line) => line.description)).toEqual(["Grand Hall — Evening, Hogmanay"]);
+    // On an ordinary date they are two charges.
+    const ordinary = applyTemplate(both, [everyday, members, hogmanay, DINNER_RULE], { ...EVENT, eventDate: "2026-12-30" }, EMPTY_DRAFT, "replace", nameOfRoom);
+    expect(ordinary.draft.lines.map((line) => line.description)).toEqual(["Grand Hall — Evening", "Grand Hall — Evening, members"]);
   });
 
   it("prices the everyday rate, and says nothing of the dated one, on an ordinary date", () => {
