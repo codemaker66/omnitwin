@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { StrictMode, type ReactElement } from "react";
+import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
-import type { Configuration } from "../api/configurations.js";
+import type { BatchObjectInput, BatchSaveResponse, Configuration } from "../api/configurations.js";
 import type { Space, Venue } from "../api/spaces.js";
 
 // The /plan start-up chain: tracked-draft lookups run beside the venue and
@@ -26,6 +26,10 @@ vi.mock("../components/editor/EventDetailsPanel.js", () => ({ EventDetailsPanel:
 vi.mock("../components/truth/TruthModeIndicator.js", () => ({ TruthModeIndicator: () => null }));
 vi.mock("../hooks/use-media-query.js", () => ({ useIsCoarsePointer: () => false, useIsNarrowViewport: () => false }));
 vi.mock("../api/configuration-conflict.js", () => ({ parseRevisionConflict: vi.fn(() => null) }));
+// A signed-in layout closed with changes sends its action log's tail as it goes.
+vi.mock("../api/action-log.js", () => ({
+  postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })),
+}));
 vi.mock("../api/configurations.js", () => ({
   getPublicConfig: vi.fn(),
   getConfig: vi.fn(),
@@ -40,7 +44,7 @@ const configApi = vi.mocked(await import("../api/configurations.js"));
 const spacesApi = vi.mocked(await import("../api/spaces.js"));
 const { EditorPage } = await import("../pages/EditorPage.js");
 const { useAuthStore } = await import("../stores/auth-store.js");
-const { useEditorStore } = await import("../stores/editor-store.js");
+const { editorToBatch, onPlannerDraftStorageChange, useEditorStore } = await import("../stores/editor-store.js");
 
 const venue: Venue = { id: "venue-trades", name: "Trades Hall", slug: "trades-hall", address: "85 Glassford Street", logoUrl: null, brandColour: null };
 function room(id: string, slug: string, name: string): Space {
@@ -362,5 +366,287 @@ describe("a signed-in person coming back to /plan", () => {
     renderPlanner();
     await waitFor(() => { expect(location()).toBe("/plan/created"); });
     expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The start-up above ran only on an empty page. A layout still open from an
+// earlier visit in the same tab therefore stayed on screen under the address
+// that asked for another ("Start a new plan", /plan, a room), and what the
+// person changed there, believing it new, was saved into the old plan; after a
+// load error, "Start a fresh planner draft" showed the same error again. Such
+// a layout is now left the way the slate's room switch leaves one: its unsaved
+// work is saved, or kept on this device, first.
+describe("a layout still open in the page when the planner is asked for another", () => {
+  type Person = { readonly id: string; readonly email: string; readonly name: string; readonly role: "client"; readonly platformRole: "none"; readonly venueId: null };
+  const owner: Person = { id: "client-7", email: "client7@example.test", name: "Client", role: "client", platformRole: "none", venueId: null };
+  const people: [string, Person | null][] = [["a guest", null], ["a signed-in client", owner]];
+  type PlannerRouter = ReturnType<typeof createMemoryRouter>;
+
+  /** Plan A, furnished and saved at revision 3: a guest's draft, or the client's own plan. */
+  function servePlanA(person: Person | null): void {
+    useAuthStore.getState().setUser(person);
+    const planA = draft("plan-a", grandHall, person === null ? {} : { isPublicPreview: false, userId: person.id });
+    const notFound = (): Promise<Configuration> => Promise.reject(new ApiError(404, "Configuration not found", "NOT_FOUND"));
+    configApi.getPublicConfig.mockImplementation((id) => (id === "plan-a" && person === null ? Promise.resolve(planA) : notFound()));
+    configApi.getConfig.mockImplementation((id) => (id === "plan-a" && person !== null ? Promise.resolve(planA) : notFound()));
+  }
+
+  /** The server takes a save and answers with the pieces it now holds. */
+  function accepted(configurationId: string, pieces: readonly BatchObjectInput[], revision: number): Promise<BatchSaveResponse> {
+    return Promise.resolve({
+      revision: revision + 1,
+      objects: pieces.map((piece, index) => ({
+        id: piece.id ?? `${configurationId}-piece-${String(index)}`, configurationId, assetDefinitionId: piece.assetDefinitionId,
+        positionX: String(piece.positionX), positionY: String(piece.positionY), positionZ: String(piece.positionZ),
+        rotationX: String(piece.rotationX), rotationY: String(piece.rotationY), rotationZ: String(piece.rotationZ),
+        scale: String(piece.scale), sortOrder: piece.sortOrder, metadata: null,
+      })),
+    });
+  }
+
+  /** Every save sent for a layout: the pieces, and the revision it was made against. */
+  function savesTo(configId: string): { readonly pieces: readonly BatchObjectInput[]; readonly revision: number }[] {
+    return [...configApi.publicBatchSave.mock.calls, ...configApi.authBatchSave.mock.calls]
+      .filter(([id]) => id === configId)
+      .map(([, pieces, revision]) => ({ pieces, revision }));
+  }
+
+  function plannerRouter(entries: readonly string[] = ["/plan/plan-a"]): PlannerRouter {
+    return createMemoryRouter([
+      // The client's home page and its two ways into the planner (ClientHomePage).
+      { path: "/home", element: <nav><Link to="/plan?new=1">Start a new plan</Link> <Link to="/plan">Plan a room</Link></nav> },
+      { path: "/plan", element: <EditorPage /> },
+      { path: "/plan/:code", element: <EditorPage /> },
+    ], { initialEntries: [...entries] });
+  }
+
+  function address(router: PlannerRouter): string {
+    return `${router.state.location.pathname}${router.state.location.search}`;
+  }
+
+  /** The layout the planner has on screen, or null when it shows none. */
+  function shownLayout(): string | null {
+    return screen.queryByTestId("planner-3d-shell")?.getAttribute("data-planner-config-id") ?? null;
+  }
+
+  async function openPlanA(router: PlannerRouter, strict = false): Promise<void> {
+    const app = <RouterProvider router={router} />;
+    render(strict ? <StrictMode>{app}</StrictMode> : app);
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+  }
+
+  /** Back to the home page in the same tab, then one of its links into the planner. */
+  async function goHomeAndPress(router: PlannerRouter, link = "Start a new plan"): Promise<void> {
+    await act(async () => { await router.navigate("/home"); });
+    fireEvent.click(await screen.findByRole("link", { name: link }));
+  }
+
+  /** Another tab signs this person out of the browser, and this tab hears the notice that tab
+   *  writes first (purgePlannerDraftsOf in lib/planner-draft-storage). */
+  function signedOutInAnotherTab(userId: string): void {
+    onPlannerDraftStorageChange({ key: "venviewer:planner-drafts-signed-out", newValue: JSON.stringify({ userId, atMs: Date.now() }) });
+  }
+
+  beforeEach(() => {
+    configApi.createPublicConfig.mockResolvedValue({ ...draft("created", grandHall, { revision: 1, objects: [] }), claimSecret: secretFor("created") });
+    configApi.claimConfig.mockResolvedValue(draft("created", grandHall, { revision: 1, objects: [], isPublicPreview: false, userId: owner.id }));
+    configApi.publicBatchSave.mockImplementation(accepted);
+    configApi.authBatchSave.mockImplementation(accepted);
+  });
+
+  it.each(people)("Start a new plan opens a new plan for %s, and plan A stays as it was saved", async (_who, person) => {
+    servePlanA(person);
+    const router = plannerRouter();
+    await openPlanA(router);
+    const venues = deferred<Venue[]>();
+    spacesApi.listVenues.mockReturnValue(venues.promise);
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
+    // Plan A is neither on screen nor in the editor under the new plan's address.
+    await waitFor(() => { expect(useEditorStore.getState().configId).not.toBe("plan-a"); });
+    expect(shownLayout()).toBeNull();
+    expect(screen.getByRole("heading", { name: "Opening the planner" })).toBeTruthy();
+
+    await act(async () => { venues.resolve([venue]); await venues.promise; });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    expect(configApi.createPublicConfig).toHaveBeenCalledWith(grandHall.id);
+    expect(useEditorStore.getState()).toMatchObject({ configId: "created", objects: [] });
+    // Plan A had nothing unsaved, so nothing was written to it.
+    expect(savesTo("plan-a")).toEqual([]);
+
+    // The browser's Back still opens plan A, as it was saved.
+    await act(async () => { await router.navigate(-2); });
+    expect(address(router)).toBe("/plan/plan-a");
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    expect(useEditorStore.getState().objects.map((piece) => piece.id)).toEqual(["plan-a-table"]);
+  });
+
+  it.each(people)("saves what %s changed in plan A into plan A before the new plan opens", async (_who, person) => {
+    servePlanA(person);
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    const edited = useEditorStore.getState().objects.map(editorToBatch);
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(savesTo("plan-a")).toEqual([{ pieces: edited, revision: 3 }]);
+    expect(savesTo("created")).toEqual([]);
+    expect(useEditorStore.getState()).toMatchObject({ configId: "created", objects: [], leftBehind: null });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps on this device what a guest changed in plan A when it cannot be saved, notes it, and opens the new plan", async () => {
+    servePlanA(null);
+    configApi.publicBatchSave.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    expect(useEditorStore.getState().keptOnDevice).toBe(true);
+    const edited = useEditorStore.getState().objects.map((piece) => [piece.id, piece.positionX]);
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(useEditorStore.getState().configId).toBe("created");
+    // The note the new plan shows says where plan A's changes are.
+    expect(useEditorStore.getState().leftBehind).toMatchObject({ configId: "plan-a", kept: true });
+
+    // Opened again, plan A has them back.
+    configApi.publicBatchSave.mockImplementation(accepted);
+    await act(async () => { await router.navigate(-2); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    expect(useEditorStore.getState().objects.map((piece) => [piece.id, piece.positionX])).toEqual(edited);
+    expect(useEditorStore.getState().isDirty).toBe(true);
+  });
+
+  it("keeps plan A open at its own address, its changes unsaved but not discarded, when they can be neither saved nor kept here", async () => {
+    const person: Person = { ...owner, id: "client-signed-out-elsewhere" };
+    servePlanA(person);
+    configApi.authBatchSave.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    const router = plannerRouter();
+    await openPlanA(router);
+    // Signed out of this browser in another tab: nothing of theirs is kept on this device.
+    signedOutInAnotherTab(person.id);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    expect(useEditorStore.getState().keptOnDevice).toBe(false);
+    const edited = useEditorStore.getState().objects;
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan/plan-a"); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "plan-a", isDirty: true, objects: edited });
+    expect(savesTo("plan-a")).toHaveLength(1);
+    expect(configApi.createPublicConfig).not.toHaveBeenCalled();
+  });
+
+  it("opens one new plan, and saves plan A once, when Start a new plan is pressed again while plan A is still being left", async () => {
+    servePlanA(null);
+    let land: () => void = () => undefined;
+    configApi.publicBatchSave.mockImplementation((configId, pieces, revision) => new Promise<BatchSaveResponse>((resolve) => {
+      land = () => { resolve(accepted(configId, pieces, revision)); };
+    }));
+    const router = plannerRouter();
+    await openPlanA(router);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(savesTo("plan-a")).toHaveLength(1); });
+    expect(shownLayout()).toBeNull();
+    // Back to the home page before plan A has been left, and the same link again.
+    await act(async () => { await router.navigate(-1); });
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(address(router)).toBe("/plan?new=1"); });
+    await act(async () => { land(); await Promise.resolve(); });
+
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(savesTo("plan-a")).toHaveLength(1);
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState()).toMatchObject({ configId: "created", leftBehind: null });
+  });
+
+  it("does the same under StrictMode: plan A's changes saved once, one new plan", async () => {
+    servePlanA(null);
+    const router = plannerRouter();
+    await openPlanA(router, true);
+    act(() => { useEditorStore.getState().updateObject("plan-a-table", { positionX: 4 }); });
+    const edited = useEditorStore.getState().objects.map(editorToBatch);
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    expect(savesTo("plan-a")).toEqual([{ pieces: edited, revision: 3 }]);
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("Start a fresh planner draft, after another layout failed to load, opens a fresh draft instead of the same error", async () => {
+    servePlanA(null);
+    const router = plannerRouter();
+    await openPlanA(router);
+    await act(async () => { await router.navigate("/plan/plan-b"); });
+    expect(await screen.findByRole("heading", { name: "Layout could not be loaded" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start a fresh planner draft" }));
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    expect(screen.queryByRole("heading", { name: "Layout could not be loaded" })).toBeNull();
+    expect(useEditorStore.getState().error).toBeNull();
+    expect(savesTo("plan-a")).toEqual([]);
+  });
+
+  it("Plan a room, with plan A still open, opens the planner as a first visit would", async () => {
+    servePlanA(owner);
+    const router = plannerRouter();
+    await openPlanA(router);
+
+    await goHomeAndPress(router, "Plan a room");
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    expect(savesTo("plan-a")).toEqual([]);
+  });
+
+  it("leaves plan A when its read lands only after Start a new plan was pressed", async () => {
+    useAuthStore.getState().setUser(null);
+    const read = deferred<Configuration>();
+    configApi.getPublicConfig.mockImplementation((id) => (id === "plan-a"
+      ? read.promise
+      : Promise.reject(new ApiError(404, "Configuration not found", "NOT_FOUND"))));
+    const router = plannerRouter();
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("heading", { name: "Loading the saved layout" });
+    const venues = deferred<Venue[]>();
+    spacesApi.listVenues.mockReturnValue(venues.promise);
+
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(spacesApi.listVenues).toHaveBeenCalled(); });
+    await act(async () => { read.resolve(draft("plan-a", grandHall)); await read.promise; });
+    await waitFor(() => { expect(useEditorStore.getState().configId).not.toBe("plan-a"); });
+    expect(shownLayout()).toBeNull();
+
+    await act(async () => { venues.resolve([venue]); await venues.promise; });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the plan it has just made at the new plan's address while a signed-in client's claim is on its way", async () => {
+    useAuthStore.getState().setUser(owner);
+    const claim = deferred<Configuration>();
+    configApi.claimConfig.mockReturnValue(claim.promise);
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    expect(address(router)).toBe("/plan?new=1");
+    await act(async () => {
+      claim.resolve(draft("created", grandHall, { revision: 1, objects: [], isPublicPreview: false, userId: owner.id }));
+      await claim.promise;
+    });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().configId).toBe("created");
   });
 });
