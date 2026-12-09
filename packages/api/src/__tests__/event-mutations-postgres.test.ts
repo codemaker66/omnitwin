@@ -164,4 +164,29 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
       .toMatchObject({ ok: false, status: 404 });
     expect((await state(f)).changes).toHaveLength(0);
   });
+
+  // Whole-repository audit, December 2026: a phase whose template the event
+  // already had broke event_phases_event_template_unique and answered 500.
+  it("refuses a phase whose template the event already has with a 409 that says so, and writes nothing", async () => {
+    const f = await fixture();
+    const addPhase = (payload: Record<string, unknown>) => server.inject({ method: "POST", url: `/events/${f.eventId}/phases`,
+      headers: { authorization: `Bearer ${JSON.stringify(f.actor)}` }, payload });
+    const phases = async () => (await db.select({ templateKey: schema.eventPhases.templateKey, name: schema.eventPhases.name })
+      .from(schema.eventPhases).where(eq(schema.eventPhases.eventId, f.eventId)).orderBy(schema.eventPhases.sortOrder));
+    const dinner = { name: "Dinner", templateKey: "dinner", startsAt: "2026-11-01T18:30:00Z", durationMinutes: 300, guestCount: 90 };
+    const first = await addPhase(dinner);
+    expect(first.statusCode, first.body).toBe(201);
+
+    const again = await addPhase({ ...dinner, name: "Second dinner" });
+    expect(again.statusCode, again.body).toBe(409);
+    expect(again.json()).toEqual({ error: "This event already has a phase of that kind. Change that one instead.", code: "EVENT_PHASE_EXISTS" });
+    expect(await phases()).toEqual([{ templateKey: "dinner", name: "Dinner" }]);
+
+    // A phase of no kind may be added beside it as often as the office likes.
+    expect((await addPhase({ name: "Drinks", durationMinutes: 30 })).statusCode).toBe(201);
+    expect((await addPhase({ name: "Drinks", durationMinutes: 30 })).statusCode).toBe(201);
+    expect(await phases()).toEqual([
+      { templateKey: "dinner", name: "Dinner" }, { templateKey: null, name: "Drinks" }, { templateKey: null, name: "Drinks" },
+    ]);
+  });
 });

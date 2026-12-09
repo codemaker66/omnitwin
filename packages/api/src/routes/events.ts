@@ -45,6 +45,7 @@ import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEven
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import { updateEventCore } from "../services/event-mutations.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 type EventRow = typeof events.$inferSelect;
 type EventPhaseRow = typeof eventPhases.$inferSelect;
@@ -394,6 +395,20 @@ async function eventVenueContainsSpace(
   return space !== undefined;
 }
 
+/** The constraint an error names, on the driver's error or on drizzle's wrapper's cause. */
+function constraintOf(error: unknown): string | null {
+  const named = (value: unknown): string | null =>
+    typeof value === "object" && value !== null && "constraint" in value && typeof value.constraint === "string"
+      ? value.constraint
+      : null;
+  return named(error) ?? (error instanceof Error ? named(error.cause) : null);
+}
+
+/** A second phase of a kind (template) the event already has. */
+function violatesPhaseTemplateUnique(error: unknown): boolean {
+  return sqlStateOf(error) === "23505" && constraintOf(error) === "event_phases_event_template_unique";
+}
+
 function eventPhaseSpaceMismatch(reply: FastifyReply): FastifyReply {
   return reply.status(422).send({
     error: "Event phase room must be an active room at the event venue",
@@ -506,6 +521,8 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     // A phase given a room holds it until the phase is written, so a room
     // being deleted never takes it (admin-venues-3).
     const roomId = parsed.data.spaceId ?? null;
+    // An event holds one phase of each kind (template): a second is refused
+    // by event_phases_event_template_unique, and answered as a conflict.
     const phase = await db.transaction(async (tx) => {
       if (roomId !== null && !(await lockLiveRoom(tx, eventRow.venueId, roomId))) return "room_deleted" as const;
       const [row] = await tx.insert(eventPhases).values({
@@ -526,9 +543,18 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         notes: parsed.data.notes ?? null,
       }).returning();
       return row;
+    }).catch((error: unknown) => {
+      if (violatesPhaseTemplateUnique(error)) return "template_taken" as const;
+      throw error;
     });
 
     if (phase === "room_deleted") return eventPhaseSpaceMismatch(reply);
+    if (phase === "template_taken") {
+      return reply.status(409).send({
+        error: "This event already has a phase of that kind. Change that one instead.",
+        code: "EVENT_PHASE_EXISTS",
+      });
+    }
     if (phase === undefined) {
       return reply.status(500).send({ error: "Failed to create event phase", code: "EVENT_PHASE_CREATE_FAILED" });
     }
