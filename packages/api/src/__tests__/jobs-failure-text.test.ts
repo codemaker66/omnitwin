@@ -46,10 +46,27 @@ describe("jobs: the text of a failure", () => {
     expect(ranOwnStatement(reset)).toBe(false);
     // Not a code, so not a statement the handler ran: its own text.
     expect(handlerFailureText(reset)).toBe("write EPIPE");
-    // A statement that ran and got no server code back is told in fixed words.
+    // A statement that ran and got no server code back is told in fixed words that claim nothing of the cause.
     const ended = new DrizzleQueryError("select * from guests where name = $1", ["A Guest"], reset);
     expect(ranOwnStatement(ended)).toBe(true);
-    expect(handlerFailureText(ended)).toBe("A statement of the handler's failed: the database connection was ended.");
+    expect(handlerFailureText(ended)).toBe("A statement of the handler's failed without a code from the server.");
+  });
+
+  it("does not say the connection was ended for a handler's statement that failed on the client's side", () => {
+    // A pool that could not connect in time: the driver's own error, no server code, and no ended connection.
+    const failed = new DrizzleQueryError(
+      "select * from guests where name = $1",
+      ["A Guest"],
+      new Error("timeout exceeded when trying to connect"),
+    );
+    const text = handlerFailureText(failed);
+    expect(text).toBe("A statement of the handler's failed without a code from the server.");
+    expect(text).not.toContain("connection");
+    expect(text).not.toContain("guests");
+    // The worker's own faults keep their words for the same error.
+    expect(databaseFailureText("Recording a failed job", failed)).toBe(
+      "Recording a failed job failed: the database connection was ended.",
+    );
   });
 
   it("keeps the worker's own wording for its own faults", () => {
