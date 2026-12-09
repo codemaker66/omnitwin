@@ -38,42 +38,48 @@ function minorAsPoundsText(minor: number): string {
 /**
  * One figure at the start of a rate's text, after one optional "£" and
  * spaces, then whatever follows it. The figure is whole pounds, plain or in
- * full thousands form ("2,800"), with a point and up to two decimals or a
- * trailing point while the pence are still to come ("42."), or a point and
- * one or two decimals alone (".5").
+ * full thousands form whose first group does not start with 0 ("2,800"),
+ * with a point and up to two decimals or a trailing point while the pence
+ * are still to come ("42."), or a point and one or two decimals alone (".5").
  */
-const LEADING_FIGURE = /^(?:£\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{0,2})?|\.\d{1,2})(.*)$/su;
+const LEADING_FIGURE = /^(?:£\s*)?((?:[1-9]\d{0,2}(?:,\d{3})+|\d+)(?:\.\d{0,2})?|\.\d{1,2})(.*)$/su;
 
-/** What may follow the figure: nothing, or words with no digit that begin
- *  with a space, "/", "+" or "pp" ("2800 + VAT", "45/head", "55pp"). */
-function isWordsAfterAFigure(tail: string): boolean {
-  return tail === "" || (/^(?:\s|\/|\+|pp)/u.test(tail) && !/\d/u.test(tail));
+/** A tail may begin, after any spaces, with "/", "+" or "pp" as a whole word in either case. */
+const TAIL_START = /^\s*(?:\/|\+|pp(?![\p{L}\p{N}_]))/iu;
+
+/** What may follow the figure: nothing, or text with no number of any kind
+ *  that begins, after any spaces, with "/", "+" or "pp" ("45/hr", "45 + VAT",
+ *  "45 pp"). Plain words are not read ("2800 p.a.", "120 guests"). */
+function isTailAfterAFigure(tail: string): boolean {
+  return tail === "" || (TAIL_START.test(tail) && !/\p{N}/u.test(tail));
 }
 
 /**
  * The pence a rate field's text stands for, or null when it stands for none.
  * Empty text is 0. Otherwise the text must be one figure at its start (see
- * LEADING_FIGURE) followed only by words a rate is written with; anything
- * else stands for no amount, so a time ("12:30"), a date ("12/6/27"), a range
- * ("40-50"), pence ("50p"), a sign ("-42"), brackets, another currency, an
- * exponent ("1e3"), a stray key ("2800#") or a second figure ("42 50") is not
- * read as some other number of pounds. The figure is the pounds parser's to
- * read, so its limits (seven digits of pounds) hold here too.
+ * LEADING_FIGURE) followed only by a tail isTailAfterAFigure takes; anything
+ * else stands for no amount, so a time ("12:30", "7.30 pm"), a date
+ * ("12/6/27", "12 June"), a range ("40-50"), pence ("50p", "50 pence"), a
+ * sign ("-42"), brackets, another currency ("€45", "45 euros"), an exponent
+ * ("1e3"), a stray key ("2800#"), a second figure ("42 50") or any word after
+ * a space is not read as some number of pounds. The figure is the pounds
+ * parser's to read, so its limits (seven digits of pounds) hold here too.
  */
 function rateFieldMinor(text: string): number | null {
   const trimmed = text.trim();
   if (trimmed === "") return 0;
   const match = LEADING_FIGURE.exec(trimmed);
   const figure = match?.[1];
-  if (figure === undefined || !isWordsAfterAFigure(match?.[2] ?? "")) return null;
+  if (figure === undefined || !isTailAfterAFigure(match?.[2] ?? "")) return null;
   const plain = figure.replace(/,/gu, "");
   const pounds = plain.startsWith(".") ? `0${plain}` : plain.endsWith(".") ? plain.slice(0, -1) : plain;
   return parsePoundsToMinor(pounds);
 }
 
-/** What the line under a rate field says while its text stands for no amount. */
+/** What the line under a rate field says while its text stands for no
+ *  amount: the rate the totals use, and the form the field reads. */
 function unreadRateWords(minor: number): string {
-  return `Not read as pounds: the totals use ${formatMinorAsCurrency(minor)}`;
+  return `Not read as pounds: the totals use ${formatMinorAsCurrency(minor)}. Type the amount, like 42.50 or 42.50/hr.`;
 }
 
 /**

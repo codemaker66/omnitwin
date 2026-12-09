@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { TradesHallVenueStatus } from "../../../../hooks/use-trades-hall-venue.js";
@@ -240,7 +241,7 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     }
   });
 
-  it("counts a figure followed by words after a space, a slash, a plus or pp, and nothing after any other mark", () => {
+  it("counts a figure followed only by a tail that begins with a slash, a plus or pp, and nothing after a word or any other mark", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
     const hire = (): number => useCostStore.getState().roomHireMinor;
@@ -250,48 +251,66 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     fireEvent.blur(field);
     expect(field.value).toBe("750");
 
-    fireEvent.focus(field);
-    for (const [typed, minor] of [["2800 + VAT", 280000], ["2800+VAT", 280000], ["45/head", 4500], ["2800 p.a.", 280000], ["55pp", 5500]] as const) {
-      fireEvent.change(field, { target: { value: typed } });
-      expect(hire(), typed).toBe(minor);
-      expect(field.getAttribute("aria-invalid"), typed).toBeNull();
-      expect(screen.queryByTestId("cost-room-hire-unread"), typed).toBeNull();
+    const counted = [
+      ["45/hr", 4500], ["45 / hour", 4500], ["2800/yr", 280000], ["45/head", 4500], ["45 + VAT", 4500], ["45+VAT", 4500],
+      ["2800 + VAT", 280000], ["45+", 4500], ["45/", 4500], ["45pp", 4500], ["45 pp", 4500], ["45PP", 4500], ["45 Pp", 4500], ["55pp", 5500],
+    ] as const;
+    for (const [entered, minor] of counted) {
+      for (const typed of [false, true]) {
+        if (typed) typeOver(field, entered, hire);
+        else { fireEvent.focus(field); fireEvent.change(field, { target: { value: entered } }); }
+        expect(hire(), entered).toBe(minor);
+        expect(field.value, entered).toBe(entered);
+        expect(field.getAttribute("aria-invalid"), entered).toBeNull();
+        expect(screen.queryByTestId("cost-room-hire-unread"), entered).toBeNull();
+        fireEvent.blur(field);
+        expect(hire(), entered).toBe(minor);
+      }
     }
     // A sign, or text with no digit, stands for no figure: the rate is as the edit began.
+    fireEvent.focus(field);
     for (const typed of ["-3", "£", ".", "VAT"]) {
       fireEvent.change(field, { target: { value: typed } });
-      expect(hire(), typed).toBe(75000);
+      expect(hire(), typed).toBe(5500);
       expect(field.getAttribute("aria-invalid"), typed).toBe("true");
     }
   });
 
-  it("says under the field, for text it cannot read, which rate the totals use, and keeps that rate", () => {
+  it("says under the field, for text it cannot read, which rate the totals use and how to type it, and keeps that rate", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
     const unreadable = [
       "12:30", "19:00", "12/30", "9/12/26", "12/6/27", "40-50", "40–50", "45 to 50", "42p", "50p", "2k", "1.5k",
       "-42", "-£42.50", "+45", "(42.50)", "€42.50", "$42.50", "1e3", "c.40", "3x42", "2800#", "£42.50 + £5",
       "42.50\t10.00", "1\u00a0234", "1\u00a0234.56", "42 50", ".", "£",
+      // A word after a space, whatever the word.
+      "7.30 pm", "50 pence", "12 June", "45 euros", "2 thousand", "10 %", "120 guests", "3 nights",
+      "2800 p.a.", "2800 inc VAT", "45 per head",
+      // A number in the tail, of any kind (after a slash or a plus too); pp that is not a whole word;
+      // a thousands figure that starts with 0.
+      "45/30", "45 + 10", "45/５０", "45 + ½", "45 ５０", "45 ½", "45ppm", "45ppp", "45ppx", "0,800", "000,800",
     ];
-    for (const pasted of unreadable) {
-      fireEvent.focus(field);
-      fireEvent.change(field, { target: { value: pasted } });
-      const line = screen.getByTestId("cost-room-hire-unread");
-      expect(field.value, pasted).toBe(pasted);
-      expect(field.getAttribute("aria-invalid"), pasted).toBe("true");
-      expect(field.getAttribute("aria-describedby"), pasted).toBe(line.id);
-      expect(line.textContent, pasted).toBe("Not read as pounds: the totals use £750.00");
-      expect(useCostStore.getState().roomHireMinor, pasted).toBe(75000);
-      expect(screen.getByTestId("cost-total").textContent, pasted).toMatch(/£750\.00/);
-      fireEvent.blur(field);
-      expect(field.value, pasted).toBe("750");
-      expect(field.getAttribute("aria-invalid"), pasted).toBeNull();
-      expect(field.getAttribute("aria-describedby"), pasted).toBeNull();
-      expect(screen.queryByTestId("cost-room-hire-unread"), pasted).toBeNull();
+    for (const entered of unreadable) {
+      for (const typed of [false, true]) {
+        if (typed) typeOver(field, entered, () => useCostStore.getState().roomHireMinor);
+        else { fireEvent.focus(field); fireEvent.change(field, { target: { value: entered } }); }
+        const line = screen.getByTestId("cost-room-hire-unread");
+        expect(field.value, entered).toBe(entered);
+        expect(field.getAttribute("aria-invalid"), entered).toBe("true");
+        expect(field.getAttribute("aria-describedby"), entered).toBe(line.id);
+        expect(line.textContent, entered).toBe("Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
+        expect(useCostStore.getState().roomHireMinor, entered).toBe(75000);
+        expect(screen.getByTestId("cost-total").textContent, entered).toMatch(/£750\.00/);
+        fireEvent.blur(field);
+        expect(field.value, entered).toBe("750");
+        expect(field.getAttribute("aria-invalid"), entered).toBeNull();
+        expect(field.getAttribute("aria-describedby"), entered).toBeNull();
+        expect(screen.queryByTestId("cost-room-hire-unread"), entered).toBeNull();
+      }
     }
 
     fireEvent.focus(field);
-    fireEvent.change(field, { target: { value: "2800 p.a." } });
+    fireEvent.change(field, { target: { value: "2800/yr" } });
     expect(useCostStore.getState().roomHireMinor).toBe(280000);
     expect(field.getAttribute("aria-invalid")).toBeNull();
     expect(screen.queryByTestId("cost-room-hire-unread")).toBeNull();
@@ -301,9 +320,22 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-catering");
     typeOver(field, "abc");
-    expect(screen.getByTestId("cost-catering-unread").textContent).toBe("Not read as pounds: the totals use £45.00");
+    expect(screen.getByTestId("cost-catering-unread").textContent).toBe("Not read as pounds: the totals use £45.00. Type the amount, like 42.50 or 42.50/hr.");
     act(() => { useCostStore.getState().setCateringPerCoverMinor(5099); });
-    expect(screen.getByTestId("cost-catering-unread").textContent).toBe("Not read as pounds: the totals use £50.99");
+    expect(screen.getByTestId("cost-catering-unread").textContent).toBe("Not read as pounds: the totals use £50.99. Type the amount, like 42.50 or 42.50/hr.");
+  });
+
+  it("marks unread text with the house amber border, which hovering does not hide", () => {
+    // jsdom applies no stylesheet, so the rule is read from the file.
+    const css = readFileSync("src/components/editor/cockpit/LensPanel.css", "utf8");
+    const invalid = /^\.lens-panel__input\[aria-invalid="true"\] \{([^}]*)\}/mu.exec(css);
+    expect(invalid, "the rule for a marked rate field").not.toBeNull();
+    expect(invalid?.[1] ?? "", "its border").toMatch(/(?:^|[\s;])border-color:\s*var\(--house-amber-lit\);/u);
+    const hover = /^\.lens-panel__input:hover \{/mu.exec(css);
+    expect(hover, "the hover rule").not.toBeNull();
+    expect(invalid?.index ?? -1, "the marked rule comes after hover, so it wins").toBeGreaterThan(hover?.index ?? Number.MAX_SAFE_INTEGER);
+    const tokens = readFileSync("src/styles/house-tokens.css", "utf8");
+    expect(tokens, "the amber token is declared").toMatch(/--house-amber-lit:\s*#[0-9a-f]{6};/iu);
   });
 
   it("forgets where an edit began once the field is left", () => {
@@ -508,7 +540,7 @@ const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number
   ["£55pp", { S: [7505500, 5500, 0], P: [75000, 5500, 0], D: [5500, 5500, 0] }],
   ["2800+VAT", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
   ["2800 + VAT", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
-  ["2800 inc VAT", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800 inc VAT", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
   ["2.8k", { S: [2800, 75000, 1], P: [75000, 75000, 1], D: [2800, 75000, 1] }],
   ["2k", { S: [200, 75000, 1], P: [75000, 75000, 1], D: [200, 75000, 1] }],
   ["45/head", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
@@ -568,14 +600,44 @@ const CORPUS: readonly (readonly [string, Partial<Record<Entry, readonly [number
   ["1\u00a0234.56", { S: [12345600, 75000, 1], P: [75000, 75000, 1], D: [12345600, 75000, 1] }],
   ["42.50\t10.00", { S: [425010000, 75000, 1], P: [75000, 75000, 1], D: [425010000, 75000, 1] }],
   ["10,000,000", { S: [100000000, 75000, 1], P: [75000, 75000, 1], D: [100000000, 75000, 1] }],
-  ["2800 p.a.", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
-  ["2800 pa", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
-  ["2800 (ex VAT)", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["2800 p.a.", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2800 pa", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
+  ["2800 (ex VAT)", { S: [280000, 75000, 1], P: [75000, 75000, 1], D: [280000, 75000, 1] }],
   ["£2,800 + VAT", { S: [750280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
   ["£45pp", { S: [7504500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
   ["£42.50 + £5", { S: [750425000, 75000, 1], P: [75000, 75000, 1], D: [4250500, 75000, 1] }],
-  ["45PP", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["45PP", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
   ["2,800.5", { S: [2800500, 280050, 0], P: [75000, 280050, 0], D: [2800500, 280050, 0] }],
+  ["45/hr", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45 / hour", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["2800/yr", { S: [280000, 280000, 0], P: [75000, 280000, 0], D: [280000, 280000, 0] }],
+  ["45 + VAT", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45+VAT", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45+", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45/", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45pp", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45 pp", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45 Pp", { S: [4500, 4500, 0], P: [75000, 4500, 0], D: [4500, 4500, 0] }],
+  ["45ppm", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["45ppp", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["45ppx", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["45 per head", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["3 nights", { S: [300, 75000, 1], P: [75000, 75000, 1], D: [300, 75000, 1] }],
+  ["120 guests", { S: [12000, 75000, 1], P: [75000, 75000, 1], D: [12000, 75000, 1] }],
+  ["7.30 pm", { S: [73000, 75000, 1], P: [75000, 75000, 1], D: [73000, 75000, 1] }],
+  ["50 pence", { S: [5000, 75000, 1], P: [75000, 75000, 1], D: [5000, 75000, 1] }],
+  ["12 June", { S: [1200, 75000, 1], P: [75000, 75000, 1], D: [1200, 75000, 1] }],
+  ["45 euros", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["2 thousand", { S: [200, 75000, 1], P: [75000, 75000, 1], D: [200, 75000, 1] }],
+  ["10 %", { S: [1000, 75000, 1], P: [75000, 75000, 1], D: [1000, 75000, 1] }],
+  ["45/30", { S: [453000, 75000, 1], P: [75000, 75000, 1], D: [453000, 75000, 1] }],
+  ["45 + 10", { S: [451000, 75000, 1], P: [75000, 75000, 1], D: [451000, 75000, 1] }],
+  ["0,800", { S: [80000, 75000, 1], P: [75000, 75000, 1], D: [80000, 75000, 1] }],
+  ["000,800", { S: [80000, 75000, 1], P: [75000, 75000, 1], D: [80000, 75000, 1] }],
+  ["45 ５０", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["45 ½", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["45/５０", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
+  ["45 + ½", { S: [4500, 75000, 1], P: [75000, 75000, 1], D: [4500, 75000, 1] }],
 ];
 
 const MULTIPLIED = "master dropped the point and multiplied the pence";
@@ -612,16 +674,23 @@ const COUNTS_THE_FIGURE_WRITTEN: readonly (readonly [string, string, string])[] 
   ["£55pp", "SP", PILED],
   ["2800+VAT", "P", WORDS_PASTED],
   ["2800 + VAT", "P", WORDS_PASTED],
-  ["2800 inc VAT", "P", WORDS_PASTED],
   ["45/head", "P", WORDS_PASTED],
   ["2800+", "P", WORDS_PASTED],
   ["2800/", "P", WORDS_PASTED],
-  ["2800 p.a.", "P", WORDS_PASTED],
-  ["2800 pa", "P", WORDS_PASTED],
-  ["2800 (ex VAT)", "P", WORDS_PASTED],
   ["£2,800 + VAT", "SP", PILED],
   ["£45pp", "SP", PILED],
+  ["45PP", "P", WORDS_PASTED],
   ["2,800.5", "SPD", `${MULTIPLIED}, or refused the paste`],
+  ["45/hr", "P", WORDS_PASTED],
+  ["45 / hour", "P", WORDS_PASTED],
+  ["2800/yr", "P", WORDS_PASTED],
+  ["45 + VAT", "P", WORDS_PASTED],
+  ["45+VAT", "P", WORDS_PASTED],
+  ["45+", "P", WORDS_PASTED],
+  ["45/", "P", WORDS_PASTED],
+  ["45pp", "P", WORDS_PASTED],
+  ["45 pp", "P", WORDS_PASTED],
+  ["45 Pp", "P", WORDS_PASTED],
 ];
 
 const SEVEN_DIGITS = "master counted only the first seven digits";
@@ -630,6 +699,8 @@ const MARK_DROPPED = "master refused the letter or sign and counted the digits a
 const LEADING_MARK = "master refused the leading mark and counted the digits after it, onto the old figure when it was selected";
 const JOINED = "master joined the digits of a time, a date, a range or a second figure into one figure";
 const NO_DIGIT_EMPTIED = "emptied first, then text with no digit: master kept the 0 of the emptying, and here the rate goes back to where the edit began";
+const WORD_AFTER_SPACE = "master refused the space and the word after the figure, and counted the digits typed before them";
+const OTHER_NUMBER = "master refused a digit of another script or a fraction, and counted the digits before it";
 
 /** [text, the ways it is entered, what master did]: here nothing is counted, and the field says so. */
 const COUNTS_NOTHING_MARKED: readonly (readonly [string, string, string])[] = [
@@ -639,6 +710,7 @@ const COUNTS_NOTHING_MARKED: readonly (readonly [string, string, string])[] = [
   ["42..5", "SD", EXTRA_POINT],
   ["45p", "SD", MARK_DROPPED],
   ["50p", "SD", MARK_DROPPED],
+  ["2800 inc VAT", "SD", WORD_AFTER_SPACE],
   ["2.8k", "SD", MARK_DROPPED],
   ["2k", "SD", MARK_DROPPED],
   ["10%", "SD", MARK_DROPPED],
@@ -684,8 +756,30 @@ const COUNTS_NOTHING_MARKED: readonly (readonly [string, string, string])[] = [
   ["€45", "SD", LEADING_MARK],
   ["42.50\t10.00", "SD", JOINED],
   ["10,000,000", "SD", SEVEN_DIGITS],
+  ["2800 p.a.", "SD", WORD_AFTER_SPACE],
+  ["2800 pa", "SD", WORD_AFTER_SPACE],
+  ["2800 (ex VAT)", "SD", WORD_AFTER_SPACE],
   ["£42.50 + £5", "SD", JOINED],
-  ["45PP", "SD", MARK_DROPPED],
+  ["45ppm", "SD", MARK_DROPPED],
+  ["45ppp", "SD", MARK_DROPPED],
+  ["45ppx", "SD", MARK_DROPPED],
+  ["45 per head", "SD", WORD_AFTER_SPACE],
+  ["3 nights", "SD", WORD_AFTER_SPACE],
+  ["120 guests", "SD", WORD_AFTER_SPACE],
+  ["7.30 pm", "SD", WORD_AFTER_SPACE],
+  ["50 pence", "SD", WORD_AFTER_SPACE],
+  ["12 June", "SD", WORD_AFTER_SPACE],
+  ["45 euros", "SD", WORD_AFTER_SPACE],
+  ["2 thousand", "SD", WORD_AFTER_SPACE],
+  ["10 %", "SD", WORD_AFTER_SPACE],
+  ["45/30", "SD", JOINED],
+  ["45 + 10", "SD", JOINED],
+  ["0,800", "SD", MARK_DROPPED],
+  ["000,800", "SD", MARK_DROPPED],
+  ["45 ５０", "SD", OTHER_NUMBER],
+  ["45 ½", "SD", OTHER_NUMBER],
+  ["45/５０", "SD", OTHER_NUMBER],
+  ["45 + ½", "SD", OTHER_NUMBER],
 ];
 
 const COMMA = "a comma out of thousands form: whether it is a decimal comma is the owner's to decide";
@@ -779,7 +873,7 @@ describe("CostsLensPanel — a record of rates as staff might enter them, beside
         const result = enterRoomHire(entry, text);
         const kind = listedAs.get(row);
         if (result.counted !== expected) miscounted.push(`${row}: ${String(result.counted)}, not ${String(expected)}`);
-        const words = mark === 1 ? `Not read as pounds: the totals use ${formatMinorAsCurrency(result.focusedMinor)}` : null;
+        const words = mark === 1 ? `Not read as pounds: the totals use ${formatMinorAsCurrency(result.focusedMinor)}. Type the amount, like 42.50 or 42.50/hr.` : null;
         if (result.shown !== (entry === "E" ? `750${text}` : text) || result.marked !== (mark === 1) || result.line !== words) {
           misshown.push(`${row}: shows ${JSON.stringify(result.shown)}, ${result.marked ? "marked" : "unmarked"}, line ${JSON.stringify(result.line)}`);
         }
@@ -803,6 +897,6 @@ describe("CostsLensPanel — a record of rates as staff might enter them, beside
     // A listed row for a text the corpus does not hold would explain nothing.
     expect([...listedAs.keys()].filter((row) => !entered.has(row))).toEqual([]);
     // How the record divides. Moving a row between lists changes this count too.
-    expect(tally).toEqual({ same: 155, written: 66, refused: 102, owners: 30 });
+    expect(tally).toEqual({ same: 192, written: 73, refused: 148, owners: 30 });
   });
 });
