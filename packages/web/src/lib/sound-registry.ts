@@ -630,8 +630,9 @@ export function useRoomTone(): RoomTone {
 // over 0.1 s when the room or its dressing changes (R62); the palette's hall is
 // untouched. No voice starts before the limiter has run 0.25 s (R63): each
 // is held to its own aim or 0.25 s on the context's clock, whichever is later
-// (R140), and one that finds the context suspended waits for it to resume and
-// starts on the resumed clock. Every voice carries its deadline, its slot + 45 ms on the
+// (R140), or R113's stagger after a voice of its batch that started, so no two
+// start together (R142); one that finds the context suspended waits for it to
+// resume and starts on the resumed clock. Every voice carries its deadline, its slot + 45 ms on the
 // page's clock, and its frame's lead (R118, R132): one whose committed start,
 // less that lead, would come after its deadline, for the resume, the
 // limiter's warm-up or a late voice before it, is dropped and logged, never
@@ -1184,7 +1185,8 @@ export interface SetDownVoice {
   readonly render: Stereo & { readonly onsetSeconds: number };
   /**
    * Context seconds (setDownStartTime). A voice aimed inside the limiter's
-   * first 0.25 s is held to 0.25 s, on its own (R63, R140).
+   * first 0.25 s is held to 0.25 s, on its own (R63, R140), and no voice starts
+   * within R113's stagger of another of its batch (R142).
    */
   readonly startAt: number;
   /** The cascade's step, dB; the registry adds the session's fatigue (R26). */
@@ -1282,6 +1284,7 @@ export function beginSetDownBatch(count: number): SetDownBatch | null {
   plannerPolicy.record("planner-set-down", nowMs, allowed);
   restartPlannerSilenceTimer();
   const lapsesAtMs = nowMs + SET_DOWN_BATCH_MS;
+  const starts: SetDownStarts = { held: [], free: [] };
   let left = allowed;
   return {
     play(voice: SetDownVoice): boolean {
@@ -1289,7 +1292,7 @@ export function beginSetDownBatch(count: number): SetDownBatch | null {
       if (left <= 0 || playMs > lapsesAtMs || plannerLive !== live) return false;
       if (getPlannerSoundSettings().mode === "off" || plannerSoundHidden()) return false;
       left -= 1;
-      playSetDownVoice(live, voice, playMs);
+      playSetDownVoice(live, voice, starts, playMs);
       return true;
     },
   };
@@ -1317,20 +1320,32 @@ function waitingVoiceMiss(): SetDownMiss | null {
   return null;
 }
 
+/** R113's stagger in a set, s (as furniture-motion.ts's SET_STAGGER): no two voices of a batch start closer (R142). */
+const SET_DOWN_STAGGER_S = 0.012;
+
 /**
- * Why a voice cannot start in step, if it cannot (R118, R132): its lateness,
- * its committed start on the page's clock less its frame's lead less its
- * slot, would pass 45 ms. `at` is its start on the context's clock, read at
- * page time `atMs` when the clock reads `currentTime`; the limiter's warm-up
- * holds it to 0.25 s at the earliest (R63, R140). Late only because of that
- * hold, it is a "warm-up" miss; late anyway, "expired". This counts a voice
- * handed over early by the start it will have, never by its play, and replaces
- * R115's 45 ms from its aim.
+ * A batch's voices that started (R142): where each started, and where it would
+ * have started without the limiter's warm-up, to tell a "warm-up" miss.
  */
-function lateVoiceMiss(voice: SetDownVoice, atMs: number, currentTime: number, at: number): SetDownMiss | null {
-  const heardMs = (seconds: number): number => atMs + (seconds - currentTime) * 1000 - voice.frameLeadMs;
-  if (heardMs(Math.max(at, PLANNER_LIMITER_WARMUP_SECONDS)) <= voice.deadlinePerfMs) return null;
-  return heardMs(at) <= voice.deadlinePerfMs ? "warm-up" : "expired";
+interface SetDownStarts {
+  readonly held: number[];
+  readonly free: number[];
+}
+
+/**
+ * The earliest start from `from`, context seconds, at least R113's stagger
+ * from every start in `starts` (R113, R142; a microsecond's grace for the
+ * clock's rounding). Behind a voice the warm-up held to 0.25 s, a voice starts
+ * the stagger after it, so none start together. A voice dropped never sounds,
+ * so it holds none back, and one handed over after a later voice (a late
+ * render, R116) keeps its own aim if no start is near it.
+ */
+function spacedSetDownStart(starts: readonly number[], from: number): number {
+  let at = from;
+  for (const start of [...starts].sort((a, b) => a - b)) {
+    if (Math.abs(at - start) < SET_DOWN_STAGGER_S - 1e-6) at = start + SET_DOWN_STAGGER_S;
+  }
+  return at;
 }
 
 /** The context's clock epoch: one more for each context made, and each time it runs again after not running (R114). */
@@ -1360,18 +1375,18 @@ export function plannerClockEpoch(): number {
 }
 
 /**
- * Plays one admitted voice at its startAt, held to 0.25 s on the context's
- * clock at the earliest (R63, R140), or drops it if it cannot start in step
- * (R118, R132); `nowMs` is when it was played. Each voice is held alone: one
- * whose aim falls after the warm-up plays at it, though a voice before it in
- * its batch was held or dropped. A cascade's 85-110 ms gaps let at most one of
- * its voices fall in the 45 ms the hold may take, so none start together.
+ * Plays one admitted voice of the batch whose starts are `starts` at its
+ * startAt, or drops it if it cannot start in step (startOrDropSetDownVoice);
+ * `nowMs` is when it was played. Each voice is held alone: one whose aim
+ * falls after the warm-up plays at it, though a voice before it in its batch
+ * was held or dropped. A cascade's 85-110 ms gaps let at most one of its
+ * voices fall in the 45 ms the hold may take, so the stagger never moves one.
  */
-function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, nowMs: number): void {
+function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDownStarts, nowMs: number): void {
   restartPlannerSilenceTimer();
   const { context } = live;
   if (context.state === "running") {
-    startOrDropSetDownVoice(live, voice, nowMs, voice.startAt, voice.startAt, lateVoiceMiss(voice, nowMs, context.currentTime, voice.startAt), nowMs);
+    startOrDropSetDownVoice(live, voice, starts, nowMs, voice.startAt, null, nowMs);
     return;
   }
   // A stopped clock (the 20 s silence rule, or a context made suspended): wait
@@ -1383,7 +1398,7 @@ function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, nowMs: number)
     if (plannerLive !== live) return;
     const settledMs = performance.now();
     const at = context.currentTime + Math.max(0, leadSeconds - (settledMs - nowMs) / 1000);
-    startOrDropSetDownVoice(live, voice, nowMs, at, voice.startAt, waitingVoiceMiss() ?? lateVoiceMiss(voice, settledMs, context.currentTime, at), settledMs);
+    startOrDropSetDownVoice(live, voice, starts, nowMs, at, waitingVoiceMiss(), settledMs);
   }, () => {
     // The device would not resume, so nothing can play: the miss is logged where the voice was aimed, with no start (N4).
     if (plannerLive === live) logSetDownMiss(voice, voice.startAt, "resume-rejected", null);
@@ -1391,18 +1406,33 @@ function playSetDownVoice(live: PlannerLive, voice: SetDownVoice, nowMs: number)
 }
 
 /**
- * Starts a voice at `at` (context seconds), as scheduled at page time `atMs`,
- * unless `miss` says why it may not: then it is logged as aimed at `aimedAt`.
- * Only a voice that starts counts toward the session's fatigue (R26, N2), at
- * its play, `playedMs`.
+ * Starts a voice of the batch whose starts are `starts`, aimed at `at` on the
+ * context's clock as read at page time `atMs`, at its aim, 0.25 s (the
+ * limiter's warm-up, R63, R140) or R113's stagger after a voice of its batch
+ * that started (R142), whichever is latest. It is dropped, and logged as aimed
+ * at its startAt with the start it would have had, if `refused` says why (sound
+ * Off, the tab hidden) or its lateness, its start on the page's clock less its
+ * frame's lead less its slot, would pass 45 ms (R118, R132): a "warm-up" miss
+ * if only the warm-up's hold, of it or of a voice before it, makes it late; an
+ * "expired" one if it is late anyway. This counts a voice handed over early by
+ * the start it will have, never by its play, and replaces R115's 45 ms from
+ * its aim. Only a voice that starts counts toward the session's fatigue (R26,
+ * N2), at its play, `playedMs`.
  */
-function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, playedMs: number, at: number, aimedAt: number, miss: SetDownMiss | null, atMs: number): void {
+function startOrDropSetDownVoice(live: PlannerLive, voice: SetDownVoice, starts: SetDownStarts, playedMs: number, at: number, refused: SetDownMiss | null, atMs: number): void {
+  const { context } = live;
+  const start = spacedSetDownStart(starts.held, Math.max(at, PLANNER_LIMITER_WARMUP_SECONDS));
+  const free = spacedSetDownStart(starts.free, at);
+  const late = (seconds: number): boolean => atMs + (seconds - context.currentTime) * 1000 - voice.frameLeadMs > voice.deadlinePerfMs;
+  const miss = refused ?? (!late(start) ? null : late(free) ? "expired" : "warm-up");
   if (miss !== null) {
-    logSetDownMiss(voice, aimedAt, miss, { atMs, at });
+    logSetDownMiss(voice, voice.startAt, miss, { atMs, at: start });
     return;
   }
+  starts.held.push(start);
+  starts.free.push(free);
   plannerFatigue.record(playedMs, 1);
-  startSetDownVoice(live.graph, voice, voice.levelDb + plannerFatigue.levelDb(playedMs), at, plannerOutputLatency(live.context), atMs);
+  startSetDownVoice(live.graph, voice, voice.levelDb + plannerFatigue.levelDb(playedMs), start, plannerOutputLatency(context), atMs);
 }
 
 /**
@@ -1470,17 +1500,16 @@ function startSetDownVoice(graph: PlannerGraph, voice: SetDownVoice, levelDb: nu
     dry.disconnect();
     send.disconnect();
   };
-  const startAt = Math.max(atSeconds, PLANNER_LIMITER_WARMUP_SECONDS);
-  source.start(startAt);
+  source.start(atSeconds);
   plannerSources.add(source);
   plannerTap?.log.push({
-    startAt,
+    startAt: atSeconds,
     levelDb,
     directGain: voice.directGain,
     send: voice.send,
     onsetSeconds: render.onsetSeconds,
     outputLatency,
-    ...setDownTapTimes(voice, { atMs, at: startAt }, context),
+    ...setDownTapTimes(voice, { atMs, at: atSeconds }, context),
     ...voice.tap,
   });
 }
