@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
+import { StrictMode } from "react";
 import { MOUSE, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three-stdlib";
 import { MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from "../../../lib/camera-rig.js";
@@ -35,7 +36,7 @@ vi.mock("@react-three/fiber", async () => {
   };
 });
 const { HallStage } = await import("../HallStage.js");
-const { HallViewHand } = await import("../HallViewHand.js");
+const { HallViewHand, hallViewHandOn } = await import("../HallViewHand.js");
 const { HALL_VIEW_POSES } = await import("../HallViewDirector.js");
 
 const SKY = 48;
@@ -710,5 +711,106 @@ describe("a hand that took the camera while the capture showed, before the hall 
     frame();
     pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
     expect(useHallViewStore.getState().activePreset).toBeNull();
+  });
+
+  it("passes over its arrival when a hand is on and the camera stands in the rig's Room view, Room named or not", () => {
+    // The rig re-opened on its Room view with a hand on, and Room had already ended.
+    useHallViewStore.setState({ activePreset: null });
+    render(<HallViewHand />);
+    const { camera } = scene();
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    render(<HallStage />);
+    frame();
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    frame();
+    expectAt(camera.position, HALL_VIEW_POSES.room.position);
+    expect(useHallViewStore.getState().stagePhase).toBe("off");
+  });
+
+  it("keeps Room as the view through a move that lands exactly on the rig's Room view, as the rig's re-opening does, a hand on", () => {
+    const { camera, controls } = scene();
+    // Somewhere of the rig's own (no hand on), seen by the watch.
+    camera.position.set(4, 3, 6);
+    controls.target.set(0, 1.2, 0);
+    render(<HallViewHand />);
+    frame();
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    // The rig opens the room on its Room view again (the window's shape crossed its line): only it puts the camera there.
+    camera.position.set(...HALL_VIEW_POSES.room.position);
+    controls.target.set(...HALL_VIEW_POSES.room.target);
+    frame();
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it.each([
+    ["a press on the canvas", () => { pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 }); pointer("pointerup", { button: 2, clientX: 430, clientY: 300 }); }],
+    ["a wheel on the canvas", () => { act(() => { scene().gl.domElement.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 })); }); }],
+    ["the camera's own gesture", () => {
+      act(() => { useCockpitStore.getState().setCameraInteractionActive(true); });
+      act(() => { useCockpitStore.getState().setCameraInteractionActive(false); });
+    }],
+  ])("ends Room as the view for a move made between two frames by %s, the hand gone by the next frame", (_hand, touch) => {
+    render(<HallViewHand />);
+    const { camera } = scene();
+    frame();
+    // The canvas draws nothing in between (it compiles, or recovers its context), and the hand comes and goes.
+    const now = performance.now();
+    const clock = vi.spyOn(performance, "now");
+    try {
+      clock.mockReturnValue(now);
+      touch();
+      camera.position.set(3, 9, 14);
+      // Long after: a wheel's hold has run out.
+      clock.mockReturnValue(now + 10_000);
+      frame();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(useHallViewStore.getState().activePreset).toBeNull();
+  });
+
+  it("counts no arrow held in a field that keeps the arrows: the stage takes the Room view", () => {
+    const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    const field = document.createElement("input");
+    document.body.append(field);
+    try {
+      render(<HallViewHand />);
+      const { camera } = scene();
+      field.focus();
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+      render(<HallStage />);
+      expectAt(camera.position, stage().position);
+      expect(useHallViewStore.getState().stagePhase).toBe("held");
+      act(() => { field.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+    } finally {
+      field.remove();
+      unlisten();
+    }
+  });
+
+  it("knows no hand once it has gone: an arrow held and a press on the canvas after it unmounts", () => {
+    const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    try {
+      const watch = render(<HallViewHand />);
+      watch.unmount();
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+      pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+      expect(hallViewHandOn(scene().gl.domElement, performance.now())).toBe(false);
+      pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+    } finally {
+      unlisten();
+    }
+  });
+
+  it("passes over its arrival with the watch mounted under StrictMode, which mounts it twice", () => {
+    render(<StrictMode><HallViewHand /></StrictMode>);
+    const { camera } = scene();
+    pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    render(<HallStage />);
+    expectAt(camera.position, HALL_VIEW_POSES.room.position);
+    expect(useHallViewStore.getState().stagePhase).toBe("off");
+    pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
   });
 });

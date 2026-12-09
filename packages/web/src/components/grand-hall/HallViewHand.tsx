@@ -1,19 +1,27 @@
 // ---------------------------------------------------------------------------
-// HallViewHand — a hand on the hall's view, watched from the room's opening
+// HallViewHand — a hand on the hall's view, watched before the stage is drawn
 //
 // Mounted for a planner screen that asked for the stage (hall-view-store
-// `stage`) from the Grand Hall's opening, whether or not the stage can be held
-// yet. HallStage itself is mounted only once the modelled hall is drawn
-// (components/editor/PlannerScene.tsx): after a capture fails, that can be long
-// after a hand took the camera (T-829). This watches the view for the stage:
+// `stage`) once the HUD's scene code has arrived (fetched as that screen asks
+// for the stage, normally with the room's opening), whether or not the stage
+// can be held yet; absent during a frozen layout preview and the Grand
+// Assembly, which have the camera. HallStage itself is mounted only once the
+// modelled hall is drawn (components/editor/PlannerScene.tsx): after a capture
+// fails, that can be long after a hand took the camera (T-829). This watches
+// the view for the stage:
 //
 //   - A person moving the camera ends the named view (hall-view-store
 //     `activePreset`), as the stage's own hand does once it is there: the
-//     camera moved while a hand was on the view (lib/view-hand.ts) or an arrow
-//     key was held (lib/planner-keys.ts, whatever the arrow drives). A move no
-//     hand made, such as the rig's recovery from a failed capture, leaves the
-//     view named. A walk, a glide, a tour and the stage (while it holds the
-//     camera) answer for their own moves.
+//     camera moved while a hand was on the view (lib/view-hand.ts), or since
+//     the last frame (a press, a wheel or the camera's gesture between two
+//     frames, as while the canvas draws nothing), or while an arrow key was
+//     held where focus does not keep the arrows (lib/planner-keys.ts). The
+//     rig pans on the arrows only in its frames, so a held arrow is read at
+//     the frame. A move no hand made, such as the rig's recovery from a
+//     failed capture, leaves the view named; so does a move that lands
+//     exactly in the rig's Room view, where only the rig and the views'
+//     director put the camera. A walk, a glide, a tour and the stage (while
+//     it holds the camera) answer for their own moves.
 //   - Whether a hand is on the view now (`hallViewHandOn`), for the stage to
 //     ask as it is drawn: a press it never heard begin, or an arrow held.
 // ---------------------------------------------------------------------------
@@ -21,14 +29,18 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { arrowKeyHeld } from "../../lib/planner-keys.js";
+import { arrowKeyHeld, focusOwnsArrows } from "../../lib/planner-keys.js";
 import { watchViewHand } from "../../lib/view-hand.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
+import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
+import { HALL_VIEW_POSES } from "./HallViewDirector.js";
 
 /** Square metres: a camera that moved less than this between frames has not moved. */
 const STILL_M2 = 1e-8;
+/** Metres within which a camera stands in the rig's Room view, on each axis of where it stands and what it looks at. */
+const IN_ROOM_VIEW_M = 1e-3;
 
 /** For each canvas a HallViewHand watches, whether a hand is on its view at a time, ms on the performance clock. */
 const hands = new WeakMap<HTMLElement, (now: number) => boolean>();
@@ -38,16 +50,52 @@ export function hallViewHandOn(canvas: HTMLElement, now: number): boolean {
   return hands.get(canvas)?.(now) ?? false;
 }
 
+/** Whether the camera stands in the rig's Room view (HallViewDirector's `HALL_VIEW_POSES.room`), looking where it does. */
+export function standsInRoomView(position: Vector3, target: Vector3): boolean {
+  const [x, y, z] = HALL_VIEW_POSES.room.position;
+  const [tx, ty, tz] = HALL_VIEW_POSES.room.target;
+  return Math.abs(position.x - x) < IN_ROOM_VIEW_M && Math.abs(position.y - y) < IN_ROOM_VIEW_M
+    && Math.abs(position.z - z) < IN_ROOM_VIEW_M && Math.abs(target.x - tx) < IN_ROOM_VIEW_M
+    && Math.abs(target.y - ty) < IN_ROOM_VIEW_M && Math.abs(target.z - tz) < IN_ROOM_VIEW_M;
+}
+
+/** What the orbit looks at, where the scene's controls are an orbit. */
+function aimOf(controls: unknown): Vector3 | null {
+  if (typeof controls !== "object" || controls === null || !("target" in controls)) return null;
+  return controls.target instanceof Vector3 ? controls.target : null;
+}
+
+/** An arrow key held, where focus does not keep the arrows for itself (a text field, a slider). */
+function arrowOnTheRoom(): boolean {
+  return arrowKeyHeld() && (typeof document === "undefined" || !focusOwnsArrows(document.activeElement));
+}
+
 export function HallViewHand(): null {
   const camera = useThree((state) => state.camera);
+  const controls = useThree((state) => state.controls);
   const canvas = useThree((state) => state.gl.domElement);
+  /** A hand was put on the view since the last frame: read and cleared by each frame. */
+  const touched = useRef(false);
 
   useEffect(() => {
     const hand = watchViewHand(canvas);
-    const on = (now: number): boolean => arrowKeyHeld() || hand.isOn(now);
+    const on = (now: number): boolean => arrowOnTheRoom() || hand.isOn(now);
+    const touch = (): void => { touched.current = true; };
+    canvas.addEventListener("pointerdown", touch);
+    canvas.addEventListener("wheel", touch, { passive: true });
+    const offCockpit = useCockpitStore.subscribe((state, previous) => {
+      if (state.cameraInteractionActive && !previous.cameraInteractionActive) touch();
+    });
+    const offCatalogue = useCatalogueStore.subscribe((state, previous) => {
+      if (state.dragActive && !previous.dragActive) touch();
+    });
     hands.set(canvas, on);
     return () => {
       if (hands.get(canvas) === on) hands.delete(canvas);
+      canvas.removeEventListener("pointerdown", touch);
+      canvas.removeEventListener("wheel", touch);
+      offCockpit();
+      offCatalogue();
       hand.dispose();
     };
   }, [canvas]);
@@ -56,6 +104,8 @@ export function HallViewHand(): null {
   // and whether something else had the camera then.
   const seen = useRef<{ readonly position: Vector3; owned: boolean } | null>(null);
   useFrame(() => {
+    const handSince = touched.current;
+    touched.current = false;
     const hall = useHallViewStore.getState();
     const bookmarks = useBookmarkStore.getState();
     const owned = hall.stagePhase !== "off" || useCockpitStore.getState().walkMode
@@ -72,7 +122,10 @@ export function HallViewHand(): null {
     last.position.copy(camera.position);
     last.owned = owned;
     if (!moved || ownedSince || hall.activePreset === null) return;
-    if (hallViewHandOn(canvas, performance.now())) hall.setActivePreset(null);
+    // Only the rig (opening the room) and the views' director put the camera exactly in the Room view.
+    const aim = aimOf(controls);
+    if (aim !== null && standsInRoomView(camera.position, aim)) return;
+    if (handSince || hallViewHandOn(canvas, performance.now())) hall.setActivePreset(null);
   });
 
   return null;
