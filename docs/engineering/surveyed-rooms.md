@@ -126,10 +126,16 @@ whatever order the frame's subscribers run in.
 space's slug `saloon` (the slug the API's seed gives the space, `packages/api/src/db/seed.ts`, and
 the web's own room data, `TRADES_HALL_RUNTIME_ROOMS` in `@omnitwin/types`; its record's `slug` is the
 same, and the load refuses a record whose slug is not the entry's). Its entry is the folder
-`/rooms/saloon/survey-2026-07-11`, the record's own revision, 2, and its own opening view (below).
-The revision was 1 until the counter's legs were rebuilt: the record and the counter's two files
-changed in place, and the revision goes up with any file that does, so that every file is asked
-for under the new number and no browser pairs the new record with a file it kept.
+`/rooms/saloon/survey-2026-07-11`, the record's own revision, 3, and its own opening view (below).
+The revision was 1 until the counter's legs were rebuilt, and 2 until the loudspeaker's rear was
+drawn: each time the record and one thing's two files changed in place, and the revision goes up
+with any file that does, so that every file is asked for under the new number and no browser pairs
+the new record with a file it kept. That rule is kept across merges to production. Within one
+pull request a set can change under its number: revision 2 went out in two forms on its own pull
+request's previews (the counter as first pushed, and as pushed again after review), and a browser
+that kept a preview of the first can show that set whole, or a mix the loader refuses. Production
+never served the first. So a look is judged from frames or from a fresh browser profile, not from
+a preview a browser has seen before.
 A page that still lists the older number (a tab left open across the deploy) asks for every file
 under that number and is sent what the folder now holds. The record is then refused by its
 revision, and a relief or a mesh that is not the size the page's own record lists, or has not the
@@ -175,7 +181,14 @@ checkout holds each of its files as the record lists it.
 - **Its things from close by.** The scan saw little of the piano's keyboard end and of the piano's
   and the counter's undersides. The grey shapes at the piano's feet are the steel trolley it stands
   on, as the scan has it. Of the loudspeaker under the counter the scan has the front, the room's
-  half of each side and the top; it has no back and no underside, and none is made up. Of the
+  half of each side and, at a slant, the top; by the wall it has only faces that cave in. So from
+  0.57 m before the wall back to 0.11 m it is not the scan's: its own outline there, where the scan
+  last has it whole, is carried straight back and closed (the record's `repair.rear`;
+  [the things](#things-what-stands-in-a-room), below). The drawn faces wear the picture its skin
+  has along the cut, drawn out: near black, as its own faces are. Where its back stands is chosen,
+  not measured: no photograph shows it. Its top is where the scan closes it at the cut: the stations
+  saw it only at a slant, under the sideboard, and it may stand up to 4 cm higher. It has no
+  underside. Of the
   counter's thin legs the scan has two sides of each inner front leg and ragged ends at the front
   feet, so from the floor to 0.52 m its six legs are not the scan's: each is rebuilt there as a
   plain square taper, every face of it wearing the scan's own picture of one leg's front, and the
@@ -184,8 +197,11 @@ checkout holds each of its files as the record lists it.
   and the spade foot of the real legs are not drawn. Where the body's own foot dips under 0.50 m
   beside a leg it is cut at 0.52 m with the leg: beside each outer front leg the body ends up to
   2.6 cm above where the scan has it, and the end panel's lower edge steps there, a few
-  centimetres behind the leg. At each back leg two triangles of the underside reach 1.2 cm into
-  the rebuilt leg. From the front, obliquely and from across the
+  centimetres behind the leg. At each back leg three triangles of the underside pass into the
+  rebuilt leg, about 4 cm2 of them inside it (two through its inner side at 0.445 to 0.465 m, one
+  through its front in its top centimetre), and beside each inner front leg the scan's underside
+  begins at 0.500 m and stays, about 28 cm2 of it below the legs' top (both as the release review
+  of the legs measured them). From the front, obliquely and from across the
   room all three read as what they are. From below knee height the piano and the loudspeaker are
   open or rough, and so is the counter's underside.
 
@@ -385,7 +401,7 @@ that space Trades Hall's Saloon (`pages/planner-lab-rooms.ts`), so:
 
 is the planner's scene with the listed Saloon, opening on its own view, and
 
-    /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=2
+    /dev/planner-lab?space=saloon&rooms=surveyed&roomsBase=/rooms/saloon/survey-2026-07-11&roomsRev=3
 
 the same folder staged, opening on the planner's own composition.
 `window.__plannerLab.ready()` is true once the survey is drawn with every photograph in or failed,
@@ -494,7 +510,13 @@ with the rest of the set, by size and SHA-256; no test decodes one.
 A thing's entry may carry `repair`: the tools' own account of what the step did to the scan's cut.
 For the Saloon's counter that is a half mirrored, small holes closed and `legs`: how many thin legs
 were rebuilt below its body, how many of the cut's triangles were taken for them (and how many of
-those were cut at the legs' top and kept above it), and how many triangles and corners were added. The web reads none of it and drops it with the record's other
+those were cut at the legs' top and kept above it), and how many triangles and corners were added.
+For its loudspeaker it is `rear`: the wall, the cut and the back; how many of its triangles
+were cleared behind the cut, and how many of those were cut on it and kept before it; how many
+sides its outline has there, how many of its ends were taken down to the floor, and how many joins
+were made where the scan has two corners for one; how far the outline's corner that stands
+furthest back does, seen from the middle of its foot (`kink`); where the outline stands; and how
+many triangles and corners were added. The web reads none of it and drops it with the record's other
 tool keys. A thing is drawn from its mesh and its picture, whatever made them. `repair` is in the
 record so that anyone holding the set can tell what in a thing is the scan's and what is drawn.
 
@@ -671,7 +693,7 @@ pass's occlusion weight is 1 on every room surface, as on the hall's photographe
 `/dev/surveyed-room` (development builds only) draws one room from a public folder, through the
 planner's own pipeline for the device:
 
-    /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=2
+    /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=3
 
 - `base` is the survey's folder under `packages/web/public`, `r` its revision (left out: the
   registry's where the folder is a listed room's, else 1).

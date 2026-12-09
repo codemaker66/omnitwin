@@ -15,7 +15,7 @@ import { readRenderDeviceContext, selectRenderProfile } from "../lib/render-qual
 // Development fixture for one surveyed room, drawn by the room-driven path
 // (components/surveyed-room) from a public folder:
 //
-//   /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=2
+//   /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=3
 //
 // `base` is the survey's folder and `r` its revision (left out: the registry's
 // where the folder is a listed room's, else 1);
