@@ -27,9 +27,11 @@ import { isLayoutTimelineMutationLocked } from "./layout-timeline-preview-lock.j
 // listens while something is registered, so a page outside the planner that
 // borrows a layer (the sign-in dialog) gets the same order for free.
 //
-// It also keeps which arrow keys are held down (arrowKeyHeld), whatever they
-// drive: the camera's pan, a nudge of what is selected, a caret in a field;
-// not an arrow on a select or a picker, whose own popup may take its keyup.
+// It also keeps which arrow keys are held down (arrowKeyHeld), and for each
+// whether it went to the view (arrowHeldOnTheView): the room received it (a
+// pan, a nudge of what is selected), not a focused widget that owns the arrows
+// (a caret, a slider, a menu), as decided at each keydown. An arrow on a select
+// or a picker is not kept: its own popup may take the keyup.
 // That record is kept in the capture phase, so a widget that stops a keyup
 // cannot hide the release; it is let go when the window loses focus and when
 // the listener goes, and Command's keyup lets go of every arrow, as macOS
@@ -165,12 +167,28 @@ export function lastInputWasKeys(): boolean {
   return lastInputKeys;
 }
 
-/** The arrow keys held down now, by code (see the header: kept in the capture phase). */
-const arrowsHeld = new Set<string>();
+/**
+ * The arrow keys held down now, by code (see the header: kept in the capture
+ * phase), each with whether it went to the view: true where the room received
+ * it (a pan, a nudge of what is selected), false where the focused widget owns
+ * the arrows (a caret, a slider, a menu: focusOwnsArrows). Decided at each
+ * keydown that reaches the page, auto-repeat included, as the bindings decide
+ * who gets the key; never by where focus is later.
+ */
+const arrowsHeld = new Map<string, boolean>();
 
-/** Whether an arrow key is held down now, whatever it drives (CameraRig counts it as a hand on the view). */
+/** Whether an arrow key is held down now, whatever it drives. */
 export function arrowKeyHeld(): boolean {
   return arrowsHeld.size > 0;
+}
+
+/**
+ * Whether an arrow key held down now went to the view (see arrowsHeld): a hand
+ * on the view to CameraRig's capture recovery and to the hall's stage.
+ */
+export function arrowHeldOnTheView(): boolean {
+  for (const onTheView of arrowsHeld.values()) if (onTheView) return true;
+  return false;
 }
 
 /**
@@ -181,17 +199,22 @@ function isKeyEvent(event: Event): event is KeyboardEvent {
   return "code" in event && typeof event.code === "string" && "key" in event && typeof event.key === "string";
 }
 
-/** Fields whose own popup may open on an arrow and take its keyup: a select, a date, time or colour picker, a suggestion list. */
-const POPUP_INPUT_TYPES = new Set(["date", "datetime-local", "month", "time", "week", "color"]);
+/**
+ * Fields whose own popup may open on an arrow and take its keyup: a select, a
+ * date or time picker. (No arrow opens a colour picker, whose arrows the room
+ * receives.)
+ */
+const POPUP_INPUT_TYPES = new Set(["date", "datetime-local", "month", "time", "week"]);
 
 function opensItsOwnPopup(target: EventTarget | null): boolean {
   if (target instanceof HTMLSelectElement) return true;
-  return target instanceof HTMLInputElement && (POPUP_INPUT_TYPES.has(target.type) || target.hasAttribute("list"));
+  return target instanceof HTMLInputElement && POPUP_INPUT_TYPES.has(target.type);
 }
 
 function onArrowDown(event: Event): void {
   // An arrow on a field that opens its own popup may never send its keyup here: it is not kept.
-  if (isKeyEvent(event) && event.code.startsWith("Arrow") && !opensItsOwnPopup(event.target)) arrowsHeld.add(event.code);
+  if (!isKeyEvent(event) || !event.code.startsWith("Arrow") || opensItsOwnPopup(event.target)) return;
+  arrowsHeld.set(event.code, !focusOwnsArrows(event.target));
 }
 
 function onArrowUp(event: Event): void {
@@ -375,6 +398,8 @@ function syncListener(): void {
   if (wanted === listening) return;
   listening = wanted;
   if (wanted) {
+    // Nothing held is known yet: a key that went down while nothing listened is kept once its next keydown arrives.
+    arrowsHeld.clear();
     window.addEventListener("keydown", onArrowDown, true);
     window.addEventListener("keyup", onArrowUp, true);
     window.addEventListener("keydown", onKeyDown);

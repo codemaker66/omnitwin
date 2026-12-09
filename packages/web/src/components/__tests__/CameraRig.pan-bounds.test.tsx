@@ -1094,6 +1094,43 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
       });
     });
 
+  /** A text field on the page, focused, as the planner's own fields are. */
+  function focusedField(): HTMLInputElement {
+    const field = document.createElement("input");
+    document.body.append(field);
+    act(() => { field.focus(); });
+    return field;
+  }
+
+  it("places the overview while a caret's arrow is held in a focused field: the field owns its arrows, the view is untouched", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const field = focusedField();
+    try {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      expect(arrowKeyHeld(), "the arrow is held").toBe(true);
+      expectOverviewPlaced(rerender);
+    } finally {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      field.remove();
+    }
+  });
+
+  it("places the overview when an arrow held in a field outlasts the field's focus: no keydown of it has reached the view", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const field = focusedField();
+    try {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      act(() => { field.blur(); });
+      expect(arrowKeyHeld(), "still held").toBe(true);
+      expectOverviewPlaced(rerender);
+    } finally {
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      field.remove();
+    }
+  });
+
   it("after Walk's exit, places the overview though the view was moved before Walk began", () => {
     const rerender = mount(true);
     mouseDrag(MIDDLE, -120, 0, 6);

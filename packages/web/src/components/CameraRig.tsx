@@ -47,7 +47,7 @@ import {
   type CameraKeyboardPlannerState,
   type FloorFootprint,
 } from "../lib/camera-rig.js";
-import { arrowKeyHeld, useEscapeLayer, usePlannerKeyBindings } from "../lib/planner-keys.js";
+import { arrowHeldOnTheView, useEscapeLayer, usePlannerKeyBindings } from "../lib/planner-keys.js";
 import { watchViewHand, type ViewHand } from "../lib/view-hand.js";
 
 export {
@@ -643,16 +643,17 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     const far = Math.max(camera.far, goal.distance + Math.hypot(stableDimensions.width, stableDimensions.length, stableDimensions.height));
     // The overview is for a camera nobody has taken (T-806). With a hand on
     // the view (a pointer pressed on it, a wheel a moment ago, an arrow key
-    // held, whatever it drives: lib/planner-keys.ts keeps that record), or with
-    // the camera moved since this room opened (by a hand, a glide or the hall's
-    // stage), the recovery moves nothing. It gives only the overview's reach
+    // held that went to the view, a pan or a nudge, not a caret's or a slider's:
+    // lib/planner-keys.ts decides that at each keydown), or with the camera
+    // moved since this room opened (by a hand, a glide or the hall's stage), the
+    // recovery moves nothing. It gives only the overview's reach
     // (its distance from the overview's aim, and a twentieth) and far plane,
     // where those exceed the ordinary ones. Walk's exit has just put the
     // orbit's own pose back in place of the walk, so the overview follows it there.
     const last = opened.current;
     const movedSinceOpening = last !== null && last.dimensions === stableDimensions
       && camera.position.distanceToSquared(last.position) > 1e-8;
-    const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || arrowKeyHeld()
+    const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || arrowHeldOnTheView()
       || movedSinceOpening);
     if (taken) {
       controls.maxDistance = maxDistance;
