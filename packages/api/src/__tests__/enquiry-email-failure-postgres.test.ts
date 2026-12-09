@@ -216,15 +216,24 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
   /** What became of each email recorded for an enquiry, once all are decided. */
   async function emailsOf(enquiryId: string): Promise<Record<string, string>> {
     await sendsSettled();
-    // A send is queued on the next turn after the answer: give one that was
-    // queued time to be recorded before reading that none was.
-    await new Promise((resolve) => { setTimeout(resolve, 400); });
-    await sendsSettled();
     const { rows } = await pool.query<{ idempotency_key: string; status: string }>(
       "SELECT idempotency_key, status FROM email_sends WHERE idempotency_key LIKE 'enquiry-%' || $1 || '%' ORDER BY idempotency_key",
       [enquiryId],
     );
     return Object.fromEntries(rows.map((row) => [row.idempotency_key.replace(enquiryId, "(id)"), row.status]));
+  }
+
+  /**
+   * The emails recorded for an enquiry are exactly these. A send is queued
+   * on a turn after the answer, and on a busy machine much later, so they are
+   * waited for until they are what the case expects; then, after a pause,
+   * read again, so one recorded late (or one that should never have been,
+   * where none is expected) is still seen.
+   */
+  async function expectEmailsOf(enquiryId: string, expected: Readonly<Record<string, string>>): Promise<void> {
+    await expect.poll(() => emailsOf(enquiryId), { timeout: 20_000, interval: 200 }).toEqual(expected);
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    expect(await emailsOf(enquiryId)).toEqual(expected);
   }
 
   /** What a guest fills in on the front door, as the form posts it. */
@@ -289,7 +298,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(response.json<{ data: { enquiryId: string } }>().data.enquiryId).toBe(enquiryId);
 
     // No acknowledgement was recorded; the team's email went as ever.
-    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-new:(id):fallback": "sent" });
+    await expectEmailsOf(enquiryId, { "enquiry-new:(id):fallback": "sent" });
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
       { event: "enquiry.acknowledgement_failed", venueId: venue, error: "TEST ONLY: the acknowledgement email could not be rendered" },
     ]);
@@ -313,7 +322,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     // Logged as ever; the report was attempted once and failed.
     expect(errorsAbout(enquiryId).map((line) => line.event)).toEqual(["enquiry.acknowledgement_failed"]);
     expect(sdk.captureException).toHaveBeenCalledTimes(1);
-    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-new:(id):fallback": "sent" });
+    await expectEmailsOf(enquiryId, { "enquiry-new:(id):fallback": "sent" });
   }, 60_000);
 
   it("keeps the enquiry and answers 201 when the team's email cannot be rendered; the guest is still acknowledged", async () => {
@@ -326,7 +335,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(kept.map((row) => row.state)).toEqual(["submitted"]);
     const enquiryId = kept[0]?.id ?? "";
 
-    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-acknowledged:(id)": "sent" });
+    await expectEmailsOf(enquiryId, { "enquiry-acknowledged:(id)": "sent" });
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
       { event: "enquiry.team_email_failed", venueId: venue, error: "TEST ONLY: the team email could not be rendered" },
     ]);
@@ -364,7 +373,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     );
     expect(history).toEqual([{ from_status: "under_review", to_status: status }]);
 
-    expect(await emailsOf(enquiryId)).toEqual({});
+    await expectEmailsOf(enquiryId, {});
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, error: line.err?.message }))).toEqual([
       { event: "enquiry.decision_email_failed", error: `TEST ONLY: the ${template} email could not be rendered` },
     ]);
@@ -398,7 +407,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
       error: "TEST ONLY: the venue's name could not be read",
       tags: { "enquiry.event": "enquiry.venue_name_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
     }]);
-    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-acknowledged:(id)": "sent", "enquiry-new:(id):fallback": "sent" });
+    await expectEmailsOf(enquiryId, { "enquiry-acknowledged:(id)": "sent", "enquiry-new:(id):fallback": "sent" });
     expectNoGuestDetailsFromTheRoute(payload);
   }, 60_000);
 
@@ -423,7 +432,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(reportKinds(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
       isError: true, tags: { "enquiry.event": "enquiry.acknowledgement_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
     }]);
-    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-new:(id):fallback": "sent" });
+    await expectEmailsOf(enquiryId, { "enquiry-new:(id):fallback": "sent" });
   }, 60_000);
 
   it("records the decision and answers 200 with one report when its email fails with an error that cannot be read", async () => {
