@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useLayoutEffect } from "react";
 import { MOUSE, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three-stdlib";
 import { MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from "../../../lib/camera-rig.js";
@@ -835,6 +835,25 @@ describe("a hand that took the camera while the capture showed, before the hall 
     frame();
     pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
     expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it("hears a press in the first frame the room shows: it listens from the commit that mounts it, before the first paint", () => {
+    const { camera, gl } = scene();
+    /** A press made as the canvas appears: dispatched in the same commit, after the watch's own layout work. */
+    function PressAsTheRoomAppears(): null {
+      useLayoutEffect(() => {
+        gl.domElement.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, clientX: 400, clientY: 300 }));
+      }, []);
+      return null;
+    }
+    render(<><HallViewHand /><PressAsTheRoomAppears /></>);
+    expect(hallViewHandOn(gl.domElement, performance.now())).toBe(true);
+    // The first frame finds the room; under that hand the camera then moves, and Room is no longer the view.
+    frame();
+    camera.position.set(3, 9, 12);
+    frame();
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    expect(useHallViewStore.getState().activePreset).toBeNull();
   });
 
   it("knows no hand once it has gone: an arrow held and a press on the canvas after it unmounts", () => {

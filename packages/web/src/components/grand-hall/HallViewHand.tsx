@@ -34,7 +34,7 @@
 //     count, as the rig's recovery counts none after a walk.
 // ---------------------------------------------------------------------------
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { arrowHeldOnTheView } from "../../lib/planner-keys.js";
@@ -88,7 +88,9 @@ export function HallViewHand(): null {
   /** Whether any hand is on the view at a time, the owner's hand included. */
   const anyHand = useRef<(now: number) => boolean>(() => false);
 
-  useEffect(() => {
+  // Listening from the commit that mounts the watch with the canvas, in its layout phase: before the room's first
+  // paint, so a press in the first frame the room shows is heard (a passive effect would run after that paint).
+  useLayoutEffect(() => {
     const hand = watchViewHand(canvas, () => { if (!arrowHeldOnTheView()) ownersHand.current = false; });
     const any = (now: number): boolean => arrowHeldOnTheView() || hand.isOn(now);
     const on = (now: number): boolean => !ownersHand.current && any(now);

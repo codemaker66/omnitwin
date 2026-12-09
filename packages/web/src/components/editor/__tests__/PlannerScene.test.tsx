@@ -818,8 +818,8 @@ describe("PlannerScene's camera bounds (T-724)", () => {
 
 // T-829: under the HUD the stage is drawn only with the modelled hall, so after a capture fails. The HUD's watch on the
 // view (HallViewHand) must already be there while the capture shows, to know whether a hand took the camera meanwhile:
-// the HUD's room hands it in, and the scene mounts it from the room's first frame, whenever the HUD's scene code (with
-// the stage in it) arrives.
+// the HUD's room hands it in, and the scene mounts it with the canvas, from its first frame, whenever the HUD's scene
+// chunk (with the stage in it) arrives.
 describe("the HUD's watch on the hall's view (T-829)", () => {
   afterEach(() => { useHallViewStore.setState({ stage: null }); });
 
@@ -828,7 +828,7 @@ describe("the HUD's watch on the hall's view (T-829)", () => {
   /** The scene as the HUD's room mounts it. */
   const underTheHud = (): ReactElement => <PlannerScene viewWatch={<HallViewHand />} />;
 
-  it("mounts the watch it is handed from the room's first frame, after the rig, and keeps it as the drawn hall and the stage arrive", async () => {
+  it("mounts the watch it is handed with the canvas, from its first frame, after the rig, and keeps it as the drawn hall and the stage arrive", async () => {
     // A screen that asks for the stage is open (the HUD's frame asks as it mounts).
     useHallViewStore.setState({ stage: { skyPx: 48 } });
     chooseGrandHall(); readyGrandHall();
@@ -849,7 +849,7 @@ describe("the HUD's watch on the hall's view (T-829)", () => {
     expect(order.indexOf("HallStage")).toBeGreaterThan(order.indexOf("HallViewHand"));
   });
 
-  it("has the watch in place before the HUD's scene code arrives, though the drawn hall is there from the first frame", async () => {
+  it("has the watch mounted with the canvas before the HUD's scene chunk (the stage's code) arrives, though the drawn hall is there from the first frame", async () => {
     useHallViewStore.setState({ stage: { skyPx: 48 } });
     chooseGrandHall(); readyGrandHall();
     arrivals.failedCount = 1;
