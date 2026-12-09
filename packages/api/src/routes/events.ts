@@ -404,8 +404,9 @@ function constraintOf(error: unknown): string | null {
   return named(error) ?? (error instanceof Error ? named(error.cause) : null);
 }
 
-/** A second phase of a kind (template) the event already has. */
-function violatesPhaseTemplateUnique(error: unknown): boolean {
+/** A second phase of a kind (template) the event already has: only that
+ *  constraint's unique violation, never another's. Exported for its test. */
+export function violatesPhaseTemplateUnique(error: unknown): boolean {
   return sqlStateOf(error) === "23505" && constraintOf(error) === "event_phases_event_template_unique";
 }
 

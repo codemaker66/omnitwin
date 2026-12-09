@@ -235,8 +235,11 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
   it("of two identical phases sent at once, one is added and the other refused with the same 409", async () => {
     const f = await fixture();
     const dinner = { name: "Dinner", templateKey: "dinner", durationMinutes: 300 };
-    // Both inserts reach the table, then wait on the event's row (their
-    // foreign key check) until the holder lets go: a real race for the key.
+    // A real race for the key, while the holder keeps the event's row: the
+    // first insert writes its phase and waits on that row (its foreign key
+    // check); the second waits on the first's uncommitted phase, at the
+    // unique index. Released, the first commits and the second is refused by
+    // the template's unique constraint: the index decides, not the row lock.
     const pending = await whileHeld("SELECT id FROM events WHERE id=$1 FOR UPDATE", [f.eventId], async (lockWaiters) => {
       const both = [addPhaseTo(f, dinner), addPhaseTo(f, dinner)];
       await lockWaiters(2);
