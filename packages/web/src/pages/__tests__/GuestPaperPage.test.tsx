@@ -2769,7 +2769,7 @@ describe("the guest paper page: the notices that have a second form", () => {
     expect(noticeWords({ kind: "print-held", changeKept: true })).toBe(PRINT_HELD_CHANGE_KEPT_WORDS);
   });
 
-  it("after a dialog during whose press the browser's own Print command printed, the word of an older printout names that printout, so the sheet just printed is not doubted", async () => {
+  it("after a dialog during whose press the browser's own Print command printed, the word of an older printout names the browser's own Print (whichever printout the word was first about), so the sheet just printed is not doubted", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-15T10:00:00.000Z"));
     const backend = memoryBackend();

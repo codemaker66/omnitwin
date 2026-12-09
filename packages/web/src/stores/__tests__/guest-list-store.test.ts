@@ -2609,9 +2609,9 @@ describe("guest list page state: the browser is asked before the tab goes while 
   });
 
   // A downloaded file stops the question only while this device is not keeping the list. Wherever
-  // the page finds, without a save of its own landing, that the device is keeping a list after all,
-  // the browser is asked again about whatever then waits. A read alone is not that: a device can
-  // answer reads and refuse this tab's writes.
+  // the page comes to say, without a save of its own landing, that the device is keeping a list
+  // after all, the browser is asked again about whatever then waits. The read a save makes first
+  // on a device that could not be read is not that: the write that follows may be refused.
 
   /** A device that answers its saves as told: it refuses them, another tab is busy with the list, or they are tried for real. */
   function toldDevice(store: GuestListStore): {

@@ -195,13 +195,15 @@ export interface GuestListState {
    * goes over a change that only waits there. That stands only while the
    * device is not keeping the list, and only until the next ordinary change
    * (a print's record is not one: it changes nothing the file holds). It
-   * ends where the page finds the device keeping a list after all: a save
-   * of its own lands, it takes up a list another tab has kept (as a save
-   * gives way to it, or on a later read), the list is found removed, a
-   * later read finds nothing stored on a device that could not be read, or
-   * a delete is refused. A read alone does not end it: a device can answer
-   * reads and refuse this tab's writes. Where the device is keeping the
-   * list, nothing changes.
+   * ends wherever the page comes to say the device is keeping the list: a
+   * save of its own lands, it takes up a list another tab has kept (as a
+   * save gives way to it, or on a later read), the list is found removed,
+   * the page's own later read finds nothing stored on a device that could
+   * not be read, or a delete is refused and the list is read still stored.
+   * The read a save makes first on a device that could not be read does not
+   * end it, even when it finds nothing stored: the write that follows may
+   * be refused, and the file then still stands in. Where the device is
+   * keeping the list, nothing changes.
    */
   listDownloaded(): void;
   /**
@@ -368,14 +370,16 @@ interface Session {
    * is not asked over a change that only waits. The file holds the guests'
    * names, their parties, table numbers and seats; it does not hold the
    * event's name, its date or the tables' own names. It stands in only while
-   * this device is not keeping the list: this is cleared where the page finds
-   * the device keeping a list after all (a save of its own that lands, a list
-   * another tab has kept that the page takes up, a list found removed, a
-   * later read that finds nothing stored on a device that could not be read,
-   * a delete the device refuses, a new list started), and what waits
-   * afterwards is to be kept there. A read alone does not clear it: a device
-   * can answer reads and refuse this tab's writes. An ordinary change ends
-   * it too; a print's record does not (it changes nothing the file holds).
+   * this device is not keeping the list: it is set only while the page says
+   * the list is not kept (or not read), and cleared wherever the page comes
+   * to say it is kept (a save of its own that lands, a list another tab has
+   * kept that the page takes up, a list found removed, the page's own later
+   * read that finds nothing stored on a device that could not be read, a
+   * refused delete after which the list is read still stored) and where a
+   * new list is started; what waits afterwards is to be kept there. The read
+   * a save makes first on a device that could not be read does not clear it:
+   * the write that follows may be refused. An ordinary change ends it too;
+   * a print's record does not (it changes nothing the file holds).
    */
   downloaded: boolean;
   /**
@@ -485,10 +489,12 @@ function waitingNow(): boolean {
  * Whether the browser is asked to confirm as the tab is closed or reloaded:
  * while anything waits, but for one case. On a device that is not keeping the
  * list, a change waits for as long as the tab lives, and the page says to
- * download the list before leaving. Once the planner has, and until the list
- * next changes or the device is found to be keeping it after all, the file
- * stands in for the list, so a change that only waits there (no save of it
- * is running) is not asked about: the question could never be satisfied.
+ * download the list before leaving. Once the planner has, and until the
+ * planner next changes the list (a print's record is not such a change) or
+ * the page comes to say the device is keeping it after all, the file stands
+ * in for the list, so a change that only waits there is not asked about: the
+ * question could never be satisfied. While a save is on its way, or a delete
+ * asked for here is still going, the browser is still asked.
  * (The file holds the guests' names, their parties, table numbers and seats;
  * not the event's name, its date or the tables' own names.)
  */
@@ -1283,8 +1289,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             // The planner's own change waits on a busy tab: no print's record waits with it, and no save
             // is on its way. One sentence says both. Not while a save is on its way: a try takes what
             // waits as it starts, so `ifOther` reads null from then though a print's record may be in
-            // that save. Nothing is said here then: the word already showing stands until that save
-            // is answered.
+            // that save. That sentence is not said here then, and what shows stands until that save
+            // is answered: but for the press's own word of an older copy, which the next line still
+            // puts away (the plain busy words take its place while something waits after a busy answer).
             else if (busy && session.running === null && session.ifOther === null) set({ notice: { kind: "other-tab-busy", printHeld: true } });
             else if (ownOlderCopy) set({ notice: inItsPlace });
           } else if (ownOlderCopy) {

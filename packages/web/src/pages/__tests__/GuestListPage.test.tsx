@@ -1075,12 +1075,18 @@ describe("the guest list page: leaving with a change not yet kept", () => {
     // The file's address is let go on a timer, which this case holds.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+      // Two changes the device does not keep: a guest, which the file will hold, and the event's name, which it will not.
+      act(() => {
+        state().apply((list) => ({ ...list, guests: [...list.guests, guest(2, "Chidi Okafor")] }));
+      });
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Dinner at the hall" } });
       await flush();
       expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
       expect(askToLeave().defaultPrevented).toBe(true);
 
-      // The planner does what those words ask: the file now holds the list, and the browser no longer asks.
+      // The planner does what those words ask. The file now holds the guests (names, parties, tables and
+      // seats), the one just added among them, and the browser no longer asks. It does not hold the event's
+      // name: on such a device that goes with the tab, without a question (a declared limit of the file).
       fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
       expect(createSpy).toHaveBeenCalledTimes(1);
       expect(askToLeave().defaultPrevented).toBe(false);
@@ -1088,13 +1094,18 @@ describe("the guest list page: leaving with a change not yet kept", () => {
       expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
 
       // The next change is not in that file: the browser asks again.
-      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Dinner at the hall, again" } });
       expect(askToLeave().defaultPrevented).toBe(true);
       await flush();
       expect(askToLeave().defaultPrevented).toBe(true);
     } finally {
       vi.useRealTimers();
     }
+    // What the file holds: the guest added before the download, and nothing of the event's name.
+    const file = createSpy.mock.calls[0]?.[0];
+    const text = file instanceof Blob ? await file.text() : "";
+    expect(text).toContain('"Chidi Okafor"');
+    expect(text).not.toContain("Dinner at the hall");
   });
 
   it("asks while a save is still on its way to the device", async () => {
