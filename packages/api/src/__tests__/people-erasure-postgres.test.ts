@@ -446,6 +446,40 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       .toBe("Released: Erased chose June elsewhere");
   });
 
+  it("takes their name out of a supplier's contact and the office's note on their booking, and keeps the supplier and the door's marks", async () => {
+    const email = `supplier-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name: "Morag Erasable", emails: [email] });
+    peopleIds.push(person);
+    const asked = await enquiry({ email, contactId: person });
+    const hold = await bookedEvent({ enquiryId: asked, kind: "hold", status: "released" });
+    // Before the hold was released the office planned the florist, writing
+    // her name into the supplier's contact and its note; the floor marked
+    // them in (the staff member's name is the door's record).
+    const arrival = await f.pool.query<{ id: string }>(
+      `INSERT INTO booking_supplier_arrivals (venue_id, booking_id, supplier_name, arrives_at, contact, note, arrived_at, arrived_by_name)
+       SELECT venue_id, id, 'Thistle & Fern Flowers', starts_at - interval '3 hours', 'Morag Erasable', $2, starts_at - interval '3 hours', 'Jamie Floor'
+       FROM bookings WHERE event_id = $1 RETURNING id`,
+      [hold, "Morag Erasable's sister brings the vases"],
+    );
+    const arrivalId = arrival.rows[0]?.id ?? "";
+    await f.pool.query(
+      `INSERT INTO booking_supplier_arrival_events (venue_id, booking_id, arrival_id, supplier_name, action, actor_name)
+       SELECT venue_id, booking_id, id, supplier_name, 'arrived', 'Jamie Floor' FROM booking_supplier_arrivals WHERE id = $1`,
+      [arrivalId],
+    );
+    const erased = await post(`/people/${person}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    const row = (await f.pool.query<{ contact: string | null; note: string | null; supplier_name: string; arrived_by_name: string | null; revision: number }>(
+      "SELECT contact, note, supplier_name, arrived_by_name, revision FROM booking_supplier_arrivals WHERE id = $1", [arrivalId],
+    )).rows[0];
+    // Her name leaves the office's words; the revision moves, so a form opened
+    // before cannot save them back. The supplier and who marked them in stay.
+    expect(row).toEqual({
+      contact: "Erased", note: "Erased's sister brings the vases", supplier_name: "Thistle & Fern Flowers", arrived_by_name: "Jamie Floor", revision: 2,
+    });
+    expect(await value("SELECT actor_name AS value FROM booking_supplier_arrival_events WHERE arrival_id = $1", [arrivalId])).toBe("Jamie Floor");
+  });
+
   it("refuses a person whose event was inked straight onto it after their enquiry's hold was released", async () => {
     // The hold that came from the enquiry is gone; the date was confirmed on
     // the event itself, so the confirmed booking carries no enquiry at all.

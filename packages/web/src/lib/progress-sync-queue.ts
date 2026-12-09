@@ -212,11 +212,14 @@ export type ReplayDisposition = "ack" | "keep";
  * 4xx means the request itself is unacceptable (deleted config, revoked
  * access, malformed row) — replaying it can never succeed, so the op
  * must be dropped rather than retried forever (poison-message guard).
- * The two exceptions, 408 (timeout) and 429 (rate limited), are
- * transient and worth retrying. 5xx is a server-side blip — retriable.
+ * The exceptions are worth retrying: 401 says the session has ended, not
+ * that the tick is wrong, and the same tick lands once someone is signed in
+ * again, under whoever signs in next (a tick is a fact about the room, not
+ * the person's word); 408 (timeout) and 429 (rate limited) are transient.
+ * 5xx is a server-side blip — retriable.
  */
 export function isReplayStatusTerminal(status: number): boolean {
-  if (status === 408 || status === 429) return false;
+  if (status === 401 || status === 408 || status === 429) return false;
   return status >= 400 && status < 500;
 }
 
@@ -227,6 +230,7 @@ export function isReplayStatusTerminal(status: number): boolean {
  *   - success               → ack
  *   - network error         → keep (we'll retry when back online)
  *   - terminal 4xx          → ack (drop the poison op; it can never land)
+ *   - 401 (session ended)   → keep (it lands under whoever signs in next)
  *   - retriable 5xx/408/429  → keep
  */
 export function resolveReplayDisposition(result: ReplayResult): ReplayDisposition {
