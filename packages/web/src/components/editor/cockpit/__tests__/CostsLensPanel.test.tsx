@@ -469,6 +469,55 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     }
   });
 
+  it("judges the text on Enter only: another key, typed as a keyboard types it, leaves text on its way unmarked", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    fireEvent.focus(field);
+    let first = true;
+    for (const key of "2,800") {
+      fireEvent.keyDown(field, { key });
+      expect(field.getAttribute("aria-invalid"), `key ${key} on ${field.value}`).toBeNull();
+      fireEvent.change(field, { target: { value: first ? key : `${field.value}${key}` } });
+      first = false;
+      expect(field.getAttribute("aria-invalid"), field.value).toBeNull();
+      fireEvent.keyUp(field, { key });
+    }
+    fireEvent.change(field, { target: { value: "2,80" } });
+    for (const key of ["ArrowLeft", "Shift", "Home", "Tab", "Escape", "0"]) {
+      fireEvent.keyDown(field, { key });
+      expect(field.getAttribute("aria-invalid"), key).toBeNull();
+      expect(screen.queryByTestId("cost-room-hire-unread"), key).toBeNull();
+    }
+  });
+
+  it("starts a new edit, in a field left with kept text, from the rate as it then is", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "12:30" } });
+    fireEvent.blur(field);
+    act(() => { useCostStore.getState().setRoomHireMinor(99900); });
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "5" } });
+    expect(hire()).toBe(500);
+    fireEvent.change(field, { target: { value: "5x" } });
+    expect(hire(), "unread text goes back to the rate this edit began with").toBe(99900);
+  });
+
+  it("ends the way to a figure at a space after it: the text is then marked at once", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    fireEvent.focus(field);
+    for (const text of ["2,80 ", "45p ", ". "]) {
+      fireEvent.change(field, { target: { value: text } });
+      expect(field.getAttribute("aria-invalid"), JSON.stringify(text)).toBe("true");
+    }
+    // A pound sign may be followed by spaces before the figure, so "£ " is still on its way.
+    fireEvent.change(field, { target: { value: "£ " } });
+    expect(field.getAttribute("aria-invalid"), "a pound sign and a space").toBeNull();
+  });
+
   it("forgets where an edit began once the field is left", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
