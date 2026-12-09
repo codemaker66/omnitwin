@@ -740,7 +740,7 @@
       ]
     },
     {
-      "source": "/:dir(images|rooms|room-plans|demo)/(.*)",
+      "source": "/:dir(images|media|rooms|room-plans|demo)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

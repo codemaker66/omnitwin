@@ -567,6 +567,7 @@ export function PlannerScene({ inCanvas }: {
   const surveyedRoom = usePlannerSurveyedRoom(space, !realHall, dimensions, PLANNER_CAMERA_FOV);
   const photographed = hallDrawn || (surveyedRoom.model !== null && meshVisible);
   const isTradesHall = useTradesHallVenue(space?.venueId ?? null);
+  useLayoutEffect(() => usePlannerArrivalStore.getState().registerSceneMount(), []);
   const thresholdPhase = usePlannerArrivalStore((s) => s.phase);
   const thresholdSessionId = usePlannerArrivalStore((s) => s.sessionId);
   const thresholdCovering = isThresholdCovering(thresholdPhase);
@@ -596,14 +597,29 @@ export function PlannerScene({ inCanvas }: {
     });
   }, [gpuKnown, isTradesHall, liveFrames, space?.name, space?.slug, thresholdCovering]);
 
+  // Dismiss the Living Threshold synchronously before paint whenever another
+  // arrival owner (splat welcome dialog), frozen timeline preview, or canvas
+  // fallback card owns the viewport. When handing off to PlannerArrival, let
+  // any held sibling dialog (such as EventKindPicker) portal first so the
+  // welcome still opens on top of it in both DOM order and the top layer.
+  const [deferArrivalForHandoff, setDeferArrivalForHandoff] = useState(false);
+  useLayoutEffect(() => {
+    if (!thresholdCovering) return;
+    if (timelinePreviewActive || canvasUnavailable || showArrival) {
+      if (showArrival) setDeferArrivalForHandoff(true);
+      usePlannerArrivalStore.getState().dismissImmediately();
+    }
+  }, [canvasUnavailable, showArrival, thresholdCovering, timelinePreviewActive]);
+  useEffect(() => {
+    if (!deferArrivalForHandoff || thresholdCovering) return;
+    setDeferArrivalForHandoff(false);
+  }, [deferArrivalForHandoff, thresholdCovering]);
+
   // Lift the Living Threshold only once the live GPU has presented 2 real frames
   // with shaders compiled and the room's surfaces & reflections settled.
   useEffect(() => {
     if (!thresholdCovering) return undefined;
-    if (timelinePreviewActive || canvasUnavailable || showArrival) {
-      usePlannerArrivalStore.getState().dismissImmediately();
-      return undefined;
-    }
+    if (timelinePreviewActive || canvasUnavailable || showArrival) return undefined;
     if (!gpuKnown || liveFrames < 2) return undefined;
     if (hallDrawn && (!hallSurfacesSettled || (!hallReflectionCaptured && !reflectionGraceElapsed))) return undefined;
     let frame1 = 0;
@@ -758,7 +774,7 @@ export function PlannerScene({ inCanvas }: {
     return (
       <PlannerCanvasBoundary>
         <div className="planner-scene-canvas-host" />
-        {showArrival && <PlannerArrival onEnter={enterRoom} />}
+        {showArrival && !thresholdCovering && !deferArrivalForHandoff && <PlannerArrival onEnter={enterRoom} />}
       </PlannerCanvasBoundary>
     );
   }
@@ -918,7 +934,7 @@ export function PlannerScene({ inCanvas }: {
       </div>
       {/* The survey's loader, where one is asked for: beside the canvas, drawing nothing. */}
       {surveyedRoom.loader}
-      {showArrival && <PlannerArrival onEnter={enterRoom} />}
+      {showArrival && !thresholdCovering && !deferArrivalForHandoff && <PlannerArrival onEnter={enterRoom} />}
     </PlannerCanvasBoundary>
   );
 }

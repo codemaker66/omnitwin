@@ -76,6 +76,24 @@ describe("planner arrival store", () => {
     expect(usePlannerArrivalStore.getState().phase).toBe("revealed");
   });
 
+  it("tracks mounted 3D scenes independently of beginArrival and handles idempotent cleanup", () => {
+    expect(usePlannerArrivalStore.getState().sceneMounted).toBe(false);
+    const releaseFirst = usePlannerArrivalStore.getState().registerSceneMount();
+    expect(usePlannerArrivalStore.getState().sceneMounted).toBe(true);
+
+    // Parent EditorPage beginArrival must preserve a child scene already mounted in the same commit.
+    usePlannerArrivalStore.getState().beginArrival({ stage: "gpu" });
+    expect(usePlannerArrivalStore.getState().sceneMounted).toBe(true);
+
+    const releaseSecond = usePlannerArrivalStore.getState().registerSceneMount();
+    releaseFirst();
+    releaseFirst(); // Idempotent double-release must not decrement twice.
+    expect(usePlannerArrivalStore.getState().sceneMounted).toBe(true);
+
+    releaseSecond();
+    expect(usePlannerArrivalStore.getState().sceneMounted).toBe(false);
+  });
+
   it("produces honest stage labels", () => {
     expect(arrivalStageCopy("route", null)).toBe("Opening…");
     expect(arrivalStageCopy("bootstrap", null)).toBe("Opening the planner…");

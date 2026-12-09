@@ -42,6 +42,8 @@ export interface PlannerArrivalState {
   readonly roomName: string | null;
   readonly venueName: string | null;
   readonly isTradesHall: boolean | null;
+  readonly mountedScenes: number;
+  readonly sceneMounted: boolean;
   readonly beginArrival: (initial?: {
     readonly stage?: PlannerArrivalStage;
     readonly roomSlug?: string | null;
@@ -56,6 +58,7 @@ export interface PlannerArrivalState {
     readonly venueName?: string | null;
     readonly isTradesHall?: boolean | null;
   }) => void;
+  readonly registerSceneMount: () => () => void;
   readonly markRevealing: (sessionId?: number) => void;
   readonly finishReveal: (sessionId?: number) => void;
   readonly dismissImmediately: () => void;
@@ -70,6 +73,8 @@ const INITIAL_STATE = {
   roomName: null as string | null,
   venueName: null as string | null,
   isTradesHall: null as boolean | null,
+  mountedScenes: 0,
+  sceneMounted: false,
 };
 
 export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) => ({
@@ -111,6 +116,21 @@ export const usePlannerArrivalStore = create<PlannerArrivalState>()((set, get) =
       venueName: nextVenue,
       isTradesHall: nextTradesHall,
     });
+  },
+  registerSceneMount: () => {
+    let released = false;
+    set((state) => {
+      const next = state.mountedScenes + 1;
+      return { mountedScenes: next, sceneMounted: next > 0 };
+    });
+    return () => {
+      if (released) return;
+      released = true;
+      set((state) => {
+        const next = Math.max(0, state.mountedScenes - 1);
+        return { mountedScenes: next, sceneMounted: next > 0 };
+      });
+    };
   },
   markRevealing: (sessionId) => {
     const current = get();

@@ -87,7 +87,8 @@ describe("vercel.json static caching", () => {
 
   it("only lets unhashed files be reused briefly", () => {
     for (const path of ["/trades-house-media/voice/manifest.json", "/images/rooms/supplied/grand-hall.jpeg",
-      "/images/venue/ladder/grand-hall-room-1535.webp", "/rooms/grand-hall.jpg", "/room-plans/grand-hall.png",
+      "/images/venue/ladder/grand-hall-room-1535.webp", "/images/arrival/grand-hall-start-1280.webp",
+      "/media/arrival/grand-hall-awaken-1080p.mp4", "/rooms/grand-hall.jpg", "/room-plans/grand-hall.png",
       "/demo/cover.webp", "/trades-house-media/assets/achievement.png", "/th-building.png", "/favicon.svg",
       "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/site.webmanifest"]) {
       expect(cacheControl(path), path).toEqual([REVALIDATING]);
