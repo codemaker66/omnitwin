@@ -4,6 +4,7 @@ import { MOUSE, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three-stdlib";
 import { MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from "../../../lib/camera-rig.js";
 import { lensShift } from "../../../lib/lens-shift.js";
+import { registerKeyBindings } from "../../../lib/planner-keys.js";
 import { useBookmarkStore } from "../../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../../stores/hall-view-store.js";
@@ -541,21 +542,54 @@ describe("a hand that took the camera while the capture showed, before the hall 
     pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
   });
 
-  it("stands on the stage once that hand lets go of a camera still in the Room view, and asks for the frame that does it", () => {
-    const invalidate = vi.fn();
-    scene().invalidate = invalidate;
+  it("passes over its arrival for good: let go, the camera stays where the hand had it, and Room is still not the view", () => {
     render(<HallViewHand />);
-    const { camera } = scene();
+    const { camera, controls } = scene();
     pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
     render(<HallStage />);
-    invalidate.mockClear();
     // A right click with no drag: it put the card in hand down, and the camera never moved.
     pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
-    expect(invalidate).toHaveBeenCalled();
+    frame();
+    frame();
+    expectAt(camera.position, HALL_VIEW_POSES.room.position);
+    expectAt(controls.target, HALL_VIEW_POSES.room.target);
+    expect(useHallViewStore.getState().stagePhase).toBe("off");
+    expect(useHallViewStore.getState().activePreset).toBeNull();
+  });
+
+  it("takes a later arrival in the Room view, once the camera has left the one it passed over", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    pointer("pointerdown", { button: 2, buttons: 2, clientX: 400, clientY: 300 });
+    render(<HallStage />);
+    pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
+    frame();
+    // The camera leaves that view, and the rig opens the room on its Room view again, a new arrival.
+    camera.position.set(3, 9, 14);
+    controls.target.set(1, 0, -2);
+    frame();
+    camera.position.set(...HALL_VIEW_POSES.room.position);
+    controls.target.set(...HALL_VIEW_POSES.room.target);
     frame();
     expectAt(camera.position, stage().position);
     expect(useHallViewStore.getState().stagePhase).toBe("held");
     expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it("passes over its arrival while an arrow key is held, whatever it drives (here a nudge: the camera has not moved)", () => {
+    const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    try {
+      render(<HallViewHand />);
+      const { camera } = scene();
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+      render(<HallStage />);
+      expectAt(camera.position, HALL_VIEW_POSES.room.position);
+      expect(useHallViewStore.getState().stagePhase).toBe("off");
+      expect(useHallViewStore.getState().activePreset).toBeNull();
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+    } finally {
+      unlisten();
+    }
   });
 
   it("leaves a camera a person turned while the capture showed where they left it", () => {
@@ -576,16 +610,22 @@ describe("a hand that took the camera while the capture showed, before the hall 
   });
 
   it("ends Room as the view when an arrow key pans the camera", () => {
-    render(<HallViewHand />);
-    const { camera, controls } = scene();
-    frame();
-    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft", bubbles: true })); });
-    // The rig slides the camera and what it looks at together.
-    camera.position.x -= 0.5;
-    controls.target.x -= 0.5;
-    frame();
-    act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", bubbles: true })); });
-    expect(useHallViewStore.getState().activePreset).toBeNull();
+    // The planner's keyboard owner listens while anything is registered with it, as the rig's own pan always is.
+    const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    try {
+      render(<HallViewHand />);
+      const { camera, controls } = scene();
+      frame();
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+      // The rig slides the camera and what it looks at together.
+      camera.position.x -= 0.5;
+      controls.target.x -= 0.5;
+      frame();
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+      expect(useHallViewStore.getState().activePreset).toBeNull();
+    } finally {
+      unlisten();
+    }
   });
 
   it("keeps Room as the view through a move no hand made, as the rig's recovery from a failed capture: the stage takes the camera", () => {

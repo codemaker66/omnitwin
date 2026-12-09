@@ -78,8 +78,14 @@ room stands in for it and the rig recovers once:
   it in. In a wide window the ordinary reach is often the longer already (in the
   Grand Hall, on any window wider than about 1.1:1), and then nothing changes. From
   a view aimed elsewhere, a pull back to that reach may not take in the whole room.
-- Under `?chrome=hud` in the Grand Hall, the hall's stage, which mounts once the
-  drawn hall appears, still moves the camera to its own picture after a failure.
+- Under `?chrome=hud` in the Grand Hall, the hall's stage mounts once the drawn
+  hall appears, and takes the camera to its own picture only if nobody has taken it
+  (T-829). From the room's opening, `HallViewHand` ends Room as the view when the
+  camera moves while a hand is on the view or an arrow key is held; a move no hand
+  made, this recovery's overview among them, leaves Room the view. With a hand on
+  the view or an arrow key held as the stage mounts, the stage passes over its
+  arrival and does not take the camera once the hand has gone: Room, the stage's
+  picture, is one press away.
 
 The capture-failure report of 7 September 2026
 (`docs/reports/t596-capture-failure-recovery-2026-09-07.md`, its 20:20 UTC camera
