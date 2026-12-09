@@ -450,7 +450,8 @@ export async function enquiryRoutes(
         );
         // Answered 200, so the error normaliser never sees it: reported here.
         captureBackgroundError(err, {
-          event: "enquiry.decision_email_failed", enquiryId: enquiry.id, venueId: enquiry.venueId, status: parsed.data.status,
+          "enquiry.event": "enquiry.decision_email_failed", "enquiry.id": enquiry.id, "enquiry.venue": enquiry.venueId,
+          "enquiry.status": parsed.data.status,
         });
       }
     }

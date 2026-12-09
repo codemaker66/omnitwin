@@ -340,12 +340,13 @@ function fireEmail(
 }
 
 /**
- * A review email that did not go: one error line and one report, named by
+ * A review email that did not go: one report and one error line, named by
  * the event and the email's key. The route adds no address and none of the
  * email's words; the error goes under `err`, so its own text is written as
- * the log's error serializer leaves it. Neither may throw: there would be
- * nowhere left to say so, and the throw would leave the very rejection the
- * caller's handler prevents.
+ * the log's error serializer leaves it. The report goes first: it never
+ * throws, and with a log that cannot be written it is the one channel left.
+ * A throwing logger is caught here: the throw would leave the very rejection
+ * the caller's handler prevents.
  */
 function reportEmailFailure(
   logger: FastifyBaseLogger,
@@ -353,11 +354,11 @@ function reportEmailFailure(
   idempotencyKey: string,
   err: unknown,
 ): void {
+  captureBackgroundError(err, { "email.event": event, "email.key": idempotencyKey });
   try {
     logger.error({ event, idempotencyKey, err }, event);
-    captureBackgroundError(err, { event, idempotencyKey });
   } catch {
-    // Nothing left to report with.
+    // The log cannot be written; the report above has it.
   }
 }
 

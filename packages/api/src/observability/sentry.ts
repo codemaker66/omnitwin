@@ -232,9 +232,19 @@ export function inOwnScope<T>(work: () => T): T {
  * so never twice). It goes through the same scrubbers as a request's error
  * (beforeSend: query parameters, credentials, health notes). With SENTRY_DSN
  * unset it does nothing; the caller logs the error either way.
+ *
+ * It never throws, so no caller needs a guard of its own: the SDK builds the
+ * event synchronously inside captureException and throws for a value it
+ * cannot read (a symbol, an error whose message or stack getter throws), and
+ * a report must never change what its caller does (a route's answer, a
+ * background pass's own handling), as the error normaliser's hook is guarded.
  */
 export function captureBackgroundError(error: unknown, tags: Readonly<Record<string, string>>): void {
-  started?.captureException(error, { tags: { ...tags } });
+  try {
+    started?.captureException(error, { tags: { ...tags } });
+  } catch {
+    // Observability must never cause a cascading failure; the caller logs it.
+  }
 }
 
 /**

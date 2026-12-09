@@ -582,7 +582,9 @@ export async function publicEnquiryRoutes(
         );
         // Answered 201, so the error normaliser never sees it: reported here,
         // as a template that fails acknowledges no guest at all.
-        captureBackgroundError(err, { event: "enquiry.acknowledgement_failed", enquiryId: enquiry.id, venueId: anchor.venueId });
+        captureBackgroundError(err, {
+          "enquiry.event": "enquiry.acknowledgement_failed", "enquiry.id": enquiry.id, "enquiry.venue": anchor.venueId,
+        });
       }
     }
 
@@ -649,7 +651,9 @@ export async function publicEnquiryRoutes(
           { event: "enquiry.team_email_failed", enquiryId: enquiry.id, venueId: anchor.venueId, err },
           "enquiry stored but the team's email could not be prepared",
         );
-        captureBackgroundError(err, { event: "enquiry.team_email_failed", enquiryId: enquiry.id, venueId: anchor.venueId });
+        captureBackgroundError(err, {
+          "enquiry.event": "enquiry.team_email_failed", "enquiry.id": enquiry.id, "enquiry.venue": anchor.venueId,
+        });
       }
     }
 

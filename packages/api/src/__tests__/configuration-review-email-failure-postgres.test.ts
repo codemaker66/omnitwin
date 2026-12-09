@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
+import { initSentry } from "../observability/sentry.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 
 // ---------------------------------------------------------------------------
@@ -25,21 +26,31 @@ import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 // per reviewer) and the approval (the planner's and each hallkeeper's) are
 // both driven here, and an email that rendered but could not be handed on.
 //
+// With a log line that cannot be written, the report is the channel left, so
+// it is made first and still reaches error monitoring.
+//
 // The route runs on the migrated disposable platform database through the
 // production logger; only the templates are made to fail, the send is a
-// stand-in that records what it was handed, and error monitoring's report is
-// recorded in place of being sent. Never reads DATABASE_URL or an env file.
+// stand-in that records what it was handed, and the monitoring library is a
+// stand-in, started as initSentry starts it, that records each report in
+// place of sending it. Never reads DATABASE_URL or an env file.
 // ---------------------------------------------------------------------------
 
 const email = vi.hoisted(() => vi.fn<(message: unknown, options: { readonly idempotencyKey?: string }) => void>());
 vi.mock("../services/email.js", () => ({ sendEmailAsync: email }));
 
-/** What error monitoring was handed, in place of the monitoring library. */
-const monitoring = vi.hoisted(() => ({ report: vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>() }));
-vi.mock("../observability/sentry.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../observability/sentry.js")>(),
-  captureBackgroundError: monitoring.report,
+/** The monitoring library, as initSentry starts it: each report is recorded, not sent. */
+const sdk = vi.hoisted(() => ({
+  captureException: vi.fn<(error: unknown, hint: { readonly tags: Readonly<Record<string, string>> }) => string>(() => "test-only-event"),
 }));
+vi.mock("@sentry/node", () => ({
+  init: () => undefined,
+  fastifyIntegration: () => ({ name: "Fastify" }),
+  captureException: sdk.captureException,
+}));
+
+/** When on, the log cannot write an email failure's line: the stream throws, as a broken log would. */
+const brokenLog = { on: false };
 
 /** A template whose render fails, as an async template's does: a rejected promise. */
 const unrendered = vi.hoisted(() => (template: string) => (): Promise<never> =>
@@ -93,16 +104,21 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name)
       .toBe("venviewer_platform_test");
     db = drizzle(pool, { schema });
+    await initSentry({ SENTRY_DSN: "http://public@127.0.0.1:9/1", NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 0 });
     const options = apiLoggerOptions("production");
     if (options === false) throw new Error("production must log");
-    server = Fastify({ logger: { ...options, stream: { write: (line: string) => { logged.push(line); } } } });
+    server = Fastify({ logger: { ...options, stream: { write: (line: string) => {
+      if (brokenLog.on && line.includes("\"email.render_failed\"")) throw new Error("TEST ONLY: the log line could not be written");
+      logged.push(line);
+    } } } });
     await server.register(configurationReviewRoutes, { db, prefix: "/configurations" });
     await server.ready();
   }, 60_000);
 
   beforeEach(() => {
     email.mockReset();
-    monitoring.report.mockClear();
+    sdk.captureException.mockClear();
+    brokenLog.on = false;
     unhandled.length = 0;
   });
 
@@ -159,16 +175,27 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     await new Promise((resolve) => { setTimeout(resolve, 150); });
   }
 
+  /** Every report error monitoring was handed, by key: each error's text and its tags. */
+  function reports(): { error: unknown; tags: Readonly<Record<string, string>> }[] {
+    return sdk.captureException.mock.calls
+      .map(([error, hint]) => ({ error: error instanceof Error ? error.message : error, tags: hint.tags }))
+      .sort((a, b) => (a.tags["email.key"] ?? "").localeCompare(b.tags["email.key"] ?? ""));
+  }
+
+  /** The reports these failures should make, and no other: one each, under the event's name and the email's key. */
+  function expectedReports(event: string, failures: Readonly<Record<string, string>>): { error: unknown; tags: Readonly<Record<string, string>> }[] {
+    return Object.keys(failures).sort((a, b) => a.localeCompare(b))
+      .map((key) => ({ error: failures[key], tags: { "email.event": event, "email.key": key } }));
+  }
+
   /** Each key's failure, logged once and reported once under the event's name, and never left unhandled. */
   function expectReportedOnceEach(event: string, failures: Readonly<Record<string, string>>): void {
     const keys = Object.keys(failures);
     expect(unhandled, "a review email's failure was left as a rejection nobody caught").toEqual([]);
     expect(renderFailures(keys).map((line) => ({ level: line.level, event: line.event, key: line.idempotencyKey, error: line.err?.message })))
       .toEqual(keys.map((key) => ({ level: 50, event, key, error: failures[key] })));
-    expect(keys.map((key) => monitoring.report.mock.calls.filter(([, tags]) => tags["idempotencyKey"] === key)
-      .map(([error, tags]) => ({ error: error instanceof Error ? error.message : error, tags }))),
-    "each failure is reported to error monitoring once, by its event and key")
-      .toEqual(keys.map((key) => [{ error: failures[key], tags: { event, idempotencyKey: key } }]));
+    expect(reports(), "each failure is reported to error monitoring once, by its event and key, and nothing else is")
+      .toEqual(expectedReports(event, failures));
     // The route writes no address of its own: not the recipients', not the
     // actor's (the stand-in errors quote none).
     expect(logged.join("\n"), "a log line holds an email address").not.toContain("@review-email.invalid");
@@ -215,7 +242,7 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     await settled([submittedKey]);
     expect((await review(f, "staff", "start-review")).statusCode).toBe(200);
     email.mockClear();
-    monitoring.report.mockClear();
+    sdk.captureException.mockClear();
     unhandled.length = 0;
     logged.length = 0;
 
@@ -239,7 +266,7 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     const { key: submittedKey } = await submit(f);
     await settled([submittedKey]);
     expect((await review(f, "staff", "start-review")).statusCode).toBe(200);
-    monitoring.report.mockClear();
+    sdk.captureException.mockClear();
     logged.length = 0;
     // The rejection's template renders (it is the real one); the send refuses it.
     email.mockImplementationOnce(() => { throw new Error("TEST ONLY: the email could not be queued"); });
@@ -254,5 +281,19 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     await settled([key]);
     expectReportedOnceEach("email.queue_failed", { [key]: "TEST ONLY: the email could not be queued" });
     expect(email.mock.calls.map(([, options]) => options.idempotencyKey)).toEqual([key]);
+  });
+
+  it("a review email's failure is still reported when its log line cannot be written", async () => {
+    const f = await fixture();
+    brokenLog.on = true;
+    const { key } = await submit(f);
+
+    // The report is the one channel left: it is made, once, and nothing is left unhandled.
+    await expect.poll(() => sdk.captureException.mock.calls.length + unhandled.length, { timeout: 5000 }).toBeGreaterThanOrEqual(1);
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+    expect(unhandled, "a review email's failure was left as a rejection nobody caught").toEqual([]);
+    expect(reports(), "the failure is reported to error monitoring once, by its event and key, and nothing else is")
+      .toEqual(expectedReports("email.render_failed", { [key]: unrenderedError("submitted") }));
+    expect(renderFailures([key]), "the broken log wrote the line after all").toEqual([]);
   });
 });

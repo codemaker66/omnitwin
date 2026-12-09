@@ -840,6 +840,6 @@ describe("sendEmail — the recipient's address stays out of the API log", () =>
     expectNoAddress(logger.lines);
     expect(monitoring.report.mock.calls.map(([error, tags]) => ({ failed: error instanceof Error, tags })),
       "the failure is reported to error monitoring once, by its event and key")
-      .toEqual([{ failed: true, tags: { event: "email.send_threw", idempotencyKey: "enquiry-acknowledged:e3" } }]);
+      .toEqual([{ failed: true, tags: { "email.event": "email.send_threw", "email.key": "enquiry-acknowledged:e3" } }]);
   });
 });

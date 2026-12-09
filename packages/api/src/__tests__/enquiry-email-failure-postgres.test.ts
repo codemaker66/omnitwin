@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
+import { initSentry } from "../observability/sentry.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { __resetResendClientForTests } from "../services/email.js";
@@ -24,20 +25,25 @@ import { __resetResendClientForTests } from "../services/email.js";
 // enquiry is kept and answered 201, the decision recorded and answered 200,
 // and every other email still goes. The routes log none of the guest's
 // details of their own; an error's own text is written as the log's
-// serializer leaves it, and the stand-in errors here quote none.
+// serializer leaves it, and the stand-in errors here quote none. A report
+// that itself fails changes nothing: the enquiry is still answered 201.
 //
 // The routes run on the migrated database with the real email service and the
 // production logger; one template at a time is made to fail, the mail
-// provider's client is a stand-in, and error monitoring's report is recorded
-// in place of being sent. Opt-in, disposable PostgreSQL only. Never consults
-// DATABASE_URL or .env.
+// provider's client is a stand-in, and the monitoring library is a stand-in,
+// started as initSentry starts it, that records each report in place of
+// sending it. Opt-in, disposable PostgreSQL only. Never consults DATABASE_URL
+// or .env.
 // ---------------------------------------------------------------------------
 
-/** What error monitoring was handed, in place of the monitoring library. */
-const monitoring = vi.hoisted(() => ({ report: vi.fn<(error: unknown, tags: Readonly<Record<string, string>>) => void>() }));
-vi.mock("../observability/sentry.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../observability/sentry.js")>(),
-  captureBackgroundError: monitoring.report,
+/** The monitoring library, as initSentry starts it: each report is recorded, not sent. */
+const sdk = vi.hoisted(() => ({
+  captureException: vi.fn<(error: unknown, hint: { readonly tags: Readonly<Record<string, string>> }) => string>(() => "test-only-event"),
+}));
+vi.mock("@sentry/node", () => ({
+  init: () => undefined,
+  fastifyIntegration: () => ({ name: "Fastify" }),
+  captureException: sdk.captureException,
 }));
 
 /** The templates this suite makes fail, by the name the error gives. */
@@ -127,6 +133,7 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     __resetResendClientForTests();
 
     const db = drizzle(pool, { schema });
+    await initSentry({ SENTRY_DSN: "http://public@127.0.0.1:9/1", NODE_ENV: "production", SENTRY_TRACES_SAMPLE_RATE: 0 });
     const options = apiLoggerOptions("production");
     if (options === false) throw new Error("production must log");
     server = Fastify({ logger: { ...options, stream: { write: (line: string) => { logged.push(line); } } } });
@@ -137,7 +144,8 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
 
   beforeEach(() => {
     failing.clear();
-    monitoring.report.mockClear();
+    sdk.captureException.mockReset();
+    sdk.captureException.mockImplementation(() => "test-only-event");
   });
 
   afterAll(async () => {
@@ -223,10 +231,10 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     }
   }
 
-  /** What error monitoring was handed about an enquiry: each error's text and its tags. */
-  function reportsAbout(enquiryId: string): { error: unknown; tags: Readonly<Record<string, string>> }[] {
-    return monitoring.report.mock.calls.filter(([, tags]) => tags["enquiryId"] === enquiryId)
-      .map(([error, tags]) => ({ error: error instanceof Error ? error.message : error, tags }));
+  /** Every report error monitoring was handed in this case: each error's text and its tags. */
+  function reports(): { error: unknown; tags: Readonly<Record<string, string>> }[] {
+    return sdk.captureException.mock.calls
+      .map(([error, hint]) => ({ error: error instanceof Error ? error.message : error, tags: hint.tags }));
   }
 
   function enquire(payload: Record<string, string | number>): Promise<LightMyRequestResponse> {
@@ -250,11 +258,27 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
       { event: "enquiry.acknowledgement_failed", venueId: venue, error: "TEST ONLY: the acknowledgement email could not be rendered" },
     ]);
-    expect(reportsAbout(enquiryId), "the failure is reported to error monitoring once, by its event and ids").toEqual([{
+    expect(reports(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
       error: "TEST ONLY: the acknowledgement email could not be rendered",
-      tags: { event: "enquiry.acknowledgement_failed", enquiryId, venueId: venue },
+      tags: { "enquiry.event": "enquiry.acknowledgement_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
     }]);
     expectNoGuestDetailsFromTheRoute(payload);
+  }, 60_000);
+
+  it("keeps the enquiry and answers 201 when even the report of its failed acknowledgement throws", async () => {
+    failing.add("acknowledgement");
+    sdk.captureException.mockImplementationOnce(() => { throw new TypeError("TEST ONLY: the monitoring call threw"); });
+    const payload = asked("report-throws");
+    const response = await enquire(payload);
+
+    expect(response.statusCode, response.body).toBe(201);
+    const kept = await storedFrom(String(payload.email));
+    expect(kept.map((row) => row.state)).toEqual(["submitted"]);
+    const enquiryId = kept[0]?.id ?? "";
+    // Logged as ever; the report was attempted once and failed.
+    expect(errorsAbout(enquiryId).map((line) => line.event)).toEqual(["enquiry.acknowledgement_failed"]);
+    expect(sdk.captureException).toHaveBeenCalledTimes(1);
+    expect(await emailsOf(enquiryId)).toEqual({ "enquiry-new:(id):fallback": "sent" });
   }, 60_000);
 
   it("keeps the enquiry and answers 201 when the team's email cannot be rendered; the guest is still acknowledged", async () => {
@@ -271,9 +295,9 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, venueId: line.venueId, error: line.err?.message }))).toEqual([
       { event: "enquiry.team_email_failed", venueId: venue, error: "TEST ONLY: the team email could not be rendered" },
     ]);
-    expect(reportsAbout(enquiryId), "the failure is reported to error monitoring once, by its event and ids").toEqual([{
+    expect(reports(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
       error: "TEST ONLY: the team email could not be rendered",
-      tags: { event: "enquiry.team_email_failed", enquiryId, venueId: venue },
+      tags: { "enquiry.event": "enquiry.team_email_failed", "enquiry.id": enquiryId, "enquiry.venue": venue },
     }]);
     expectNoGuestDetailsFromTheRoute(payload);
   }, 60_000);
@@ -309,9 +333,9 @@ describe.skipIf(target === undefined)("an enquiry email that cannot be rendered,
     expect(errorsAbout(enquiryId).map((line) => ({ event: line.event, error: line.err?.message }))).toEqual([
       { event: "enquiry.decision_email_failed", error: `TEST ONLY: the ${template} email could not be rendered` },
     ]);
-    expect(reportsAbout(enquiryId), "the failure is reported to error monitoring once, by its event and ids").toEqual([{
+    expect(reports(), "the failure is reported to error monitoring once, by its event and ids, and nothing else is").toEqual([{
       error: `TEST ONLY: the ${template} email could not be rendered`,
-      tags: { event: "enquiry.decision_email_failed", enquiryId, venueId: venue, status },
+      tags: { "enquiry.event": "enquiry.decision_email_failed", "enquiry.id": enquiryId, "enquiry.venue": venue, "enquiry.status": status },
     }]);
     // The route writes neither the guest's address nor the staff note for them of its own.
     const everything = logged.join("\n").toLowerCase();
