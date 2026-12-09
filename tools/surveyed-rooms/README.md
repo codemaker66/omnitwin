@@ -147,10 +147,11 @@ steps.
   triangle to its own picture and to the survey's photographs before naming it, and leave what
   neither settles: the piano's note says what was named and what was left.
   `rear` is for a thing that stands with its back to a wall, of which the scan holds the front
-  only: no station saw its back, and of the halves of its sides by the wall and of much of its
-  top the scan made too little (in the shade, at a slant, or shut off), so behind its front few
-  centimetres the mesh draws it caved in, in
-  shards, or not at all (the Saloon's loudspeaker, under its sideboard). The entry names one of
+  only: no station saw its back; of the halves of its sides by the wall the scan made too
+  little (in the shade, at a slant, or shut off), so that behind its front few centimetres the
+  mesh draws them caved in, in shards, or not at all; and its top, seen only at a slant, is
+  coarse and of uncertain height (the Saloon's loudspeaker, under its sideboard: the scan has
+  its top over its whole depth, 2.4 cm lower by the wall than at its front). The entry names one of
   the thing's walls and two planes of that wall's frame: `cut`, where the scan's skin is still
   whole and true, and `back`, where the thing's back stands. Behind the cut the thing's
   triangles are cleared, each one that crosses it cut ON it and only its part before it kept.
@@ -161,8 +162,11 @@ steps.
   Two such loose ends within 2 mm of each other are one place of the outline, and where they
   stand apart a side of its own joins the two, so that no hairline runs back between them. A run
   no longer than 2 mm between two such places (a strip of texture that tapers to nothing at the
-  cut) is walked through like any other: its two ends are never each other's, and the loose
-  ends at one place are paired the way that joins most of them and bridges least. So a
+  cut) is walked through like any other, and so are several in a row: such a run's two ends
+  are never each other's, and the loose ends tied to one another there (each within 2 mm of
+  another, or the two ends of such a run; no more than eight) are paired the way that joins
+  most of them, closes none of their runs into a ring of its own where it need not, and
+  bridges least. So a
   join is never longer than 2 mm, and nothing else is welded: corners that stand close along a
   finely made curve stay the corners they are. An end of the outline that the scan left up to
   5 cm above the floor is taken straight down to the floor's plane. That outline
@@ -181,8 +185,9 @@ steps.
   end within 2 mm of a corner of another part of the skin, with no other loose end by it; or
   three runs that end at one place: a second skin of the mesh in the cut, or a fold. A second
   skin that only crosses the outline between its corners is told as pieces, or by the run one
-  way round); pieces (a hole in the skin where the cut crosses it, or
-  two sheets that miss each other by more than 2 mm); a closed ring, or several, alone or beside
+  way round); more than eight loose ends tied to one another (the skin cut into too many short
+  pieces in a row); pieces (a hole in the skin where the cut crosses it, two sheets that miss
+  each other by more than 2 mm, or a second sheet in the cut); a closed ring, or several, alone or beside
   the line; an end under the floor's plane or more than 5 cm above it; two ends at one place
   along the wall; a side that lies in the floor's own plane; and an outline that hangs over
   itself. Seen from the middle of its foot, where the fan meets, the outline must run one way
@@ -190,7 +195,14 @@ steps.
   from the way the outline has come round by 5 mm and no more (its distance from the line of
   sight to the corner furthest round before it); there the fan lies over itself by that much,
   and the record gives the most any corner stands back (`kink`). Further back is an overhang,
-  and is refused, whether it is one side or many short ones. What the stage draws is then held
+  and is refused, whether it is one side or many short ones. Below its two measures (2 mm for
+  a join, 5 mm for a corner that stands back) the stage does not tell things apart: a part of
+  the skin thinner than 2 mm whose two faces are each cut by a seam (a fin, a fold) may be
+  walked with its faces taken for each other; a second sheet lying within 5 mm of the skin,
+  seen from the middle of the foot, passes for the skin's own wandering; and
+  where two ways of pairing loose ends are equal to the last bit, the one taken goes by the
+  numbers of the mesh's corners (a scan's order is fixed, so a build is the same each time).
+  What the stage draws is then held
   to the thing's own heights and to where the checker held the thing to the room: its boxes
   and, for a mirrored thing, the reflection of the side of them its mirror keeps (the stage
   comes after the mirror, so a mirrored thing's rear is drawn on both sides of its plane). A
