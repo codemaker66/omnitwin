@@ -3253,7 +3253,7 @@ describe("guest list page state: a press of the Print button", () => {
     const before = state().list;
 
     const press = state().beginPrint();
-    expect(press).toEqual({ before: null, recorded: null, waitingBefore: false, olderCopySaid: false, otherPrint: false });
+    expect(press).toEqual({ before: null, recorded: null, waitingBefore: false, olderCopySaid: false, olderCopyOfBrowserPrint: false, otherPrint: false });
     state().recordPress(press, printAt(PRESSED_AT));
     expect(press.before).toBe(before);
     expect(press.recorded).toBe(state().list);
@@ -4383,6 +4383,94 @@ describe("guest list page state: a press of the Print button", () => {
     state().printMade(state().beginPrint());
     expect(state().notice).toEqual({ kind: "other-tab-busy" });
     expect(state().changeWaiting()).toBe(true);
+  });
+
+  /**
+   * A print whose record gave way, then a press whose dialog opened while the browser's own Print
+   * printed too: the word of an older printout is showing in the form that names that printout.
+   */
+  async function afterABrowserPrintDuringAPress(backend: CacheBackend): Promise<void> {
+    await otherTabChanges(backend, PLAN_A);
+    printAt("2026-11-14T09:30:00.000Z")();
+    await state().flush();
+    const earlier = state().beginPrint();
+    state().browserPrinting();
+    state().printMade(earlier);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy", byBrowserPrint: true });
+  }
+
+  it("a later press that sends out no sheet, and whose own record gave way and was kept, leaves the word that names the browser's own Print as it was: stopped on the paper, or left", async () => {
+    for (const held of [true, false]) {
+      state().reset();
+      const { backend, store } = device();
+      const { waits } = answering(store);
+      await openedWith(waits);
+      await afterABrowserPrintDuringAPress(backend);
+
+      // Another tab keeps a list this page has not seen. The next press records, and its record gives way to it.
+      await otherTabChanges(backend, PLAN_A, { title: "Theirs again", updatedAt: "2026-11-14T09:45:00.000Z" });
+      const press = state().beginPrint();
+      state().recordPress(press, printAt("2026-11-14T10:00:00.000Z"));
+      expect(press.olderCopySaid).toBe(true);
+      await state().flush();
+      expect(state().list?.title).toBe("Theirs again");
+      expect(state().changeWaiting()).toBe(false);
+
+      // The press ends with no dialog. It sent out no sheet, so the printout the word speaks of is still the earlier one.
+      await state().printNotMade(press, held, false);
+      expect(state().notice).toEqual({ kind: "print-of-older-copy", byBrowserPrint: true });
+      expect(press.olderCopyOfBrowserPrint).toBe(true);
+    }
+  });
+
+  it("and when that record still waits on their list as the press ends, it is taken back and the word is as it was", async () => {
+    const { backend, store } = device();
+    let busyOnceTakenUp = false;
+    let takenUp = false;
+    const waits: GuestListStore = {
+      ...store,
+      save: async (list, loaded, opts) => {
+        if (busyOnceTakenUp && takenUp) return { kind: "busy" };
+        const answer = await store.save(list, loaded, opts);
+        if (busyOnceTakenUp && answer.kind === "other-kept") takenUp = true;
+        return answer;
+      },
+    };
+    await openedWith(waits);
+    await afterABrowserPrintDuringAPress(backend);
+
+    const theirs = await otherTabChanges(backend, PLAN_A, { title: "Theirs again", updatedAt: "2026-11-14T09:45:00.000Z" });
+    busyOnceTakenUp = true;
+    const press = state().beginPrint();
+    state().recordPress(press, printAt("2026-11-14T10:00:00.000Z"));
+    // The record gives way to their list, and then the other tab is busy: the record waits on their list.
+    expect(await state().flush()).toEqual({ busy: true });
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+    expect(state().changeWaiting()).toBe(true);
+
+    // The planner leaves the paper: the record is taken back, and nothing is said of a printout this press never made.
+    await state().printNotMade(press, false, true);
+    expect(state().changeWaiting()).toBe(false);
+    expect([state().list?.title, state().list?.paperVersion]).toEqual([theirs.title, theirs.paperVersion]);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy", byBrowserPrint: true });
+  });
+
+  it("a press that began with the plain word of an older printout showing leaves the plain word", async () => {
+    const { backend, store } = device();
+    const { waits } = answering(store);
+    await openedWith(waits);
+    await otherTabChanges(backend, PLAN_A);
+    printAt("2026-11-14T09:30:00.000Z")();
+    await state().flush();
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
+
+    await otherTabChanges(backend, PLAN_A, { title: "Theirs again", updatedAt: "2026-11-14T09:45:00.000Z" });
+    const press = state().beginPrint();
+    state().recordPress(press, printAt("2026-11-14T10:00:00.000Z"));
+    expect(press.olderCopySaid).toBe(true);
+    await state().flush();
+    await state().printNotMade(press, true, false);
+    expect(state().notice).toEqual({ kind: "print-of-older-copy" });
   });
 
   it("waits for a try another caller started just as the press's own answered, and only then takes the record back", async () => {

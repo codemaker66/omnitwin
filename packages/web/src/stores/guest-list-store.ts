@@ -102,6 +102,8 @@ export interface PrintPress {
   waitingBefore: boolean;
   /** The word that a printout was made from an older copy was already showing when the press first recorded: it is an earlier print's. */
   olderCopySaid: boolean;
+  /** That word was then in the form that names the browser's own Print (`byBrowserPrint`): if this press's own record gives way, and the press sends out no sheet, that form is put back. */
+  olderCopyOfBrowserPrint: boolean;
   /** The browser's own Print command recorded a print while the press was running: that sheet did go out. */
   otherPrint: boolean;
 }
@@ -210,7 +212,8 @@ export interface GuestListState {
   /**
    * Records the press's print by `record` (the page's own), and notes on the
    * press what it saw just before: on its first record, whether the word that
-   * a printout was made from an older copy was already showing; on every
+   * a printout was made from an older copy was already showing, and whether
+   * in the form that names the browser's own Print; on every
    * record, whether a change was already waiting to be kept or being kept
    * (once noted, that stands), and the page's list just before and just after.
    */
@@ -268,7 +271,9 @@ export interface GuestListState {
    * alone caused is put away too. Whatever the press did not leave alone
    * stays as it was: a change that was waiting before the press, a print the
    * browser's own command recorded (that sheet did go out), an earlier
-   * print's word.
+   * print's word. An earlier word that named the browser's own Print, which
+   * this press's own give-way turned into the plain word, is put back in
+   * that form: this press sent out no sheet.
    *
    * What a held press then says. With nothing left waiting: that nothing was
    * printed. With the planner's own change waiting after a busy answer, no
@@ -1139,7 +1144,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       },
 
       beginPrint() {
-        const press: PrintPress = { before: null, recorded: null, waitingBefore: false, olderCopySaid: false, otherPrint: false };
+        const press: PrintPress = { before: null, recorded: null, waitingBefore: false, olderCopySaid: false, olderCopyOfBrowserPrint: false, otherPrint: false };
         if (current !== null) pressSession.set(press, current);
         pressesGoing.add(press);
         return press;
@@ -1160,7 +1165,11 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
 
       recordPress(press, record) {
         // On the press's first record only: a word of an older printout showing now is an earlier print's.
-        if (press.recorded === null) press.olderCopySaid = get().notice?.kind === "print-of-older-copy";
+        if (press.recorded === null) {
+          const said = get().notice;
+          press.olderCopySaid = said?.kind === "print-of-older-copy";
+          press.olderCopyOfBrowserPrint = said?.kind === "print-of-older-copy" && said.byBrowserPrint === true;
+        }
         if (get().changeWaiting()) press.waitingBefore = true;
         press.before = get().list;
         // Noted for a press that ends with no dialog and a change typed on top of this record.
@@ -1249,6 +1258,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
                 set({ list: { ...onPage, paperVersion: base.paperVersion, printedAt: base.printedAt, changedSincePrint: true } });
               }
             }
+          }
+          // An earlier print's word that named the browser's own Print, and which this press's own
+          // give-way turned into the plain word, is put back: this press sent out no sheet, so the
+          // printout the word speaks of is still that one. (For a press alone, a give-way since its
+          // first record was of its own record: no other print's record was waiting or made.)
+          const now = get().notice;
+          if (alone && press.olderCopyOfBrowserPrint && now?.kind === "print-of-older-copy" && now.byBrowserPrint !== true) {
+            set({ notice: { kind: "print-of-older-copy", byBrowserPrint: true } });
           }
           const showing = get().notice?.kind;
           // The older-copy word is of no printout when this press alone caused it.
