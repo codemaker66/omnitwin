@@ -103,6 +103,16 @@ function progressUrl(configId: string, eventId: string | null | undefined): stri
   return `${API_URL}/hallkeeper/${configId}/progress${query}`;
 }
 
+/** Headers for one progress request, with a token asked for now. A sync sends
+ *  its queued ticks one after another, which takes a while on a weak signal:
+ *  a token read once at the start can lapse before the last of them goes. */
+async function progressHeaders(): Promise<Record<string, string>> {
+  const token = await getAuthToken();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token !== null) headers["Authorization"] = `Bearer ${token}`;
+  return headers;
+}
+
 /** The event a queued tick belongs to. A tick queued before ticks carried an
  *  event has none recorded; it was made on the sheet now open, so it is that
  *  sheet's. */
@@ -239,6 +249,10 @@ export function HallkeeperPage(): React.ReactElement {
   // WiFi drops, or the server falters, mid-event-setup. The number drains to
   // 0 as the queue is sent.
   const [pendingCount, setPendingCount] = useState(0);
+  // Whether the server's last answer to a write, or to a sync's read of the
+  // shared checks, refused it because the session has ended (401). While
+  // ticks wait, the badge then asks for a sign-in; any other answer clears it.
+  const [sessionEnded, setSessionEnded] = useState(false);
   // Whether anything at all waits in this device's queue, for any sheet:
   // while it does, the queue is tried again on a timer.
   const [queueWaiting, setQueueWaiting] = useState(false);
@@ -300,6 +314,13 @@ export function HallkeeperPage(): React.ReactElement {
     const openSheet = activeConfigRef.current;
     if (openSheet === undefined) return;
     setPendingCount(pending.filter((op) => onSheet(op, openSheet, writeEventRef.current)).length);
+  }, []);
+
+  // What a server's answer to a progress request says of the session. No
+  // answer at all (no connection) says nothing, and changes nothing.
+  const noteAnswer = useCallback((status: number | null): void => {
+    if (status === null || !mountedRef.current) return;
+    setSessionEnded(status === 401);
   }, []);
 
   // The rows this device is writing or has just written, keyed by sheet,
@@ -592,6 +613,7 @@ export function HallkeeperPage(): React.ReactElement {
         // No response at all — treat as offline / retriable.
         result = { ok: false, status: null };
       }
+      noteAnswer(result.status);
 
       if (result.ok) {
         // The server holds this tap, the newest word on the row. A tick still
@@ -612,8 +634,12 @@ export function HallkeeperPage(): React.ReactElement {
       // The server actively REJECTED the toggle (revoked access, deleted
       // row, bad payload). Replaying it could never succeed, so don't
       // queue a poison op — revert the optimistic flip so the UI stays
-      // honest about what the server actually holds.
-      if (result.status !== null && isReplayStatusTerminal(result.status)) {
+      // honest about what the server actually holds. A 401 (the session
+      // has ended) is reverted too, not queued: the hallkeeper is told at
+      // once, as the Day Board tells them. A tick already queued that meets
+      // a 401 on replay is kept (resolveReplayDisposition), and while any
+      // waits the badge asks for a sign-in (sessionEnded).
+      if (result.status === 401 || (result.status !== null && isReplayStatusTerminal(result.status))) {
         rollback();
         return;
       }
@@ -634,7 +660,7 @@ export function HallkeeperPage(): React.ReactElement {
       settleRow();
       finishWrite();
     });
-  }, [configId, eventId, writeEventId, progressUnavailable, checksReadOnly, beginProgressWrite, showPending]);
+  }, [configId, eventId, writeEventId, progressUnavailable, checksReadOnly, beginProgressWrite, showPending, noteAnswer]);
 
   // One drain per sheet at a time, while another sheet's drain goes ahead
   // even when this one still has a request in flight.
@@ -651,7 +677,9 @@ export function HallkeeperPage(): React.ReactElement {
   // (`checked: desiredChecked`), which converges on the user's intent
   // regardless of any change between the read and the write (no toggle
   // TOCTOU). Successful and terminally-rejected replays are dropped;
-  // network/5xx failures stay queued for the next try.
+  // network/5xx failures, and a 401 (a session that has ended or a token
+  // that lapsed), stay queued for the next try. Every request asks for its
+  // own token (progressHeaders).
   //
   // `untaggedEventId` is the event a tick queued before ticks carried one
   // goes to: the open sheet's, and such a tick is only ever drained there.
@@ -665,9 +693,6 @@ export function HallkeeperPage(): React.ReactElement {
     const replays = { answered: false };
     try {
       if (mountedRef.current) setSyncingConfigs((previous) => new Set(previous).add(sheetId));
-      const token = await getAuthToken();
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token !== null) headers["Authorization"] = `Bearer ${token}`;
 
       // Ticks belong to an event, so each event's queued ticks are
       // reconciled against that event's own server truth and replayed
@@ -685,7 +710,8 @@ export function HallkeeperPage(): React.ReactElement {
         // event's ops queued rather than guessing and dropping edits.
         let serverChecked: Set<string>;
         try {
-          const stateRes = await fetch(progressUrl(sheetId, scopeEventId), { headers });
+          const stateRes = await fetch(progressUrl(sheetId, scopeEventId), { headers: await progressHeaders() });
+          noteAnswer(stateRes.status);
           if (!stateRes.ok) continue;
           const stateJson = (await stateRes.json()) as { data: { checked: Record<string, string> } };
           serverChecked = new Set(Object.keys(stateJson.data.checked));
@@ -714,12 +740,14 @@ export function HallkeeperPage(): React.ReactElement {
             let result: ReplayResult;
             try {
               const res = await fetch(progressUrl(op.configId, scopeEventId), {
-                method: "PATCH", headers, body: JSON.stringify({ rowKey: op.rowKey, checked: op.desiredChecked }),
+                method: "PATCH", headers: await progressHeaders(),
+                body: JSON.stringify({ rowKey: op.rowKey, checked: op.desiredChecked }),
               });
               result = { ok: res.ok, status: res.status };
             } catch {
               result = { ok: false, status: null };
             }
+            noteAnswer(result.status);
             if (resolveReplayDisposition(result) === "ack") {
               await ackProgress(op.configId, op.rowKey, op.eventId ?? null);
               replays.answered = true;
@@ -742,7 +770,7 @@ export function HallkeeperPage(): React.ReactElement {
       // what the server now holds, not what was hoped for.
       if (replays.answered && mountedRef.current && activeConfigRef.current === sheetId) refreshChecksRef.current();
     }
-  }, [showPending]);
+  }, [showPending, noteAnswer]);
 
   // --- Send everything this device has queued ---
   //
@@ -905,7 +933,7 @@ export function HallkeeperPage(): React.ReactElement {
       downloadBusy={downloadBusy} onDownload={handleDownload} onPrint={handlePrint}
       notices={<>
         {standing !== null && <SheetStandingMark standing={standing} onOpen={loadData} />}
-        {pendingCount > 0 && <OfflinePendingBadge count={pendingCount} />}
+        {pendingCount > 0 && <OfflinePendingBadge count={pendingCount} sessionEnded={sessionEnded} />}
         {configId !== undefined && (progressWrites.get(configId) ?? 0) > 0 && <ActivityStatus>Saving shared checks…</ActivityStatus>}
         {configId !== undefined && syncingConfigs.has(configId) && <ActivityStatus>Syncing saved checks…</ActivityStatus>}
         {progressUnavailable && <div className="hk-notice" role="alert">{checksReloadFailed ? "Shared checks still could not be loaded." : "Shared checks could not be loaded."} The layout is available; reload before changing checks. <button type="button" className="hk-text-button" onClick={reloadChecks} disabled={checksReloading} aria-busy={checksReloading}>
@@ -1367,19 +1395,27 @@ function ApprovalStampBanner({
 // they don't double-tap or worry that the work is lost. Drains to 0 as
 // the queue is sent — the badge disappears automatically. Its note names
 // the connection, not the WiFi: a tick is also queued when the WiFi is
-// fine and the server is not.
+// fine and the server is not. When the last sync was refused because the
+// session has ended, the note asks for a sign-in instead.
 //
 // `role="status"` + an aria-label so screen readers announce the
 // pending count change.
 // ---------------------------------------------------------------------------
 
-function OfflinePendingBadge({ count }: { count: number }): React.ReactElement {
+/** Said beside the count while changes wait and the last send was refused
+ *  because the session has ended (the owner's wording, 6 December 2026). */
+const SIGN_IN_TO_SEND = "Sign in again to send these.";
+
+function OfflinePendingBadge({ count, sessionEnded }: { count: number; sessionEnded: boolean }): React.ReactElement {
   const noun = count === 1 ? "edit" : "edits";
   const label = `${String(count)} offline ${noun} pending sync`;
+  // The last sync was refused because the session has ended: the
+  // connection is not what they wait for, a sign-in is.
+  const note = sessionEnded ? SIGN_IN_TO_SEND : "will sync when the connection returns";
   return (
     <div
       role="status"
-      aria-label={label}
+      aria-label={sessionEnded ? `${label}. ${SIGN_IN_TO_SEND}` : label}
       style={{
         display: "flex",
         alignItems: "center",
@@ -1405,7 +1441,7 @@ function OfflinePendingBadge({ count }: { count: number }): React.ReactElement {
       />
       <span>{label}</span>
       <span style={{ marginLeft: "auto", fontSize: 12 }}>
-        will sync when the connection returns
+        {note}
       </span>
     </div>
   );

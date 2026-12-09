@@ -1,12 +1,12 @@
 {
  "schemaVersion": 2,
  "slug": "saloon",
- "revision": 1,
+ "revision": 2,
  "captured": "2026-07-11",
- "configSha256": "dc6dc578fe37494a38b6795996fd12de16c6c7d485840b3212c8d5a86fe04610",
+ "configSha256": "fa5c6d034341b69785bfd1471748708794eff885b9a9eb71c3117aa11f1c8306",
  "methodRevision": 2,
  "tools": {
-  "commit": "8c95b696f5582ee8221b86fb75edbc1b69d748de",
+  "commit": "62a128858f9f024e147312ab6534e4a9eee4ae06",
   "dirty": false,
   "relief": {
    "walls": {
@@ -1279,8 +1279,8 @@
    "name": "Counter",
    "mesh": "thing-counter.bin",
    "picture": "thing-counter.webp",
-   "vertices": 1085,
-   "triangles": 1062,
+   "vertices": 1305,
+   "triangles": 1268,
    "bounds": {
     "min": [
      5.275667190551758,
@@ -1312,6 +1312,16 @@
      "shortestLeftOpen": 1.21,
      "outlinesLeft": 0,
      "looseEdges": 178
+    },
+    "legs": {
+     "wall": "front",
+     "top": 0.52,
+     "clearBelow": 0.5,
+     "built": 6,
+     "trianglesCleared": 134,
+     "trianglesCut": 38,
+     "trianglesAdded": 288,
+     "cornersAdded": 336
     }
    }
   },
@@ -1383,12 +1393,12 @@
    "sha256": "075eba52d30ee5e29e2345ce38d94d5145c85a0eab9313fb1a79c0e0058aab78"
   },
   "thing-counter.bin": {
-   "bytes": 28088,
-   "sha256": "34bc8f0bf1d1cb8e38731dd915981095ffdd5f25ccdceae9acda1b1c556a3f99"
+   "bytes": 33724,
+   "sha256": "a84bda70618059765b5646aff04b614b7b858e7a48b42d8039ddf03d140effaf"
   },
   "thing-counter.webp": {
-   "bytes": 47244,
-   "sha256": "95d1a79e7220cd9746414fa532d4168b1d1b7f99d14f492361b97d27ff976612"
+   "bytes": 40992,
+   "sha256": "281599d5b0e52efe618a9894ba380c7878af9ac65aa7a4180391a4eddddf7a98"
   },
   "thing-loudspeaker.bin": {
    "bytes": 7168,

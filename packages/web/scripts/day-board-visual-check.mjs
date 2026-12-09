@@ -92,6 +92,9 @@ function calendarFixture(now) {
     rooms: ROOMS,
     entries: [
       booking(B(1), grand, -60, 120, "Chamber banquet", "dinner", now),
+      // Inside the banquet's hours, its welcome drinks clearing down: what
+      // else the Grand Hall is doing now, on its "Also now" line.
+      booking(B("a"), grand, -40, -5, "Welcome drinks", "reception", now),
       booking(B(2), saloon, 25, 180, "Craft ceilidh", "ceilidh", now),
       booking(B(3), reception, 50, 240, "Board afternoon", "conference", now),
       booking(B(8), adam, 8, 60, "Press briefing", "conference", now),
@@ -345,8 +348,11 @@ try {
   // A short turn-round is said in words under All of today.
   check("a short turn-round says how long it has and what the rule needs", /Turn-round 30\u00a0min · needs 1\u00a0h/u.test(text));
   const laterAtRisk = page.locator(".dayboard-slab.is-line", { hasText: "Turnover pair B" });
-  check("a later function at risk says why on its line, and in the words a screen reader hears", (await laterAtRisk.count()) === 1
-    && /this changeover needs 60/u.test(await laterAtRisk.innerText())
+  // The card's own line said why (above); the pair's later slot under All of
+  // today says it only in the words a screen reader hears.
+  check("a pair at risk says why once in its room: on its card, and on the later line in the words a screen reader hears",
+    (await laterAtRisk.count()) === 1 && /Changeover at risk/iu.test(await laterAtRisk.innerText())
+    && !/this changeover needs 60/u.test(await laterAtRisk.innerText())
     && /this changeover needs 60/u.test((await laterAtRisk.getAttribute("aria-label")) ?? ""));
   check("the next action is the urgent request nobody owns, with Take it",
     (await page.locator(".dayboard-next-label").innerText()).trim() === "URGENT"
@@ -413,6 +419,31 @@ try {
   check("phone: the next action held at the top, Take it across it", fits.sticky === "sticky"
     && (await phone.locator(".dayboard-next .dayboard-take").count()) === 1);
   await phone.screenshot({ path: join(OUT, "phone.png"), fullPage: true });
+
+  // This hallkeeper's next action stays at the top while the rooms scroll
+  // under it (D7), as laid out, not as the stylesheet reads: the wheel
+  // scrolls whatever a hand would, the rooms move up 900 px and the next
+  // action stays at the top of the screen. A wheel's scroll lands over a
+  // few frames, so each position is read until it settles.
+  const top = async (selector) => (await phone.locator(selector).first().boundingBox())?.y ?? Number.NaN;
+  const settle = async (read, want) => {
+    let value = await read();
+    for (let attempt = 0; attempt < 30 && !(Math.abs(value - want) <= 1); attempt += 1) {
+      await phone.waitForTimeout(100);
+      value = await read();
+    }
+    return value;
+  };
+  const roomsAt = await top(".dayboard-rooms");
+  await phone.mouse.move(195, 600);
+  await phone.mouse.wheel(0, 900);
+  const roomsMoved = roomsAt - await settle(() => top(".dayboard-rooms"), roomsAt - 900);
+  const nextAt = await top(".dayboard-next");
+  check(`phone: the next action stays at the top while the rooms scroll 900 px under it (rooms moved ${String(Math.round(roomsMoved))} px, next action at y ${String(Math.round(nextAt))})`,
+    Math.abs(roomsMoved - 900) <= 1 && Math.abs(nextAt) <= 1);
+  await phone.screenshot({ path: join(OUT, "phone-scrolled.png") });
+  await phone.mouse.wheel(0, -900);
+  await settle(() => top(".dayboard-rooms"), roomsAt);
 
   // ---- Pass 4: the wall ----------------------------------------------------
   const wallContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
