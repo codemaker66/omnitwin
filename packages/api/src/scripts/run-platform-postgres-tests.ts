@@ -54,6 +54,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/placement-floor-postgres.test.ts",
   // The review loop: a layout sent back, declined or withdrawn goes to the venue again; a stale move writes nothing.
   "src/__tests__/configuration-review-loop-postgres.test.ts",
+  // ...and a review email that cannot be rendered: the move stands as answered, the failure is logged, the process lives.
+  "src/__tests__/configuration-review-email-failure-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
   "src/__tests__/claim-new-draft-postgres.test.ts",
   // An anonymous save: what one piece, one save and one address may store.

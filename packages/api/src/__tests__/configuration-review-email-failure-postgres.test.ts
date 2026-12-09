@@ -1,0 +1,211 @@
+import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { asc, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Database } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { apiLoggerOptions } from "../observability/health-redaction.js";
+import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
+
+// ---------------------------------------------------------------------------
+// A review email that cannot be rendered (whole-repository audit, December
+// 2026: a template that failed to render on POST .../review/submit left a
+// rejected promise nobody caught, and the API process ended for every venue).
+//
+// The review move is recorded and answered exactly as it would be with the
+// email; the failure is logged once, at error level, by the email's key, with
+// neither the recipient's address nor the email's words; and no promise is
+// left rejected with nobody to catch it. Every review email goes through one
+// helper, so the submission (one email per reviewer) and the approval (the
+// planner's and each hallkeeper's) are both driven here.
+//
+// The route runs on the migrated disposable platform database through the
+// production logger; only the templates are made to fail, and the send is a
+// stand-in that records what it was handed. Never reads DATABASE_URL or an
+// env file.
+// ---------------------------------------------------------------------------
+
+const email = vi.hoisted(() => vi.fn<(message: unknown, options: { readonly idempotencyKey?: string }) => void>());
+vi.mock("../services/email.js", () => ({ sendEmailAsync: email }));
+
+/** A template whose render fails, as an async template's does: a rejected promise. */
+const unrendered = vi.hoisted(() => (template: string) => (): Promise<never> =>
+  Promise.reject(new Error(`TEST ONLY: the ${template} email could not be rendered`)));
+vi.mock("../services/email-templates.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/email-templates.js")>(),
+  configSubmitted: unrendered("submitted"),
+  configApproved: unrendered("approved"),
+  hallkeeperNotified: unrendered("hallkeeper"),
+}));
+
+const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
+if (target !== undefined) {
+  const parsed = new URL(target);
+  if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || parsed.port !== "55477"
+    || parsed.pathname !== "/venviewer_platform_test" || parsed.search || parsed.hash) {
+    throw new Error("Review email failure tests require the explicit disposable platform database");
+  }
+}
+
+type Who = "planner" | "staff" | "hallkeeper";
+
+interface Fixture {
+  readonly configId: string;
+  readonly venueId: string;
+  readonly users: Readonly<Record<Who, string>>;
+}
+
+interface LogLine {
+  readonly level: number;
+  readonly msg?: string;
+  readonly event?: string;
+  readonly idempotencyKey?: string;
+  readonly err?: { readonly message?: string };
+  readonly [field: string]: unknown;
+}
+
+describe.skipIf(target === undefined)("a review email that cannot be rendered, on migrated PostgreSQL", () => {
+  let pool: Pool;
+  let db: Database;
+  let server: FastifyInstance;
+  const logged: string[] = [];
+  /** Every promise rejection the process saw with nobody to catch it. */
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    process.on("unhandledRejection", onUnhandled);
+    pool = new Pool({ connectionString: target, max: 4, options: "-c statement_timeout=15000 -c lock_timeout=12000" });
+    expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name)
+      .toBe("venviewer_platform_test");
+    db = drizzle(pool, { schema });
+    const options = apiLoggerOptions("production");
+    if (options === false) throw new Error("production must log");
+    server = Fastify({ logger: { ...options, stream: { write: (line: string) => { logged.push(line); } } } });
+    await server.register(configurationReviewRoutes, { db, prefix: "/configurations" });
+    await server.ready();
+  }, 60_000);
+
+  beforeEach(() => {
+    email.mockClear();
+    unhandled.length = 0;
+  });
+
+  afterAll(async () => {
+    process.off("unhandledRejection", onUnhandled);
+    await server?.close();
+    await pool?.end();
+  });
+
+  async function fixture(): Promise<Fixture> {
+    const venueId = randomUUID(), spaceId = randomUUID(), configId = randomUUID();
+    const chairId = randomUUID();
+    const users = { planner: randomUUID(), staff: randomUUID(), hallkeeper: randomUUID() };
+    await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY review email venue", slug: venueId, address: "Disposable fixture" });
+    await db.insert(schema.spaces).values({ id: spaceId, venueId, name: "Room", slug: "room", widthM: "20", lengthM: "20", heightM: "4",
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }] });
+    await db.insert(schema.users).values([
+      { id: users.planner, name: "Planner", email: `${users.planner}@review-email.invalid`, role: "planner" },
+      { id: users.staff, venueId, name: "Staff", email: `${users.staff}@review-email.invalid`, role: "staff" },
+      { id: users.hallkeeper, venueId, name: "Hallkeeper", email: `${users.hallkeeper}@review-email.invalid`, role: "hallkeeper" },
+    ]);
+    await db.insert(schema.assetDefinitions).values({ id: chairId, name: "TEST ONLY chair", category: "chair",
+      widthM: "0.5", depthM: "0.5", heightM: "0.9" });
+    await db.insert(schema.configurations).values({ id: configId, venueId, spaceId, userId: users.planner,
+      name: "TEST ONLY review email", slug: "review-email", layoutStyle: "custom" });
+    await db.insert(schema.placedObjects).values({ id: randomUUID(), configurationId: configId, assetDefinitionId: chairId,
+      positionX: "2", positionY: "0", positionZ: "2", coordinateWriteToken: randomUUID() });
+    return { configId, venueId, users };
+  }
+
+  function review(f: Fixture, who: Who, action: string, payload: Record<string, unknown> = {}): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "POST", url: `/configurations/${f.configId}/review/${action}`, payload,
+      headers: { authorization: `Bearer ${JSON.stringify({ id: f.users[who], email: `${f.users[who]}@review-email.invalid`,
+        role: who, platformRole: "none", venueId: who === "planner" ? null : f.venueId })}` } });
+  }
+
+  async function history(f: Fixture): Promise<string[]> {
+    const rows = await db.select().from(schema.configurationReviewHistory)
+      .where(eq(schema.configurationReviewHistory.configurationId, f.configId))
+      .orderBy(asc(schema.configurationReviewHistory.createdAt));
+    return rows.map((row) => `${row.fromStatus}→${row.toStatus}`);
+  }
+
+  /** The error lines that say a review email could not be prepared, by its key. */
+  function renderFailures(keys: readonly string[]): LogLine[] {
+    return logged.map((line) => JSON.parse(line) as LogLine)
+      .filter((line) => line.idempotencyKey !== undefined && keys.includes(line.idempotencyKey) && line.level >= 50);
+  }
+
+  /** Waits until the failures have been dealt with one way or the other: logged, or rejected with nobody to catch them. */
+  async function settled(keys: readonly string[]): Promise<void> {
+    await expect.poll(() => renderFailures(keys).length + unhandled.length, { timeout: 5000 }).toBeGreaterThanOrEqual(keys.length);
+    // Then long enough for a second line or a late rejection to show.
+    await new Promise((resolve) => { setTimeout(resolve, 150); });
+  }
+
+  function expectLoggedOnceEach(keys: readonly string[], template: Record<string, string>): void {
+    expect(unhandled, "a review email's failure was left as a rejection nobody caught").toEqual([]);
+    expect(renderFailures(keys).map((line) => ({ level: line.level, event: line.event, key: line.idempotencyKey, error: line.err?.message })))
+      .toEqual(keys.map((key) => ({ level: 50, event: "email.render_failed", key,
+        error: `TEST ONLY: the ${template[key] ?? ""} email could not be rendered` })));
+    // Nobody's address is in the log: not the recipients', not the actor's.
+    expect(logged.join("\n"), "a log line holds an email address").not.toContain("@review-email.invalid");
+    expect(email).not.toHaveBeenCalled();
+  }
+
+  /** The planner submits; the answer, and the key of the one reviewer's email, as the route keys it. */
+  async function submit(f: Fixture): Promise<{ response: LightMyRequestResponse; key: string }> {
+    const response = await review(f, "planner", "submit");
+    expect(response.statusCode, response.body).toBe(200);
+    const snapshotId = response.json<{ data: { snapshot: { id: string } } }>().data.snapshot.id;
+    const [saved] = await db.select({ submittedAt: schema.configurations.submittedAt })
+      .from(schema.configurations).where(eq(schema.configurations.id, f.configId));
+    const submittedAt = saved?.submittedAt;
+    if (submittedAt === null || submittedAt === undefined) throw new Error("The submission has no time");
+    return { response, key: `config-submitted:${snapshotId}:${String(submittedAt.getTime())}:${f.users.staff}` };
+  }
+
+  it("a submission whose email cannot be rendered is submitted and answered as ever, and the failure is logged once by its key", async () => {
+    const f = await fixture();
+    const { response, key } = await submit(f);
+
+    expect(response.json<{ data: unknown }>().data).toMatchObject({
+      created: true, reviewStatus: "submitted", notificationPolicy: "team_requested", snapshot: { version: 1 },
+    });
+    const [saved] = await db.select({ reviewStatus: schema.configurations.reviewStatus })
+      .from(schema.configurations).where(eq(schema.configurations.id, f.configId));
+    expect(saved?.reviewStatus).toBe("submitted");
+    expect(await history(f)).toEqual(["draft→submitted"]);
+
+    // The one reviewer's email, under the key it would have been sent with.
+    await settled([key]);
+    expectLoggedOnceEach([key], { [key]: "submitted" });
+  });
+
+  it("an approval whose emails cannot be rendered is approved and answered as ever, and each failure is logged once by its key", async () => {
+    const f = await fixture();
+    const { key: submittedKey } = await submit(f);
+    await settled([submittedKey]);
+    expect((await review(f, "staff", "start-review")).statusCode).toBe(200);
+    email.mockClear();
+    unhandled.length = 0;
+    logged.length = 0;
+
+    const response = await review(f, "staff", "approve");
+
+    expect(response.statusCode, response.body).toBe(200);
+    const answer = response.json<{ data: { reviewStatus: string; notificationPolicy: string; snapshot: { id: string; version: number } } }>().data;
+    expect(answer).toMatchObject({ reviewStatus: "approved", notificationPolicy: "team_requested", snapshot: { version: 1 } });
+    expect(await history(f)).toEqual(["draft→submitted", "submitted→under_review", "under_review→approved"]);
+
+    // The planner's email and the hallkeeper's, each under its own key.
+    const planner = `config-approved:${answer.snapshot.id}:${f.users.planner}`;
+    const hallkeeper = `hallkeeper-notified:${answer.snapshot.id}:${f.users.hallkeeper}`;
+    await settled([planner, hallkeeper]);
+    expectLoggedOnceEach([planner, hallkeeper], { [planner]: "approved", [hallkeeper]: "hallkeeper" });
+  });
+});

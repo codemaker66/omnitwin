@@ -515,9 +515,20 @@ async function recordFailure(
 
 export function sendEmailAsync(payload: EmailPayload, options: SendOptions): void {
   setImmediate(() => {
-    void sendEmail(payload, options).catch(() => {
-      /* errors are already logged by sendEmail; the .catch here only
-       * prevents an unhandled-rejection warning from bubbling. */
+    sendEmail(payload, options).catch((err: unknown) => {
+      // sendEmail answers false for every failure it logs, so one that
+      // rejects is one it did not (the dev-mode record, a throwing logger).
+      // It is logged here, never left as a rejection nobody catches; a
+      // logger that throws again has nowhere left to say so.
+      try {
+        (options.logger ?? NOOP_LOGGER).error({
+          event: "email.send_threw",
+          idempotencyKey: options.idempotencyKey,
+          error: errorMessage(err),
+        }, "email.send_threw");
+      } catch {
+        // Nothing left to log with.
+      }
     });
   });
 }

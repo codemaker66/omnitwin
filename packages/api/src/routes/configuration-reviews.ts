@@ -307,6 +307,13 @@ function formatEventDate(dateStr: string): string {
  * templates are async since @react-email/render v2 returns a Promise.
  * Taking both here lets call sites stay one-liners without awaiting
  * every template factory.
+ *
+ * The review move is recorded and answered before the email is ready, so an
+ * email that cannot be prepared changes nothing the route says: it is logged
+ * once, by its key, and never left as a rejection nobody catches (by Node's
+ * default that ends the process, and every venue's requests with it). The
+ * error goes under `err`, so the logger's error serializer owns what of it
+ * is written; the address and the email's words are not logged.
  */
 function fireEmail(
   db: Database,
@@ -317,12 +324,21 @@ function fireEmail(
     | { subject: string; html: string }
     | Promise<{ subject: string; html: string }>,
 ): void {
-  void Promise.resolve(payload).then((resolved) => {
-    sendEmailAsync(
-      { to, subject: resolved.subject, html: resolved.html },
-      { db, idempotencyKey, logger },
-    );
-  });
+  Promise.resolve(payload)
+    .then((resolved) => {
+      sendEmailAsync(
+        { to, subject: resolved.subject, html: resolved.html },
+        { db, idempotencyKey, logger },
+      );
+    })
+    .catch((err: unknown) => {
+      try {
+        logger.error({ event: "email.render_failed", idempotencyKey, err }, "email.render_failed");
+      } catch {
+        // The logger itself failed: there is nowhere left to say so, and
+        // throwing here would leave the very rejection this catch prevents.
+      }
+    });
 }
 
 // ---------------------------------------------------------------------------

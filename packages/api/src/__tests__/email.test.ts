@@ -401,7 +401,7 @@ vi.mock("resend", () => ({
 
 // Import AFTER vi.mock so the mocked Resend is used.
 const emailModule = await import("../services/email.js");
-const { sendEmail, __resetResendClientForTests } = emailModule;
+const { sendEmail, sendEmailAsync, __resetResendClientForTests } = emailModule;
 
 describe("sendEmail — idempotency", () => {
   const basePayload = { to: "alice@example.com", subject: "Hello", html: "<p>Hi</p>" };
@@ -802,6 +802,32 @@ describe("sendEmail — the recipient's address stays out of the API log", () =>
     await logger.close();
 
     expect(eventsOf(logger.lines)).toEqual(["email.audit_insert_failed"]);
+    expectNoAddress(logger.lines);
+  });
+
+  // Whole-repository audit, December 2026: sendEmailAsync's catch was empty on
+  // the word that sendEmail logs every failure, but a send that rejects is one
+  // it did not log (here the dev-mode record), and it vanished without a line.
+  it("when a fire-and-forget send fails where sendEmail logs nothing, it is logged by its key, not swallowed", async () => {
+    delete process.env["RESEND_API_KEY"];
+    const failingDb = {
+      insert: () => ({ values: () => Promise.resolve() }),
+      update: () => ({
+        set: () => ({
+          where: () => Promise.reject(new Error(
+            `Failed query: update "email_sends" set "status" = $1 where "idempotency_key" = $2\nparams: dev_mode,${ADDRESS}`,
+          )),
+        }),
+      }),
+    };
+    const logger = apiLogger();
+    sendEmailAsync(payload, { db: failingDb as never, idempotencyKey: "enquiry-acknowledged:e3", logger: logger.log });
+    await expect.poll(() => eventsOf(logger.lines)).toEqual(["email.dev_mode_skip", "email.send_threw"]);
+    await logger.close();
+
+    const threw = JSON.parse(logger.lines[1] ?? "{}") as { level?: number; idempotencyKey?: string; error?: string };
+    expect(threw).toMatchObject({ level: 50, idempotencyKey: "enquiry-acknowledged:e3" });
+    expect(threw.error).toContain("params: [redacted]");
     expectNoAddress(logger.lines);
   });
 });
