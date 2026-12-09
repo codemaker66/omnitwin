@@ -490,6 +490,18 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     }
   });
 
+  it("does not judge the text on an Enter that an input method is composing with", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    typeOver(field, "2,80", () => useCostStore.getState().roomHireMinor);
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    expect(field.getAttribute("aria-invalid"), "an Enter that ends a composition").toBeNull();
+    expect(screen.queryByTestId("cost-room-hire-unread")).toBeNull();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field.getAttribute("aria-invalid"), "a plain Enter after it").toBe("true");
+    expect(useCostStore.getState().roomHireMinor).toBe(75000);
+  });
+
   it("starts a new edit, in a field left with kept text, from the rate as it then is", () => {
     render(<CostsLensPanel />);
     const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");

@@ -136,7 +136,9 @@ function RateField({
   readonly testId: string;
 }): ReactElement {
   const [typed, setTyped] = useState<string | null>(null);
-  /** Whether the person has said the text is done (Enter), so it is judged whole. */
+  /** Whether the text is judged whole: set by Enter (not one that ends an input
+   *  method's composition) and by leaving the field with text it does not read;
+   *  cleared by the next change. */
   const [judged, setJudged] = useState(false);
   const unreadId = useId();
   /** The rate when this edit began, and the last rate the edit set. */
@@ -168,7 +170,8 @@ function RateField({
     setJudged(false);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === "Enter") setJudged(true);
+    // An Enter that an input method is composing with only ends the composition.
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) setJudged(true);
   };
   const typedMinor = typed === null ? null : rateFieldMinor(typed);
   const showTyped = typed !== null && (typedMinor === null || typedMinor === minor);
