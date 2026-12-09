@@ -254,6 +254,16 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
    */
   const movedSinceArrival = useRef(false);
   useEffect(() => { movedSinceArrival.current = false; }, [stableDimensions]);
+  /**
+   * Whether the orbit's own gesture or its settle is under way: from the
+   * controls' start (or the touch arbiter's orbit or pinch) until the settle
+   * timer ends it, or another owner takes the camera (Walk, a suspension). Only
+   * then is a change of the controls a person's move. The cockpit's
+   * cameraInteractionActive is no proof of that: PlannerScene also holds it for a
+   * moment after a wheel tick or a button's release, Walk's look included, when
+   * the change may be the rig's own (Walk's restore, a room's opening) (T-806).
+   */
+  const orbitGesture = useRef(false);
   useEffect(() => {
     if (suspendedRef.current || previouslySuspended.current || captureUnavailableKey !== null) return;
     if (humanPovActiveRef.current || walkActiveRef.current || useBookmarkStore.getState().tour !== null) return;
@@ -382,6 +392,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     if (walk && humanPovActiveRef.current) leaveHumanPovMode(false);
     walkActiveRef.current = walk;
     keyboardKeys.clear();
+    // Walk takes the camera, and gives it back: the orbit's gesture is over, so neither is a move of a person's.
+    orbitGesture.current = false;
     if (walk) {
       if (controls !== null) {
         if (walkRestorePoseRef.current === null) {
@@ -578,6 +590,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     // camera's only once the arbiter says orbit or pinch (below).
     if (touchOwnsFinger(useTouchGestureStore.getState().mode)) return;
     clearCameraInteractionTimer();
+    orbitGesture.current = true;
     useCockpitStore.getState().setCameraInteractionActive(true);
   }, [clearCameraInteractionTimer]);
 
@@ -596,6 +609,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     clearCameraInteractionTimer();
     cameraInteractionClearTimer.current = window.setTimeout(() => {
       cameraInteractionClearTimer.current = null;
+      orbitGesture.current = false;
       useCockpitStore.getState().setCameraInteractionActive(false);
     }, DAMPING_SETTLE_FRAMES * 16);
   }, [clearCameraInteractionTimer]);
@@ -605,8 +619,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     // Held first, so the view kept for a resize is the held one.
     if (controls !== null) holdPan(controls);
     if (suspendedRef.current) return;
-    // A move under the camera's own gesture (a drag, a finger, its coast): a person moved it.
-    if (useCockpitStore.getState().cameraInteractionActive) movedSinceArrival.current = true;
+    // A move under the orbit's own gesture (a drag, a finger, its coast): a person moved it.
+    if (orbitGesture.current) movedSinceArrival.current = true;
     if (controls !== null) (heldTarget.current ??= new Vector3()).copy(controls.target);
     dampingFrames.current = smoothControls ? DAMPING_SETTLE_FRAMES : 0;
     invalidate();
@@ -614,6 +628,7 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
 
   useEffect(() => () => {
     clearCameraInteractionTimer();
+    orbitGesture.current = false;
     useCockpitStore.getState().setCameraInteractionActive(false);
   }, [clearCameraInteractionTimer]);
 
@@ -717,6 +732,8 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     zoomVelocity.current = 0;
     dampingFrames.current = 0;
     clearCameraInteractionTimer();
+    // The timer that ends the orbit's gesture will not fire now: it ends here.
+    orbitGesture.current = false;
     useCockpitStore.getState().setCameraInteractionActive(false);
     const clearPendingCamera = (): void => {
       const state = useBookmarkStore.getState();

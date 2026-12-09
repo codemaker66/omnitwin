@@ -483,14 +483,52 @@ describe("the arrows held down", () => {
     }
   });
 
-  it("lets an arrow go when its keydown reaches a select or a picker: their popup may take its keyup", () => {
+  it("lets every arrow go when any key reaches a select or a picker: F4, Alt with an arrow, Space and Enter open its popup from the keys", () => {
     listen();
-    down("ArrowDown");
-    expect(arrowHeldOnTheView(), "on the view").toBe(true);
+    const fields: HTMLElement[] = [document.createElement("select")];
+    for (const type of ["date", "datetime-local", "month", "time", "week"]) {
+      const picker = document.createElement("input");
+      picker.type = type;
+      fields.push(picker);
+    }
+    const keys: readonly (readonly [string, string])[] = [["F4", "F4"], ["AltLeft", "Alt"], ["Space", " "], ["Enter", "Enter"], ["ArrowDown", "ArrowDown"]];
+    for (const field of fields) {
+      document.body.append(field);
+      for (const [code, key] of keys) {
+        down("ArrowRight");
+        expect(arrowHeldOnTheView(), "a pan's arrow, on the view").toBe(true);
+        down(code, { key }, field);
+        expect(arrowKeyHeld(), `${code} on the ${field.tagName.toLowerCase()} ${field.getAttribute("type") ?? ""}: nothing is held`).toBe(false);
+      }
+    }
+  });
+
+  it("lets every arrow go on a press on a label for a select or a picker: the sun dial's date chip opens its picker from its label", () => {
+    listen();
+    const around = document.createElement("label");
+    const chip = document.createElement("span");
+    const date = document.createElement("input");
+    date.type = "date";
+    around.append(chip, date);
     const select = document.createElement("select");
-    document.body.append(select);
-    down("ArrowDown", { repeat: true }, select);
-    expect(arrowKeyHeld(), "its keydown reached the select: let go").toBe(false);
+    select.id = "t806-room-choice";
+    const pointing = document.createElement("label");
+    pointing.htmlFor = "t806-room-choice";
+    document.body.append(around, select, pointing);
+    for (const [what, pressed] of [["the chip, inside a label around a date field", chip], ["a label for a select", pointing]] as const) {
+      down("ArrowRight");
+      expect(arrowHeldOnTheView(), "a pan's arrow, on the view").toBe(true);
+      pressed.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      expect(arrowKeyHeld(), `a press on ${what}: nothing is held`).toBe(false);
+    }
+    const plain = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    plain.append(box);
+    document.body.append(plain);
+    down("ArrowRight");
+    plain.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(arrowHeldOnTheView(), "a label for a checkbox opens no popup: the arrow stays on the view").toBe(true);
   });
 
   it("counts an arrow that went to the view whatever else is held, and only while it is", () => {

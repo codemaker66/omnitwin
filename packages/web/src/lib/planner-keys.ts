@@ -30,9 +30,12 @@ import { isLayoutTimelineMutationLocked } from "./layout-timeline-preview-lock.j
 // It also keeps which arrow keys are held down (arrowKeyHeld), and for each
 // whether it went to the view (arrowHeldOnTheView): decided at each keydown by
 // whether the keydown's target owns the arrows (focusOwnsArrows), so a pan or
-// a nudge of what is selected counts and a caret, a slider or a menu does not.
-// A select or a picker's own popup may take an arrow's keyup: a keydown on one
-// lets that arrow go, and a press that opens one lets every arrow go.
+// a nudge of what is selected counts (and, as ruled, an arrow no binding takes
+// there) and a caret, a slider or a menu does not.
+// A select's or a picker's own popup takes the keys while it is open, so an
+// arrow let go inside it never sends its keyup here: any key pressed on one
+// (F4, Alt with an arrow, Space and Enter open it from the keys) lets every
+// arrow go, and so does a press on one or on a label for one.
 // That record is kept in the capture phase, so a widget that stops a keyup
 // cannot hide the release; it is let go when the window loses focus and when
 // the listener goes, and Command's keyup lets go of every arrow, as macOS
@@ -173,10 +176,11 @@ export function lastInputWasKeys(): boolean {
 /**
  * The arrow keys held down now, by code (see the header: kept in the capture
  * phase), each with whether it went to the view: true where the keydown's
- * target does not own the arrows (a pan, a nudge of what is selected), false
- * where it does (a caret, a slider, a menu: focusOwnsArrows). Decided at each
- * keydown that reaches the page, auto-repeat included, a select's or picker's
- * keydown letting the arrow go; never by where focus is later.
+ * target does not own the arrows (a pan, a nudge of what is selected, and, as
+ * ruled, an arrow no binding takes there), false where it does (a caret; a
+ * slider, a menu or a list that uses its arrows: focusOwnsArrows). Decided at
+ * each keydown that reaches the page, auto-repeat included, any key on a select
+ * or a picker letting every arrow go; never by where focus is later.
  */
 const arrowsHeld = new Map<string, boolean>();
 
@@ -204,9 +208,11 @@ function isKeyEvent(event: Event): event is KeyboardEvent {
 }
 
 /**
- * Fields whose own popup may open on an arrow and take its keyup: a select, a
- * date or time picker. (No arrow opens a colour picker, whose arrows the room
- * receives.)
+ * Fields whose own popup takes the keys while it is open: a select, a date or
+ * time picker. Keys open one (F4, Alt with an arrow, Space, Enter; on macOS an
+ * arrow), and a key let go inside it never sends its keyup to the page. (A
+ * colour field is not one: the room receives its arrows, and the planner has
+ * none.)
  */
 const POPUP_INPUT_TYPES = new Set(["date", "datetime-local", "month", "time", "week"]);
 
@@ -215,14 +221,22 @@ function opensItsOwnPopup(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && POPUP_INPUT_TYPES.has(target.type);
 }
 
-function onArrowDown(event: Event): void {
-  if (!isKeyEvent(event) || !event.code.startsWith("Arrow")) return;
-  // An arrow on a field that opens its own popup may never send its keyup here: it is let go.
-  if (opensItsOwnPopup(event.target)) arrowsHeld.delete(event.code);
-  else arrowsHeld.set(event.code, !focusOwnsArrows(event.target));
+/** Whether a press on `target` may open a field's own popup: the field, or a label for one (the sun dial's date chip opens its picker from its label). */
+function pressOpensAPopup(target: EventTarget | null): boolean {
+  if (opensItsOwnPopup(target)) return true;
+  const label = target instanceof Element ? target.closest("label") : null;
+  return label !== null && opensItsOwnPopup(label.control);
 }
 
-function onArrowUp(event: Event): void {
+function recordKeyDown(event: Event): void {
+  if (!isKeyEvent(event)) return;
+  // Any key on a field that opens its own popup may open it, and an arrow let go in there never sends its keyup
+  // here: every arrow is let go. (While that field has focus, no arrow goes to the view anyway.)
+  if (opensItsOwnPopup(event.target)) arrowsHeld.clear();
+  else if (event.code.startsWith("Arrow")) arrowsHeld.set(event.code, !focusOwnsArrows(event.target));
+}
+
+function recordKeyUp(event: Event): void {
   if (!isKeyEvent(event)) return;
   // macOS sends no keyup for a key let go while Command is down: Command's own keyup lets go of them all.
   if (event.key === "Meta") arrowsHeld.clear();
@@ -376,7 +390,7 @@ function onPointerDown(event: PointerEvent): void {
   lastInputKeys = false;
   lastPointerPress = event.target instanceof Node ? event.target : null;
   // A press that opens a field's own popup takes the keys from here on: no arrow's keyup may reach the page.
-  if (opensItsOwnPopup(event.target)) arrowsHeld.clear();
+  if (pressOpensAPopup(event.target)) arrowsHeld.clear();
 }
 
 /** Whether a keyup lets go of this chord's key (Shift may have changed the character since). */
@@ -407,15 +421,15 @@ function syncListener(): void {
   if (wanted) {
     // Nothing held is known yet: a key that went down while nothing listened is kept once its next keydown arrives.
     arrowsHeld.clear();
-    window.addEventListener("keydown", onArrowDown, true);
-    window.addEventListener("keyup", onArrowUp, true);
+    window.addEventListener("keydown", recordKeyDown, true);
+    window.addEventListener("keyup", recordKeyUp, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     window.addEventListener("pointerdown", onPointerDown, true);
   } else {
-    window.removeEventListener("keydown", onArrowDown, true);
-    window.removeEventListener("keyup", onArrowUp, true);
+    window.removeEventListener("keydown", recordKeyDown, true);
+    window.removeEventListener("keyup", recordKeyUp, true);
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onBlur);

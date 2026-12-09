@@ -11,6 +11,7 @@ import { arrowHeldOnTheView, arrowKeyHeld } from "../../lib/planner-keys.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
+import { useTouchGestureStore } from "../../stores/touch-gesture-store.js";
 
 // ---------------------------------------------------------------------------
 // T-724: every pan holds the orbit target inside the room's bounds and moves
@@ -1191,7 +1192,7 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     }
   });
 
-  it.each([[100, true], [400, false]] as const)("reads a wheel turned %i ms before the failure, moving nothing, as a hand: %s (a wheel holds the view 0.3 s)", (ago, held) => {
+  it.each([[100, true], [400, false]] as const)("reads a wheel turned %i ms before the failure, moving nothing, as a hand: %s (the view hand holds a wheel 0.3 s; in the planner its scene, not mounted here, holds the flag 0.45 s)", (ago, held) => {
     const rerender = mount(true);
     framesUntilRest(400);
     let now = 10_000;
@@ -1214,12 +1215,15 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     }
   });
 
-  it("leaves the view to a finger held on the canvas: a touch is a hand on the view", () => {
+  it("leaves the view to a finger held on the canvas while the touch arbiter still decides: the held pointer is the hand", () => {
     const rerender = mount(true);
     framesUntilRest(400);
+    // On a phone the arbiter holds a still finger, so the orbit's gesture does not start: only the pointer tells.
+    act(() => { useTouchGestureStore.setState({ mode: "pending" }); });
     const FINGER: PointerInit = { pointerId: 7, pointerType: "touch", button: 0, buttons: 1 };
     act(() => { canvas().dispatchEvent(pointer("pointerdown", FINGER, 200, 420)); });
     try {
+      expect(useCockpitStore.getState().cameraInteractionActive, "the arbiter holds the finger: no gesture of the camera's").toBe(false);
       const at = camera().position.clone();
       const given = overviewReach();
       failCapture(rerender);
@@ -1227,7 +1231,187 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
       expectReachGiven(given);
     } finally {
       act(() => { window.dispatchEvent(pointer("pointerup", { ...FINGER, buttons: 0 }, 200, 420)); });
+      act(() => { useTouchGestureStore.setState({ mode: "idle" }); });
     }
+  });
+
+  it("places the overview after Walk is left while the planner's scene still holds the interaction flag: Walk's own restore is no person's move", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    // Walk's look or wheel moved the eye, and the planner's scene holds the flag for a moment after either.
+    act(() => { camera().position.set(1, 1.6, 2); });
+    act(() => { useCockpitStore.getState().setCameraInteractionActive(true); });
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    act(() => { useCockpitStore.getState().setCameraInteractionActive(false); });
+    framesUntilRest(400);
+    expectOverviewPlaced(rerender);
+  });
+
+  /** A middle press let go where it went down: the orbit's gesture starts and ends and moves nothing, and its settle runs on. */
+  function pressAndLetGo(): void {
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", MIDDLE, 800, 500)); });
+    act(() => {
+      document.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 800, 500));
+      window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 800, 500));
+    });
+    expect(useCockpitStore.getState().cameraInteractionActive, "the orbit's gesture still settles").toBe(true);
+  }
+
+  it("places the overview after Walk is taken and left inside the orbit's settle: Walk ends the orbit's gesture", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    pressAndLetGo();
+    // The Interior toggle pressed twice in quick succession.
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    act(() => { camera().position.set(1, 1.6, 2); });
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    framesUntilRest(400);
+    expectOverviewPlaced(rerender);
+  });
+
+  it("places the overview after a suspension that came inside the orbit's settle: the suspension ends the orbit's gesture", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    pressAndLetGo();
+    rerender(<CameraRig dimensions={dimensions} smoothControls suspended />);
+    rerender(<CameraRig dimensions={dimensions} smoothControls />);
+    // Code moves the camera away and back: no person's move, and it ends where the room opened it.
+    act(() => {
+      camera().position.x += 1;
+      controls().update();
+      camera().position.x -= 1;
+      controls().update();
+    });
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    framesUntilRest(400);
+    expectOverviewPlaced(rerender);
+  });
+
+  it("places the overview after a press let go, its settle over, and a later code move away and back: the orbit's gesture ends with its settle", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    pressAndLetGo();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    expect(useCockpitStore.getState().cameraInteractionActive, "the settle is over").toBe(false);
+    act(() => {
+      camera().position.x += 1;
+      controls().update();
+      camera().position.x -= 1;
+      controls().update();
+    });
+    framesUntilRest(400);
+    expectOverviewPlaced(rerender);
+  });
+
+  it("leaves a camera that something other than a person or a glide moved since the room opened: where it stands counts alone", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    // The hall's stage, Flow's ease or the minimap's focus: none of them a person's move or a glide.
+    act(() => {
+      camera().position.x += 1;
+      controls().target.x += 1;
+      controls().update();
+    });
+    framesUntilRest(400);
+    const at = camera().position.clone();
+    const given = overviewReach();
+    failCapture(rerender);
+    expect(camera().position.distanceTo(at), "it was moved: it stays").toBeLessThan(1e-9);
+    expectReachGiven(given);
+  });
+
+  it("keeps the view a person just chose though its glide moved nothing: every glide is a person's command", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    // Room pressed while the camera already stands at Room: the overview would cut away from the view just chosen.
+    glideTo(hopFromHere("here", 0, 0));
+    const at = camera().position.clone();
+    const given = overviewReach();
+    failCapture(rerender);
+    expect(camera().position.distanceTo(at), "the view just chosen stays").toBeLessThan(1e-9);
+    expectReachGiven(given);
+  });
+
+  /** The next room: when it arrives while Walk holds the camera its opening is skipped, so only a move since it arrived counts. */
+  const NEXT = { width: 12, length: 9, height: 4 };
+  /** Where the next room's overview looks: its centre, a quarter of its height up. */
+  const NEXT_AIM = new Vector3(0, NEXT.height * 0.25, 0);
+
+  function arriveUnderWalk(rerender: (ui: ReactElement) => void): void {
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    rerender(<CameraRig dimensions={NEXT} smoothControls />);
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    framesUntilRest(400);
+  }
+
+  /** The next room's capture fails, past every timer and well past a wheel's hold. */
+  function failNextRoomLater(rerender: (ui: ReactElement) => void): void {
+    act(() => { vi.advanceTimersByTime(1_000); });
+    const later = performance.now() + 1_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => later);
+    try {
+      rerender(<CameraRig dimensions={NEXT} smoothControls captureUnavailableKey="next-room:failed" />);
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  it("places the overview for a room that arrives inside a drag's settle: its own opening is no person's move", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    mouseDrag(MIDDLE, -120, 0, 6);
+    act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+    coastOut();
+    expect(useCockpitStore.getState().cameraInteractionActive, "the drag still settles").toBe(true);
+    rerender(<CameraRig dimensions={NEXT} smoothControls />);
+    const opening = camera().position.clone();
+    coastOut();
+    failNextRoomLater(rerender);
+    expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
+    expect(camera().position.distanceTo(opening), "the camera left the opening for it").toBeGreaterThan(1);
+  });
+
+  it("places the overview after a wheel turned at the zoom's furthest reach, which moves nothing: the wheel counts only when it moves the camera", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    arriveUnderWalk(rerender);
+    // Out at the next room's furthest reach, placed there: no person's move, and no opening to compare with.
+    act(() => {
+      const away = camera().position.clone().sub(controls().target).normalize();
+      camera().position.copy(controls().target).addScaledVector(away, controls().maxDistance);
+      controls().update();
+    });
+    framesUntilRest(400);
+    const stood = camera().position.clone();
+    for (let tick = 0; tick < 3; tick++) act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })); });
+    coastOut();
+    expect(camera().position.distanceTo(stood), "held at the furthest reach").toBeLessThan(1e-9);
+    failNextRoomLater(rerender);
+    expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
+  });
+
+  it("places the overview after an arrow held against a bound the view stands beyond, which moves nothing: the arrow pan counts only when it moves the view", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    // Far beyond the next room's bounds, on the side ArrowRight pans towards (along forward x up).
+    const forward = new Vector3();
+    camera().getWorldDirection(forward);
+    const shift = new Vector3(Math.sign(-forward.z) * 40, 0, Math.sign(forward.x) * 40);
+    act(() => {
+      camera().position.add(shift);
+      controls().target.add(shift);
+      controls().update();
+    });
+    framesUntilRest(400);
+    arriveUnderWalk(rerender);
+    const stood = controls().target.clone();
+    pressArrow("ArrowRight", 12);
+    coastOut();
+    expect(controls().target.distanceTo(stood), "held still on the bound it stands beyond").toBeLessThan(1e-9);
+    failNextRoomLater(rerender);
+    expect(controls().target.distanceTo(NEXT_AIM), "the overview is placed").toBeLessThan(1e-9);
   });
 
   it("after Walk's exit, places the overview though the view was moved before Walk began", () => {
