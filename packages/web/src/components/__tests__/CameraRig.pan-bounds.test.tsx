@@ -7,6 +7,7 @@ import type { ReactElement } from "react";
 import { sampleTransition, type CameraBookmark } from "../../lib/camera-animation.js";
 import { DAMPING_SETTLE_FRAMES, computeDistanceLimits, type FloorFootprint } from "../../lib/camera-rig.js";
 import { captureFallbackCameraGoal } from "../../lib/capture-fallback-camera.js";
+import { arrowKeyHeld } from "../../lib/planner-keys.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
@@ -765,6 +766,22 @@ describe("a glide that starts while the orbit still coasts (T-806)", () => {
     }
   });
 
+  it("under reduced motion, takes a person's-eye view chosen on the frame that takes the choice: it reads the glide just begun", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }));
+    try {
+      mount(true);
+      framesUntilRest(400);
+      const eye: CameraBookmark = { ...hopFromHere("eye"), kind: "reference" };
+      chooseSavedView(eye);
+      frame();
+      expect(useBookmarkStore.getState().transition, "the glide landed on the frame that took the choice").toBeNull();
+      expect(useBookmarkStore.getState().activeReferenceId, "the person's-eye view is chosen").toBe("eye");
+      expect(controls().enabled, "and has the camera: the orbit is off").toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("to a saved view chosen while another glide flies, takes over from where that glide stands and lands on the saved view", () => {
     mount(true);
     const at = camera().position.clone();
@@ -802,6 +819,40 @@ describe("Walk over a coasting orbit (T-806)", () => {
     expect(camera().position.distanceTo(at), "the camera is back where Walk began").toBeLessThan(1e-9);
     expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
     expect(controls().enableDamping, "the drain gave damping back").toBe(true);
+  });
+});
+
+describe("a room's opening over the wheel's coast (T-806)", () => {
+  it("opens where it opens: the wheel's zoom still coasting ends there", () => {
+    const rerender = mount(true);
+    for (let tick = 0; tick < 3; tick++) act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })); });
+    frame();
+    const zooming = camera().position.clone();
+    frame();
+    expect(camera().position.distanceTo(zooming), "the wheel's zoom was coasting").toBeGreaterThan(1e-3);
+    const next = { width: 12, length: 9, height: 4 };
+    rerender(<CameraRig dimensions={next} smoothControls />);
+    const opening = camera().position.clone();
+    coastOut();
+    expect(camera().position.distanceTo(opening), "nothing carries on past the opening").toBeLessThan(1e-9);
+  });
+});
+
+describe("a capture that fails in a wide window (T-806)", () => {
+  it("leaves a taken camera's reach as it was where the ordinary reach already takes in the overview", () => {
+    const rerender = mount(true);
+    const goal = captureFallbackCameraGoal(dimensions, camera().position.toArray() as [number, number, number],
+      controls().target.toArray() as [number, number, number], 1600 / 1000, camera().getEffectiveFOV());
+    const ordinary = computeDistanceLimits(dimensions).maxDistance;
+    expect(goal.distance * 1.05, "in this window the ordinary reach is the longer").toBeLessThan(ordinary);
+    const LEFT_PRESS: PointerInit = { pointerId: 3, pointerType: "mouse", button: 0, buttons: 1 };
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", LEFT_PRESS, 800, 500)); });
+    try {
+      rerender(<CameraRig dimensions={dimensions} smoothControls captureUnavailableKey="room:failed" />);
+      expect(controls().maxDistance, "the ordinary reach stands").toBe(ordinary);
+    } finally {
+      act(() => { window.dispatchEvent(pointer("pointerup", { ...LEFT_PRESS, buttons: 0 }, 800, 500)); });
+    }
   });
 });
 
@@ -978,6 +1029,67 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
       act(() => { useSelectionStore.setState({ selectedIds: new Set() }); });
     }
   });
+
+  /** A key pressed or let go on the window, as a person's keys arrive. */
+  function key(type: "keydown" | "keyup", code: string, init: KeyboardEventInit = {}): void {
+    act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, ...init })); });
+  }
+
+  /** With a piece selected the arrows nudge it, so the camera stays where the room opened it. */
+  function withAPieceSelected(steps: () => void): void {
+    act(() => { useSelectionStore.setState({ selectedIds: new Set(["piece"]) }); });
+    try {
+      steps();
+    } finally {
+      act(() => { useSelectionStore.setState({ selectedIds: new Set() }); });
+    }
+  }
+
+  /** The recovery on a camera nobody has taken: the overview at once, and its reach. */
+  function expectOverviewPlaced(rerender: (ui: ReactElement) => void): void {
+    const given = overviewReach();
+    failCapture(rerender);
+    expect(controls().target.distanceTo(OVERVIEW_AIM), "the overview is placed").toBeLessThan(1e-9);
+    expectReachGiven(given);
+  }
+
+  it("places the overview once the arrow key is let go: a key no longer held is no hand", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    withAPieceSelected(() => {
+      key("keydown", "ArrowRight");
+      expect(arrowKeyHeld(), "held, it counts").toBe(true);
+      key("keyup", "ArrowRight");
+      expectOverviewPlaced(rerender);
+    });
+  });
+
+  it("places the overview once the window loses focus with an arrow down: its keyup goes with the focus", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    withAPieceSelected(() => {
+      key("keydown", "ArrowRight");
+      expect(arrowKeyHeld(), "held, it counts").toBe(true);
+      act(() => { window.dispatchEvent(new Event("blur")); });
+      expectOverviewPlaced(rerender);
+    });
+  });
+
+  it.each([["Command, then the arrow", ["MetaLeft", "ArrowLeft"]], ["the arrow, then Command", ["ArrowLeft", "MetaLeft"]]] as const)(
+    "places the overview after %s, the arrow let go under Command: macOS sends only Command's keyup", (_order, presses) => {
+      const rerender = mount(true);
+      framesUntilRest(400);
+      withAPieceSelected(() => {
+        let command = false;
+        for (const code of presses) {
+          if (code === "MetaLeft") command = true;
+          key("keydown", code, { key: code === "MetaLeft" ? "Meta" : code, metaKey: command });
+        }
+        expect(arrowKeyHeld(), "the arrow counts while it is down").toBe(true);
+        key("keyup", "MetaLeft", { key: "Meta" });
+        expectOverviewPlaced(rerender);
+      });
+    });
 
   it("after Walk's exit, places the overview though the view was moved before Walk began", () => {
     const rerender = mount(true);

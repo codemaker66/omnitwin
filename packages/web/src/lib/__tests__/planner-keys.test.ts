@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ESCAPE_ORDER,
+  arrowKeyHeld,
   closeOpenLayers,
   hasPlannerKeyListener,
   lastInputWasKeys,
@@ -337,6 +338,80 @@ describe("the keymap", () => {
     expect(hasPlannerKeyListener()).toBe(true);
     stop();
     expect(hasPlannerKeyListener()).toBe(false);
+  });
+});
+
+// T-806: an arrow key held down is a hand on the view, whatever it drives (the
+// camera's pan, a nudge, a caret in a field): CameraRig reads arrowKeyHeld when
+// a room's capture fails, and leaves the camera to whoever is at the keys.
+describe("the arrows held down", () => {
+  function down(code: string, init: KeyboardEventInit = {}, target: EventTarget = window): void {
+    target.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true, ...init }));
+  }
+
+  function up(code: string, init: KeyboardEventInit = {}, target: EventTarget = window): void {
+    target.dispatchEvent(new KeyboardEvent("keyup", { code, key: code, bubbles: true, ...init }));
+  }
+
+  /** Something registered, so the owner listens. */
+  function listen(): void {
+    track(registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]));
+  }
+
+  it("counts an arrow from its keydown to its keyup, and no other key", () => {
+    listen();
+    expect(arrowKeyHeld()).toBe(false);
+    down("KeyA");
+    expect(arrowKeyHeld(), "a letter is no arrow").toBe(false);
+    down("ArrowLeft");
+    down("ArrowUp");
+    up("ArrowLeft");
+    expect(arrowKeyHeld(), "ArrowUp is still down").toBe(true);
+    up("ArrowUp");
+    expect(arrowKeyHeld()).toBe(false);
+  });
+
+  it("counts an arrow a focused field claims, and hears its keyup though the field stops it", () => {
+    listen();
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.addEventListener("keydown", (event) => { event.preventDefault(); event.stopPropagation(); });
+    field.addEventListener("keyup", (event) => { event.stopPropagation(); });
+    down("ArrowRight", {}, field);
+    expect(arrowKeyHeld(), "the caret's arrow counts").toBe(true);
+    up("ArrowRight", {}, field);
+    expect(arrowKeyHeld(), "the keyup the field stopped still lets it go").toBe(false);
+  });
+
+  it("lets go of every arrow when the window loses focus", () => {
+    listen();
+    down("ArrowLeft");
+    down("ArrowDown");
+    window.dispatchEvent(new Event("blur"));
+    expect(arrowKeyHeld()).toBe(false);
+  });
+
+  it("lets go of every arrow on Command's keyup: macOS sends no keyup for a key let go under Command", () => {
+    listen();
+    down("MetaLeft", { key: "Meta", metaKey: true });
+    down("ArrowLeft", { metaKey: true });
+    up("MetaLeft", { key: "Meta" });
+    expect(arrowKeyHeld(), "Command, then the arrow").toBe(false);
+    down("ArrowRight");
+    down("MetaRight", { key: "Meta", metaKey: true });
+    up("MetaRight", { key: "Meta" });
+    expect(arrowKeyHeld(), "the arrow, then Command").toBe(false);
+  });
+
+  it("forgets the arrows when the listener goes, so none is left held for the next planner", () => {
+    const stop = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    down("ArrowDown");
+    expect(arrowKeyHeld()).toBe(true);
+    stop();
+    expect(hasPlannerKeyListener()).toBe(false);
+    expect(arrowKeyHeld(), "nothing listens, nothing is held").toBe(false);
+    listen();
+    expect(arrowKeyHeld(), "the next listener starts with none").toBe(false);
   });
 });
 

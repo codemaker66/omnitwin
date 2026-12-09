@@ -47,7 +47,7 @@ import {
   type CameraKeyboardPlannerState,
   type FloorFootprint,
 } from "../lib/camera-rig.js";
-import { useEscapeLayer, usePlannerKeyBindings } from "../lib/planner-keys.js";
+import { arrowKeyHeld, useEscapeLayer, usePlannerKeyBindings } from "../lib/planner-keys.js";
 import { watchViewHand, type ViewHand } from "../lib/view-hand.js";
 
 export {
@@ -617,24 +617,6 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       if (viewHand.current === hand) viewHand.current = null;
     };
   }, [canvasElement]);
-  // Arrow keys held, whatever they drive (the camera's pan, or a nudge of what
-  // is selected): a hand on the view as well (T-806).
-  const arrowsHeld = useRef(new Set<string>());
-  useEffect(() => {
-    const held = arrowsHeld.current;
-    const down = (event: KeyboardEvent): void => { if (event.code.startsWith("Arrow")) held.add(event.code); };
-    const up = (event: KeyboardEvent): void => { held.delete(event.code); };
-    const lost = (): void => { held.clear(); };
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
-    window.addEventListener("blur", lost);
-    return () => {
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
-      window.removeEventListener("blur", lost);
-      held.clear();
-    };
-  }, []);
 
   // Restoring Walk runs synchronously inside the capture handoff below.
   // Keep this callback current without changing
@@ -660,15 +642,16 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
     const far = Math.max(camera.far, goal.distance + Math.hypot(stableDimensions.width, stableDimensions.length, stableDimensions.height));
     // The overview is for a camera nobody has taken (T-806). With a hand on
     // the view (a pointer pressed on it, a wheel a moment ago, an arrow key
-    // down), or with the camera moved since this room opened (by a hand, a
-    // glide or the hall's stage), the recovery moves nothing and gives only
-    // the overview's reach and far plane: its distance from the room's centre.
-    // Walk's exit has just put the orbit's own pose back in place of the walk,
-    // so the overview follows it there.
+    // held, whatever it drives: lib/planner-keys.ts keeps that record), or with
+    // the camera moved since this room opened (by a hand, a glide or the hall's
+    // stage), the recovery moves nothing. It gives only the overview's reach
+    // (its distance from the overview's aim, and a twentieth) and far plane,
+    // where those exceed the ordinary ones. Walk's exit has just put the
+    // orbit's own pose back in place of the walk, so the overview follows it there.
     const last = opened.current;
     const movedSinceOpening = last !== null && last.dimensions === stableDimensions
       && camera.position.distanceToSquared(last.position) > 1e-8;
-    const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || arrowsHeld.current.size > 0
+    const taken = !afterWalk && ((viewHand.current?.isOn(performance.now()) ?? false) || arrowKeyHeld()
       || movedSinceOpening);
     if (taken) {
       controls.maxDistance = maxDistance;

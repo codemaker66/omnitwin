@@ -3,10 +3,12 @@
 `packages/web/src/components/CameraRig.tsx` drives the planner's orbit: drei's
 `OrbitControls` over three-stdlib 2.36.1's. This note is the rig's contract: what
 holds a pan, what owns the camera when, and what the capture's recovery may do.
-The tests run the real three-stdlib controls with real pointer events: the pans,
-the glides over a coast and the recovery with someone on the camera in
-`components/__tests__/CameraRig.pan-bounds.test.tsx`, and the recovery's owners
-and framing in `CameraRig.showcase.test.tsx`.
+The pan-bounds tests (`components/__tests__/CameraRig.pan-bounds.test.tsx`) drive
+the real three-stdlib controls with real pointer events: the pans, the glides over
+a coast and the recovery with someone on the camera. `CameraRig.showcase.test.tsx`
+and `CameraRig.flow-recovery.test.tsx` run the same real controls, without pointer
+events, for the recovery's owners and framing. The arrow keys held down are kept,
+and tested, in `lib/planner-keys.ts`.
 
 ## Every pan is held within the room
 
@@ -24,13 +26,15 @@ towards the room but carry it no further out (T-724).
 ## Code that takes the camera starts clean
 
 `update()` applies whatever an earlier drag or turn left coasting, whether or not
-the controls are on. Code that takes the camera over drains that coast first
-(`drainOrbitCoast`, or the same three lines): a glide on its first frame, a
-room's opening, Walk's exit before it gives back the planner's view, the hall's
-stage (`HallStage.tsx`), the tour (`applyCameraTourPose`) and the capture's
-recovery. A glide's first frame and a room's opening also drop the wheel's own
-zoom coast, which would otherwise carry on after a glide that lands at once (under
-reduced motion). A saved view's glide begins inside the rig's own frame, which
+the controls are on. These takeovers drain that coast first (`drainOrbitCoast`, or
+the same three lines): a glide on its first frame, a room's opening, Walk's exit
+before it gives back the planner's view, the hall's stage (`HallStage.tsx`), the
+tour (`applyCameraTourPose`) and the capture's recovery. A glide's first frame and
+a room's opening also drop the wheel's own zoom coast, which would otherwise carry
+on after a glide that lands at once (under reduced motion). Not yet the others:
+Flow's planning ease and a focus from the minimap move the camera over a coast
+(T-831), and a frozen layout preview or the Grand Assembly's show hands the camera
+back with whatever was coasting. A saved view's glide begins inside the rig's own frame, which
 reads the bookmark store again once the glide has begun, so that frame draws the
 glide's start rather than one more step of the controls or of a glide it replaced
 (T-806).
@@ -67,16 +71,20 @@ room stands in for it and the rig recovers once:
   camera within 0.1 mm of where this room opened it (moved by anything: a hand, a
   glide, the hall's stage). A room whose capture fails as it opens counts as
   unmoved.
-- On a camera someone has taken, it moves nothing and widens the orbit's reach to
-  a twentieth beyond the overview's distance from its aim at the room's centre,
-  with the far plane to match. From a view aimed elsewhere, a pull back to that
-  reach may not take in the whole room.
+- On a camera someone has taken, it moves nothing. Where the orbit's ordinary
+  reach (the larger of 15 m and 1.6 times the room's longest side) is shorter than
+  a twentieth beyond the overview's distance from its aim (a quarter of the room's
+  height above its origin), it raises the reach to that, and the far plane to take
+  it in. In a wide window the ordinary reach is often the longer already (in the
+  Grand Hall, on any window wider than about 1.1:1), and then nothing changes. From
+  a view aimed elsewhere, a pull back to that reach may not take in the whole room.
 - Under `?chrome=hud` in the Grand Hall, the hall's stage, which mounts once the
   drawn hall appears, still moves the camera to its own picture after a failure.
 
-The camera paragraph of the capture-failure report of 7 September 2026
-(`docs/reports/t596-capture-failure-recovery-2026-09-07.md`) described the
-overview as placed whatever the camera's state; this note replaces it for a camera
-someone has taken. On production, captures load in the planner only for the Grand
+The capture-failure report of 7 September 2026
+(`docs/reports/t596-capture-failure-recovery-2026-09-07.md`, its 20:20 UTC camera
+paragraph) placed the overview whenever no other owner held the camera, whatever a
+hand was doing or wherever the camera had moved; this note replaces that for a
+camera someone has taken. On production, captures load in the planner only for the Grand
 Hall's device-day cuts named by `?splatBundle=` (`lib/splat-access.ts`), so only
 those can fail there.

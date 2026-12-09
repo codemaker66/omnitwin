@@ -26,6 +26,13 @@ import { isLayoutTimelineMutationLocked } from "./layout-timeline-preview-lock.j
 // has already claimed (a slider's arrows, a field's own Enter), and it only
 // listens while something is registered, so a page outside the planner that
 // borrows a layer (the sign-in dialog) gets the same order for free.
+//
+// It also keeps which arrow keys are held down (arrowKeyHeld), whatever they
+// drive: the camera's pan, a nudge of what is selected, a caret in a field.
+// That record is kept in the capture phase, so a widget that stops a keyup
+// cannot hide the release; it is let go when the window loses focus and when
+// the listener goes, and Command's keyup lets go of every arrow, as macOS
+// sends no keyup for a key let go while Command is down (T-806).
 // ---------------------------------------------------------------------------
 
 /**
@@ -155,6 +162,24 @@ let lastInputKeys = false;
  */
 export function lastInputWasKeys(): boolean {
   return lastInputKeys;
+}
+
+/** The arrow keys held down now, by code (see the header: kept in the capture phase). */
+const arrowsHeld = new Set<string>();
+
+/** Whether an arrow key is held down now, whatever it drives (CameraRig counts it as a hand on the view). */
+export function arrowKeyHeld(): boolean {
+  return arrowsHeld.size > 0;
+}
+
+function onArrowDown(event: KeyboardEvent): void {
+  if (event.code.startsWith("Arrow")) arrowsHeld.add(event.code);
+}
+
+function onArrowUp(event: KeyboardEvent): void {
+  // macOS sends no keyup for a key let go while Command is down: Command's own keyup lets go of them all.
+  if (event.key === "Meta") arrowsHeld.clear();
+  else arrowsHeld.delete(event.code);
 }
 
 /**
@@ -319,6 +344,7 @@ function onKeyUp(event: KeyboardEvent): void {
 }
 
 function onBlur(): void {
+  arrowsHeld.clear();
   for (const { value: binding } of bindings) binding.release?.(null);
 }
 
@@ -328,15 +354,20 @@ function syncListener(): void {
   if (wanted === listening) return;
   listening = wanted;
   if (wanted) {
+    window.addEventListener("keydown", onArrowDown, true);
+    window.addEventListener("keyup", onArrowUp, true);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     window.addEventListener("pointerdown", onPointerDown, true);
   } else {
+    window.removeEventListener("keydown", onArrowDown, true);
+    window.removeEventListener("keyup", onArrowUp, true);
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("pointerdown", onPointerDown, true);
+    arrowsHeld.clear();
     lastPointerPress = null;
     lastInputKeys = false;
   }
