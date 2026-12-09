@@ -71,8 +71,9 @@ const ENQUIRY_CHUNK_BUDGET_GZIP_BYTES = 2_560;
 // batch's later voices; R117, a batch anchored again at every use while the clock is stopped) measured 33,631 B
 // (Worker 11,773, driver 21,858): +84 B, with 161 B of headroom.
 // Of the driver's 21,858 B, 1,377 B are Rollup's 81 hoisted bare imports of chunks the planner has loaded
-// already (output.hoistTransitiveImports, a global setting left alone here; T-827 is to remove them, about
-// 1.4 KB, as its own measured change across every lazy chunk).
+// already (output.hoistTransitiveImports). T-827 (9 Dec 2026) turned that setting off, as its own measured change
+// across every chunk: the driver went from 22,204 B to 20,815 B, the Worker stayed 11,773 B, so the total went from
+// 33,977 B to 32,588 B, a saving of 1,389 B (and 19,092 B over every chunk; /plan's preload lists are unchanged).
 // The master merge of 8 Dec 2026 (49172d61) measured 33,654 B (Worker 11,773, driver 21,881), 138 B under it.
 // R141 (the release lead, 8 Dec 2026) set the budget at 34,048 B (33.25 KiB) with #485, for the correctness fixes
 // the review of #485 and the lead's rulings required. Each commit was built on its own; the Worker stayed 11,773 B.

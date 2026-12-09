@@ -151,6 +151,15 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 5_500,
       rollupOptions: {
         output: {
+          // Rollup's default hoists a bare import of every chunk a chunk reaches
+          // into it, so a browser fetches them sooner. Here Vite's preload helper
+          // already preloads each lazy chunk's static import closure, less what
+          // its importer has loaded, and index.html and the route documents
+          // preload /plan's closure, so the hoisted imports only added bytes:
+          // 1,389 B gzip in the set-down driver's chunk, 19,092 B over every
+          // chunk (T-827, measured 9 Dec 2026). The one import found a round
+          // trip later is the guest-list sweep's, 30 s after boot.
+          hoistTransitiveImports: false,
           manualChunks(id) {
             const normalizedId = id.replace(/\\/g, "/");
 
