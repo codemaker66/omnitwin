@@ -112,7 +112,7 @@ function unreadRateWords(minor: number): string {
  * was when the edit began, unless the rate has been changed elsewhere since
  * the edit last set it, which is then left alone. The typed text is shown
  * while it stands for no amount or for exactly the stored amount; otherwise,
- * and once the field is left, the field shows the stored amount.
+ * and once the field is left with text it reads, it shows the stored amount.
  *
  * Text that stands for no amount is shown as such: the field is marked
  * invalid (an amber border) and a line under it, which the field names as its
@@ -122,7 +122,10 @@ function unreadRateWords(minor: number): string {
  * so typing a good figure never flashes the mark; it still counts no amount,
  * so the totals keep the rate the edit began with, as for any unread text.
  * Enter says the text is done: it is then judged whole and marked if unread,
- * until the next change.
+ * until the next change. Leaving the field judges it the same way: text the
+ * field does not read stays in it, marked, with the line naming the rate the
+ * totals use, until it is changed; it is the field's own state and is not
+ * saved, so the lens opened again shows the stored rate.
  */
 function RateField({
   label, minor, onMinor, testId,
@@ -153,9 +156,16 @@ function RateField({
     }
   };
   const leave = (): void => {
+    edit.current = null;
+    // Text the field does not read stays as typed, judged whole and so marked,
+    // until it is changed: leaving must not drop it without a word. The rate is
+    // untouched. Text it reads gives way to the stored amount, as always.
+    if (typed !== null && rateFieldMinor(typed) === null) {
+      setJudged(true);
+      return;
+    }
     setTyped(null);
     setJudged(false);
-    edit.current = null;
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Enter") setJudged(true);

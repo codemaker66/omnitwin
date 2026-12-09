@@ -161,9 +161,11 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(field.value).toBe("abc");
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(useCostStore.getState().cateringPerCoverMinor).toBe(1250);
+    // Left, the text stays as typed, marked, and the rate is untouched.
     fireEvent.blur(field);
-    expect(field.value).toBe("12.50");
-    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(field.value).toBe("abc");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(useCostStore.getState().cateringPerCoverMinor).toBe(1250);
 
     fireEvent.focus(field);
     for (const typed of ["1.234", "12.5.", "12..", "12345678"]) {
@@ -205,8 +207,11 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(field.value).toBe("42,50");
     // "42,50" could still become "42,500", so while the field has focus it is not marked.
     expect(field.getAttribute("aria-invalid")).toBeNull();
+    // Left, it is judged whole: kept as typed, marked, and the rate is the one from before the edit.
     fireEvent.blur(field);
-    expect(field.value).toBe("45");
+    expect(field.value).toBe("42,50");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(useCostStore.getState().cateringPerCoverMinor).toBe(4500);
   });
 
   it("reads a figure in full thousands form, so 2,800 typed over the room hire is 2,800 pounds", () => {
@@ -238,7 +243,8 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
       expect(field.value).toBe(keys);
       expect(field.getAttribute("aria-invalid")).toBe("true");
       fireEvent.blur(field);
-      expect(field.value).toBe("750");
+      expect(field.value).toBe(keys);
+      expect(field.getAttribute("aria-invalid")).toBe("true");
     }
   });
 
@@ -250,7 +256,9 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     expect(field.value).toBe("2800#");
     expect(field.getAttribute("aria-invalid")).toBe("true");
     fireEvent.blur(field);
-    expect(field.value).toBe("750");
+    expect(field.value).toBe("2800#");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(hire()).toBe(75000);
 
     const counted = [
       ["45/hr", 4500], ["45 / hour", 4500], ["2800/yr", 280000], ["45/head", 4500], ["45 + VAT", 4500], ["45+VAT", 4500],
@@ -303,11 +311,12 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
         expect(line.textContent, entered).toBe("Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.");
         expect(useCostStore.getState().roomHireMinor, entered).toBe(75000);
         expect(screen.getByTestId("cost-total").textContent, entered).toMatch(/£750\.00/);
+        // Left, the text stays as typed, marked, with the line; the rate is untouched.
         fireEvent.blur(field);
-        expect(field.value, entered).toBe("750");
-        expect(field.getAttribute("aria-invalid"), entered).toBeNull();
-        expect(field.getAttribute("aria-describedby"), entered).toBeNull();
-        expect(screen.queryByTestId("cost-room-hire-unread"), entered).toBeNull();
+        expect(field.value, entered).toBe(entered);
+        expect(field.getAttribute("aria-invalid"), entered).toBe("true");
+        expect(field.getAttribute("aria-describedby"), entered).toBe(screen.getByTestId("cost-room-hire-unread").id);
+        expect(useCostStore.getState().roomHireMinor, entered).toBe(75000);
       }
     }
 
@@ -468,7 +477,71 @@ describe("CostsLensPanel — venue staff keep the example scenario, marked as ex
     fireEvent.blur(field);
     expect(typeOver(field, "2 8", hire)).toEqual([200, 200, 280000]);
     fireEvent.blur(field);
+    expect(field.value).toBe("2 8");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £2,800.00. Type the amount, like 42.50 or 42.50/hr.");
+    expect(hire()).toBe(280000);
+  });
+
+  it("keeps unread text in the field when it is left or Enter is pressed, marked, until it is changed", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    const hire = (): number => useCostStore.getState().roomHireMinor;
+    const sentence = "Not read as pounds: the totals use £750.00. Type the amount, like 42.50 or 42.50/hr.";
+    for (const entered of ["2,80", "12:30", "45p"]) {
+      for (const judge of ["leave", "Enter"] as const) {
+        typeOver(field, entered, hire);
+        if (judge === "leave") fireEvent.blur(field);
+        else fireEvent.keyDown(field, { key: "Enter" });
+        expect(field.value, `${entered} ${judge}`).toBe(entered);
+        expect(field.getAttribute("aria-invalid"), `${entered} ${judge}`).toBe("true");
+        expect(screen.getByTestId("cost-room-hire-unread").textContent, `${entered} ${judge}`).toBe(sentence);
+        expect(hire(), `${entered} ${judge}`).toBe(75000);
+        fireEvent.blur(field);
+      }
+    }
+
+    // Changing the text judges it again: 2,80 left, then a 0 added, reads.
+    typeOver(field, "2,80", hire);
+    fireEvent.blur(field);
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: `${field.value}0` } });
+    expect(field.value).toBe("2,800");
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(hire()).toBe(280000);
+    fireEvent.blur(field);
+    // Left with text it reads, the field shows the stored amount, as always.
     expect(field.value).toBe("2800");
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByTestId("cost-room-hire-unread")).toBeNull();
+  });
+
+  it("leaves text kept in a left field alone when the rate is changed elsewhere, and names the new rate", () => {
+    render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "12:30" } });
+    fireEvent.blur(field);
+    act(() => { useCostStore.getState().setRoomHireMinor(99900); });
+    expect(field.value).toBe("12:30");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByTestId("cost-room-hire-unread").textContent).toBe("Not read as pounds: the totals use £999.00. Type the amount, like 42.50 or 42.50/hr.");
+    expect(useCostStore.getState().roomHireMinor).toBe(99900);
+  });
+
+  it("shows the stored rate when the lens is opened again, since unread text is not saved", () => {
+    const first = render(<CostsLensPanel />);
+    const field = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "12:30" } });
+    fireEvent.blur(field);
+    expect(field.value).toBe("12:30");
+    first.unmount();
+    render(<CostsLensPanel />);
+    const again = screen.getByTestId<HTMLInputElement>("cost-room-hire");
+    expect(again.value).toBe("750");
+    expect(again.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByTestId("cost-room-hire-unread")).toBeNull();
   });
 
   it("leaves a rate changed elsewhere alone while text it cannot read is typed", () => {
@@ -941,8 +1014,11 @@ interface Entered {
   /** The line under the field, if any, and the rate stored meanwhile. */
   readonly line: string | null;
   readonly focusedMinor: number;
-  /** The rate once the field is left. */
+  /** The rate once the field is left, and what the left field shows. */
   readonly counted: number;
+  readonly leftShown: string;
+  readonly leftMarked: boolean;
+  readonly leftLine: string | null;
 }
 
 /** Enters the text one way into the Room hire field, then leaves it. */
@@ -967,8 +1043,11 @@ function enterRoomHire(entry: Entry, text: string): Entered {
   const focusedMinor = useCostStore.getState().roomHireMinor;
   fireEvent.blur(field);
   const counted = useCostStore.getState().roomHireMinor;
+  const leftShown = field.value;
+  const leftMarked = field.getAttribute("aria-invalid") === "true";
+  const leftLine = screen.queryByTestId("cost-room-hire-unread")?.textContent ?? null;
   view.unmount();
-  return { shown, marked, line, focusedMinor, counted };
+  return { shown, marked, line, focusedMinor, counted, leftShown, leftMarked, leftLine };
 }
 
 describe("CostsLensPanel — a record of rates as staff might enter them, beside the field before this change", () => {
@@ -1008,8 +1087,16 @@ describe("CostsLensPanel — a record of rates as staff might enter them, beside
           misshown.push(`${row}: shows ${JSON.stringify(result.shown)}, ${result.marked ? "marked" : "unmarked"}, line ${JSON.stringify(result.line)}`);
         }
         // A figure counted is never marked. Text that counts nothing is marked while focused unless it is
-        // still on its way to a figure ("2,80", "45p"), which is not marked until the field judges it.
-        if (kind === "written" && mark === 1) listedAgainstItsMark.push(row);
+        // still on its way to a figure ("2,80", "45p"); left, it is judged whole: kept as typed and marked.
+        const leftWords = `Not read as pounds: the totals use ${formatMinorAsCurrency(result.counted)}. Type the amount, like 42.50 or 42.50/hr.`;
+        const leftAsKept = result.leftMarked && result.leftShown === result.shown && result.leftLine === leftWords;
+        const leftAsStored = !result.leftMarked && result.leftLine === null
+          && result.leftShown === (result.counted / 100).toFixed(2).replace(/\.00$/u, "");
+        if (!(leftAsKept || leftAsStored) || (mark === 1 && !result.leftMarked)) {
+          misshown.push(`${row}: left shows ${JSON.stringify(result.leftShown)}, ${result.leftMarked ? "marked" : "unmarked"}, line ${JSON.stringify(result.leftLine)}`);
+        }
+        if (kind === "written" && (mark === 1 || result.leftMarked)) listedAgainstItsMark.push(row);
+        if ((kind === "refused" || kind === "owners") && !result.leftMarked) listedAgainstItsMark.push(row);
         if (expected === master) {
           tally.same += 1;
           if (kind !== undefined) listedButSame.push(row);
