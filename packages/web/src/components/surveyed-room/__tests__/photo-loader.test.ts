@@ -258,6 +258,26 @@ describe("PhotographLoader", () => {
     expect(reports.reportFailure).not.toHaveBeenCalled();
   });
 
+  it("ends a load stopped while its body was read in the stop even where the body is not the listed size, and reports nothing of it", async () => {
+    // A server whose answer has come and whose body is still being read.
+    let finish: (body: Blob) => void = () => undefined;
+    const response = new Response(null);
+    const read = vi.spyOn(response, "blob").mockImplementation(() => new Promise<Blob>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("fetch", vi.fn<FetchFn>(() => Promise.resolve(response)));
+    const decoder = decode();
+    const loader = new PhotographLoader(OPTIONS);
+    const pending = settled(loader, PICTURE);
+    await vi.waitFor(() => { expect(read).toHaveBeenCalledTimes(1); });
+    loader.abort();
+    // The body comes in at six bytes where the record lists five. The load was stopped first, so it is neither refused nor reported.
+    finish(new Blob([bytes(6)]));
+    const result = await pending;
+    expect(result.image).toBeNull();
+    expect(result.error instanceof DOMException ? result.error.name : "").toBe("AbortError");
+    expect(decoder).not.toHaveBeenCalled();
+    expect(reports.reportFailure).not.toHaveBeenCalled();
+  });
+
   it("stops the requests still in flight when it is aborted, and takes a new one afterwards", async () => {
     decode();
     const signals: AbortSignal[] = [];
