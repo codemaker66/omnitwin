@@ -1775,8 +1775,7 @@ describe("DayBoardPage", () => {
     expect(lateBar.getAttribute("aria-label")).toContain(", Turn-round 5\u00a0min · needs 1\u00a0h");
     cleanup();
 
-    // The Diary holds the pair after the Ceilidh blocking: the first line
-    // says why, in its words; the second, under it, keeps them to its label.
+    // The Diary holds the pair after the Ceilidh blocking.
     const atRisk = calendarFixture(entries);
     getCalendarMock.mockResolvedValue({
       ...atRisk,
@@ -1788,11 +1787,14 @@ describe("DayBoardPage", () => {
       }] },
     } as CalendarResponse);
     renderBoard();
-    await screen.findByRole("region", { name: "Grand Hall" });
+    // The room's card says why once, on its own line; the pair's lines under
+    // All of today keep it to their labels.
+    const room = await screen.findByRole("region", { name: "Grand Hall" });
+    expect(within(room).getByText("5 minutes between events; this changeover needs 60.").className).toBe("dayboard-room-why");
     openAllOfToday("Grand Hall");
     const risky = await screen.findByRole("button", { name: /^Late bar,/u });
     expect(risky.className).toContain("is-line");
-    expect(within(risky).getByText("5 minutes between events; this changeover needs 60.")).toBeTruthy();
+    expect(within(risky).queryByText("5 minutes between events; this changeover needs 60.")).toBeNull();
     expect(risky.getAttribute("aria-label")).toContain(", 5 minutes between events; this changeover needs 60.");
     const lastOrders = screen.getByRole("button", { name: /^Last orders,/u });
     expect(within(lastOrders).queryByText("5 minutes between events; this changeover needs 60.")).toBeNull();
@@ -1815,15 +1817,19 @@ describe("DayBoardPage", () => {
       }] },
     } as CalendarResponse);
     renderBoard();
-    const ceilidh = await screen.findByRole("button", { name: /^Ceilidh,/u });
-    expect(ceilidh.className).toContain("is-next");
-    expect(within(ceilidh).getByText(why)).toBeTruthy();
-    const lateBar = screen.getByRole("button", { name: /^Late bar,/u });
-    expect(lateBar.className).toContain("is-line");
-    expect(lateBar.textContent).toContain("Changeover at risk");
-    expect(within(lateBar).queryByText(why)).toBeNull();
-    // A screen reader hears one slot at a time, so its label still says why.
-    expect(lateBar.getAttribute("aria-label")).toContain(`, ${why}`);
+    // The room's card says why once, on its own line.
+    const room = await screen.findByRole("region", { name: "Grand Hall" });
+    expect(within(room).getByText(why).className).toBe("dayboard-room-why");
+    openAllOfToday("Grand Hall");
+    for (const title of ["Ceilidh", "Late bar"]) {
+      const line = screen.getByRole("button", { name: new RegExp(`^${title},`, "u") });
+      expect(line.className).toContain("is-line");
+      expect(line.textContent).toContain("Changeover at risk");
+      expect(within(line).queryByText(why)).toBeNull();
+      // A screen reader hears one slot at a time, so its label still says why.
+      expect(line.getAttribute("aria-label")).toContain(`, ${why}`);
+    }
+    expect(within(room).getAllByText(why)).toHaveLength(1);
   });
 
   it("keeps the Diary's turnaround advice off a slot named in passing: a line says its short turn-round, never another pair's warning or one already over", async () => {
@@ -2601,6 +2607,8 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(5), timesMoved(20, "00000000-0000-4000-8000-0000000000d2")], lastAcknowledgement: null }]);
     renderBoard();
     expect(await screen.findByRole("button", { name: /^Chamber dinner,.*2 changes to read/u })).toBeTruthy();
+    // The ended breakfast waits under the Saloon's All of today, unmarked.
+    openAllOfToday("Saloon");
     expect(screen.getByRole("button", { name: /^Breakfast,/u }).getAttribute("aria-label")).not.toMatch(/to read/u);
     await waitFor(() => { expect(screen.getByText(/has changes to read\./u).closest("p")?.textContent).toContain("Grand Hall has changes to read."); });
   });
@@ -3368,6 +3376,8 @@ describe("DayBoardPage: who comes to the building", () => {
     const dinner = await screen.findByRole("region", { name: "Suppliers" });
     fireEvent.click(within(dinner).getByRole("button", { name: "Mark Thistle & Fern Flowers arrived" }));
     expect(await within(dinner).findByText("Couldn’t mark that: Network error — check your connection.")).toBeTruthy();
+    // The lunch has ended: it waits under the room's All of today.
+    openAllOfToday("Grand Hall");
     fireEvent.click(screen.getByRole("button", { name: /^Lunch,/u }));
     const lunch = await screen.findByRole("region", { name: "Suppliers" });
     expect(await within(lunch).findByText("Ferry Road Cakes")).toBeTruthy();
@@ -3705,6 +3715,8 @@ describe("DayBoardPage: what moves at a changeover", () => {
     const section = await openDinner();
     expect(await within(section).findByText("8 × Trestle")).toBeTruthy();
     expect(changeoverMock).toHaveBeenCalledWith({ from: LUNCH_LAYOUT, to: DINNER_LAYOUT });
+    // The viewing has ended: it waits under the room's All of today.
+    openAllOfToday("Grand Hall");
     fireEvent.click(screen.getByRole("button", { name: /^Show-round,/u }));
     await screen.findByRole("region", { name: /Grand Hall: Show-round/u });
     expect(screen.queryByRole("region", { name: /^Changeover/u })).toBeNull();
@@ -4003,7 +4015,10 @@ describe("DayBoardPage: what moves at a changeover", () => {
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
     layouts({ [LUNCH_EVENT]: [LUNCH_LAYOUT], [DINNER_EVENT]: [DINNER_LAYOUT] });
     renderBoard();
-    fireEvent.click(await screen.findByRole("button", { name: /^Lunch,/u }));
+    // The lunch has ended: it waits under the room's All of today.
+    await screen.findByRole("region", { name: "Grand Hall" });
+    openAllOfToday("Grand Hall");
+    fireEvent.click(screen.getByRole("button", { name: /^Lunch,/u }));
     await screen.findByRole("region", { name: /Grand Hall: Lunch/u });
     expect(screen.queryByRole("region", { name: /^Changeover/u })).toBeNull();
   });
