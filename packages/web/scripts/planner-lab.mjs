@@ -120,7 +120,8 @@ const summary = { base: BASE, ...checkout(), profile: PROFILE, mood: SPACE === "
 // A room's summary also says which survey was drawn: what was given here (null where it was left to the page),
 // and what the page then asked the record at (read from its request, below; null if it asked for none).
 if (SPACE !== "") {
-  Object.assign(summary, { roomsBase: ROOMS_BASE === "" ? null : ROOMS_BASE, roomsRev: ROOMS_REV === "" ? null : ROOMS_REV, recordAskedFrom: null, recordAskedAt: null });
+  // A revision is sent to the page only with a folder: one given without a folder was not sent, and is null here.
+  Object.assign(summary, { roomsBase: ROOMS_BASE === "" ? null : ROOMS_BASE, roomsRev: ROOMS_BASE === "" || ROOMS_REV === "" ? null : ROOMS_REV, recordAskedFrom: null, recordAskedAt: null });
 }
 console.log(`checkout: ${summary.commit ?? "unknown (git could not say)"}${summary.uncommittedPaths > 0 ? `, with ${summary.uncommittedPaths} uncommitted paths` : ""}`);
 try {

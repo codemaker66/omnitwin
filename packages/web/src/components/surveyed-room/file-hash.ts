@@ -21,9 +21,19 @@
 
 import { reportFailure } from "../../observability/failure-reports.js";
 
+/** This page's SubtleCrypto, which only a secure context is given. */
+function subtleCrypto(): SubtleCrypto | undefined {
+  return (globalThis as { readonly crypto?: { readonly subtle?: SubtleCrypto } }).crypto?.subtle;
+}
+
+/** Whether this page can work a SHA-256 out: a caller that would have to read a file's bytes for it asks first. */
+export function canHash(): boolean {
+  return subtleCrypto() !== undefined;
+}
+
 /** A file's SHA-256 in lower-case hex, or null where this page cannot work one out: it has no SubtleCrypto. */
 export async function sha256Hex(bytes: ArrayBuffer): Promise<string | null> {
-  const subtle = (globalThis as { readonly crypto?: { readonly subtle?: SubtleCrypto } }).crypto?.subtle;
+  const subtle = subtleCrypto();
   if (subtle === undefined) return null;
   const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");

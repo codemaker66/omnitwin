@@ -201,12 +201,21 @@ describe("PhotographLoader", () => {
   });
 
   it("holds a picture to its size alone on a page that cannot hash, as a page outside a secure context cannot", async () => {
-    // No SubtleCrypto: a development server reached by a name other than localhost, over plain http.
-    vi.stubGlobal("crypto", {});
     const made = image();
     decode(made);
     serve(() => bytes(5));
+    // Where a hash can be made, the picture's bytes are read out of its blob for it.
+    const read = vi.spyOn(Blob.prototype, "arrayBuffer");
+    vi.stubGlobal("crypto", webcrypto);
+    expect(await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(5)) })).toEqual({ image: made, error: null });
+    const readForTheHash = read.mock.calls.length;
+    expect(readForTheHash).toBeGreaterThan(0);
+    // No SubtleCrypto: a development server reached by a name other than localhost, over plain http. The bytes
+    // are not read out again: nothing would be made of them.
+    vi.stubGlobal("crypto", {});
     expect(await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(6)) })).toEqual({ image: made, error: null });
+    expect(read.mock.calls.length).toBe(readForTheHash);
+    read.mockRestore();
     // The size is held all the same.
     serve(() => bytes(6));
     expect(messageOf((await settled(new PhotographLoader(OPTIONS), { ...PICTURE, sha256: hashOf(bytes(6)) })).error)).toContain("is 6 bytes but the record lists 5");
@@ -228,6 +237,25 @@ describe("PhotographLoader", () => {
     expect(result.image).toBeNull();
     expect(result.error instanceof DOMException ? result.error.name : "").toBe("AbortError");
     expect(decoder).not.toHaveBeenCalled();
+  });
+
+  it("ends a stopped load in the stop even where its bytes are not the listed ones, and reports nothing of it", async () => {
+    let finish: (digest: ArrayBuffer) => void = () => undefined;
+    const digest = vi.fn(() => new Promise<ArrayBuffer>((resolve) => { finish = resolve; }));
+    vi.stubGlobal("crypto", { subtle: { digest } });
+    serve(() => bytes(5));
+    const decoder = decode();
+    const loader = new PhotographLoader(OPTIONS);
+    const pending = settled(loader, { ...PICTURE, sha256: hashOf(bytes(5)) });
+    await vi.waitFor(() => { expect(digest).toHaveBeenCalledTimes(1); });
+    loader.abort();
+    // The hash comes out wrong: thirty-two zero bytes. The load was stopped first, so it is neither refused nor reported.
+    finish(new ArrayBuffer(32));
+    const result = await pending;
+    expect(result.image).toBeNull();
+    expect(result.error instanceof DOMException ? result.error.name : "").toBe("AbortError");
+    expect(decoder).not.toHaveBeenCalled();
+    expect(reports.reportFailure).not.toHaveBeenCalled();
   });
 
   it("stops the requests still in flight when it is aborted, and takes a new one afterwards", async () => {

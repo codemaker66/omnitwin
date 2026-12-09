@@ -240,6 +240,8 @@ describe("loading a surveyed room", () => {
     return encodeReliefFile([flatWallEntry(front.reliefId, front.length + 0.5, front.height), ...rest.map((wall) => flatWallEntry(wall.reliefId, wall.length, wall.height))]);
   };
   const withoutAWall = (): ArrayBuffer => encodeReliefFile(saloonWalls(saloonFiles().record).slice(0, 11));
+  /** What a site serves where it has no such file: its own page, fifteen bytes of it. */
+  const page = (): ArrayBuffer => Uint8Array.from(new TextEncoder().encode("<!doctype html>")).buffer;
   /** A room without a ceiling relief, its walls' reliefs stopping 0.3 m short of the height its flat ceiling is given. */
   const shortOfAFlatCeiling = (): SaloonFiles => saloonFiles(
     (record) => {
@@ -252,7 +254,16 @@ describe("loading a surveyed room", () => {
   it.each<[string, () => SaloonFiles, Answer | null, Partial<SurveyedRoomFailure>, RegExp]>([
     ["the server refuses it", saloonFiles, () => new Response("gone", { status: 503 }), { reason: "http", status: 503 }, /HTTP 503/],
     ["its request never completes", saloonFiles, () => Promise.reject(new TypeError("Failed to fetch")), { reason: "network" }, /could not be fetched/],
-    ["it is a page, not a relief", saloonFiles, () => new Response("<!doctype html>", { status: 200 }), { reason: "format" }, /not a relief file/],
+    // Held to the record before it is read: a page in the relief's place is not the size listed, whatever a parser would say of it.
+    [
+      "a page is served in its place", saloonFiles, () => new Response(page(), { status: 200 }),
+      { reason: "integrity" }, /^is 15 bytes but the record lists \d+: it is not the file this record was published with$/,
+    ],
+    [
+      // What the record lists, by size and by SHA-256, and no relief at all: the parser's to tell.
+      "the file the record lists is a page, not a relief", () => saloonFiles((record) => { record.files["walls-relief.bin"] = listed(page()); }),
+      () => new Response(page(), { status: 200 }), { reason: "format" }, /not a relief file/,
+    ],
     ["it leaves a wall out", () => saloonFiles(undefined, withoutAWall()), null, { reason: "format" }, /missing "fire-f-end"/],
     ["it is not the size the record lists", () => saloonFiles((record) => { record.files["walls-relief.bin"] = { bytes: 12, sha256: "0".repeat(64) }; }), null, { reason: "integrity" }, /but the record lists 12/],
     [
@@ -471,8 +482,11 @@ describe("loading a surveyed room's things", () => {
     expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
     serveThings(saloonWithThings(), { "thing-piano.bin": () => new Response(spoiled(), { status: 200 }) });
     expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
-    // The walls' relief as built, where the record lists another SHA-256 for it.
+    // A page served in the walls' relief's place: its size, told before any parser reads it. Then the relief as
+    // built, where the record lists another SHA-256 for it.
     const relief = saloonFiles().walls;
+    serveSaloon(saloonFiles(), { "walls-relief.bin": () => new Response("<!doctype html>", { status: 200 }) });
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
     serveSaloon(saloonFiles((record) => { record.files["walls-relief.bin"] = { bytes: relief.byteLength, sha256: zero }; }));
     expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
 
@@ -485,6 +499,7 @@ describe("loading a surveyed room's things", () => {
         { file: "thing-piano.bin", reason: "hash", found: listed(spoiled()).sha256, listed: listed(meshFile("thing-piano.bin")).sha256, asked: piano },
         piano,
       ],
+      ["survey-file-refused", { file: "walls-relief.bin", reason: "size", found: 15, listed: relief.byteLength, asked: walls }, walls],
       ["survey-file-refused", { file: "walls-relief.bin", reason: "hash", found: listed(relief).sha256, listed: zero, asked: walls }, walls],
     ]);
   });
@@ -522,6 +537,9 @@ describe("loading a surveyed room's things", () => {
     const outcome = await pending.then(() => "loaded", (error: unknown) => error);
     expect(outcome).toBe(controller.signal.reason);
     expect(outcome).not.toBeInstanceOf(SurveyedRoomLoadError);
+    // The hash that came back (thirty-two zero bytes) is not the file's: had the stop not been looked at first,
+    // the file would have been refused, and reported.
+    expect(reports.reportFailure).not.toHaveBeenCalled();
   });
 
   // A tenth of a millimetre is far more than writing a float32 as text moves it; nine tenths is still inside the

@@ -586,7 +586,8 @@ left: its room is let go, and the same entry coming back loads afresh. Its secon
 A thing's mesh is held to its listed size, and then to its listed SHA-256, before it is read. So
 one cut short on its way, a page served in a missing file's place, or a mesh of another build of
 the set that kept its size is told as `integrity`: not the file that was published. A relief is
-read first and held to its size and its SHA-256 after. Where the page cannot work out a SHA-256
+held the same way, before it is read: one of another build is told as that, and reported, whether
+or not it would parse. Where the page cannot work out a SHA-256
 (it has no SubtleCrypto, as outside a secure context) the size alone is held (`file-hash.ts`). A
 load stopped while a hash is worked out ends in the abort, never in a failure. A thing's mesh is
 held to the record's `bounds` last, once it has parsed
@@ -750,7 +751,8 @@ not of it, and the scripts cannot tell.
   mesh of the same counts standing elsewhere (`geometry`, each axis named with how far apart);
   bounds 0.1 mm and 0.9 mm off loading; a missing mesh failing the load whole and stopping the
   files still on their way; and the hook holding the room back until the last mesh has come.
-  Also: a relief of another build, with every entry and the listed size, refused by its SHA-256;
+  Also: a page served in a relief's place refused by its size before any parser reads it, and a
+  relief of another build, with every entry and the listed size, refused by its SHA-256;
   on a page that cannot hash, a file held to its size alone and told by its parser, and the room
   loading; a load stopped while a hash is worked out ending in the abort; and what is reported: a
   mesh or a relief refused for its size or its SHA-256, with both values and the address asked,
@@ -776,8 +778,9 @@ not of it, and the scripts cannot tell.
   counter's newer picture sent to a page that holds revision 1's record among them; no size held
   where the record lists none, and a picture listed as empty taken only when it is; other bytes
   of the listed size refused by their SHA-256, undecoded; a hash held where no size is listed and
-  none worked out where none is listed; the size alone held on a page that cannot hash; a load
-  stopped while its hash is worked out never decoded; what is reported (a picture refused for its
+  none worked out where none is listed; the size alone held on a page that cannot hash, its bytes
+  not read out of its blob; a load stopped while its hash is worked out never decoded, and where
+  its bytes are not the listed ones neither refused nor reported; what is reported (a picture refused for its
   size or its SHA-256, with both values and the address asked) and what is not (one that could not
   be fetched, was not found or could not be decoded); what a server
   sends in place of a picture it does not have refused; a fetch or a decode that fails said so;

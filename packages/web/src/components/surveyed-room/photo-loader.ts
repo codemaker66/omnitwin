@@ -30,7 +30,7 @@
 // colour space conversion.
 // ---------------------------------------------------------------------------
 
-import { reportRefusedFile, sha256Hex } from "./file-hash.js";
+import { canHash, reportRefusedFile, sha256Hex } from "./file-hash.js";
 
 /** A photograph to fetch: where it is, and what its record says of it. */
 export interface PhotographRequest {
@@ -66,22 +66,28 @@ export class PhotographLoader {
     const response = await fetch(request.url, { credentials: "same-origin", signal });
     if (!response.ok) throw new Error(`${request.file}: HTTP ${String(response.status)} from ${request.url}`);
     const blob = await response.blob();
+    // A load that was stopped ends in the stop, whatever its bytes are: it is neither refused nor reported.
+    const stopped = (): void => {
+      if (signal.aborted) throw new DOMException(`${request.file}: the load was stopped`, "AbortError");
+    };
+    stopped();
     if (request.bytes !== null && blob.size !== request.bytes) {
       reportRefusedFile({ file: request.file, url: request.url, reason: "size", found: blob.size, listed: request.bytes });
       throw new Error(
         `${request.file} is ${String(blob.size)} bytes but the record lists ${String(request.bytes)}: it is not the picture this record was published with`,
       );
     }
-    if (request.sha256 !== null) {
+    // The bytes are read out of the blob only where a hash can be made of them.
+    if (request.sha256 !== null && canHash()) {
       const found = await sha256Hex(await blob.arrayBuffer());
+      // Nothing stops a hash once it is being worked out: a load stopped meanwhile ends here, before the hash is looked at.
+      stopped();
       if (found !== null && found !== request.sha256) {
         reportRefusedFile({ file: request.file, url: request.url, reason: "hash", found, listed: request.sha256 });
         throw new Error(
           `${request.file} has the SHA-256 ${found} but the record lists ${request.sha256}: it is not the picture this record was published with`,
         );
       }
-      // Nothing stops a hash once it is being worked out: a load stopped meanwhile ends here, not in a decode.
-      if (signal.aborted) throw new DOMException(`${request.file}: the load was stopped`, "AbortError");
     }
     return createImageBitmap(blob, { ...this.options, colorSpaceConversion: "none" });
   }

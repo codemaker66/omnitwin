@@ -186,12 +186,15 @@ async function holdToListed(entry: SurveyedRoomEntry, record: SurveyRecord, file
   }
 }
 
-/** A relief file read, parsed and held to what the record says of it. */
+/** A relief file read, held to what the record lists for it, and parsed. */
 async function loadRelief(
   entry: SurveyedRoomEntry, record: SurveyRecord, file: string, ids: readonly string[], signal: AbortSignal,
 ): Promise<ReadonlyMap<string, ReliefMesh>> {
   const buffer = await fetchRoomFile(entry, file, signal);
   signal.throwIfAborted();
+  // Held before it is read, as a thing's mesh is: a file that is not the published one is told as that, and
+  // reported, whatever a parser would make of it (a relief of another build may well not parse).
+  await holdToListed(entry, record, file, buffer, signal);
   let relief: Map<string, ReliefMesh>;
   try {
     relief = parseReliefContainer(buffer, { maxEntries: ids.length, label: file });
@@ -199,7 +202,6 @@ async function loadRelief(
   } catch (error) {
     throw new SurveyedRoomLoadError({ file, url: surveyFileUrl(entry, file), reason: "format", status: null, detail: messageOf(error) }, error);
   }
-  await holdToListed(entry, record, file, buffer, signal);
   return relief;
 }
 
