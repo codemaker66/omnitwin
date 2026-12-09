@@ -842,4 +842,38 @@ describe("sendEmail — the recipient's address stays out of the API log", () =>
       "the failure is reported to error monitoring once, by its event and key")
       .toEqual([{ failed: true, tags: { "email.event": "email.send_threw", "email.key": "enquiry-acknowledged:e3" } }]);
   });
+
+  // A logger that throws is one reason a send rejects at all, and the same
+  // logger then throws again on the failure's own line. That second throw is
+  // caught: nothing is left as a rejection nobody catches (by Node's default
+  // the end of the process), and the report, made first, still goes.
+  it("when a fire-and-forget send fails and the logger throws on its line too, it is reported once and nothing is left unhandled", async () => {
+    monitoring.report.mockClear();
+    delete process.env["RESEND_API_KEY"];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const failingDb = {
+        insert: () => ({ values: () => Promise.resolve() }),
+        update: () => ({ set: () => ({ where: () => Promise.reject(new Error("TEST ONLY: the dev-mode record could not be written")) }) }),
+      };
+      const brokenLogger: EmailLogger = {
+        info: () => undefined,
+        warn: () => undefined,
+        error: () => { throw new Error("TEST ONLY: the log line could not be written"); },
+      };
+      sendEmailAsync(payload, { db: failingDb as never, idempotencyKey: "enquiry-acknowledged:e4", logger: brokenLogger });
+      await expect.poll(() => monitoring.report.mock.calls.length).toBe(1);
+      // Long enough for a rejection nobody catches to be seen: it is announced
+      // after the microtasks that follow it have run.
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+
+      expect(unhandled, "the logger's second throw was left as a rejection nobody caught").toEqual([]);
+      expect(monitoring.report.mock.calls.map(([, tags]) => tags))
+        .toEqual([{ "email.event": "email.send_threw", "email.key": "enquiry-acknowledged:e4" }]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });
