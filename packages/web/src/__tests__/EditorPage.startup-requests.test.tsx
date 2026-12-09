@@ -693,6 +693,11 @@ describe("a layout still open in the page when the planner is asked for another"
   const readsClaimedCreated = (id: string): Promise<Configuration> => (id === "created" ? Promise.resolve(claimedPlan("created")) : notFound());
   /** The page has settled one way or the other: at the plan's address, or asking for one plan too many. */
   const settledAt = (router: PlannerRouter, at: string): boolean => address(router) === at || configApi.createPublicConfig.mock.calls.length > 1;
+  /** The router's address changes before the page renders it. A person cannot
+   *  move on inside that gap; a test can, so it lets the page render first. */
+  const pageRendered = async (): Promise<void> => {
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+  };
 
   it("makes one plan, claimed and saving through the account, when the access check stands in for the page while the plan is being claimed", async () => {
     useAuthStore.getState().setUser(owner);
@@ -753,6 +758,7 @@ describe("a layout still open in the page when the planner is asked for another"
     await act(async () => { await router.navigate("/plan?new=1"); });
     await act(async () => { venues.resolve([venue]); await venues.promise; });
     await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
+    await pageRendered();
 
     // Back to the first of the two requests, which the plan was made for.
     await act(async () => { await router.navigate(-1); });
@@ -785,6 +791,7 @@ describe("a layout still open in the page when the planner is asked for another"
     render(<RouterProvider router={router} />);
     await waitFor(() => { expect(address(router)).toBe("/plan/created"); });
     await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    await pageRendered();
 
     await act(async () => { await router.navigate("/plan"); });
     // Left, then opened again as /plan opens this browser's own draft for the room.
@@ -920,6 +927,7 @@ describe("a layout still open in the page when the planner is asked for another"
     // Another room is asked for in the same page while that request is still out.
     await act(async () => { await router.navigate("/plan?space=reception-room"); });
     await waitFor(() => { expect(address(router)).toBe("/plan/created-2?space=reception-room"); });
+    await pageRendered();
     await act(async () => { await router.navigate(-1); });
     await waitFor(() => { expect(address(router)).toBe("/plan/created-3"); });
     expect(configApi.createPublicConfig).toHaveBeenCalledTimes(3);
@@ -984,9 +992,11 @@ describe("a layout still open in the page when the planner is asked for another"
     render(<RouterProvider router={router} />);
     fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
     await waitFor(() => { expect(address(router)).toBe("/plan/created-1"); });
+    await pageRendered();
 
     await act(async () => { await router.navigate("/plan?new=1"); });
     await waitFor(() => { expect(address(router)).toBe("/plan/created-2"); });
+    await pageRendered();
     await act(async () => { await router.navigate("/plan?new=1"); });
     await waitFor(() => { expect(address(router)).toBe("/plan/created-3"); });
     expect(configApi.createPublicConfig).toHaveBeenCalledTimes(3);
