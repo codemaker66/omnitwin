@@ -80,9 +80,13 @@ export function keepingLine(list: GuestList): string {
 export const DATE_REFUSED =
   `That date would remove this list straight away: a list is removed ${String(KEEP_DAYS_AFTER_EVENT)} days after its event. Check the year.`;
 
-/** This browser cannot keep a list (it has no storage for one), or refused to write it. */
+/**
+ * This browser cannot keep a list (it has no storage for one), or refused to write it. The list
+ * then lives only in the page: it goes when the tab is closed, and when another plan's guest list
+ * is opened in the same tab.
+ */
 export const NOT_KEPT =
-  "This browser is not keeping the list. It will be gone when you close this tab. Download it before you leave.";
+  "This browser is not keeping the list. It will be gone when you close this tab or open another plan's guest list. Download it before you leave.";
 
 /** A list may be kept here, but the read of it failed just now: the page has not seen it and does not touch it. */
 export const NOT_OPENED =
@@ -162,6 +166,10 @@ export const PRINT_HELD = "Another tab is busy with this list, so nothing was pr
 export const LAST_CHANGE_NOT_KEPT =
   "The last change made to this list before you left it was not kept: another tab was busy with the list.";
 
+/** The page left this list for another plan's while this browser was not keeping it: what had been changed here went with it. */
+export const CHANGES_NOT_KEPT_ON_LEAVING =
+  "The changes made to this list before you left it were not kept: this browser was not keeping the list.";
+
 /** The words of a notice from the page's state. Each is a fixed sentence, or a count in one. */
 export function noticeWords(notice: Exclude<KitNotice, null>): string {
   switch (notice.kind) {
@@ -185,6 +193,8 @@ export function noticeWords(notice: Exclude<KitNotice, null>): string {
       return PRINT_HELD;
     case "last-change-not-kept":
       return LAST_CHANGE_NOT_KEPT;
+    case "changes-not-kept-on-leaving":
+      return CHANGES_NOT_KEPT_ON_LEAVING;
   }
 }
 

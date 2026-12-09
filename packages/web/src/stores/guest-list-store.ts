@@ -57,7 +57,9 @@ export type KitNotice =
   /** The Print button stopped before the dialog, as another tab was busy with the list or kept changing it, or a delete asked for here was still going: nothing was printed, and nothing of the press is left waiting. */
   | { readonly kind: "print-held" }
   /** The page left this plan with a change waiting while another tab was busy with the list: that change was not kept. */
-  | { readonly kind: "last-change-not-kept" };
+  | { readonly kind: "last-change-not-kept" }
+  /** The page left this plan for another plan's list while the device was not keeping the list: what had been changed here was not kept. */
+  | { readonly kind: "changes-not-kept-on-leaving" };
 
 export interface ApplyOptions {
   /** False for a change undo does not step back through. */
@@ -417,6 +419,14 @@ const wentOverAnother = new Set<string>();
  */
 const notKeptOnLeaving = new Set<string>();
 /**
+ * The plans whose changes were not kept, after the page had left them for
+ * another plan's list, because the device was not keeping the list: it
+ * refused the last save, or its stored list could not be read. The list lived
+ * only in the page and went with it. Nobody was on the page to be told, so
+ * the plan says so when it is next opened.
+ */
+const leftUnkept = new Set<string>();
+/**
  * How many kit pages are on the screen. A save that found another tab busy is
  * tried again only while one is, so no timer outlives the page.
  */
@@ -554,6 +564,21 @@ function nothingWaiting(session: Session): void {
   watchLeaving();
 }
 
+/**
+ * A session the page has left for another plan's list could not keep what it
+ * still had. Nothing waits on the device for it, so it is dropped, and the
+ * plan says so when it is next opened.
+ */
+function dropUnkept(session: Session): void {
+  nothingWaiting(session);
+  leftUnkept.add(session.planId);
+}
+
+/** The word for a plan whose changes the device did not keep when the page last left it. It is said once. */
+function saidOfLeftUnkept(planId: string): KitNotice {
+  return leftUnkept.delete(planId) ? { kind: "changes-not-kept-on-leaving" } : null;
+}
+
 function clearTimer(session: Session): void {
   if (session.timer !== null) {
     clearTimeout(session.timer);
@@ -598,6 +623,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
     /**
      * Saves one at a time, in order, always the latest list, until nothing is
      * unsaved. A "not-kept" answer stops the loop; the next change tries again.
+     * A session no longer on the page has no next change: what it had is
+     * dropped, and its plan says so when it is next opened.
      * A "busy" answer stops it too: the change waits, and is tried again
      * shortly while a kit page is there; a session no longer on the page drops
      * it, and its plan says so when it is next opened.
@@ -618,6 +645,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             const again = await openSafely(session.store, session.planId);
             if (again.kind !== "new") {
               if (isCurrent(session)) set({ kept: false });
+              // The page has gone to another plan's list: what this one had cannot be written unread.
+              else dropUnkept(session);
               return NOT_BUSY;
             }
             session.unread = false;
@@ -638,6 +667,12 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           const answer = await saveSafely(session.store, list, session.loaded, { yieldToOther: givesWay !== null });
           const since = whatWaits(session);
           if (answer.kind === "not-kept") {
+            if (!isCurrent(session)) {
+              // The page has gone to another plan's list, and the device did not keep what was left:
+              // no later change will try again. It is dropped, and the plan says so when it is next opened.
+              dropUnkept(session);
+              return NOT_BUSY;
+            }
             // What was waiting is waiting again, with whatever has been changed since.
             session.unsaved = true;
             session.ordinary = since.ordinary || waiting.ordinary;
@@ -866,11 +901,14 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           case "ready": {
             session.loaded = stampOf(opened.list);
             // A change left waiting when the page last went from this plan was kept over another tab's copy,
-            // or was not kept at all, as another tab was busy with the list. A repair is said before either.
+            // or was not kept at all: another tab was busy with the list, or the device was not keeping
+            // it then. A repair is said before any of them.
             const keptOverAnother = wentOverAnother.delete(planId);
             const notKept = notKeptOnLeaving.delete(planId);
+            const unkept = saidOfLeftUnkept(planId);
             let notice: KitNotice = keptOverAnother ? { kind: "other-tab" } : null;
             if (notKept) notice = { kind: "last-change-not-kept" };
+            if (unkept !== null) notice = unkept;
             if (opened.repaired > 0) notice = { kind: "repaired", unseated: opened.repaired };
             set({
               phase: "ready",
@@ -887,6 +925,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             // The first change made to this plan's list was not kept when the page left it.
             const notKept = notKeptOnLeaving.delete(planId);
             let notice: KitNotice = notKept ? { kind: "last-change-not-kept" } : null;
+            // Or the device was not keeping the list when the page left it, and nothing is stored now.
+            notice = saidOfLeftUnkept(planId) ?? notice;
             // The page's own sweep removed the list just before this read, and nothing is stored: say why.
             if (mount?.sweptHere === true) notice = { kind: "removed-by-rule" };
             set({ phase: "ready", list: emptyGuestList(planId, now()), kept: true, notice });
@@ -897,11 +937,12 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             return;
           case "not-kept":
             session.unread = true;
-            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, unread: true });
+            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, unread: true, notice: saidOfLeftUnkept(planId) });
             return;
           case "no-storage":
-            // Nothing can be stored here, so nothing stored has gone unseen.
-            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false });
+            // Nothing can be stored here, so nothing stored has gone unseen. What the page held of
+            // this plan when it last left for another plan's list went with it: the plan says so.
+            set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, notice: saidOfLeftUnkept(planId) });
             return;
         }
       },
@@ -1319,6 +1360,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         pagesHere = 0;
         wentOverAnother.clear();
         notKeptOnLeaving.clear();
+        leftUnkept.clear();
         set({ ...INITIAL });
       },
     };

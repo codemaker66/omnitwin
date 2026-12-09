@@ -913,7 +913,7 @@ describe("the guest paper page: printing", () => {
     open(`${PAPER}?kit=on`, refusing);
     await paper("table-plan");
     const words = within(tools()).getByText(
-      "This browser is not keeping the list. It will be gone when you close this tab. Download it before you leave.",
+      "This browser is not keeping the list. It will be gone when you close this tab or open another plan's guest list. Download it before you leave.",
     );
     // Announced: an alert, in the tools' status region that is always on the page.
     expect(words.getAttribute("role")).toBe("alert");
