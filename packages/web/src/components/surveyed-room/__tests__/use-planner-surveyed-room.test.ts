@@ -280,6 +280,10 @@ describe("usePlannerSurveyedRoom, where a survey is asked for", () => {
     // The drawn room's photograph reports reach the caption.
     act(() => { seam.model?.props.onPhotoProgress?.({ expected: 3, settled: 1, failed: [], failures: [] }); });
     expect(surveyedRoomCaption(status())).toBe("Loading the Saloon's photographs · 1 of 3");
+    // ... and why one failed is kept with it, in its loader's own words.
+    const lost = { file: "floor-1463.webp", detail: "floor-1463.webp: HTTP 404" };
+    act(() => { seam.model?.props.onPhotoProgress?.({ expected: 3, settled: 2, failed: [lost.file], failures: [lost] }); });
+    expect(status()?.photos).toEqual({ expected: 3, settled: 2, failed: 1, failures: [lost] });
   });
 
   it("counts the code's own download as part of the room's arrival: nothing is read, fetched or drawn until it has come", async () => {

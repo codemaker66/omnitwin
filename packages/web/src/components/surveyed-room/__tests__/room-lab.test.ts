@@ -28,12 +28,15 @@ function inside(outline: readonly PlanPoint[], x: number, z: number): boolean {
 
 describe("the surveyed-room lab's query", () => {
   it("reads the survey's folder and revision", () => {
-    expect(parseRoomLabQuery("?base=/rooms/saloon/survey-2026-07-11&r=3")).toEqual({
-      entry: { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 3 }, problem: null, photoQuality: null,
+    const listed = SURVEYED_ROOMS.get("saloon")?.revision;
+    // A revision given is taken as given. It is one the registry does not list for this folder, so that a reader
+    // that took the registry's in its place would be told from one that reads the address.
+    expect(listed).not.toBe(9);
+    expect(parseRoomLabQuery("?base=/rooms/saloon/survey-2026-07-11&r=9")).toEqual({
+      entry: { slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: 9 }, problem: null, photoQuality: null,
     });
     // A revision left out is the registry's where the folder is a listed room's (the Saloon's is), so an address
     // written before the set was built again asks for the set that is there; a trailing slash is not part of the folder.
-    const listed = SURVEYED_ROOMS.get("saloon")?.revision;
     expect(listed).toBeGreaterThanOrEqual(2);
     expect(parseRoomLabQuery("?base=/rooms/saloon/survey-2026-07-11/").entry).toEqual({ slug: "saloon", base: "/rooms/saloon/survey-2026-07-11", revision: listed });
     // ... and 1 for a folder the registry does not list

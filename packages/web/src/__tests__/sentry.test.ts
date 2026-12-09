@@ -94,6 +94,21 @@ describe("browser Sentry event scrubber", () => {
       method: "GET",
     });
   });
+
+  it("lets a refused survey file's report through whole: its tags are the published set's own", () => {
+    // What is sent for a served file that is not the one its record lists (failure-reports.ts, the kind
+    // survey-file-refused): two SHA-256 in hex, and the address asked, a path of the site's own public files
+    // with the revision it was asked at.
+    const event: Event = {
+      message: "Venviewer failure: survey-file-refused",
+      level: "warning",
+      tags: {
+        failure: "survey-file-refused", file: "thing-loudspeaker.bin", reason: "hash",
+        found: "9e".repeat(32), listed: "0a".repeat(32), asked: "/rooms/saloon/survey-2026-07-11/thing-loudspeaker.bin?r=3",
+      },
+    };
+    expect(scrubSentryEvent(event)).toEqual(event);
+  });
 });
 
 describe("browser Sentry breadcrumbs and search terms", () => {

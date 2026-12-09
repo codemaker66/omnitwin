@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { SpaceDimensions } from "@omnitwin/types";
@@ -227,10 +227,17 @@ function reach(pose: RoomOpeningPose, min: Vec3, max: Vec3, aspect: number): num
 }
 
 describe("the Saloon as listed, through the planner's own load", () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it("loads whole from its folder, and its chosen view holds the room as built", async () => {
     const saloon = listedRoom("saloon");
+    // As in production, which is served over https: the page can work a SHA-256 out (file-hash.ts), so the load
+    // holds each relief and each thing's mesh of the published set to the one its record lists. Counted below.
+    const digest = vi.spyOn(webcrypto.subtle, "digest");
+    vi.stubGlobal("crypto", webcrypto);
     // The web's server, standing in: a file of the folder, or nothing.
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -241,6 +248,8 @@ describe("the Saloon as listed, through the planner's own load", () => {
     const room = await loadSurveyedRoom(saloon);
     expect(room.record.slug).toBe(saloon.slug);
     expect(room.record.revision).toBe(saloon.revision);
+    // A SHA-256 was worked out for each relief and for each thing's mesh: none was held to its size alone.
+    expect(digest).toHaveBeenCalledTimes((room.record.ceiling.relief === undefined ? 1 : 2) + (room.record.things ?? []).length);
 
     // What stands in the room came with it. Each thing's mesh file, as the survey tools wrote it, was read by
     // the planner's own reader and held by the load to the counts and the bounds its record gives; here it is

@@ -115,6 +115,14 @@ function meshFile(name: string): ArrayBuffer {
   return file;
 }
 
+/** The walls' relief as built with its first byte changed: the size the record lists, and no relief at all. */
+function noRelief(): ArrayBuffer {
+  const file = saloonFiles().walls.slice(0);
+  const view = new Uint8Array(file);
+  view[0] = (view[0] ?? 0) ^ 0xff;
+  return file;
+}
+
 /** The failure a load ends in. */
 async function failureOf(promise: Promise<unknown>): Promise<SurveyedRoomFailure> {
   try {
@@ -269,6 +277,11 @@ describe("loading a surveyed room", () => {
     [
       // A relief of another build: every entry the record names, the listed size, and other bytes (here, a wall wound the other way).
       "it is another relief of the size the record lists", saloonFiles, () => new Response(insideOut(), { status: 200 }),
+      { reason: "integrity" }, /^has the SHA-256 [0-9a-f]{64} but the record lists [0-9a-f]{64}: it is not the file this record was published with$/,
+    ],
+    [
+      // The size the record lists and no relief at all: told by its SHA-256 before any parser reads it, as a page is by its size.
+      "it is no relief, of the size the record lists", saloonFiles, () => new Response(noRelief(), { status: 200 }),
       { reason: "integrity" }, /^has the SHA-256 [0-9a-f]{64} but the record lists [0-9a-f]{64}: it is not the file this record was published with$/,
     ],
     ["a wall in it is wound inside out", () => saloonFiles(undefined, insideOut()), null, { reason: "geometry" }, /wall "front"'s relief is wound clockwise/],
@@ -489,6 +502,9 @@ describe("loading a surveyed room's things", () => {
     expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
     serveSaloon(saloonFiles((record) => { record.files["walls-relief.bin"] = { bytes: relief.byteLength, sha256: zero }; }));
     expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
+    // A file of the relief's size that is no relief at all: its SHA-256, told before any parser reads it too.
+    serveSaloon(saloonFiles(), { "walls-relief.bin": () => new Response(noRelief(), { status: 200 }) });
+    expect((await failureOf(loadSurveyedRoom(SALOON))).reason).toBe("integrity");
 
     const piano = `${FOLDER}/thing-piano.bin?r=1`;
     const walls = `${FOLDER}/walls-relief.bin?r=1`;
@@ -501,6 +517,7 @@ describe("loading a surveyed room's things", () => {
       ],
       ["survey-file-refused", { file: "walls-relief.bin", reason: "size", found: 15, listed: relief.byteLength, asked: walls }, walls],
       ["survey-file-refused", { file: "walls-relief.bin", reason: "hash", found: listed(relief).sha256, listed: zero, asked: walls }, walls],
+      ["survey-file-refused", { file: "walls-relief.bin", reason: "hash", found: listed(noRelief()).sha256, listed: listed(relief).sha256, asked: walls }, walls],
     ]);
   });
 
@@ -511,9 +528,17 @@ describe("loading a surveyed room's things", () => {
     const failure = await failureOf(loadSurveyedRoom(SALOON));
     expect(failure).toMatchObject({ file: "thing-piano.bin", reason: "format" });
     expect(failure.detail).toMatch(/vertex 0 has a position that is not finite/);
+    expect(reports.reportFailure).not.toHaveBeenCalled();
+    // The size is held there all the same: the mesh cut short is refused as that, and reported.
+    serveThings(saloonWithThings(), { "thing-piano.bin": () => new Response(meshFile("thing-piano.bin").slice(0, 100), { status: 200 }) });
+    const short = await failureOf(loadSurveyedRoom(SALOON));
+    expect(short).toMatchObject({ file: "thing-piano.bin", reason: "integrity" });
+    expect(short.detail).toMatch(/is 100 bytes but the record lists 248/);
+    expect(reports.reportFailure).toHaveBeenCalledTimes(1);
+    expect(reports.reportFailure.mock.calls[0]?.[1]).toMatchObject({ file: "thing-piano.bin", reason: "size", found: 100, listed: 248 });
   });
 
-  it("loads the room there, its files held to their sizes", async () => {
+  it("loads the room there", async () => {
     vi.stubGlobal("crypto", {});
     serveThings(saloonWithThings());
     const room = await loadSurveyedRoom(SALOON);

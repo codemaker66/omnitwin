@@ -16,7 +16,9 @@
 // file served is not the one the record was published with. The planner
 // draws the room without it (a picture) or plain (a relief, a mesh) and says
 // so in its caption, which tells nobody who could mend it. So each refusal is
-// also reported (reportRefusedFile), once per address per page.
+// also reported (reportRefusedFile), once per address per page. A relief or a
+// mesh that fails stops the rest of its room's load, so of two wrong files in
+// one load only the first to be refused is reported.
 // ---------------------------------------------------------------------------
 
 import { reportFailure } from "../../observability/failure-reports.js";
@@ -59,8 +61,8 @@ export interface RefusedFile {
  * person at the page. The address tells a page that still lists an older revision (a tab left open across a
  * deploy, sent a newer file) from a fault of the deploy itself.
  *
- * Only a refusal is reported. A file that could not be fetched, or was not found, is not one: on a phone that
- * is the network, and it would bury these.
+ * Only a refusal is reported. A file that could not be fetched is not one (on a phone that is the network, and
+ * it would bury these), and neither is one the server answers with an error status.
  */
 export function reportRefusedFile(refused: RefusedFile): void {
   const { file, url, reason, found, listed } = refused;

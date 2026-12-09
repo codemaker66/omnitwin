@@ -216,6 +216,19 @@ describe("RoomPhotos", () => {
     photos.dispose();
   });
 
+  it("tells a failure that is plain words in those words, and an error that says nothing as that", () => {
+    const photos = new RoomPhotos();
+    const settled: [string, boolean, string | null][] = [];
+    photos.load(roomPhotoSources(SALOON, ENTRY, 1), (source, loaded, why) => { settled.push([source.file, loaded, why]); });
+    loadFor("floor-1463").onError("the decoder gave up");
+    loadFor("ceiling-1829").onError(new Error(""));
+    expect(settled).toEqual([
+      ["floor-1463.webp", false, "the decoder gave up"],
+      ["ceiling-1829.webp", false, "it could not be loaded, and its loader did not say why"],
+    ]);
+    photos.dispose();
+  });
+
   it("frees every texture and decoded bitmap, including one that arrives after disposal, and reports nothing after it", () => {
     const photos = new RoomPhotos();
     const walls = photos.sample("walls", uv());
