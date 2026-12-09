@@ -17,11 +17,12 @@
 //     that one frame, so the hand finds an ordinary orbit and nothing jumps.
 //     A click of the right button is not a drag: it puts the card in hand
 //     down (lib/right-click-put-down.ts), and the picture does not stir.
-//   - A hand that took the camera before the stage was drawn (while a capture
-//     showed, which then failed) keeps it: HallViewHand watches the view from
-//     the room's opening and ends Room as the view when a hand moves the
-//     camera; with a hand on the view as the stage is drawn, the stage passes
-//     over its arrival, and does not take the camera once the hand has gone.
+//   - A camera a hand moved, or is on, before the stage was drawn (while a
+//     capture showed, which then failed) is left to it: HallViewHand watches
+//     the view from when the HUD's scene code arrives and ends Room as the
+//     view when a hand moves the camera; with a hand on the view as the stage
+//     is drawn, the stage passes over its arrival, and does not take the
+//     camera once the hand has gone.
 //
 // The orbit's own limits are left alone but one: level is past its lowest
 // angle, so that limit is opened while the stage is held and closed again as
@@ -231,6 +232,10 @@ export function HallStage(): null {
     // "off"): the camera is let go before the glide reads where it starts.
     const offHall = useHallViewStore.subscribe((next, previous) => {
       if (next.stagePhase === "off" && previous.stagePhase !== "off" && holding(own.mode)) letGo(own, camera, orbit);
+      // Room named again (asked for, or the rig opening the room anew) with no hand on: the Room view is to be taken.
+      if (next.activePreset === "room" && previous.activePreset !== "room" && !hallViewHandOn(canvas, performance.now())) {
+        own.passedOver = false;
+      }
     });
 
     // A glide begins: it carries the lens to the one its view is seen through.
@@ -317,7 +322,7 @@ export function HallStage(): null {
         if (!walking && bookmarks.transition === null && bookmarks.tour === null
           && useHallViewStore.getState().activePreset === "room") {
           if (handOn) {
-            // It took the camera while the capture showed, so Room is no longer the view.
+            // The camera is that hand's, so Room is no longer the view.
             useHallViewStore.getState().setActivePreset(null);
           } else {
             // Arriving in the Room view, the planner opens on the stage.
@@ -354,6 +359,8 @@ export function HallStage(): null {
 
   useFrame((_state, delta) => {
     if (!(camera instanceof PerspectiveCamera) || !isOrbit(controls)) return;
+    // A Room view passed over is the hand's only while the camera stays in it, with a stage on the canvas or not.
+    if (!standsInRoomView(camera.position, controls.target)) own.passedOver = false;
     const stage = own.framing;
     const glide = useBookmarkStore.getState().transition;
 
@@ -405,9 +412,7 @@ export function HallStage(): null {
     }
 
     // The rig opens on its own Room view for each arrival in the room: the stage takes it, but for one it passed over.
-    const inRoomView = standsInRoomView(camera.position, controls.target);
-    if (!inRoomView) own.passedOver = false;
-    if ((own.mode === "free" || own.mode === "held") && inRoomView && !own.passedOver) {
+    if ((own.mode === "free" || own.mode === "held") && standsInRoomView(camera.position, controls.target) && !own.passedOver) {
       hold(own, camera, controls, stage);
       useHallViewStore.getState().setActivePreset("room");
       invalidate();

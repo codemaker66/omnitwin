@@ -22,8 +22,13 @@
 //     exactly in the rig's Room view, where only the rig and the views'
 //     director put the camera. A walk, a glide, a tour and the stage (while
 //     it holds the camera) answer for their own moves.
+//   - A glide stopped short of where it was going (by a press, a tap or
+//     Escape, which hand the camera back) ends the named view too.
 //   - Whether a hand is on the view now (`hallViewHandOn`), for the stage to
-//     ask as it is drawn: a press it never heard begin, or an arrow held.
+//     ask as it is drawn: a press it never heard begin, or an arrow held. A
+//     hand already on as a walk, a glide or a tour gave the camera back is
+//     that owner's until it lifts (a look round in the walk), and does not
+//     count, as the rig's recovery counts none after a walk.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useRef } from "react";
@@ -76,15 +81,30 @@ export function HallViewHand(): null {
   const canvas = useThree((state) => state.gl.domElement);
   /** A hand was put on the view since the last frame: read and cleared by each frame. */
   const touched = useRef(false);
+  /**
+   * The hand on the view now was already on as a walk, a glide or a tour gave the camera back: it is that owner's
+   * gesture (a look round in the walk), not a hand on the orbit's camera, as the rig's recovery counts a walk's (T-806).
+   * Forgotten once the hand has gone.
+   */
+  const ownersHand = useRef(false);
+  /** Whether any hand is on the view at a time, the owner's hand included. */
+  const anyHand = useRef<(now: number) => boolean>(() => false);
 
   useEffect(() => {
-    const hand = watchViewHand(canvas);
-    const on = (now: number): boolean => arrowOnTheRoom() || hand.isOn(now);
+    const hand = watchViewHand(canvas, () => { if (!arrowOnTheRoom()) ownersHand.current = false; });
+    const any = (now: number): boolean => arrowOnTheRoom() || hand.isOn(now);
+    const on = (now: number): boolean => !ownersHand.current && any(now);
+    anyHand.current = any;
     const touch = (): void => { touched.current = true; };
+    const ownerLeft = (): void => { if (any(performance.now())) ownersHand.current = true; };
     canvas.addEventListener("pointerdown", touch);
     canvas.addEventListener("wheel", touch, { passive: true });
     const offCockpit = useCockpitStore.subscribe((state, previous) => {
       if (state.cameraInteractionActive && !previous.cameraInteractionActive) touch();
+      if (previous.walkMode && !state.walkMode) ownerLeft();
+    });
+    const offBookmarks = useBookmarkStore.subscribe((state, previous) => {
+      if ((previous.transition !== null && state.transition === null) || (previous.tour !== null && state.tour === null)) ownerLeft();
     });
     const offCatalogue = useCatalogueStore.subscribe((state, previous) => {
       if (state.dragActive && !previous.dragActive) touch();
@@ -95,24 +115,28 @@ export function HallViewHand(): null {
       canvas.removeEventListener("pointerdown", touch);
       canvas.removeEventListener("wheel", touch);
       offCockpit();
+      offBookmarks();
       offCatalogue();
       hand.dispose();
+      ownersHand.current = false;
     };
   }, [canvas]);
 
   // Where the camera stood at the last frame (a pan moves it with what it looks at, a turn or a zoom moves it alone),
-  // and whether something else had the camera then.
-  const seen = useRef<{ readonly position: Vector3; owned: boolean } | null>(null);
+  // whether something else had the camera then, and where a glide under way was taking it.
+  const seen = useRef<{ readonly position: Vector3; owned: boolean; glideTo: Vector3 | null } | null>(null);
   useFrame(() => {
     const handSince = touched.current;
     touched.current = false;
+    const now = performance.now();
+    if (ownersHand.current && !anyHand.current(now)) ownersHand.current = false;
     const hall = useHallViewStore.getState();
     const bookmarks = useBookmarkStore.getState();
-    const owned = hall.stagePhase !== "off" || useCockpitStore.getState().walkMode
-      || bookmarks.transition !== null || bookmarks.tour !== null;
+    const glide = bookmarks.transition;
+    const owned = hall.stagePhase !== "off" || useCockpitStore.getState().walkMode || glide !== null || bookmarks.tour !== null;
     const last = seen.current;
     if (last === null) {
-      seen.current = { position: camera.position.clone(), owned };
+      seen.current = { position: camera.position.clone(), owned, glideTo: glide === null ? null : new Vector3(...glide.toPosition) };
       return;
     }
     const moved = last.position.distanceToSquared(camera.position) > STILL_M2;
@@ -121,11 +145,26 @@ export function HallViewHand(): null {
     const ownedSince = last.owned || owned;
     last.position.copy(camera.position);
     last.owned = owned;
-    if (!moved || ownedSince || hall.activePreset === null) return;
-    // Only the rig (opening the room) and the views' director put the camera exactly in the Room view.
     const aim = aimOf(controls);
-    if (aim !== null && standsInRoomView(camera.position, aim)) return;
-    if (handSince || hallViewHandOn(canvas, performance.now())) hall.setActivePreset(null);
+    // Only the rig (opening the room) and the views' director put the camera exactly in the Room view.
+    const inRoomView = aim !== null && standsInRoomView(camera.position, aim);
+    // A glide lands exactly where it was going. One that stopped short of it was stopped by a press, a tap or Escape,
+    // which hand the camera to the person: what it was going to is no longer the view. The stage settles a glide that
+    // lands on it; anything else that has the camera is waited out.
+    if (glide !== null) {
+      last.glideTo = (last.glideTo ?? new Vector3()).set(...glide.toPosition);
+    } else if (hall.stagePhase === "held") {
+      last.glideTo = null;
+    } else if (last.glideTo !== null && !owned) {
+      const cutShort = last.glideTo.distanceTo(camera.position) > IN_ROOM_VIEW_M && !inRoomView;
+      last.glideTo = null;
+      if (cutShort && hall.activePreset !== null) {
+        hall.setActivePreset(null);
+        return;
+      }
+    }
+    if (!moved || ownedSince || hall.activePreset === null || inRoomView) return;
+    if (handSince || hallViewHandOn(canvas, now)) hall.setActivePreset(null);
   });
 
   return null;
