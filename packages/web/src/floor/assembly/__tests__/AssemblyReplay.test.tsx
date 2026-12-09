@@ -20,6 +20,16 @@ afterEach(() => {
   usePlacementStore.setState({ placedItems: [] });
 });
 
+/** A device that asks for reduced motion: Windows with Animation effects off, a phone with Reduce Motion on. */
+function asksForReducedMotion(): void {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
+    matches: query.includes("reduce"), media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+}
+
 /** The show ends as GrandAssembly ends it: the room is given back now. */
 function giveTheRoomBack(at: number): void {
   act(() => { useAssemblyRecallStore.setState({ active: false, fast: false, restedAt: at }); });
@@ -51,6 +61,19 @@ describe("the Grand Assembly's Skip", () => {
     const before = useAssemblyRecallStore.getState().skipNonce;
     fireEvent.click(toEnd);
     expect(useAssemblyRecallStore.getState().skipNonce).toBe(before + 1);
+  });
+
+  it("goes straight to the end on its first press where the device asks for reduced motion, and says so from the start", () => {
+    asksForReducedMotion();
+    act(() => { useAssemblyRecallStore.setState({ active: true }); });
+    render(<AssemblyReplay />);
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    const toEnd = screen.getByRole("button", { name: "Skip to the end" });
+    // Not hurried: the show plays at its own pace until the press that ends it.
+    expect(toEnd.getAttribute("data-fast")).toBe("false");
+    const before = useAssemblyRecallStore.getState().skipNonce;
+    fireEvent.click(toEnd);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before + 1 });
   });
 
   it("stays as the show ends, fading and letting presses go, then is gone after the settle", () => {

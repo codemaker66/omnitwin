@@ -11,7 +11,9 @@ import { grandHallDinner180 } from "../src/floor/assembly/fixture.js";
 // device (`?assembly=accio`: every time), comes to rest as placed and hands
 // the camera back on its final framing; Escape snaps it to the true state; the
 // visible Skip plays it on at speed to its end, then fades and is gone; once
-// seen, it opens as placed and Present replays it. Nothing is written back
+// seen, it opens as placed and Present replays it. Where the device asks for
+// reduced motion it plays only when asked for (Present, or a link that names
+// it), and the Skip's first press ends it. Nothing is written back
 // while it plays. The Skip's `data-playing` and `data-fast`, and whether it is
 // mounted at all, are the honesty surface the assertions key off: only end
 // states, never a frame of the show.
@@ -43,6 +45,10 @@ interface CockpitModule {
 }
 interface PlacementModule {
   readonly usePlacementStore: Watched<{ readonly placedItems: readonly unknown[] }>;
+}
+interface PresentationModule {
+  /** What the room draws in place of the furniture as placed; null while it stands as placed. */
+  readonly currentFurniturePresentation: () => unknown;
 }
 
 declare global {
@@ -305,6 +311,8 @@ test.describe("Grand Assembly behind ?assembly=accio", () => {
   });
 
   test("where the device asks for reduced motion a layout opens as placed, and plays for a press on Present or a link that names the show", async ({ page }) => {
+    // The planner opens twice in this case, each time cold.
+    test.setTimeout(300_000);
     // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
     await page.emulateMedia({ reducedMotion: "reduce" });
     // The Skip is watched for from the page's first moment: on a plain link it must never appear.
@@ -322,10 +330,18 @@ test.describe("Grand Assembly behind ?assembly=accio", () => {
     await page.waitForTimeout(3_000);
     expect(await page.evaluate(() => window.__assemblySkipSeen)).toBe(false);
     await expect(control).toHaveCount(0);
+    // Nothing holds the room: the furniture stands as placed.
+    expect(await page.evaluate(async () => {
+      const channel = await (import("/src/floor/presentation-channel.ts") as Promise<PresentationModule>);
+      return channel.currentFurniturePresentation() === null;
+    })).toBe(true);
     // A press on Present asks to see it: the show plays, with its Skip.
     await present.click();
     await expect(control).toHaveAttribute("data-playing", "true", { timeout: 30_000 });
-    await page.keyboard.press("Escape");
+    // There the Skip is never a faster show: it says it ends the show, and its first press does.
+    await expect(control).toHaveText("Skip to the end");
+    await expect(control).toHaveAttribute("data-fast", "false");
+    await control.click();
     await expect(control).toHaveCount(0, { timeout: 10_000 });
     // A link that names the show asks too: it plays as the layout opens.
     await page.goto(`/plan/${CONFIG_ID}?assembly=accio`);

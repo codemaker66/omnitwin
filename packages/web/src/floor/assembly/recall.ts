@@ -9,13 +9,16 @@
 // seen before it is summoned. The Assembly (GrandAssembly.tsx) takes the hold
 // over once the drawn Grand Hall is there to play in. If the room turns out
 // to be another one, or nothing takes the hold over in time, the furniture is
-// let go as placed: a hold can never hide a layout for good. A replay
+// let go as placed: a hold can never hide a layout for good. On a device that
+// asks for reduced motion nothing is held for an opening nobody asked to see
+// play: the layout is there at once. A replay
 // (Present) is asked for only while the Assembly is on its stage, at rest,
 // over a furnished floor: nothing else would take it up.
 // ---------------------------------------------------------------------------
 
 import { useEffect } from "react";
 import { create } from "zustand";
+import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import {
@@ -110,7 +113,10 @@ let asked = false;
 let playsEveryOpen = false;
 /** Whether this open's own link asks for the show (set by the planner): its openings are asked for. */
 let linkAsks = false;
-/** The layout last announced, so a reload of the same layout (a save conflict) does not replay it. */
+/**
+ * The layout last announced, so a reload of the same layout (a save conflict) does not replay it. It is kept
+ * while that reload has the page show its loading screen in the planner's place (useAssemblyRecall's cleanup).
+ */
 let announced: string | null = null;
 /** A layout that finished loading before the planner said whether it asks for the Assembly. */
 let unannounced: string | null = null;
@@ -168,6 +174,9 @@ function announce(configId: string): void {
   unannounced = null;
   // The first-open rule: a layout this device has already seen opens as placed.
   if (!playsEveryOpen && hasSeenLayout(configId)) return;
+  // A device that asks for reduced motion is shown the layout as placed at once, unless this opening's own link
+  // asks for the show: nothing is held for a show that will not play.
+  if (prefersReducedMotion() && !linkAsks) return;
   nonce += 1;
   useAssemblyRecallStore.setState({ request: { nonce, configId, reason: "open", asked: linkAsks } });
   holdRoomEmpty();
@@ -227,13 +236,23 @@ export function skipAssemblyToEnd(): void {
 }
 
 /**
+ * Whether the next press on the Skip ends the show. It does once the show has been hurried. On a device that asks
+ * for reduced motion it does from the start: a show played on at speed is more motion, so there the Skip is only
+ * ever the way out.
+ */
+export function pressEndsAssembly(fast: boolean, reducedMotion: boolean): boolean {
+  return fast || reducedMotion;
+}
+
+/**
  * A press on the Skip, or on Present while the show plays: the first plays it on at speed, a second goes straight
- * to the end. It reads what the Assembly is doing now, not what the last frame drew: the show can end in between.
+ * to the end (on a device that asks for reduced motion the first does: pressEndsAssembly). It reads what the
+ * Assembly is doing now, not what the last frame drew: the show can end in between.
  */
 export function hurryAssembly(): void {
   const { active, fast } = useAssemblyRecallStore.getState();
   if (!active) return;
-  if (fast) skipAssemblyToEnd();
+  if (pressEndsAssembly(fast, prefersReducedMotion())) skipAssemblyToEnd();
   else speedUpAssembly();
 }
 
@@ -278,8 +297,11 @@ export function useAssemblyRecall(
       playsEveryOpen = false;
       linkAsks = false;
       stageComing = false;
-      // Leaving the planner: the next time it opens a layout, that is an opening again.
-      announced = null;
+      // Leaving the planner: the next time it opens a layout, that is an opening again. The open layout loading
+      // again (a save conflict's reload) only has the page show its loading screen in the planner's place: that
+      // is not leaving, and the layout stays announced.
+      const editor = useEditorStore.getState();
+      if (!(editor.isLoading && editor.configId === announced)) announced = null;
       unannounced = null;
       releaseHold();
       useAssemblyRecallStore.setState({ request: null, active: false, fast: false });

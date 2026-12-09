@@ -56,7 +56,12 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   throw caught by the planner's outer boundary, which swaps in the 2D plan
   without telling the scene, keeps the hold to its 45 s, unseen: everything
   that draws the hold is inside the canvas. It is let go at once in a room
-  known not to be the drawn hall.
+  known not to be the drawn hall. A reload of the layout that is open (a save
+  conflict's "Show her version") is not an opening: the layout stays
+  announced while the page shows its loading screen in the planner's place,
+  so nothing replays, even where every open plays. On a device that asks for
+  reduced motion an opening nobody asked for is not held at all: the layout
+  is shown as placed at once.
 - `GrandAssembly.tsx` (lazy, fetched where it may play), the director:
   - **Hold:** keeps the room empty at the opening view while the hall's
     surfaces arrive.
@@ -111,7 +116,11 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   opening, walking, the timeline preview or leaving the planner returns the
   true state at once and leaves the camera where it is.
 - **Reduced motion:** the layout is simply there, unless the show was asked
-  for (see "When it plays").
+  for (see "When it plays"). A show that does play on such a device is never
+  played on at speed: the Skip says "Skip to the end" from the start, and the
+  first press on it, on the room or, from the keys, on Present ends the show
+  (`recall.ts`, `pressEndsAssembly`). A link that names the show asks for
+  whoever opens it, so a forwarded one plays on their device too.
 
 ## Replay: Present
 
@@ -127,11 +136,15 @@ being given back: a press on Present in the show's held ending brings the
 planner back on its way down, and its click must not start the show again. Elsewhere, such as a device-day cut drawn in Capture,
 Present plays the room's showcase tour where one exists; otherwise it says why
 it can't. On a device that asks for reduced motion it still replays the
-Assembly, since the press asks for it, and keeps the tour still. While the show plays, Present's press
-from the keys hurries it as the Skip does.
+Assembly, since the press asks for it, and keeps the tour still: where a tour
+would have played it says that it plays no tour for such a device, and over
+an empty drawn hall it asks for a layout, as anywhere. While the show plays,
+Present's press from the keys hurries it as the Skip does, and its name says
+what that press will do.
 
 `AssemblyReplay.tsx`, bottom left over the hall (above the dock on a phone),
-is the Skip only: "Skip", then "Skip to the end", gone at rest.
+is the Skip only: "Skip", then "Skip to the end" (which it says from the start
+on a device that asks for reduced motion), gone at rest.
 
 ## Proof
 
@@ -153,20 +166,30 @@ is the Skip only: "Skip", then "Skip to the end", gone at rest.
     (`GrandAssembly.test.tsx`): four times the pace, the second press on the
     final framing, a press as the show comes to rest by pointer or by key, a
     late press swallowed and the Skip then gone, the Assembly on its stage
-    only while mounted, and presses on the room;
+    only while mounted, and presses on the room; and on a device that asks
+    for reduced motion, a layout held empty and then let go as placed with
+    nothing played, the whole show for a link or a press that asks for it,
+    and the first press on the Skip or the room ending it;
   - Present (`components/editor/__tests__/planner-present.test.ts`, the deck's
     and the View sheet's tests): the Assembly over a furnished drawn hall, the
-    tour elsewhere, the reasons, reduced motion, a stale press, and the keys
-    hurrying a show under way;
+    tour elsewhere, the reasons, reduced motion (the Assembly offered, a tour
+    kept still, the name of a press that ends the show), a stale press, and
+    the keys hurrying a show under way;
   - recall, including a layout open before the planner's code loaded, the
-    first-open rule and the seen list;
+    first-open rule and the seen list, a show asked for by a link or a press,
+    nothing held on a device that asks for reduced motion unless the show was
+    asked for, and a reload of the open layout that unmounts the planner on
+    its way;
   - the channel's byte-exact restore through the real instanced layer and shadows.
 - **e2e:** `e2e/grand-assembly.spec.ts` on the real `/plan` route: it plays,
   rests, hands the camera back and writes nothing; Escape; with no flag it
   plays the first time, the Skip hurries it to its end (every state the
   control shows is recorded and read afterwards, so a slow renderer's timing
   cannot decide it) and is then gone, it opens as placed with nothing played,
-  and Present replays it.
+  and Present replays it; and with reduced motion emulated, a plain link
+  opens as placed (no Skip at any moment, the furniture given back), Present
+  plays the show, the Skip says "Skip to the end" and its first press ends
+  it, and a link that names the show plays it as the layout opens.
 - **Capture (development only):** `capture-bridge.ts` installs
   `window.__assembly` on the planner lab, driven by
   `scripts/assembly-capture.mjs` (clip, look, measure) with the frame loop

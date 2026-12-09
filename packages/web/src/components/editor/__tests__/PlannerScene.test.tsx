@@ -777,6 +777,10 @@ describe("PlannerScene and the Grand Assembly's hold", () => {
     expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open", asked: true });
     first.unmount();
     // The same device later, on a plain link: it still plays every open (remembered), but nobody asked this time.
+    // The layout counts as seen by now, so only the remembered choice can announce this opening.
+    const opened = useEditorStore.getState().configId;
+    if (opened === null) throw new Error("no layout is open");
+    recall.markLayoutSeen(opened);
     window.history.replaceState(null, "", "/plan/layout");
     await openWithAssemblyCode();
     expect(recall.useAssemblyRecallStore.getState().request).toMatchObject({ reason: "open", asked: false });

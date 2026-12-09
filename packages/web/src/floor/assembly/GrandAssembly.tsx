@@ -17,7 +17,8 @@
 // The placement store is never written. Skip (a click, a tap or Escape) and
 // cancel (the layout changes, another opens, the planner leaves) both snap
 // every piece to its saved transform at once; reduced motion skips a show
-// nobody asked for (Present, or a link that names it, still plays: recall.ts).
+// nobody asked for (Present, or a link that names it, still plays: recall.ts),
+// and the show it does play ends on the first press, never played on at speed.
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
@@ -39,7 +40,10 @@ import { presentedPiece, publishFurniturePresentation, type PresentationFrame } 
 import { ACCIO_CAMERA_LANDSCAPE, ACCIO_CAMERA_PORTRAIT, accioWindows, type AccioWindow } from "./accio.js";
 import { assemblySeed, createAssemblyShow, sameLayout, type AssemblyShow } from "./show.js";
 import type { CameraPose } from "./engine.js";
-import { EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, releaseHold, speedUpAssembly, takeHold, useAssemblyRecallStore, type AssemblyRequest } from "./recall.js";
+import {
+  EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, pressEndsAssembly, releaseHold, speedUpAssembly, takeHold, useAssemblyRecallStore,
+  type AssemblyRequest,
+} from "./recall.js";
 
 /** A beat of the empty hall before the first piece comes, ms. */
 const EMPTY_BEAT_MS = 450;
@@ -407,8 +411,9 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
         if (ending.current !== null) returnPlanner();
         return;
       }
-      // A press is a skip: the first plays the show on at speed, a second goes straight to the end.
-      if (useAssemblyRecallStore.getState().fast) skip();
+      // A press is a skip: the first plays the show on at speed, a second goes straight to the end. Where the
+      // device asks for reduced motion the first press ends it (recall.ts, pressEndsAssembly).
+      if (pressEndsAssembly(useAssemblyRecallStore.getState().fast, prefersReducedMotion())) skip();
       else speedUpAssembly();
       // A press on the room only skips: it does not also select or start a drag.
       const host = canvasHost();

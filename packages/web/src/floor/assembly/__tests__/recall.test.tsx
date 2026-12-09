@@ -12,6 +12,7 @@ import {
   hasSeenLayout,
   hurryAssembly,
   markLayoutSeen,
+  pressEndsAssembly,
   requestAssemblyReplay,
   resetAssemblyRecallForTests,
   skipAssemblyToEnd,
@@ -47,6 +48,16 @@ afterEach(() => {
   resetAssemblyRecallForTests();
   usePlacementStore.setState({ placedItems: [] });
 });
+
+/** A device that asks for reduced motion: Windows with Animation effects off, a phone with Reduce Motion on. */
+function asksForReducedMotion(): void {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
+    matches: query.includes("reduce"), media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+}
 
 /** The Assembly on its stage over furniture, as GrandAssembly's mount leaves it: a replay asked for now is taken up. */
 function onStageOverFurniture(): void {
@@ -93,6 +104,47 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     expect(request()).toBeNull();
     openLayout("config-c");
     expect(request()).toMatchObject({ configId: "config-c" });
+  });
+
+  it("does not replay that reload when the page shows its loading screen in the planner's place while it runs", () => {
+    // Every open plays here and the link names the show, so only the reload rule can keep this one still.
+    const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); });
+    openLayout("config-a");
+    expect(request()).toMatchObject({ configId: "config-a", reason: "open", asked: true });
+    // The Assembly has played it.
+    act(() => { useAssemblyRecallStore.setState({ request: null }); });
+    // "Show her version" after a save conflict: the load begins, the planner gives way to the loading screen, the
+    // load ends and the planner is back.
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    first.unmount();
+    act(() => { useEditorStore.setState({ configId: "config-a", objects, isLoading: false, error: null }); });
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); });
+    expect(request()).toBeNull();
+    expect(currentFurniturePresentation()).toBeNull();
+    // Another layout opening in the same visit is an opening.
+    openLayout("config-c");
+    expect(request()).toMatchObject({ configId: "config-c", reason: "open" });
+  });
+
+  it("announces another layout that loads while the planner has given way to the loading screen", () => {
+    const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    openLayout("config-a");
+    act(() => { useAssemblyRecallStore.setState({ request: null }); });
+    // Another layout is opening: the store still names the open one until the new one has loaded.
+    act(() => { useEditorStore.setState({ isLoading: true }); });
+    first.unmount();
+    act(() => { useEditorStore.setState({ configId: "config-b", objects, isLoading: false, error: null }); });
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    expect(request()).toMatchObject({ configId: "config-b", reason: "open" });
+  });
+
+  it("takes the same layout as an opening again once the planner has been left", () => {
+    const first = renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    openLayout("config-a");
+    act(() => { useAssemblyRecallStore.setState({ request: null }); });
+    first.unmount();
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true); });
+    expect(request()).toMatchObject({ configId: "config-a", reason: "open" });
   });
 
   it("lets the layout be seen as placed when the room is not one the Assembly plays in", () => {
@@ -300,6 +352,21 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     expect(useAssemblyRecallStore.getState().skipNonce).toBe(before + 1);
   });
 
+  it("ends the show on the first press where the device asks for reduced motion: it is never played on at speed there", () => {
+    asksForReducedMotion();
+    act(() => { useAssemblyRecallStore.setState({ active: true }); });
+    const before = useAssemblyRecallStore.getState().skipNonce;
+    hurryAssembly();
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ fast: false, skipNonce: before + 1 });
+  });
+
+  it("says what the next press does: it ends a show already hurried, and any show where the device asks for reduced motion", () => {
+    expect(pressEndsAssembly(false, false)).toBe(false);
+    expect(pressEndsAssembly(true, false)).toBe(true);
+    expect(pressEndsAssembly(false, true)).toBe(true);
+    expect(pressEndsAssembly(true, true)).toBe(true);
+  });
+
   it("lets the furniture go when the planner closes", () => {
     const { unmount } = renderHook(() => { useAssemblyRecall(true, true, false); });
     openLayout("config-a");
@@ -324,6 +391,28 @@ describe("a show someone asked to see", () => {
     openLayout("config-early");
     renderHook(() => { useAssemblyRecall(true, true, false, false, false, true); });
     expect(request()).toMatchObject({ configId: "config-early", reason: "open", asked: true });
+  });
+
+  it("holds nothing on a device that asks for reduced motion when nobody asked: the layout is there at once", () => {
+    asksForReducedMotion();
+    const first = renderHook(() => { useAssemblyRecall(true, true, false); });
+    openLayout("config-a");
+    expect(request()).toBeNull();
+    expect(currentFurniturePresentation()).toBeNull();
+    first.unmount();
+    // Nor for a layout that finished loading before the planner mounted, where every open plays.
+    openLayout("config-b");
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true, false); });
+    expect(request()).toBeNull();
+    expect(currentFurniturePresentation()).toBeNull();
+  });
+
+  it("holds the room there for an opening whose own link names the show: that show will play", () => {
+    asksForReducedMotion();
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); });
+    openLayout("config-a");
+    expect(request()).toMatchObject({ configId: "config-a", reason: "open", asked: true });
+    expect(currentFurniturePresentation()).toBe(EMPTY_ROOM);
   });
 
   it("marks every replay as asked for: a press on Present is a person asking", () => {

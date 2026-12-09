@@ -10,6 +10,8 @@
 // motion a press still replays the Assembly, because a press on Present asks
 // to see it (Blake, 8 December 2026); a tour stays off there, as a camera
 // flown through the room is the motion such a device asks to keep still.
+// While the Assembly plays there, the next press ends it: it is never played
+// on at speed for such a device (floor/assembly/recall.ts, pressEndsAssembly).
 //
 // The desktop's command deck (PlannerCommandDeck) and a phone's View sheet
 // (cockpit/HallPresent) both ask here.
@@ -20,7 +22,7 @@ import type { CameraTour } from "../../lib/camera-tour.js";
 import { buildPlannerShowcaseTour } from "../../lib/planner-showcase.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { useReducedMotion } from "../../pages/landing/useReducedMotion.js";
-import { hurryAssembly, requestAssemblyReplay, useAssemblyRecallStore } from "../../floor/assembly/recall.js";
+import { hurryAssembly, pressEndsAssembly, requestAssemblyReplay, useAssemblyRecallStore } from "../../floor/assembly/recall.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
@@ -30,8 +32,8 @@ import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 export type PlannerPresent =
   /** The Grand Assembly replays the furniture on the floor. */
   | { readonly kind: "assembly" }
-  /** The Assembly is playing now; `fast`, the Skip has hurried it. */
-  | { readonly kind: "playing"; readonly fast: boolean }
+  /** The Assembly is playing now; `fast`, the Skip has hurried it; `pressEnds`, the next press ends it. */
+  | { readonly kind: "playing"; readonly fast: boolean; readonly pressEnds: boolean }
   /** The room's showcase tour. */
   | { readonly kind: "tour"; readonly tour: CameraTour }
   /** Nothing to play now, and why. */
@@ -52,23 +54,30 @@ export interface PlannerPresentFacts {
   readonly tour: CameraTour | null;
 }
 
-export const PRESENT_KEPT_STILL = "Present is off while this device asks for reduced motion";
+/** Why a tour does not play. The Assembly still does there, so this never says that Present itself is off. */
+export const PRESENT_KEPT_STILL = "Present plays no tour while this device asks for reduced motion";
 export const PRESENT_NEEDS_A_LAYOUT = "Present plays your layout: lay out or add furniture first";
 export const PRESENT_NOT_READY = "Present is not ready for this view of the room yet";
 
 export function plannerPresent(facts: PlannerPresentFacts): PlannerPresent {
-  if (facts.assemblyActive) return { kind: "playing", fast: facts.assemblyFast };
+  if (facts.assemblyActive) {
+    return { kind: "playing", fast: facts.assemblyFast, pressEnds: pressEndsAssembly(facts.assemblyFast, facts.reducedMotion) };
+  }
   // Asked for by the press, so it plays whatever the device says about motion.
   if (facts.assemblyOnStage && facts.furnished) return { kind: "assembly" };
-  if (facts.tour !== null) return facts.reducedMotion ? { kind: "unavailable", reason: PRESENT_KEPT_STILL } : { kind: "tour", tour: facts.tour };
-  return { kind: "unavailable", reason: facts.assemblyOnStage ? PRESENT_NEEDS_A_LAYOUT : PRESENT_NOT_READY };
+  if (facts.tour !== null && !facts.reducedMotion) return { kind: "tour", tour: facts.tour };
+  // Over the drawn hall the Assembly plays once there is furniture, so an empty floor is what stands in the way.
+  if (facts.assemblyOnStage) return { kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT };
+  return { kind: "unavailable", reason: facts.tour !== null ? PRESENT_KEPT_STILL : PRESENT_NOT_READY };
 }
 
 /** Present's name, for a screen reader and the tooltip: what a press does now, or why it can't. */
 export function presentName(present: PlannerPresent): string {
   switch (present.kind) {
     case "assembly": return "Present: watch the room set itself";
-    case "playing": return present.fast ? "Present is hurrying: press to go to the end" : "Present is playing: press to hurry it";
+    case "playing":
+      if (!present.pressEnds) return "Present is playing: press to hurry it";
+      return present.fast ? "Present is hurrying: press to go to the end" : "Present is playing: press to go to the end";
     case "tour": return "Present: play the room as your guests will see it";
     case "unavailable": return present.reason;
   }

@@ -40,7 +40,7 @@ const { currentFurniturePresentation } = await import("../../presentation-channe
 const { ACCIO_CAMERA_LANDSCAPE } = await import("../accio.js");
 const { AssemblyReplay, REPLAY_SETTLE_MS } = await import("../AssemblyReplay.js");
 const { GrandAssembly } = await import("../GrandAssembly.js");
-const { requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../recall.js");
+const { holdRoomEmpty, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../recall.js");
 const { grandHallDinner180 } = await import("../fixture.js");
 
 // Three rounds of twelve from the 180-seat dinner, as the e2e opens them.
@@ -256,9 +256,14 @@ function asksForReducedMotion(): void {
   }));
 }
 
-/** The planner with the Assembly and its control, and a layout that has just opened; held through its empty beat. */
+/**
+ * The planner with the Assembly and its control, and a layout that has just opened as recall.ts leaves it: the room
+ * held empty, then the show announced; played through its empty beat.
+ */
 function openLayoutOnStage(asked: boolean): void {
   render(<><GrandAssembly onCamera={() => undefined} /><AssemblyReplay /></>);
+  act(() => { holdRoomEmpty(); });
+  expect(currentFurniturePresentation()).not.toBeNull();
   act(() => { useAssemblyRecallStore.setState({ request: { nonce: 1, configId: "config-a", reason: "open", asked } }); });
   for (let i = 0; i < 6; i += 1) frame(0.1);
 }
@@ -285,6 +290,28 @@ describe("the Grand Assembly on a device that asks for reduced motion", () => {
     asksForReducedMotion();
     startShow();
     expect(playToRest()).toBeGreaterThan(120);
+  });
+
+  it("ends the show there on the Skip's first press, which says so: it is never played on at speed", () => {
+    asksForReducedMotion();
+    startShow();
+    for (let i = 0; i < 30; i += 1) frame();
+    expect(control().textContent).toBe("Skip to the end");
+    press(control());
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, fast: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
+    const last = ACCIO_CAMERA_LANDSCAPE[ACCIO_CAMERA_LANDSCAPE.length - 1];
+    expect(r3f.camera?.position.toArray()).toEqual(last?.position);
+  });
+
+  it("ends the show there on the first press on the room, and keeps that press from the planner", () => {
+    asksForReducedMotion();
+    startShow();
+    const canvas = r3f.room?.querySelector("canvas");
+    if (canvas === null || canvas === undefined) throw new Error("no canvas");
+    expect(press(canvas)).toBe(false);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, fast: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
   });
 
   it("plays unasked where the device does not ask for reduced motion, as before", () => {
