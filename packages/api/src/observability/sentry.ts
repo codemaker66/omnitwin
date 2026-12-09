@@ -26,10 +26,16 @@ import { requestUrlOf, scrubBreadcrumb, scrubErrorEvent, scrubTransaction, type 
 //      the escalation sweep through captureBackgroundError, and the job
 //      list (T-702) through `services/jobs/alerts.ts`, as a message tagged
 //      with the job's kind, id and venue id, never an address, and a daily
-//      check-in. captureBackgroundError also takes the one request error
-//      answered below 500 that only a bug can cause, which the 5xx hook
-//      never sees: Event Architect's off-floor candidate (T-773). The
-//      scrubbing `initSentry` sets up applies to all of it.
+//      check-in. captureBackgroundError also takes what a request answers
+//      below 500 that the 5xx hook therefore never sees, so it is never
+//      reported twice: Event Architect's off-floor candidate (T-773), a bug
+//      answered 422; and a failure after a write that stood, answered 200 or
+//      201, through `observability/report-failure.ts`: an enquiry, decision
+//      or review email that could not be prepared, or the venue's name an
+//      enquiry's emails need (routes/public-enquiries.ts, enquiries.ts,
+//      configuration-reviews.ts). sendEmailAsync reports a send that rejects
+//      after its response. The scrubbing `initSentry` sets up applies to all
+//      of it.
 // ---------------------------------------------------------------------------
 
 /** The page-speed reports' route: API tracing leaves it out (buildSentryOptions). */
@@ -221,29 +227,51 @@ export function inOwnScope<T>(work: () => T): T {
   });
 }
 
+/** Whether this process has said on stderr that the monitoring library failed to record a report. */
+let captureFailureTold = false;
+
+/** What is said, once, when the monitoring library fails to record a report: a fixed sentence, no error text. */
+const CAPTURE_FAILED_NOTICE = "Error monitoring failed to record a report. This is said once; later failures to record are not.\n";
+
 /**
- * Reports an error from work that belongs to no request (a failed
- * escalation pass), tagged with what failed, on the scope current where it
- * is called: inside `inOwnScope`, the work's own scope and trace. The
- * request path's one capture stays the error normaliser's 5xx hook; this is
- * the other, for work no request owns (T-766), and for a request error that
- * answers below 500 yet only a bug can cause, which that hook never sees
- * (Event Architect's off-floor candidate, T-773: on the request's own scope,
- * so never twice). It goes through the same scrubbers as a request's error
- * (beforeSend: query parameters, credentials, health notes). With SENTRY_DSN
- * unset it does nothing; the caller logs the error either way.
+ * Reports an error tagged with what failed, on the scope current where it is
+ * called. The request path's one capture stays the error normaliser's 5xx
+ * hook; this is the other, for what that hook never sees, so nothing is
+ * reported twice:
+ *   - work no request owns (T-766): the escalation sweep, inside
+ *     `inOwnScope`, on the work's own scope and trace;
+ *   - a request error answered below 500 that only a bug can cause, on the
+ *     request's own scope: Event Architect's off-floor candidate (T-773);
+ *   - a failure after a write that stood, which its request answers 200 or
+ *     201: an enquiry, decision or review email that could not be prepared,
+ *     or the venue's name an enquiry's emails need, through
+ *     `reportFailureAfterWrite` (observability/report-failure.ts); and an
+ *     email send that rejects after its response (sendEmailAsync).
+ * It goes through the same scrubbers as a request's error (beforeSend: query
+ * parameters, credentials, health notes). With SENTRY_DSN unset it does
+ * nothing; the caller logs the error either way.
  *
  * It never throws, so no caller needs a guard of its own: the SDK builds the
  * event synchronously inside captureException and throws for a value it
  * cannot read (a symbol, an error whose message or stack getter throws), and
  * a report must never change what its caller does (a route's answer, a
  * background pass's own handling), as the error normaliser's hook is guarded.
+ * The first such failure in a process is said once on stderr, with no error
+ * text, so a monitoring library that fails is not silent.
  */
 export function captureBackgroundError(error: unknown, tags: Readonly<Record<string, string>>): void {
   try {
     started?.captureException(error, { tags: { ...tags } });
   } catch {
     // Observability must never cause a cascading failure; the caller logs it.
+    if (!captureFailureTold) {
+      captureFailureTold = true;
+      try {
+        process.stderr.write(CAPTURE_FAILED_NOTICE);
+      } catch {
+        // stderr itself failed: nothing left to say it with.
+      }
+    }
   }
 }
 
