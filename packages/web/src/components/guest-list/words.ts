@@ -165,17 +165,23 @@ export const PRINT_HELD = "Another tab is busy with this list, so nothing was pr
 /**
  * The same, said as the planner's own change is kept after `OTHER_TAB_BUSY_PRINT_HELD`. The save
  * could only land because the other tab had let go, so these words name no busy tab: the change
- * is kept, no sheet went out, and the next press prints.
+ * that was waiting is kept, no sheet went out, and the next press prints. They speak of that
+ * change only, so they stay true while they show: a change made since may be waiting, or not kept.
  */
-export const PRINT_HELD_CHANGE_KEPT = "Your last change is kept. Nothing was printed: press Print again.";
+export const PRINT_HELD_CHANGE_KEPT = "The change that was waiting is kept. Nothing was printed: press Print again.";
 
 /** The page left this list with a change waiting while another tab was busy with it: that change was dropped. */
 export const LAST_CHANGE_NOT_KEPT =
   "The last change made to this list before you left it was not kept: another tab was busy with the list.";
 
-/** The page left this list for another plan's while this browser was not keeping it: what had been changed here went with it. */
+/**
+ * The page left this list for another plan's while this browser could not keep what had been
+ * changed here: it had no storage, it refused the write, or it held a list the page had not been
+ * able to read and so would not write over. Those changes went with the page. The words say no
+ * more than that: changes kept earlier are still there, and a list may be stored.
+ */
 export const CHANGES_NOT_KEPT_ON_LEAVING =
-  "The changes made to this list before you left it were not kept: this browser was not keeping the list.";
+  "Changes made to this list before you left it were not kept: this browser could not keep them.";
 
 /** The words of a notice from the page's state. Each is a fixed sentence, or a count in one. */
 export function noticeWords(notice: Exclude<KitNotice, null>): string {

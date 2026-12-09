@@ -64,7 +64,7 @@ export type KitNotice =
   | { readonly kind: "print-held"; readonly changeKept?: boolean }
   /** The page left this plan with a change waiting while another tab was busy with the list: that change was not kept. */
   | { readonly kind: "last-change-not-kept" }
-  /** The page left this plan for another plan's list while the device was not keeping the list: what had been changed here was not kept. */
+  /** The page left this plan for another plan's list while the device could not keep what had been changed here (no storage, a refused write, or a stored list the page had not read): those changes were not kept. */
   | { readonly kind: "changes-not-kept-on-leaving" };
 
 export interface ApplyOptions {
@@ -584,11 +584,13 @@ function nothingWaiting(session: Session): void {
 /**
  * A session the page has left for another plan's list could not keep what it
  * still had. Nothing waits on the device for it, so it is dropped, and the
- * plan says so when it is next opened.
+ * plan says so when it is next opened. Not while a delete asked for here is
+ * still going: what was changed goes with the list the planner asked to
+ * delete, and there is nothing to say of it.
  */
 function dropUnkept(session: Session): void {
   nothingWaiting(session);
-  leftUnkept.add(session.planId);
+  if (!session.erasing) leftUnkept.add(session.planId);
 }
 
 /** The word for a plan whose changes the device did not keep when the page last left it. It is said once. */
@@ -646,7 +648,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
      * shortly while a kit page is there; a session no longer on the page drops
      * it, and its plan says so when it is next opened.
      * An unread session reads the device first and writes only when nothing is
-     * stored; otherwise the change stays unsaved and the list is not kept.
+     * stored; otherwise the change stays unsaved and the list is not kept, and
+     * a session no longer on the page drops it, and its plan says so.
      * When the list has been removed from the device since this session loaded
      * it, nothing is written: the page takes an empty list and says so, and a
      * session no longer on the page drops its change.
@@ -951,6 +954,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             return;
           }
           case "unreadable":
+            // The page says that what is stored cannot be read, and a list started from here is a
+            // new one: a word about changes not kept before the page left would be about another list.
+            leftUnkept.delete(planId);
             set({ phase: "unreadable", list: null });
             return;
           case "not-kept":
@@ -958,8 +964,9 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, unread: true, notice: saidOfLeftUnkept(planId) });
             return;
           case "no-storage":
-            // Nothing can be stored here, so nothing stored has gone unseen. What the page held of
-            // this plan when it last left for another plan's list went with it: the plan says so.
+            // Nothing can be stored here, so nothing stored has gone unseen. What had been changed on
+            // this plan when the page last left it for another plan's list went with it: when there
+            // was such a change, the plan says so.
             set({ phase: "ready", list: emptyGuestList(planId, now()), kept: false, notice: saidOfLeftUnkept(planId) });
             return;
         }

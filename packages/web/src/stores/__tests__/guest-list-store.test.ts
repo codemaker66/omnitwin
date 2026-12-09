@@ -2179,6 +2179,67 @@ describe("guest list page state: a list left for another plan's on a device that
     expect(state().notice).toEqual({ kind: "changes-not-kept-on-leaving" });
   });
 
+  it("is forgotten when the plan next opens on a stored value that cannot be read: a new list started there, and kept, is not said to have lost anything", async () => {
+    const { backend, store } = device();
+    // The first read of the plan is refused; every later one is the device's own.
+    let refused = true;
+    const flaky: GuestListStore = {
+      ...store,
+      open: (planId) => (refused && planId === PLAN_A ? Promise.resolve({ kind: "not-kept" }) : store.open(planId)),
+    };
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().unread).toBe(true);
+    refused = false;
+    // The device has come to hold a value that is not a list: a change made here is not written over it.
+    await withBackend<unknown>(backend).put(PLAN_A, { planId: PLAN_A, guests: "not a list" });
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    expect(state().kept).toBe(false);
+
+    // The page leaves. Back on the plan, it shows that what is stored cannot be read.
+    await state().open(PLAN_B, flaky, clock());
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().phase).toBe("unreadable");
+
+    // A new list is started there, changed and kept. Left and opened again, it has lost nothing and says nothing.
+    await state().startAgain();
+    state().apply((list) => ({ ...list, guests: [guest(2)] }));
+    await state().flush();
+    expect(state().kept).toBe(true);
+    await state().open(PLAN_B, flaky, clock());
+    await state().open(PLAN_A, flaky, clock());
+    expect(state().list?.guests).toEqual([guest(2)]);
+    expect(state().notice).toBeNull();
+  });
+
+  it("says nothing of a list the planner deleted, when the page left while the delete was waiting for a save the device then refused", async () => {
+    const { store } = device();
+    const gate = deferred<undefined>();
+    // A device that refuses to write and still deletes. Its save waits here to be answered.
+    const refusing: GuestListStore = {
+      ...store,
+      save: async () => {
+        await gate.promise;
+        return { kind: "not-kept" };
+      },
+    };
+    await state().open(PLAN_A, refusing, clock());
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+
+    // The planner deletes the list, and opens another plan's while the delete waits for that save.
+    const deleting = state().eraseList();
+    const opening = state().open(PLAN_B, refusing, clock());
+    gate.resolve(undefined);
+    await deleting;
+    await opening;
+
+    // Back on the first plan there is a new, empty list, and no word of changes not kept.
+    await state().open(PLAN_A, refusing, clock());
+    expect(state().list?.guests).toEqual([]);
+    expect(state().notice).toBeNull();
+  });
+
   it("a plan left with nothing changed says nothing, and a reset forgets what was to be said", async () => {
     await state().open(PLAN_A, noStorage, clock());
     await state().open(PLAN_B, noStorage, clock());
@@ -4006,7 +4067,6 @@ describe("guest list page state: a press of the Print button", () => {
     noticed.stop();
   });
 
-  /** A change as the list page makes one: it also marks the list changed since its print. */
   it("the word that the change is kept and nothing was printed is that ending's alone: a later press stopped with nothing waiting says the plain held words, and a sheet of the browser's own Print puts it away", async () => {
     const { store } = device();
     const { waits, say } = answering(store);
@@ -4040,6 +4100,7 @@ describe("guest list page state: a press of the Print button", () => {
     expect(state().notice).toBeNull();
   });
 
+  /** A change as the list page makes one: it also marks the list changed since its print. */
   const typed = (title: string) => (list: GuestList): GuestList => ({ ...list, title, changedSincePrint: true });
 
   it("takes only the print out of a record an ordinary change was made on top of: the change stays, is still tried again, and is kept with no print", async () => {

@@ -157,7 +157,7 @@ const ADDED_AFTER_DELETE_WORDS = "This list was changed in another tab after it 
 const REMOVED_BY_RULE_WORDS = "This list was removed from this browser: a list is removed 30 days after its event, or 90 days after its last change.";
 const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
 const LAST_CHANGE_NOT_KEPT_WORDS = "The last change made to this list before you left it was not kept: another tab was busy with the list.";
-const CHANGES_NOT_KEPT_ON_LEAVING_WORDS = "The changes made to this list before you left it were not kept: this browser was not keeping the list.";
+const CHANGES_NOT_KEPT_ON_LEAVING_WORDS = "Changes made to this list before you left it were not kept: this browser could not keep them.";
 /** Another plan, for a case that goes from one plan's list to another's. */
 const OTHER_PLAN_ID = "7a3c9d2f-0e5b-4c7a-9b2d-3f8e6a1b0c45";
 const OTHER_PAGE = `/plan/${OTHER_PLAN_ID}/guests?kit=on`;
