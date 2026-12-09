@@ -68,10 +68,22 @@ room stands in for it and the rig recovers once:
   window's aspect from the camera's side of the room), but only on a camera nobody
   has taken: no hand on the view (`lib/view-hand.ts`: a pointer pressed on the
   canvas, a wheel turned in the last 0.3 s, the camera's own gesture or a piece
-  dragged in from the catalogue), no arrow key held (whatever it drives), and the
-  camera within 0.1 mm of where this room opened it (moved by anything: a hand, a
-  glide, the hall's stage). A room whose capture fails as it opens counts as
+  dragged in from the catalogue), no arrow key held that went to the view (a pan,
+  a nudge of what is selected; not a caret, a slider or a menu: `lib/planner-keys.ts`
+  decides at each keydown by whether its target owns the arrows, `focusOwnsArrows`,
+  and `arrowHeldOnTheView` reads it), and the camera neither moved by a person or a
+  glide since this room arrived nor further than 0.1 mm from where its opening
+  placed it (moved by anything: a hand, a glide, the hall's stage). The first half
+  also covers a room whose opening was skipped while Walk, a person's-eye view or
+  a tour held the camera. A room whose capture fails as it opens counts as
   unmoved.
+- The arrow record has two known limits. A select's or a picker's own popup may
+  take an arrow's keyup, so a press that opens one lets every held arrow go, and a
+  keydown on one lets its arrow go; a native context menu that took a keyup
+  without the window losing focus would still leave its arrow held. Command's
+  keyup lets every arrow go (macOS sends no keyup for a key let go under it), so
+  an arrow still held through a tap of Command reads as let go until its next
+  auto-repeat (T-839 covers the bindings' own held keys).
 - On a camera someone has taken, it moves nothing. Where the orbit's ordinary
   reach (the larger of 15 m and 1.6 times the room's longest side) is shorter than
   a twentieth beyond the overview's distance from its aim (a quarter of the room's
@@ -109,8 +121,10 @@ room stands in for it and the rig recovers once:
 The capture-failure report of 7 September 2026
 (`docs/reports/t596-capture-failure-recovery-2026-09-07.md`, its 20:20 UTC camera
 paragraph and the Flow follow-up after it) already left the camera to Model, Flow,
-saved references, glides and tours, and placed the overview once Walk or a frozen
-preview gave the camera back, whatever a hand was doing or wherever the camera had
-moved; this note replaces that for a camera someone has taken. On production,
+saved references, a pending navigation, glides and tours; otherwise it placed the
+overview at once, after ending Walk, or once a frozen preview gave the camera back,
+whatever a hand was doing or wherever the camera had moved. This note keeps that
+after Walk and replaces it, in orbit and after a frozen preview, for a camera
+someone has taken. On production,
 captures load in the planner only for the Grand Hall's device-day cuts named by
 `?splatBundle=` (`lib/splat-access.ts`), so only those can fail there.

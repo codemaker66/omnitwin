@@ -7,7 +7,7 @@ import type { ReactElement } from "react";
 import { sampleTransition, type CameraBookmark } from "../../lib/camera-animation.js";
 import { DAMPING_SETTLE_FRAMES, computeDistanceLimits, type FloorFootprint } from "../../lib/camera-rig.js";
 import { captureFallbackCameraGoal } from "../../lib/capture-fallback-camera.js";
-import { arrowKeyHeld } from "../../lib/planner-keys.js";
+import { arrowHeldOnTheView, arrowKeyHeld } from "../../lib/planner-keys.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
@@ -1061,7 +1061,7 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     framesUntilRest(400);
     withAPieceSelected(() => {
       key("keydown", "ArrowRight");
-      expect(arrowKeyHeld(), "held, it counts").toBe(true);
+      expect(arrowHeldOnTheView(), "held, on the view, it counts").toBe(true);
       key("keyup", "ArrowRight");
       expectOverviewPlaced(rerender);
     });
@@ -1072,7 +1072,7 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
     framesUntilRest(400);
     withAPieceSelected(() => {
       key("keydown", "ArrowRight");
-      expect(arrowKeyHeld(), "held, it counts").toBe(true);
+      expect(arrowHeldOnTheView(), "held, on the view, it counts").toBe(true);
       act(() => { window.dispatchEvent(new Event("blur")); });
       expectOverviewPlaced(rerender);
     });
@@ -1088,11 +1088,147 @@ describe("a capture that fails while someone has the camera (T-806)", () => {
           if (code === "MetaLeft") command = true;
           key("keydown", code, { key: code === "MetaLeft" ? "Meta" : code, metaKey: command });
         }
-        expect(arrowKeyHeld(), "the arrow counts while it is down").toBe(true);
+        expect(arrowHeldOnTheView(), "the arrow counts, on the view, while it is down").toBe(true);
         key("keyup", "MetaLeft", { key: "Meta" });
         expectOverviewPlaced(rerender);
       });
     });
+
+  /** A text field on the page, focused, as the planner's own fields are. */
+  function focusedField(): HTMLInputElement {
+    const field = document.createElement("input");
+    document.body.append(field);
+    act(() => { field.focus(); });
+    return field;
+  }
+
+  it("places the overview while a caret's arrow is held in a focused field: the field owns its arrows, the view is untouched", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const field = focusedField();
+    try {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      expect(arrowKeyHeld(), "the arrow is held").toBe(true);
+      expectOverviewPlaced(rerender);
+    } finally {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      field.remove();
+    }
+  });
+
+  it("places the overview when an arrow held in a field outlasts the field's focus: no keydown of it has reached the view", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const field = focusedField();
+    try {
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      act(() => { field.blur(); });
+      expect(arrowKeyHeld(), "still held").toBe(true);
+      expectOverviewPlaced(rerender);
+    } finally {
+      act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight", bubbles: true })); });
+      field.remove();
+    }
+  });
+
+  it("places the overview after a nudge's arrow went into a select's popup: the press that opened it let the arrow go", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    withAPieceSelected(() => {
+      key("keydown", "ArrowRight");
+      expect(arrowHeldOnTheView(), "the nudge's arrow is on the view").toBe(true);
+      const linen = document.createElement("select");
+      document.body.append(linen);
+      try {
+        // The press opens the select's own popup; the arrow is let go in there, its keyup never reaching the page.
+        act(() => { linen.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
+        expectOverviewPlaced(rerender);
+      } finally {
+        linen.remove();
+      }
+    });
+  });
+
+  /** What can move the camera after a room arrives: a person (a drag, the wheel, an arrow's pan) or a glide. */
+  const MOVERS: readonly (readonly [string, () => void])[] = [
+    ["a drag", () => {
+      mouseDrag(MIDDLE, -120, 0, 6);
+      act(() => { window.dispatchEvent(pointer("pointerup", { ...MIDDLE, buttons: 0 }, 680, 500)); });
+      coastOut();
+    }],
+    ["the wheel", () => {
+      for (let tick = 0; tick < 3; tick++) act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true })); });
+      coastOut();
+    }],
+    ["an arrow's pan", () => {
+      pressArrow("ArrowRight", 12);
+      coastOut();
+    }],
+    ["a glide", () => { glideTo(hopFromHere()); }],
+  ];
+
+  it.each(MOVERS)("leaves a camera moved by %s after a room arrived while Walk held the camera: the skipped opening does not make it unmoved", (_mover, move) => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    const next = { width: 12, length: 9, height: 4 };
+    // The next room arrives while Walk holds the camera: its opening is skipped.
+    rerender(<CameraRig dimensions={next} smoothControls />);
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    move();
+    act(() => { vi.advanceTimersByTime(DAMPING_SETTLE_FRAMES * 16 + 1); });
+    // Well past a wheel's 0.3 s hold: only the move itself can count.
+    const later = performance.now() + 1_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => later);
+    try {
+      const at = camera().position.clone();
+      const aim = controls().target.clone();
+      rerender(<CameraRig dimensions={next} smoothControls captureUnavailableKey="next-room:failed" />);
+      expect(camera().position.distanceTo(at), "it was moved: it stays").toBeLessThan(1e-9);
+      expect(controls().target.distanceTo(aim), "looking where it looked").toBeLessThan(1e-9);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([[100, true], [400, false]] as const)("reads a wheel turned %i ms before the failure, moving nothing, as a hand: %s (a wheel holds the view 0.3 s)", (ago, held) => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    let now = 10_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      // A sideways turn: the wheel's zoom reads only deltaY, so the camera does not move; the wheel itself is a hand.
+      act(() => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaX: 120, deltaY: 0, bubbles: true, cancelable: true })); });
+      now += ago;
+      if (held) {
+        const at = camera().position.clone();
+        const given = overviewReach();
+        failCapture(rerender);
+        expect(camera().position.distanceTo(at), "the wheel's hold: the camera stays").toBeLessThan(1e-9);
+        expectReachGiven(given);
+      } else {
+        expectOverviewPlaced(rerender);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("leaves the view to a finger held on the canvas: a touch is a hand on the view", () => {
+    const rerender = mount(true);
+    framesUntilRest(400);
+    const FINGER: PointerInit = { pointerId: 7, pointerType: "touch", button: 0, buttons: 1 };
+    act(() => { canvas().dispatchEvent(pointer("pointerdown", FINGER, 200, 420)); });
+    try {
+      const at = camera().position.clone();
+      const given = overviewReach();
+      failCapture(rerender);
+      expect(camera().position.distanceTo(at), "the finger's: the camera stays").toBeLessThan(1e-9);
+      expectReachGiven(given);
+    } finally {
+      act(() => { window.dispatchEvent(pointer("pointerup", { ...FINGER, buttons: 0 }, 200, 420)); });
+    }
+  });
 
   it("after Walk's exit, places the overview though the view was moved before Walk began", () => {
     const rerender = mount(true);

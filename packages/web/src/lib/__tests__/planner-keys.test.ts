@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ESCAPE_ORDER,
+  arrowHeldOnTheView,
   arrowKeyHeld,
   closeOpenLayers,
   hasPlannerKeyListener,
@@ -341,9 +342,11 @@ describe("the keymap", () => {
   });
 });
 
-// T-806: an arrow key held down is a hand on the view, whatever it drives (the
-// camera's pan, a nudge, a caret in a field): CameraRig reads arrowKeyHeld when
-// a room's capture fails, and leaves the camera to whoever is at the keys.
+// T-806: an arrow key held down is a hand on the view only where it went to the
+// view. Each held arrow records whether its keydown's target owned the arrows
+// (focusOwnsArrows), decided at each keydown that reaches the page, so a pan or
+// a nudge counts and a caret, a slider or a menu does not. CameraRig reads
+// arrowHeldOnTheView when a room's capture fails; arrowKeyHeld is any arrow held.
 describe("the arrows held down", () => {
   function down(code: string, init: KeyboardEventInit = {}, target: EventTarget = window): void {
     target.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true, ...init }));
@@ -365,22 +368,41 @@ describe("the arrows held down", () => {
     expect(arrowKeyHeld(), "a letter is no arrow").toBe(false);
     down("ArrowLeft");
     down("ArrowUp");
+    expect(arrowHeldOnTheView(), "the room received them: on the view").toBe(true);
     up("ArrowLeft");
     expect(arrowKeyHeld(), "ArrowUp is still down").toBe(true);
     up("ArrowUp");
     expect(arrowKeyHeld()).toBe(false);
+    expect(arrowHeldOnTheView()).toBe(false);
   });
 
-  it("counts an arrow a focused field claims, and hears its keyup though the field stops it", () => {
+  it("keeps an arrow a focused field claims, the field's and not the view's, and hears its keyup though the field stops it", () => {
     listen();
     const field = document.createElement("input");
     document.body.append(field);
+    field.focus();
     field.addEventListener("keydown", (event) => { event.preventDefault(); event.stopPropagation(); });
     field.addEventListener("keyup", (event) => { event.stopPropagation(); });
     down("ArrowRight", {}, field);
-    expect(arrowKeyHeld(), "the caret's arrow counts").toBe(true);
+    expect(arrowKeyHeld(), "the caret's arrow is held").toBe(true);
+    expect(arrowHeldOnTheView(), "but the field owns it: not on the view").toBe(false);
     up("ArrowRight", {}, field);
     expect(arrowKeyHeld(), "the keyup the field stopped still lets it go").toBe(false);
+  });
+
+  it("leaves an arrow held in a field the field's when focus moves, until a keydown of it reaches the room", () => {
+    listen();
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    down("ArrowLeft", {}, field);
+    expect(arrowHeldOnTheView(), "a caret's arrow").toBe(false);
+    field.blur();
+    expect(arrowHeldOnTheView(), "focus left the field, but no keydown has reached the room").toBe(false);
+    down("ArrowLeft", { repeat: true });
+    expect(arrowHeldOnTheView(), "its next keydown, an auto-repeat, reaches the room: on the view").toBe(true);
+    down("ArrowLeft", { repeat: true }, field);
+    expect(arrowHeldOnTheView(), "and back to the field's when a keydown of it reaches a field again").toBe(false);
   });
 
   it("lets go of every arrow when the window loses focus", () => {
@@ -412,30 +434,76 @@ describe("the arrows held down", () => {
     expect(hasPlannerKeyListener()).toBe(false);
     expect(arrowKeyHeld(), "nothing listens, nothing is held").toBe(false);
     down("ArrowLeft");
+    expect(arrowKeyHeld(), "an arrow pressed while nothing listens is not heard").toBe(false);
     listen();
-    expect(arrowKeyHeld(), "an arrow pressed while nothing listened is not kept").toBe(false);
+    expect(arrowKeyHeld(), "nor kept once something listens again").toBe(false);
   });
 
-  it("leaves out an arrow on a select, a picker or a suggestion list: its own popup may take the keyup", () => {
+  it("leaves out an arrow on a select or a date or time picker: its own popup may take the keyup", () => {
     listen();
     const fields: HTMLElement[] = [document.createElement("select")];
-    for (const type of ["date", "datetime-local", "month", "time", "week", "color"]) {
+    for (const type of ["date", "datetime-local", "month", "time", "week"]) {
       const picker = document.createElement("input");
       picker.type = type;
       fields.push(picker);
     }
-    const suggesting = document.createElement("input");
-    suggesting.setAttribute("list", "names");
-    fields.push(suggesting);
     for (const field of fields) {
       document.body.append(field);
       down("ArrowDown", {}, field);
-      expect(arrowKeyHeld(), `${field.tagName.toLowerCase()} ${field.getAttribute("type") ?? field.getAttribute("list") ?? ""}`).toBe(false);
+      expect(arrowKeyHeld(), `${field.tagName.toLowerCase()} ${field.getAttribute("type") ?? ""}`).toBe(false);
     }
     const text = document.createElement("input");
     document.body.append(text);
     down("ArrowDown", {}, text);
-    expect(arrowKeyHeld(), "a caret's arrow still counts").toBe(true);
+    expect(arrowKeyHeld(), "a caret's arrow is held").toBe(true);
+    expect(arrowHeldOnTheView(), "but not on the view").toBe(false);
+  });
+
+  it("keeps a colour field's arrow, on the view: no arrow opens its picker, and the room receives its arrows", () => {
+    listen();
+    const colour = document.createElement("input");
+    colour.type = "color";
+    document.body.append(colour);
+    down("ArrowRight", {}, colour);
+    expect(arrowKeyHeld(), "held").toBe(true);
+    expect(arrowHeldOnTheView(), "and on the view: the colour field does not own the arrows").toBe(true);
+  });
+
+  it("lets every arrow go on a press that opens a select's or a picker's own popup: no keyup may reach the page after it", () => {
+    listen();
+    const date = document.createElement("input");
+    date.type = "date";
+    for (const field of [document.createElement("select"), date]) {
+      document.body.append(field);
+      down("ArrowRight");
+      expect(arrowHeldOnTheView(), "a nudge's arrow, on the view").toBe(true);
+      field.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      expect(arrowKeyHeld(), `the ${field.tagName.toLowerCase()}'s popup took the keys: nothing is held`).toBe(false);
+      expect(arrowHeldOnTheView()).toBe(false);
+    }
+  });
+
+  it("lets an arrow go when its keydown reaches a select or a picker: their popup may take its keyup", () => {
+    listen();
+    down("ArrowDown");
+    expect(arrowHeldOnTheView(), "on the view").toBe(true);
+    const select = document.createElement("select");
+    document.body.append(select);
+    down("ArrowDown", { repeat: true }, select);
+    expect(arrowKeyHeld(), "its keydown reached the select: let go").toBe(false);
+  });
+
+  it("counts an arrow that went to the view whatever else is held, and only while it is", () => {
+    listen();
+    down("ArrowLeft");
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    down("ArrowUp", {}, field);
+    expect(arrowHeldOnTheView(), "ArrowLeft went to the view; ArrowUp is the caret's").toBe(true);
+    up("ArrowLeft");
+    expect(arrowHeldOnTheView(), "only the caret's arrow is left").toBe(false);
+    expect(arrowKeyHeld(), "which is still held").toBe(true);
   });
 
   it("passes over a key event that carries no key or code, as Chrome's autofill sends: nothing throws, nothing is held", () => {
