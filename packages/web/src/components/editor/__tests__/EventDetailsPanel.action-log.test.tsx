@@ -9,8 +9,7 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 // G4 Slice 2: saving event details logs event.details.update whose inverse
 // is the blob the server held BEFORE the save — hydrated at panel-open and
 // advanced after each successful save, so chained saves chain their
-// inverses. A save that changes nothing still PATCHes (behaviour is
-// untouched) but stays out of the log.
+// inverses. A save that changes nothing writes nothing and logs nothing.
 
 const { getConfigMock, patchMock } = vi.hoisted(() => ({
   getConfigMock: vi.fn(),
@@ -77,12 +76,30 @@ describe("event details save actions", () => {
     expect(secondInverse.instructions.specialInstructions).toBe("New text");
   });
 
-  it("a save that changes nothing still PATCHes but stays out of the log", async () => {
+  it("a save that changes nothing writes nothing and stays out of the log", async () => {
+    // The PATCH replaces the whole instructions blob, and the sheet read it
+    // only when it opened. An untouched sheet saved after a colleague's save
+    // would put its stale copy back over theirs, allergy note and all.
     await openPanelAndAwaitHydration();
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    // Give a PATCH, had one been started, the time to start.
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
 
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(loggedIntents()).toEqual([]);
+    expect(screen.getByText("No unsaved changes")).toBeTruthy();
+  });
+
+  it("an edit undone before saving writes nothing either", async () => {
+    const textarea = await openPanelAndAwaitHydration();
+
+    fireEvent.change(textarea, { target: { value: "New text" } });
+    fireEvent.change(textarea, { target: { value: "Old text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+
+    expect(patchMock).not.toHaveBeenCalled();
     expect(loggedIntents()).toEqual([]);
   });
 
