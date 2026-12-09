@@ -993,6 +993,20 @@
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It answers the API by route mocks (house pattern), so it proves the board's mark, panel, Got it and focus in hosted Chromium, not where the API places a change on a day (the floor-changes PostgreSQL suite proves that); every current case still requires execution in the hosted browser gate. The listing bytes carry the checkout's absolute paths and the listing's start time, so a re-listing reproduces this identity, not this hash."
     },
     {
+      "date": "2026-12-09",
+      "reason": "The Grand Assembly on a device that asks for reduced motion, in a browser (T-820; Blake's choice of 8 December 2026 that it plays when asked for): with reduced motion emulated, a saved layout opens as placed, with no Skip at any moment and nothing ever shown in place of the furniture; a double-click on Present plays the show; the Skip says it ends the show, is never hurried and ends it on its first press; and the same layout opened by a link that names the show (?assembly=accio) plays it as it opens. Nothing is written back.",
+      "sourceCommit": "8277bd11a37f47e8c543932f979a9f128db5c839",
+      "sourceFile": "packages/web/e2e/grand-assembly.spec.ts",
+      "sourceFileGitBlobSha256": "adac6fc043815086f04b6a827a0129083eeef2f3dad571f97e862d6214f7d614",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "e6b33ff8951efff105e940662ac1a3341ab9096ec2833de40a2358ea1304df7e",
+      "caseIds": [
+        "f1c17e56d03862f173b0-905d80a7c6ed8583f235"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It emulates the device's reduced-motion answer in hosted Chromium and answers the API by route mocks (house pattern), so it proves which openings play and which stay still, not how the show looks, and not a real device's own setting."
+    },
+    {
       "date": "2026-11-22",
       "reason": "The Day Board, the sentence first (Blake chose direction A on 22 November 2026, T-753): the day's sentence heads the board, the next action offers Take it, one line of counts filters the rooms, and each room is a card with its photograph, what it is doing now, the function, why it is at risk, what comes then and All of today; the bar of each room's day and the hours above the rooms are gone. The phone's case is restated one for one: it no longer proves the present on the hours above the rooms and on every room's bar, so it now proves the rooms one to a row no wider than the phone, each with a small square photograph, the next action held at the top, every label at 12 px and 4.5:1, and the slot opened under its own room to its sheet, ready-by line and progress. The other three Day Board cases keep their identities with their bodies brought to the cards.",
       "sourceBaseCommit": "a36daea85c1619d36ff2dc74d258f9e2fadec453",
@@ -5799,6 +5813,17 @@
       "suitePath": [
         "day-board.spec.ts",
         "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "f1c17e56d03862f173b0-905d80a7c6ed8583f235",
+      "file": "grand-assembly.spec.ts",
+      "title": "where the device asks for reduced motion a layout opens as placed, and plays for a press on Present or a link that names the show",
+      "suitePath": [
+        "grand-assembly.spec.ts",
+        "Grand Assembly behind ?assembly=accio"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

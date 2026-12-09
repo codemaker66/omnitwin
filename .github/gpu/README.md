@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 449 cases. Four hosted CPU shards execute
-444 cases; the five Twin performance cases execute on the existing RTX 4090
+The reviewed browser inventory has 450 cases. Four hosted CPU shards execute
+445 cases; the five Twin performance cases execute on the existing RTX 4090
 through WSL D3D12. The final hosted job reconciles every case against the
 reviewed inventory, including the original skips and expected failures.
 
@@ -259,6 +259,14 @@ keeps the keyboard while it sends, then hands it to the line saying who has the
 changes (`day-board.spec.ts`); this changes the inventory from 448 to 449 and
 the CPU partition from 443 to 444.
 
+On 9 December 2026 one ordinary case is admitted to the Grand Assembly's spec
+for a device that asks for reduced motion (T-820, Blake's choice of the day
+before), placed after the Day Board's what-changed admission: the layout
+opens as placed and no Skip appears, a double-click on Present plays the
+show, the Skip's first press ends it, and a link that names the show plays it
+as the layout opens (`grand-assembly.spec.ts`); this changes the inventory
+from 449 to 450 and the CPU partition from 444 to 445.
+
 On 22 November 2026 Blake chose the sentence first for the Day Board (T-753):
 the day's sentence heads it, the next action offers Take it, one line of counts
 filters the rooms, and each room is a card with its photograph, what it is
@@ -269,8 +277,8 @@ rooms one to a row no wider than the phone, each with a small square
 photograph, the next action held at the top, and a slot opened under its own
 room to its sheet (`day-board.spec.ts`). The other three Day Board cases keep
 their identities, and so does the case for what changed admitted on 7 December.
-The totals are unchanged. This admission merged after that one, so it is the
-sixty-second, placed after the what-changed case.
+The totals are unchanged. This admission merged after those of 7 and 9
+December, so it is the sixty-third, placed after the Grand Assembly's case.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

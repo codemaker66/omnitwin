@@ -91,7 +91,7 @@ import { HallOpeningHour } from "../grand-hall/HallOpeningHour.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useModelledGrandHall } from "../grand-hall/hall-space.js";
 import { usePlannerSurveyedRoom } from "../surveyed-room/use-planner-surveyed-room.js";
-import { assemblyMode } from "../../floor/assembly/flag.js";
+import { assemblyAskedByLink, assemblyMode } from "../../floor/assembly/flag.js";
 import { hasSeenLayout, useAssemblyRecall } from "../../floor/assembly/recall.js";
 import { AssemblyReplay } from "../../floor/assembly/AssemblyReplay.js";
 
@@ -322,6 +322,8 @@ export function PlannerScene({ inCanvas }: {
   // (flag.ts: `?assembly=accio` every time, `?assembly=off` never).
   const assemblyPlayMode = useMemo(() => (typeof window === "undefined" ? "off" : assemblyMode(window.location.search)), []);
   const assemblyAsked = assemblyPlayMode !== "off";
+  // This open's own link asks for the show: it plays even where the device asks for reduced motion (recall.ts).
+  const assemblyLinkAsks = useMemo(() => typeof window !== "undefined" && assemblyAskedByLink(window.location.search), []);
   const layoutLoading = useEditorStore((s) => s.isLoading);
   const layoutFurnished = useEditorStore((s) => s.objects.length > 0);
   const viewportWidth = usePlannerViewportWidth();
@@ -575,7 +577,7 @@ export function PlannerScene({ inCanvas }: {
   // Assembly to be on its stage (recall.ts): its code arriving, and the 3D view building the hall, which can hold a
   // slow device's page for seconds (T-742). A 3D view that could not start is no stage.
   const assemblyComing = assemblyMayPlay && !walkMode && space === null;
-  useAssemblyRecall(assemblyAsked, assemblyStage && !canvasUnavailable, assemblyElsewhere, assemblyComing, assemblyPlayMode === "always");
+  useAssemblyRecall(assemblyAsked, assemblyStage && !canvasUnavailable, assemblyElsewhere, assemblyComing, assemblyPlayMode === "always", assemblyLinkAsks);
   const hallSetting = useMemo(() => (typeof window === "undefined" ? "none" : hallSettingRequested(window.location.search)), []);
   // A capture that fails behind the drawn hall changes nothing on screen: the
   // camera and a walk of the drawn hall carry on.

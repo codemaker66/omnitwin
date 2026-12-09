@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The director in react-dom with R3F's hooks faked, as the cockpit scene suites do: useFrame hands its callback to
@@ -40,10 +40,11 @@ const { currentFurniturePresentation } = await import("../../presentation-channe
 const { ACCIO_CAMERA_LANDSCAPE } = await import("../accio.js");
 const { AssemblyReplay, REPLAY_SETTLE_MS } = await import("../AssemblyReplay.js");
 const { GrandAssembly } = await import("../GrandAssembly.js");
-const { requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../recall.js");
+const { holdRoomEmpty, requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../recall.js");
 const { grandHallDinner180 } = await import("../fixture.js");
+const { pressPlannerPresent } = await import("../../../components/editor/planner-present.js");
 
-// Three rounds of ten from the 180-seat dinner, as the e2e opens them.
+// Three rounds of twelve from the 180-seat dinner, as the e2e opens them.
 const SEATED = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
 const layout = grandHallDinner180().filter((item) => item.groupId !== null && SEATED.has(item.groupId));
 const FRAME = 1 / 60;
@@ -58,11 +59,27 @@ function control(): HTMLElement {
   return screen.getByRole("button");
 }
 
+/** An event that happened now, by the test's clock: a press is judged by its own time (recall.ts). */
+function now<E extends Event>(event: E): E {
+  Object.defineProperty(event, "timeStamp", { value: r3f.now });
+  return event;
+}
+
+/** A pointer going down: the window's capture listener sees it before anything else does. */
+function pressDown(target: HTMLElement): boolean {
+  return fireEvent(target, now(createEvent.pointerDown(target)));
+}
+
+/** The pointer letting go: its click is a pointer's (detail 1). */
+function pressUp(target: HTMLElement): void {
+  fireEvent(target, now(createEvent.pointerUp(target)));
+  fireEvent(target, now(createEvent.click(target, { detail: 1 })));
+}
+
 /** A real press: the window's capture listener sees its pointerdown before the control sees its click. */
 function press(target: HTMLElement): boolean {
-  const down = fireEvent.pointerDown(target);
-  fireEvent.pointerUp(target);
-  fireEvent.click(target);
+  const down = pressDown(target);
+  pressUp(target);
   return down;
 }
 
@@ -243,5 +260,172 @@ describe("the Grand Assembly's Skip, through the director", () => {
     expect(useAssemblyRecallStore.getState().active).toBe(true);
     press(canvas);
     expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+  });
+});
+
+/** A device that asks for reduced motion: Windows with Animation effects off, a phone with Reduce Motion on. */
+function asksForReducedMotion(): void {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
+    matches: query.includes("reduce"), media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+}
+
+/**
+ * The planner with the Assembly and its control, and an opening's request as recall.ts makes one: the room held
+ * empty, then the show announced; played through its empty beat. On a device that already asks for reduced motion
+ * recall.ts makes no such request for an opening nobody asked to see play, so `asked: false` under reduced motion
+ * here is a request made before the device asked: the director's second guard.
+ */
+function openLayoutOnStage(asked: boolean): void {
+  render(<><GrandAssembly onCamera={() => undefined} /><AssemblyReplay /></>);
+  act(() => { holdRoomEmpty(); });
+  expect(currentFurniturePresentation()).not.toBeNull();
+  act(() => { useAssemblyRecallStore.setState({ request: { nonce: 1, configId: "config-a", reason: "open", asked } }); });
+  for (let i = 0; i < 6; i += 1) frame(0.1);
+}
+
+describe("the Grand Assembly on a device that asks for reduced motion", () => {
+  it("lets a request made before the device asked for reduced motion go as placed: nothing plays unasked (the second guard)", () => {
+    asksForReducedMotion();
+    openLayoutOnStage(false);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: false });
+    expect(currentFurniturePresentation()).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("plays the whole show for a link that asks for it", () => {
+    asksForReducedMotion();
+    openLayoutOnStage(true);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: true });
+    expect(currentFurniturePresentation()).not.toBeNull();
+    // The whole show, not one frame of it: three rounds take seconds to fly in.
+    expect(playToRest()).toBeGreaterThan(120);
+  });
+
+  it("plays the whole show for a press on Present", () => {
+    asksForReducedMotion();
+    startShow();
+    expect(playToRest()).toBeGreaterThan(120);
+  });
+
+  it("ends the show there on the Skip's first press, which says so: it is never played on at speed", () => {
+    asksForReducedMotion();
+    startShow();
+    for (let i = 0; i < 30; i += 1) frame();
+    expect(control().textContent).toBe("Skip to the end");
+    press(control());
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, fast: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
+    const last = ACCIO_CAMERA_LANDSCAPE[ACCIO_CAMERA_LANDSCAPE.length - 1];
+    expect(r3f.camera?.position.toArray()).toEqual(last?.position);
+  });
+
+  it("ends the show there on the first press on the room, and keeps that press from the planner", () => {
+    asksForReducedMotion();
+    startShow();
+    const canvas = r3f.room?.querySelector("canvas");
+    if (canvas === null || canvas === undefined) throw new Error("no canvas");
+    expect(press(canvas)).toBe(false);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, fast: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
+  });
+
+  it("plays unasked where the device does not ask for reduced motion, as before", () => {
+    openLayoutOnStage(false);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: true });
+    expect(playToRest()).toBeGreaterThan(120);
+  });
+});
+
+/** The planner with the Assembly, its Skip and a Present wired as the command deck wires it. */
+function plannerWithPresent(): HTMLElement {
+  render(<>
+    <GrandAssembly onCamera={() => undefined} />
+    <AssemblyReplay />
+    <button type="button" onClick={(event) => { pressPlannerPresent(event.detail === 0, event.timeStamp); }}>Present</button>
+  </>);
+  return screen.getByRole("button", { name: "Present" });
+}
+
+describe("a press on Present, through the director", () => {
+  for (const reduced of [true, false]) {
+    const where = reduced ? "on a device that asks for reduced motion" : "where motion is allowed";
+    it(`plays the whole show for a double-click ${where}: its second click is the press that asked`, () => {
+      if (reduced) asksForReducedMotion();
+      const present = plannerWithPresent();
+      press(present);
+      expect(useAssemblyRecallStore.getState().request).toMatchObject({ reason: "replay" });
+      // 150 ms later, the second click of the same double-click.
+      for (let i = 0; i < 9; i += 1) frame();
+      press(present);
+      expect(useAssemblyRecallStore.getState()).toMatchObject({ active: true, fast: false });
+      // At its own pace, to its end.
+      expect(playToRest()).toBeGreaterThan(300);
+    });
+  }
+
+  it("takes a press as the Skip again once that double-click's moment has passed", () => {
+    asksForReducedMotion();
+    const present = plannerWithPresent();
+    press(present);
+    for (let i = 0; i < 5; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    press(present);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+  });
+
+  it("does not start the show again as a long press that ended it lets go", () => {
+    asksForReducedMotion();
+    const present = plannerWithPresent();
+    press(present);
+    for (let i = 0; i < 6; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    // A slow press on Present ends the show on its way down...
+    pressDown(present);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+    // ...and, held for longer than the Skip's settle, asks for nothing on its way up.
+    r3f.now += REPLAY_SETTLE_MS * 2;
+    pressUp(present);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+    expect(currentFurniturePresentation()).toBeNull();
+    // A new press plays it.
+    r3f.now += 100;
+    press(present);
+    expect(useAssemblyRecallStore.getState().request).toMatchObject({ reason: "replay" });
+  });
+});
+
+describe("a press on the room that ends with no click", () => {
+  it("lets the next tap through after a drag on the room during the show", () => {
+    const other = vi.fn();
+    render(<>
+      <GrandAssembly onCamera={() => undefined} />
+      <AssemblyReplay />
+      <button type="button" onClick={other}>Other</button>
+    </>);
+    act(() => { requestAssemblyReplay(); });
+    for (let i = 0; i < 6; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    const canvas = r3f.room?.querySelector("canvas");
+    if (canvas === null || canvas === undefined) throw new Error("no canvas");
+    // A finger goes down on the room and drags: the browser sends its pointerup, and no click.
+    pressDown(canvas);
+    fireEvent(canvas, now(createEvent.pointerUp(canvas)));
+    // The next tap, on a control outside the room, is the person's own.
+    press(screen.getByRole("button", { name: "Other" }));
+    expect(other).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a press on the room that the browser takes over (a scroll, a pinch): its release is the planner's own", () => {
+    startShow();
+    const canvas = r3f.room?.querySelector("canvas");
+    if (canvas === null || canvas === undefined) throw new Error("no canvas");
+    pressDown(canvas);
+    fireEvent(canvas, now(createEvent.pointerCancel(canvas)));
+    // Not swallowed: a dispatch answers false only when something prevented the event's default.
+    expect(fireEvent(canvas, now(createEvent.pointerUp(canvas)))).toBe(true);
   });
 });
