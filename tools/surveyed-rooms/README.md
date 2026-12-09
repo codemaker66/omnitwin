@@ -146,6 +146,82 @@ steps.
   stands on something of its own that is not the floor (the piano's steel trolley), hold each
   triangle to its own picture and to the survey's photographs before naming it, and leave what
   neither settles: the piano's note says what was named and what was left.
+  `rear` is for a thing that stands with its back to a wall, of which the scan holds the front
+  only: no station saw its back; of the halves of its sides by the wall the scan made too
+  little (in the shade, at a slant, or shut off), so that behind its front few centimetres the
+  mesh draws them caved in, in shards, or not at all; and its top, seen only at a slant, is
+  coarse and of uncertain height (the Saloon's loudspeaker, under its sideboard: the scan has
+  its top over its whole depth, 2.4 cm lower by the wall than at its front). The entry names one of
+  the thing's walls and two planes of that wall's frame: `cut`, where the scan's skin is still
+  whole and true, and `back`, where the thing's back stands. Behind the cut the thing's
+  triangles are cleared, each one that crosses it cut ON it and only its part before it kept.
+  What the kept part has in the cut's plane is the thing's outline there: the sides its
+  triangles have in the plane, each a side of the outline however short, two of them joined
+  where they share a corner of the mesh. Where the mesh has two corners for one (a scan repeats
+  a corner wherever its texture is cut), two runs of sides end on corners that no side joins.
+  Two such loose ends within 2 mm of each other are one place of the outline, and where they
+  stand apart a side of its own joins the two, so that no hairline runs back between them. A run
+  no longer than 2 mm between two such places (a strip of texture that tapers to nothing at the
+  cut) is walked through like any other: its two ends are never each other's, and the loose
+  ends tied to one another there (each within 2 mm of another, or the two ends of such a run;
+  no more than eight) are paired the way that joins most of them and bridges least. Two such
+  runs or more in a row at an END of the outline are refused: which of them runs on into
+  which is not told at that scale. So a
+  join is never longer than 2 mm, and nothing else is welded: corners that stand close along a
+  finely made curve stay the corners they are. An end of the outline that the scan left up to
+  5 cm above the floor is taken straight down to the floor's plane. That outline
+  is then carried straight back, square to the wall, to `back`: a flat strip on each of its
+  sides, which begins ON the scan's own corners in the cut's plane, and a fan that closes it in
+  the plane `back`, one triangle a side, meeting on the floor midway between the outline's two
+  feet. No underside is drawn. So the drawn part has no shape of its own: it is the thing's own
+  outline where the scan last saw it whole, and it begins without a step. (A plain box drawn to
+  measured planes was tried first on the Saloon's loudspeaker: at the cut its square rim stood
+  up to 2.3 cm outside the scan's own chamfered shoulders, a ledge that nobody surveyed.) The drawn
+  faces wear the picture the scan's skin has along the cut, drawn out: every drawn triangle reads
+  one line of the picture, on its own side's page. The step refuses a cut that does not meet the
+  thing's skin in one line that stands on the floor, and says which of these it found, by the
+  thing's id and the cut: nothing of the thing at the cut, or only sides of no length; a
+  triangle lying in the cut's own plane; a fork (three sides of the mesh at one corner; a loose
+  end within 2 mm of a corner of another part of the skin, with no other loose end by it; or
+  three runs that end at one place: a second skin of the mesh in the cut, a fold, or short
+  strips of texture in a row at the outline's end, which the refusal then names. A second
+  skin that only crosses the outline between its corners is told as pieces, or by the run one
+  way round); more than eight loose ends tied to one another; pieces (a hole in the skin where
+  the cut crosses it, two sheets that miss each other by more than 2 mm, or a second sheet in
+  the cut); a closed ring, or several, alone or beside
+  the line; an end under the floor's plane or more than 5 cm above it; two ends at one place
+  along the wall; a side that lies in the floor's own plane; and an outline that hangs over
+  itself. Seen from the middle of its foot, where the fan meets, the outline must run one way
+  round: up, over and down. A scan's skin wanders by millimetres, so a corner may stand back
+  from the way the outline has come round by 5 mm and no more (its distance from the line of
+  sight to the corner furthest round before it); there the fan lies over itself by that much,
+  and the record gives the most any corner stands back (`kink`). Further back is an overhang,
+  and is refused, whether it is one side or many short ones. Below its two measures (2 mm for
+  a join, 5 mm for a corner that stands back) the stage does not tell things apart: short runs
+  tied at one place between two seams are walked in the order that bridges least, which need
+  not be the skin's own; a part of the skin thinner than 2 mm whose two faces are each cut by
+  a seam (a fin, a fold) may be walked with its faces taken for each other; a second sheet
+  lying within 5 mm of the skin, seen from the middle of the foot, passes for the skin's own
+  wandering; and where two ways of pairing loose ends are equal to the last bit, the one taken
+  goes by the ends' places along the wall and then by the numbers of the mesh's corners (a
+  scan's order is fixed, so a build is the same each time). What the stage draws is then held
+  to the thing's own heights and to where the checker held the thing to the room: its boxes
+  and, for a mirrored thing, the reflection of the side of them its mirror keeps (the stage
+  comes after the mirror, so a mirrored thing's rear is drawn on both sides of its plane). A
+  thing before two walls whose outline, carried back, passes its second box's end is refused.
+  The stage comes after the mirror and the holes and
+  before the legs. What `rear` costs:
+  behind the cut the thing is no longer the scan's own triangles but its outline at the cut
+  carried back as far as `back` says. The scan knows nothing of how the thing's sides run
+  there, of where its back stands, or of what is on them, and neither the checker nor the step
+  can look: measure `back` on the photographs (the foot of a side, seen along the wall) and say
+  in the entry's note what it rests on. The record says so: the thing's `repair.rear` gives
+  the wall, the cut and the back, how many triangles were cleared and how many of those were
+  cut and kept in part, how many sides the outline has, how many of its ends were taken down to
+  the floor and how many joins were made, how far the corner that stands furthest back does
+  (`kink`, metres), where the outline stands (`u` along the wall and its `top`), and how many
+  triangles and corners were added. A thing without `rear` is built without the stage, and its
+  files and its record are what they were before there was such an entry.
   `legs` is for thin legs the scan drew badly: a few large triangles each, their sides smeared
   several centimetres deep, ending in ragged points at the floor (the Saloon's counter, whose
   legs are 2.4 cm wide at the floor). Each leg the entry lists is rebuilt below the thing's body
@@ -174,7 +250,11 @@ steps.
   under the body. A `d` taken at the foot of a leg that leans back leaves the top standing
   before the body with nothing above it (the Saloon's outer front leg, whose note has the
   numbers). `top` is the author's to hold under the thing's body: neither the checker nor the
-  step looks, and legs given a `top` above it are built up through it. A leg that stands in the
+  step looks, and legs given a `top` above it are built up through it. Set `top` clear of the
+  scan's own corners too, never at a height read off one of them: a corner counts as on a cut
+  only within a nanometre of it, and a scan's positions are rounded by tenths of a micrometre,
+  so a corner that stands above `top` by less than that has its triangle cut, and what stays is
+  a sliver that thin, counted among the triangles cut and kept in part. A leg that stands in the
   mirror's own plane (a middle leg) is not supported: its clear box lies across the plane and is
   refused, and given as its kept half it is built as two legs side by side. A mirrored thing
   lists the legs of the side its mirror keeps, and each is cleared and built again as its
@@ -203,7 +283,11 @@ steps.
   it, and its files and its record are what they were before there was such an entry.
   `check_room.py` holds the boxes to their walls and, together, to the outline (with the
   reflection of a mirror's kept side), the mirror's plane to its wall's box and each drop box to
-  the thing; and a thing's `legs` to each other and to the thing: the wall they name one of the
+  the thing; a thing's `rear` to the thing: the wall it names one of the thing's, `back` behind
+  `cut`, the cut inside the thing's box on that wall and the back no nearer the wall than the box
+  begins, the thing's heights beginning at the floor, and no `legs` beside it (whether what is
+  drawn stays inside the thing's other boxes is the step's to tell, on the mesh);
+  and a thing's `legs` to each other and to the thing: the wall they name one of the
   thing's, `clearBelow` under `top` and `top` inside the thing's heights, no width over 0.3 m,
   the template one of the legs listed with its heights in order between the floor and `top`,
   each leg inside its own clear box, each clear box inside the thing's boxes and on the side
@@ -434,7 +518,7 @@ everything a reader needs to place the published files, and more that it drops.
 | `ceiling` | `extent` (the outline's bounding box, which the ceiling view covers exactly), `orientation`, `files` largest first, and `relief` (`file`, `id`, `reference`, `heightRange`, `ppm`, `convention`) where there is one | `survey.outputs.ceiling`, `survey.ceilingRelief` |
 | `floor` | `extent`, `orientation`, `files` largest first | `survey.outputs.floor`, `survey.floorPhoto` |
 | `detail` | `folder`, `texelMetres`, `tileTexels`, `gutterTexels`, `tiles` (a count), `totalBytes`, and `index`: the tiles' index (`file`, inside the folder, with its `bytes` and `sha256`) | `survey.outputs.detail`, `detail/index.json` |
-| `things[]` | only for a room whose config has `things`, one per thing in the config's order: `id`, `name`, `mesh` and `picture` (two names in `files`), `vertices`, `triangles`, `bounds` (`min` and `max`, each x y z in the planner frame: the mesh's own bounding box), `source` (`"scan-mesh"`) and `repair` (what the mirror and the hole closing did and, for a thing whose config has `legs`, what the rebuilding of its legs did: without that key its legs are the scan's own) | `things`, `proj/things.json` |
+| `things[]` | only for a room whose config has `things`, one per thing in the config's order: `id`, `name`, `mesh` and `picture` (two names in `files`), `vertices`, `triangles`, `bounds` (`min` and `max`, each x y z in the planner frame: the mesh's own bounding box), `source` (`"scan-mesh"`) and `repair` (what the mirror and the hole closing did; for a thing whose config has `rear`, what the drawing of its rear did, and for one whose config has `legs`, what the rebuilding of its legs did: without those keys its rear and its legs are the scan's own) | `things`, `proj/things.json` |
 | `files` | every published file in the room's folder: `bytes`, `sha256` | the files in `proj/` |
 | `openings[]`, `glassScan` | each window's glazing and glass planes; what the scan said about them | the config, `build/glass.json` |
 | `configSha256`, `methodRevision`, `tools`, `linkedInputs` | the config the files were built from, the method's revision, the tools' commit and the meshoptimizer behind each GHR1 file, the inputs taken from another work directory (`linkedInputs`: name relative to the work directory, `how` it was linked, and its `sha256` where `build/linked.json` has one; never the tree it came from) | `build/linked.json` |
@@ -527,7 +611,8 @@ room that publishes its record, the build's own check also refuses a config with
 Raise it by one whenever a room's published files are built again in place after its set has
 been listed on the web: the reader asks for every file at the revision its registry gives, so a
 browser never pairs a new record with a file it kept from the old one, and the registry's entry
-is raised with the set (the Saloon's is 2 since its counter's legs were rebuilt).
+is raised with the set (the Saloon's is 3: raised when its counter's legs were rebuilt, and again
+when its loudspeaker's rear was drawn).
 The proof that the reader takes a real record is its own parser run over it: see Proofs.
 
 `SURVEYED_ROOMS_TEST_DEPTH_SIZE` (tests only) shrinks the depth maps (gate B21);
@@ -609,7 +694,9 @@ From 29 November to 3 December 2026 three more rectangles took a second mark off
 loudspeaker that stood under the sideboard, with its cable. They are gone. The loudspeaker had
 been left out of the room on this work's own reading; the founder was asked on 3 December and
 answered that it is kept, so it is a thing (its note in the config) and the floor is as scanned
-round it. Measured with the floor step's own function on the flattened floor of the room's
+round it. On 6 December the founder chose to have its unseen back and sides drawn: its `rear`
+entry does that from the set's revision 3, and the entry's note has the measurements and what
+is not known. Measured with the floor step's own function on the flattened floor of the room's
 seventh build, which was made before any floor patch, in memory: the three edits that stay change
 11,850 of the floor's 1.3 million texels, all between x 5.03 and 6.08 and z -1.55 and -0.62; the
 six changed 17,569; and the 5,719 between the two all lie in the three rectangles taken out (x 5.40
@@ -1106,15 +1193,20 @@ the record's `things` block is then read against those files (counts, bounds, th
 refusals of the mesh), a room without things has no such key, twenty-three spoiled blocks are each
 refused, and a publish is refused, with nothing copied, when a thing's file, the config's entry or
 the report is not what the step left. The Saloon's loudspeaker stands under its counter, so its
-stand-in box lies in the counter's own box: the counter's first drop box leaves it to the thing it
-is. The counter's stand-in also holds the face its legs take
+stand-in lies in the counter's own box: the counter's first drop box leaves it to the thing it
+is. Its rear is drawn, so its stand-in is a cabinet that stands on the floor across its cut (a
+front, two sides and a top, no back), and the record's `repair.rear` is read against what the
+step did there. The counter's stand-in also holds the face its legs take
 their picture from (a board that wears a made-up picture laid flat, since a template without
 one is refused), so the step rebuilds them there, and the record's `repair.legs` is read
-against what it did (the piano's and the loudspeaker's `repair` have no such key). T0 also holds
+against what it did (the piano's and the loudspeaker's `repair` have no such key, and only the
+loudspeaker's has `rear`). T0 also holds
 the config's `things`
 to the room (`CheckRoom`: each refusal of the schema and of the checker by its own words, a box
 that a wall of the outline runs through though all its corners are inside, the reflection of a
-mirror's kept side; and a thing's `legs`: each refusal by its own words on the Saloon's counter,
+mirror's kept side; a thing's `rear`: each refusal by its own words on the Saloon's loudspeaker,
+its counter with its legs refused one, and the checker's line and the plan's row for it;
+and a thing's `legs`: each refusal by its own words on the Saloon's counter,
 on a thing before two walls a leg held in plan to both its boxes and to a mirror on its
 other wall, and on both two legs that stand in one another at the floor, at `top`, at both,
 or between the two alone (one that crosses another, and one that leans past it and never
@@ -1153,6 +1245,18 @@ at one of the legs' heights alone, each not one flat picture, with the limit of 
 face held through the picture's scale; and no picture at all; and through the build,
 the legs last, the mirror's and the holes' own counts unchanged, no cap at the floor, the second
 side's legs the first's reflections, and a thing without `legs` built without the stage); the
+rear (a cabinet's outline at the cut read off its sheets, stood on the floor and carried back:
+the scan's own part as the clear left it to the last bit, each strip on the scan's own corners
+and on copies that keep their place and their picture, the fan on copies of its own, every
+drawn face outwards, the whole closed but along the floor; an outline with shoulders and a
+leaning side kept corner for corner, whichever way round the scan's triangles run; a cut
+through the mesh's own corners, which cuts nothing; two sheets whose edges miss each other by
+0.4 mm joined by a side of their own, whichever way it runs, and the whole closed behind the
+cut; each of the step's refusals: nothing at
+the cut, a triangle in its plane, a fork, pieces, a ring alone and beside the line, an end
+short of the floor or under it, two ends at one place, an outline that hangs over itself or
+lies along the floor; and through the build, after the holes and before the legs, the stages
+before it unchanged, and a thing without `rear` built without the stage); the
 pages packed side by side with v up, each in a gutter
 of its own edge and holding only the thing's own texels; the mesh file
 written and read back, with each of the reader's refusals and a mesh of no corners or no
@@ -1162,7 +1266,11 @@ legs: four legs in the file where the config puts them, the report's `repair.leg
 row for four legs, for two and for one, a publish
 that carries it and refuses a config whose leg has moved, the same bytes again, the same two
 files from a template's leg written as `0.0`, and a template
-the scan has no face for refused with no report left.
+the scan has no face for refused with no report left. And on a cabinet with its back to the
+wall: its rear in the file where the config puts the cut and the back, a shard the scan had
+behind the cut gone, the report's `repair.rear`, the plan's row, a publish that carries it and
+refuses a config whose back has moved, the same bytes again, and a cut that crosses one
+upright sheet alone refused with no report left.
 
 T1 also covers the floor patch's function on made-up floors (`test_units.Floor`): inside the
 rectangle less its feather the result is the source's texels exactly, at 100, 120 and 20 texels a
