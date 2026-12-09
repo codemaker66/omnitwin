@@ -82,6 +82,8 @@ import type {
 import { useSelectionStore } from "./selection-store.js";
 import { postPlacementNotice } from "./placement-notice-store.js";
 import { useCockpitStore } from "./cockpit-store.js";
+import { useShareStore } from "./share-store.js";
+import { useLightingRigStore } from "./lighting-rig-store.js";
 import { useActionLogStore } from "./action-log-store.js";
 import { createActionEmitter } from "../lib/action-log.js";
 import { plannerActionContext } from "./planner-action-log.js";
@@ -548,6 +550,35 @@ const yieldedIds = new Set<string>();
  * delta review R7).
  */
 const healedCopies = new Map<string, string>();
+
+/**
+ * Pieces that have gone on under another id in the open configuration: a save
+ * gives each new placement the id the server chose, "Keep mine" gives a piece
+ * their version deleted a fresh local id, and a healed copy takes its own id
+ * back. Words typed for a piece under its old id and not yet written (the
+ * note and dressing fields) follow it to the new one instead of being lost
+ * (audit editor-save-5). Scoped to the configuration session it was made in.
+ */
+let renamedPieces: { readonly session: number; readonly ids: Map<string, string> } = { session: -1, ids: new Map() };
+
+function recordRenames(renames: ReadonlyMap<string, string>): void {
+  if (renames.size === 0) return;
+  if (renamedPieces.session !== configurationSession) renamedPieces = { session: configurationSession, ids: new Map() };
+  for (const [from, to] of renames) renamedPieces.ids.set(from, to);
+}
+
+/** The id a piece once known as `id` goes by now in the open configuration; `id` itself when it was never renamed. */
+export function currentPieceId(id: string): string {
+  if (renamedPieces.session !== configurationSession) return id;
+  let current = id;
+  // Each rename is followed once at most, so a chain can never loop.
+  for (let step = 0; step < renamedPieces.ids.size; step += 1) {
+    const next = renamedPieces.ids.get(current);
+    if (next === undefined || next === id) break;
+    current = next;
+  }
+  return current;
+}
 
 /** Hooks are present only while in the live room. */
 export function setEditorLiveHooks(hooks: EditorLiveHooks | null): void {
@@ -1692,6 +1723,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         return { ...object, id: localId };
       });
       yieldedIds.clear();
+      recordRenames(rekeyed);
       const selection = useSelectionStore.getState();
       if ([...selection.selectedIds].some((id) => rekeyed.has(id))) {
         selection.selectMultiple([...selection.selectedIds].map((id) => rekeyed.get(id) ?? id));
@@ -2036,6 +2068,7 @@ function putBackHeldNotePieces(): boolean {
     ...inserted,
   ];
   if (returning.size > 0) {
+    recordRenames(returning);
     const selection = useSelectionStore.getState();
     if ([...selection.selectedIds].some((id) => returning.has(id))) {
       selection.selectMultiple([...selection.selectedIds].map((id) => returning.get(id) ?? id));
@@ -2408,6 +2441,7 @@ async function saveDocument(
     const placedIds = placedIdsOf(objects, saved.objects);
     const aligned = placedIds !== null;
     const idMap = placedIds ?? new Map<string, string>();
+    recordRenames(idMap);
     // The user may have kept editing while the request was in flight —
     // remap the latest state, not the snapshot captured before the await.
     const latest = get();
@@ -2628,6 +2662,7 @@ function adoptAsSaved(theirs: configApi.Configuration, sent: readonly EditorObje
   const serverObjects = (theirs.objects ?? []).map(placedObjectToEditor);
   const idMap = matchSavedLayout(sent, serverObjects, (id) => EDITOR_HISTORY_IDS.isLocalId(id));
   if (idMap === null || session !== configurationSession) return false;
+  recordRenames(idMap);
   const latest = useEditorStore.getState();
   const selection = useSelectionStore.getState();
   if ([...selection.selectedIds].some((id) => idMap.has(id))) {
@@ -2840,8 +2875,16 @@ useEditorStore.subscribe((state, previous) => {
   // View changes, failed loads, same-config reloads and furniture history must
   // preserve it; a different committed draft must not inherit the old target.
   // (Keeping unsaved work on this device happens inside set: deriveSaveFacts.)
+  // So do the Share lens's inputs and last link: one client's event title,
+  // message and proposal link never reach the next layout opened in this tab
+  // (audit editor-cockpit-2-1, web-lib-state-6). The lighting rig is saved
+  // nowhere and every plan opens with an empty one: a rig put in for one
+  // layout never feeds the lenses that read the rig (Lighting, Costs, Power,
+  // Rigging, Ops) on the next one.
   if (state.configId !== previous.configId) {
     useCockpitStore.getState().setPlannedGuestCount(null);
+    useShareStore.getState().reset();
+    useLightingRigStore.getState().startNewLayout();
   }
 });
 

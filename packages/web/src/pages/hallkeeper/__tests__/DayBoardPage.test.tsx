@@ -2859,6 +2859,39 @@ describe("DayBoardPage: the building", () => {
     await waitFor(() => { expect(screen.queryByRole("group", { name: /^Last night’s lock-up, / })).toBeNull(); });
     expect(screen.getByText("Last night’s lock-up is done.")).toBeTruthy();
   });
+
+  it("says last night's lock-up is done in the commit that takes its list away, even when React yields between its tasks as on a busy machine", async () => {
+    const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+    vi.setSystemTime(wallInputToMs(`${today}T05:00`, "Europe/London") ?? Date.now());
+    const lastNight = new Date(Date.parse(`${today}T12:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    checksApi.get.mockImplementation((_venueId, shown) => Promise.resolve(shown === lastNight
+      ? { day: shown, opening: [], lockup: [{ id: KEYS, kind: "lockup", label: "Keys in the safe", retired: false, mark: null }] }
+      : { day: shown, opening: [], lockup: [] }));
+    checksApi.mark.mockImplementation(() => Promise.resolve({
+      id: KEYS, kind: "lockup", label: "Keys in the safe", retired: false, mark: { doneAt: new Date().toISOString(), doneByUserId: null, doneByName: "Elaine" },
+    }));
+    renderBoard();
+    await line(`Open by ${at(tonight(18))} · Lock up after ${at(tonight(22))} · last night’s lock-up 0 of 1`);
+    fireEvent.click(screen.getByText("The building"));
+    const list = screen.getByRole("group", { name: /^Last night’s lock-up, / });
+    // Whether the board says so the first moment anything outside React can see last night's list gone.
+    let saidWhenGone: boolean | undefined;
+    const watcher = new MutationObserver(() => {
+      if (saidWhenGone === undefined && !document.contains(list)) saidWhenGone = screen.queryByText("Last night’s lock-up is done.") !== null;
+    });
+    watcher.observe(document.body, { childList: true, subtree: true });
+    const restore = schedulerYieldingEveryTask();
+    try {
+      fireEvent.click(within(list).getByRole("checkbox", { name: "Keys in the safe" }));
+      await waitFor(() => { expect(screen.queryByRole("group", { name: /^Last night’s lock-up, / })).toBeNull(); });
+    } finally {
+      restore();
+      watcher.disconnect();
+    }
+    expect(saidWhenGone).toBe(true);
+    expect(screen.getByText("Last night’s lock-up is done.")).toBeTruthy();
+  });
 });
 
 describe("DayBoardPage: who comes to the building", () => {
@@ -3020,8 +3053,9 @@ describe("DayBoardPage: who comes to the building", () => {
     expect(arrivalsApi.listBooking.mock.calls.length).toBe(bookingReads);
     const words = "Dinner is no longer on this day, so the change to Govan Hire was not saved.";
     const said = await screen.findByText((_, element) => element?.tagName === "P" && element.textContent === words);
-    // Announced by the notices' live region; the keyboard is on its OK, which the words describe.
-    expect(screen.getAllByRole("status").some((element) => element.textContent === words)).toBe(true);
+    // Announced by the notices' live region, which takes its words a tick after it is
+    // emptied, so a repeat is still announced; the keyboard is on its OK, which the words describe.
+    await waitFor(() => { expect(screen.getAllByRole("status").some((element) => element.textContent === words)).toBe(true); });
     const box = said.closest(".dayboard-moved-off");
     if (!(box instanceof HTMLElement)) throw new Error("expected the notice");
     const ok = within(box).getByRole("button", { name: "OK" });

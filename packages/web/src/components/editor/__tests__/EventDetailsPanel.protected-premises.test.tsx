@@ -116,8 +116,16 @@ describe("Martyn's Law readiness in event details", () => {
     const dialog = await openPanel();
     fireEvent.click(within(dialog).getByRole("button", { name: "+ Add Martyn's Law readiness" }));
     fireEvent.change(within(dialog).getByLabelText("Responsible person"), { target: { value: "   " } });
+    // Nothing else changed, so there is nothing to write at all.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(patchMock).not.toHaveBeenCalled();
+
+    // Saved beside a real edit, the empty block still adds no key.
+    fireEvent.change(screen.getByDisplayValue("Old text"), { target: { value: "New text" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    expect(lastSentInstructions()["specialInstructions"]).toBe("New text");
     expect("protectedPremises" in lastSentInstructions()).toBe(false);
   });
 
