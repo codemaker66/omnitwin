@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
+import { getAuthToken } from "../../api/client.js";
 import {
   ackProgress,
   enqueueProgress,
@@ -33,6 +34,7 @@ const CONFIG_B = "00000000-0000-4000-8000-00000000000b";
 const ROW_KEY = "furniture|Centre|Round table|0";
 const OTHER_ROW_KEY = "furniture|Centre|Lectern|0";
 const ONE_PENDING = "1 offline edit pending sync";
+const SIGN_IN_AGAIN = "Sign in again to send these.";
 
 function sheet(configId: string, name: string): HallkeeperSheetV2 {
   return HallkeeperSheetV2Schema.parse({
@@ -90,11 +92,12 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
 /**
  * The API, as far as ticks go. A write the server takes sets the row and
  * answers 200; `onWrite` and `onRead` may answer otherwise (a 503, a held
- * reply) for the nth write or read.
+ * reply) for the nth write or read. Each is told the request's Authorization
+ * header, or null when it carried none.
  */
 function serve(handlers: {
-  readonly onWrite?: (write: Write, nth: number) => Answer | Promise<Answer>;
-  readonly onRead?: (configId: string, nth: number) => Answer | Promise<Answer>;
+  readonly onWrite?: (write: Write, nth: number, authorization: string | null) => Answer | Promise<Answer>;
+  readonly onRead?: (configId: string, nth: number, authorization: string | null) => Answer | Promise<Answer>;
 } = {}): VenueServer {
   const ticks = new Set<string>();
   const writes: Write[] = [];
@@ -114,18 +117,19 @@ function serve(handlers: {
     if (configId === undefined) throw new Error(`Unexpected request: ${url}`);
     if (url.endsWith("/v2")) return json(sheet(configId, configId === CONFIG_A ? "First dinner" : "Second dinner"));
     if (!url.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
+    const authorization = new Headers(init?.headers).get("Authorization");
     if (init?.method === "PATCH") {
       const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean };
       const write: Write = { configId, rowKey: body.rowKey, checked: body.checked };
       writes.push(write);
-      const answer = await (handlers.onWrite?.(write, writes.length) ?? "take");
+      const answer = await (handlers.onWrite?.(write, writes.length, authorization) ?? "take");
       if (answer !== "take") return answer;
       if (write.checked) ticks.add(key(configId, write.rowKey));
       else ticks.delete(key(configId, write.rowKey));
       return json({ configId, eventId: null, rowKey: write.rowKey, checked: write.checked });
     }
     reads += 1;
-    const answer = await (handlers.onRead?.(configId, reads) ?? "take");
+    const answer = await (handlers.onRead?.(configId, reads, authorization) ?? "take");
     if (answer !== "take") return answer;
     return json({ configId, eventId: null, linkedEvents: 0, checked: checkedOf(configId) });
   }));
@@ -193,6 +197,7 @@ afterEach(async () => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.mocked(getAuthToken).mockResolvedValue(null);
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
 });
 
@@ -536,5 +541,129 @@ describe("ticks still waiting to be sent stand on the sheet", () => {
     await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
     await settle();
     expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+// A 401 says the hallkeeper's session has ended, not that the tick is wrong:
+// a queued tick is kept until it is sent, and only a refusal that can never
+// change takes it off the device.
+describe("a queued tick outlasts a session that has ended", () => {
+  const expired = (): Response => new Response(JSON.stringify({ error: "Invalid or expired token", code: "UNAUTHORIZED" }), { status: 401 });
+
+  it("keeps a queued tick the server answers 401, and sends it under whoever signs in next", async () => {
+    // Ticked on an earlier visit with no signal. The session has ended since,
+    // so every write is answered 401; the read of the shared checks is let
+    // through, as one made just before the token lapsed would be.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    let signedIn = false;
+    const server = serve({ onWrite: () => (signedIn ? "take" : expired()) });
+    mount();
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    await settle();
+
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true }),
+    ]);
+    expect((await row(true)).getAttribute("aria-checked")).toBe("true");
+    // Beside the count, the one thing that will send it.
+    const badge = screen.getByRole("status", { name: `${ONE_PENDING}. ${SIGN_IN_AGAIN}` });
+    expect(badge.textContent).toContain(SIGN_IN_AGAIN);
+
+    signedIn = true;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await queueIsEmpty();
+    expect(server.ticked(CONFIG_A)).toBe(true);
+    await waitFor(() => { expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull(); });
+  });
+
+  it("asks for a sign-in only while the last sync was refused for an ended session", async () => {
+    // A tick waits behind a server that is down: the badge says it will go
+    // when the connection returns, and asks nobody to sign in.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    let ended = false;
+    let down = true;
+    const server = serve({
+      onRead: () => (ended ? expired() : "take"),
+      onWrite: () => (ended ? expired() : down ? unavailable() : "take"),
+    });
+    mount();
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    await settle();
+    expect(screen.getByRole("status", { name: ONE_PENDING }).textContent).toContain("will sync when the connection returns");
+    expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+
+    // The session ends: the next sync's read of the shared checks is answered 401.
+    ended = true;
+    const readsBefore = server.reads();
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(server.reads()).toBeGreaterThan(readsBefore); });
+    expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
+    expect(screen.queryByText("will sync when the connection returns")).toBeNull();
+    expect(await listPendingProgress()).toHaveLength(1);
+
+    // Someone signs in and the server is back: the tick goes and the line with it.
+    ended = false;
+    down = false;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await queueIsEmpty();
+    expect(server.ticked(CONFIG_A)).toBe(true);
+    await waitFor(() => { expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull(); });
+  });
+
+  it("stops asking for a sign-in once a later sync gets any other answer, while the tick still waits", async () => {
+    // The first sync's read is refused for an ended session. The session
+    // comes back without a reload, and the next sync meets a server that is
+    // down: the tick still waits, and it waits for the connection again.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    let ended = true;
+    const server = serve({
+      onRead: () => (ended ? expired() : "take"),
+      onWrite: () => unavailable(),
+    });
+    mount();
+    expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
+
+    ended = false;
+    const writesBefore = server.writes.length;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(server.writes.length).toBeGreaterThan(writesBefore); });
+    await settle();
+    expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+    expect(await listPendingProgress()).toHaveLength(1);
+    expect(screen.getByRole("status", { name: ONE_PENDING }).textContent).toContain("will sync when the connection returns");
+  });
+
+  it("asks for a fresh token for each queued tick, so one that lapses part-way through a sync costs nothing", async () => {
+    // Two ticks wait. The session's token lapses once the first has landed,
+    // and the session then hands out a fresh one, as Clerk renews it.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    let liveToken = "token-1";
+    vi.mocked(getAuthToken).mockImplementation(() => Promise.resolve(liveToken));
+    const server = serve({
+      onWrite: (_write, nth, authorization) => {
+        if (authorization !== `Bearer ${liveToken}`) return expired();
+        if (nth === 1) liveToken = "token-2";
+        return "take";
+      },
+    });
+    mount();
+    await queueIsEmpty();
+
+    // Both landed in the one sync, each sent once.
+    expect(server.writes).toHaveLength(2);
+    expect(server.ticked(CONFIG_A, ROW_KEY)).toBe(true);
+    expect(server.ticked(CONFIG_A, OTHER_ROW_KEY)).toBe(true);
+  });
+
+  it("takes a tap the server answers 401 back at once, as before, and queues nothing", async () => {
+    // A tap made after the session ended is not kept for later: the
+    // hallkeeper is told it was not saved, as the Day Board tells them.
+    serve({ onWrite: () => expired() });
+    mount();
+    fireEvent.click(await row(false));
+    await screen.findByText("That check could not be saved. Your previous check has been restored; please try again.");
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+    expect(await listPendingProgress()).toEqual([]);
   });
 });
