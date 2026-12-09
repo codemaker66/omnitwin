@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { ACTION_LOG_MAX_BATCH, ACTION_MAX_DEPTH } from "@omnitwin/types";
+import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, ACTION_MAX_DEPTH } from "@omnitwin/types";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -134,6 +134,14 @@ describe("action-log routes: ingestion bounds run before any db touch", () => {
         '{"batchId":"0d4d0b6e-3a63-4a5d-9c1e-2f6b8a7c5d4e","revision":3,"actions":[{"id":"6f9619ff-8b86-4d01-b42d-00cf4fc964ff","actor":{"kind":"operator"},"intent":"object.place","payload":{"__proto__":{"polluted":true}},"inverse":null,"provenance":{"surface":"planner"},"ts":"2026-07-18T10:00:00.000Z"}]}',
     });
     expect(polluted.statusCode).toBe(400);
+  });
+
+  it("takes every batch the planner packs: its request budget sits under this server's body limit", () => {
+    // The planner packs its batches to ACTION_LOG_MAX_REQUEST_BYTES and the
+    // per-action cap is the same figure, so a body limit lowered below it
+    // would refuse whole batches the planner believes it may send.
+    expect(ACTION_MAX_BYTES).toBe(ACTION_LOG_MAX_REQUEST_BYTES);
+    expect(ACTION_LOG_MAX_REQUEST_BYTES).toBeLessThan(server.initialConfig.bodyLimit);
   });
 
   it("bounds the read query (limit and cursor)", async () => {

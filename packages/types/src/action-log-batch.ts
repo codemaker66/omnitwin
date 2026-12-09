@@ -13,11 +13,18 @@ import { ActionSchema, JsonValueSchema } from "./action.js";
 // ---------------------------------------------------------------------------
 
 export const ACTION_LOG_MAX_BATCH = 500;
-/** Per action, JSON-serialized length of the whole envelope. Note the
- *  nominal batch ceiling (500 × 64 KiB) exceeds the API server's 2 MB
- *  bodyLimit — Fastify 413s first. The caps here are per-action semantic
- *  bounds; real batches (typical actions ≪ 1 KiB) sit far below both. */
-export const ACTION_MAX_BYTES = 64 * 1024;
+/** The most one batch's JSON body may weigh, in UTF-8 bytes, as the planner
+ *  sends it: under the API server's 2,000,000-byte bodyLimit (index.ts) with
+ *  room to spare, so a batch the planner packs is never refused for its size.
+ *  The planner's sender packs its batches to this. */
+export const ACTION_LOG_MAX_REQUEST_BYTES = 1_900_000;
+/** Per action, JSON-serialized length of the whole envelope. One gesture
+ *  records every piece it touched, both ways: Lay out for 90 guests is one
+ *  action of about 89 kB (9 rounds and 90 chairs), a fill over the room's
+ *  most rounds about 340 kB. An action is refused for its size only when it
+ *  could not travel even alone in one request. What one request can store
+ *  stays bounded by the bodyLimit however it is split into actions. */
+export const ACTION_MAX_BYTES = ACTION_LOG_MAX_REQUEST_BYTES;
 /** Nesting depth of the whole envelope (payload sits at depth 2). */
 export const ACTION_MAX_DEPTH = 32;
 
