@@ -225,7 +225,7 @@ async function readBrief(queueDir: string, id: string): Promise<Task> {
   return parseTask(await readFile(file, "utf8"), file);
 }
 
-/** Frees a reservation (release line first, R7): back to waiting, or to failed when this spends the last attempt. */
+/** Frees a reservation (release line first): back to waiting, or to failed when this spends the last attempt. */
 async function giveBack(job: JobState, deps: StepDeps, now: Date, note: string, spendsAttempt: boolean): Promise<JobState> {
   if (job.pot === null || job.cycle === null) throw new Error(`job ${job.id} holds no reservation to give back`);
   await appendLedger(deps.ledgerFile, { v: 2, kind: "release", ts: iso(now), pot: job.pot, cycle: job.cycle, job: job.id });
@@ -240,7 +240,7 @@ async function giveBack(job: JobState, deps: StepDeps, now: Date, note: string, 
 
 /**
  * Waiting to reserved. The reserve line is written first: a crash before the
- * save leaves a reserve that the job's next reserve supersedes (R19), never a
+ * save leaves a reserve that the job's next reserve supersedes, never a
  * job holding a pot the ledger does not know about. The pot is chosen as if
  * that dead reserve were gone, since this reserve replaces it; a reserve made
  * before the job was admitted is an earlier job's of the same id, and is
@@ -269,7 +269,7 @@ export async function reserveStep(
 }
 
 /**
- * Reserved to building, never making a second session (R25): a job with a
+ * Reserved to building, never making a second session: a job with a
  * session id moves on; a job that may already have one (a start began, or the
  * reservation is ten minutes old) is looked up by its metadata and its start's
  * run id, and never created for; only a fresh job creates, after saving
@@ -428,7 +428,7 @@ async function bookExtra(
  * Sessions that name the job but are not the one its start made (an earlier
  * start's, showing up late, or any without this start's run id): each is
  * stopped (the launcher's stop: interrupted, a few status reads, archived) and
- * settled once (R26, by its session id) at the highest of its listed figure,
+ * settled once (by its session id) at the highest of its listed figure,
  * the job's whole budget and the session's own budget where the platform
  * reports one (as the sweep books), as not known. None is ever followed.
  * `followed` is the session the job follows, or null when none carries this
@@ -461,7 +461,7 @@ async function stopExtraSessions(
 }
 
 /**
- * Looks for the session this job's start may have made (R25 b), by the
+ * Looks for the session this job's start may have made, by the
  * metadata every start puts on it: lane "shift", this job, and this start's run
  * id. Only that session is adopted. Every other unsettled session that names
  * the job (an earlier start's, showing up late) is stopped and settled, never
@@ -507,7 +507,7 @@ async function lookForSession(job: JobState, pot: Pot, cycle: string, deps: Step
  * leaves the job reserved on disk, still holding its start's run id, with no
  * reservation open in the ledger. Before such a job adopts a session, its
  * whole budget is reserved again in its own pot and cycle (a reserve
- * supersedes any other the job holds, R19), so the session never runs
+ * supersedes any other the job holds), so the session never runs
  * uncounted against the pot or the day; collect's settle closes it.
  */
 async function reserveAgainIfReleased(job: JobState, pot: Pot, cycle: string, sessionId: string, deps: StepDeps, now: Date): Promise<void> {
@@ -590,7 +590,7 @@ async function startFresh(job: JobState, pot: Pot, deps: StepDeps, now: Date): P
       log: (line) => {
         deps.log(line);
       },
-      // An unclear create is looked for on the next tick (R25 b), never waited on here.
+      // An unclear create is looked for on the next tick, never waited on here.
       lookUpAfterUnclearCreate: false,
     }));
   } catch (error) {
@@ -708,7 +708,7 @@ export function costOf(
 }
 
 /**
- * R26: one settle per session, so a crash after the settle and before the
+ * One settle per session, so a crash after the settle and before the
  * job's save cannot settle twice. Returns what the ledger books for the
  * session: the existing settle's figure on a retried collect, so the job and
  * result.json never disagree with the ledger.
@@ -798,7 +798,7 @@ const NO_BASE_REVIEW = "the job holds no base commit, so its patches cannot be r
  * run it could not read because a fetch failed. Unless the verdict is already
  * decided without the review (the defect is gone), such a rejection throws an
  * outside failure instead: the job stays collected and the next tick tries
- * again (R6), so a passing network fault never throws a paid run out.
+ * again, so a passing network fault never throws a paid run out.
  */
 async function reviewOf(job: JobState, task: Task, result: SessionRunResult, deps: StepDeps, defectGone: boolean): Promise<Review> {
   if (job.baseSha === null) return { verdict: "rejected", reasons: [NO_BASE_REVIEW], flags: [], changed: [], patches: [], diffFile: null, repositoryUnreachable: false };
@@ -832,7 +832,7 @@ async function reviewOf(job: JobState, task: Task, result: SessionRunResult, dep
  * stays open, and the next tick collects again. The session is stopped even
  * when its history cannot be read; a history that
  * still cannot be read ten minutes after the interrupt, for any reason but an
- * outside failure (R6), is booked at the whole budget and thrown out.
+ * outside failure, is booked at the whole budget and thrown out.
  * Patches that change a path in a sensitive area raise the job to sensitive
  * (held), never the other way.
  */
@@ -910,7 +910,7 @@ export async function collectStep(job: JobState, deps: StepDeps): Promise<JobSta
 
 /**
  * A session whose history still cannot be read ten minutes after its
- * interrupt, and which collect has stopped: booked once (R26) at its listed
+ * interrupt, and which collect has stopped: booked once at its listed
  * figure or the whole budget, whichever is higher, as not known, and thrown
  * out, since nothing it returned can be checked against its history.
  */

@@ -235,7 +235,7 @@ describe("runFramesTrial's exits (no key, no network)", () => {
     expect(await readdir(frameFolder)).toEqual([good]);
   });
 
-  it("keeps the session booked at the platform's figure when the frames cannot be listed after the settle, and says the frames were not brought back (the review's N5)", async () => {
+  it("keeps the session booked at the platform's figure when the frames cannot be listed after the settle, and says the frames were not brought back", async () => {
     const outputs: Record<string, string | Buffer> = {};
     for (const name of FRAMES) outputs[`shots/${name}`] = png(name);
     const api = new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], outputs, { listCostCents: 120 });
@@ -257,7 +257,7 @@ describe("runFramesTrial's exits (no key, no network)", () => {
     expect([api.interrupts, api.archived]).toEqual([0, []]);
   });
 
-  it("brings back every frame it can when one download fails after the settle, naming that one (the review's N5)", async () => {
+  it("brings back every frame it can when one download fails after the settle, naming that one", async () => {
     const outputs: Record<string, string | Buffer> = {};
     for (const name of FRAMES) outputs[`shots/${name}`] = png(name);
     const api = new FakeApi([{ history: [running("e1"), idle("e2")], stream: [] }], outputs, { listCostCents: 120 });
@@ -273,7 +273,7 @@ describe("runFramesTrial's exits (no key, no network)", () => {
     expect((await readdir(path.dirname(result.frames[0] ?? ""))).sort()).toEqual(FRAMES.filter((name) => name !== broken).sort());
   });
 
-  it("names, when it fails, the figure the ledger holds for the session (the review's N5)", async () => {
+  it("names, when it fails, the figure the ledger holds for the session", async () => {
     class Breaking extends FakeApi {
       override listEvents = (): AsyncIterable<SessionEvent> => ({ [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error("boom")) }) });
     }

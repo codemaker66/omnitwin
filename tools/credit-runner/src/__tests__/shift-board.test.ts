@@ -227,7 +227,7 @@ describe("buildBoard", () => {
     expect(b.today).toEqual({ date: "2030-01-21", spentCents: 1200, capCents: 4000, landed: 1, thrownOut: 1 });
   });
 
-  it("counts on today's spend a reservation made on an earlier day only while a job holds it, while its folder cannot be read, or for a day when its job is not in the queue (the review's R1)", () => {
+  it("counts on today's spend a reservation made on an earlier day only while a job holds it, while its folder cannot be read, or for a day when its job is not in the queue", () => {
     const reserve = (jobId: string, amountCents: number, ts: string): LedgerLine => ({ v: 2, kind: "reserve", ts, pot: "pot-1", cycle: CYCLE, job: jobId, amountCents });
     const yesterdayAt = (hours: number): string => new Date(2030, 0, 20, hours, 0, 0).toISOString();
     const ledger: Ledger = {
@@ -260,7 +260,7 @@ describe("buildBoard", () => {
     ]);
   });
 
-  it("counts and names a reservation made before its job was admitted as an earlier job's of the same id, for a day after it was made (the review's N3)", () => {
+  it("counts and names a reservation made before its job was admitted as an earlier job's of the same id, for a day after it was made", () => {
     // Job again was building on a $25 reservation made at 22:00 yesterday. A person removed its folder and added the
     // same brief again three hours ago, so the job in the queue waits, and the old session may still be spending.
     const made = new Date(2030, 0, 20, 22, 0, 0).toISOString();
@@ -363,7 +363,7 @@ describe("writeBoard", () => {
     expect(text).not.toContain(RUN_ID);
     expect(text).not.toContain("runId");
     const raw = JSON.parse(text) as Board;
-    // R18: the shape is a contract with another session; these are its keys, in its order.
+    // The shape is a contract with another session; these are its keys, in its order.
     expect(Object.keys(raw)).toEqual(["v", "writtenAt", "heartbeat", "paused", "today", "month", "pots", "inHand", "waiting", "record", "needsYou"]);
     expect(Object.keys(raw.heartbeat)).toEqual(["hadWork", "hadCredit", "hadRoom", "lastStartAt"]);
     expect(Object.keys(raw.today)).toEqual(["date", "spentCents", "capCents", "landed", "thrownOut"]);

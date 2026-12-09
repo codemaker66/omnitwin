@@ -394,7 +394,7 @@ describe("startStep", () => {
     expect(await kinds()).toEqual(["reserve"]);
   });
 
-  it("opens the job's reservation again before it adopts a session, when a tick died between a give-back's release line and the job's save (the review's PROBE-C)", async () => {
+  it("opens the job's reservation again before it adopts a session, when a tick died between a give-back's release line and the job's save", async () => {
     const job = await startedJob({ startedAt: iso(at(-11)) });
     // The release line of a give-back whose save never happened: on disk the job is still reserved with its run id.
     await appendLedger(ledgerFile, { v: 2, kind: "release", ts: iso(at(-1)), pot: "pot-1", cycle: CYCLE, job: ID });
@@ -494,7 +494,7 @@ describe("startStep", () => {
     expect([first.status, first.startedAt, first.attempts]).toEqual(["reserved", iso(NOW), 0]);
     expect(first.reason).toContain("Connection error.");
     expect(await kinds()).toEqual(["reserve"]);
-    // The tick never waits on a lookup after an unclear create: the next tick looks (R25 b).
+    // The tick never waits on a lookup after an unclear create: the next tick looks.
     expect(api.listCalls).toBe(0);
 
     api.platformSessions.push(listing("sesn_made", { ...SHIFT_METADATA, run: String(first.runId) }));
@@ -1166,7 +1166,7 @@ describe("the tick's sweep of sessions no job holds", () => {
   const sweep = (api: FakeApi, jobs: readonly JobState[], over: Partial<SweepInput> = {}, deps: Partial<StepDeps> = {}) =>
     sweepUnheldSessions({ jobs, unreadable: [], pots: [POT], ...over }, depsWith(api, deps));
 
-  it("stops and books an earlier attempt's session listed too late for its look, once a later create has succeeded (the review's probe P1)", async () => {
+  it("stops and books an earlier attempt's session listed too late for its look, once a later create has succeeded", async () => {
     const api = fake(finished(), { createFails: new TypeError("terminated") });
     api.createdAnyway = true;
     const first = await startStep(await jobIn("reserved"), depsWith(api));
@@ -1202,7 +1202,7 @@ describe("the tick's sweep of sessions no job holds", () => {
     ]);
   });
 
-  it("stops and books it while a later unclear create's look lists from too late to see it (the review's probe P1b)", async () => {
+  it("stops and books it while a later unclear create's look lists from too late to see it", async () => {
     const api = fake(finished(), { createFails: new TypeError("terminated") });
     api.createdAnyway = true;
     const first = await startStep(await jobIn("reserved"), depsWith(api));
@@ -1348,7 +1348,7 @@ describe("the tick's sweep of sessions no job holds", () => {
     expect(logs).toContain("sweep: this tick no longer holds the lock, so it stops nothing more");
   });
 
-  it("never moves its look-back past a session it left alone for an unreadable job folder, so a day later it still books that session (the review's PROBE-A)", async () => {
+  it("never moves its look-back past a session it left alone for an unreadable job folder, so a day later it still books that session", async () => {
     const api = fake();
     api.earlierSessions.push({ id: "sesn_orphan", status: "running", metadata: { lane: "shift", job: "fix-unread", task: "fix-unread", run: EARLIER_RUN }, createdAt: iso(NOW) });
     api.statuses = ["running"];
@@ -1380,7 +1380,7 @@ describe("the tick's sweep of sessions no job holds", () => {
     expect(api.listedSince.at(-1)).toBe(iso(at(-40)));
   });
 
-  it("leaves alone, for the rest of the tick, a session a start made in it, though the job's save after the create failed, so the next look adopts it (the review's PROBE-F)", async () => {
+  it("leaves alone, for the rest of the tick, a session a start made in it, though the job's save after the create failed, so the next look adopts it", async () => {
     const api = fake();
     const create = api.createSession;
     const folder = path.join(queueDir, ID);

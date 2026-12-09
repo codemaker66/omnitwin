@@ -107,7 +107,7 @@ const STATUSES = [
 
 const SOURCE_PREFIXES: readonly string[] = ["defect:", "test:", "module:", "error:", "feature:", "control:"];
 
-/** The one reason a thrown-out job may go back to waiting (once). Delivery and the tick import it (R24). */
+/** The one reason a thrown-out job may go back to waiting (once). Delivery and the tick import it. */
 export const REQUEUE_REASON = "master moved under it";
 
 /**

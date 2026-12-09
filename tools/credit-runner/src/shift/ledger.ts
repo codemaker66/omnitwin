@@ -9,7 +9,7 @@ import { localDay } from "./measures.js";
  * integer cents. Under-counting is the failure that matters: whenever a line
  * is unclear, the sums below count more, never less.
  *
- * The file is the shift's own, `<workRoot>/ledger.jsonl` (R20), never the
+ * The file is the shift's own, `<workRoot>/ledger.jsonl`, never the
  * ledger the older lanes share through src/sandbox/credit-ledger.ts. A line in
  * that older format is still read, as a settle in the pot "legacy", cycle
  * "legacy": spend is spend, but it never counts against a live cycle. An old
@@ -217,7 +217,7 @@ export const UNQUEUED_RESERVATION_MS = 24 * 60 * 60_000;
  * was admitted. One made before is an earlier job's of the same id, whose
  * folder was removed while it held a place and whose brief was added again:
  * its session may still be spending, so it is weighed as a reservation whose
- * job is not in the queue, never as the new job's own (the review's N3).
+ * job is not in the queue, never as the new job's own.
  */
 export const madeSinceAdmission = (item: Pick<Commitment, "ts">, admittedAt: string | undefined): boolean =>
   admittedAt !== undefined && Date.parse(item.ts) >= Date.parse(admittedAt);
@@ -232,7 +232,7 @@ export interface QueueView {
   readonly unreadable: ReadonlySet<string>;
   /** Now, to judge how old a reservation of a job not in the queue is. */
   readonly now: Date;
-  /** The job about to be reserved: its own open reservation (madeSinceAdmission) counts nothing, since the new one supersedes it (R19). */
+  /** The job about to be reserved: its own open reservation (madeSinceAdmission) counts nothing, since the new one supersedes it. */
   readonly reserving?: string;
 }
 

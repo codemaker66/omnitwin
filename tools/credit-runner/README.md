@@ -502,6 +502,14 @@ advisory.
   questions are asked again just before the push, after a `git remote get-url`
   that refuses when git finds no repository, so such a setting reaches a push
   only if the failure strikes one of the later questions and spares the push.
+- When git cannot parse a config file that the clone's config includes, git's
+  own message about it names that file. The first two git calls in the clone,
+  the repository check and the push-URL lookup, run before delivery asks about
+  includes, and a refusal from either carries git's last lines of output, so
+  that message can reach a refusal's reason and the log on this PC. It goes no
+  further: a reason is written to the job's state, the board's `needsYou` and
+  the tick's log, and no pull request is opened until every refusal point has
+  passed.
 
 ## Tests
 

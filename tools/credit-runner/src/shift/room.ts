@@ -12,7 +12,7 @@ import type { Pot, ShiftSettings } from "./settings.js";
 
 /**
  * Whether the conveyor may start new work now, and the heartbeat the board
- * shows for it (R32). The tick acts on it; the board can work it out again
+ * shows for it. The tick acts on it; the board can work it out again
  * from the files alone. Quiet hours, the pause switch and anything the
  * conveyor cannot read stop reserve; the last also stops start. Quiet hours and
  * the pause stop only a start that would create a session: a job that already
@@ -116,7 +116,7 @@ export interface Room {
   readonly controlGate: string | null;
   readonly hadWork: boolean;
   readonly hadCredit: boolean;
-  /** R32: false whenever the conveyor deliberately starts nothing new. */
+  /** False whenever the conveyor deliberately starts nothing new. */
   readonly hadRoom: boolean;
 }
 
@@ -126,7 +126,7 @@ export interface Room {
  * usable pot at its running limit. Asked again before every reserve, with the
  * ledger read again and the places counted again. `reserving` is the job
  * weighed, when one is: a reservation it still holds open, made since it was
- * admitted, is left out, since its new one supersedes it (R19); one made
+ * admitted, is left out, since its new one supersedes it; one made
  * before is an earlier job's of the same id and still counts. Without
  * `unreadable`, no job folder is taken as unreadable.
  */
@@ -207,7 +207,7 @@ export const HEARTBEAT_FILE = "heartbeat.json";
 
 const heartbeatStateSchema = z.strictObject({
   v: z.literal(1),
-  /** Since when a start has been due (R32). */
+  /** Since when a start has been due. */
   lastStartAt: z.iso.datetime({ offset: true }),
   /** Whether this tick had work, credit and room. */
   due: z.boolean(),
@@ -239,7 +239,7 @@ export async function storedLastStartAt(workRoot: string): Promise<string | null
 }
 
 /**
- * R32. lastStartAt is "since when a start has been due": the later of the last
+ * lastStartAt is "since when a start has been due": the later of the last
  * real start and the moment work, credit and room most recently all became
  * true. The first tick uses its own time, so it is never null once the shift
  * has ticked; work that arrives after hours of nothing gives the tick it

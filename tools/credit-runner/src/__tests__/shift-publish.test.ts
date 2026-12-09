@@ -214,7 +214,7 @@ async function world(options: WorldOptions = {}): Promise<World> {
   await writeFile(path.join(runDir, "result.json"), `${JSON.stringify({ result, review, costCents: 123, costKnown: true }, null, 2)}\n`);
 
   // This machine's git defaults to core.autocrlf=true; the publisher's clone is made the same way,
-  // inside the work root and marked, as the shift's set-up step leaves it (R31).
+  // inside the work root and marked, as the shift's set-up step leaves it.
   const publisher = path.join(root, "publisher");
   execFileSync("git", ["-c", "core.autocrlf=true", "clone", "--quiet", origin, publisher], { stdio: ["ignore", "pipe", "pipe"], env: gitEnv() });
   await writeFile(path.join(publisher, PUBLISHER_MARKER), "made by the night shift's set-up step\n");
@@ -593,7 +593,7 @@ describe("publishJob", () => {
     const MENTION = "an @mention";
     const URL = "an issue or pull request URL";
     const cases: readonly (readonly [string, readonly string[]])[] = [
-      // An issue's or pull request's full URL is a reference too, with or without a closing keyword (the review's probe).
+      // An issue's or pull request's full URL is a reference too, with or without a closing keyword.
       ["Fixes https://github.com/codemaker-example/repo/issues/12", [CLOSING, URL]],
       ["See https://github.com/o/r/pull/7", [URL]],
       ["closes https://github.com/o/r/issues/9#issuecomment-1", [CLOSING, URL]],
@@ -601,7 +601,7 @@ describe("publishJob", () => {
       ["as HTTPS://GITHUB.COM/O/R/ISSUES/4 says", [URL]],
       ["the guide at https://github.com/o/r/blob/master/README.md", []],
       ["https://github.com/o/r/pulls and https://github.com/o/r/issues/new", []],
-      // With no scheme: GitHub links a www. address as it does a full URL (the review's N2), and the bare host is refused too.
+      // With no scheme: GitHub links a www. address as it does a full URL, and the bare host is refused too.
       ["See www.github.com/o/r/issues/12", [URL]],
       ["Fixes www.github.com/o/r/issues/12", [CLOSING, URL]],
       ["See github.com/o/r/pull/7", [URL]],
@@ -966,7 +966,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
       ["defect:/Users/name/x", "a home-folder path"],
       ["%USERPROFILE%\\x", "a home-folder path"],
       ["$HOME/x", "a home-folder path"],
-      // The same folders as Git Bash, Cygwin and WSL spell them, and a share written with forward slashes (the review's R2).
+      // The same folders as Git Bash, Cygwin and WSL spell them, and a share written with forward slashes.
       ["The log at /c/work/notes.md shows it", "a drive path"],
       ["cd /e/work/build && pnpm test", "a drive path"],
       ["defect:/D/work/x.log", "a drive path"],
@@ -993,7 +993,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
       ["// the comment, then a // b", null],
       ["the /api/v1/rooms route, /x/ and /c", null],
       ["the planner at /v/:venueSlug/plan", null],
-      // The web app's venue routes, which a planner brief cites, are never the V: drive in Git Bash's spelling (the review's S1);
+      // The web app's venue routes, which a planner brief cites, are never the V: drive in Git Bash's spelling;
       // that drive spelled the Cygwin or WSL way still is.
       ["dragging a chair on /v/trades-hall/plan leaves it floating", null],
       ["open `/v/city-rooms/plan?space=ballroom`, then /v/city-rooms/editor", null],
@@ -1002,7 +1002,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
       ["see /cygdrive/v/work/a.md", "a drive path"],
       ["https://github.com/o/r/blob/master/docs/a.md", null],
       ["the template `${home}/x` and $homeDir", null],
-      // A home folder from the drive's root with no drive letter, a share with mixed slashes, and PowerShell's braced variables (the review's N4).
+      // A home folder from the drive's root with no drive letter, a share with mixed slashes, and PowerShell's braced variables.
       ["Read \\Users\\name\\notes.md", "a home-folder path"],
       ["see \\Users/example/a.log", "a home-folder path"],
       ["\\\\files.invalid/share/a.md", "a UNC path"],
@@ -1145,7 +1145,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(fakes.pushes()).toBe(0);
   });
 
-  it("refuses a clone whose push URL carries a user name, or a user name and a secret, as this PC's fault, never showing either (the review's N3)", async () => {
+  it("refuses a clone whose push URL carries a user name, or a user name and a secret, as this PC's fault, never showing either", async () => {
     const credentials: readonly ((url: URL) => void)[] = [
       (url) => {
         url.username = "someone";
@@ -1172,7 +1172,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
-  it("refuses a clone whose config would send a credential beside the token, or would let the token reach a server whose certificate is not checked, naming the setting and never its value (the review's N1 and S1)", async () => {
+  it("refuses a clone whose config would send a credential beside the token, or would let the token reach a server whose certificate is not checked, naming the setting and never its value", async () => {
     const value = "X-Stand-In: never-shown";
     // Each key is built from the URLs the tests already use: settings.repoUrl as written, and the push URL git answers
     // with, which git matches separately (a URL's path by whole segments and letter case).
@@ -1228,7 +1228,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(fakes.pushes()).toBe(1);
   });
 
-  it("refuses certificates the clone's own config trusts in its worktree config (the review's S1)", async () => {
+  it("refuses certificates the clone's own config trusts in its worktree config", async () => {
     const w = await world();
     git(w.publisher, "config", "extensions.worktreeConfig", "true");
     git(w.publisher, "config", "--worktree", "http.sslCAInfo", "never-shown.invalid");
@@ -1243,7 +1243,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(fakes.ghCalls("create")).toHaveLength(0);
   });
 
-  it("refuses a clone whose own config includes another file, whatever it holds and whether or not it exists yet, naming the kind and never the file or the condition (the review's S1)", async () => {
+  it("refuses a clone whose own config includes another file, whatever it holds and whether or not it exists yet, naming the kind and never the file or the condition", async () => {
     // What an included file holds can change after delivery has asked: a returned patch can add a file in the working
     // tree, and an includeIf's condition can come true once the clone is on credit/<id>. The shift's clone needs none.
     const INCLUDE = "include.path";
@@ -1308,7 +1308,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
-  it("leaves an include in this PC's system config alone (the review's S1)", async () => {
+  it("leaves an include in this PC's system config alone", async () => {
     const w = await world();
     const fakes = new Fakes();
     fakes.systemConfig = path.join(w.root, "system.gitconfig");
@@ -1317,7 +1317,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     expect(fakes.pushes()).toBe(1);
   });
 
-  it("asks again immediately before the push, so a credential, certificate or include setting that appears in the clone's config after the first check stops it (the review's S1)", async () => {
+  it("asks again immediately before the push, so a credential, certificate or include setting that appears in the clone's config after the first check stops it", async () => {
     const cases: readonly (readonly [string, string, string])[] = [
       ["http.sslverify", "false", "http.sslVerify"],
       ["http.extraheader", "X-Stand-In: never-shown", "http.extraheader"],
@@ -1352,7 +1352,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
-  it("refuses an answer from git about the clone's settings that cannot be read, as this PC's fault, showing none of it (the review's S1 and N2)", async () => {
+  it("refuses an answer from git about the clone's settings that cannot be read, as this PC's fault, showing none of it", async () => {
     const listing = (args: readonly string[]): boolean => args.includes("--show-scope") && args.includes("--get-urlmatch");
     const includes = (args: readonly string[]): boolean => args.includes("--show-scope") && args.includes("--get-regexp");
     const cases: readonly (readonly [string, (args: readonly string[]) => boolean, RunOut, string])[] = [
@@ -1379,7 +1379,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
-  it("refuses the clone's own certificate setting that overrides one this PC's system config names for the same URL (the review's N2)", async () => {
+  it("refuses the clone's own certificate setting that overrides one this PC's system config names for the same URL", async () => {
     const pushUrl = new Fakes().pushUrl ?? "";
     // The same key in both, plain and for the push URL: the clone's own value is the one the push would use.
     for (const key of ["http.sslCAInfo", `http.${pushUrl}.sslCAInfo`]) {
@@ -1399,7 +1399,7 @@ describe("the gates read what is pushed, not what the run reported", () => {
     }
   });
 
-  it("reads this PC's system config as the push does: refuses certificate checks turned off there, and leaves a certificate bundle named there alone (the review's S1)", async () => {
+  it("reads this PC's system config as the push does: refuses certificate checks turned off there, and leaves a certificate bundle named there alone", async () => {
     // A Git for Windows install may name its own certificate bundle in its system config: that is this PC's set-up.
     const bundled = await world();
     const delivering = new Fakes();
@@ -1729,7 +1729,7 @@ describe("delivery starts no program the agent could have put in place", () => {
   });
 });
 
-describe("the guard on the publisher's clone (R31)", () => {
+describe("the guard on the publisher's clone", () => {
   it("refuses a clone outside the work root before any call, a look-alike sibling included", async () => {
     const w = await world();
     const fakes = new Fakes();

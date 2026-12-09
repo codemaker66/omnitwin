@@ -749,7 +749,7 @@ describe("no single job blocks the day", () => {
   });
 });
 
-describe("a pause meets a start that may already have a session (R25 b)", () => {
+describe("a pause meets a start that may already have a session", () => {
   /** The run id the start saved with its start time; the session it made carries it. */
   const RUN_ID = "2a9c4e6f-8b1d-4f3a-9c5e-7d0b2f4a6c8e";
   const listed = (job: string): FakeApi =>

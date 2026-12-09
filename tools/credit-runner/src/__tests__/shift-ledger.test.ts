@@ -259,7 +259,7 @@ describe("dayCommittedCents", () => {
     expect(dayCommittedCents(other, "2030-01-21")).toBe(600);
   });
 
-  it("keeps the day's ceiling across local midnight: a reservation still open counts against the new day (the review's PROBE-B)", () => {
+  it("keeps the day's ceiling across local midnight: a reservation still open counts against the new day", () => {
     const local = (day: number, hours: number, minutes: number): string => new Date(2030, 0, day, hours, minutes, 0).toISOString();
     const lines: LedgerLine[] = [reserve("pot-1", CYCLE, "late-a", 500, local(21, 23, 55)), reserve("pot-1", CYCLE, "late-b", 500, local(21, 23, 56))];
     // Both are still building: their sessions may spend after midnight.
@@ -281,7 +281,7 @@ describe("dayCommittedCents", () => {
     expect(dayCommittedCents(ledgerOf(...lines.slice(0, 2)), "2030-01-21")).toBe(1000);
   });
 
-  it("counts a reservation made on an earlier day only while its job holds a place, while its folder cannot be read, or for a day when its job is not in the queue (the review's R1)", () => {
+  it("counts a reservation made on an earlier day only while its job holds a place, while its folder cannot be read, or for a day when its job is not in the queue", () => {
     const ledger = ledgerOf(
       // Building: its session may be spending now.
       reserve("pot-1", CYCLE, "live", 450, localTime(20, 10).toISOString()),
@@ -302,13 +302,13 @@ describe("dayCommittedCents", () => {
       now: localTime(21, 12),
     };
     expect(dayCommittedCents(ledger, "2030-01-21", queue)).toBe(450 + 300 + 600 + 200);
-    // The job about to be reserved is weighed without its own reservation, which its new one supersedes (R19).
+    // The job about to be reserved is weighed without its own reservation, which its new one supersedes.
     expect(dayCommittedCents(ledger, "2030-01-21", { ...queue, reserving: "fresh" })).toBe(450 + 300 + 600);
     // Left out, every reservation still open counts, whatever day it was made on: the strictest reading.
     expect(dayCommittedCents(ledger, "2030-01-21")).toBe(450 + 2500 + 300 + 700 + 600 + 200);
   });
 
-  it("never lets a reservation no job holds stop the reserves of every later day, nor weighs a job against its own (the review's R1 probe)", () => {
+  it("never lets a reservation no job holds stop the reserves of every later day, nor weighs a job against its own", () => {
     // job-a's reserve line was written, then its save failed (or the tick was killed): job-a is still waiting.
     const ledger = ledgerOf(reserve("pot-1", CYCLE, "job-a", 2500, localTime(20, 10).toISOString()));
     const jobs = [queued("job-a", "waiting", 2500), queued("job-b", "waiting", 2500)];
@@ -321,7 +321,7 @@ describe("dayCommittedCents", () => {
     for (const now of laterDays) expect(limitsFor("job-b", now), now.toString()).toEqual([]);
   });
 
-  it("counts a reservation whose job is not in the queue for a day after it was made, one whose folder cannot be read until it can be, and one a job holds for as long as it does (the review's R1)", () => {
+  it("counts a reservation whose job is not in the queue for a day after it was made, one whose folder cannot be read until it can be, and one a job holds for as long as it does", () => {
     const ledger = ledgerOf(reserve("pot-1", CYCLE, "gone", 2500, localTime(20, 10).toISOString()));
     const limits = (now: Date, jobs: readonly JobState[] = [], unreadable: readonly string[] = []): string[] =>
       reserveLimits({ settings: CAP_SETTINGS, jobs, unreadable, ledger, emptyUntil: new Map(), now }, 2500, "job-b");
@@ -330,11 +330,11 @@ describe("dayCommittedCents", () => {
     expect(limits(localTime(21, 12))).toEqual([]);
     // A folder that cannot be read could be one that holds a place: its reservation counts until the folder can be read (fail closed).
     expect(limits(localTime(1, 12, 2), [], ["gone"])).toEqual([expect.stringContaining("the day's ceiling")]);
-    // A job that still holds a place: its reservation counts against every day until it is settled or released (S3).
+    // A job that still holds a place: its reservation counts against every day until it is settled or released.
     expect(limits(localTime(1, 12, 2), [queued("gone", "building", 2500)])).toEqual([expect.stringContaining("the day's ceiling")]);
   });
 
-  it("weighs a reservation made before its job was admitted as an earlier job's of the same id, never as that job's own (the review's N3)", () => {
+  it("weighs a reservation made before its job was admitted as an earlier job's of the same id, never as that job's own", () => {
     // Job j has been building since 22:00 on the 20th on a $25 reservation. A person removes its folder and adds the
     // same brief again at 09:00 on the 21st, so j waits; the old session may still be spending.
     const ledger = ledgerOf(reserve("pot-1", CYCLE, "j", 2500, localTime(20, 22).toISOString()));
@@ -351,7 +351,7 @@ describe("dayCommittedCents", () => {
     expect(room.hadCredit).toBe(false);
     // A day after it was made it no longer holds the ceiling, so it cannot hold it for good.
     expect(limitsAt(localTime(21, 23))).toEqual([]);
-    // j's own reservation, made after it was admitted (a reserve line whose save failed), is still weighed out (R19).
+    // j's own reservation, made after it was admitted (a reserve line whose save failed), is still weighed out.
     expect(limitsAt(localTime(21, 12), ledgerOf(reserve("pot-1", CYCLE, "j", 2500, localTime(21, 10).toISOString())))).toEqual([]);
   });
 

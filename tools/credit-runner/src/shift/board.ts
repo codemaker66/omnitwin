@@ -12,7 +12,7 @@ import type { Pot, ShiftSettings } from "./settings.js";
 
 /**
  * The snapshot the owner's local dashboard reads, `<workRoot>/board.json`.
- * Its shape is a contract with the board plan (R18): the interface below is
+ * Its shape is a contract with the board plan: the interface below is
  * that contract, and writeBoard refuses anything off it. All times are ISO
  * UTC, all money integer cents.
  */
@@ -110,11 +110,11 @@ export interface BoardInput {
   readonly paused: { readonly at: string; readonly reason: string } | null;
   readonly emptyUntil: ReadonlyMap<string, string>;
   readonly now: Date;
-  /** R32: the tick's heartbeat. Without one (the status command), it is worked out from the files alone. */
+  /** The tick's heartbeat. Without one (the status command), it is worked out from the files alone. */
   readonly heartbeat?: Heartbeat;
-  /** The tick's own alarms (R21, R33, R36), shown first, in the order given. */
+  /** The tick's own alarms, shown first, in the order given. */
   readonly alarms?: readonly NeedsYou[];
-  /** Pot id -> whether its key file exists, checked without reading it (R36's "not linked"). */
+  /** Pot id -> whether its key file exists, checked without reading it (for the "not linked" line). */
   readonly keyFiles?: ReadonlyMap<string, boolean>;
 }
 

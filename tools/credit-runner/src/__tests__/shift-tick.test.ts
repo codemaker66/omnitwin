@@ -319,7 +319,7 @@ async function runTicksUntilQuiet(deps: TickDeps, limit = 25): Promise<TickRepor
   throw new Error(`the conveyor never went quiet: ${JSON.stringify(reports)}`);
 }
 
-/** A bare copy of the fixture's repository as origin, and the publisher's own clone of it inside the work root (R31). */
+/** A bare copy of the fixture's repository as origin, and the publisher's own clone of it inside the work root. */
 async function makePublisher(): Promise<string> {
   const origin = path.join(root, "origin.git");
   execFileSync("git", ["clone", "--quiet", "--bare", fileURLToPath(happy.url), origin], { stdio: ["ignore", "pipe", "pipe"], env: gitEnv() });
@@ -564,7 +564,7 @@ describe("tick", () => {
   });
 
   it("follows and collects readable jobs but starts and reserves nothing while a job folder cannot be read", async () => {
-    // R21
+    // An unreadable job folder stops starts and reserves, while jobs already in hand are still followed and collected.
     await collectedJob("finished-in-cloud");
     await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(1)) });
     await waitingJob("job-w");
@@ -669,7 +669,7 @@ async function readyJobWithRecord(id: string): Promise<JobState> {
   return job;
 }
 
-/** A folder that passes delivery's guard (R31) without being a clone of anything. */
+/** A folder that passes delivery's guard without being a clone of anything. */
 async function guardOnlyPublisher(): Promise<void> {
   const publisher = path.join(workRoot, "publisher");
   await mkdir(publisher, { recursive: true });
@@ -677,7 +677,7 @@ async function guardOnlyPublisher(): Promise<void> {
   await writeFile(path.join(publisher, PUBLISHER_MARKER), "made by the night shift's set-up step\n");
 }
 
-describe("tick: what delivery says (R33)", () => {
+describe("tick: what delivery says", () => {
   it("keeps a job ready and asks for the key when there is no GitHub token", async () => {
     await readyJobWithRecord("needs-token");
     const report = await tick(tickDeps({ token: null }));
@@ -972,7 +972,7 @@ describe("tick: other fixes", () => {
     expect((await board()).heartbeat).toMatchObject({ hadWork: true, hadCredit: true, hadRoom: false });
   });
 
-  it("reserves, the next day, a job whose reserve line was written but whose save failed: its own dead reservation never stands in its way (the review's R1)", async () => {
+  it("reserves, the next day, a job whose reserve line was written but whose save failed: its own dead reservation never stands in its way", async () => {
     await waitingJob("job-a");
     await waitingJob("job-b");
     const api = finishedApi();
@@ -1091,7 +1091,7 @@ describe("tick: the sweep of sessions no job holds", () => {
     expect((await readLedger(ledgerFile)).lines.map((line) => line.kind)).toEqual(["settle", "settle", "settle"]);
   });
 
-  it("leaves alone the session a start made in this tick: the sweep weighs the jobs as the start pass left them (the review's PROBE-G)", async () => {
+  it("leaves alone the session a start made in this tick: the sweep weighs the jobs as the start pass left them", async () => {
     await jobIn("job-s", "reserved", { reservedAt: iso(minutesAgo(1)) });
     const api = finishedApi();
     await tick(tickDeps({ apis: new Map([["pot-1", api]]) }));
@@ -1103,7 +1103,7 @@ describe("tick: the sweep of sessions no job holds", () => {
     expect((await readLedger(ledgerFile)).lines.filter((line) => line.kind === "settle")).toEqual([]);
   });
 
-  it("pauses the shift once three extras are booked in a local day, though a start's look booked them all and the sweep booked none (the review's PROBE-D)", async () => {
+  it("pauses the shift once three extras are booked in a local day, though a start's look booked them all and the sweep booked none", async () => {
     const run = "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e";
     await jobIn("job-r", "reserved", { reservedAt: iso(minutesAgo(5)), startedAt: iso(minutesAgo(3)), runId: run });
     await waitingJob("job-w");

@@ -200,7 +200,7 @@ describe("choosePot", () => {
     expect(choosePot(input([]))).toEqual({ ok: false, reason: "no pot can pay: no pots" });
   });
 
-  it("weighs a job without its own open reservation, which the new one supersedes, and every other job with it (the review's R1)", () => {
+  it("weighs a job without its own open reservation, which the new one supersedes, and every other job with it", () => {
     // $40 granted, $10 kept: room for one $25 job. job-a's reserve line was written and its save failed, so job-a waits.
     const dead: LedgerLine = { v: 2, kind: "reserve", ts: "2030-01-20T12:00:00Z", pot: "pot-a", cycle: "2030-01-01", job: "job-a", amountCents: 2500 };
     const ledger: Ledger = { lines: [dead], badLines: 0 };
@@ -214,7 +214,7 @@ describe("choosePot", () => {
     expect(nextCycle.ok).toBe(true);
   });
 
-  it("weighs a job with an open reservation of its id made before it was admitted, an earlier job's (the review's N3)", () => {
+  it("weighs a job with an open reservation of its id made before it was admitted, an earlier job's", () => {
     // job-a was building on $25 when its folder was removed; the same brief was added again a day later, so job-a waits.
     const earlier: LedgerLine = { v: 2, kind: "reserve", ts: "2030-01-20T12:00:00Z", pot: "pot-a", cycle: "2030-01-01", job: "job-a", amountCents: 2500 };
     const ledger: Ledger = { lines: [earlier], badLines: 0 };

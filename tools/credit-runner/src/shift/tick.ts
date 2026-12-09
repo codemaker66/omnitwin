@@ -64,7 +64,7 @@ const NO_TOKEN: NeedsYou = {
   detail: "Nothing can be published, and the open night-shift pull requests cannot be counted, until the token file named in the settings holds a fine-grained token.",
 };
 
-/** The alarm for a job folder whose state cannot be read (R21); `status` shows the same. */
+/** The alarm for a job folder whose state cannot be read; `status` shows the same. */
 export const unreadableJobAlarm = (entry: JobsRead["unreadable"][number]): NeedsYou => ({ kind: "alarm", title: JOB_FILE_ALARM, detail: `${entry.folder}: ${entry.error}` });
 
 /** The alarm for a ledger with lines that cannot be read (Review Focus 3); `status` shows the same. */
@@ -257,7 +257,7 @@ async function followPullRequest(job: JobState, deps: TickDeps, pass: Pass): Pro
   return job;
 }
 
-/** R33: a refusal about this PC's set-up. The token's two reasons ask the owner for the key; anything else is an alarm. */
+/** A refusal about this PC's set-up. The token's two reasons ask the owner for the key; anything else is an alarm. */
 function machineEntry(job: JobState, reason: string): NeedsYou {
   if (reason === NO_TOKEN_REASON) return NO_TOKEN;
   if (reason === TOKEN_UNREADABLE_REASON) return { kind: "key", title: TOKEN_UNUSABLE, detail: `${reason}; the day's log says why. Job ${job.id} stays ready.` };
@@ -265,7 +265,7 @@ function machineEntry(job: JobState, reason: string): NeedsYou {
 }
 
 /**
- * The publish pass, per R33: a pull request moves the job to pr-open; this
+ * The publish pass: a pull request moves the job to pr-open; this
  * PC's set-up keeps it ready and asks the owner; a passing fault keeps it
  * ready for the next tick; the patch's fault throws it out, and "master moved
  * under it" then queues it once more, from a fresh base.
@@ -307,7 +307,7 @@ async function readLedgerForGates(deps: TickDeps, pass: Pass): Promise<Ledger> {
   }
 }
 
-/** R15 via publish.ts's count. No token: unknown, which does not block reserve, and the board says so. Any other failure blocks reserve. */
+/** From publish.ts's count. No token: unknown, which does not block reserve, and the board says so. Any other failure blocks reserve. */
 async function countOpenPrs(deps: TickDeps, pass: Pass): Promise<OpenPrs> {
   const { maxOpenPrs } = deps.settings;
   try {

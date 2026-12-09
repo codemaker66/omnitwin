@@ -59,7 +59,7 @@ export interface PublishDeps {
 }
 
 /**
- * R33: `machine` marks a refusal about this PC's set-up rather than the patch;
+ * `machine` marks a refusal about this PC's set-up rather than the patch;
  * the job stays ready and a person is asked. Otherwise `retry` true leaves the
  * job ready for the next tick, and retry false is the patch's fault
  * (REQUEUE_REASON: the job is requeued once).
@@ -72,13 +72,13 @@ type RunOutput = Awaited<ReturnType<PublishDeps["run"]>>;
 type Env = Readonly<Record<string, string>>;
 
 export const NO_TOKEN_REASON = "no GitHub token yet";
-/** R33: the token file is there but cannot be read; why goes to the log. The tick asks the owner for the key on this exact reason. */
+/** The token file is there but cannot be read; why goes to the log. The tick asks the owner for the key on this exact reason. */
 export const TOKEN_UNREADABLE_REASON = "the GitHub token file cannot be read";
 /** Every git, gh and gitleaks child of delivery stops by this, well under the tick lock's ten-minute stale age. */
 export const PUBLISH_CHILD_TIMEOUT_MS = 4 * 60_000;
 export const DIFF_MISMATCH_REASON = "the applied branch differs from the returned diff.patch";
 /**
- * R31: the file the shift's own set-up step leaves in the clone it makes.
+ * The file the shift's own set-up step leaves in the clone it makes.
  * Without it, delivery never runs a git command in the folder, because the
  * forced checkout and `git clean -fdx` would destroy a checkout's work.
  */
@@ -94,7 +94,7 @@ const GITHUB_HEADER_KEY = "http.https://github.com/.extraheader";
 const FULL_SHA = /^[0-9a-f]{40}$/u;
 const JOB_ID = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 const BRANCH_NAME = /^(?!-)[A-Za-z0-9._/-]+$/u;
-/** R28: the only line allowed to differ, because a depth-1 clone abbreviates blob ids differently. */
+/** The only line allowed to differ, because a depth-1 clone abbreviates blob ids differently. */
 const INDEX_LINE = /^index [0-9a-f]+\.\.[0-9a-f]+( [0-7]{6})?$/u;
 const TOKEN_SHAPES = /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/gu;
 const PR_URL = /(https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/(\d+))/u;
@@ -121,7 +121,7 @@ function refuse(reason: string, retry: boolean): never {
   throw new Refusal(reason, retry);
 }
 
-/** R33: this PC's set-up is at fault; a person must look. */
+/** This PC's set-up is at fault; a person must look. */
 function refuseMachine(reason: string, retry: boolean): never {
   throw new Refusal(reason, retry, true);
 }
@@ -178,7 +178,7 @@ function normaliseDiff(text: string): string[] {
     .filter((line) => !INDEX_LINE.test(line));
 }
 
-/** R28: equal after CRLF -> LF and dropping `index` lines; everything else byte for byte. */
+/** Equal after CRLF -> LF and dropping `index` lines; everything else byte for byte. */
 export function sameDiff(a: string, b: string): boolean {
   const left = normaliseDiff(a);
   const right = normaliseDiff(b);
@@ -494,7 +494,7 @@ const reviewSchema = z.object({
   repositoryUnreachable: z.boolean().default(false),
 });
 
-/** R12: what collectStep wrote to <runDir>/result.json. */
+/** What collectStep wrote to <runDir>/result.json. */
 const collectedSchema = z.object({
   result: resultSchema,
   review: reviewSchema,
@@ -563,8 +563,8 @@ function outputOf(ctx: Publishing, out: RunOutput): string {
 
 /**
  * Every git call in the clone:
- * - no line-ending conversion (R29);
- * - the night shift as committer (R29), which `git am` records and `git am --abort` needs now that no global config supplies an identity;
+ * - no line-ending conversion;
+ * - the night shift as committer, which `git am` records and `git am --abort` needs now that no global config supplies an identity;
  * - an empty hooks folder, so no hook in the clone runs: checkout, am and push hooks would otherwise run as code, and a pre-push hook would inherit the push's environment and the token's header in it.
  */
 function git(ctx: Publishing, args: readonly string[], env: Env = ctx.envs.local): Promise<RunOutput> {
@@ -639,7 +639,7 @@ async function canonical(target: string): Promise<string> {
 }
 
 /**
- * R31 and the review's junction case, before any git or gh call (filesystem
+ * The folder guard, before any git or gh call (filesystem
  * only): the clone lies inside the work root, carries the set-up step's
  * marker, and has a real .git folder of its own (not a worktree's .git file,
  * not a link or junction), whose real path is inside the clone.
@@ -702,7 +702,7 @@ async function briefOf(runDir: string): Promise<string | undefined> {
   return text.slice(start + TASK_HEADING.length, end).trim();
 }
 
-/** R30 and R12: the job's base, and the collected record's review, patches and diff, as absolute paths. No network. */
+/** The job's base, and the collected record's review, patches and diff, as absolute paths. No network. */
 async function readEvidence(job: JobState, record: { readonly runDir: string; readonly baseSha: string }): Promise<{ readonly base: string; readonly evidence: Evidence }> {
   if (!JOB_ID.test(job.id)) refuse(`the job id ${job.id} cannot name a branch`, false);
   if (job.baseSha === null) refuse("the job has no base commit, so its patches cannot be rebuilt", false);
@@ -876,7 +876,7 @@ async function refusePushSettings(ctx: Publishing): Promise<void> {
 }
 
 /**
- * R29: the publisher's own clone, clean, on a fresh `credit/<id>` at the base.
+ * The publisher's own clone, clean, on a fresh `credit/<id>` at the base.
  * Refuses a folder that is not a repository of its own, that pushes anywhere
  * but settings.repoUrl, whose own config includes another file, or whose push
  * URL or git config carries a credential, which the push would send beside the
@@ -955,7 +955,7 @@ async function applyPatches(ctx: Publishing, base: string, patches: readonly str
 const DIFF_OPTIONS = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"] as const;
 
 /**
- * R28/R13: the branch as rebuilt here must be the diff the verifier passed.
+ * The branch as rebuilt here must be the diff the verifier passed.
  * Written to a file and compared as bytes.
  */
 async function checkDiff(ctx: Publishing, base: string, diffFile: string): Promise<void> {
@@ -1271,7 +1271,7 @@ async function checkGpuScope(ctx: Publishing, base: string, mergeTree: string): 
   hold(`the change needs the hardware GPU run (${unique(reasons).join("; ")}), which executes the change on this PC, so it is never opened unattended`);
 }
 
-/** A clean merge with master as it is now, or the job goes back to waiting once (R30). Returns the merge's tree. */
+/** A clean merge with master as it is now, or the job goes back to waiting once. Returns the merge's tree. */
 async function checkMerge(ctx: Publishing): Promise<string> {
   const out = await git(ctx, ["merge-tree", "--write-tree", `refs/remotes/origin/${ctx.deps.settings.baseBranch}`, "HEAD"]);
   if (out.code === 1) refuse(REQUEUE_REASON, false);
@@ -1283,7 +1283,7 @@ async function checkMerge(ctx: Publishing): Promise<string> {
 
 /**
  * A plain push (never forced, no pre-push hook: `--no-verify` on top of the
- * empty hooks folder). The token is a header in this child's environment only (R14).
+ * empty hooks folder). The token is a header in this child's environment only.
  */
 async function push(ctx: Publishing): Promise<void> {
   const env = {
@@ -1380,7 +1380,7 @@ async function openPullRequest(ctx: Publishing, repo: string, draft: Draft): Pro
 }
 
 /**
- * Delivers one ready job as a draft pull request, or says why not (R33):
+ * Delivers one ready job as a draft pull request, or says why not:
  * `machine` for this PC's set-up, `retry` true for a passing fault, otherwise
  * the patch's fault (REQUEUE_REASON: the tick requeues the job once).
  */

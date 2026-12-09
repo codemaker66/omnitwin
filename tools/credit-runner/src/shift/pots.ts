@@ -68,7 +68,7 @@ export type PotChoice =
  * job holds it: the cycle's sum guards the pot's real credit, and a reservation no job holds (a job
  * folder removed while it ran, the frames trial's unclear create) may be all that records a session's
  * spend. Only the job being reserved is weighed without its own open reservation, since its new one
- * supersedes it (R19), and only when that reservation was made since the job was admitted: one made
+ * supersedes it, and only when that reservation was made since the job was admitted: one made
  * before is an earlier job's of the same id (madeSinceAdmission), whose session may still be spending.
  */
 export function choosePot(input: {
