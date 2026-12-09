@@ -99,18 +99,21 @@ room stands in for it and the rig recovers once:
   a frozen layout preview and the Grand Assembly, which have the camera. It ends
   Room as the view when the camera moves while a hand is on the view, or one was put
   on since the last frame (a press, a wheel or the camera's gesture, between two
-  frames), or while an arrow key is held where focus does not keep the arrows. A
-  move no hand made, this recovery's overview among them, leaves Room the view; so
-  does a move that lands exactly in the rig's Room view, where only the rig and the
-  views' director put the camera; a walk, a glide, a tour and the stage answer for
-  their own moves. A glide stopped short of where it was going (by a press, a tap or
-  Escape, which hand the camera back) ends the named view too. With a hand on the
+  frames), or while an arrow key is held that went to the view
+  (`arrowHeldOnTheView`, as above). A move no hand made, this recovery's overview
+  among them, leaves Room the view; so does a move that lands exactly in the rig's
+  Room view, where only the rig and the views' director put the camera; a walk, a
+  glide, a tour and the stage answer for their own moves. A glide stopped short of
+  where it was going (by a press, a tap or Escape, which hand the camera back) ends
+  the named view too. With a hand on the
   view as the stage mounts, the stage passes over its arrival: Room is no longer the
   view, and a camera standing in the rig's Room view is left there once the hand has
   gone, until the camera leaves that view or Room is named again with no hand on. A
-  hand already on as a walk, a glide or a tour gave the camera back is that owner's
-  until it lifts (a look round in the walk), and does not count, as this recovery
-  counts no hand after a walk. Room, the stage's picture, is one press away.
+  hand already on as a walk, a glide or a tour gave the camera back (a look round in
+  the walk, a press during a tour, a piece picked up from the catalogue) is that
+  owner's until it lifts, and does not count, as this recovery counts no hand after a
+  walk. A press or a wheel that stops a glide is heard after the glide has ended, so
+  it is a hand. Room, the stage's picture, is one press away.
 - Two limits remain under the HUD. A camera a hand moved and let go before the HUD's
   scene code arrived, or a press held from before then, is not known to the watch,
   so the stage still takes the camera if Room was the view. A touch whose release

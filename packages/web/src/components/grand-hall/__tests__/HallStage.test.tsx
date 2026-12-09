@@ -7,6 +7,7 @@ import { MAX_POLAR_ANGLE, MIN_POLAR_ANGLE } from "../../../lib/camera-rig.js";
 import { lensShift } from "../../../lib/lens-shift.js";
 import { registerKeyBindings } from "../../../lib/planner-keys.js";
 import { useBookmarkStore } from "../../../stores/bookmark-store.js";
+import { useCatalogueStore } from "../../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../../stores/hall-view-store.js";
 import { hallStageFraming, mixLens, stageLens, type HallStageFraming } from "../hall-stage.js";
@@ -111,6 +112,7 @@ beforeEach(() => {
   three.frames.length = 0;
   useCockpitStore.getState().reset();
   useBookmarkStore.setState({ transition: null, pendingNavigationId: null, activeReferenceId: null, tour: null });
+  useCatalogueStore.setState({ dragActive: false });
   useHallViewStore.setState({ viewRequest: null, activePreset: "room", stage: { skyPx: SKY }, stagePhase: "off" });
 });
 
@@ -683,15 +685,17 @@ describe("a hand that took the camera while the capture showed, before the hall 
         HALL_VIEW_POSES.room.position, HALL_VIEW_POSES.room.target,
       );
     });
-    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
     camera.position.set(1, 20, 6);
     frame();
+    // A piece is picked up from the catalogue as the last step comes: a hand, but not one that stops a glide (a press
+    // or a wheel on the room would have).
+    act(() => { useCatalogueStore.setState({ dragActive: true }); });
     // The rig's frame takes the last step and ends the glide; this frame is the first to see neither under way.
     act(() => { useBookmarkStore.setState({ transition: null }); });
     camera.position.set(0, 30, 1);
     controls.target.set(0, 0, 0);
     frame();
-    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    act(() => { useCatalogueStore.setState({ dragActive: false }); });
     expect(useHallViewStore.getState().activePreset).toBe("room");
   });
 
@@ -794,6 +798,45 @@ describe("a hand that took the camera while the capture showed, before the hall 
     }
   });
 
+  it("counts no arrow that went down in a field, though focus has moved to the canvas while it is held", () => {
+    const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    const field = document.createElement("input");
+    document.body.append(field);
+    const canvas = scene().gl.domElement;
+    canvas.tabIndex = 0;
+    try {
+      render(<HallViewHand />);
+      field.focus();
+      act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+      // The arrow is still held as focus goes to the room.
+      canvas.focus();
+      expect(document.activeElement).toBe(canvas);
+      render(<HallStage />);
+      expectAt(scene().camera.position, stage().position);
+      expect(useHallViewStore.getState().stagePhase).toBe("held");
+      act(() => { canvas.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowLeft", key: "ArrowLeft", bubbles: true })); });
+    } finally {
+      field.remove();
+      unlisten();
+    }
+  });
+
+  it("keeps Room as the view through the place a walk hands back, though a press comes in before the next frame", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    act(() => { useCockpitStore.getState().setWalkMode(true); });
+    frame();
+    // The walk ends with no hand on, and the rig hands back the place the walk began from.
+    act(() => { useCockpitStore.getState().setWalkMode(false); });
+    camera.position.set(4, 3, 6);
+    controls.target.set(0, 1.2, 0);
+    // A click comes in before the next frame: the walk's hand-back is still the walk's.
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    frame();
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
   it("knows no hand once it has gone: an arrow held and a press on the canvas after it unmounts", () => {
     const unlisten = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
     try {
@@ -835,6 +878,27 @@ describe("a hand that took the camera while the capture showed, before the hall 
     });
     render(<HallStage />);
     pointer("pointerup", { button: 2, clientX: 400, clientY: 300 });
+    frame();
+    expectAt(camera.position, stage().position);
+    expect(useHallViewStore.getState().stagePhase).toBe("held");
+    expect(useHallViewStore.getState().activePreset).toBe("room");
+  });
+
+  it("takes its arrival after a tour ends with a hand on it: a press does not stop a tour, so that hand was the tour's", () => {
+    render(<HallViewHand />);
+    const { camera, controls } = scene();
+    act(() => { useBookmarkStore.setState({ tour: { legs: [], elapsedSec: 0, totalSec: 1 } }); });
+    frame();
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    // The tour ends with the press still on, and the hall is drawn.
+    act(() => {
+      useBookmarkStore.setState({ tour: null });
+      camera.position.set(0, 16, 30);
+      controls.target.set(0, 3, 0);
+      controls.update();
+    });
+    render(<HallStage />);
+    pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
     frame();
     expectAt(camera.position, stage().position);
     expect(useHallViewStore.getState().stagePhase).toBe("held");
@@ -901,9 +965,10 @@ describe("a hand that took the camera while the capture showed, before the hall 
     render(<HallViewHand />);
     const { camera } = scene();
     aRoomGlidePartWay();
-    // A click that selects stops the glide where it is (the rig's take-over), and nothing moves the camera after.
-    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
+    // A click that selects stops the glide where it is: the rig's take-over, heard on the window's capture, ends the
+    // glide before the press reaches the canvas. Nothing moves the camera after.
     act(() => { useBookmarkStore.getState().clearTransition(); });
+    pointer("pointerdown", { button: 0, buttons: 1, clientX: 400, clientY: 300 });
     pointer("pointerup", { button: 0, clientX: 400, clientY: 300 });
     frame();
     frame();

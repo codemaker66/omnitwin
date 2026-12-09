@@ -14,14 +14,15 @@
 //     `activePreset`), as the stage's own hand does once it is there: the
 //     camera moved while a hand was on the view (lib/view-hand.ts), or since
 //     the last frame (a press, a wheel or the camera's gesture between two
-//     frames, as while the canvas draws nothing), or while an arrow key was
-//     held where focus does not keep the arrows (lib/planner-keys.ts). The
-//     rig pans on the arrows only in its frames, so a held arrow is read at
-//     the frame. A move no hand made, such as the rig's recovery from a
-//     failed capture, leaves the view named; so does a move that lands
-//     exactly in the rig's Room view, where only the rig and the views'
-//     director put the camera. A walk, a glide, a tour and the stage (while
-//     it holds the camera) answer for their own moves.
+//     frames, as while the canvas draws nothing), or while an arrow key is
+//     held that went to the view as it went down (`arrowHeldOnTheView`,
+//     lib/planner-keys.ts: not one a field, a slider or a menu took, wherever
+//     focus is now). The rig pans on the arrows only in its frames, so a held
+//     arrow is read at the frame. A move no hand made, such as the rig's
+//     recovery from a failed capture, leaves the view named; so does a move
+//     that lands exactly in the rig's Room view, where only the rig and the
+//     views' director put the camera. A walk, a glide, a tour and the stage
+//     (while it holds the camera) answer for their own moves.
 //   - A glide stopped short of where it was going (by a press, a tap or
 //     Escape, which hand the camera back) ends the named view too.
 //   - Whether a hand is on the view now (`hallViewHandOn`), for the stage to
@@ -34,7 +35,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { arrowKeyHeld, focusOwnsArrows } from "../../lib/planner-keys.js";
+import { arrowHeldOnTheView } from "../../lib/planner-keys.js";
 import { watchViewHand } from "../../lib/view-hand.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
@@ -70,11 +71,6 @@ function aimOf(controls: unknown): Vector3 | null {
   return controls.target instanceof Vector3 ? controls.target : null;
 }
 
-/** An arrow key held, where focus does not keep the arrows for itself (a text field, a slider). */
-function arrowOnTheRoom(): boolean {
-  return arrowKeyHeld() && (typeof document === "undefined" || !focusOwnsArrows(document.activeElement));
-}
-
 export function HallViewHand(): null {
   const camera = useThree((state) => state.camera);
   const controls = useThree((state) => state.controls);
@@ -91,8 +87,8 @@ export function HallViewHand(): null {
   const anyHand = useRef<(now: number) => boolean>(() => false);
 
   useEffect(() => {
-    const hand = watchViewHand(canvas, () => { if (!arrowOnTheRoom()) ownersHand.current = false; });
-    const any = (now: number): boolean => arrowOnTheRoom() || hand.isOn(now);
+    const hand = watchViewHand(canvas, () => { if (!arrowHeldOnTheView()) ownersHand.current = false; });
+    const any = (now: number): boolean => arrowHeldOnTheView() || hand.isOn(now);
     const on = (now: number): boolean => !ownersHand.current && any(now);
     anyHand.current = any;
     const touch = (): void => { touched.current = true; };
