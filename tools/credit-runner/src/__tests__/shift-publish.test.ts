@@ -1894,7 +1894,7 @@ describe("prBody", () => {
   });
 
   it("shows the brief's title and source as code, so neither renders as a tag, a link, an image or a live reference", () => {
-    // The review's probe: what a scout might copy into a title or source from text that is not ours.
+    // What a scout might copy into a title or source from text that is not ours.
     const titles = [
       "Tighten the bounds <img src=https://x.invalid/t.png>",
       "Tighten [the bounds](https://x.invalid/phish)",
