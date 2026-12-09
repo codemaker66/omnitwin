@@ -5,6 +5,9 @@
 // opens on a device. `?assembly=accio` plays it on every open here (demos and
 // walks), `?assembly=off` turns it off here, and `?assembly=on` returns this
 // device to the default; each choice is remembered on the device.
+// A device that asks for reduced motion is shown the layout as placed, unless
+// someone asks to see the show: Present, or a link that names it
+// (assemblyAskedByLink below; Blake, 8 December 2026).
 // Presentation only: the layout is the same either way.
 // ---------------------------------------------------------------------------
 
@@ -32,4 +35,16 @@ export function assemblyMode(search: string): AssemblyMode {
   } catch {
     return "first";
   }
+}
+
+/**
+ * Whether this open's own link asks for the show (`?assembly=accio` in its
+ * address): someone sent or followed a link that says "play it". The choice a
+ * device remembers from such a link plays later opens too, but those links ask
+ * for nothing themselves, so on a device that asks for reduced motion nothing
+ * is announced for them (recall.ts, `announce`; GrandAssembly.tsx keeps a
+ * second guard for a preference that changes in between).
+ */
+export function assemblyAskedByLink(search: string): boolean {
+  return new URLSearchParams(search).get("assembly") === "accio";
 }
