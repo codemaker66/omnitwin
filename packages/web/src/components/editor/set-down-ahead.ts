@@ -147,13 +147,13 @@ export class AheadRenders {
     heavy: { running: null, next: null, askedMs: Number.NEGATIVE_INFINITY, timer: null },
   };
   /** Per class, the piece in hand it renders ahead for, and what it last asked for it. */
-  private readonly carried = new Map<RenderClass, { readonly id: string; readonly asked: Asked }>();
+  private readonly carried = new Map<RenderClass, { readonly id: string; readonly asked: Asked | null }>();
   /** The classes the carry being announced now has asked for: one request each (R120, R134). */
   private readonly pickingUp = new Set<RenderClass>();
   private carriedCheckedMs = Number.NEGATIVE_INFINITY;
   private readonly variants = new Map<string, Variant>();
   private readonly turns = new Map<string, number>();
-  private ghost: { readonly cls: RenderClass; readonly catalogueItemId: string; readonly asked: Asked; placed: boolean } | null = null;
+  private ghost: { readonly cls: RenderClass; readonly catalogueItemId: string; asked: Asked | null; placed: boolean } | null = null;
   private ghostTimer: ReturnType<typeof setTimeout> | null = null;
   private ghostCheckedMs = Number.NEGATIVE_INFINITY;
   private serial = 0;
@@ -201,12 +201,14 @@ export class AheadRenders {
     this.carriedCheckedMs = atMs;
     for (const [cls, held] of this.carried) {
       const item = this.host.placedItem(held.id);
-      if (item === null || !this.host.canSound() || this.policy.mode(cls) !== "ahead") {
+      if (item === null || this.policy.mode(cls) !== "ahead") {
         this.carried.delete(cls);
         continue;
       }
+      // Sound Off, or no Worker for now: the piece stays in hand, and is asked for when one is made (R154).
+      if (!this.host.canSound()) continue;
       const request = this.request(item, "let-go");
-      if (request === null || asksAgain(held.asked, request)) continue;
+      if (request === null || (held.asked !== null && asksAgain(held.asked, request))) continue;
       this.carried.set(cls, { id: held.id, asked: request });
       this.ask(cls, request);
     }
@@ -243,7 +245,7 @@ export class AheadRenders {
     const request = this.request(standIn, "drop-in");
     if (request === null) return;
     const shown = this.ghost;
-    if (shown !== null && shown.catalogueItemId === catalogueItemId && asksAgain(shown.asked, request)) return;
+    if (shown !== null && shown.catalogueItemId === catalogueItemId && shown.asked !== null && asksAgain(shown.asked, request)) return;
     this.ghost = { cls, catalogueItemId, asked: request, placed: false };
     this.ask(cls, request);
   }
@@ -275,6 +277,19 @@ export class AheadRenders {
     this.carried.clear();
     this.forgetVariants();
     this.leaveGhost();
+  }
+
+  /**
+   * A new Worker: the old one's dispose (sound Off) or its break dropped every
+   * render ahead it had. What was asked is forgotten, so the next frame asks
+   * again for the ghost and every piece still in hand (R154).
+   */
+  forgetAsks(): void {
+    for (const slot of Object.values(this.slots)) this.forgetNext(slot);
+    for (const [cls, held] of this.carried) this.carried.set(cls, { id: held.id, asked: null });
+    if (this.ghost !== null) this.ghost.asked = null;
+    this.carriedCheckedMs = Number.NEGATIVE_INFINITY;
+    this.ghostCheckedMs = Number.NEGATIVE_INFINITY;
   }
 
   /** Another context rate: every variant was rendered at the old one. */

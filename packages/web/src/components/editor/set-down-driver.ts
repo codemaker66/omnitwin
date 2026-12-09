@@ -317,6 +317,8 @@ export function startSetDownDriver(camera: () => Camera, venue: boolean | null):
     if (renderer !== null || refused || !armed || breaks > 1 || getPlannerSoundSettings().mode === "off") return;
     renderer = rendererFactory(broke);
     refused = renderer === null;
+    // A new Worker has none of the old one's renders ahead: they are asked again on the next frame (R154).
+    if (renderer !== null) ahead.forgetAsks();
   };
 
   /** Its Worker broke: reported once, and the client made again once, 3 s on, when the page is shown (R122). */

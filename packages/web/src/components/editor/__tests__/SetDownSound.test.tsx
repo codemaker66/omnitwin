@@ -3107,6 +3107,72 @@ describe("renders ahead as the piece moves (R102)", () => {
     expect(renderer.pending("ahead", "heavy")).toHaveLength(1);
   });
 
+  describe("after sound goes Off and on, or a Worker is made again (R154)", () => {
+    let made: FakeRenderer[];
+
+    beforeEach(() => {
+      made = [];
+      __setSetDownRendererFactoryForTests((onBreak) => {
+        const next = new FakeRenderer(onBreak);
+        made.push(next);
+        return next;
+      });
+      localStorage.setItem(RENDER_MODE_STORAGE_KEY, JSON.stringify({ light: "ahead", table: "exact" }));
+    });
+
+    function soundTo(mode: "off" | "quiet"): void {
+      registry.mode = mode;
+      act(() => { for (const listener of [...registry.settings]) listener(); });
+    }
+
+    it("asks a still ghost's render ahead again of the new Worker, on the next frame", async () => {
+      await mountArmed();
+      act(() => { useCatalogueStore.getState().selectItem(catalogueId("chiavari-chair")); });
+      act(() => { usePlacementStore.setState({ ghostPosition: [-4, 0, -2] }); });
+      await settle();
+      expect(made[0]?.pending("ahead", "light")).toHaveLength(1);
+      soundTo("off");
+      soundTo("quiet");
+      await settle();
+      expect(made).toHaveLength(2);
+      pass(300);
+      await frames(2);
+      expect(made[1]?.pending("ahead", "light"), "asked again for the ghost").toHaveLength(1);
+    });
+
+    it("asks a carried chair's render ahead again of the new Worker, on the next frame", async () => {
+      await mountArmed();
+      const chair = stand("chiavari-chair", 0, 2);
+      act(() => { carryFurniture([chair.id], 1, 0); });
+      await settle();
+      expect(made[0]?.pending("ahead", "light")).toHaveLength(1);
+      soundTo("off");
+      await frames(2);
+      soundTo("quiet");
+      await settle();
+      pass(300);
+      await frames(2);
+      expect(made[1]?.pending("ahead", "light"), "asked again for the chair in hand").toHaveLength(1);
+    });
+
+    it("asks a still ghost's render ahead again of the Worker made again 3 s after a break", async () => {
+      vi.stubGlobal("reportError", vi.fn());
+      await mountArmed();
+      act(() => { useCatalogueStore.getState().selectItem(catalogueId("chiavari-chair")); });
+      act(() => { usePlacementStore.setState({ ghostPosition: [-4, 0, -2] }); });
+      await settle();
+      expect(made[0]?.pending("ahead", "light")).toHaveLength(1);
+      made[0]?.breakDown();
+      await settle();
+      pass(3_000);
+      await settle();
+      expect(made).toHaveLength(2);
+      pass(300);
+      await frames(2);
+      expect(made[1]?.pending("ahead", "light"), "asked again for the ghost").toHaveLength(1);
+    });
+  });
+
   it("lets a later pickup of the class render ahead after a pickup that ended with no landing: one request per class per carry, not per stale piece (R134)", async () => {
     await mountArmed();
     const flicked = stand("chiavari-chair", 0, 2);
