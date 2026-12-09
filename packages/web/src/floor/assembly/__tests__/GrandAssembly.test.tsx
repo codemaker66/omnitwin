@@ -43,7 +43,7 @@ const { GrandAssembly } = await import("../GrandAssembly.js");
 const { requestAssemblyReplay, resetAssemblyRecallForTests, useAssemblyRecallStore } = await import("../recall.js");
 const { grandHallDinner180 } = await import("../fixture.js");
 
-// Three rounds of ten from the 180-seat dinner, as the e2e opens them.
+// Three rounds of twelve from the 180-seat dinner, as the e2e opens them.
 const SEATED = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
 const layout = grandHallDinner180().filter((item) => item.groupId !== null && SEATED.has(item.groupId));
 const FRAME = 1 / 60;
@@ -243,5 +243,53 @@ describe("the Grand Assembly's Skip, through the director", () => {
     expect(useAssemblyRecallStore.getState().active).toBe(true);
     press(canvas);
     expect(useAssemblyRecallStore.getState()).toMatchObject({ active: false, request: null });
+  });
+});
+
+/** A device that asks for reduced motion: Windows with Animation effects off, a phone with Reduce Motion on. */
+function asksForReducedMotion(): void {
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
+    matches: query.includes("reduce"), media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined,
+    addEventListener: () => undefined, removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+}
+
+/** The planner with the Assembly and its control, and a layout that has just opened; held through its empty beat. */
+function openLayoutOnStage(asked: boolean): void {
+  render(<><GrandAssembly onCamera={() => undefined} /><AssemblyReplay /></>);
+  act(() => { useAssemblyRecallStore.setState({ request: { nonce: 1, configId: "config-a", reason: "open", asked } }); });
+  for (let i = 0; i < 6; i += 1) frame(0.1);
+}
+
+describe("the Grand Assembly on a device that asks for reduced motion", () => {
+  it("leaves a layout that simply opened as placed: nothing plays unasked", () => {
+    asksForReducedMotion();
+    openLayoutOnStage(false);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: false });
+    expect(currentFurniturePresentation()).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("plays the whole show for a link that asks for it", () => {
+    asksForReducedMotion();
+    openLayoutOnStage(true);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: true });
+    expect(currentFurniturePresentation()).not.toBeNull();
+    // The whole show, not one frame of it: three rounds take seconds to fly in.
+    expect(playToRest()).toBeGreaterThan(120);
+  });
+
+  it("plays the whole show for a press on Present", () => {
+    asksForReducedMotion();
+    startShow();
+    expect(playToRest()).toBeGreaterThan(120);
+  });
+
+  it("plays unasked where the device does not ask for reduced motion, as before", () => {
+    openLayoutOnStage(false);
+    expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: true });
+    expect(playToRest()).toBeGreaterThan(120);
   });
 });

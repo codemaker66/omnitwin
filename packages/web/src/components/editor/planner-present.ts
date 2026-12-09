@@ -6,9 +6,10 @@
 // floor, Present replays the Grand Assembly (floor/assembly). Elsewhere it
 // plays the room's showcase tour where one exists (lib/planner-showcase.ts),
 // so a device-day cut drawn in Capture, with the Assembly off its stage, takes
-// the tour. Otherwise it says why it can't. Under reduced motion it plays
-// neither: the Assembly never plays then ("the layout is simply there"), and a
-// camera flown through the room is the motion such a device asks to keep still.
+// the tour. Otherwise it says why it can't. On a device that asks for reduced
+// motion a press still replays the Assembly, because a press on Present asks
+// to see it (Blake, 8 December 2026); a tour stays off there, as a camera
+// flown through the room is the motion such a device asks to keep still.
 //
 // The desktop's command deck (PlannerCommandDeck) and a phone's View sheet
 // (cockpit/HallPresent) both ask here.
@@ -57,9 +58,9 @@ export const PRESENT_NOT_READY = "Present is not ready for this view of the room
 
 export function plannerPresent(facts: PlannerPresentFacts): PlannerPresent {
   if (facts.assemblyActive) return { kind: "playing", fast: facts.assemblyFast };
-  if (facts.reducedMotion) return { kind: "unavailable", reason: PRESENT_KEPT_STILL };
+  // Asked for by the press, so it plays whatever the device says about motion.
   if (facts.assemblyOnStage && facts.furnished) return { kind: "assembly" };
-  if (facts.tour !== null) return { kind: "tour", tour: facts.tour };
+  if (facts.tour !== null) return facts.reducedMotion ? { kind: "unavailable", reason: PRESENT_KEPT_STILL } : { kind: "tour", tour: facts.tour };
   return { kind: "unavailable", reason: facts.assemblyOnStage ? PRESENT_NEEDS_A_LAYOUT : PRESENT_NOT_READY };
 }
 

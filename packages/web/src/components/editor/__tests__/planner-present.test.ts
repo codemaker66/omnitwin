@@ -79,9 +79,11 @@ describe("what Present plays", () => {
     expect(plannerPresent(AT_REST)).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
   });
 
-  it("plays neither the Assembly nor a tour on a device that asks for reduced motion", () => {
-    const still = plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, furnished: true, tour: TOUR });
-    expect(still).toEqual({ kind: "unavailable", reason: PRESENT_KEPT_STILL });
+  it("replays the Assembly even on a device that asks for reduced motion, since a press on Present asks to see it; a tour stays off there", () => {
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, furnished: true, tour: TOUR })).toEqual({ kind: "assembly" });
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, furnished: true, tour: TOUR })).toEqual({ kind: "unavailable", reason: PRESENT_KEPT_STILL });
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, tour: TOUR })).toEqual({ kind: "unavailable", reason: PRESENT_KEPT_STILL });
+    expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true })).toEqual({ kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT });
   });
 
   it("is the show under way while the Assembly holds the room or plays", () => {
@@ -158,11 +160,14 @@ describe("Present, pressed", () => {
     expect(useBookmarkStore.getState().tour).toBeNull();
   });
 
-  it("plays nothing on a device that asks for reduced motion", () => {
+  it("replays the Assembly on a device that asks for reduced motion, and starts no tour there", () => {
     asksForReducedMotion();
     assemblyOnStageOverFurniture();
+    expect(pressPlannerPresent(false)).toBe("assembly");
+    expect(useAssemblyRecallStore.getState().request).toMatchObject({ configId: "config-a", reason: "replay", asked: true });
+    // Off its stage (Walk, Capture), Present would fly a tour: that stays still on such a device.
+    act(() => { useAssemblyRecallStore.setState({ request: null, onStage: false }); });
     expect(pressPlannerPresent(false)).toBeNull();
-    expect(useAssemblyRecallStore.getState().request).toBeNull();
     expect(useBookmarkStore.getState().tour).toBeNull();
   });
 });
@@ -190,10 +195,11 @@ describe("Present, kept current", () => {
     expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT });
   });
 
-  it("is kept still on a device that asks for reduced motion", () => {
+  it("offers the Assembly on a device that asks for reduced motion, and keeps a tour still there", () => {
     asksForReducedMotion();
-    assemblyOnStageOverFurniture();
     const { result } = renderHook(() => usePlannerPresent());
     expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_KEPT_STILL });
+    assemblyOnStageOverFurniture();
+    expect(result.current).toEqual({ kind: "assembly" });
   });
 });

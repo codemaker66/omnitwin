@@ -16,7 +16,8 @@
 //
 // The placement store is never written. Skip (a click, a tap or Escape) and
 // cancel (the layout changes, another opens, the planner leaves) both snap
-// every piece to its saved transform at once; reduced motion skips the show.
+// every piece to its saved transform at once; reduced motion skips a show
+// nobody asked for (Present, or a link that names it, still plays: recall.ts).
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
@@ -361,8 +362,8 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   useEffect(() => {
     if (request === null) return;
     takeHold();
-    if (prefersReducedMotion()) {
-      // Reduced motion: the layout is simply there.
+    if (prefersReducedMotion() && !request.asked) {
+      // Reduced motion: the layout is simply there, unless someone asked to see it set itself.
       consumeAssemblyRequest(request);
       releaseHold();
       return;

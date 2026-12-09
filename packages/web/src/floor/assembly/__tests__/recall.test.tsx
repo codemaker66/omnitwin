@@ -265,7 +265,7 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     act(() => { useAssemblyRecallStore.setState({ onStage: true, active: true }); });
     // Mid-show: a request would start the show over.
     expect(requestAssemblyReplay()).toBe(false);
-    act(() => { useAssemblyRecallStore.setState({ active: false, request: { nonce: 99, configId: "config-a", reason: "open" } }); });
+    act(() => { useAssemblyRecallStore.setState({ active: false, request: { nonce: 99, configId: "config-a", reason: "open", asked: false } }); });
     // An opening not yet taken up stays the one the Assembly plays (and marks seen).
     expect(requestAssemblyReplay()).toBe(false);
     expect(request()).toMatchObject({ nonce: 99, reason: "open" });
@@ -306,5 +306,30 @@ describe("Layout Recall: a saved layout that opens assembles itself", () => {
     unmount();
     expect(currentFurniturePresentation()).toBeNull();
     expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: false });
+  });
+});
+
+describe("a show someone asked to see", () => {
+  it("marks an opening as asked for only where the planner says this open's own link asks", () => {
+    const quiet = renderHook(() => { useAssemblyRecall(true, true, false, false, true, false); });
+    openLayout("config-a");
+    expect(request()).toMatchObject({ configId: "config-a", reason: "open", asked: false });
+    quiet.unmount();
+    renderHook(() => { useAssemblyRecall(true, true, false, false, true, true); });
+    openLayout("config-b");
+    expect(request()).toMatchObject({ configId: "config-b", reason: "open", asked: true });
+  });
+
+  it("knows the link asked even for a layout that finished loading before the planner mounted", () => {
+    openLayout("config-early");
+    renderHook(() => { useAssemblyRecall(true, true, false, false, false, true); });
+    expect(request()).toMatchObject({ configId: "config-early", reason: "open", asked: true });
+  });
+
+  it("marks every replay as asked for: a press on Present is a person asking", () => {
+    renderHook(() => { useAssemblyRecall(true, true, false); });
+    onStageOverFurniture();
+    expect(requestAssemblyReplay()).toBe(true);
+    expect(request()).toMatchObject({ reason: "replay", asked: true });
   });
 });

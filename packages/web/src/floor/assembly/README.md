@@ -22,6 +22,12 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
 - Where it plays, a saved layout's arrival in the Grand Hall is the Assembly in
   the drawn hall, not a walk in the capture. A new or already-seen layout
   keeps the capture walk.
+- On a device that asks for reduced motion the layout is simply there, unless
+  someone asks to see the show: an opening whose own link names it
+  (`?assembly=accio` in that address) or a press on Present plays it in full
+  (Blake, 8 December 2026: it had stayed still on a PC with Windows'
+  Animation effects off). The choice a device remembers from an earlier accio
+  link does not count as asking.
 
 ## How it works
 
@@ -104,7 +110,8 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
 - **Cancel:** any real change to the layout (`sameLayout`), another layout
   opening, walking, the timeline preview or leaving the planner returns the
   true state at once and leaves the camera where it is.
-- **Reduced motion:** the layout is simply there.
+- **Reduced motion:** the layout is simply there, unless the show was asked
+  for (see "When it plays").
 
 ## Replay: Present
 
@@ -118,8 +125,9 @@ nothing to take it up, or over an empty floor, would hold the room for a show
 that never comes. It refuses, too, within `REPLAY_SETTLE_MS` of the room
 being given back: a press on Present in the show's held ending brings the
 planner back on its way down, and its click must not start the show again. Elsewhere, such as a device-day cut drawn in Capture,
-Present plays the room's showcase tour where one exists; otherwise, and under
-reduced motion, it says why it can't. While the show plays, Present's press
+Present plays the room's showcase tour where one exists; otherwise it says why
+it can't. On a device that asks for reduced motion it still replays the
+Assembly, since the press asks for it, and keeps the tour still. While the show plays, Present's press
 from the keys hurries it as the Skip does.
 
 `AssemblyReplay.tsx`, bottom left over the hall (above the dock on a phone),

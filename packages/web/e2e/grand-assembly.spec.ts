@@ -58,7 +58,7 @@ declare global {
   }
 }
 
-// Three rounds of ten from the 180-seat dinner, as saved objects.
+// Three rounds of twelve from the 180-seat dinner, as saved objects.
 const SEATED = new Set(["ga-group-01", "ga-group-02", "ga-group-03"]);
 const OBJECTS = grandHallDinner180()
   .filter((item) => item.groupId !== null && SEATED.has(item.groupId))
@@ -302,5 +302,38 @@ test.describe("Grand Assembly behind ?assembly=accio", () => {
     await expect(control).toHaveAttribute("data-playing", "true", { timeout: 30_000 });
     await page.keyboard.press("Escape");
     await expect(control).toHaveCount(0, { timeout: 10_000 });
+  });
+
+  test("where the device asks for reduced motion a layout opens as placed, and plays for a press on Present or a link that names the show", async ({ page }) => {
+    // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // The Skip is watched for from the page's first moment: on a plain link it must never appear.
+    await page.addInitScript(() => {
+      window.__assemblySkipSeen = false;
+      new MutationObserver(() => {
+        if (document.querySelector(".assembly-replay") !== null) window.__assemblySkipSeen = true;
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const writes = await openSavedGrandHallLayout(page, "");
+    const control = page.locator(".assembly-replay");
+    // The layout is simply there: Present is offered over it, and nothing has played.
+    const present = page.getByRole("button", { name: "Present: watch the room set itself" });
+    await expect(present).toBeEnabled({ timeout: 90_000 });
+    await page.waitForTimeout(3_000);
+    expect(await page.evaluate(() => window.__assemblySkipSeen)).toBe(false);
+    await expect(control).toHaveCount(0);
+    // A press on Present asks to see it: the show plays, with its Skip.
+    await present.click();
+    await expect(control).toHaveAttribute("data-playing", "true", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(control).toHaveCount(0, { timeout: 10_000 });
+    // A link that names the show asks too: it plays as the layout opens.
+    await page.goto(`/plan/${CONFIG_ID}?assembly=accio`);
+    await watchAssemblyRecall(page);
+    await expect(control).toHaveAttribute("data-playing", "true", { timeout: 90_000 });
+    await page.keyboard.press("Escape");
+    await expect(control).toHaveCount(0, { timeout: 10_000 });
+    // Nothing of any show was saved.
+    expect(writes).toEqual([]);
   });
 });

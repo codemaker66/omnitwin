@@ -29,6 +29,13 @@ export interface AssemblyRequest {
   /** The layout that opened, or null for a replay of whatever is open. */
   readonly configId: string | null;
   readonly reason: "open" | "replay";
+  /**
+   * Someone asked to see this show: a press on Present, or an opening whose own
+   * link names it (`?assembly=accio`). A show asked for plays even on a device
+   * that asks for reduced motion; one that only came with its layout does not
+   * (Blake, 8 December 2026).
+   */
+  readonly asked: boolean;
 }
 
 interface RecallState {
@@ -101,6 +108,8 @@ let nonce = 0;
 let asked = false;
 /** Whether a layout plays on every open here, seen or not (`?assembly=accio`; set by the planner). */
 let playsEveryOpen = false;
+/** Whether this open's own link asks for the show (set by the planner): its openings are asked for. */
+let linkAsks = false;
 /** The layout last announced, so a reload of the same layout (a save conflict) does not replay it. */
 let announced: string | null = null;
 /** A layout that finished loading before the planner said whether it asks for the Assembly. */
@@ -160,7 +169,7 @@ function announce(configId: string): void {
   // The first-open rule: a layout this device has already seen opens as placed.
   if (!playsEveryOpen && hasSeenLayout(configId)) return;
   nonce += 1;
-  useAssemblyRecallStore.setState({ request: { nonce, configId, reason: "open" } });
+  useAssemblyRecallStore.setState({ request: { nonce, configId, reason: "open", asked: linkAsks } });
   holdRoomEmpty();
 }
 
@@ -203,7 +212,7 @@ export function requestAssemblyReplay(): boolean {
   if (!onStage || active || request !== null || performance.now() - restedAt < REPLAY_SETTLE_MS) return false;
   if (usePlacementStore.getState().placedItems.length === 0) return false;
   nonce += 1;
-  useAssemblyRecallStore.setState({ request: { nonce, configId: useEditorStore.getState().configId, reason: "replay" } });
+  useAssemblyRecallStore.setState({ request: { nonce, configId: useEditorStore.getState().configId, reason: "replay", asked: true } });
   return true;
 }
 
@@ -239,19 +248,25 @@ export function consumeAssemblyRequest(request: AssemblyRequest): void {
  * mounts there. `elsewhere`: the open room is known not to be one it plays in.
  * `coming`: the Assembly may still play here, but the room is not yet known,
  * so a hold waits for it (up to HOLD_CAP_MS). `always`: a layout plays on
- * every open here, seen or not.
+ * every open here, seen or not. `askedByLink`: this open's own link asks for
+ * the show, so its openings count as asked for and play even on a device that
+ * asks for reduced motion.
  *
  * A stage the Assembly is not yet on is on its way too: the Assembly mounts
  * only once its code is in and the 3D view has built the hall, and that first
  * build can hold the page for seconds (T-742). A hold waits for it until the
  * Assembly is on its stage (`onStage`), up to HOLD_CAP_MS.
  */
-export function useAssemblyRecall(wanted: boolean, stage: boolean, elsewhere: boolean, coming = false, always = false): void {
+export function useAssemblyRecall(
+  wanted: boolean, stage: boolean, elsewhere: boolean, coming = false, always = false, askedByLink = false,
+): void {
   const onStage = useAssemblyRecallStore((state) => state.onStage);
   useEffect(() => {
     if (!wanted) return undefined;
     asked = true;
     playsEveryOpen = always;
+    // Set before any layout is announced below: one already open is announced as asked for, or not, by this.
+    linkAsks = askedByLink;
     // A layout that finished loading before the planner was told, or before
     // this module was even loaded (the planner's code arrives after the layout).
     const open = useEditorStore.getState();
@@ -261,6 +276,7 @@ export function useAssemblyRecall(wanted: boolean, stage: boolean, elsewhere: bo
     return () => {
       asked = false;
       playsEveryOpen = false;
+      linkAsks = false;
       stageComing = false;
       // Leaving the planner: the next time it opens a layout, that is an opening again.
       announced = null;
@@ -268,7 +284,7 @@ export function useAssemblyRecall(wanted: boolean, stage: boolean, elsewhere: bo
       releaseHold();
       useAssemblyRecallStore.setState({ request: null, active: false, fast: false });
     };
-  }, [always, wanted]);
+  }, [always, askedByLink, wanted]);
 
   useEffect(() => {
     if (!wanted || stage || !elsewhere) return;
@@ -289,6 +305,7 @@ export function resetAssemblyRecallForTests(): void {
   stageComing = false;
   asked = false;
   playsEveryOpen = false;
+  linkAsks = false;
   announced = null;
   unannounced = null;
   nonce = 0;
