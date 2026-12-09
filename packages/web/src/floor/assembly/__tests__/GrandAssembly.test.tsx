@@ -274,8 +274,10 @@ function asksForReducedMotion(): void {
 }
 
 /**
- * The planner with the Assembly and its control, and a layout that has just opened as recall.ts leaves it: the room
- * held empty, then the show announced; played through its empty beat.
+ * The planner with the Assembly and its control, and an opening's request as recall.ts makes one: the room held
+ * empty, then the show announced; played through its empty beat. On a device that already asks for reduced motion
+ * recall.ts makes no such request for an opening nobody asked to see play, so `asked: false` under reduced motion
+ * here is a request made before the device asked: the director's second guard.
  */
 function openLayoutOnStage(asked: boolean): void {
   render(<><GrandAssembly onCamera={() => undefined} /><AssemblyReplay /></>);
@@ -286,7 +288,7 @@ function openLayoutOnStage(asked: boolean): void {
 }
 
 describe("the Grand Assembly on a device that asks for reduced motion", () => {
-  it("leaves a layout that simply opened as placed: nothing plays unasked", () => {
+  it("lets a request made before the device asked for reduced motion go as placed: nothing plays unasked (the second guard)", () => {
     asksForReducedMotion();
     openLayoutOnStage(false);
     expect(useAssemblyRecallStore.getState()).toMatchObject({ request: null, active: false });
@@ -393,5 +395,37 @@ describe("a press on Present, through the director", () => {
     r3f.now += 100;
     press(present);
     expect(useAssemblyRecallStore.getState().request).toMatchObject({ reason: "replay" });
+  });
+});
+
+describe("a press on the room that ends with no click", () => {
+  it("lets the next tap through after a drag on the room during the show", () => {
+    const other = vi.fn();
+    render(<>
+      <GrandAssembly onCamera={() => undefined} />
+      <AssemblyReplay />
+      <button type="button" onClick={other}>Other</button>
+    </>);
+    act(() => { requestAssemblyReplay(); });
+    for (let i = 0; i < 6; i += 1) frame(0.1);
+    expect(useAssemblyRecallStore.getState().active).toBe(true);
+    const canvas = r3f.room?.querySelector("canvas");
+    if (canvas === null || canvas === undefined) throw new Error("no canvas");
+    // A finger goes down on the room and drags: the browser sends its pointerup, and no click.
+    pressDown(canvas);
+    fireEvent(canvas, now(createEvent.pointerUp(canvas)));
+    // The next tap, on a control outside the room, is the person's own.
+    press(screen.getByRole("button", { name: "Other" }));
+    expect(other).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a press on the room that the browser takes over (a scroll, a pinch): its release is the planner's own", () => {
+    startShow();
+    const canvas = r3f.room?.querySelector("canvas");
+    if (canvas === null || canvas === undefined) throw new Error("no canvas");
+    pressDown(canvas);
+    fireEvent(canvas, now(createEvent.pointerCancel(canvas)));
+    // Not swallowed: a dispatch answers false only when something prevented the event's default.
+    expect(fireEvent(canvas, now(createEvent.pointerUp(canvas)))).toBe(true);
   });
 });

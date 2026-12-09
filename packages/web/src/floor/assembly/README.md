@@ -28,7 +28,9 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   (`?assembly=accio` in that address) or a press on Present plays it in full
   (Blake, 8 December 2026: it had stayed still on a PC with Windows'
   Animation effects off). The choice a device remembers from an earlier accio
-  link does not count as asking.
+  link does not count as asking. An address that itself carries
+  `?assembly=accio` asks each time it is opened, so the show plays again on
+  Back and on a refresh, on such a device too.
 
 ## How it works
 
@@ -109,7 +111,12 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   Present, or a doubled Enter, is still the press that asked for the show. For
   half a second (`SAME_PRESS_MS`, measured between the presses' own times,
   not the moments they were handled) such a press changes nothing; taken as
-  the Skip it would end the show it had just asked for, or hurry it.
+  the Skip it would end the show it had just asked for, or hurry it. A held
+  Enter on Present is one press too: its repeats are stopped before a browser
+  makes clicks of them (`planner-present.ts`, `ignoreHeldEnter`).
+- **A press on the room that ends with no click** (a drag, or a gesture the
+  browser takes over) leaves nothing behind: each new press starts clean, so
+  the next tap, wherever it lands, is the person's own.
 - **Presses as it ends:** the Skip answers its own presses, by pointer or by
   key, in the held ending too, and hurrying a show that has already played to
   its end brings the planner back at once; a press on the room then does the
@@ -127,8 +134,10 @@ plays it also if we want to see it again." (`flag.ts`, remembered per device in
   for (see "When it plays"). A show that does play on such a device is never
   played on at speed: the Skip says "Skip to the end" from the start, and the
   first press on it, on the room or, from the keys, on Present ends the show
-  (`recall.ts`, `pressEndsAssembly`). A link that names the show asks for
-  whoever opens it, so a forwarded one plays on their device too.
+  (`recall.ts`, `pressEndsAssembly`). That is the first press after the half
+  second in which a press is still the one that asked (above); Escape ends
+  the show at any moment. A link that names the show asks for whoever opens
+  it, so a forwarded one plays on their device too.
 
 ## Replay: Present
 
@@ -179,15 +188,18 @@ on a device that asks for reduced motion), gone at rest.
     late press swallowed and the Skip then gone, the Assembly on its stage
     only while mounted, presses on the room, a double-click on Present
     playing the whole show, and a long press that ended the show starting no
-    other; and on a device that asks
-    for reduced motion, a layout held empty and then let go as placed with
-    nothing played, the whole show for a link or a press that asks for it,
-    and the first press on the Skip or the room ending it;
+    other; a tap let through after a drag on the room, and a cancelled
+    press forgotten; and on a device that asks for reduced motion, a request
+    made before the device asked let go as placed with nothing played (the
+    director's second guard: `recall.ts` makes no request there for an
+    opening nobody asked to see play), the whole show for a link or a press
+    that asks for it, and the first press on the Skip or the room ending it;
   - Present (`components/editor/__tests__/planner-present.test.ts`, the deck's
     and the View sheet's tests): the Assembly over a furnished drawn hall, the
     tour elsewhere, the reasons, reduced motion (the Assembly offered, a tour
-    kept still, the name of a press that ends the show), a stale press, and
-    the keys hurrying a show under way;
+    kept still, the name of a press that ends the show), a stale press, the
+    keys hurrying a show under way, each button and the Skip passing a
+    press's own time on, and a held Enter taken as one press;
   - recall, including a layout open before the planner's code loaded, the
     first-open rule and the seen list, a show asked for by a link or a press,
     nothing held on a device that asks for reduced motion unless the show was

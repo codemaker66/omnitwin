@@ -9,7 +9,7 @@
 
 import { useId, type ReactElement } from "react";
 import { Clapperboard } from "lucide-react";
-import { pressPlannerPresent, presentLine, usePlannerPresent } from "../planner-present.js";
+import { ignoreHeldEnter, pressPlannerPresent, presentLine, usePlannerPresent } from "../planner-present.js";
 
 export function HallPresent({ onPresented }: { readonly onPresented: () => void }): ReactElement {
   const present = usePlannerPresent();
@@ -24,6 +24,7 @@ export function HallPresent({ onPresented }: { readonly onPresented: () => void 
         data-testid="hall-view-present"
         // A press from the keys (Enter or Space) has no pointer behind it: detail 0.
         onClick={(event) => { if (pressPlannerPresent(event.detail === 0, event.timeStamp) !== null) onPresented(); }}
+        onKeyDown={ignoreHeldEnter}
       >
         <Clapperboard size={14} aria-hidden="true" />
         Present

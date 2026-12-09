@@ -10,14 +10,15 @@
 // motion a press still replays the Assembly, because a press on Present asks
 // to see it (Blake, 8 December 2026); a tour stays off there, as a camera
 // flown through the room is the motion such a device asks to keep still.
-// While the Assembly plays there, the next press ends it: it is never played
-// on at speed for such a device (floor/assembly/recall.ts, pressEndsAssembly).
+// While the Assembly plays there, the next press after the press that asked
+// ends it: it is never played on at speed for such a device
+// (floor/assembly/recall.ts, pressEndsAssembly).
 //
 // The desktop's command deck (PlannerCommandDeck) and a phone's View sheet
 // (cockpit/HallPresent) both ask here.
 // ---------------------------------------------------------------------------
 
-import { useMemo } from "react";
+import { useMemo, type KeyboardEvent } from "react";
 import type { CameraTour } from "../../lib/camera-tour.js";
 import { buildPlannerShowcaseTour } from "../../lib/planner-showcase.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
@@ -54,8 +55,12 @@ export interface PlannerPresentFacts {
   readonly tour: CameraTour | null;
 }
 
-/** Why a tour does not play. The Assembly still does there, so this never says that Present itself is off. */
-export const PRESENT_KEPT_STILL = "Present plays no tour while this device asks for reduced motion";
+/**
+ * Why the room's tour does not play in a view that has one. The Assembly still plays over the drawn hall on such
+ * a device, so this speaks of this view and never says that Present itself is off. (The planner's own words for
+ * the tour are "play the room as your guests will see it"; "tour" names another feature on the site.)
+ */
+export const PRESENT_KEPT_STILL = "Present keeps this view still while this device asks for reduced motion";
 export const PRESENT_NEEDS_A_LAYOUT = "Present plays your layout: lay out or add furniture first";
 export const PRESENT_NOT_READY = "Present is not ready for this view of the room yet";
 
@@ -131,6 +136,16 @@ export function pressPlannerPresent(fromKeys: boolean, at: number = performance.
   }
   if (present.kind === "playing" && fromKeys) hurryAssembly(at);
   return null;
+}
+
+/**
+ * Present's keydown, on both of its buttons. A held Enter repeats, and a browser makes a click of every repeat:
+ * each would be another press on Present, and on a device that asks for reduced motion the first of them would end
+ * the show the key had just asked for. A repeat is not a press, so it is stopped before it becomes a click. (Space
+ * acts as it is let go, and does not repeat into clicks.)
+ */
+export function ignoreHeldEnter(event: KeyboardEvent<HTMLElement>): void {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
 }
 
 /** What Present plays, kept current for its button. */

@@ -86,8 +86,9 @@ describe("what Present plays", () => {
     expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true, tour: TOUR })).toEqual({ kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT });
     expect(plannerPresent({ ...AT_REST, reducedMotion: true, assemblyOnStage: true })).toEqual({ kind: "unavailable", reason: PRESENT_NEEDS_A_LAYOUT });
     expect(plannerPresent({ ...AT_REST, reducedMotion: true })).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
-    // The reason a tour stays still names the tour: Present itself is not off on such a device.
-    expect(PRESENT_KEPT_STILL).toContain("tour");
+    // The reason speaks of this view only: Present itself is not off on such a device.
+    expect(PRESENT_KEPT_STILL).toContain("this view");
+    expect(PRESENT_KEPT_STILL).not.toMatch(/Present is off/u);
   });
 
   it("is the show under way while the Assembly holds the room or plays", () => {

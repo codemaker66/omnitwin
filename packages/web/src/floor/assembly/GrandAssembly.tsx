@@ -404,6 +404,10 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       event.preventDefault();
     };
     const down = (event: PointerEvent): void => {
+      // A new press starts clean. A drag on the room ends with its pointerup and no click, and the click that was
+      // to be kept from the planner would otherwise be the person's next tap, wherever it lands.
+      swallowing = null;
+      swallowClick = false;
       // Present asks about the press behind its click: one that went down over the show starts no replay as it
       // lets go (recall.ts, requestAssemblyReplay).
       notePressOverShow(stage.current.kind !== "idle" || ending.current !== null);
@@ -435,6 +439,10 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       swallowing = null;
       swallowClick = true;
     };
+    const cancelled = (event: PointerEvent): void => {
+      // The browser took the gesture over (a scroll, a pinch): no release of this press is the show's to keep.
+      if (swallowing === event.pointerId) swallowing = null;
+    };
     const click = (event: MouseEvent): void => {
       if (!swallowClick) return;
       swallowClick = false;
@@ -445,11 +453,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     const pressOver = (): void => { notePressOverShow(false); };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancelled, true);
     window.addEventListener("click", click, true);
     window.addEventListener("click", pressOver);
     return () => {
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancelled, true);
       window.removeEventListener("click", click, true);
       window.removeEventListener("click", pressOver);
     };

@@ -5,9 +5,8 @@
 // it up"): a first press plays the show on at speed, a second goes straight to
 // the end. On a device that asks for reduced motion it says "Skip to the end"
 // from the start and its first press goes there: a show played on at speed is
-// more motion, not less. At rest it is gone: Present replays the Assembly
-// (Blake: "There is a present button which plays it also if we want to see it
-// again"; components/editor/planner-present.ts). As the show ends it stays a
+// more motion, not less. At rest it is gone: Present replays the Assembly on
+// request (components/editor/planner-present.ts). As the show ends it stays a
 // moment, fading, so a press already on its way to it lands on it and not the
 // room.
 // ---------------------------------------------------------------------------
