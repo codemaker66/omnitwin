@@ -55,21 +55,29 @@ const MAX_REUSABLE_CONFIG_PROBES = 5;
 /** How long an empty plan of one's own is offered again before a fresh one. */
 const OWN_EMPTY_PLAN_REUSE_MS = 7 * 24 * 60 * 60_000;
 /**
- * The most plans the start-up asks for in one stay at an address that names no
- * layout. Asking again in the same stay takes the account changing while a
- * plan's request is out (it signs in while a guest's plan is being made): two.
- * A start-up that would ask for a third shows that the planner could not open.
+ * The most plans the start-up asks for while one mounted page stays at one
+ * history entry (an address that names no layout); a page mounted again, or an
+ * entry given a new key in place, counts from nothing. Asking again there takes
+ * the account changing while a plan's request is out (it signs in while a
+ * guest's plan is being made): two. A start-up that would ask for a third shows
+ * that the planner could not open.
  */
 const MAX_PLAN_REQUESTS_PER_STAY = 2;
 
 /**
- * The plan each start-up opened, by the key of the history entry it ran at (an
- * address that names no layout). The page can be mounted again at that entry,
- * or come back to it, before or after it moved to the plan's own address: an
- * access check stood in for it, or Back and Forward. It then finds that plan
- * still open, leaves it as it leaves any layout it did not open itself, and
- * opens it again by its address instead of asking for another. Kept for the
- * document's life: there is one per plan started, and no key is used twice.
+ * The plan a start-up opened, by the key of each history entry (an address that
+ * names no layout) where the page showed it as its own: the entry the start-up
+ * ran at, and any entry the address moved to in place while it showed it. The
+ * page can be mounted again at that entry, or come back to it, before or after
+ * it moved to the plan's own address: an access check stood in for it, or Back
+ * and Forward. It then finds that plan still open, leaves it as it leaves any
+ * layout it did not open itself, and opens it again by its address instead of
+ * asking for another. Only a page that has just left that very plan at that
+ * entry does so, which is why a key recurring does no harm: an entry the router
+ * did not write itself reads as "default". If the page goes away again while
+ * that reopening still waits on the plan's claim, the next arrival has nothing
+ * to leave and asks for a new plan; that takes two returns to the entry within
+ * one claim's round trip. Kept for the document's life, one per plan started.
  */
 const planStartedAtEntry = new Map<string, string>();
 
@@ -319,12 +327,12 @@ export function EditorPage(): React.ReactElement {
   useEffect(() => {
     if (urlConfigId !== undefined || requestedEventId !== null) openedHere.current = null;
   }, [requestedEventId, urlConfigId]);
-  // Where the page is, for the start-up, which outlives renders: the history
-  // entry, and whether its address asks the planner to open a layout (it names
-  // no layout and no event).
+  // Whether the address asks the planner to open a layout (it names no layout
+  // and no event), and the history entry the page is at, for the start-up,
+  // which outlives renders.
   const opensLayout = urlConfigId === undefined && requestedEventId === null;
-  const pageAt = useRef({ entry: location.key, opensLayout });
-  useLayoutEffect(() => { pageAt.current = { entry: location.key, opensLayout }; }, [location.key, opensLayout]);
+  const pageEntry = useRef(location.key);
+  useLayoutEffect(() => { pageEntry.current = location.key; }, [location.key]);
   // The layout the page last left (below), and the entry it left it at.
   const leftAt = useRef<{ readonly entry: string; readonly configId: string } | null>(null);
   // Plans the start-up has asked for since the page arrived at this entry.
@@ -394,6 +402,18 @@ export function EditorPage(): React.ReactElement {
     return () => { cancelled = true; };
   }, [entryKey, leavingLayout, leftLayoutSearch, navigate, roomSwitchApproval, switchLeaves]);
 
+  // While the page shows its own start-up's layout at such an address, that
+  // layout is this entry's plan. The planner can rewrite its own address in
+  // place (the staff timeline writes its query into it), which gives the
+  // history entry a new key: noting the entry the page is at keeps the plan
+  // for a page that comes back to it. Nothing else can be noted here: a layout
+  // open at such an address and not being left is the one the start-up opened
+  // (openedHere), and only the start-up's own request, while it still owns the
+  // page, writes that.
+  useEffect(() => {
+    if (opensLayout && storeConfigId !== null && leavingLayout === null) planStartedAtEntry.set(entryKey, storeConfigId);
+  }, [entryKey, leavingLayout, opensLayout, storeConfigId]);
+
   // DEV-only session-replay bridge (G4 slice 4, the __venPerf pattern):
   // window.__venReplay() replays the open config's audit trail and diffs
   // the reconstruction against the live document. Never in production.
@@ -429,7 +449,7 @@ export function EditorPage(): React.ReactElement {
     const draftLookups = new AbortController();
     // The entry this start-up runs for, and the plan a start-up opened there
     // when the page has just left that very plan at it (above).
-    const startEntry = pageAt.current.entry;
+    const startEntry = pageEntry.current;
     const left = leftAt.current;
     const startedHere = planStartedAtEntry.get(startEntry);
     const reopening = startedHere !== undefined && left?.entry === startEntry && left.configId === startedHere
@@ -510,13 +530,16 @@ export function EditorPage(): React.ReactElement {
         planRequestsThisStay.current += 1;
         // Once the draft is asked for, no earlier read can open a layout in
         // this page (the store's request supersedes them). A layout the store
-        // opens while the page still asks for one at this address is therefore
-        // this start-up's: it may stay on screen here until the page moves to
-        // its own (the leaving above). It is noted as the store opens it,
-        // before that renders the page. A layout opened because the page went
-        // to an address naming it is not noted.
+        // opens while this start-up still owns the page (the same page,
+        // mounted, at the same address and for the same account) is therefore
+        // this start-up's own: it may stay on screen here until the page moves
+        // to its own address (the leaving above). It is noted as the store
+        // opens it, before that renders the page. The request can outlive its
+        // start-up: a page that has gone (Back, an access check standing in),
+        // or another address's start-up, sees layouts open meanwhile that are
+        // not this start-up's, and none of those is noted.
         const noteOpenedHere = useEditorStore.subscribe((state, previous) => {
-          if (state.configId === null || state.configId === previous.configId || !pageAt.current.opensLayout) return;
+          if (state.configId === null || state.configId === previous.configId || !isCurrent()) return;
           openedHere.current = state.configId;
           planStartedAtEntry.set(startEntry, state.configId);
         });

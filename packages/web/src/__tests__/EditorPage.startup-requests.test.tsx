@@ -887,4 +887,130 @@ describe("a layout still open in the page when the planner is asked for another"
     expect(savesTo("plan-a")).toHaveLength(1);
     expect(configApi.createPublicConfig).not.toHaveBeenCalled();
   });
+
+  // A start-up that no longer owns the page notes nothing for its entry.
+  it("asks for a new plan, rather than open plan A again, when Back reached plan A while the new plan's request was out and Forward returns to Start a new plan", async () => {
+    servePlanA(null);
+    const slow = deferred<CreatedPublicConfiguration>();
+    answerDraftRequests(slow.promise, newPlan("created-2"));
+    const router = plannerRouter();
+    await openPlanA(router);
+    await goHomeAndPress(router);
+    await waitFor(() => { expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1); });
+
+    // Back, Back: plan A opens by its own address while that request is still out.
+    await act(async () => { await router.navigate(-1); });
+    await act(async () => { await router.navigate(-1); });
+    await waitFor(() => { expect(shownLayout()).toBe("plan-a"); });
+    // Forward, Forward: Start a new plan again.
+    await act(async () => { await router.navigate(1); });
+    await act(async () => { await router.navigate(1); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-2"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for a new plan, rather than open another room's plan, when Back returns to a start-up that room's start-up took over", async () => {
+    const slow = deferred<CreatedPublicConfiguration>();
+    answerDraftRequests(slow.promise, newPlan("created-2"), newPlan("created-3"));
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1); });
+
+    // Another room is asked for in the same page while that request is still out.
+    await act(async () => { await router.navigate("/plan?space=reception-room"); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-2?space=reception-room"); });
+    await act(async () => { await router.navigate(-1); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-3"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(3);
+  });
+
+  // The staff timeline rewrites the planner's query in place, which gives the
+  // history entry a new key.
+  const timelineQuery = "?timelineScope=day&timelineDate=2026-12-09";
+  const rewrittenInPlace = async (router: PlannerRouter): Promise<void> => {
+    await act(async () => { await router.navigate(`/plan?new=1&${timelineQuery.slice(1)}`, { replace: true }); });
+  };
+
+  it("makes one plan, claimed, at its own address, when the address is rewritten in place while the plan is being claimed and the access check then stands in", async () => {
+    useAuthStore.getState().setUser(owner);
+    const claim = deferred<Configuration>();
+    configApi.claimConfig.mockReturnValueOnce(claim.promise);
+    configApi.getConfig.mockImplementation(readsClaimedCreated);
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+
+    await rewrittenInPlace(router);
+    fireEvent.click(screen.getByRole("button", { name: "Access check fails" }));
+    await act(async () => { claim.resolve(claimedPlan("created")); await claim.promise; });
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+
+    await waitFor(() => { expect(settledAt(router, `/plan/created${timelineQuery}`)).toBe(true); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "created", isPublicPreview: false });
+  });
+
+  it("makes one plan, claimed, at its own address, when the address is rewritten in place before the plan's claim answers and the person comes back to the planner", async () => {
+    useAuthStore.getState().setUser(owner);
+    const claim = deferred<Configuration>();
+    configApi.claimConfig.mockReturnValueOnce(claim.promise);
+    configApi.getConfig.mockImplementation(readsClaimedCreated);
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+
+    await rewrittenInPlace(router);
+    await act(async () => { claim.resolve(claimedPlan("created")); await claim.promise; });
+    // The start-up gave the page up when its address changed: the plan stays on screen there.
+    expect(address(router)).toBe(`/plan?new=1&${timelineQuery.slice(1)}`);
+    expect(shownLayout()).toBe("created");
+
+    // Home, then Back to the planner.
+    await act(async () => { await router.navigate("/home"); });
+    await act(async () => { await router.navigate(-1); });
+    await waitFor(() => { expect(settledAt(router, `/plan/created${timelineQuery}`)).toBe(true); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    expect(useEditorStore.getState()).toMatchObject({ configId: "created", isPublicPreview: false });
+  });
+
+  it("opens each new plan when one page is asked for a new plan three times in turn", async () => {
+    answerDraftRequests(newPlan("created-1"), newPlan("created-2"), newPlan("created-3"));
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-1"); });
+
+    await act(async () => { await router.navigate("/plan?new=1"); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-2"); });
+    await act(async () => { await router.navigate("/plan?new=1"); });
+    await waitFor(() => { expect(address(router)).toBe("/plan/created-3"); });
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves the person at home when a plan's reopening was still being claimed as they went there", async () => {
+    useAuthStore.getState().setUser(owner);
+    const firstClaim = deferred<Configuration>();
+    const reopenClaim = deferred<Configuration>();
+    configApi.claimConfig.mockReturnValueOnce(firstClaim.promise).mockReturnValueOnce(reopenClaim.promise);
+    configApi.getConfig.mockImplementation(readsClaimedCreated);
+    const router = plannerRouter(["/home"]);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("link", { name: "Start a new plan" }));
+    await waitFor(() => { expect(shownLayout()).toBe("created"); });
+    fireEvent.click(screen.getByRole("button", { name: "Access check fails" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    // The page mounted again leaves the plan and claims it to open it again.
+    await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledTimes(2); });
+
+    await act(async () => { await router.navigate("/home"); });
+    await act(async () => { reopenClaim.resolve(claimedPlan("created")); await reopenClaim.promise; });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+    expect(address(router)).toBe("/home");
+    expect(configApi.createPublicConfig).toHaveBeenCalledTimes(1);
+  });
 });
